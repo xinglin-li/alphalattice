@@ -1,6 +1,6 @@
 # alphalattice.interface.local_application.native_usage
 Date: 2026-09-26
 
-What a native agent ran and spent, read from its host's own session file (AU, V300).
+Bounded Codex session-header authorization, and the usage publication value type.
 
 ::: alphalattice.interface.local_application.native_usage

@@ -263,6 +263,28 @@ def test_a_ticker_outside_the_registry_is_a_different_gap() -> None:
     assert scope.mapping_failures[0].reason == "TICKER_NOT_IN_SEC_REGISTRY"
     assert scope.mapping_failures[0].ticker == "ZZZZ"
 
+    # One CIK with two tickers, the held one sorting second: the issuer is named by the ticker
+    # the book holds; holding both tickers names one issuer, the first held.
+    block = (*ISSUERS, ("BSQKZ", "BSQKZ", "0001512673"), ("XYZ", "XYZ", "0001512673"))
+    held = (*BASE_ROWS, ("XYZ-XNYS", "XYZ", 0.05, 0.05))
+    scope = _scope(held, registry=_registry(block))
+    assert "XYZ" in scope.ordered_entity_ids and "BSQKZ" not in scope.ordered_entity_ids
+    assert scope.mapping_failures == ()
+    both = _scope((*held, ("BSQKZ-XNYS", "BSQKZ", 0.01, 0.01)), registry=_registry(block))
+    issuer = next(value for value in both.selected_issuers if value.cik == "0001512673")
+    assert (issuer.entity_id, issuer.tickers) == ("BSQKZ", ("BSQKZ", "XYZ"))
+    unchanged = _scope(registry=_registry(block)).selected_issuers
+    assert unchanged == _scope().selected_issuers, "single-ticker issuers are unchanged"
+    # The book left BSQKZ and still holds XYZ: the held ticker names the issuer and both rows
+    # map to it. An issuer the book left entirely is named by the first ticker it left.
+    left = _scope((*held, ("BSQKZ-XNYS", "BSQKZ", 0.0, 0.02)), registry=_registry(block))
+    issuer = next(value for value in left.selected_issuers if value.cik == "0001512673")
+    assert (issuer.entity_id, issuer.tickers) == ("XYZ", ("BSQKZ", "XYZ"))
+    gone = (("XYZ-XNYS", "XYZ", 0.0, 0.05), ("BSQKZ-XNYS", "BSQKZ", 0.0, 0.01))
+    exited = _scope((*BASE_ROWS, *gone), registry=_registry(block))
+    issuer = next(value for value in exited.selected_issuers if value.cik == "0001512673")
+    assert (issuer.entity_id, issuer.tickers) == ("BSQKZ", ("BSQKZ", "XYZ"))
+
 
 def test_every_mapped_issuer_is_in_scope_and_eight_is_only_a_unit() -> None:
     """Control: Every mapped issuer is in scope and eight is only unit."""

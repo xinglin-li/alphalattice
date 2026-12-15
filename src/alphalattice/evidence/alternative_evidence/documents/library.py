@@ -14,7 +14,7 @@ from datetime import datetime
 from typing import Any
 from uuid import UUID
 
-from alphalattice.capabilities.domain_contracts.identity import canonical_hash
+from alphalattice.capabilities.domain_contracts.sealing import task_payload_digest
 from alphalattice.control.workspace_runtime.verified_facts import verified_body
 from alphalattice.foundation.data_layer.knowledge import KnowledgeStore, SourceOrigin
 from alphalattice.foundation.data_layer.log import HostLog
@@ -109,7 +109,7 @@ class EvidenceLibrary:
         metadata = self.store.read_snapshot(self.workspace_id, str(snapshot_id))
         return EvidenceSnapshot(
             snapshot_id,
-            canonical_hash(metadata),
+            task_payload_digest(metadata),
             tuple(_revision(item) for item in metadata["revisions"]),
         )
 

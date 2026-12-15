@@ -541,4 +541,5 @@ def test_a_sandbox_trial_runs_the_model_it_names_whatever_study_declares_one(
     with pytest.raises(ValueError, match=re.escape(refused)):
         model_sandbox._run_study(copy, MODEL, study)
     ran["model_adapter_id"] = MODEL
-    assert model_sandbox._run_study(copy, MODEL, study)[::3] == (task_id, MODEL)
+    found = model_sandbox._run_study(copy, MODEL, study)
+    assert found[::3] == (task_id, MODEL) and found[2] > 0  # this process's peak private bytes

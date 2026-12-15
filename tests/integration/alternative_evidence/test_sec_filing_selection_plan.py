@@ -19,6 +19,7 @@ from typing import Any
 
 import pytest
 
+from alphalattice.capabilities.domain_contracts.spans import requested
 from alphalattice.evidence.alternative_evidence.contracts import (
     ADMITTED_DOCUMENT_CAPACITY,
     AlternativeEvidenceClass,
@@ -148,7 +149,13 @@ def _plan(
 
 
 def test_the_window_is_what_the_issuer_filed_recently_and_nothing_older_is_kept() -> None:
-    plan = _plan(_FloodTransport(FLOOD), _request(budget=4))
+    with requested() as fetched:
+        plan = _plan(_FloodTransport(FLOOD), _request(budget=4))
+    # Each network span times one fetch: the registry's and the issuer's submissions index.
+    assert {(r["detail"], r["count"]) for r in fetched.rows()} == {
+        ("sec_registry", 1),
+        ("sec_submissions", 1),
+    }
     assert plan.discovered_count == 14, "the filing after the cutoff is not discovered"
     assert plan.event_window_days == 30 and plan.required == ()
     assert plan.capacity == 4 and plan.unit_capacity == ADMITTED_DOCUMENT_CAPACITY
@@ -291,8 +298,9 @@ def test_a_request_under_the_retired_policy_is_refused_at_planning() -> None:
         sec_recent_8k_days=90, include_latest_10q=True, include_latest_10k=True
     )
     assert retired.retired
-    with pytest.raises(ValueError, match="source_policy_retired"):
+    with requested() as fetched, pytest.raises(ValueError, match="source_policy_retired"):
         _plan(_FloodTransport(FLOOD), _request(policy=retired))
+    assert [r["detail"] for r in fetched.rows()] == ["sec_registry"]  # refused before its fetch
     with pytest.raises(ValueError, match="source_policy_invalid"):
         AlternativeEvidenceSourcePolicy(include_latest_10k=True)
     with pytest.raises(ValueError, match="source_policy_invalid"):

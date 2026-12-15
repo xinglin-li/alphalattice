@@ -24,7 +24,6 @@ backed up; a copy's binding and workspace are read from that place as they were 
 from __future__ import annotations
 
 import json
-import mmap
 import os
 import shutil
 from collections.abc import Callable, Collection, Iterable, Mapping
@@ -39,11 +38,11 @@ from alphalattice.capabilities.domain_contracts.persistence import (
     DURABLE_REPLACE_DELAYS,
     replace_with_retry,
 )
-from alphalattice.capabilities.domain_contracts.waits import wait_until
+from alphalattice.capabilities.domain_contracts.waits import PROMPT_WAIT_SECONDS, wait_until
 from alphalattice.control.workspace_runtime.paths import is_link_like, resolve_confined
 from alphalattice.control.workspace_runtime.verified_facts import (
-    held_digest,
     sealed_file_holds,
+    verified_file_digest,
 )
 from alphalattice.foundation.data_layer.arrays import STAGED, _settled, _unplaced, _writing
 from alphalattice.foundation.data_layer.chain import canonical
@@ -56,6 +55,7 @@ from alphalattice.foundation.data_layer.root import (
     make_body_directory,
     publish_body,
     stage_body_copy,
+    stage_sealed_copy,
     sync_body,
 )
 from alphalattice.kernel import storage
@@ -99,26 +99,6 @@ _MEANING: Final = {
     INPUT: "One file of a bound Factor input, kept once by its bytes.",
     BINDING: "A bound Factor input: its binding hash and its manifest's digest.",
 }
-
-_FILE_DIGEST_WINDOW_BYTES = 67_108_864
-
-
-def file_digest(path: Path) -> str:
-    """Prove every file byte with one BLAKE3 stream and one read-only mapping at a time."""
-    digest = integrity_blake3(threaded=True)
-    granularity = mmap.ALLOCATIONGRANULARITY
-    window = max(granularity, _FILE_DIGEST_WINDOW_BYTES // granularity * granularity)
-    with path.open("rb") as stream:
-        length = os.fstat(stream.fileno()).st_size
-        for offset in range(0, length, window):
-            with mmap.mmap(
-                stream.fileno(),
-                min(window, length - offset),
-                access=mmap.ACCESS_READ,
-                offset=offset,
-            ) as mapped:
-                digest.update(mapped)
-    return tagged_blake3(digest)
 
 
 def _confined(relative: str) -> str:
@@ -172,16 +152,24 @@ def keep_binding(
     if door is not None:
         _settle_door(log.read, door / "blobs")
     listed = []
+    placed_private: set[Path] = set()
+    document = f"{blake3_filename(binding_hash)}/manifest.json"
     for relative, path in laid_out:
         private = None if sealed_files is None else sealed_files.get(path)
-        if private is not None and FileDigestTrust.stamp(path) != private.stamp:
-            private = _check_private_input(path, private.digest)
-        digest = (
-            private.digest
-            if private is not None
-            else (held_digest(path, whole_file=True) or file_digest(path))
-        )
-        digest = _keep(root, log, INPUT, path.stat().st_size, digest, path, place, private=private)
+        if private is not None:
+            if path in placed_private:
+                # A pooled name can refer to the same private stage already moved into Data.
+                listed.append([relative, private.digest])
+                continue
+            digest = private.digest
+        elif relative == document:
+            digest = _binding_document_digest(path, binding_hash)
+        else:
+            digest = verified_file_digest(path)
+        size = path.stat().st_size if private is None else private.stamp[2]
+        digest = _keep(root, log, INPUT, size, digest, path, place, private=private)
+        if private is not None:
+            placed_private.add(path)
         listed.append([relative, digest])
     manifest = canonical(listed)
     # Written beside the views (on the door's volume for a door), never under blobs/, whose
@@ -191,17 +179,13 @@ def keep_binding(
     staged.parent.mkdir(parents=True, exist_ok=True)
     staged.write_bytes(manifest)
     try:
-        sealed = _keep(root, log, INPUT, len(manifest), file_digest(staged), staged, place)
+        minted = tagged_blake3(integrity_blake3(manifest))  # the bytes just written, in hand
+        # `manifest_held` proves the kept member list by these very bytes: the stage reuses it.
+        stage_digest(("input-members", minted), manifest, lambda _: minted)
+        sealed = _keep(root, log, INPUT, len(manifest), minted, staged, place)
     finally:
         staged.unlink(missing_ok=True)
-    binding_document = next(
-        (
-            path
-            for relative, path in laid_out
-            if relative == f"{blake3_filename(binding_hash)}/manifest.json"
-        ),
-        None,
-    )
+    binding_document = next((path for relative, path in laid_out if relative == document), None)
     panel_refs = _panel_refs(binding_document) if binding_document is not None else {}
     _relate(log, binding_hash, sealed, panel_refs)
     if workspace is not None:
@@ -383,7 +367,10 @@ def _carry_manifest(target: Path, manifest: bytes, binding_hash: str) -> None:
         try:
             sealed = seal_bytes(staged, manifest)
             held = wait_until(
-                lambda _: hold_lock(lock), timeout=5.0, what=f"carry publisher for {target}"
+                lambda _: hold_lock(lock),
+                timeout=5.0,
+                what=f"carry publisher for {target}",
+                max_interval=PROMPT_WAIT_SECONDS,  # taken within a quarter second of its release
             )
             try:
                 if not target.exists(follow_symlinks=False):
@@ -434,7 +421,7 @@ def import_carried(
                     code="data_layer.input_invalid",
                 )
             body = carried / digest.partition(":")[2]
-            if file_digest(body) != digest:
+            if verified_file_digest(body) != digest:
                 raise DataError(
                     f"a carried file of the research input {binding_hash} is not its bytes",
                     code="data_layer.input_invalid",
@@ -535,6 +522,18 @@ def members(
     place = None if generation is not None else _reading_place(read, binding_hash, holder, door)
     listed = _listed(root, read, binding_hash, place, generation=generation, door=door)
     return [(relative, body) for relative, _digest, body in listed]
+
+
+def _binding_document_digest(path: Path, binding_hash: str) -> str:
+    """The binding document's digest through the trust record, read off one open file: the
+    bytes it names are held in the stage under the slot `manifest_held` proves them by, so the
+    stage's read-back of the binding it just kept hashes nothing again."""
+    kept: list[bytes] = []
+    with path.open("rb") as handle:
+        digest = verified_file_digest(path, handle=handle, kept=kept)
+    if kept:
+        stage_digest(("input-binding", binding_hash), kept[-1], lambda _: digest)
+    return digest
 
 
 def manifest_held(root: Path, read: Any, binding_hash: str, payload: bytes) -> bool:
@@ -936,11 +935,20 @@ def _keep(
                     source.open("r+b", buffering=0).close()
                     os.link(source, staged)
                 except OSError:  # A read-only source or unavailable link gets a writable copy.
-                    stage_body_copy(source, staged)
+                    if require_digest:
+                        seal = stage_sealed_copy(source, staged)
+                        if seal.digest != digest:
+                            raise DataError(
+                                f"Invalid kept body {digest}", code="data_layer.input_invalid"
+                            ) from None
+                    else:
+                        stage_body_copy(source, staged)
                 else:
                     sync_body(staged)
-                if require_digest and not sealed_file_holds(staged, digest):
-                    raise DataError(f"Invalid kept body {digest}", code="data_layer.input_invalid")
+                    if require_digest and not sealed_file_holds(staged, digest):
+                        raise DataError(
+                            f"Invalid kept body {digest}", code="data_layer.input_invalid"
+                        )
         except BaseException:
             staged.unlink(missing_ok=True)
             raise
@@ -967,7 +975,7 @@ def _keep(
                     staged,
                     seal=seal,
                     committed=done,
-                    carried=private is not None,
+                    carried=isinstance(seal, Sealed),
                 ),
             )
         except BaseException:
@@ -990,8 +998,12 @@ def _move_private_input(source: Path, staged: Path, seal: Sealed) -> Sealed:
     try:
         replace_with_retry(source, staged)
     except OSError:
-        stage_body_copy(source, staged)
-        return _check_private_input(staged, seal.digest)
+        copied = stage_sealed_copy(source, staged)
+        if copied.digest != seal.digest:
+            raise DataError(
+                f"Invalid kept body {seal.digest}", code="data_layer.input_invalid"
+            ) from None
+        return copied
     stamp = FileDigestTrust.stamp(staged)
     if not stamp[1] or stamp[:4] != seal.stamp[:4]:
         return _check_private_input(staged, seal.digest)
@@ -1079,7 +1091,7 @@ def _place(source: Path, target: Path, digest: str) -> None:
     try:
         os.link(source, target)
     except OSError:  # Cross-volume links and old incomplete targets need a staged copy.
-        copy_body(source, target)
+        copy_body(source, target, equal_to_digest=digest)
 
 
 def hold(
@@ -1125,14 +1137,22 @@ def hold(
         (relation[0],),
     )
     artifacts.extend(_kept_panel_artifact(log.read, artifact, state) for artifact, state in panel)
-    for artifact in dict.fromkeys(artifacts):
-        held = log.read(
-            "SELECT 1 FROM live_ref WHERE artifact_id = ? AND root_kind = 'workspace'"
-            " AND root_id = ?",
-            (artifact, workspace),
+    wanted = list(dict.fromkeys(artifacts))
+    held = {
+        str(row[0])
+        for row in log.read(
+            "SELECT artifact_id FROM live_ref WHERE root_kind = 'workspace' AND root_id = ?"
+            " AND artifact_id IN (SELECT value FROM json_each(?))",
+            (workspace, json.dumps(wanted)),
         )
-        if not held:
-            log.record("artifact.held", ("artifact", artifact), {}, workspace=workspace)
+    }
+    log.record_set(
+        [
+            ("artifact.held", ("artifact", artifact), {}, workspace)
+            for artifact in wanted
+            if artifact not in held
+        ]
+    )
 
 
 def drop_views(root: Path, read: Any) -> int:

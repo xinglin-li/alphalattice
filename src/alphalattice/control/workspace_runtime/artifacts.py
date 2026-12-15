@@ -334,18 +334,16 @@ class ArtifactResolver:
         serialized = canonical_json(payload, ensure_ascii=False).encode("utf-8")
         target = self._feature_panel_semantic_index_path(index_hash)
         target.parent.mkdir(parents=True, exist_ok=True)
-        staged = target.with_name(f".{target.name}.{uuid4().hex}.tmp")
         if target.exists():
             if target.read_bytes() != serialized:
                 raise ValueError("feature panel semantic index identity was reused")
+            metadata_hash = tagged_blake3(integrity_blake3(serialized))
         else:
-            staged.write_bytes(serialized)
-            replace_with_retry(staged, target)
-        staged.unlink(missing_ok=True)
+            metadata_hash = write_sealed_file(target, serialized, published=True, durable=False)
         return ArtifactDescriptor(
             kind="feature-panel-semantic-index",
             content_hash=index_hash,
-            metadata_hash=tagged_blake3(integrity_blake3(serialized)),
+            metadata_hash=metadata_hash,
             uri=self.feature_panel_semantic_index_uri(index_hash),
         )
 
@@ -389,20 +387,18 @@ class ArtifactResolver:
         serialized = canonical_json(payload, ensure_ascii=False).encode("utf-8")
         target = self._panel_preprocessing_binding_path(binding_hash)
         target.parent.mkdir(parents=True, exist_ok=True)
-        staged = target.with_name(f".{target.name}.{uuid4().hex}.tmp")
         if target.exists():
             # Content-addressed, so identical bytes are the only lawful rewrite and a
             # true collision is the only way to reach the raise.
             if target.read_bytes() != serialized:  # pragma: no cover - hash collision only
                 raise ValueError("panel preprocessing binding identity was reused")
+            metadata_hash = tagged_blake3(integrity_blake3(serialized))
         else:
-            staged.write_bytes(serialized)
-            replace_with_retry(staged, target)
-        staged.unlink(missing_ok=True)
+            metadata_hash = write_sealed_file(target, serialized, published=True, durable=False)
         return ArtifactDescriptor(
             kind="panel-preprocessing-binding",
             content_hash=binding_hash,
-            metadata_hash=tagged_blake3(integrity_blake3(serialized)),
+            metadata_hash=metadata_hash,
             uri=self.panel_preprocessing_binding_uri(binding_hash),
         )
 
@@ -464,18 +460,16 @@ class ArtifactResolver:
         serialized = canonical_json(payload, ensure_ascii=False).encode("utf-8")
         target = self._panel_clipping_evidence_path(evidence_hash)
         target.parent.mkdir(parents=True, exist_ok=True)
-        staged = target.with_name(f".{target.name}.{uuid4().hex}.tmp")
         if target.exists():
             if target.read_bytes() != serialized:
                 raise ValueError("panel clipping evidence identity was reused")
+            metadata_hash = tagged_blake3(integrity_blake3(serialized))
         else:
-            staged.write_bytes(serialized)
-            replace_with_retry(staged, target)
-        staged.unlink(missing_ok=True)
+            metadata_hash = write_sealed_file(target, serialized, published=True, durable=False)
         return ArtifactDescriptor(
             kind="panel-clipping-evidence",
             content_hash=evidence_hash,
-            metadata_hash=tagged_blake3(integrity_blake3(serialized)),
+            metadata_hash=metadata_hash,
             uri=self.panel_clipping_evidence_uri(evidence_hash),
         )
 
@@ -556,7 +550,6 @@ class ArtifactResolver:
         serialized = canonical_json(payload, ensure_ascii=False).encode("utf-8")
         target = self._panel_clip_observation_path(receipt_hash)
         target.parent.mkdir(parents=True, exist_ok=True)
-        staged = target.with_name(f".{target.name}.{uuid4().hex}.tmp")
         if target.exists():
             # The receipt hashes the binding, the availability and the
             # admission of the batch, and the observations are a deterministic
@@ -564,14 +557,13 @@ class ArtifactResolver:
             # receipt is a contradiction, not a rewrite.
             if target.read_bytes() != serialized:
                 raise ValueError("panel clip observation receipt was reused")
+            metadata_hash = tagged_blake3(integrity_blake3(serialized))
         else:
-            staged.write_bytes(serialized)
-            replace_with_retry(staged, target)
-        staged.unlink(missing_ok=True)
+            metadata_hash = write_sealed_file(target, serialized, published=True, durable=False)
         return ArtifactDescriptor(
             kind="panel-clip-observation",
             content_hash=record_hash,
-            metadata_hash=tagged_blake3(integrity_blake3(serialized)),
+            metadata_hash=metadata_hash,
             uri=self.panel_clip_observation_uri(receipt_hash),
         )
 
@@ -707,7 +699,7 @@ class ArtifactResolver:
             # their clipping receipts differ. What may *not* differ is which
             # method produced it. The first marker therefore stands, and a
             # rewrite is refused only when it disagrees about the method.
-            marker_bytes = target.read_bytes()
+            marker_bytes, metadata_hash = verified_bytes(target)
             existing = json.loads(marker_bytes)
             if not self._same_panel_preprocessing_method(
                 existing, payload, panel_content_hash=panel_content_hash
@@ -717,14 +709,11 @@ class ArtifactResolver:
         else:
             marker_bytes = canonical_json(payload, ensure_ascii=False).encode("utf-8")
             target.parent.mkdir(parents=True, exist_ok=True)
-            staged = target.with_name(f".{target.name}.{uuid4().hex}.tmp")
-            staged.write_bytes(marker_bytes)
-            replace_with_retry(staged, target)
-            staged.unlink(missing_ok=True)
+            metadata_hash = write_sealed_file(target, marker_bytes, published=True)
         return ArtifactDescriptor(
             kind="panel-preprocessing-marker",
             content_hash=marker_hash,
-            metadata_hash=tagged_blake3(integrity_blake3(marker_bytes)),
+            metadata_hash=metadata_hash,
             uri=f"playpen://feature-panel/preprocessing-marker/{panel_content_hash}",
         )
 
@@ -828,14 +817,12 @@ class ArtifactResolver:
         serialized = canonical_json(payload, ensure_ascii=False).encode("utf-8")
         target = self._adjusted_return_revision_path(chain_hash)
         target.parent.mkdir(parents=True, exist_ok=True)
-        staged = target.with_name(f".{target.name}.{uuid4().hex}.tmp")
         if target.exists():
             if target.read_bytes() != serialized:
                 raise ValueError("adjusted-return revision identity was reused")
+            metadata_hash = tagged_blake3(integrity_blake3(serialized))
         else:
-            staged.write_bytes(serialized)
-            replace_with_retry(staged, target)
-        staged.unlink(missing_ok=True)
+            metadata_hash = write_sealed_file(target, serialized, published=True, durable=False)
 
         pointer_payload = {
             "chain_hash": chain_hash,
@@ -855,7 +842,7 @@ class ArtifactResolver:
         return ArtifactDescriptor(
             kind="adjusted-return-semantic-revision",
             content_hash=chain_hash,
-            metadata_hash=tagged_blake3(integrity_blake3(serialized)),
+            metadata_hash=metadata_hash,
             uri=self.adjusted_return_semantic_revision_uri(chain_hash),
         )
 
@@ -1026,10 +1013,17 @@ class ArtifactResolver:
         Agents and the Front Desk must use :meth:`inspect_feature_panel_snapshot`
         instead.  This method exposes chunk references, never physical paths.
         """
+        payload, _ = self._admitted_panel_manifest(manifest_uri, wire_digest=False)
+        return payload
+
+    def _admitted_panel_manifest(
+        self, manifest_uri: str, *, wire_digest: bool
+    ) -> tuple[dict[str, object], str | None]:
+        """Read the semantic manifest and its requested physical fact off the same bytes."""
         snapshot_hash = self._hash_from_uri(manifest_uri, "manifests")
         path = self._feature_panel_manifest_path(snapshot_hash)
         try:
-            content = path.read_bytes()
+            content, physical = verified_bytes(path) if wire_digest else (path.read_bytes(), None)
         except FileNotFoundError as error:
             raise FileNotFoundError(
                 "content-addressed feature panel manifest is missing"
@@ -1045,13 +1039,14 @@ class ArtifactResolver:
                 raise ValueError("feature panel manifest payload hash is invalid")
             return payload
 
-        return verified_request_value(
+        payload = verified_request_value(
             (_PANEL_MANIFEST_SEAL, path, snapshot_hash, content),
             verify,
             nbytes=len(content),
             copy_mutable=True,
             _request_only=True,
         )
+        return payload, physical
 
     @staticmethod
     def _require_hash(value: str) -> None:

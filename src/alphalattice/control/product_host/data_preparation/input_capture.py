@@ -142,10 +142,11 @@ def _task_contract(
         deliverable_kind="ResearchInputRevision",
         summary="Seal verified local inputs; no data update or strategy change.",
     )
+    workflow_hash = canonical_hash(STAGE)
     workflow = ResearchPlan.create(
         goal_hash=goal.goal_hash,
-        workflow_definition_hash=canonical_hash(STAGE),
-        verifier_catalog_hash=canonical_hash(STAGE),
+        workflow_definition_hash=workflow_hash,
+        verifier_catalog_hash=workflow_hash,
         work_items=(
             WorkItemDefinition.create(
                 stage_id=STAGE, dependency_ids=(), verifier_id="research_input.publication"

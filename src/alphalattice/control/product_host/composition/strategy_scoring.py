@@ -79,6 +79,7 @@ from alphalattice.investment.alpha_research.publication.contracts import (
 )
 from alphalattice.investment.alpha_research.publication.workspace_history import (
     WorkspaceObservationBacking,
+    WorkspaceObservationHistoryFrontier,
 )
 from alphalattice.investment.alpha_research.scores.frozen_inference import (
     AdmittedFrozenInference,
@@ -804,6 +805,19 @@ class StrategyScoringApplication:
                 lambda stage: self._stage_hash(task, stage),
             )
 
+    def history_frontier(
+        self, binding: ResearchWorkspaceScoreInput
+    ) -> WorkspaceObservationHistoryFrontier | None:
+        """The binding's kept-history slot as one read finds it: its marker, current head and the
+        step backing key that head loads under, without its values. `prepare_inputs` given it
+        reads them no more; None for a binding that keeps no workspace history."""
+        if binding.source_kind != "WORKSPACE_DATA_FEATURE":
+            return None
+        with self.session.reads(task_log=False):
+            return self.store.workspace_observation_history_frontier(
+                workspace_observation_history_scope(binding)
+            )
+
     def prepare_inputs(
         self,
         binding: ResearchWorkspaceScoreInput,
@@ -815,6 +829,7 @@ class StrategyScoringApplication:
         decoded_backings: WorkspaceObservationBacking | None = None,
         prepared_backings: dict[tuple[object, ...], PreparedWorkspaceComponentInputs] | None = None,
         inputs: InputStatus | None = None,
+        history_frontier: WorkspaceObservationHistoryFrontier | None = None,
     ) -> PreparedWorkspaceComponentInputs | None:
         """Hold verified raw/Feature history for this Task's later cutoff projections.
 
@@ -827,6 +842,8 @@ class StrategyScoringApplication:
             decoded_backings: Verified history body reads held by this step.
             prepared_backings: Prepared captures held by the same step.
             inputs: The input status the calling stage carries, rechecked by the capture.
+            history_frontier: The slot's `history_frontier`, read by the caller in this step;
+                its load then reads the marker and current head no more.
 
         Returns:
             Independently held immutable history, or no prepared value for a recorded
@@ -856,10 +873,8 @@ class StrategyScoringApplication:
             binding, implementation=implementation
         )
         with self.session.reads(task_log=False):
-            candidate = (
-                self.store.load_workspace_observation_history(scope_hash, backing=decoded_backings)
-                if decoded_backings is not None
-                else self.store.load_workspace_observation_history(scope_hash)
+            candidate = self.store.load_workspace_observation_history(
+                scope_hash, backing=decoded_backings, frontier=history_frontier
             )
             history = None
             if candidate is not None:

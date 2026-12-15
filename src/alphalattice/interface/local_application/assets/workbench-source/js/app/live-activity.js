@@ -519,6 +519,7 @@ const LiveActivity = (() => {
     try { await S.fetching; }
     finally {
       S.fetching = null; paint();
+      // Host timer: the activity route serves bounded pages and has no wait. Catch up within the page limit and back off on errors.
       if (!S.stopped) S.timer = setTimeout(() => { S.timer = null; refresh(); }, behind && !S.error ? CATCH_UP : cadence());
     }
   }
@@ -564,10 +565,10 @@ const LiveActivity = (() => {
     const attribution = unnamed ? noteLine(t('Some sessions are unknown'), t('Some retained requests did not name a session; they cannot be assigned to one.'), 'neutral') : '';
     const all = S.observer?.native_usage || null;
     const usage = usageOf(session, host);
-    if (session && !usage && all?.status !== 'OFF') return attribution + noteLine(t('Session usage unknown'), t('No usage reading is recorded for this session.'), 'neutral');
+    if (session && !usage && all?.status !== 'OFF') return html`${attribution}${noteLine(t('Session usage unknown'), t('No usage reading is recorded for this session.'), 'neutral')}`;
     const catching = usage?.status === 'OBSERVING' && usage?.reason === 'native_bridge.usage_catching_up';
     const measured = Number.isSafeInteger(usage?.read_through) && Number.isSafeInteger(usage?.total_bytes);
-    return attribution + (catching ? noteLine(t('Reading usage'), html`<span data-usage-notice="CATCHING_UP">${measured ? t('Usage read through {read} of {total} bytes; the next read continues.', {read: usage.read_through, total: usage.total_bytes}) : ''}</span>${usage.detail && measured ? infoMark(t(usage.detail, {read: usage.read_through, total: usage.total_bytes})) : ''}`, 'neutral') : usage?.status === 'UNAVAILABLE' ? noteLine(t('Usage observation unavailable'), html`<span data-tip="${usage.reason || ''}">${t(usage.detail || 'The usage reading is unavailable; research can continue.')}</span>`, 'neutral') : usage?.rescan ? noteLine(t('Usage rescanned'), t('The session file changed; its usage was read again.'), 'neutral') : '');
+    return html`${attribution}${catching ? noteLine(t('Reading usage'), html`<span data-usage-notice="CATCHING_UP">${measured ? t('Usage read through {read} of {total} bytes; the next read continues.', {read: usage.read_through, total: usage.total_bytes}) : ''}</span>${usage.detail && measured ? infoMark(t(usage.detail, {read: usage.read_through, total: usage.total_bytes})) : ''}`, 'neutral') : usage?.status === 'UNAVAILABLE' ? noteLine(t('Usage observation unavailable'), html`<span data-tip="${usage.reason || ''}">${t(usage.detail || 'The usage reading is unavailable; research can continue.')}</span>`, 'neutral') : usage?.rescan ? noteLine(t('Usage rescanned'), t('The session file changed; its usage was read again.'), 'neutral') : ''}`;
   }
   function resume() { if (!S.stopped) return; S.stopped = false; void refresh(); }
   function bind() {

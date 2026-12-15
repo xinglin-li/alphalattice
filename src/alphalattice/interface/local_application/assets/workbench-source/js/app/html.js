@@ -63,3 +63,13 @@ const html = (strings, ...values) => {
   return new Markup(values.reduce((out, value, i) => out + renderValue(value, ctx[i] === 'tag', ctx[i] === 'value') + strings[i + 1], strings[0]));
 };
 const raw = (markup) => (markup instanceof Markup ? markup : new Markup(String(markup ?? '')));
+/* A fragment is composed only inside html`…` (or joinMarkup): `a + b`, String(a), `${a}` in a plain
+ * template or a.join() turn its markup into text that the next template escapes, so its tags print
+ * (Team > Sessions once read `<p class="note-line">`). The Workbench's tests refuse those forms
+ * anywhere in this source. A fragment read as data, never composed, is read through these three:
+ *   isBlank(x)   it renders nothing but space (a section with nothing to show)
+ *   markupOf(x)  its markup, for a memo of what was painted or a DOM write
+ *   textOf(x)    its words, tags gone and entities read, for a comparison or a caption's text */
+const markupOf = (value) => renderValue(value, false);
+const isBlank = (value) => !markupOf(value).trim();
+const textOf = (value) => markupOf(value).replace(/<[^>]*>/g, '').replace(/&(lt|gt|quot|#39|amp);/g, (m, e) => ({lt: '<', gt: '>', quot: '"', '#39': "'", amp: '&'})[e]);

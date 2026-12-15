@@ -108,6 +108,35 @@ PRIVATE = ["uvx", "--from", "https://me:t0ken@pkgs.example/w.whl", "alphalattice
             ("uvx", "alphalattice@0.2.10"),
             id="a versioned command",
         ),
+        pytest.param(
+            [
+                [
+                    "uvx",
+                    "--from=alphalattice==0.2.12",
+                    "--with-requirements",
+                    "requirements.txt",
+                    "--overrides=./overrides.txt",
+                    "--constraints",
+                    "../constraints.txt",
+                    "--with-requirements=https://example.com/requirements.txt",
+                    "alphalattice",
+                    *OWN,
+                ]
+            ],
+            None,
+            (
+                "uvx",
+                "--from=alphalattice==0.2.12",
+                "--with-requirements",
+                "{cwd}/requirements.txt",
+                "--overrides={cwd}/overrides.txt",
+                "--constraints",
+                "{parent}/constraints.txt",
+                "--with-requirements=https://example.com/requirements.txt",
+                "alphalattice",
+            ),
+            id="path operands and public sources",
+        ),
         pytest.param([PRIVATE + OWN], None, None, id="a credential in the line: the tool"),
         pytest.param(
             [
@@ -155,12 +184,25 @@ PRIVATE = ["uvx", "--from", "https://me:t0ken@pkgs.example/w.whl", "alphalattice
     ],
 )
 def test_a_uvx_launch_is_its_command_line_cut_before_this_processs_arguments(
-    ancestors, module, launch
+    tmp_path, monkeypatch, ancestors, module, launch
 ):
-    """The launch an offered command starts with is the person's own uvx line ending in the
-    product's command, never a bare command whatever PATH holds, and never one carrying a
-    credential; with none readable there is none."""
-    assert launch_prefix(OWN, ancestors, search="", module=module) == launch
+    """The launch holds the original tool, resolved local inputs and untouched public sources."""
+    cwd = tmp_path / "release folder"
+    cwd.mkdir()
+    monkeypatch.chdir(cwd)
+    expected = (
+        None
+        if launch is None
+        else tuple(
+            (cwd / "w.whl").as_uri()
+            if word == "./w.whl"
+            else word.replace("{cwd}/requirements.txt", (cwd / "requirements.txt").as_uri())
+            .replace("{cwd}/overrides.txt", (cwd / "overrides.txt").as_uri())
+            .replace("{parent}/constraints.txt", (cwd.parent / "constraints.txt").as_uri())
+            for word in launch
+        )
+    )
+    assert launch_prefix(OWN, ancestors, search="", module=module) == expected
 
 
 @pytest.mark.proves("domain_contracts.offered_commands_start_with_the_persons_launch")

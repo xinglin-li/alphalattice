@@ -5,12 +5,10 @@ confirmation; an upgrade not yet acknowledged; a Factor study nobody has curated
 nobody has promoted; a review sealed under an earlier Evidence binding; the CRO's latest
 review of a book when its recommendation asks a person to act; a workspace with no verified
 research input; data newer than the newest input; a PLAN previewed and not run. Each owner
-already
-answers its own part and names its next request; this reads those answers, never recomputes
-them, and lists each decision with the request that takes it. Nothing here verifies evidence
-or starts work.
+answers its own part and names its next request. This read lists each decision with that request.
+It neither verifies evidence nor starts work.
 
-Each item says whom it waits on (the person's hands-off rule). A step only a person
+Each item's `waits_on` names the owner. A step only a person
 may take waits on the PERSON; a step the agent may take, by its own operations or the
 first-use goal's delegation, waits on the AGENT, which takes it and tells the person.
 Advice stops nothing: the agent reports it.

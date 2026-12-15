@@ -15,7 +15,7 @@ from dataclasses import field as data_field
 from datetime import date
 from pathlib import Path
 from time import perf_counter
-from typing import TYPE_CHECKING, Any, Self, TypeVar, cast
+from typing import TYPE_CHECKING, Any, BinaryIO, Self, TypeVar, cast
 
 import numpy as np
 import numpy.typing as npt
@@ -36,6 +36,8 @@ from alphalattice.capabilities.causal_inputs.contracts import (
     SessionAnchor,
 )
 from alphalattice.capabilities.data.errors import DataError
+from alphalattice.capabilities.domain_contracts.bounded_memo import BoundedMemo, stage_blake3_digest
+from alphalattice.capabilities.domain_contracts.environment import file_trust
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
 from alphalattice.capabilities.domain_contracts.persistence import replace_with_retry
 from alphalattice.capabilities.domain_contracts.project_layout import (
@@ -46,11 +48,18 @@ from alphalattice.capabilities.domain_contracts.spans import span, spanned
 from alphalattice.control.workspace_runtime.content_store import (
     ContentAddressedStore,
     ContentAddressedStoreError,
+    full_content_proof,
     full_proof,
     staging_directory,
     verified_npz_arrays,
     verified_request_value,
     verified_source_value,
+)
+from alphalattice.control.workspace_runtime.verified_facts import (
+    file_proof_observation,
+    file_read_stamp,
+    record_sealed_file,
+    verified_file_digest,
 )
 from alphalattice.foundation.data_layer import arrays, history
 from alphalattice.foundation.data_layer.arrays import immutable_npz_arrays
@@ -109,10 +118,13 @@ from alphalattice.investment.alpha_research.targets.total_return import (
 from alphalattice.kernel.identity import (
     BLAKE3_PATTERN,
     FileDigestTrust,
+    Sealed,
+    Stamp,
     blake3_filename,
     blake3_from_filename,
     integrity_blake3,
     is_blake3,
+    seal_bytes,
     tagged_blake3,
 )
 
@@ -275,30 +287,103 @@ puts the cast in one place instead.
 """
 
 
-_SIDECAR_SCOPE: ContextVar[dict[tuple[str, str], tuple[Any, Any, Any]] | None] = ContextVar(
-    "alpha_model_fit_sidecar_scope", default=None
+_LIFECYCLE_READS: ContextVar[tuple[bool, BoundedMemo[tuple[object, ...], object]] | None] = (
+    ContextVar("alpha_lifecycle_reads", default=None)
 )
-"""Each model-fit sidecar one formation has verified; absent unless a scope opens it."""
+
+
+def _scoped_lifecycle_memo() -> BoundedMemo[tuple[object, ...], object] | None:
+    held = _LIFECYCLE_READS.get()
+    return held[1] if held is not None and held[0] == full_proof() else None
+
+
+def lifecycle_read_memo() -> BoundedMemo[tuple[object, ...], object] | None:
+    """The existing lifecycle memo for the current Task or request."""
+    return None if full_proof() else _scoped_lifecycle_memo()
 
 
 @contextmanager
-def model_fit_sidecar_scope() -> Iterator[None]:
-    """Verify each model-fit sidecar once for the block, then release.
-
-    One lifecycle formation reads every child's sidecar three or four times: the planned-refit
-    check, the child's renewal, the model set's verification and the score. The first read in
-    the block runs every check its proof mode asks for; a later read of the same operation in
-    the same store gets the verified sidecar and receipt and its own copy of the estimator.
-    Nothing survives the block, so each formation verifies every child again.
-    """
-    token = _SIDECAR_SCOPE.set({})
+def lifecycle_verification_scope() -> Iterator[None]:
+    """Share lifecycle reads in the owning Task, including nested readers."""
+    if _scoped_lifecycle_memo() is not None:
+        yield
+        return
+    values: BoundedMemo[tuple[object, ...], object] = BoundedMemo()
+    token = _LIFECYCLE_READS.set((full_proof(), values))
     try:
         yield
     finally:
-        scope = _SIDECAR_SCOPE.get()
-        if scope is not None:
-            scope.clear()
-        _SIDECAR_SCOPE.reset(token)
+        _LIFECYCLE_READS.reset(token)
+        values.close()
+
+
+type _FileSnapshot = tuple[bytes, os.stat_result, os.stat_result]
+
+
+@dataclass(frozen=True, slots=True)
+class _LifecycleSource[T]:
+    value: T
+    proof: object = data_field(default_factory=object)
+
+
+def _lifecycle_file_memo() -> BoundedMemo[tuple[object, ...], object] | None:
+    return _scoped_lifecycle_memo() if file_trust() else None
+
+
+def _verified_lifecycle_source[S, T](
+    key: tuple[object, ...],
+    path: Path,
+    read: Callable[[], S],
+    verify: Callable[[S], T],
+    digest: Callable[[S], str],
+    admit: Callable[[], object] = lambda: None,
+) -> _LifecycleSource[T]:
+    """A recent file proves its bytes from the same read that supplies validation.
+
+    `admit` is the source's own check (its place), run before any of its bytes are read: a cold
+    read, a moved stamp and an unsettled one alike. Only a settled stamp the memo holds is
+    answered without a read, and so without the check.
+    """
+    values = _lifecycle_file_memo()
+    assert values is not None
+    _, version, settled = file_proof_observation(path)
+    key = ("source", path, *key)
+    if version is None:
+        values.pop(key, None)
+        admit()
+        return _LifecycleSource(verify(read()))
+    held = cast(
+        tuple[tuple[int, int, int, int, int], str | None, _LifecycleSource[T]] | None,
+        values.get(key),
+    )
+    if held is not None and held[0] == version and settled:
+        return held[2]
+    admit()
+    raw = read()
+    checked_digest = None
+    if not settled:
+        with span("verify", "file_stamp_unsettled"):
+            checked_digest = digest(raw)
+    if held is not None and held[:2] == (version, checked_digest):
+        checked = held[2]
+    else:
+        checked = _LifecycleSource(verify(raw))
+    if file_proof_observation(path)[1] != version:
+        raise AlphaDevelopmentArtifactReadbackError("Alpha lifecycle source changed during read")
+    values[key] = version, checked_digest, checked
+    return checked
+
+
+def verify_lifecycle_binding(
+    key: tuple[object, ...], proofs: tuple[object, ...], verify: Callable[[], None]
+) -> None:
+    """Reuse a binding only for the particular source proofs it checked."""
+    values = _lifecycle_file_memo()
+    if values is not None and values.get(key) == proofs:
+        return
+    verify()
+    if values is not None:
+        values[key] = proofs
 
 
 class AlphaDevelopmentArtifactReadbackError(ValueError):
@@ -535,7 +620,11 @@ class AlphaDevelopmentArtifactStore:
         return self.uri(category, content_hash)
 
     def _publish_packed_bytes(
-        self, *, category: str, payload: bytes | memoryview, durable: bool = True
+        self,
+        *,
+        category: str,
+        payload: bytes | memoryview,
+        durable: bool = True,
     ) -> str:
         if category.startswith("current/") and self._packed_is_door(
             category.removeprefix("current/")
@@ -548,7 +637,7 @@ class AlphaDevelopmentArtifactStore:
             )
             return digest
         with span("hash", "alpha_packed"):
-            content_hash = tagged_blake3(integrity_blake3(payload))
+            content_hash = stage_blake3_digest(payload)
         target = self._path(category, content_hash, "bin")
         if not target.exists():
             self._packed_capacity(len(payload))
@@ -563,9 +652,9 @@ class AlphaDevelopmentArtifactStore:
         """Keep an independently retained path to verified immutable input bytes.
 
         Sharing is opt-in and confined to one Host-bound workspace. A link's
-        staged bytes are checked before publication; unsupported filesystems
-        copy through the usual capacity-checked publisher. No artifact, receipt
-        or reader identity changes, and no existing file is replaced.
+        staged bytes are checked before publication. When the source cannot be
+        linked, its open file supplies the verified bytes for a capacity-checked
+        copy. An existing destination is independently admitted.
         """
         origin = source._path("current/" + category, content_hash, "bin")
         target = self._path("current/" + category, content_hash, "bin")
@@ -573,26 +662,77 @@ class AlphaDevelopmentArtifactStore:
             path.resolve().is_relative_to(self._sharing_workspace) for path in (origin, target)
         ):
             raise self._packed_readback_error("alpha_research.shared_input_outside_workspace")
-        payload = source._frozen_payload(category, content_hash)
+
         if self._packed_is_door(category):
+            payload = source._frozen_payload(category, content_hash)
             return self._publish_packed_bytes(category="current/" + category, payload=payload)
-        if target.exists() or self._sharing_workspace is None:
-            return self._publish_packed_bytes(category="current/" + category, payload=payload)
-        target.parent.mkdir(parents=True, exist_ok=True)
-        with staging_directory(target.parent, ".input-") as temporary:
-            staged = Path(temporary) / "payload"
+        if not origin.resolve().is_relative_to(source.root.parent):
+            raise self._packed_readback_error("alpha_research.frozen_input_path_outside_root")
+
+        proved: Stamp | None
+        with origin.open("rb") as opened:
+            if target.exists():
+                proved = self._prove_packed_file(origin, opened, content_hash)
+            else:
+                target.parent.mkdir(parents=True, exist_ok=True)
+                with staging_directory(target.parent, ".input-") as temporary:
+                    staged = temporary / "payload"
+                    sealed, linked = self._stage_packed_import(origin, opened, staged, content_hash)
+                    proved = sealed.stamp if linked else None
+                    try:
+                        # Windows rename refuses a held name, while POSIX link creates only
+                        # an absent name. The copy stage is already on the destination volume.
+                        if proved is None and os.name == "nt":
+                            staged.rename(target)
+                        else:
+                            os.link(staged, target)
+                    except FileExistsError:
+                        pass
+                    else:
+                        record_sealed_file(target, sealed, published=True)
+                        return content_hash
+            with target.open("rb") as held:
+                self._prove_packed_file(target, held, content_hash, proved=proved)
+        return content_hash
+
+    def _stage_packed_import(
+        self, origin: Path, opened: BinaryIO, staged: Path, content_hash: str
+    ) -> tuple[Sealed, bool]:
+        if self._sharing_workspace is not None:
             try:
                 os.link(origin, staged)
             except OSError:
-                return self._publish_packed_bytes(category="current/" + category, payload=payload)
-            if tagged_blake3(integrity_blake3(staged.read_bytes())) != content_hash:
+                pass
+            else:
+                source_stamp = file_read_stamp(opened)
+                with staged.open("rb") as handle:
+                    proved = self._prove_packed_file(staged, handle, content_hash)
+                if source_stamp != proved:
+                    raise self._packed_readback_error("alpha_research.frozen_input_content_invalid")
+                return Sealed(content_hash, proved), True
+        kept: list[bytes] = []
+        self._prove_packed_file(origin, opened, content_hash, kept=kept)
+        payload = kept[0]
+        self._packed_capacity(len(payload))
+        with span("write", "alpha_artifact"):
+            return seal_bytes(staged, payload, content_hash), False
+
+    def _prove_packed_file(
+        self,
+        path: Path,
+        handle: BinaryIO,
+        content_hash: str,
+        *,
+        proved: Stamp | None = None,
+        kept: list[bytes] | None = None,
+    ) -> Stamp:
+        stamp: Stamp = file_read_stamp(handle)
+        if not stamp[1] or stamp != proved:
+            with span("verify", "alpha_import_packed_body"):
+                digest = verified_file_digest(path, handle=handle, kept=kept)
+            if digest != content_hash or file_read_stamp(handle) != stamp:
                 raise self._packed_readback_error("alpha_research.frozen_input_content_invalid")
-            try:
-                # link, not replace: a concurrently present name must be proved.
-                os.link(staged, target)
-            except FileExistsError:
-                return self._publish_packed_bytes(category="current/" + category, payload=payload)
-        return content_hash
+        return stamp
 
     _packed_readback_error = AlphaDevelopmentArtifactReadbackError
 
@@ -603,8 +743,17 @@ class AlphaDevelopmentArtifactStore:
             "lifecycle-arrays",
         }
 
-    def _publish_lane(self, *, category: str, columns: Mapping[str, npt.NDArray[Any]]) -> str:
-        described = arrays.describe(columns)
+    def _publish_lane(
+        self,
+        *,
+        category: str,
+        columns: Mapping[str, npt.NDArray[Any]],
+        expected_hash: str | None = None,
+    ) -> str:
+        with span("hash", "alpha_publication_lane"):
+            described = arrays.describe(columns)
+        if expected_hash is not None and described.content_digest != expected_hash:
+            raise ValueError("alpha_research.fixed_alpha_row_axis_lane_invalid")
         history.keep_alpha_part(
             described.content_digest,
             category + "/parquet",
@@ -717,25 +866,26 @@ class AlphaDevelopmentArtifactStore:
         if not resolved.is_relative_to(self.root.parent):
             raise self._packed_readback_error("alpha_research.frozen_input_path_outside_root")
 
-        with span("read", "alpha_packed"):
-            payload, before, after = FileDigestTrust.read_snapshot(path)
-        if full_proof():
-            with span("hash", "alpha_packed"):
-                observed_hash = tagged_blake3(integrity_blake3(payload))
-        else:
-            observed_hash = content_hash
-        if (
-            observed_hash != content_hash
-            or len(payload) != before.st_size
-            or (before.st_dev, before.st_ino, before.st_size)
-            != (after.st_dev, after.st_ino, after.st_size)
-        ):
-            raise self._packed_readback_error("alpha_research.frozen_input_content_invalid")
+        with span("read", "alpha_packed"), path.open("rb") as handle:
+            stamp = file_read_stamp(handle)
+            if full_proof():
+                kept: list[bytes] = []
+                observed_hash = verified_file_digest(path, handle=handle, kept=kept)
+                payload = kept[0]
+            else:
+                observed_hash = content_hash
+                payload = handle.read()
+            if (
+                observed_hash != content_hash
+                or len(payload) != stamp[2]
+                or file_read_stamp(handle) != stamp
+            ):
+                raise self._packed_readback_error("alpha_research.frozen_input_content_invalid")
         identity = (
             str(resolved),
-            str(after.st_dev),
-            str(after.st_ino),
-            str(after.st_size),
+            str(stamp[0]),
+            str(stamp[1]),
+            str(stamp[2]),
             observed_hash,
             content_hash,
         )
@@ -790,16 +940,7 @@ class AlphaDevelopmentArtifactStore:
         )
         return cast(dict[str, object], json.loads(raw)), file_identity
 
-    def _verified_identity_json(
-        self,
-        *,
-        uri: str,
-        category: str,
-        identity_field: str,
-    ) -> tuple[bytes, tuple[str, ...]]:
-        """The exact verified bytes of one JSON file snapshot and its descriptor identity."""
-
-        content_hash = self._hash_from_uri(uri, category)
+    def _identity_json_source(self, category: str, content_hash: str) -> tuple[Path, Path]:
         target = self.root / category / f"{blake3_filename(content_hash)}.json"
         resolved = target.resolve()
         if not resolved.is_relative_to(self.root.parent):
@@ -810,11 +951,28 @@ class AlphaDevelopmentArtifactStore:
             resolved = target.resolve()
             if resolved != target or not resolved.is_relative_to(staged[0].folder):
                 raise AlphaDevelopmentArtifactReadbackError("Alpha JSON artifact is outside root")
+        return target, resolved
+
+    def _verified_identity_json(
+        self,
+        *,
+        uri: str,
+        category: str,
+        identity_field: str,
+        snapshot: _FileSnapshot | None = None,
+    ) -> tuple[bytes, tuple[str, ...]]:
+        """The exact verified bytes of one JSON file snapshot and its descriptor identity."""
+
+        content_hash = self._hash_from_uri(uri, category)
+        target, resolved = self._identity_json_source(category, content_hash)
 
         def verify() -> tuple[bytes, tuple[str, ...]]:
             try:
-                with span("read", "alpha_json"):
-                    raw, before, after = FileDigestTrust.read_snapshot(target)
+                if snapshot is None:
+                    with span("read", "alpha_json"):
+                        raw, before, after = FileDigestTrust.read_snapshot(target)
+                else:
+                    raw, before, after = snapshot
                 current = target.stat()
             except FileNotFoundError as error:
                 raise FileNotFoundError("Alpha JSON artifact is missing") from error
@@ -860,6 +1018,8 @@ class AlphaDevelopmentArtifactStore:
             )
             return raw, file_identity
 
+        if snapshot is not None:
+            return verify()
         return verified_source_value(
             ("alpha-identity-json", str(self.root), category, content_hash, identity_field),
             (target,),
@@ -875,6 +1035,7 @@ class AlphaDevelopmentArtifactStore:
         content_hash: str,
         identity_field: str,
         copy_mutable: bool = False,
+        snapshot: _FileSnapshot | None = None,
     ) -> tuple[_ModelT, tuple[str, ...]]:
         """Reuse complete immutable Python-mode validation of exact verified bytes.
 
@@ -889,11 +1050,14 @@ class AlphaDevelopmentArtifactStore:
             uri=self.uri(category, content_hash),
             category=category,
             identity_field=identity_field,
+            snapshot=snapshot,
         )
 
         def verify() -> tuple[_ModelT, tuple[str, ...]]:
             return cast(_ModelT, model.model_validate(json.loads(raw))), file_identity
 
+        if snapshot is not None:
+            return verify()
         return verified_request_value(
             (
                 "alpha-identity-model-python",
@@ -907,6 +1071,78 @@ class AlphaDevelopmentArtifactStore:
             nbytes=int(file_identity[3]),
             copy_mutable=copy_mutable,
             file_snapshot=file_identity,
+        )
+
+    def _read_lifecycle_json(
+        self,
+        model: type[_ModelT],
+        category: str,
+        content_hash: str,
+        identity_field: str,
+    ) -> _LifecycleSource[_ModelT]:
+        category = f"current/{category}"
+        if _lifecycle_file_memo() is None:
+            return _LifecycleSource(
+                self._read_identity_json(
+                    model,
+                    category=category,
+                    content_hash=content_hash,
+                    identity_field=identity_field,
+                )
+            )
+        # Every read of the file's bytes resolves it and holds it inside the root first (`admit`);
+        # a settled stamp the memo holds is answered without a read, so it resolves no path (a
+        # resolve per held read cost seconds per research Task).
+        path = self._document_path(self.root / category / f"{blake3_filename(content_hash)}.json")
+
+        def read() -> _FileSnapshot:
+            try:
+                with span("read", "alpha_json"):
+                    return FileDigestTrust.read_snapshot(path)
+            except FileNotFoundError as error:
+                raise FileNotFoundError("Alpha JSON artifact is missing") from error
+
+        def verify(snapshot: _FileSnapshot) -> _ModelT:
+            with full_content_proof():
+                value, _ = self._read_identity_json_with_identity(
+                    model,
+                    category=category,
+                    content_hash=content_hash,
+                    identity_field=identity_field,
+                    snapshot=snapshot,
+                )
+            return value
+
+        return _verified_lifecycle_source(
+            (self.root, category, content_hash, identity_field, model),
+            path,
+            read,
+            verify,
+            lambda snapshot: tagged_blake3(integrity_blake3(snapshot[0])),
+            lambda: self._identity_json_source(category, content_hash),
+        )
+
+    def _read_lifecycle_import(self, content_hash: str) -> _LifecycleSource[AlphaEstimatorContent]:
+        def verify(payload: bytes | memoryview) -> AlphaEstimatorContent:
+            return cast(AlphaEstimatorContent, AlphaEstimatorContent.model_validate_json(payload))
+
+        def read() -> bytes | memoryview:
+            with full_content_proof():
+                return self._frozen_payload("imported-models", content_hash)
+
+        if _lifecycle_file_memo() is None:
+            payload = (
+                self._frozen_payload("imported-models", content_hash) if file_trust() else read()
+            )
+            return _LifecycleSource(verify(payload))
+
+        return _verified_lifecycle_source(
+            (self.root, "imported-models", content_hash),
+            self._packed_source_path("imported-models", content_hash),
+            read,
+            verify,
+            # The packed reader has already proved its content address.
+            lambda _: content_hash,
         )
 
     def _publish(self, category: str, value: BaseModel, identity_field: str) -> str:
@@ -1250,17 +1486,25 @@ class AlphaDevelopmentArtifactStore:
             or artifact_hash != surface.artifact_hash
         ):
             raise ValueError("ALPHA_CAMPAIGN_PREDICTION_IDENTITY_MISMATCH")
-        table = pa.table(
-            {
-                "row_id": pa.array(surface.validation_row_ids, type=pa.string()),
-                "prediction": pa.array(values, type=pa.float64()),
-            }
-        )
+        row_ids = pa.array(surface.validation_row_ids, type=pa.string())
+        if row_ids.null_count:
+            raise ValueError("ALPHA_CAMPAIGN_PREDICTION_IDENTITY_MISMATCH")
+        table = pa.table({"row_id": row_ids, "prediction": pa.array(values, type=pa.float64())})
 
-        history.keep_alpha_part(
-            artifact_hash, "development/campaign/prediction-surfaces", history.parquet_body(table)
+        written: str | None = None
+
+        def accept_write(digest: str) -> None:
+            nonlocal written
+            written = digest
+
+        kept = history.keep_alpha_part(
+            artifact_hash,
+            "development/campaign/prediction-surfaces",
+            history.parquet_body(table),
+            when_written=accept_write,
         )
-        self.load_campaign_prediction_surface(evidence=evidence)
+        if written != kept:
+            self.load_campaign_prediction_surface(evidence=evidence)
         return self.uri("development/campaign/prediction-surfaces", artifact_hash)
 
     def load_campaign_prediction_surface(
@@ -1271,13 +1515,14 @@ class AlphaDevelopmentArtifactStore:
             alpha_campaign_prediction_artifact_hash,
         )
 
-        table = arrays.parquet_table(
-            self._score_body(
-                evidence.prediction_artifact_hash,
-                "development/campaign/prediction-surfaces",
-                "Alpha campaign prediction surface",
+        with span("serialize", "alpha_prediction_readback"):
+            table = arrays.parquet_table(
+                self._score_body(
+                    evidence.prediction_artifact_hash,
+                    "development/campaign/prediction-surfaces",
+                    "Alpha campaign prediction surface",
+                )
             )
-        )
         if table.column_names != ["row_id", "prediction"]:
             raise AlphaDevelopmentArtifactReadbackError(
                 "Alpha campaign prediction surface schema is invalid"
@@ -1440,20 +1685,14 @@ class AlphaDevelopmentArtifactStore:
         ):
             raise ValueError("alpha_research.panel_score_authority_group_invalid")
         for fold, payload in zip(row_axis_receipt.folds, row_axis_lane_payloads, strict=True):
-            if (
-                len(payload) != fold.row_count * np.dtype(fold.listing_position_dtype).itemsize
-                or tagged_blake3(integrity_blake3(payload)) != fold.listing_position_lane_hash
-                or self._publish_lane(
-                    category=FIXED_ALPHA_ROW_AXIS_LANE_CATEGORY,
-                    columns={
-                        "listing_position": np.frombuffer(
-                            payload, dtype=np.dtype(fold.listing_position_dtype)
-                        )
-                    },
-                )
-                != fold.listing_position_lane_hash
-            ):
+            dtype = np.dtype(fold.listing_position_dtype)
+            if len(payload) != fold.row_count * dtype.itemsize:
                 raise ValueError("alpha_research.fixed_alpha_row_axis_lane_invalid")
+            self._publish_lane(
+                category=FIXED_ALPHA_ROW_AXIS_LANE_CATEGORY,
+                columns={"listing_position": np.frombuffer(payload, dtype=dtype)},
+                expected_hash=fold.listing_position_lane_hash,
+            )
         self._publish_identity_json(
             category=FIXED_ALPHA_ROW_AXIS_RECEIPT_CATEGORY,
             value=row_axis_receipt,
@@ -1868,44 +2107,92 @@ class AlphaDevelopmentArtifactStore:
             self._write_document(pointer, self._json_bytes(payload))
         return sidecar
 
-    @spanned("verify", "model_fit_sidecar")
     def load_model_fit_sidecar(
         self,
         operation_binding_hash: str,
+        *,
+        copy_estimator: bool = True,
     ) -> tuple[AlphaModelFitSidecar, AlphaEstimatorContent, AlphaFitProvenanceReceipt]:
-        """Verify the model fit sidecar and the two artifacts it binds."""
-        scope = _SIDECAR_SCOPE.get()
-        key = (str(self.root), operation_binding_hash)
-        if scope is not None and key in scope:
-            kept_sidecar, kept_estimator, kept_provenance = scope[key]
-            return kept_sidecar, copy.deepcopy(kept_estimator), kept_provenance
+        """Verify the fit evidence. Callers borrowing the estimator must leave it unchanged."""
+        sidecar, estimator, provenance, _ = self._read_model_fit_sidecar(operation_binding_hash)
+        if copy_estimator and _lifecycle_file_memo() is not None:
+            estimator = copy.deepcopy(estimator)
+        return sidecar, estimator, provenance
+
+    def _read_model_fit_sidecar(
+        self,
+        operation_binding_hash: str,
+    ) -> tuple[
+        AlphaModelFitSidecar, AlphaEstimatorContent, AlphaFitProvenanceReceipt, tuple[object, ...]
+    ]:
         pointer = self._model_fit_sidecar_path(operation_binding_hash)
-        if not pointer.is_file():
-            raise AlphaDevelopmentArtifactReadbackError("model fit sidecar is unavailable")
-        payload = json.loads(pointer.read_text(encoding="utf-8"))
-        sidecar = AlphaModelFitSidecar.model_validate(payload)
-        if sidecar.operation_binding_hash != operation_binding_hash:
-            raise AlphaDevelopmentArtifactReadbackError("model fit sidecar operation changed")
-        # Its payload is a plain dict, so the verified estimator is kept once and each load
-        # gets its own copy (5 us) instead of re-validating about 750 KB of model text.
-        estimator, _ = self._read_identity_json_with_identity(
+        key = (self.root, operation_binding_hash)
+
+        def parse(raw: str | bytes) -> AlphaModelFitSidecar:
+            payload = json.loads(raw)
+            sidecar = cast(AlphaModelFitSidecar, AlphaModelFitSidecar.model_validate(payload))
+            if sidecar.operation_binding_hash != operation_binding_hash:
+                raise AlphaDevelopmentArtifactReadbackError("model fit sidecar operation changed")
+            return sidecar
+
+        def snapshot() -> _FileSnapshot:
+            if not pointer.is_file():
+                raise AlphaDevelopmentArtifactReadbackError("model fit sidecar is unavailable")
+            return FileDigestTrust.read_snapshot(pointer)
+
+        def verify(raw: _FileSnapshot) -> AlphaModelFitSidecar:
+            payload, before, after = raw
+            if len(payload) != before.st_size or (
+                before.st_dev,
+                before.st_ino,
+                before.st_size,
+                before.st_mtime_ns,
+                before.st_ctime_ns,
+            ) != (after.st_dev, after.st_ino, after.st_size, after.st_mtime_ns, after.st_ctime_ns):
+                raise AlphaDevelopmentArtifactReadbackError("model fit sidecar changed during read")
+            return parse(payload.decode("utf-8"))
+
+        if _lifecycle_file_memo() is None:
+            if not pointer.is_file():
+                raise AlphaDevelopmentArtifactReadbackError("model fit sidecar is unavailable")
+            bound = _LifecycleSource(parse(pointer.read_text(encoding="utf-8")))
+        else:
+            bound = _verified_lifecycle_source(
+                ("fit-pointer", *key),
+                pointer,
+                snapshot,
+                verify,
+                lambda raw: tagged_blake3(integrity_blake3(raw[0])),
+            )
+        sidecar = bound.value
+        estimator = self._read_lifecycle_json(
             AlphaEstimatorContent,
-            category="current/model-estimator-content",
-            content_hash=sidecar.estimator_content_hash,
-            identity_field="content_hash",
-            copy_mutable=True,
+            "model-estimator-content",
+            sidecar.estimator_content_hash,
+            "content_hash",
         )
-        provenance = self._load(
+        provenance = self._read_lifecycle_json(
+            AlphaFitProvenanceReceipt,
             "model-fit-provenance",
             sidecar.fit_provenance_hash,
             "provenance_hash",
-            AlphaFitProvenanceReceipt,
         )
+        proofs = bound.proof, estimator.proof, provenance.proof
+        verify_lifecycle_binding(
+            ("fit-sidecar", *key, sidecar.sidecar_hash),
+            proofs,
+            lambda: self._verify_model_fit_sidecar(estimator.value, provenance.value),
+        )
+        return sidecar, estimator.value, provenance.value, proofs
+
+    @spanned("verify", "model_fit_sidecar")
+    def _verify_model_fit_sidecar(
+        self,
+        estimator: AlphaEstimatorContent,
+        provenance: AlphaFitProvenanceReceipt,
+    ) -> None:
         if provenance.estimator_content_hash != estimator.content_hash:
             raise AlphaDevelopmentArtifactReadbackError("model fit sidecar content changed")
-        if scope is not None:
-            scope[key] = (sidecar, copy.deepcopy(estimator), provenance)
-        return sidecar, estimator, provenance
 
     def publish_surface(self, value: AlphaDevelopmentSurfaceManifest) -> str:
         return self._publish("development-surfaces", value, "surface_hash")
@@ -2894,6 +3181,7 @@ class AlphaDevelopmentArtifactStore:
         self,
         value: str,
     ) -> AlphaDevelopmentEstimatorState:
+        """Read an estimator state and verify the evidence that binds its fit."""
         result = self._load(
             "development-estimator-states",
             value,
@@ -2934,7 +3222,7 @@ class AlphaDevelopmentArtifactStore:
                     "Alpha development fit evidence binding changed"
                 )
             sidecar, estimator, provenance = self.load_model_fit_sidecar(
-                evidence.execution_binding_hash
+                evidence.execution_binding_hash, copy_estimator=False
             )
             if (
                 sidecar.estimator_content_hash != evidence.estimator_content_hash

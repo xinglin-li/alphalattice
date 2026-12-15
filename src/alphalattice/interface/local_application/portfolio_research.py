@@ -143,6 +143,7 @@ PERSON_ONLY: Final[frozenset[str]] = frozenset(
         "FEATURE_DEACTIVATE",
         "RESEARCH_UPDATE_AUTOMATION_CONFIGURE",
         "STRATEGY_ACTIVATE",
+        "STRATEGY_ACTIVATE_RUN",
         "STRATEGY_DEACTIVATE",
     }
 )
@@ -166,6 +167,7 @@ FIRST_USE_STEPS: Final[frozenset[str]] = frozenset(
         "DATA_ISSUE_CONFIRM",
         "DATA_CHANGE_CONFIRM",
         "STRATEGY_ACTIVATE",
+        "STRATEGY_ACTIVATE_RUN",
     }
 )
 """The person's steps a first-use goal delegates to the agent that runs it (OP19):

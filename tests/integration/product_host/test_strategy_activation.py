@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import gc
 import json
+import logging
 import time
 from collections import Counter
 from collections.abc import Callable
@@ -55,13 +56,17 @@ from tests.portfolio_strategy_lab.activated_copy import (
     end_preparation_goal,
     forward_copy,
     lifecycle_settled,
-    with_lifecycle,
 )
 from tests.portfolio_strategy_lab.activation_review_support import (
     activation_cli,
     publish_activation_review,
 )
-from tests.portfolio_strategy_lab.host_requests import _json, _request
+from tests.portfolio_strategy_lab.host_requests import (
+    _activation_result,
+    _json,
+    _request,
+    with_lifecycle,
+)
 from tests.workspace_maintenance.local_data_provider import HeldDataProvider
 
 HELD_DATA_CLOCK = datetime(2026, 9, 11, tzinfo=UTC)
@@ -285,13 +290,7 @@ def test_a_reviewed_research_book_runs_forward_when_a_person_activates_it(
             # Activation proves each observation part once, in its admission's check; the grant
             # binds the ids the observations' snapshot names.
             counted.setattr(AlphaCurrentArtifactStore, "load_frozen_observations", decoded_all)
-            activated = _json(
-                live,
-                "/api/strategy/activate",
-                method="POST",
-                payload={"task_id": book},
-                timeout=300.0,
-            )
+            activated = _activation_result(live, book)
         assert activated["status"] == "ACTIVATED", activated
         assert set(activated["stage_seconds"]) == {"book", "models", "seed", "checkpoint", "bind"}
         assert activated["review_standing"] == review_standing
@@ -819,7 +818,10 @@ def test_a_selected_portfolio_book_runs_in_daily_and_refuses_missing_risk(
 
         with monkeypatch.context() as counting:
             counting.setattr(ContentAddressedStore, "load_model", counted)
-            activated = request({"operation": "STRATEGY_ACTIVATE", "task_id": book["task_id"]})
+            activated = _activation_result(
+                live,
+                lambda _: request({"operation": "STRATEGY_ACTIVATE", "task_id": book["task_id"]}),
+            )
             assert activated["status"] == "ACTIVATED", activated
             first_update = activated["update"]
             assert first_update["plan"]["status"] == "PLANNED", first_update
@@ -1007,6 +1009,87 @@ def test_installed_strategy_dates_follow_sealed_records_on_the_cli(
             book["book_sessions_after_cutoff"]["first_session"]
             == (day + timedelta(days=1)).isoformat()
         )
+
+
+_BALANCED, _RETURN = "BALANCED_G2_G6_EQUAL_CAPITAL", "RETURN_G6_MU_ONLY"
+
+
+@pytest.mark.proves("product_host.a_daily_continues_what_runs_forward")
+@pytest.mark.untyped_failure  # one row plants an untyped failure to count its incident
+@pytest.mark.parametrize(
+    "active",
+    ((_BALANCED,), (_RETURN,), True, ()),
+    ids=("research-book", "installed-package", "both", "none"),
+)
+def test_the_daily_reads_and_continues_what_runs_forward(
+    tmp_path, capsys, monkeypatch, caplog, active
+):
+    """Whichever book a person activated, the Daily's first read names it, the update with no
+    package continues it, and another package's update names it. Each record here is sealed as
+    every activation route seals it, by the types a pre-change activation used: no recovery."""
+    from alphalattice.control.product_host.composition.entry import main as cli
+    from tests.portfolio_strategy_lab.strategy_dates_support import date_host
+
+    monkeypatch.delenv("CODEX_THREAD_ID", raising=False)
+    monkeypatch.delenv("CLAUDE_CODE_SESSION_ID", raising=False)
+    running = (_BALANCED, _RETURN) if active is True else active
+
+    def read(*argv: str) -> tuple[int, dict[str, Any]]:
+        code = cli(["--workspace", str(live.workspace), "--view", "full", *argv])
+        return code, json.loads(capsys.readouterr().out.strip().splitlines()[-1])
+
+    def update(package: str) -> dict[str, str]:
+        return {"operation": "RESEARCH_UPDATE_PLAN", "strategy_package_id": package}
+
+    with date_host(tmp_path / "workspace", active=active) as live:
+        _code, shown = read("workspace", "show")
+        assert shown["data"]["runs_forward"] == [
+            {"strategy_package_id": p, "status": "ACTIVE"} for p in running
+        ]
+        owner, planned = live.operations.research_updates, []
+        plan = owner.plan
+        monkeypatch.setattr(owner, "plan", lambda p, t=None: planned.append(p) or plan(p, t))
+        _code, unnamed = read("research-update", "plan")
+        assert planned == list(running[:1] if len(running) == 1 else ()), unnamed
+        if len(running) == 1:  # continued: what refuses it now is its own update's state
+            assert unnamed["failure_code"] != "portfolio_update.not_installed", unnamed
+            idle = {_BALANCED, _RETURN} - set(running)
+            code, other = read("research-update", "plan", "--package", *idle)
+            assert code == 2 and other["failure_code"] == "portfolio_update.not_installed"
+            assert other["data"]["next_requests"]["update"] == update(running[0])
+            assert f"`{running[0]}` runs forward" in other["data"]["detail"]
+            # An untyped failure is projected once: one incident logged, and only the
+            # not-running refusal reads what runs forward.
+            reads: list[int] = []
+            monkeypatch.setattr(
+                live.operations.activations, "running", lambda: reads.append(1) or running
+            )
+
+            def lost(_package: str, _target: object = None) -> dict[str, object]:
+                raise FileNotFoundError("a sealed record went missing")
+
+            monkeypatch.setattr(owner, "plan", lost)
+            caplog.clear()
+            with caplog.at_level(logging.ERROR, logger="alphalattice.local_web"):
+                _code, broken = read("research-update", "plan", "--package", running[0])
+            incident = broken["failure_code"].rpartition(":")[2]
+            assert broken["failure_code"].startswith("research_update.refused:FileNotFoundError")
+            logged = [r for r in caplog.records if incident in r.getMessage()]
+            assert len(logged) == 1 and reads == [], (logged, reads)
+        elif running:
+            assert unnamed["failure_code"] == "research_update.strategy_package_required"
+            assert unnamed["data"]["strategy_package_ids"] == list(running)
+            assert unnamed["data"]["next_requests"] == {f"plan:{p}": update(p) for p in running}
+        else:
+            assert unnamed["failure_code"] == "portfolio_update.not_installed", unnamed
+            assert unnamed["data"]["next_requests"] == {
+                f"books:{p}": {"operation": "CONTROLS", "strategy_package_id": p}
+                for p in (_BALANCED, _RETURN)
+            }
+    # A book already running is refused toward its update, which continues it unnamed.
+    assert explain("strategy_activation.already_active")["next_requests"] == {
+        "update": {"operation": "RESEARCH_UPDATE_PLAN"}
+    }
 
 
 @pytest.mark.parametrize("gap", ("missing", "undated"))
@@ -1424,7 +1507,7 @@ def test_an_update_stopped_for_its_audit_resumes_as_itself_once_the_audit_is_con
     clock = [datetime(2026, 9, 11, 23, 5, tzinfo=UTC)]
     provider = working_membership_provider(book_under_review)
     provider.unavailable = False
-    provider.restate_held_bar("SAA")
+    provider.restate_held_price("SAA")
     with forward_copy(
         tmp_path,
         monkeypatch,
@@ -1634,6 +1717,17 @@ def test_a_plan_answers_the_update_that_waits_and_a_cancelled_one_leaves_a_way_o
         code, planned = cli("research-update", "plan", "--package", PACKAGE, "--output", str(plan))
         assert code == 0, planned
         task = planned["data"]["in_flight"]["task_id"]
+        # A Daily's first read, in the bounded default view, names the book that runs forward,
+        # and the update with no package named answers that book's same update.
+        shell = ["--workspace", str(live.workspace), "workspace", "show"]
+        assert main(shell, serve=lambda _: 99) == 0
+        shown = json.loads(capsys.readouterr().out.strip().splitlines()[-1])
+        assert shown["data"]["runs_forward"] == [
+            {"strategy_package_id": PACKAGE, "status": "ACTIVE"}
+        ], shown.get("omitted_sections")
+        code, unnamed = cli("research-update", "plan")
+        assert code == 0, unnamed
+        assert unnamed["data"]["update_plan_hash"] == planned["data"]["update_plan_hash"]
         code, deferred = cli("research-update", "show", "--task", task)
         retry = deferred["data"].get("retry_after_at")
         seen = with_lifecycle(deferred, registry, task)
@@ -1941,12 +2035,7 @@ def test_activation_over_the_real_storage_cap_is_a_worded_http_refusal(
 
         with monkeypatch.context() as failed:
             failed.setattr(activation, "activate", allocation_refused)
-            response = _json(
-                live,
-                "/api/strategy/activate",
-                method="POST",
-                payload={"task_id": str(book.task_id)},
-            )
+            response = _activation_result(live, str(book.task_id))
         assert response["status"] == "REFUSED"
         assert response["failure_code"] == "execution.memory_allocation_refused"
         with sparse_capacity_ballast(live.workspace, cap_bytes=cap) as ballast:
@@ -2005,12 +2094,7 @@ def test_activation_over_the_real_storage_cap_is_a_worded_http_refusal(
             )
             failed.setattr(research_workspace, "read_research_workspace_manifest", read_manifest)
             failed.setattr(activation, "dates", allocation_refused)
-            response = _json(
-                live,
-                "/api/strategy/activate",
-                method="POST",
-                payload={"task_id": str(book.task_id)},
-            )
+            response = _activation_result(live, str(book.task_id))
         assert not manifest_readback_due
         published = read_research_workspace_manifest(live.workspace)
         assert published.decision_updates

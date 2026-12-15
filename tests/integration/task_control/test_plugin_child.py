@@ -41,6 +41,7 @@ from alphalattice.protocols.plugin_contract import (
     ExecutionContext,
     ExecutionMode,
     Lease,
+    ReceiptStatus,
 )
 
 TEST_SOURCE = "src/alphalattice/control/task_control/plugin_child.py"
@@ -449,3 +450,46 @@ def _label_form(
     assert "(ML;ID;NW;;;LW)" in _descriptor(staging / "made-by-the-child.parquet", 0x10)
     plugin_guard.clear_labels(str(staging))
     assert "LW" not in _descriptor(staging / "made-by-the-child.parquet", 0x10)
+
+
+@pytest.mark.proves("task_control.a_held_plugin_child_speaks_its_start_and_holds_on_its_request")
+@pytest.mark.parametrize("ending", ["owner-release", "tree-kill", "lease-end"])
+def test_a_held_child_says_it_started_and_holds_until_its_tree_ends(
+    tmp_path: Path, ending: str
+) -> None:
+    """A held child's started notification arrives while it runs, and it holds on its open
+    request stream until its owner's `started` returns, which releases it to answer, a cancel
+    sent from `started` ends its tree, or its lease's timeout does while `started` still runs."""
+    import threading
+    from uuid import uuid4
+
+    from alphalattice.control.product_host.plugins.authoring import cancel_seconds
+
+    staging, data = tmp_path / "staging", tmp_path / "data"
+    staging.mkdir()
+    data.mkdir()
+    invocation = SPEC.invoke({"window": 3}, READ)
+    timeout_ms = 4_000 if ending == "lease-end" else SPEC.lease.timeout_ms
+    context = ExecutionContext(
+        invocation_id=uuid4(),
+        catalog_snapshot_id=invocation.catalog_snapshot_id,
+        readonly_data_root=data,
+        staging_dir=staging,
+        lease=SPEC.lease.model_copy(update={"network": False, "timeout_ms": timeout_ms}),
+    )
+    plugin = GuardedPlugin(
+        "quick:run", {"quick.py": b"def run(p, c):\n    return {}\n"}, invocation
+    )
+    if ending == "owner-release":  # released once `started` returns, it answers well before
+        heard: list[int] = []  # its lease's timeout
+        receipt = plugin(context, started=lambda: heard.append(1))
+        assert (heard, receipt.status) == ([1], ReceiptStatus.OK)
+    elif ending == "tree-kill":  # cancelled at its started signal, it settles once its tree ends
+        seconds = cancel_seconds(plugin, context)
+        assert seconds is not None and seconds < timeout_ms / 1000
+    else:  # its owner still acting at `started`: it holds until its lease's timeout
+        owner_done = threading.Event()
+        with pytest.raises(StagingRefused) as refused:
+            plugin(context, started=lambda: owner_done.wait(timeout_ms / 1000 * 2))
+        owner_done.set()
+        assert refused.value.code == "task_control.plugin_lease_timeout"

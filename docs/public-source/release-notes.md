@@ -1,7 +1,30 @@
 # AlphaLattice release notes
-Last checked: 2026-12-08 against 0.2.12
+Last checked: 2026-12-15 against 0.2.13
 
-Latest released version: [0.2.12](#0212). Earlier measurements describe their own versions.
+Latest released version: [0.2.13](#0213). Earlier measurements describe their own versions.
+
+## 0.2.13
+
+**AlphaLattice 0.2.13 takes a new user from an empty folder to the committee's report on the full universe in 33.5 minutes with Claude Code and Claude Haiku, against 0.2.12's 37.4 to 41.1, for $1.61 of agent usage against $2.43 to $2.47. The next-day Daily reaches reviewed positions in 10.1 minutes for $0.31, against 0.2.12's 13.1 minutes. Codex with GPT-6 Luna now runs the same journey too, at about 40% of the price and more slowly: $0.78 for first use and the Daily together, against Haiku's $1.92, 64.8 minutes to the first report.**
+
+### Measured on one Windows desktop
+
+| | 0.2.13, Claude Code with Haiku | 0.2.13, Codex with GPT-6 Luna | 0.2.12, Claude Code with Haiku |
+| --- | --- | --- | --- |
+| First use, to the committee's report | 33.5 min | 64.8 min | 37.4 to 41.1 min |
+| AlphaLattice's own share of first use | 22.5 min | not separated | 23.4 to 24.6 min |
+| Agent usage, first use | $1.61 | $0.78 with the Daily | $2.43 to $2.47 |
+| The next-day Daily, to reviewed positions | 10.1 min, $0.31 | 31.5 min | 13.1 min |
+| Peak resident memory, the run's processes | 4.71 GB | not measured | 5.03 GB |
+
+These runs used release-candidate builds of 0.2.13, online, in a new folder, with no outside help. Choose Claude Code with Haiku for speed, or Codex with GPT-6 Luna for price; both keep their reasoning effort as shipped.
+
+AlphaLattice 0.2.13 opens a 0.2.12 or 0.2.11 data root and research workspace in place.
+See [Upgrading](upgrading.md#upgrade-from-0212) for the steps.
+
+### Corrected
+
+- `answer:COMMITTEE_READ.discussion_closes_at` is a string or null, and `answer:COMMITTEE_READ.verdict` an object or null: their non-null declarations were never true on the wire: the Host sends null before the stances are revealed and before a verdict.
 
 ## 0.2.12
 

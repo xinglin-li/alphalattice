@@ -1,0 +1,90 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "alternative_evidence.canonicalization_binding",
+   "predecessor": "blake3:2d4c16820acf614b196f27a4f09c387ebdae1bc3c6c366ab341ef77ae981aaf1",
+   "successor": "blake3:f6944d616d0fd256a4cb49bcbf07e4924180c42939f2f879c4b12521d1d0c94f",
+   "change": "Reuse verified Risk and Evidence digests within each task",
+   "reason": "Only the code fingerprints of the risk study and Evidence readers move, each with its recorded successor; every stored result, model and answer reads equal (47,374 records), so a user's existing workspace keeps its results and needs no migration"
+  },
+  {
+   "role": "portfolio_strategy_lab.public_path",
+   "predecessor": "blake3:5243be92194d4e88a53c2892c4aee7637f3e88e7cf9c59a8009f70218f27cb00",
+   "successor": "blake3:b6879be76ef4261f59a2a0d751f1abb6618ac09cf50a2886c6114842cc65e782",
+   "change": "Reuse verified Risk and Evidence digests within each task",
+   "reason": "Only the code fingerprints of the risk study and Evidence readers move, each with its recorded successor; every stored result, model and answer reads equal (47,374 records), so a user's existing workspace keeps its results and needs no migration"
+  },
+  {
+   "role": "product_host.conditional_decision_advancement",
+   "predecessor": "blake3:7cdbe3f85f36015bb5542f7ee896ab81907f0764e22c1397c40ebbcabfdd4d97",
+   "successor": "blake3:654b4cd654a67add2ae74b3d4a0d59b9b87ff9bf0c77e7a7e87b79a48ac9597a",
+   "change": "Reuse verified Risk and Evidence digests within each task",
+   "reason": "Only the code fingerprints of the risk study and Evidence readers move, each with its recorded successor; every stored result, model and answer reads equal (47,374 records), so a user's existing workspace keeps its results and needs no migration"
+  },
+  {
+   "role": "product_host.portfolio_updates",
+   "predecessor": "blake3:2ed8e4aefbbbc583b41fbf40664df3f36af75cbf2564ef9f3e837be0a1f4004b",
+   "successor": "blake3:bdf8370cb2764b02e0326f152402a9f720c7eae0024f1d6dc7053a2f13439755",
+   "change": "Reuse verified Risk and Evidence digests within each task",
+   "reason": "Only the code fingerprints of the risk study and Evidence readers move, each with its recorded successor; every stored result, model and answer reads equal (47,374 records), so a user's existing workspace keeps its results and needs no migration"
+  },
+  {
+   "role": "product_host.research_strategy_preparation",
+   "predecessor": "blake3:003c60f336b858645fdc5e068b14c4a0cfa5acf9c24182bda2a216f864f427f2",
+   "successor": "blake3:3453d88118c6732c76b1f89fd2d6bd577179064430629856d02c71df6fb8a3bb",
+   "change": "Reuse verified Risk and Evidence digests within each task",
+   "reason": "Only the code fingerprints of the risk study and Evidence readers move, each with its recorded successor; every stored result, model and answer reads equal (47,374 records), so a user's existing workspace keeps its results and needs no migration"
+  },
+  {
+   "role": "product_host.strategy_calibration",
+   "predecessor": "blake3:8f54d28c4a98c189d88f8f846d9d82b66da98c8a8405cd6fd9856feb13170e8b",
+   "successor": "blake3:cdfa68350e579cad4621f7491dc86eec2612512106e231a0dacef7ffa1c05679",
+   "change": "Reuse verified Risk and Evidence digests within each task",
+   "reason": "Only the code fingerprints of the risk study and Evidence readers move, each with its recorded successor; every stored result, model and answer reads equal (47,374 records), so a user's existing workspace keeps its results and needs no migration"
+  },
+  {
+   "role": "research_experiment.portfolio.policy-development.implementation",
+   "predecessor": "blake3:71cc3878b40df57e390d7cc16bf6a0b046dc59109b57d28be24c7188141c683c",
+   "successor": "blake3:9498ae11abfcbf0bb03e6959ed3c2ed88d1cb4f3b800651f2782b332ae386287",
+   "change": "Reuse verified Risk and Evidence digests within each task",
+   "reason": "Only the code fingerprints of the risk study and Evidence readers move, each with its recorded successor; every stored result, model and answer reads equal (47,374 records), so a user's existing workspace keeps its results and needs no migration"
+  },
+  {
+   "role": "research_experiment.risk.covariance-development.implementation",
+   "predecessor": "blake3:e01ecf5a043fafb393437396ce60b5f3b4ecdff6c1d5d427d8d1cb5cc8605f6e",
+   "successor": "blake3:c6ecaf8d6932b4d47b1936c0c3fe8c07b7ea747a724516918fa2a710ff3123a6",
+   "change": "Reuse verified Risk and Evidence digests within each task",
+   "reason": "Only the code fingerprints of the risk study and Evidence readers move, each with its recorded successor; every stored result, model and answer reads equal (47,374 records), so a user's existing workspace keeps its results and needs no migration"
+  },
+  {
+   "role": "risk_research.estimator.risk-covariance-diagonal-shrunk-ledoit-wolf",
+   "predecessor": "blake3:a0e3756862a14fc5bd409eb064629a6554b81acc2638a99af23586a2cabd8094",
+   "successor": "blake3:4b8a6082efca934eb1428122800105f24a0cad5f8ea08caf12b5ab0cf985dcfb",
+   "change": "Reuse verified Risk and Evidence digests within each task",
+   "reason": "Only the code fingerprints of the risk study and Evidence readers move, each with its recorded successor; every stored result, model and answer reads equal (47,374 records), so a user's existing workspace keeps its results and needs no migration"
+  },
+  {
+   "role": "risk_research.estimator.risk-covariance-ewma-standardized-ledoit-wolf",
+   "predecessor": "blake3:dcca2bef35bb8f83594c0124a199895d4a70c6d18d782d75ee317affd977965d",
+   "successor": "blake3:5642c787d6785eb3eea50c3678f111b3991177b9c1bfe28270e6741b01a9f39b",
+   "change": "Reuse verified Risk and Evidence digests within each task",
+   "reason": "Only the code fingerprints of the risk study and Evidence readers move, each with its recorded successor; every stored result, model and answer reads equal (47,374 records), so a user's existing workspace keeps its results and needs no migration"
+  },
+  {
+   "role": "risk_research.estimator.risk-covariance-fast-slow-ledoit-wolf",
+   "predecessor": "blake3:773dc246efbcb15462bc23f025c6a0a32b49be2b88406a936e204c91768b46ac",
+   "successor": "blake3:8aaf0c20d738b863551f1c2ad7887705731c81fa4048bb9b9b0202825ba3cd19",
+   "change": "Reuse verified Risk and Evidence digests within each task",
+   "reason": "Only the code fingerprints of the risk study and Evidence readers move, each with its recorded successor; every stored result, model and answer reads equal (47,374 records), so a user's existing workspace keeps its results and needs no migration"
+  },
+  {
+   "role": "risk_research.estimator_catalog",
+   "predecessor": "blake3:dc5019819568430caf4053a93ce8cf5d6d92573635685da1a62e1e4340e86cfd",
+   "successor": "blake3:51afded111c658758300007f1b5a96c6906ba202d3ff2c35c5cc142de33c43ff",
+   "change": "Reuse verified Risk and Evidence digests within each task",
+   "reason": "Only the code fingerprints of the risk study and Evidence readers move, each with its recorded successor; every stored result, model and answer reads equal (47,374 records), so a user's existing workspace keeps its results and needs no migration"
+  }
+ ]
+}

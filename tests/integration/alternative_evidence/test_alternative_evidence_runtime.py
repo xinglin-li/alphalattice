@@ -576,6 +576,8 @@ def test_auto_reads_the_load_on_the_processors_it_may_use(monkeypatch: pytest.Mo
     monkeypatch.setattr(
         process_metrics, "psutil", module_view(process_metrics.psutil, cpu_percent=cpu_percent)
     )
+    # No Task runs here, so no kept reading another test's lease left answers in its place.
+    monkeypatch.setattr(process_metrics, "BUSY_SAMPLER", process_metrics.BusySampler())
     assert process_metrics.busy_logical_processors(0.0, processor_ids=(4, 5, 6, 7)) == 0.5
     capacity = process_metrics.runtime_machine_capacity().model_copy(
         update={"allowed_logical_processor_ids": (4, 5, 6, 7)}

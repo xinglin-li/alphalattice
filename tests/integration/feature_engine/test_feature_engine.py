@@ -4,7 +4,8 @@ from __future__ import annotations
 
 import json
 import math
-from contextlib import ExitStack
+from collections.abc import Iterator
+from contextlib import ExitStack, contextmanager
 from dataclasses import replace
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
@@ -480,16 +481,28 @@ def test_an_interrupted_first_load_is_discarded_and_its_column_built_again(
         persistence.assert_ready(catalog_hash)
 
     discarded: list[int] = []
+    deletion_statements = []
     discard = FeatureStateRepository.discard_part_rows
 
     def counted(self, part_hash, *, _connection):
-        discarded.append(discard(self, part_hash, _connection=_connection))
+        connection_type = type(_connection)
+        execute = connection_type.execute
+
+        def observe(connection, sql, *args, **kwargs):
+            if connection is _connection and "feature_daily_current" in sql:
+                deletion_statements.append(sql)
+            return execute(connection, sql, *args, **kwargs)
+
+        with monkeypatch.context() as scope:
+            scope.setattr(connection_type, "execute", observe)
+            discarded.append(discard(self, part_hash, _connection=_connection))
         return discarded[-1]
 
     monkeypatch.setattr(FeatureStateRepository, "discard_part_rows", counted)
     outcome = service.build(request, observed_at=NOW + timedelta(hours=2), refresh_sector=False)
     assert outcome.status is FeatureBuildStatus.COMPLETED, outcome
     assert discarded == [len(written)]
+    assert deletion_statements == ["DELETE FROM feature_daily_current WHERE catalog_hash = ?"]
     assert held.ledger.pending_first_load(column_hash) is None
     head = held.ledger.require_head(column_hash)
     assert head.transition_cursor == 1 and head.predecessor_head_hash == genesis.head_hash
@@ -1409,18 +1422,33 @@ def test_daily_append_reuses_closed_years_and_keeps_provenance_recovery_and_rete
     )
     whole_reads: list[str] = []
     factor_columns = set(manifest_one["safe_summary"]["factor_catalog_summary"])
-    read = PanelCatalogChunk.rows
+    read, held_reader = PanelCatalogChunk.rows, PanelCatalogChunk.value_reader
 
-    def counted_rows(part: PanelCatalogChunk, columns: list[str] | None = None) -> pa.Table:
+    def count_whole(part: PanelCatalogChunk, columns: list[str] | None) -> None:
         if (
             columns
             and columns[:2] == ["session_date", "listing_id"]
             and set(columns[2:]) == factor_columns
         ):
             whole_reads.append(part.binding.artifact_id)
+
+    def counted_rows(part: PanelCatalogChunk, columns: list[str] | None = None) -> pa.Table:
+        count_whole(part, columns)
         return read(part, columns)
 
+    # A part's rows are read by `rows` or through a held reader (its digest reader's included).
+    @contextmanager
+    def counted_reader(part: PanelCatalogChunk) -> Iterator[tuple[object, object]]:
+        with held_reader(part) as (proof, rows):
+
+            def counted(columns: list[str] | None) -> pa.Table:
+                count_whole(part, columns)
+                return rows(columns)
+
+            yield proof, counted
+
     monkeypatch.setattr(PanelCatalogChunk, "rows", counted_rows)
+    monkeypatch.setattr(PanelCatalogChunk, "value_reader", counted_reader)
     second, manifest_two = build_and_publish(
         workspace,
         manifest,

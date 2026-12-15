@@ -26,7 +26,7 @@ from alphalattice.foundation.data_layer.reading import experience, reading_sessi
 from alphalattice.foundation.market_data_ops.storage import world
 from alphalattice.protocols.actor_execution.contracts import ActorKind
 from tests.integration.research_program.test_program_execution import _FIXTURE, _workflow
-from tests.researcher_methodology_surface.real_workspace import RealRiskWorkspace
+from tests.researcher_methodology_surface.real_workspace import build_real_risk_workspace
 from tests.workspace_task_runner.task_control_support import task_contract
 
 TEST_SOURCE = "src/alphalattice/interface/local_application/trial_history.py"
@@ -34,11 +34,14 @@ TEST_SOURCE = "src/alphalattice/interface/local_application/trial_history.py"
 
 @pytest.mark.proves("local_application.research_runs_are_recorded_as_trials")
 def test_a_run_and_its_rerun_are_two_trials_of_one_selection_and_recipe(
-    real_risk_workspace: RealRiskWorkspace, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A rerun reusing a run's evidence is a trial without an artifact, and another run producing
     equal evidence is a trial with its own."""
     root = tmp_path / "data"
+    # Its own copy of the Risk workspace: the chunks it counts below are only the golden's and
+    # its own, never another test's writes into the shared session workspace (1208-W4-6).
+    real_risk_workspace = build_real_risk_workspace(tmp_path / "risk")
     document = load_authoring_document(_FIXTURE.read_text(encoding="utf-8"))
     workflow: Any = _workflow(real_risk_workspace, tmp_path)
     who = {"actor_kind": ActorKind.HUMAN, "actor_id": "researcher"}

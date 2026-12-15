@@ -42,6 +42,10 @@ LOCAL_COMMANDS = (
         offline=True,
     ),
     LocalCommand(
+        ("workbench", "link"),
+        "Get a fresh single-use link from the serving Host.",
+    ),
+    LocalCommand(
         ("activity", "wait"),
         "Wait, with no timer, for a Task or a goal's work to end or need you.",
     ),
@@ -73,6 +77,7 @@ LOCAL_COMMANDS = (
         fields=(
             ("--sentence", "objective"),
             ("--date", "target_date"),
+            ("--new-research", "new_research"),
             ("--dir", "bundle_root"),
             ("--package", "strategy_package_id"),
             ("--update", "update_task_id"),

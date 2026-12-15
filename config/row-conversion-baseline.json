@@ -2,8 +2,6 @@
   "schema": "alphalattice.row-conversion-baseline.v1",
   "rule": "devtools.architecture.row_crossings.conversions over src/alphalattice/; path::row-conversion[form] counts, single-record reads credited; lower only",
   "counts": {
-    "src/alphalattice/control/task_control/registry.py::row-conversion[fetchone-in-loop]": 1,
-    "src/alphalattice/control/task_control/upgrade.py::row-conversion[fetchone-in-loop]": 4,
     "src/alphalattice/control/task_control/upgrade.py::row-conversion[per-row-object]": 2,
     "src/alphalattice/foundation/data_layer/history_knowledge.py::row-conversion[execute-iteration]": 2,
     "src/alphalattice/foundation/data_layer/knowledge.py::row-conversion[per-row-object]": 3,

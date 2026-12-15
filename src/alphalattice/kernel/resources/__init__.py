@@ -17,6 +17,7 @@ from alphalattice.kernel.config import current as process_config
 
 from .caches import CacheBound, CacheRow, cache_bound, cache_register
 from .cpu_budget import (
+    BLAS_THREAD_CAP,
     CPU_BUDGET_FILE,
     EXECUTION_DIRECTORY,
     MAXIMUM_CPU_BUDGET,
@@ -27,6 +28,7 @@ from .cpu_budget import (
     budget_cores,
     current_allowed_logical_processors,
     logical_cpu_count,
+    native_thread_width,
     native_worker_thread_settings,
     parse_cpu_budget,
     read_cpu_budget,
@@ -43,6 +45,7 @@ from .numerical import (
 from .port import ResourceAmounts, ResourceLease, ResourcesPort
 
 __all__ = [
+    "BLAS_THREAD_CAP",
     "CPU_BUDGET_FILE",
     "EXECUTION_DIRECTORY",
     "MAXIMUM_CPU_BUDGET",
@@ -76,6 +79,7 @@ __all__ = [
     "logical_cpu_count",
     "native_thread_ceiling",
     "native_thread_settings",
+    "native_thread_width",
     "native_worker_thread_settings",
     "numerical_thread_counts",
     "numerical_thread_limit",
@@ -428,7 +432,7 @@ def bound_native_threads(requested: int) -> None:
     for name, value in native_thread_settings().items():
         text = (value or "").strip()
         width = int(text) if text.isdecimal() else 0
-        widths[name] = str(min(ceiling, width or ceiling))
+        widths[name] = str(native_thread_width(name, min(ceiling, width or ceiling)))
     declare_native_startup(Change("native-thread-budget", widths))
     arrow_pool = process_config().child_environment().get("ARROW_DEFAULT_MEMORY_POOL") or "system"
     declare_native_startup(Change("native-memory-pool", {"ARROW_DEFAULT_MEMORY_POOL": arrow_pool}))
@@ -570,6 +574,14 @@ class ResourceLeases:
         if _CURRENT.get() is lease:
             _CURRENT.set(replacement)
         return replacement
+
+    def resume(self, released: ResourceLease, request: ResourceAmounts) -> ResourceLease:
+        """Grant a holder that gave its lease back at a work boundary again, and make the new
+        grant its context's current lease, as `widen` does."""
+        resumed = self.grant(released.holder, request)
+        if _CURRENT.get() is released:
+            _CURRENT.set(resumed)
+        return resumed
 
     def release(self, lease: ResourceLease) -> None:
         """Credit only the current grant; repeated or stale releases are harmless."""

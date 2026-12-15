@@ -14,6 +14,7 @@ import sysconfig
 import tempfile
 import threading
 import time
+import weakref
 import zoneinfo
 from collections.abc import Iterator, MutableMapping, MutableSequence, MutableSet
 from contextlib import ExitStack, contextmanager
@@ -71,6 +72,8 @@ _INSTALLED = tuple(
 """What the interpreter installed: packages, its library and the timezone database."""
 _LIBRARIES = tuple(os.path.normcase(str(root)) + os.sep for root in _INSTALLED)
 """Where an installed library's modules are compiled from, as a module's file name starts."""
+_OWN_PACKAGES = frozenset({"alphalattice", "devtools", "scripts", "tests"})
+"""The repository's own top-level packages: their code is ours wherever it is installed."""
 
 
 def _steps(code: CodeType) -> Iterator[tuple[str, str]]:
@@ -154,6 +157,13 @@ class LayerContract:
         self._descriptors: dict[int, tuple[Path, tuple[int, int, int]]] = {}
         self._descriptor_lock = threading.RLock()
         self._opening = threading.local()
+        self._bystanders: weakref.WeakSet[threading.Thread] = weakref.WeakSet(
+            set(threading.enumerate()) - {threading.current_thread()} if layer == "unit" else ()
+        )
+        """A unit test's bystanders: the threads already running when its contract was made, at
+        the start of its setup, other than its own. Taken once, so a thread its setup starts is
+        still its own in call and teardown; held weakly, so the contract keeps no thread alive
+        (`bystander`)."""
         self.library_import_seconds = 0.0
         """The time a library's first import took while this test ran (`_LibraryImportClock`)."""
         self.library_import_cpu_seconds = 0.0
@@ -171,6 +181,8 @@ class LayerContract:
         )
 
     def dependency(self, name: str) -> None:
+        if self.bystander():
+            return
         if self.layer != "unit" or self.library_importing():
             return
         if violations := import_violations((name,), self.layer, self.backends):
@@ -229,11 +241,16 @@ class LayerContract:
         return []
 
     def _function_bindings(self, value: Any, module_inventory: frozenset[CodeType]) -> list[Any]:
-        """The selected function's captured values and referenced module members, read once."""
+        """The selected function's captured values and referenced module members, read once. A
+        third-party library's installed code reading sys.modules is its own lookup, as Linux psutil
+        finds itself; the repository's own code stays refused wherever it is installed."""
         self._local_bindings(value.__code__)
-        if {"sys", "modules"} <= set(
-            value.__code__.co_names
-        ) and value.__code__ not in module_inventory:
+        owner = str(getattr(value, "__module__", None) or "").partition(".")[0]
+        proved = value.__code__ in module_inventory or (
+            owner not in _OWN_PACKAGES
+            and os.path.normcase(value.__code__.co_filename).startswith(_LIBRARIES)
+        )
+        if {"sys", "modules"} <= set(value.__code__.co_names) and not proved:
             self.refuse("unproved loaded-module inventory reader " + value.__qualname__)
         closed = inspect.getclosurevars(value)
         dependencies = [
@@ -247,7 +264,7 @@ class LayerContract:
                 namespace = vars(candidate)
                 for key in value.__code__.co_names:
                     if candidate is sys and key == "modules":
-                        if value.__code__ not in module_inventory:
+                        if not proved:
                             self.refuse(
                                 "unproved loaded-module inventory reader " + value.__qualname__
                             )
@@ -297,7 +314,17 @@ class LayerContract:
                 except OSError:
                     self._descriptors.pop(fd, None)
 
+    def bystander(self) -> bool:
+        """Whether a unit test's contract leaves the calling thread alone: a thread already
+        running when the contract was made, not the test's own (the process timer's, a kept
+        pool's). Its work is not this test's dependency, and refusing it would end that thread
+        inside an unrelated test. Every thread the test starts, in any phase, is judged, and an
+        integration contract judges every thread."""
+        return self.layer == "unit" and threading.current_thread() in self._bystanders
+
     def note(self, event: str, args: tuple[Any, ...]) -> None:
+        if self.bystander():
+            return
         if event == "open":
             self._forget_closed()
         if event in {"open", "os.remove"} and self.framework_io(args[0]):
@@ -450,6 +477,8 @@ class LayerContract:
         return any(path.is_relative_to(root) for root in _INSTALLED)
 
     def path(self, raw: Any, *, dir_fd: int | None = None) -> Path:
+        if self.bystander():  # not this test's: its descriptors are never this test's either
+            return Path(str(raw) if isinstance(raw, int) else os.fsdecode(raw))
         if isinstance(raw, int):
             with self._descriptor_lock:
                 record = self._descriptors.get(raw)

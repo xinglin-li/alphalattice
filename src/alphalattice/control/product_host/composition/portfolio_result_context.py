@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 from bisect import bisect_left
 from collections.abc import Callable, Mapping
-from datetime import date, datetime
+from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Any, Literal, cast
 from uuid import UUID
@@ -100,6 +100,7 @@ from alphalattice.investment.portfolio_strategy_lab.publication.artifacts import
 )
 from alphalattice.investment.portfolio_strategy_lab.reporting.static import (
     PortfolioReportContext,
+    format_book_weight,
     position_row_groups,
 )
 from alphalattice.investment.risk_research.contracts import CausalRiskReturnSurface
@@ -188,6 +189,20 @@ def position_rows(
                     "failure_code": public_failure(error, "evidence_review.standing_unreadable"),
                 }
             body["review_standing"] = standing
+            expiry = standing.get("evidence_expires_at")
+            entry_open = positions.schedule.entry_open_at
+            if (
+                isinstance(expiry, str)
+                and (expires_at := datetime.fromisoformat(expiry)) < entry_open
+            ):
+                expiry_time = expires_at.astimezone(UTC).isoformat(sep=" ").removesuffix("+00:00")
+                entry_time = entry_open.astimezone(UTC).isoformat(sep=" ").removesuffix("+00:00")
+                body["review_expiry_warning"] = (
+                    f"The Evidence review expires at {expiry_time} UTC, before the entry open "
+                    f"at {entry_time} UTC. Use next_requests.evidence_preview for a new Evidence "
+                    "cutoff strictly after expiry. Allow time to finish the review before entry "
+                    "and check that the refreshed review covers the open."
+                )
             later = cast(dict[str, object], standing.get("next_requests") or {}).get("review")
             if later is not None:
                 cast(dict[str, object], body["next_requests"])["published_review"] = later
@@ -199,8 +214,9 @@ def position_summary(
 ) -> dict[str, object]:
     """Summarize exact current weights using the already formatted position rows.
 
-    Exited positions stay in the full table; tiny positive holdings still count.
-    Ranking precedes display rounding, with ties in the canonical listing order.
+    Exited positions stay in the full table; tiny positive holdings still count, and the held
+    weight sums their exact weights before it is written as the rows write theirs. Ranking
+    precedes display rounding, with ties in the canonical listing order.
     """
     by_listing = {row["listing_id"]: row for row in rows}
     held = sorted(
@@ -214,6 +230,7 @@ def position_summary(
     return {
         "position_basis": positions.basis,
         "positions_count": len(held),
+        "held_weight": format_book_weight(sum(weight for weight, _ in held), precision=2),
         "top_holdings": [by_listing[listing] for _, listing in held[:5]],
     }
 

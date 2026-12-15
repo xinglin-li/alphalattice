@@ -1,6 +1,7 @@
 """Verified expired plans offer their exact next declaration, never a default."""
 
 import json
+from contextlib import nullcontext
 from datetime import UTC, date, datetime, timedelta
 from types import SimpleNamespace
 from uuid import UUID, uuid4
@@ -29,7 +30,11 @@ from alphalattice.control.product_host.research_authoring.frozen_portfolio impor
 )
 from alphalattice.control.product_host.research_authoring.input_revisions import ResearchInputSource
 from alphalattice.control.product_host.storage.plan_previews import PreviewRegistry
-from alphalattice.control.task_control.contracts import TaskLifecycle, TaskRecord
+from alphalattice.control.task_control.contracts import (
+    TaskLifecycle,
+    TaskRecord,
+    TaskStartRefused,
+)
 from alphalattice.interface.local_application.answers import continuation_problem
 from alphalattice.interface.local_application.cli_contract import command_table
 from alphalattice.interface.local_application.client import continued
@@ -125,7 +130,7 @@ def _exercise_replan(tmp_path, monkeypatch, owner, plan, make_app, expected, tam
     _assert_request(restarted.replan_request(task), expected_request)
 
 
-def _stopped_task(contract):
+def _stopped_task(contract, lifecycle=TaskLifecycle.BLOCKED):
     """A validated sealed Task retained after its ledger was rebuilt; no numerical run."""
     envelope, goal, workflow = contract
     now = datetime(2026, 10, 2, tzinfo=UTC)
@@ -135,7 +140,7 @@ def _stopped_task(contract):
         input=envelope,
         goal=goal,
         plan=workflow,
-        lifecycle=TaskLifecycle.BLOCKED,
+        lifecycle=lifecycle,
         active_work_item_id=None,
         latest_execution_id=None,
         admitted_at=now,
@@ -369,9 +374,8 @@ def test_a_stopped_portfolio_update_retains_the_requested_input_not_its_resolved
     )
 
 
-def test_a_stopped_research_update_retains_the_selected_package_and_target(tmp_path):
-    """regression (TE12): the durable update target survives a stop without any current
-    scoring, calibration, data or checkpoint admission being required for its next plan."""
+def _research_update_plan(manifest_hash: str) -> decision_advancement.DecisionAdvancementPlan:
+    """A research update planned for one package and session, its manifest fields named."""
     from alphalattice.capabilities.domain_contracts.identity import canonical_hash
     from alphalattice.control.data_platform.maintenance.contracts import (
         MaintenanceTrigger,
@@ -412,7 +416,7 @@ def test_a_stopped_research_update_retains_the_selected_package_and_target(tmp_p
         requested_at=datetime(2026, 10, 2, tzinfo=UTC),
     )
     plan = decision_advancement.DecisionAdvancementPlan.create(
-        workspace_manifest_hash=fixture,
+        workspace_manifest_hash=manifest_hash,
         catalog_hash=fixture,
         package_id="chosen-package",
         score_binding=ResearchWorkspaceScoreInput(
@@ -440,6 +444,13 @@ def test_a_stopped_research_update_retains_the_selected_package_and_target(tmp_p
         calibration_implementation_hash=fixture,
         decision_implementation_hash=fixture,
     )
+    return plan
+
+
+def test_a_stopped_research_update_retains_the_selected_package_and_target(tmp_path):
+    """regression (TE12): the durable update target survives a stop without any current
+    scoring, calibration, data or checkpoint admission being required for its next plan."""
+    plan = _research_update_plan(fixture_digest("research update authority"))
     session = SimpleNamespace(workspace=tmp_path)
     app = decision_advancement.DecisionAdvancementApplication(
         SimpleNamespace(
@@ -458,6 +469,137 @@ def test_a_stopped_research_update_retains_the_selected_package_and_target(tmp_p
             "observed_through": "2026-09-30",
         },
     )
+
+
+@pytest.mark.proves("product_host.a_research_update_plan_binds_only_the_fields_it_reads")
+def test_a_planned_research_update_holds_across_an_evidence_binding_until_a_field_it_reads_moves(
+    tmp_path, monkeypatch
+):
+    """regression (OW10): an Evidence install binding the workspace between a research update's
+    seal and its start leaves the update startable; a field the update reads still refuses it."""
+    from alphalattice.control.data_platform.data_decision_rule import DataDecisionRule
+    from alphalattice.control.product_host.composition.research_workspace import (
+        ResearchWorkspaceEvidenceReview,
+        initialize_research_workspace,
+        read_research_workspace_manifest,
+    )
+
+    initialize_research_workspace(tmp_path)
+    manifest = read_research_workspace_manifest(tmp_path)
+    fixture = fixture_digest("research update authority")
+    template = _research_update_plan(fixture)  # its score binding and data plan
+    target = template.target
+    checkpoint = SimpleNamespace(
+        content_hash=fixture,
+        history_hash=fixture,
+        package=fixture,
+        model_authority_hashes=(),
+        initial_book=SimpleNamespace(schedule=SimpleNamespace(entry_session=target)),
+        epoch_start=date(2026, 1, 2),
+        epoch_end=date(2026, 12, 31),
+        recipe=SimpleNamespace(components=(template.bindings[0].component_id,)),
+        calibrates=lambda index: False,
+    )
+    authority = SimpleNamespace(
+        model_set=SimpleNamespace(recipe_hash=fixture), supports=lambda day: True
+    )
+    scoring = SimpleNamespace(
+        _binding=lambda package_id, component=None: template.bindings[0],
+        authority_for_formation=lambda binding, day: SimpleNamespace(authority=authority),
+        packages={template.package_id: SimpleNamespace(package_hash=fixture)},
+        published_scores=lambda package_hash, recipes: (),
+        store=SimpleNamespace(load_frozen_observation_snapshots=lambda digests: {}),
+    )
+    updates = SimpleNamespace(
+        manifest=manifest,
+        session=SimpleNamespace(
+            workspace=tmp_path, task_control_registry=SimpleNamespace(tasks=list)
+        ),
+        clock=lambda: datetime(2026, 10, 2, tzinfo=UTC),
+        calibration=SimpleNamespace(scoring=scoring),
+        application=SimpleNamespace(resolver=SimpleNamespace(strategy_catalog_hash=fixture)),
+        store=SimpleNamespace(
+            decision_history=lambda history_hash: (),
+            load_decision_checkpoint=lambda content_hash: checkpoint,
+        ),
+        issued_score_hashes=lambda package_id, recipe_hash: (),
+        _checkpoint=lambda package_id, current=True: checkpoint,
+    )
+    data = SimpleNamespace(
+        transition_owner=lambda: None,
+        restored=lambda owner: {},
+        plan=lambda fresh: {"status": "PLANNED", "plan_hash": "data"},
+        prepare=lambda plan_hash: template.data_plan,
+        historical_inputs_cover=lambda data_plan: True,
+        network_work=lambda data_plan: {},
+        source_access=lambda data_plan: "NOT_REQUIRED",
+    )
+    status = SimpleNamespace(source_identity=fixture)  # the workspace's score source
+    monkeypatch.setattr(decision_advancement, "workspace_input_status", lambda workspace: status)
+    app = decision_advancement.DecisionAdvancementApplication(updates, data)
+    planned = app.plan(template.package_id, target)  # sealed by the update's own plan
+    assert planned["status"] == "PLANNED"
+    plan = app.prepare(str(planned["update_plan_hash"]))
+    app._require(plan)
+    evidence = ResearchWorkspaceEvidenceReview(
+        relative_path="evidence/authority.json", file_digest=fixture_digest("evidence review")
+    )
+    updates.manifest = manifest.with_bindings(evidence_review=evidence)  # Evidence install
+    app._require(plan)  # still startable: the update never reads the Evidence binding
+    rule = DataDecisionRule(max_cases=3)
+    assert rule != updates.manifest.data_decision_rule
+    updates.manifest = updates.manifest.with_bindings(data_decision_rule=rule)  # a field it reads
+    with pytest.raises(ValueError, match=r"research_update\.binding_changed"):
+        app._require(plan)
+
+
+_MOVED = "research_update.binding_changed"
+
+
+@pytest.mark.proves("product_host.a_moved_update_binding_refuses_its_start_for_good")
+@pytest.mark.parametrize(
+    ("lifecycle", "code", "for_good"),
+    [
+        ("QUEUED", _MOVED, True),
+        ("QUEUED", "research_update.source_changed_before_admission", False),
+        ("RECOVERY_REQUIRED", _MOVED, False),
+    ],
+    ids=["queued-moved", "queued-other", "recovering"],
+)
+def test_a_queued_update_whose_binding_moved_is_refused_at_its_start_for_good(
+    tmp_path, lifecycle, code, for_good
+):
+    """A queued update's moved binding ends it at Task Control's start, its call unchecked."""
+    from alphalattice.control.product_host.composition.research_workspace import (
+        initialize_research_workspace,
+        read_research_workspace_manifest,
+    )
+
+    plan = _research_update_plan(fixture_digest("research update authority"))
+    owner = SimpleNamespace(session=SimpleNamespace(workspace=tmp_path), clock=None)
+    owner.calibration = SimpleNamespace(scoring=SimpleNamespace())
+    app = decision_advancement.DecisionAdvancementApplication(owner, SimpleNamespace())
+    task = _stopped_task(decision_advancement.task_contract(plan), TaskLifecycle(lifecycle))
+    refused = decision_advancement.start_refusal(task, ValueError(code))
+    assert (type(refused) is TaskStartRefused, str(refused)) == (for_good, code)
+    if code == _MOVED:  # the real start check: the workspace's bound fields moved since the plan
+        initialize_research_workspace(tmp_path)
+        manifest = read_research_workspace_manifest(tmp_path)
+        owner.manifest, owner._checkpoint = manifest, lambda *_a, **_k: None
+        with pytest.raises(ValueError, match=_MOVED) as met:
+            app.compatibility(task)
+        assert (type(met.value) is TaskStartRefused) is for_good
+    started = []
+    app.session = SimpleNamespace(
+        workspace=tmp_path,
+        task_control_registry=SimpleNamespace(task=lambda _id: task),
+        execute_admitted=lambda admitted, *_: started.append(admitted.task_id),
+    )
+    app.ledger = SimpleNamespace(task_observation_reads=nullcontext)
+    owner.store = SimpleNamespace(task_observation_reads=lambda **_: nullcontext())
+    if lifecycle == "QUEUED":  # handed to the start, whose compatibility checks the binding
+        app.execute(task.task_id)
+        assert started == [task.task_id]
 
 
 @pytest.mark.parametrize("preprocess", [False, True])

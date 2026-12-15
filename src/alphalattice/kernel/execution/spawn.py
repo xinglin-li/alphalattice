@@ -31,7 +31,7 @@ from functools import partial
 from multiprocessing.context import BaseContext
 from pathlib import Path
 from sys import _getframe
-from typing import Any, Protocol, Self
+from typing import TYPE_CHECKING, Any, Protocol, Self
 
 from alphalattice.kernel.files import replace_with_retry
 from alphalattice.kernel.resources import (
@@ -40,7 +40,7 @@ from alphalattice.kernel.resources import (
     register_task_resource,
     worker_width,
 )
-from alphalattice.kernel.telemetry import label, private_bytes
+from alphalattice.kernel.telemetry import label, memory_sample, private_bytes
 
 from .cancel import ExecutionStopped, interruptible, stop_reason
 from .darwin_tree import DarwinTree
@@ -77,6 +77,21 @@ TREE_MEMORY_EXIT_CODE = 137
 by SIGKILL: an ended Host never exits 0."""
 
 
+class TreeRun[T](subprocess.CompletedProcess[T]):
+    """A finished child with its owned tree's peak as its TreeMemory read it, which reading
+    that is (`TreeMemory.source`), both None for a child run with no tree memory, and whether a
+    native limit held the tree to its budget (`TreeMemory.capped`)."""
+
+    def __init__(
+        self, args: Any, returncode: int, stdout: T, stderr: T, memory: TreeMemory | None
+    ) -> None:
+        """Keep the child's result and, where its tree had memory, that memory's peak."""
+        super().__init__(args, returncode, stdout, stderr)
+        self.peak_bytes = None if memory is None else memory.peak_bytes
+        self.peak_source = None if memory is None else memory.source
+        self.capped = memory is not None and memory.capped
+
+
 class TreeMemory:
     """Track one owned tree's aggregate peak and apply its declared policy."""
 
@@ -91,16 +106,30 @@ class TreeMemory:
         self._reserve_lock = threading.Lock()
         self._reserved_bytes = 0
         self.read_bytes: Callable[[], int | None] | None = None
+        self.source: str | None = None
+        """Which reading its peak is, set by the owner that observes it: the Windows Job's
+        lifetime peak (``windows_job_peak``); else a sample, so a short rise between two reads
+        can be missed: the highest anonymous bytes a Linux cgroup's memory.stat showed at its
+        events and at least once a second (``cgroup_anon_sample``), or the highest sum of its
+        members' private bytes the tree watcher read each second (``tree_watcher_sample``)."""
+        self.capped = False
+        """Whether a native limit held the tree to its budget (the Windows Job's memory limit,
+        a Linux cgroup's memory.max): a tree that ends unbroken under one stayed within it,
+        whatever its peak reading."""
         self.ended: tuple[Path, dict[str, str]] | None = None
         """Where an enforced breach is recorded, with the owner's fields, before the tree ends:
         a tree that holds its own process (the Host's) can answer nothing once ended."""
+        self.members: Callable[[], list[dict[str, object]]] | None = None
+        """The tree's members as its owner reads them: each one's commit and resident bytes,
+        largest commit first. A breach records them, so an ended tree names its holders: the
+        budget counts commit, which can run far past what the members hold resident."""
 
     def __getstate__(self) -> dict[str, object]:
         """The copy a spawned observer receives (the Linux Host's): its budget and policy, never
         the serving process's admission lock, live reader or reservations, which stay here."""
         state = dict(self.__dict__)
         del state["_reserve_lock"]
-        return state | {"read_bytes": None, "_reserved_bytes": 0}
+        return state | {"read_bytes": None, "members": None, "_reserved_bytes": 0}
 
     def __setstate__(self, state: dict[str, object]) -> None:
         """Rebuild a received copy with its own admission lock."""
@@ -152,12 +181,27 @@ class TreeMemory:
             return False
         if not self.breached:
             self.breached = True
+            members, absent = self._held_members()
             _LOG.warning("spawn.tree_memory_limit: %s", self._details())
+            _LOG.warning("spawn.tree_memory_members: %s", json.dumps(members or absent))
             if self.enforce:
-                self._record_end()
+                self._record_end(members, absent)
         return self.enforce
 
-    def _record_end(self) -> None:
+    def _held_members(self) -> tuple[list[dict[str, object]] | None, str | None]:
+        """The members the owner reads at a breach, or why there are none: no reader bound, an
+        unreadable tree, or one the system had already ended. Never a delay past one walk."""
+        if self.members is None:
+            return None, "no member reader bound"
+        try:
+            rows = self.members()
+        except (OSError, RuntimeError, ValueError, MemoryError) as error:
+            return None, f"unreadable: {type(error).__name__}"
+        return (rows, None) if rows else (None, "the tree had ended before it was read")
+
+    def _record_end(
+        self, members: list[dict[str, object]] | None = None, absent: str | None = None
+    ) -> None:
         """Write the breach where `ended` names, whole or not at all; a failed write never
         delays the end."""
         if self.ended is None:
@@ -169,6 +213,7 @@ class TreeMemory:
                 "kind": self.kind,
                 "budget_bytes": self.budget_bytes,
                 "peak_bytes": self.peak_bytes,
+                **({"members": members} if members is not None else {"members_absent": absent}),
                 **fields,
             }
             temporary = path.with_name(f"{path.name}.{os.getpid()}.partial")
@@ -185,10 +230,35 @@ class TreeMemory:
             raise TreeMemoryLimit(f"spawn.tree_memory_limit: {self._details()}")
 
 
-def start_piped(args: list[str]) -> subprocess.Popen[bytes]:
+if TYPE_CHECKING:
+    _PipedProcess = subprocess.Popen[bytes]
+else:  # Popen[bytes] is no base class at run time
+    _PipedProcess = subprocess.Popen
+
+
+class PipedService(_PipedProcess):
+    """A piped service `start_piped` started: a process that ends and reaps itself (`end`)."""
+
+    def end(self, *, kill: bool, seconds: float) -> None:
+        """End this service and reap it on its own exit: killed at once, or with its input closed
+        and killed if it has not returned within `seconds`; each wait blocks on the process
+        (`Popen.wait`), never sampling it."""
+        assert self.stdin is not None
+        if kill:
+            self.kill()
+        else:
+            self.stdin.close()
+        try:
+            self.wait(timeout=seconds)
+        except subprocess.TimeoutExpired:
+            self.kill()
+            self.wait(timeout=seconds)
+
+
+def start_piped(args: list[str]) -> PipedService:
     """Start the Host log reader's single service, returned by its Host owner and labelled
     with its kind, log_reader."""
-    process = subprocess.Popen(
+    process = PipedService(
         args,
         stdin=subprocess.PIPE,
         stdout=subprocess.PIPE,
@@ -275,6 +345,54 @@ class ProcessObservations(Protocol):
     def wait_procs(self, members: list[Any], /, *, timeout: float) -> tuple[list[Any], list[Any]]:
         """Return the exited and live members within a bounded wait."""
         ...
+
+
+TREE_MEMBERS_RECORDED = 16
+"""The most members a breach records: the largest commits name the holders."""
+TREE_MEMBER_NAME_CHARS = 64
+"""A recorded member's image name, cut so the whole end record stays one bounded read."""
+
+
+def tree_members(processes: ProcessObservations, root: int) -> list[dict[str, object]]:
+    """The tree at `root`, largest commit first: each member's pid, image, commit (private)
+    bytes and resident bytes (`ranked_members`)."""
+    refused: type[Exception] = getattr(processes, "Error", processes.NoSuchProcess)
+    try:
+        top = processes.Process(root)
+        found = [top, *top.children(recursive=True)]
+    except (refused, OSError):
+        return []
+    named: list[tuple[int, str | None]] = []
+    for member in found:
+        try:
+            named.append((member.pid, member.name()))
+        except (refused, OSError):
+            named.append((member.pid, None))  # exited or refused inspection since the walk
+    return ranked_members(named)
+
+
+def ranked_members(named: Iterable[tuple[int, str | None]]) -> list[dict[str, object]]:
+    """Each named member's commit and resident bytes from one counter sample, largest commit
+    first, at most `TREE_MEMBERS_RECORDED`. A member that has ended or cannot be read, or whose
+    platform keeps no such counts, is counted in a last ``unread_members`` row."""
+    measured: list[tuple[int, dict[str, object]]] = []
+    unread = 0
+    for pid, name in named:
+        sample = memory_sample(pid)  # commit and resident from one counter sample
+        if sample is None or name is None:
+            unread += 1  # counted, never read
+        else:
+            commit, resident = sample
+            row = {
+                "pid": pid,
+                "name": name[:TREE_MEMBER_NAME_CHARS],
+                "commit_bytes": commit,
+                "resident_bytes": resident,
+            }
+            measured.append((commit, row))
+    measured.sort(key=lambda item: -item[0])
+    rows = [row for _, row in measured[:TREE_MEMBERS_RECORDED]]
+    return [*rows, {"unread_members": unread}] if unread else rows
 
 
 class TreeNotStopped(RuntimeError):
@@ -385,6 +503,75 @@ def ambient_job_probe(
     )
 
 
+_TOKEN_QUERY = 0x0008
+_TOKEN_INTEGRITY_LEVEL = 25
+_TOKEN_IS_APP_CONTAINER = 29
+_MEDIUM_INTEGRITY = 0x2000
+
+
+def sandboxed_token() -> bool:
+    """Whether this Windows process holds an agent sandbox's token: a restricted token, an
+    AppContainer, or an integrity level below medium; False on any other platform.
+
+    It reads the process's own token, so it judges what the process can write, not what its
+    caller says it is. A token it cannot read counts as sandboxed: the start it gates fails
+    closed.
+    """
+    if sys.platform != "win32":
+        return False
+    advapi32 = ctypes.WinDLL("advapi32", use_last_error=True)
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel32.GetCurrentProcess.restype = wintypes.HANDLE
+    kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
+    advapi32.OpenProcessToken.argtypes = [
+        wintypes.HANDLE,
+        wintypes.DWORD,
+        ctypes.POINTER(wintypes.HANDLE),
+    ]
+    advapi32.IsTokenRestricted.argtypes = [wintypes.HANDLE]
+    advapi32.GetTokenInformation.argtypes = [
+        wintypes.HANDLE,
+        ctypes.c_int,
+        ctypes.c_void_p,
+        wintypes.DWORD,
+        ctypes.POINTER(wintypes.DWORD),
+    ]
+    advapi32.GetSidSubAuthorityCount.restype = ctypes.POINTER(ctypes.c_ubyte)
+    advapi32.GetSidSubAuthorityCount.argtypes = [ctypes.c_void_p]
+    advapi32.GetSidSubAuthority.restype = ctypes.POINTER(wintypes.DWORD)
+    advapi32.GetSidSubAuthority.argtypes = [ctypes.c_void_p, wintypes.DWORD]
+    token = wintypes.HANDLE()
+    if not advapi32.OpenProcessToken(
+        kernel32.GetCurrentProcess(), _TOKEN_QUERY, ctypes.byref(token)
+    ):
+        return True
+    try:
+        container = wintypes.DWORD()
+        size = wintypes.DWORD()
+        if not advapi32.GetTokenInformation(
+            token,
+            _TOKEN_IS_APP_CONTAINER,
+            ctypes.byref(container),
+            ctypes.sizeof(container),
+            ctypes.byref(size),
+        ):
+            return True
+        label = ctypes.create_string_buffer(64)
+        if not advapi32.GetTokenInformation(
+            token, _TOKEN_INTEGRITY_LEVEL, label, len(label), ctypes.byref(size)
+        ):
+            return True
+        sid = ctypes.cast(label, ctypes.POINTER(ctypes.c_void_p))[0]
+        integrity = advapi32.GetSidSubAuthority(sid, advapi32.GetSidSubAuthorityCount(sid)[0] - 1)
+        return (
+            bool(advapi32.IsTokenRestricted(token))
+            or bool(container.value)
+            or integrity[0] < _MEDIUM_INTEGRITY
+        )
+    finally:
+        kernel32.CloseHandle(token)
+
+
 def descriptor_name(descriptor: int) -> str:
     """How a child started with ``inherit=descriptor`` names it: its handle on Windows, where a
     child inherits handles, and its number elsewhere."""
@@ -411,9 +598,14 @@ def detached(
     env: dict[str, str],
     processes: ProcessObservations,
     inherit: int | None = None,
+    held: bool = False,
 ) -> subprocess.Popen[bytes]:
     """Start a workspace-owned Host outside the launching turn's process group; it inherits the
-    one descriptor ``inherit`` names besides its standard streams."""
+    one descriptor ``inherit`` names besides its standard streams.
+
+    On Windows a ``held`` start asks no Job breakaway: the Host stays in its caller's Job and
+    ends with it, as a Host started by a process its agent runs outside the turn's sandbox,
+    whose own Job admits no breakaway, does. Any other start must prove it left every Job."""
     args = _command(args)
     common: dict[str, Any] = {
         "stdin": subprocess.DEVNULL,
@@ -436,11 +628,9 @@ def detached(
         ctypes.POINTER(ctypes.c_int),
     ]
     in_job = ctypes.c_int()
-    flags = (
-        subprocess.CREATE_NO_WINDOW
-        | subprocess.CREATE_NEW_PROCESS_GROUP
-        | subprocess.CREATE_BREAKAWAY_FROM_JOB
-    )
+    flags = subprocess.CREATE_NO_WINDOW | subprocess.CREATE_NEW_PROCESS_GROUP
+    if not held:
+        flags |= subprocess.CREATE_BREAKAWAY_FROM_JOB
     common["stdin"] = subprocess.PIPE
     handle = None if inherit is None else int(descriptor_name(inherit))
     inheritable = False if handle is None else os.get_handle_inheritable(handle)
@@ -462,10 +652,10 @@ def detached(
         if handle is not None and not inheritable:
             os.set_handle_inheritable(handle, False)
         native: Any = child
-        proved = kernel32.IsProcessInJob(
+        proved = held or kernel32.IsProcessInJob(
             ctypes.c_void_p(int(native._handle)), None, ctypes.byref(in_job)
         )
-        if not proved or in_job.value:
+        if not proved or (in_job.value and not held):
             denied = PermissionError("local_web.detached_breakaway_denied")
             denied.winerror = ctypes.get_last_error() if not proved else 0
             raise denied
@@ -744,6 +934,9 @@ class _PosixMemoryWatch:
         self._members: list[Any] = []
         self._failure: BaseException | None = None
         self._wake = os.pipe() if scope is not None and scope.events is not None else None
+        if memory is not None:
+            memory.source = "tree_watcher_sample" if self._wake is None else "cgroup_anon_sample"
+            memory.capped = scope is not None and memory.enforce  # memory.max at its budget
         if self._wake is None:
             with suppress(processes.NoSuchProcess):
                 self._members.append(processes.Process(pid))
@@ -1087,6 +1280,7 @@ def current_tree(processes: ProcessObservations, memory: TreeMemory) -> Iterator
     """Own a real serving process throughout its operating-system lifetime."""
     label(os.getpid(), memory.kind)
     _HELD.append(memory)
+    memory.members = partial(tree_members, processes, os.getpid())
     try:
         if sys.platform == "win32":
             job = ChildJob(memory=memory)
@@ -1110,6 +1304,7 @@ def current_tree(processes: ProcessObservations, memory: TreeMemory) -> Iterator
                 yield
     finally:
         memory.read_bytes = None
+        memory.members = None
         _HELD.remove(memory)
 
 
@@ -1151,6 +1346,8 @@ def _observe_linux_host(
             departure = vars(os)["pidfd_open"](pid)
             resources.callback(os.close, departure)
             scope = attach_linux_scope(pid, limit, supervisor=True)
+            # its received copy carries no reader: the members are the serving cgroup's own
+            memory.members = lambda: ranked_members(scope.processes())
         except (OSError, subprocess.SubprocessError) as error:
             host.send_bytes(f"refused {type(error).__name__}: {error}"[:500].encode())
             return
@@ -1375,7 +1572,7 @@ def run(
     *,
     _attached_lifetime: bool = False,
     **kwargs: Any,
-) -> subprocess.CompletedProcess[Any]:
+) -> TreeRun[Any]:
     """Run one child until it exits or its finite deadline ends its tree."""
     if (reason := stop_reason()) is not None:
         raise ExecutionStopped(reason)
@@ -1572,7 +1769,7 @@ def run(
                 failure.add_note(note)
         elif resource is not None and process.poll() is not None:
             resource.release()
-    result = subprocess.CompletedProcess(args, process.returncode, stdout, stderr)
+    result = TreeRun(args, process.returncode, stdout, stderr, memory)
     if memory is not None:
         memory.check()
     if check:
@@ -1953,6 +2150,8 @@ class ChildJob:
             raise OSError("Windows Jobs are unavailable")
         self._lock = threading.Lock()
         self.memory = memory
+        if memory is not None:
+            memory.source, memory.capped = "windows_job_peak", memory.enforce
         self._memory_port: int | None = None
         self._memory_thread: threading.Thread | None = None
         self._memory_failure: OSError | None = None

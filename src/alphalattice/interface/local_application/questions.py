@@ -46,6 +46,8 @@ NETWORK_QUESTION = "network.workspace_access"
 """The person's question for network access outside a delegation: put by every network stop and by
 an update plan whose provider work the workspace's network does not admit."""
 ANALYST_READS_QUESTION = "review.analyst_reads"
+ANALYST_SESSION_BYTES = 300_000
+"""Maximum combined Analyst bundle bytes for a lead reading in its own session."""
 CODED_ONLY = {"COMMITTEE_DAILY_SET": "committee.daily", "ANALYST_READS_SET": ANALYST_READS_QUESTION}
 """Operations whose one question is a registered one: an uncoded relay of it can only be a
 retyped question, so it is refused with the code that carries the words."""

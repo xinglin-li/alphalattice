@@ -23,6 +23,7 @@ from alphalattice.capabilities.data.errors import DataError
 from alphalattice.capabilities.domain_contracts.bounded_memo import stage_digest
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
 from alphalattice.capabilities.domain_contracts.persistence import replace_with_retry
+from alphalattice.capabilities.domain_contracts.spans import spanned
 from alphalattice.control.product_host.composition.application_session import (
     WorkspaceApplicationSession,
 )
@@ -43,6 +44,7 @@ from alphalattice.control.workspace_runtime.mutation_gate import WorkspaceMutati
 from alphalattice.control.workspace_runtime.verified_facts import (
     file_fact,
     full_proof,
+    published_body,
     record_file_fact,
     verified_bytes,
     verified_file_digest,
@@ -73,6 +75,7 @@ from alphalattice.foundation.data_layer.backup import (
 )
 from alphalattice.foundation.data_layer.inputs import folder_files
 from alphalattice.foundation.data_layer.panel_storage import PanelInputProof, bind_panel_input
+from alphalattice.foundation.data_layer.root import stage_sealed_copy
 from alphalattice.foundation.data_layer.upgrade import Family
 from alphalattice.foundation.factor_research.experiments.authoring import (
     FACTOR_EXPERIMENT_KIND,
@@ -315,14 +318,23 @@ def _proved_digests(proofs: Mapping[Path, _FileProof | None]) -> dict[Path, str]
     return digests
 
 
-def file_digests(paths: Iterable[Path]) -> dict[Path, str]:
-    """Return each digest only after every path still matches its worker's proof."""
+def file_digests(paths: Iterable[Path], *, staged: bool = False) -> dict[Path, str]:
+    """Return each digest only after every path still matches its worker's proof.
+
+    `staged`: the paths are the binding's own private staged files, which the keeper links and
+    nothing rewrites in place, so each proof names its file a published body for the scope and the
+    keeper's read answers from it with no second hash, even inside the stamp's racy tick."""
     ordered = tuple(dict.fromkeys(paths))
     with storage.outside(*ordered):
         proofs = _read_file_proofs(ordered)
         if not _file_proofs_match_paths(proofs):
             raise AuthoringError("research_experiment.input_file_replaced_during_verification")
-    return _proved_digests(proofs)
+    digests = _proved_digests(proofs)
+    if staged:
+        for path, proof in proofs.items():
+            if proof is not None:
+                published_body(path, proof[0], stamp=proof[1])
+    return digests
 
 
 def _closed_files(root: Path) -> set[str]:
@@ -690,17 +702,21 @@ def _held_market_index(source: Path, snapshot: int) -> tuple[str, str] | None:
     return original.market_index_hash, seal
 
 
-def _copy_input(workspace: Path, source: Path, target: Path) -> None:
-    """Stage a local immutable Parquet by link where possible; copy mutable and remote inputs."""
+def _copy_input(workspace: Path, source: Path, target: Path) -> Sealed | None:
+    """Stage a local immutable Parquet by link where possible; copy mutable and remote inputs.
+    A private copy carries its writer's seal. A link shares its source and is proved on read."""
 
     target.parent.mkdir(parents=True, exist_ok=True)
     if source.suffix == ".parquet" and source.resolve().is_relative_to(workspace.resolve()):
         try:
             os.link(source, target)
-            return
+            return None
         except OSError:  # another volume, or no links: a copy
             pass
-    _copy_input_bytes(workspace, source, target)
+    require_storage_capacity(workspace, additional_bytes=source.stat().st_size)
+    with storage.outside(source):
+        sealed: Sealed = stage_sealed_copy(source, target, preserve_metadata=True)
+    return sealed
 
 
 def _stage_panel_document(source: Path, target: Path, expected: str) -> Sealed:
@@ -709,12 +725,6 @@ def _stage_panel_document(source: Path, target: Path, expected: str) -> Sealed:
     if digest != expected:
         raise AuthoringError("research_experiment.source_changed_during_binding")
     return seal_bytes(target, payload, digest)
-
-
-def _copy_input_bytes(workspace: Path, source: Path, target: Path) -> None:
-    require_storage_capacity(workspace, additional_bytes=source.stat().st_size)
-    with storage.outside(source):
-        shutil.copy2(source, target)
 
 
 def _share_bound_artifacts(
@@ -887,6 +897,7 @@ def bind_factor_inputs(
         )
 
 
+@spanned("write", "factor_inputs")
 def publish_prepared_factor_inputs(
     session: WorkspaceApplicationSession,
     task_id: UUID,
@@ -1041,7 +1052,7 @@ def _bind_factor_inputs(
     universe = str(panel["safe_summary"]["lineage"]["manifest_revision"])
     parent = confined(workspace, "research-inputs")
     parent.mkdir(parents=True, exist_ok=True)
-    with market.database.read_transaction() as connection:
+    with market.database.read_transaction(bind_relations=False) as connection:
         snapshot = market_snapshots.closed_selection(connection, market.path)
     held_index = _held_market_index(source, snapshot[0]) if snapshot is not None else None
     index_hash, index_seal = held_index if held_index is not None else (None, None)
@@ -1084,6 +1095,7 @@ def _bind_factor_inputs(
         )
 
 
+@spanned("write", "factor_inputs_seal")
 def _seal_factor_inputs(
     *,
     workspace: Path,
@@ -1202,7 +1214,13 @@ def _seal_factor_inputs(
             if not _file_proofs_match_paths(deferred):
                 raise AuthoringError("research_experiment.input_file_replaced_during_verification")
     else:
-        MarketDataRepository(source).load_universe_manifest_revision(universe)
+        market = MarketDataRepository(source)
+        with (
+            market_snapshots.proved_selection_index(market.path, database_hash)
+            if index_seal is not None
+            else nullcontext()
+        ):
+            market.load_universe_manifest_revision(universe)
         links_available = False
         with staging_directory(parent) as probe:
             first = Path(probe) / "first"
@@ -1221,7 +1239,7 @@ def _seal_factor_inputs(
         require_storage_capacity(workspace, additional_bytes=required)
         with staging_directory(parent, ".binding-") as temporary:
             staged = Path(temporary) / "complete"
-            sealed_documents: dict[Path, Sealed] = {}
+            sealed_files: dict[Path, Sealed] = {}
             for name, expected in files:
                 src = sources[name]
                 target = confined(staged / "source", name)
@@ -1231,11 +1249,14 @@ def _seal_factor_inputs(
                     or name == _PANEL_INPUT_LIFECYCLE
                 )
                 if panel_document:
-                    sealed_documents[target] = _stage_panel_document(src, target, expected)
+                    sealed_files[target] = _stage_panel_document(src, target, expected)
                     continue
-                _copy_input(workspace, src, target)
-                if file_digest(target) != expected:
+                copied = _copy_input(workspace, src, target)
+                actual = file_digests((target,))[target] if copied is None else copied.digest
+                if actual != expected:
                     raise AuthoringError("research_experiment.source_changed_during_binding")
+                if copied is not None:
+                    sealed_files[target] = copied
             if include_alpha_handoff:
                 owner = logical_panel_owner(staged / "source")
                 owner.publish_snapshot(
@@ -1254,7 +1275,9 @@ def _seal_factor_inputs(
                         if name not in verified_names
                     )
                 )
-                added_digests = file_digests(confined(staged / "source", name) for name in added)
+                added_digests = file_digests(
+                    (confined(staged / "source", name) for name in added), staged=True
+                )
                 files_with_logical = tuple(
                     sorted(
                         (
@@ -1307,7 +1330,7 @@ def _seal_factor_inputs(
                 history.keep_research_input(
                     bundle.binding_hash,
                     _kept_files(staged, bundle.binding_hash, bundle),
-                    sealed_files=sealed_documents,
+                    sealed_files=sealed_files,
                 )
             read_factor_bundle(workspace, bundle.binding_hash)
     history.hold_research_input(bundle.binding_hash)  # kept for another workspace: held here too
@@ -1386,7 +1409,7 @@ def _reads_equal(
     kept = inputs.members(root, read, binding_hash, holder, generation=generation)
     copy = dict(files)
     return [relative for relative, _ in kept] == sorted(copy) and all(
-        inputs.file_digest(body) == inputs.file_digest(copy[relative]) for relative, body in kept
+        file_digest(body) == file_digest(copy[relative]) for relative, body in kept
     )
 
 

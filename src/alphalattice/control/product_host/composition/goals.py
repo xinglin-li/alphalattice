@@ -56,6 +56,7 @@ from alphalattice.control.product_host.composition.research_workspace import (
 from alphalattice.control.product_host.publication.goals import (
     GoalRefusal,
     GoalStore,
+    session_work_operation,
     sessions_of,
 )
 from alphalattice.foundation.data_layer.log import uuid7
@@ -426,6 +427,29 @@ def superseded_in_goal(tasks: list[GoalTaskFact], work: dict[UUID, str]) -> list
         continued = None if successor is None else {"continued_by": successor[1]}
         marked.append(fact if continued is None else fact.model_copy(update=continued))
     return marked
+
+
+class AnalystOfferChanged(ValueError):
+    """A relayed Analyst answer that does not fit the pending question. Where that question is
+    known, `relay` is its own relay request, so the refusal names the exact command to send."""
+
+    code = "person_confirmation.analyst_offer_changed"
+
+    def __init__(
+        self, question: Mapping[str, Any] | None = None, question_id: str | None = None
+    ) -> None:
+        """Hold the pending question's relay, its own id kept, when the question is known."""
+        super().__init__(self.code)
+        self.relay: dict[str, Any] | None = None
+        if question is not None and (bundles := question.get("analyst_reads_bundles")):
+            from alphalattice.control.product_host.composition.roads import (  # lazy: refusal
+                analyst_relay,
+            )
+
+            asked = {**question, "code": ANALYST_READS_QUESTION}
+            self.relay = analyst_relay(
+                {**asked, **({"question_id": question_id} if question_id else {})}, bundles
+            )
 
 
 @dataclass(slots=True)
@@ -1031,6 +1055,7 @@ class GoalApplication:
         caller: str,
         goal: Goal | None,
         provenance: RequestProvenance | None,
+        asks: Callable[[str, str], bool] | None = None,
     ) -> dict[str, object] | None:
         """The person's yes an agent's request relays, held for it before it runs.
 
@@ -1053,35 +1078,66 @@ class GoalApplication:
         road_binding: dict[str, object] = {}
         if confirmation.question_code == ANALYST_READS_QUESTION:
             parts = (ANALYST_READS_QUESTION, str(goal.goal_id), session.session_id)
-            if confirmation.question_id is None:
+
+            def fits(question: Mapping[str, Any]) -> bool:
+                return (
+                    confirmation.question in (question["words"], question["words_zh"])
+                    and request.analyst_reads_bundles == question.get("analyst_reads_bundles")
+                    and request.analyst_reads_mode in question["choices"]
+                )
+
+            question_id = confirmation.question_id
+            if question_id is None:
                 question = self.store.decisions.pending_question(
                     question_key(*parts), request.operation
                 )
-            else:
+                if question is None or not fits(question):
+                    # A review's later offer stands beside the goal's own under its road's key.
+                    # Only the one its road still asks (`asks`, the road owner's) that the
+                    # answer fits is the person's word on it, as if named by its id; with two,
+                    # nothing names one road, and each review's own relay names its id.
+                    def live(qid: str, asked: dict[str, Any]) -> bool:
+                        return asks is not None and asks(str(asked.get("road_id")), qid)
+
+                    pending = self.store.decisions.pending_road_questions
+                    fitting = pending(
+                        question_key(*parts),
+                        "ANALYST_READS",
+                        live,
+                        bundles=request.analyst_reads_bundles,
+                        words=confirmation.question,
+                    )
+                    asked = fitting or pending(question_key(*parts), "ANALYST_READS", live)
+                    if len(asked) > 1:
+                        raise AnalystOfferChanged()
+                    if asked:
+                        question_id, question = asked[0]
+            if question_id is not None:
                 selected = self.store.decisions.question_by_id(
-                    confirmation.question_id, "ANALYST_READS", settled=False
+                    question_id, "ANALYST_READS", settled=False
                 )
                 if selected is None:
-                    raise ValueError("person_confirmation.analyst_offer_changed")
+                    raise AnalystOfferChanged()
                 queued_key, question = selected
                 road = question.get("road_id")
                 if not road or queued_key != question_key(*parts, road=road):
-                    raise ValueError("person_confirmation.analyst_offer_changed")
-                road_binding = {"road_id": road, "question_key": queued_key}
-            if (
-                question is None
-                or confirmation.question not in (question["words"], question["words_zh"])
-                or request.analyst_reads_bundles != question.get("analyst_reads_bundles")
-                or request.analyst_reads_mode not in question["choices"]
-            ):
-                raise ValueError("person_confirmation.analyst_offer_changed")
+                    raise AnalystOfferChanged()
+                road_binding = {
+                    "road_id": road,
+                    "question_key": queued_key,
+                    "question_id": question_id,
+                }
+            if question is None:
+                raise AnalystOfferChanged()
+            if not fits(question):
+                raise AnalystOfferChanged(question, question_id)
         if confirmation.nonce is not None:
             earlier = self.store.relay_nonce(confirmation.nonce)
             if earlier is None or earlier.get("decision_hash") != decision:
                 raise ValueError("person_confirmation.repeat_unknown")
         binding = [decision, confirmation.words, confirmation.question, confirmation.nonce]
         if road_binding:
-            binding.append(confirmation.question_id)
+            binding.append(str(road_binding["question_id"]))
         key = canonical_hash(binding)
         record: dict[str, object] = {
             "question": confirmation.question,
@@ -1571,15 +1627,7 @@ class GoalApplication:
                 if prior.revision == 1 and prior.declaration == declaration:
                     answer = {"status": "REUSED_EXACT", **self._identity_of(prior)}
                     bound = {**answer, **self._bind(prior, session)}
-                    answered = declaration.kind == "FIRST_USE" and first_use_answered(
-                        self.workspace, self.clock
-                    )
-                    return opened_goal(
-                        bound,
-                        request.goal_declaration,
-                        daily_answered=answered,
-                        analysts_answered=self._analysts_answered(),
-                    )
+                    return self._opening_questions(bound, request.goal_declaration)
                 raise ValueError("goal.already_open_revise_it")
             if (dated := undated(self.workspace, declaration, self.clock())) is not None:
                 return dict(dated)
@@ -1610,19 +1658,38 @@ class GoalApplication:
                 else {}
             ),
         }
+        return self._opening_questions(result, request.goal_declaration)
+
+    def _opening_questions(
+        self, answer: dict[str, Any], declaration: Mapping[str, Any] | None
+    ) -> dict[str, Any]:
+        """Read each opening choice from its standing owner."""
+        if (declaration or {}).get("kind") != "FIRST_USE":
+            return answer
+        from .committee import committee_daily  # lazy: a first use's open
+
+        kept = self._standing_analyst_reading()
         return opened_goal(
-            result, request.goal_declaration, analysts_answered=self._analysts_answered()
+            answer,
+            declaration,
+            daily_answered=first_use_answered(self.workspace, self.clock),
+            analysts_answered=kept is not None and kept[1] >= FIRST_USE_ANALYST_BUNDLES,
+            committee_answered=committee_daily(self.workspace) is not None,
         )
 
-    def _analysts_answered(self) -> bool:
-        """The person's standing answer on who reads covers the first use's review: subagents,
-        offered at any size, for as many bundles as one run prepares. An earlier answer for
-        fewer bundles, or for in-session reading, which a large review does not offer, stays
-        recorded as it was, and the opening asks for the scope it leaves uncovered."""
-        from .evidence_review_bundles import analyst_reads  # lazy: a first use's open
+    def first_use_analyst_reading(self, goal_id: UUID) -> tuple[str, int] | None:
+        """A held first-use road can use the answer to the opening's full-scope question."""
+        goal = self.store.head(goal_id)
+        if goal is None or goal.declaration.kind != "FIRST_USE":
+            return None
+        kept = self._standing_analyst_reading()
+        return kept if kept is not None and kept[1] == FIRST_USE_ANALYST_BUNDLES else None
 
-        kept = None if self.workspace is None else analyst_reads(self.workspace)
-        return kept is not None and kept[0] == "SUBAGENTS" and kept[1] >= FIRST_USE_ANALYST_BUNDLES
+    def _standing_analyst_reading(self) -> tuple[str, int] | None:
+        """The Analyst setting owner reads the person's recorded choice."""
+        from .evidence_review_bundles import analyst_reads  # lazy: the first-use reading choice
+
+        return analyst_reads(self.workspace)
 
     def _bind(self, goal: Goal, session: GoalSession | None) -> dict[str, Any]:
         if session is None:
@@ -2233,7 +2300,10 @@ class GoalApplication:
         return {
             "goal_id": str(goal.goal_id),
             "goal_hash": goal.goal_hash,
-            "goal": goal.model_dump(mode="json"),
+            "goal": {
+                **goal.model_dump(mode="json"),
+                "session_work": session_work_operation(goal.declaration),
+            },
             "statement_context": statement_context,
             "head_hash": head.goal_hash if head else None,
             "head": {
@@ -2440,6 +2510,32 @@ class GoalApplication:
             "No current/scientific approval or retention pin.",
         }
 
+    def _committee_delivery(
+        self,
+        source: dict[str, Any],
+        caller: str,
+        scope: GoalReferenceReadScope,
+    ) -> dict[str, Any] | None:
+        """Select the verified update's closed floor without asking for an interactive offer."""
+        from . import committee  # lazy: dated delivery needs the committee owner
+
+        answer = scope.read(
+            document=source, request=reference_request(source), reader=self.read, caller=caller
+        )
+        selector = answer.get("review_selector")
+        if not selector:
+            return None
+        floor = committee.published_floor(
+            self.store, selector["update_task_id"], selector["update_publication_hash"]
+        )
+        if (
+            floor is not None
+            and floor.opened["selector"] == selector
+            and floor.stage(self.clock()) == "CLOSED"
+        ):
+            return committee.delivery(floor)
+        return None
+
     def export(
         self,
         goal: Goal,
@@ -2453,17 +2549,32 @@ class GoalApplication:
 
         scope = scope or GoalReferenceReadScope()
         deliveries = []
+        seals: set[str] = set()
         delivery_gaps = []
+        dated_sources: list[dict[str, Any]] = []
         for row in body["references"]:
+            if row["state"] != "VERIFIED_READBACK":
+                continue
             delivery = row["next_requests"].get("delivery")
-            if row["state"] == "VERIFIED_READBACK" and delivery:
+            source = row["reference"]["request"]
+            if not delivery and source["operation"] == "RESEARCH_UPDATE_READBACK":
+                if source in dated_sources:
+                    continue
+                dated_sources.append(source)
+                delivery = self._committee_delivery(source, caller, scope)
+            if delivery:
                 delivery = dict(delivery)
                 # A single exact selected link may join this book's export. Merely
                 # citing an unrelated Risk study or review never associates it.
-                for operation, source_field, target_field in (
-                    ("EVIDENCE_CRO_EXPORT", "review_publication_hash", "review_publication_hash"),
-                    ("EXPERIMENT_RISK_EXPORT", "risk_report_hash", "risk_report_hash"),
-                ):
+                selections = (
+                    (
+                        ("EVIDENCE_CRO_EXPORT", "review_publication_hash"),
+                        ("EXPERIMENT_RISK_EXPORT", "risk_report_hash"),
+                    )
+                    if "task_id" in delivery
+                    else ()
+                )
+                for operation, field in selections:
                     matches = []
                     for ref in goal.references:
                         q = ref.request
@@ -2478,27 +2589,30 @@ class GoalApplication:
                             )
                         else:
                             same = q.get("task_id") == delivery["task_id"]
-                        if same and q.get(source_field):
-                            matches.append(q[source_field])
+                        if same and q.get(field):
+                            matches.append(q[field])
                     if len(set(matches)) == 1:
-                        delivery[target_field] = matches[0]
+                        delivery[field] = matches[0]
                     elif matches:
                         delivery_gaps.append(
                             {
                                 "task_id": delivery["task_id"],
-                                "field": target_field,
+                                "field": field,
                                 "status": "EXPLICIT_SELECTION_REQUIRED",
                             }
                         )
                 delivery_request = validate_request_document(delivery).to_operation_request()
-                deliveries.append(
-                    scope.read(
-                        document=delivery,
-                        request=delivery_request,
-                        reader=self.read,
-                        caller=caller,
-                    )
+                exported = scope.read(
+                    document=delivery,
+                    request=delivery_request,
+                    reader=self.read,
+                    caller=caller,
                 )
+                if seal := exported.get("export_hash"):
+                    if seal in seals:
+                        continue
+                    seals.add(seal)
+                deliveries.append(exported)
         snapshot = {
             **body,
             "status": "GOAL_EXPORTED",

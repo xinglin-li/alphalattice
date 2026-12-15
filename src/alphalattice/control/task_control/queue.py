@@ -2,8 +2,10 @@
 
 An execution setting, the operator's: it paces work and decides no number, so it enters no
 identity. A person sets it in the Local Web's settings and an agent by the CLI, beside the CPU
-budget in the workspace's execution settings (`runtime/execution/`); `auto` computes it from
-the machine. Task Control reads it each time it admits a Task.
+budget in the workspace's execution settings (`runtime/execution/`). The automatic waiting
+limit gives one place per four inherited processors, with a minimum of three. The automatic
+running limit is two Tasks on eight or more logical processors and one otherwise.
+Task Control reads the settings at admission.
 """
 
 from __future__ import annotations

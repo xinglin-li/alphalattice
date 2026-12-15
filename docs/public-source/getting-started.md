@@ -1,5 +1,5 @@
 # Getting started
-Last checked: 2026-12-08 against 0.2.12
+Last checked: 2026-12-08 against 0.2.13
 
 For the versioned wheel command and Claude Code plugin, see
 [Install and start](install.md) / [安装并启动](install.md).
@@ -12,9 +12,9 @@ wheel, and Local Web. The [README](../../README.md) states the scope of platform
 
 ## Prerequisites by system
 
-The 0.2.12 checkout and wheel use Python 3.14, uv and a browser. A source checkout
+The 0.2.13 checkout and wheel use Python 3.14, uv and a browser. A source checkout
 uses locked Node dependencies to build the Workbench.
-From 0.2.10 or 0.2.11, [upgrade in place](upgrading.md#upgrade-from-0211) using
+From 0.2.12 or 0.2.11, [upgrade in place](upgrading.md#upgrade-from-0212) using
 your existing data root and workspace. From releases before 0.2.10,
 [start with a fresh data root and workspace](upgrading.md#start-with-fresh-data-on-0210).
 
@@ -81,7 +81,7 @@ holds the installation and launch procedure.
 
 5. Choose a fresh data root, then start one Host on a new workspace and keep
    its printed launch link. Run in a folder whose `alphalattice-data` is new for
-   0.2.12.
+   0.2.13.
 
    ```powershell
    $env:ALPHALATTICE_DATA_ROOT = Join-Path $PWD.Path 'alphalattice-data'
@@ -100,7 +100,9 @@ holds the installation and launch procedure.
    launches. This startup step is separate from the network-permission question. Follow the returned startup answer and keep its ready link.
 
    The [agent guide](../../AGENTS.md) says how the agent opens that link visibly
-   in its coding app's Workbench pane. Reuse a Host already serving this workspace.
+   in its coding app's Workbench pane. For a Host already serving this workspace,
+   run `alphalattice --workspace "workspaces/my-research" workbench link` and open
+   the `workbench.launch_url` in the coding app's pane or in your browser.
 
 6. If the doctor says the configured project has no native Session binding,
    run the offered bind command from that project, in the intended agent session,
@@ -129,11 +131,13 @@ configure with the installed tool's own interpreter, naming your agent folder:
 
 ```powershell
 $toolDir = uv tool dir
-& "$toolDir/alphalattice/Scripts/python.exe" -m alphalattice.interface.local_application.native_setup --project <agent-project> doctor --host claude-code
-& "$toolDir/alphalattice/Scripts/python.exe" -m alphalattice.interface.local_application.native_setup --project <agent-project> configure --host claude-code
+& "$toolDir/alphalattice/Scripts/python.exe" -m alphalattice.interface.local_application.native_setup --project "<agent-project>" doctor --host claude-code
+& "$toolDir/alphalattice/Scripts/python.exe" -m alphalattice.interface.local_application.native_setup --project "<agent-project>" configure --host claude-code
 ```
 
-On macOS and Linux that interpreter is `bin/python`. Run the doctor again.
+On macOS and Linux that interpreter is `bin/python`. Use `--host codex` in both
+commands for Codex. After configuration, read the files named in
+`continue_here` and run the doctor again.
 Start the Host with a fresh data root and a new workspace from the configured
 agent project. In PowerShell:
 

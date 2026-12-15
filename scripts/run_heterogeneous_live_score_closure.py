@@ -56,6 +56,7 @@ import numpy as np  # noqa: E402
 import broad_ensemble_research_closure as closure  # noqa: E402
 from alphalattice.capabilities.alpha_modeling.contracts import AlphaEstimatorContent  # noqa: E402
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash  # noqa: E402
+from alphalattice.foundation.data_layer.array_archive import open_npz, write_npz  # noqa: E402
 from alphalattice.investment.alpha_research.inputs.panel_feature_materialization import (  # noqa: E402
     materialize_panel_feature_projection,
     preflight_panel_feature_plan,
@@ -366,7 +367,7 @@ def _specialist_bundle(
                 )
             )
             payloads[(vintage, seed)] = booster_path
-            with np.load(prediction_path, allow_pickle=False) as payload:
+            with open_npz(prediction_path) as payload:
                 raw = np.asarray(payload["scores"], dtype=np.float64)
             expected[(vintage, seed)] = _stack_rows(
                 row_sessions=sessions,
@@ -409,6 +410,7 @@ def _g0_bundle(
     )
     profile = runner.PROFILES["sparse-session-amplitude-195"]
     candidate_axis = closure.candidate_axis(args.monthly_research_worktree)
+    candidate_axis_hash = canonical_hash(list(candidate_axis))
     plan = preflight_panel_feature_plan(
         source=source,
         selected_method_ids=(profile.view_id,),
@@ -442,7 +444,7 @@ def _g0_bundle(
                     "kind": "IW184_FIXED1260_QUARTERLY_SEED3_VINTAGE4_LINEAR",
                     "quarter_start": spec["month"],
                     "source_resolution_hash": resolved.resolution.resolution_hash,
-                    "candidate_axis_hash": canonical_hash(list(candidate_axis)),
+                    "candidate_axis_hash": candidate_axis_hash,
                 }
             ),
             fold_index=int(spec["ordinal"]),
@@ -482,7 +484,7 @@ def _g0_bundle(
                 payload_path.read_text(encoding="utf-8")
             )
             identity = closure.seed_model_identity(
-                axis_hash=canonical_hash(list(candidate_axis)),
+                axis_hash=candidate_axis_hash,
                 recipe_hash=str(row["recipe_hash"]),
                 seed=seed,
                 spec=spec,
@@ -511,14 +513,11 @@ def _g0_bundle(
                 )
             )
             payloads[(str(spec["month"]), seed)] = payload_path
-            with np.load(
-                args.g0_axis_root / f"{spec['month']}.npz", allow_pickle=False
-            ) as axis_payload:
+            with open_npz(args.g0_axis_root / f"{spec['month']}.npz") as axis_payload:
                 row_sessions = np.asarray(axis_payload["row_sessions"])
                 row_listings = np.asarray(axis_payload["row_listing_ids"])
-            with np.load(
-                args.g0_prediction_root / spec["month"] / f"seed-{seed}.npz",
-                allow_pickle=False,
+            with open_npz(
+                args.g0_prediction_root / spec["month"] / f"seed-{seed}.npz"
             ) as prediction_payload:
                 raw = np.asarray(prediction_payload["scores"], dtype=np.float64)
             expected[(str(spec["month"]), seed)] = _stack_rows(
@@ -884,7 +883,8 @@ def _materialize(args: argparse.Namespace) -> dict[str, Any]:
     def _save(relative: str, writer: Any) -> str:
         path = building / relative
         path.parent.mkdir(parents=True, exist_ok=True)
-        writer(path)
+        with path.open("wb") as stream:
+            writer(stream)
         written.append(path)
         return relative
 
@@ -897,7 +897,7 @@ def _materialize(args: argparse.Namespace) -> dict[str, Any]:
             source = bundle.payload_paths[(model.vintage, model.seed)]
             relative = _save(
                 f"payloads/{component_id}/{model.vintage}-seed-{model.seed}.json",
-                lambda path, source=source: path.write_bytes(source.read_bytes()),
+                lambda stream, source=source: stream.write(source.read_bytes()),
             )
             children.append(
                 HeterogeneousClosureChild(
@@ -917,7 +917,7 @@ def _materialize(args: argparse.Namespace) -> dict[str, Any]:
             stacked = np.ascontiguousarray(features, dtype=np.float64)
             relative = _save(
                 f"surfaces/{component_id}/{vintage}.npz",
-                lambda path, stacked=stacked: np.savez(path, features=stacked),
+                lambda stream, stacked=stacked: write_npz(stream, {"features": stacked}),
             )
             surfaces.append(
                 HeterogeneousClosureSurface(
@@ -951,7 +951,7 @@ def _materialize(args: argparse.Namespace) -> dict[str, Any]:
             )
         )
     momentum_lane = np.ascontiguousarray(momentum, dtype=np.float64)
-    momentum_relative = _save("momentum.npy", lambda path: np.save(path, momentum_lane))
+    momentum_relative = _save("momentum.npy", lambda stream: np.save(stream, momentum_lane))
     manifest = HeterogeneousCurrentClosureManifest.seal(
         strategy_hash=INSTALLED_HETEROGENEOUS_ALPHA_STRATEGY.strategy_hash,
         gate_m_receipt_hash=receipt_hash,

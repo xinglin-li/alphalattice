@@ -24,6 +24,7 @@ from pydantic import Field, TypeAdapter, ValidationError, model_validator
 
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
 from alphalattice.capabilities.domain_contracts.sealing import validate_hash_compatible
+from alphalattice.capabilities.domain_contracts.spans import span
 from alphalattice.control.product_host.composition.answer_turns import ANSWER_FILING
 from alphalattice.control.product_host.composition.application_session import (
     WorkspaceApplicationSession,
@@ -96,6 +97,7 @@ from alphalattice.evidence.alternative_evidence.contracts import (
     AlternativeEvidenceAdmission,
     AlternativeEvidenceContract,
     AlternativeEvidenceMode,
+    AlternativeEvidenceReadFiling,
     AlternativeEvidenceRequest,
     SecIssuerRegistrySnapshot,
     matter_selection_retired,
@@ -127,9 +129,12 @@ from alphalattice.evidence.alternative_evidence.runtime.policy import (
 )
 from alphalattice.evidence.alternative_evidence.runtime.reuse import (
     ANALYSIS_PUBLICATION_CATEGORY,
+    BriefedReadings,
     RecordDays,
     analysis_records,
     analysis_records_newest_first,
+    briefed_filed,
+    briefed_hold,
 )
 from alphalattice.evidence.alternative_evidence.runtime.task_adapter import (
     INPUT_SCHEMA_ID as EVIDENCE_INPUT_SCHEMA_ID,
@@ -1393,6 +1398,7 @@ class EvidenceReviewApplication:
                 sealed is not None
                 and sealed.scope_hash == resolved.scope.scope_hash
                 and sealed.evidence_as_of == evidence_as_of
+                and self._briefed_hold(sealed)
                 and sealed.resource_binding_hash == binding
                 and (
                     sealed.network_consent,
@@ -1420,7 +1426,8 @@ class EvidenceReviewApplication:
                 ),
             )
         self._unit_obligation_cache.clear()  # a fresh run outdates any view's units
-        counted = self._source_counts(resolved.scope, evidence_as_of=evidence_as_of)
+        with span("compute", "coverage"):
+            counted = self._source_counts(resolved.scope, evidence_as_of=evidence_as_of)
         run = project_coverage_run(
             scope=resolved.scope,
             evidence_as_of=evidence_as_of,
@@ -2385,16 +2392,17 @@ class EvidenceReviewApplication:
             "operation": "EVIDENCE_PREVIEW",
             **chosen.request_fields(),
         }
-        return self._refresh_coverage(
-            dispatcher=dispatcher,
-            coverage=coverage,
-            preparation_binding_hash=preparation_binding_hash,
-            preview=preview,
-            now=now,
-            selector=chosen,
-            caller=caller,
-            explicit=selector is not None,
-        )
+        with span("write", "admission"):
+            return self._refresh_coverage(
+                dispatcher=dispatcher,
+                coverage=coverage,
+                preparation_binding_hash=preparation_binding_hash,
+                preview=preview,
+                now=now,
+                selector=chosen,
+                caller=caller,
+                explicit=selector is not None,
+            )
 
     def _refresh_in_flight(
         self, scope: PortfolioIssuerScope, *, prepare_only: bool
@@ -3407,11 +3415,14 @@ class EvidenceReviewApplication:
                 run is not None
                 and run.scope_hash == scope.scope_hash
                 and (evidence_as_of is None or run.evidence_as_of == evidence_as_of)
+                and self._briefed_hold(run)
             ):
                 found = run
                 break
         for run in adapter.carried_runs(scope.scope_hash):
-            if evidence_as_of is not None and run.evidence_as_of != evidence_as_of:
+            if (
+                evidence_as_of is not None and run.evidence_as_of != evidence_as_of
+            ) or not self._briefed_hold(run):
                 continue
             if found is None or run.evidence_as_of > found.evidence_as_of:
                 found = run
@@ -3419,6 +3430,64 @@ class EvidenceReviewApplication:
         if evidence_as_of is None and found is not None:
             return review_run(self, scope, found)
         return found
+
+    def briefed_preparation(self, task_id: UUID) -> bool:
+        """Whether a preparation's run counts on a briefed read: its answers wait on its carry."""
+        adapter = self.evidence_task_adapter
+        if adapter is None:
+            return False
+        run = adapter.run_of(self.session.task_control_registry.task(task_id))
+        return run is not None and any(value.briefed_by for value in run.read_filings)
+
+    def briefed_by(self, task_id: str) -> BriefedReadings | None:
+        """What the analyses of a preparation's packets will read once they are filed, for a
+        preparation made before they are (`BRIEFED`); None for no such preparation, or one whose
+        packets do not read now: the date is then read after the book's answers, as before."""
+        adapter = self.evidence_task_adapter
+        try:
+            task = self.session.task_control_registry.task(UUID(task_id))
+            return None if adapter is None else adapter.briefed_readings(task, now=self.clock())
+        except (ValueError, TaskNotFoundError):
+            return None
+
+    def _filed_reads(
+        self, run: AlternativeEvidenceCoverageRun
+    ) -> tuple[AlternativeEvidenceReadFiling, ...]:
+        """The run's read filings, each briefed one named by the analysis filed for it since --
+        the first that read it at or before the cutoff; refused by name while one is unfiled, so
+        a review never reads a carry whose analysis is not there."""
+        filed = self._briefed_filed(run)
+        if any(value.briefed_by for value in filed):
+            raise PortfolioEvidenceReviewError("alternative_evidence.briefed_reading_unfiled")
+        return filed
+
+    def _briefed_filed(
+        self, run: AlternativeEvidenceCoverageRun
+    ) -> tuple[AlternativeEvidenceReadFiling, ...]:
+        """The run's read filings, each briefed one named by the analysis filed for it since."""
+        adapter = self.evidence_task_adapter
+        if adapter is None or not any(value.briefed_by for value in run.read_filings):
+            return tuple(run.read_filings)
+        return briefed_filed(
+            run.read_filings,
+            adapter.runtime.sealed_readings,
+            evidence_as_of=run.evidence_as_of,
+            window_days=self.evidence_policy.run_request(run).source_policy.sec_recent_8k_days,
+        )
+
+    def _briefed_hold(self, run: AlternativeEvidenceCoverageRun) -> bool:
+        """Whether a run is still its cutoff's coverage: one naming briefed filings is while
+        they carry what they carried (`briefed_hold`); else the cutoff is packed afresh from
+        what was filed, and its Analysts read again."""
+        adapter = self.evidence_task_adapter
+        if adapter is None or not any(value.briefed_by for value in run.read_filings):
+            return True
+        return briefed_hold(
+            run.read_filings,
+            adapter.runtime.sealed_readings,
+            evidence_as_of=run.evidence_as_of,
+            window_days=self.evidence_policy.run_request(run).source_policy.sec_recent_8k_days,
+        )
 
     def _carried_readings(
         self,
@@ -3442,9 +3511,10 @@ class EvidenceReviewApplication:
         if service is None or (not issues and (run is None or not run.read_filings)):
             return (), ()
         now = self.clock()
+        read = () if run is None else self._filed_reads(run)
         filings: dict[str, set[tuple[str, str]]] = {}
-        for value in () if run is None else run.read_filings:
-            filings.setdefault(value.publication_hash, set()).add(
+        for value in read:
+            filings.setdefault(cast(str, value.publication_hash), set()).add(
                 (value.entity_id, value.accession)
             )
         rests_on: dict[str, set[str]] = {}
@@ -3469,7 +3539,7 @@ class EvidenceReviewApplication:
                     views[value.publication_hash].lineage.request.evidence_as_of,
                     value.publication_hash,
                 )
-                for value in (() if run is None else run.read_filings)
+                for value in read
                 if value.entity_id == entity
                 and value.publication_hash in views
                 and value.publication_hash in filings
@@ -3567,6 +3637,31 @@ class EvidenceReviewApplication:
             )
         return selections
 
+    def bound_assessment(
+        self,
+        selector: BookSelector | None,
+        *,
+        dossier_hash: str,
+        policy_hash: str,
+        schema_hash: str,
+        read_at: datetime | None,
+    ) -> tuple[PortfolioReviewDossier, CROHostPolicyBinding] | ReviewOutcome:
+        """Read the dossier a CRO bundle binds and refuse changed evidence or rules."""
+        chosen = self._review_selector(selector)
+        if isinstance(chosen, ReviewOutcome):
+            return chosen
+        dossier = self._resolve_review_dossier(chosen, read_at=read_at)
+        if isinstance(dossier, ReviewOutcome):
+            return dossier
+        policy = self._decision_policy()
+        if (
+            dossier.dossier_hash != dossier_hash
+            or policy.binding_hash != policy_hash
+            or assessment_schema_hash(dossier) != schema_hash
+        ):
+            raise PortfolioEvidenceReviewError("chief_risk_officer.external_review_binding_changed")
+        return dossier, policy
+
     def submit_assessment(
         self,
         *,
@@ -3591,19 +3686,16 @@ class EvidenceReviewApplication:
             raise PortfolioEvidenceReviewError(
                 "chief_risk_officer.external_submission_entry_required"
             )
-        chosen = self._review_selector(selector)
-        if isinstance(chosen, ReviewOutcome):
-            return chosen
-        dossier = self._resolve_review_dossier(chosen, read_at=read_at)
-        if isinstance(dossier, ReviewOutcome):
-            return dossier
-        policy = self._decision_policy()
-        if (
-            dossier.dossier_hash != dossier_hash
-            or policy.binding_hash != policy_hash
-            or assessment_schema_hash(dossier) != schema_hash
-        ):
-            raise PortfolioEvidenceReviewError("chief_risk_officer.external_review_binding_changed")
+        bound = self.bound_assessment(
+            selector,
+            dossier_hash=dossier_hash,
+            policy_hash=policy_hash,
+            schema_hash=schema_hash,
+            read_at=read_at,
+        )
+        if isinstance(bound, ReviewOutcome):
+            return bound
+        dossier, policy = bound
         screened = screen_review_answer(answer, dossier=dossier)
         binding: dict[str, object] = {
             "role": "chief_risk_officer.reviewer",
@@ -4125,7 +4217,7 @@ class EvidenceReviewApplication:
 
     def _next_answer(
         self,
-        binding: dict[str, object],
+        binding: dict[str, object] | str,
         raw: object,
         screened: ScreenedAnswer[Any],
         *,
@@ -4141,7 +4233,7 @@ class EvidenceReviewApplication:
         its own record, whose receipt the exact reuse returns. An accepted
         answer closes nothing: another is a review of its own."""
 
-        bundle_key = str(canonical_hash(binding))
+        bundle_key = binding if isinstance(binding, str) else str(canonical_hash(binding))
         digest = answer_digest(raw)
         number, corrections = 1, 0
         while self.artifacts.exists(ANSWER_CATEGORY, answer_slot(bundle_key, number)):
@@ -4877,6 +4969,7 @@ class EvidenceReviewApplication:
             runtime_path=str(self.runner_runtime_path()),
             clock=self.clock,
             task_scope=lambda task: self.session.task_resources(task, self.clock),
+            verified_run=self.session.verified_run,  # the session's Tasks share its proofs
             stage_scope=storage_capacity_scope,
         )
         try:

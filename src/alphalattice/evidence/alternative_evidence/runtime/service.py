@@ -80,7 +80,11 @@ from ..retrieval.contracts import (
     RetrievalGenerationRecord,
     WholeFilingsGeneration,
 )
-from ..retrieval.session import AlternativeEvidenceRetrievalSession
+from ..retrieval.session import (
+    AlternativeEvidenceRetrievalSession,
+    OriginalReader,
+    VerifiedOriginal,
+)
 from ..sources.contracts import (
     SOURCE_COMMIT_CATEGORY,
     SOURCE_DEFERRAL_CATEGORY,
@@ -1408,10 +1412,10 @@ class AlternativeEvidenceDocumentIntelligenceRuntime:
 
     def original_reader(
         self, document_set: AlternativeEvidenceDocumentSet, *, as_of: datetime | None
-    ) -> Callable[[str], tuple[bytes, str, str] | None]:
+    ) -> OriginalReader:
         """Build a reader for verified original document bytes.
 
-        Map workspace document IDs to original bytes, content SHA-256, and
+        Map workspace document IDs to original bytes, content BLAKE3, and
         media type through the sealed source set and verified object store, as
         held at the selection's cutoff `as_of`.
         Table views render from those originals. Return ``None`` for a
@@ -1434,7 +1438,7 @@ class AlternativeEvidenceDocumentIntelligenceRuntime:
 
         held: dict[str, Any] = {}
 
-        def original_for(document_id: str) -> tuple[bytes, str, str] | None:
+        def original_for(document_id: str) -> VerifiedOriginal | None:
             reference = references.get(document_id)
             if reference is None:
                 return None
@@ -1448,7 +1452,9 @@ class AlternativeEvidenceDocumentIntelligenceRuntime:
             resolved = self.documents.resolve_source_object(
                 reference, as_of=as_of, versions=held[document_id]
             )
-            return resolved.content, reference.content_digest, reference.media_type
+            return VerifiedOriginal(
+                resolved.content, reference.content_digest, reference.media_type
+            )
 
         return original_for
 

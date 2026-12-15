@@ -1,11 +1,19 @@
 """The MCP argument boundary prepares only declared workspace operations."""
 
+import json
+import os
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import Mock
 from uuid import UUID
 
 import pytest
 from mcp.shared.exceptions import McpError
 
-from alphalattice.interface.local_application.mcp_stdio import tool_request
+from alphalattice.interface.local_application import mcp_stdio
+from alphalattice.interface.local_application.cli_contract import command_table
+from alphalattice.interface.local_application.mcp_stdio import TOOLS, tool_request
+from alphalattice.interface.local_application.operations import tool_name
 from tests._support.identity_fixtures import fixture_digest
 
 TEST_SOURCE = "src/alphalattice/interface/local_application/mcp_stdio.py"
@@ -22,36 +30,37 @@ _PREPARATION_TASK = str(UUID(int=1, version=4))
 @pytest.mark.parametrize(
     ("name", "arguments", "expected"),
     [
-        ("recent_activity", {}, {"operation": "ACTIVITY_LIST", "limit": 10}),
-        ("recent_activity", {"limit": 20}, {"operation": "ACTIVITY_LIST", "limit": 20}),
-        ("recent_activity", {"limit": 21}, None),
-        ("recent_activity", {"after": "a" * 257}, None),
-        ("recent_activity", {"operation": "HOST_STOP"}, None),
-        ("workspace_overview", {"workspace": "other"}, None),
-        ("task_status", {}, None),
-        ("task_status", {"task_id": "one", "wait_seconds": 600}, None),
+        ("activity_list", {}, {"operation": "ACTIVITY_LIST", "limit": 10}),
+        ("activity_list", {"limit": 20}, {"operation": "ACTIVITY_LIST", "limit": 20}),
+        ("activity_list", {"limit": 21}, None),
+        ("activity_list", {"after": "a" * 257}, None),
+        ("activity_list", {"operation": "HOST_STOP"}, None),
+        ("workspace_show", {"workspace": "other"}, None),
+        ("task_show", {}, None),
+        ("task_show", {"task_id": "one", "wait_seconds": 600}, None),
         (
-            "task_status",
+            "task_show",
             {"task_id": "12345678-abc"},
             {"operation": "STATUS", "task_id": "12345678-abc"},
         ),
-        ("task_status", {"task_id": "one"}, None),
+        ("task_show", {"task_id": "one"}, None),
         ("decision_answer", {}, None),
-        ("start_portfolio_run", {"spec": {}}, {"operation": "RUN", "spec": {}}),
-        ("start_portfolio_run", {"spec": {}, "operation": "CANCEL"}, None),
+        ("strategy_book_run", {"spec": {}}, {"operation": "RUN", "spec": {}}),
+        ("strategy_book_run", {"spec": {}, "operation": "CANCEL"}, None),
         (
             "wait_task",
-            {"task_id": "12345678-abc", "deadline_seconds": 3},
+            {"task_id": "12345678-abc", "deadline_seconds": 540},
             {"operation": "STATUS", "task_id": "12345678-abc"},
         ),
+        ("wait_task", {"task_id": "12345678-abc", "deadline_seconds": 541}, None),
         ("wait_task", {"task_id": "12345678-abc"}, None),
         ("wait_task", {"task_id": "12345678-abc", "deadline_seconds": 0}, None),
         (
-            "cancel_task",
+            "task_cancel",
             {"task_id": "12345678-abc"},
             {"operation": "CANCEL", "task_id": "12345678-abc"},
         ),
-        ("list_data_issues", {}, {"operation": "DATA_ISSUES"}),
+        ("issue_list", {}, {"operation": "DATA_ISSUES"}),
         (
             "resolve_data_issue",
             {**_ISSUE, "task_id": _PREPARATION_TASK},
@@ -73,6 +82,20 @@ _PREPARATION_TASK = str(UUID(int=1, version=4))
         ),
         ("resolve_data_issue", _ISSUE, None),
         ("resolve_data_issue", {**_ISSUE, "task_id": _PREPARATION_TASK, "approve": True}, None),
+        ("serve_workspace", {"workspace": "w"}, {"operation": "SERVE", "workspace": "w"}),
+        (
+            "serve_workspace",
+            {"workspace": "w", "port": 8080, "no_resident": True},
+            {"operation": "SERVE", "workspace": "w", "port": 8080, "no_resident": True},
+        ),
+        ("serve_workspace", {"workspace": "w", "data_root": "/root"}, None),
+        ("serve_workspace", {"workspace": "w", "new_research": True}, None),
+        (
+            "serve_workspace",
+            {"workspace": "w", "resident": True},
+            {"operation": "SERVE", "workspace": "w", "resident": True},
+        ),
+        ("serve_workspace", {"workspace": "w", "resident": True, "no_resident": True}, None),
     ],
     ids=[
         "activity-default",
@@ -89,6 +112,7 @@ _PREPARATION_TASK = str(UUID(int=1, version=4))
         "start-portfolio",
         "start-operation-override",
         "wait-bound-stays-at-adapter",
+        "wait-deadline-capped",
         "wait-deadline-required",
         "wait-deadline-positive",
         "cancel-registered-operation",
@@ -98,13 +122,138 @@ _PREPARATION_TASK = str(UUID(int=1, version=4))
         "grant-refuses-a-competing-task",
         "missing-preparation-id",
         "tool-approval-cannot-grant",
+        "serve-a-workspace",
+        "serve-keeps-its-launch-settings",
+        "serve-takes-no-data-root",
+        "serve-takes-no-consent",
+        "serve-keeps-its-residency",
+        "serve-takes-one-residency",
     ],
 )
 def test_mcp_tool_arguments_bind_to_one_declared_read(name, arguments, expected):
     if expected is not None:
         assert tool_request(name, arguments) == expected
+        if name == "wait_task":
+            host = Mock()
+            host.exchange.side_effect = [
+                ({"lifecycle": state}, b"") for state in ("RUNNING", "SUCCEEDED")
+            ]
+            mcp_stdio._wait_task(host, expected, mcp_stdio.monotonic() + 432, None)
+            reads = host.exchange.call_args_list
+            assert len(reads) == 2
+            assert all(read.kwargs["timeout"] <= 120 for read in reads)
+            assert all(read.args[0]["task_id"] == expected["task_id"] for read in reads)
         return
 
     with pytest.raises(McpError) as refused:
         tool_request(name, arguments)
     assert refused.value.error.code == -32602
+
+
+_FIRST_USE = frozenset(
+    {
+        *("WORKSPACE_SHOW", "ACTIVITY_LIST", "STATUS", "CANCEL", "RUN", "GOAL_SHOW", "GOAL_SUBMIT"),
+        *("DATA_ISSUES", "NETWORK_ACCESS_SET", "EVIDENCE_CONSENT_SET", "ANALYST_READS_SET"),
+        *("COMMITTEE_DAILY_SET", "CONTROLS", "STRATEGY_ACTIVATE", "RESEARCH_UPDATE_PLAN"),
+        *("RESEARCH_UPDATE_RUN", "RESEARCH_UPDATE_READBACK", "ROAD_RUN"),
+        *("AGENT_ANSWER_SUBMIT", "COMMITTEE_OPEN", "COMMITTEE_SUBMIT", "COMMITTEE_READ"),
+        "EXPERIMENT_DELIVERY_EXPORT",
+    }
+)
+"""The Host operations a Claude Code first use sent, from its lead's and specialists' commands,
+less `bundle prepare`, whose client writes the folder it names."""
+
+
+@pytest.mark.proves("local_application.mcp_tools_bind_only_declared_read_fields")
+def test_the_tools_are_the_registrys_journey_each_named_by_its_command(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Each journey operation the registry names is one tool, named by its command."""
+    table = command_table()
+    named = {op: tool_name(line) for line, ops in table["commands"].items() for op in ops}
+    composed = {
+        "wait_task": "STATUS",
+        "resolve_data_issue": "DATA_ISSUE_CONFIRM",
+        "serve_workspace": "SERVE",
+    }
+    served = {name: operation for name, (operation, _, _) in TOOLS.items()}
+    assert served == {named[op]: op for op in table["journey"]} | composed
+    assert set(table["journey"]) >= _FIRST_USE, _FIRST_USE - set(table["journey"])
+    road = tool_request("road_run", {"road_id": str(UUID(int=9)), "wait_seconds": 20})
+    assert road == {"operation": "ROAD_RUN", "road_id": str(UUID(int=9)), "wait_seconds": 20}
+    for refused in ({"wait_seconds": 21}, {"road": "x", "workspace": "other"}):
+        with pytest.raises(McpError):
+            tool_request("road_run", refused)
+    assert "AGENT_BUNDLE_PREPARE" not in table["journey"]
+    # A tool keeps its operation's selector groups: the export takes exactly one, whole.
+    export = TOOLS["book_export"][2]
+    groups = table["alternatives"]["EXPERIMENT_DELIVERY_EXPORT"]
+    assert export["oneOf"] == [{"required": group} for group in groups]
+    assert "operation" not in export["properties"]
+    study = {"task_id": str(UUID(int=1)), "experiment_receipt_hash": "a" * 64}
+    for arguments in ({}, study, {**study, "update_task_id": str(UUID(int=2))}):
+        with pytest.raises(McpError):
+            tool_request("book_export", arguments)
+    whole = {**study, "portfolio_session": "2026-12-04"}
+    assert tool_request("book_export", whole)["operation"] == "EXPERIMENT_DELIVERY_EXPORT"
+
+    # The start is offered to a Windows Codex client alone, and declares itself additive and
+    # local, so Codex admits it with no approval of its own.
+    start = mcp_stdio._ANNOTATIONS["serve_workspace"]
+    assert (start.destructiveHint, start.openWorldHint) == (False, False)
+    windows = os.name == "nt"
+    assert mcp_stdio.serves_from_here("codex-mcp-client") is windows
+    assert not any(mcp_stdio.serves_from_here(client) for client in ("claude-code", None))
+    monkeypatch.setattr(mcp_stdio, "os", SimpleNamespace(name="posix"))
+    assert not mcp_stdio.serves_from_here("codex-mcp-client")
+
+    # It serves only a workspace inside the opened folder, with the root the data-root owner
+    # gives a new one; a bound one keeps its own.
+    project = tmp_path / "project"
+    project.mkdir()
+    workspace = project.resolve() / "workspaces" / "w"
+    target = mcp_stdio.serve_target({"workspace": "workspaces/w"}, cwd=project)
+    assert target == (workspace, project.resolve() / "alphalattice-data")
+    for elsewhere in (str(tmp_path / "elsewhere"), ".", "../project-copy"):
+        refused = mcp_stdio.serve_target({"workspace": elsewhere}, cwd=project)
+        assert isinstance(refused, dict)
+        assert refused["failure_code"] == "local_client.workspace_outside_project"
+        assert str(project.resolve()) in refused["detail"]
+    # An installation inside the opened folder is refused, since the turn can write its code;
+    # one beside it, as a real-use leg's uv tools sit beside its release folder, serves.
+    leg = tmp_path / "leg"
+    release = leg / "alphalattice-release"
+    beside = leg / "uv-tools" / "alphalattice" / "Lib" / "site-packages" / "alphalattice"
+    inside = release / ".venv" / "Lib" / "site-packages" / "alphalattice"
+    named = {"workspace": "workspaces/w"}
+    served = mcp_stdio.serve_target(named, cwd=release, installation=beside)
+    workspaces = release.resolve()
+    assert served == (workspaces / "workspaces" / "w", workspaces / "alphalattice-data")
+    refused = mcp_stdio.serve_target(named, cwd=release, installation=inside)
+    assert isinstance(refused, dict)
+    assert refused["failure_code"] == "local_client.installation_inside_project"
+    assert refused["next_action"] == "INSTALL_THE_PRODUCT_OUTSIDE_THE_PROJECT"
+    assert str(inside) in refused["detail"]
+
+    # A bound workspace keeps its recorded root, named to the start, and a missing one is
+    # refused before the serve, whose resolution would relocate it to an inherited override.
+    recorded = tmp_path / "recorded"
+    monkeypatch.setattr(mcp_stdio, "recorded_data_root", lambda _workspace: str(recorded))
+    missing = mcp_stdio.serve_target({"workspace": str(workspace)}, cwd=project)
+    assert isinstance(missing, dict)
+    assert missing["failure_code"] == "research_workspace.data_root_missing"
+    assert missing["recorded_data_root"] == str(recorded)
+    recorded.mkdir()
+    assert mcp_stdio.serve_target({"workspace": str(workspace)}, cwd=project) == (
+        workspace,
+        recorded,
+    )
+
+    # Its answer is the launch line and the Workbench step, or the launch's own answer.
+    printed = "STARTED: it serves.\nPortfolio Research workspace: http://h/launch?key=k\n"
+    answer = mcp_stdio.served_answer(workspace, 0, printed)
+    assert answer["status"] == "STARTED" and answer["next_action"] == "OPEN_THE_WORKBENCH"
+    assert answer["lines"][1].endswith("launch?key=k")
+    own = {"status": "REFUSED", "failure_code": "local_web.service_not_started"}
+    assert mcp_stdio.served_answer(workspace, 2, json.dumps(own)) == own
+    assert mcp_stdio.served_answer(workspace, 2, "")["next_action"] == "READ_THE_HOST_LOG"

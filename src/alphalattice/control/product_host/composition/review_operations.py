@@ -32,6 +32,7 @@ from alphalattice.control.product_host.composition.portfolio_research_operations
 from alphalattice.control.product_host.composition.research_review_outcome import (
     _review_outcome_body,
 )
+from alphalattice.control.product_host.composition.roads import ROAD_STEP
 from alphalattice.interface.local_application.failure_codes import public_failure
 from alphalattice.oversight.chief_risk_officer.decision.book_evidence import (
     BookSelector,
@@ -79,24 +80,36 @@ def execute(
                 operations._file_floor,
             )
             workspace = operations.workspace_session.workspace
-            parts = committee.bundle_parts(
-                request.agent_role,
-                dated,
-                store,
-                now,
-                request.bundle_directory,
-                workspace=workspace,
-            )
+            bundles = EvidenceReviewBundles(operations.review)
             try:
-                prepared = EvidenceReviewBundles(operations.review).prepare_agent_bundle(
+                view, route = committee.bundle_parts(
+                    request.agent_role,
+                    dated,
+                    store,
+                    now,
+                    request.bundle_directory,
+                    workspace=workspace,
+                    held=bundles.agent_bundle(request.bundle_directory) is not None,
+                )
+                prepared = bundles.prepare_agent_bundle(
                     role=request.agent_role,
                     selector=selector,
                     directory=request.bundle_directory,
                     task_id=request.task_id,
                     unit_id=request.evidence_unit_id,
                     dispatcher=operations.dispatcher,
-                    view=parts[0],
-                    route=parts[1],
+                    view=view,
+                    route=route,
+                    part_route=(
+                        lambda folder: (
+                            committee.bundle_parts(
+                                "ANALYST", None, store, now, folder, workspace=workspace
+                            )[1]
+                            or ()
+                        )
+                    )
+                    if ROAD_STEP.get() is not None and request.agent_role == "ANALYST"
+                    else None,
                     issue_view=lambda: operations.data_issues.readback(
                         limit=50, delegated_by=operations._data_decisions(caller)
                     ),
@@ -107,14 +120,20 @@ def execute(
                     raise
                 return refusal
             result = committee.issued(store, _review_outcome_body(prepared), now, file)
-            reference = result.get("bundle_reference")
-            if result.get("status") == "AGENT_BUNDLE_READY" and isinstance(reference, str):
-                operations.dispatcher.admit_reader(reference, seconds=_BUNDLE_READER_SECONDS)
+            for bundle in result.get("parts", (result,)):
+                if bundle is not result:
+                    committee.issued(store, bundle, now, file)
+                reference = bundle.get("bundle_reference")
+                if bundle.get("status") == "AGENT_BUNDLE_READY" and isinstance(reference, str):
+                    operations.dispatcher.admit_reader(reference, seconds=_BUNDLE_READER_SECONDS)
             return result
         case "AGENT_ANSWER_SUBMIT":
-            result = submit_agent_answer(operations, request, caller)
+            result = submit_agent_answer(operations, request, caller, _selector)
             reference = result.get("bundle_reference")
-            if result.get("status") in {"ACCEPTED", "DONE"} and isinstance(reference, str):
+            if isinstance(reference, str) and (
+                result.get("status") in {"ACCEPTED", "DONE"}
+                or result.get("failure_code") == "agent_bundle.analyst_part_corrections_spent"
+            ):
                 operations.dispatcher.release_reader(reference)
             return result
         case "EVIDENCE_CRO":
@@ -384,6 +403,8 @@ def _review_bundle_refusal(
     if str(error).partition(":")[0] in PACKET_SELECTOR_CODES | {
         "agent_bundle.specialist_task_required",
         "agent_bundle.reference_bound_exceeded",
+        "agent_bundle.analyst_prompt_too_large",
+        "agent_bundle.analyst_split_scope_changed",
     }:
         return agent_bundle_refusal(code, role=role)
     # A unit that was not prepared says why and where the prepared ones are.

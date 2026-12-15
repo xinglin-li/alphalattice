@@ -1,17 +1,14 @@
-"""The operation registry: every typed operation, its CLI name and its fields.
+"""The registry of typed operations, their fields and their public CLI commands.
 
-The operations are the ``PortfolioResearchOperation`` literal; their fields are the request's
-own field contract; which only read is the activity ledger's ``READ_OPERATIONS``. This module
-reads those owners rather than copying them, and derives from them the one thing nobody kept:
-each operation's name in the CLI grammar, ``alphalattice <noun> <verb>``. The gate
-(``devtools.architecture.operation_registry``) checks that the owners agree with each other and
-with the Host's routes, so a new operation cannot be registered in one place and missed in
-another.
+``PortfolioResearchOperation`` names the operations, the request contracts define
+their fields, and the activity ledger's ``READ_OPERATIONS`` identifies reads. Public
+operations have CLI names in the form ``alphalattice <noun> <verb>``. Internal
+operations may be called by Host routes and have no installed CLI name.
+The registry guard checks that those owners agree with the Host's routes.
 
-The CLI does not import this module: it reads the table this module writes beside itself,
-``operations.json`` (each command's operation, each operation's fields, each field's JSON
-types), with the standard library, so a command costs a process start and nothing more (K1).
-The gate refuses a table that is not ``table()``.
+The CLI reads the generated ``operations.json`` table with the standard library.
+It contains command names, operation fields and their JSON types. The guard
+checks the table against ``table_text()``'s generated output.
 """
 
 from __future__ import annotations
@@ -52,6 +49,13 @@ class Command:
     Numerical arrays and evidence inside one exact result remain that result's single read."""
     alternate_for: str | None = None
     """The operation that owns this command when the two are alternate selector branches."""
+    internal_consumers: tuple[str, ...] = ()
+    """The composed clients of an operation without a standalone command."""
+
+    @property
+    def internal(self) -> bool:
+        """Whether callers reach this operation through a composed flow."""
+        return bool(self.internal_consumers)
 
 
 GRAMMAR: Final[dict[str, Command]] = {
@@ -211,7 +215,8 @@ GRAMMAR: Final[dict[str, Command]] = {
         "committee",
         "daily",
         "Sets, on the person's relayed answer, whether each daily update's published review "
-        "convenes the committee; off, the PM gives its view and the committee is offered.",
+        "convenes the committee; off, the PM gives its view and the committee convenes for a date "
+        "only when the person asks.",
     ),
     "COMMITTEE_READ": Command(
         "committee",
@@ -874,6 +879,13 @@ GRAMMAR: Final[dict[str, Command]] = {
         "selected Portfolio book when one is installed.",
         "task_id",
     ),
+    "STRATEGY_ACTIVATE_RUN": Command(
+        "strategy",
+        "activate-run",
+        "Queues the strategy activation and returns the Task that owns it.",
+        "task_id",
+        internal_consumers=("client:first-use prepare", "workbench:live-activation"),
+    ),
     "STRATEGY_DEACTIVATE": Command(
         "strategy",
         "deactivate",
@@ -918,7 +930,7 @@ GRAMMAR: Final[dict[str, Command]] = {
         "plan",
         "Plans a research update bringing data, scores, calibration and the book to the latest "
         "completed session, or to the close before --date, the trade date whose positions it "
-        "yields.",
+        "yields, for the one strategy that runs forward unless --package names one of several.",
     ),
     "RESEARCH_UPDATE_READBACK": Command(
         "research-update",
@@ -1278,6 +1290,8 @@ def cli_name(operation: str) -> tuple[str, str]:
 def _registered_commands() -> dict[tuple[str, str], tuple[str, ...]]:
     commands: dict[tuple[str, str], tuple[str, ...]] = {}
     for operation in sorted(OPERATIONS):
+        if GRAMMAR[operation].internal:
+            continue
         words = cli_name(operation)
         existing = commands.get(words, ())
         if existing != ((alternate,) if (alternate := GRAMMAR[operation].alternate_for) else ()):
@@ -1393,6 +1407,7 @@ HELP_GROUPS: Final[tuple[tuple[str, tuple[tuple[str, str], ...]], ...]] = (
         (
             ("workspace", "The workspace: its inputs, recent studies and Tasks, what flows need."),
             ("session", "An agent session's binding to its workspace: bind, unbind, usage."),
+            ("workbench", "Get a fresh single-use link from the serving Host."),
             ("goal", "A goal an agent works for: open or take it, note it, submit it."),
             ("road", "A registered road the Host walks: propose it, run it, cancel it."),
             ("first-use", "The first use from the person's sentence: its goal and its data."),
@@ -1506,6 +1521,50 @@ COMMON_PATH: Final[tuple[str, ...]] = (
 """The common path the top-level help opens with: read the workspace, take the goal, declare,
 plan, run and read a study, submit the goal."""
 
+TOOL_OPERATIONS: Final[frozenset[str]] = frozenset(
+    {
+        # Read the workspace, its activity, Tasks, goal and data issues; run and cancel.
+        "WORKSPACE_SHOW",
+        "ACTIVITY_LIST",
+        "STATUS",
+        "CANCEL",
+        "RUN",
+        "GOAL_SHOW",
+        "GOAL_SUBMIT",
+        "DATA_ISSUES",
+        # The person's answers a first use relays.
+        "NETWORK_ACCESS_SET",
+        "EVIDENCE_CONSENT_SET",
+        "ANALYST_READS_SET",
+        "COMMITTEE_DAILY_SET",
+        # The strategy, its activation and the date's update.
+        "CONTROLS",
+        "STRATEGY_ACTIVATE",
+        "RESEARCH_UPDATE_PLAN",
+        "RESEARCH_UPDATE_RUN",
+        "RESEARCH_UPDATE_READBACK",
+        # The review's road, a specialist's answer, the committee and the report.
+        "ROAD_RUN",
+        "AGENT_ANSWER_SUBMIT",
+        "COMMITTEE_OPEN",
+        "COMMITTEE_SUBMIT",
+        "COMMITTEE_READ",
+        "EXPERIMENT_DELIVERY_EXPORT",
+    }
+)
+"""The Host operations a first use's lead and its specialists send, each its own command: the
+MCP server offers each as a tool named by its command, with the command's purpose and the
+request's own fields (`mcp_stdio`). A command the client composes stays the CLI's: one that
+sends several requests (`first-use prepare`, `review continue`, `committee wait`), and
+`bundle prepare`, whose client writes the bundle's folder a specialist then reads."""
+
+
+def tool_name(line: str) -> str:
+    """A command's MCP tool name: its words joined by underscores (`bundle submit`,
+    `bundle_submit`), so a tool reads as the command an agent already knows."""
+    return line.replace("-", "_").replace(" ", "_")
+
+
 ALTERNATIVES: Final[dict[str, tuple[tuple[str, ...], ...]]] = {
     # The plan reads one declaration, its YAML text or its object, and refuses both or none
     # (`research_experiment.one_document_required`).
@@ -1565,6 +1624,9 @@ def table() -> dict[str, Any]:
         "references": sorted(name for name, spec in properties.items() if _reference(spec)),
         "person_only": sorted(PERSON_ONLY),
         "first_use": sorted(FIRST_USE_STEPS),
+        # The first use's own operations, which the MCP server offers as tools.
+        "journey": sorted(TOOL_OPERATIONS),
+        "internal": sorted(op for op, command in GRAMMAR.items() if command.internal),
         # The operations that change nothing (the activity ledger's): each answer names what it
         # read and reads again from itself through `--from`.
         "reads": sorted(READ_OPERATIONS),

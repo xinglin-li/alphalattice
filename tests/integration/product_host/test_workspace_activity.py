@@ -13,6 +13,7 @@ import json
 import os
 import sqlite3
 import threading
+import time
 from contextlib import closing
 from dataclasses import replace
 from datetime import UTC, datetime
@@ -733,6 +734,31 @@ def test_native_usage_callback_failure_is_isolated_from_recording_health(
         observer.close()
 
 
+@pytest.mark.proves("composition.records_map_to_spans_and_log_records")
+def test_the_spans_an_operations_own_thread_closes_ride_on_its_return(live, monkeypatch):
+    """Where an operation spent its time (its own thread's spans, largest first) is its RETURNED
+    record's, so a slow request names its parts."""
+    from contextlib import contextmanager
+
+    from alphalattice.capabilities.domain_contracts.spans import span
+    from alphalattice.control.product_host.composition import portfolio_operations_dispatch
+
+    proved = portfolio_operations_dispatch.edge_proof
+
+    @contextmanager
+    def measured(operation: str) -> Any:
+        with proved(operation), span("network", "probe"):
+            time.sleep(0.01)
+            yield
+
+    monkeypatch.setattr(portfolio_operations_dispatch, "edge_proof", measured)
+    _cli(live, "cpu-budget", "set", "--cores", "2")  # a write: a read records no operation
+    (returned,) = _items(_json(live, "/api/activity"), operation="CPU_BUDGET_SET", phase="RETURNED")
+    (row,) = [row for row in returned["payload"]["spans"] if row["detail"] == "probe"]
+    assert (row["category"], row["detail"], row["count"]) == ("network", "probe", 1)
+    assert row["inclusive_seconds"] >= 0.01 and "origin" not in row
+
+
 def _items(page: dict[str, Any], **where: object) -> list[dict[str, Any]]:
     rows = []
     for item in page["items"]:
@@ -1164,6 +1190,15 @@ def test_cursor_reconnect_restart_and_typed_read_refusals(
     assert client.activity(after=rest["cursor"])["items"] == after_restart["items"]
     monkeypatch.delenv("CLAUDE_CODE_SESSION_ID", raising=False)
     monkeypatch.setenv("CODEX_THREAD_ID", "reuse-control")
+    if os.name == "nt":
+        assert serve_conflict(live.workspace, monkeypatch) == 2
+        refused = json.loads(capsys.readouterr().out)
+        assert refused["failure_code"] == "local_web.host_start_in_agent_sandbox"
+        assert refused["next_action"] == "SERVE_WITH_THE_MCP_TOOL"
+        assert type(original).read(live.workspace) == client.connection
+        # The launch link still needs a native Session on the reuse call.
+        monkeypatch.delenv("CODEX_THREAD_ID")
+        monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "reuse-control")
     assert serve_conflict(live.workspace, monkeypatch) == 0
     offered = json.loads(capsys.readouterr().out)
     assert offered["workbench"]["launch_url"].startswith(client.connection.url)

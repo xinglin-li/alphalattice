@@ -178,7 +178,7 @@ Require an agent route or an existing named UI-only exception for UI writes; ref
 - Keep deterministic regression and acceptance assets in the `tests` package tree with `__init__.py` files.
 - Keep runnable learning/framework cases in `case-study/`, performance scripts in `benchmark/` and opt-in probes in `probe/`.
 - Preserve fixture scope, instances and consumer groups when changing placement.
-- Import shared methodology session fixtures by name from `researcher_methodology_surface/session_fixtures.py`.
+- Import shared methodology session fixtures by name from `tests/_support/researcher_methodology_session_fixtures.py`.
 - Keep `researcher_methodology_extension` external-catalog cases isolated from shipped-catalog cases.
 - Leave historical paths in historical records.
 

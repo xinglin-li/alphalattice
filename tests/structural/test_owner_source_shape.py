@@ -23,6 +23,7 @@ from alphalattice.foundation.feature_engine.publication.snapshots import (
 from alphalattice.foundation.feature_engine.runtime.service import FeatureFoundationService
 from alphalattice.foundation.feature_engine.storage.repositories import FeatureStateRepository
 from alphalattice.interface.local_application import client as client_module
+from devtools.architecture.operation_registry import OPERATION_OWNER_SOURCES
 from tests.portfolio_strategy_lab.cli_support import strategy_readback_operations
 from tests.researcher_methodology_surface.alternate_capability import (
     ALTERNATE_ADAPTER_ID,
@@ -48,6 +49,17 @@ GENERIC_LAYER = (
     "src/alphalattice/investment/portfolio_strategy_lab/application/resolution.py",
     "src/alphalattice/investment/portfolio_strategy_lab/inputs/shared_lanes.py",
     "src/alphalattice/control/product_host/composition/portfolio_research_operations.py",
+    "src/alphalattice/control/product_host/composition/portfolio_operations_answers.py",
+    "src/alphalattice/control/product_host/composition/portfolio_operations_core.py",
+    "src/alphalattice/control/product_host/composition/portfolio_operations_dispatch.py",
+    "src/alphalattice/control/product_host/composition/portfolio_operations_installs.py",
+    "src/alphalattice/control/product_host/composition/portfolio_operations_plans.py",
+    "src/alphalattice/control/product_host/composition/portfolio_operations_recovery.py",
+    "src/alphalattice/control/product_host/composition/portfolio_operations_results.py",
+    "src/alphalattice/control/product_host/composition/portfolio_operations_sessions.py",
+    "src/alphalattice/control/product_host/composition/portfolio_operations_settings.py",
+    "src/alphalattice/control/product_host/composition/portfolio_operations_upkeep.py",
+    "src/alphalattice/control/product_host/composition/portfolio_operations_views.py",
     "scripts/run_local_portfolio_web.py",
     "src/alphalattice/investment/portfolio_strategy_lab/application/executor.py",
     "src/alphalattice/investment/portfolio_strategy_lab/application/contracts.py",
@@ -81,6 +93,62 @@ ROOT = Path(__file__).resolve().parents[2]
 CASE_ROOT = Path(__file__).resolve().parent
 
 PLAYPEN_ROOT = CASE_ROOT.parents[1]
+
+
+@pytest.mark.proves("market_data_ops.market_writer_and_projection_stay_columnar")
+def test_large_market_writer_and_projection_keep_columns_through_publication() -> None:
+    from alphalattice.foundation.market_data_ops.publication import projection, session_marks
+    from alphalattice.foundation.market_data_ops.storage.duckdb import MarketDataRepository
+
+    bulk_paths = (
+        MarketDataRepository._apply_validated_batches,
+        MarketDataRepository._apply_validated_table,
+        projection._projection_inputs,
+        projection._action_factors,
+        projection.project_research_columns,
+        session_marks.publish_market_session_marks,
+    )
+    row_reads = {"from_pylist", "to_pylist", "tolist", "fetchall"}
+    row_builders = {"_bar_hash", "ProjectedBar", "RawDailyBar", "project_research_series"}
+    for path in bulk_paths:
+        tree = ast.parse(textwrap.dedent(inspect.getsource(path)))
+        calls = (node for node in ast.walk(tree) if isinstance(node, ast.Call))
+        assert not [
+            ast.unparse(call.func)
+            for call in calls
+            if (isinstance(call.func, ast.Name) and call.func.id in row_builders)
+            or (
+                isinstance(call.func, ast.Attribute)
+                and (
+                    call.func.attr in row_reads
+                    or (
+                        call.func.attr == "astype"
+                        and call.args
+                        and ast.unparse(call.args[0]) in {"object", "'object'", "'O'"}
+                    )
+                )
+            )
+        ], path.__qualname__
+
+
+@pytest.mark.proves("market_data_ops.market_reuse_does_not_aggregate_versions_or_journal")
+def test_market_reuse_decisions_read_generation_without_row_aggregates() -> None:
+    from alphalattice.foundation.market_data_ops.storage import market_snapshots
+    from alphalattice.foundation.market_data_ops.storage.duckdb import MarketDataRepository
+
+    for reader in (
+        market_snapshots._selection_generation,
+        market_snapshots._read_selection,
+        MarketDataRepository.maintenance_revision_fingerprint,
+    ):
+        tree = ast.parse(textwrap.dedent(inspect.getsource(reader)))
+        assert not [
+            node.value
+            for node in ast.walk(tree)
+            if isinstance(node, ast.Constant)
+            and isinstance(node.value, str)
+            and re.search(r"\b(?:SELECT|FROM)\b[\s\S]*\b(?:count|hash)\s*\(", node.value, re.I)
+        ], reader.__qualname__
 
 
 def test_scripts_and_tests_have_no_machine_absolute_paths_outside_literal_fixtures():
@@ -200,6 +268,21 @@ def test_every_specialist_bundle_slice_has_a_named_disposition() -> None:
         ): "full excerpt below",
         ("analyst", "_shingles", "words[index:index + 3]"): "similarity computation",
         ("analyst", "_marked_cuts", "text[:1]"): "first character, read to mark a cut",
+        (
+            "analyst",
+            "_first_words",
+            "text[:_FIRST_WORDS]",
+        ): "first words; the excerpt whole in more.md",
+        (
+            "analyst",
+            "_index",
+            "[alias_of[span.span_handle] for span in spans "
+            "if span.entity_id == example_issuer][:2]",
+        ): "answer example; full evidence in the brief's material",
+        ("packer", "split_analyst_bundle", "issuers[:cut]"): "first brief's issuer scope",
+        ("packer", "split_analyst_bundle", "issuers[cut:]"): "remaining issuers in the next brief",
+        ("packer", "split", "scope[:cut]"): "first narrower brief's issuer scope",
+        ("packer", "split", "scope[cut:]"): "remaining issuers in the other narrower brief",
         ("packer", "_fit", "word[:limit]"): "next piece below",
         ("packer", "_fit", "word[limit:]"): "remaining pieces below",
     }
@@ -406,6 +489,59 @@ def test_availability_and_execution_are_separate_owners_source_shape() -> None:
     assert not any("causal_outcomes" in name for name in imported)
 
 
+@pytest.mark.proves("causal_outcomes.policy_holdout_execution_and_proof_stay_columnar")
+def test_policy_holdout_entries_keep_execution_and_proof_in_columns() -> None:
+    """The fixed holdout schedule's registered execution and proof entries stay in columns."""
+    from alphalattice.foundation.causal_outcomes.execution import compile as execution
+    from alphalattice.foundation.causal_outcomes.execution.artifacts import rows_intact
+    from alphalattice.foundation.causal_outcomes.execution.readers import (
+        CausalExecutionOutcomePolicyHoldoutReader,
+    )
+
+    entries = (
+        CausalExecutionOutcomePolicyHoldoutReader._build_extension_chunk,
+        CausalExecutionOutcomePolicyHoldoutReader._verified_table,
+        execution.derive_execution_cross_section,
+        execution.ListingExecutionSchedule._seal_columns,
+        rows_intact,
+    )
+    forbidden = {
+        "derive_causal_execution_row",
+        "period_dividend_for_point",
+        "canonical_hash",
+        "from_pylist",
+        "to_pylist",
+    }
+    for entry in entries:
+        tree = ast.parse(textwrap.dedent(inspect.getsource(entry)))
+        calls = {
+            getattr(node.func, "id", None) or getattr(node.func, "attr", None)
+            for node in ast.walk(tree)
+            if isinstance(node, ast.Call)
+        }
+        assert not calls & forbidden, entry.__qualname__
+
+
+@pytest.mark.proves("composition.score_market_proof_uses_native_versions")
+def test_score_market_proof_keeps_native_versions_and_digests() -> None:
+    from typing import get_type_hints
+
+    from alphalattice.control.product_host.composition import strategy_score_inputs
+    from alphalattice.kernel.identity import Stamp
+
+    proof = strategy_score_inputs._MarketSourceProof
+    assert proof._fields == ("versions", "digests")
+    assert get_type_hints(proof)["versions"] == tuple[Stamp | None, Stamp | None]
+    admission = strategy_score_inputs._market_source_proof
+    tree = ast.parse(textwrap.dedent(inspect.getsource(admission)))
+    calls = {
+        getattr(node.func, "id", None) or getattr(node.func, "attr", None)
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Call)
+    }
+    assert not calls & {"resolve", "absolute", "abspath", "realpath", "fspath", "as_posix", "str"}
+
+
 def test_the_publisher_owns_the_semantic_index_handoff() -> None:
     """The publisher owns the semantic index handoff."""
 
@@ -558,7 +694,10 @@ def test_every_read_of_work_planned_per_strategy_is_keyed_by_its_strategy_source
     )
 
     readbacks = strategy_readback_operations()
-    tree = ast.parse(inspect.getsource(portfolio_research_operations))
+    package = Path(portfolio_research_operations.__file__).parent
+    tree = ast.parse(
+        "\n".join((package / name).read_text("utf-8") for name in OPERATION_OWNER_SOURCES)
+    )
     table = next(
         node.value
         for node in ast.walk(tree)
@@ -1054,6 +1193,17 @@ def test_seam_fixture_round_trips_one_native_shaped_event_and_one_product_event_
             "control/product_host/composition/workspace_activity.py",
             "control/product_host/composition/local_web_session.py",
             "control/product_host/composition/portfolio_research_operations.py",
+            "control/product_host/composition/portfolio_operations_answers.py",
+            "control/product_host/composition/portfolio_operations_core.py",
+            "control/product_host/composition/portfolio_operations_dispatch.py",
+            "control/product_host/composition/portfolio_operations_installs.py",
+            "control/product_host/composition/portfolio_operations_plans.py",
+            "control/product_host/composition/portfolio_operations_recovery.py",
+            "control/product_host/composition/portfolio_operations_results.py",
+            "control/product_host/composition/portfolio_operations_sessions.py",
+            "control/product_host/composition/portfolio_operations_settings.py",
+            "control/product_host/composition/portfolio_operations_upkeep.py",
+            "control/product_host/composition/portfolio_operations_views.py",
             "control/observation_runtime/log_reads.py",
             "control/observation_runtime/policy.py",
         )
@@ -1207,6 +1357,48 @@ def test_only_the_foundation_writes_its_rebuild_requirement() -> None:
     assert writers == ["foundation/research_foundation/storage/repository.py"]
 
 
+@pytest.mark.proves("workspace_runtime.panel_bodies_use_one_proof_and_sealed_write")
+@pytest.mark.parametrize(
+    "owner",
+    ("marker-load", "marker-read", "manifest-read", "feature-input-write", "closure-write"),
+)
+def test_panel_readback_carries_proof_and_compatibility_writes_are_sealed(owner: str) -> None:
+    """One admitted Panel read carries its digest, and each writer uses its seal owner."""
+    from alphalattice.control.workspace_runtime.artifacts import ArtifactResolver
+    from alphalattice.foundation.data_layer import panel_storage
+
+    functions = {
+        "marker-load": ArtifactResolver.load_panel_preprocessing_marker,
+        "marker-read": ArtifactResolver.publish_panel_preprocessing_marker,
+        "manifest-read": panel_storage.PanelArtifactResolver.publish_feature_panel_manifest,
+        "feature-input-write": panel_storage.publish_feature_input_file,
+        "closure-write": panel_storage.place_panel_closure_file,
+    }
+    required = {
+        "marker-load": {"read_text", "_verify_panel_preprocessing_marker"},
+        "marker-read": {"verified_bytes", "write_sealed_file"},
+        "manifest-read": {"_admitted_panel_manifest"},
+        "feature-input-write": {"write_parquet_file"},
+        "closure-write": {"write_sealed_file"},
+    }
+    forbidden = {
+        "marker-load": {"verified_bytes", "integrity_blake3", "verified_file_digest"},
+        "marker-read": {"read_bytes", "integrity_blake3", "verified_file_digest"},
+        "manifest-read": {"read_bytes", "integrity_blake3", "verified_file_digest"},
+        "feature-input-write": {"write_table", "replace_with_retry"},
+        "closure-write": {"seal_bytes", "record_sealed_file"},
+    }
+    source = textwrap.dedent(inspect.getsource(functions[owner]))
+    calls = [
+        getattr(node.func, "id", None) or getattr(node.func, "attr", None)
+        for node in ast.walk(ast.parse(source))
+        if isinstance(node, ast.Call)
+    ]
+    for call in sorted(required[owner]):
+        assert calls.count(call) == 1, call
+    assert not forbidden[owner].intersection(calls)
+
+
 def test_the_workspace_runtime_composes_the_canonical_store() -> None:
     """The workspace runtime composes the canonical store."""
 
@@ -1276,3 +1468,234 @@ def test_no_production_site_spells_the_task_database_as_a_literal() -> None:
         and f'"{TASK_CONTROL_DATABASE_FILENAME}"' in path.read_text(encoding="utf-8")
     ]
     assert offenders == []
+
+
+_COMPUTE_ARRAY_OWNERS = (
+    "foundation/feature_engine/producers/factors/leader_lag.py",
+    "foundation/feature_engine/panels/market_observation.py",
+    "investment/alpha_research/simple_signal/materialization.py",
+    "investment/alpha_research/inputs/frozen_price_volume.py",
+)
+
+
+def _array_row_sites(function: ast.FunctionDef) -> list[tuple[int, str]]:
+    nodes = tuple(ast.walk(function))
+    annotations = ("Array", "ndarray", "DataFrame", "Table", "RecordBatch")
+    typed: list[ast.arg | ast.AnnAssign] = [
+        *function.args.posonlyargs,
+        *function.args.args,
+        *function.args.kwonlyargs,
+    ]
+    typed += [node for node in nodes if isinstance(node, ast.AnnAssign)]
+    arrays = {
+        node.arg if isinstance(node, ast.arg) else ast.unparse(node.target)
+        for node in typed
+        if node.annotation and any(kind in ast.unparse(node.annotation) for kind in annotations)
+    }
+    builders = {"array", "asarray", "empty", "full", "table", "to_numpy", "zeros"}
+    for node in nodes:
+        match node:
+            case ast.Assign(targets=targets, value=ast.Call(func=ast.Attribute(attr=method))):
+                if method in builders:
+                    arrays.update(ast.unparse(target) for target in targets)
+
+    def row_axis(node: ast.expr) -> bool:
+        match node:
+            case ast.Name(id=name):
+                return name in arrays
+            case ast.Call(func=ast.Name(id=method), args=args):
+                wrappers = {"enumerate", "iter", "len", "list", "range", "tuple", "zip"}
+                return method in wrappers and any(row_axis(arg) for arg in args)
+            case ast.Call(func=ast.Attribute(value=owner, attr="to_numpy" | "rows")):
+                return row_axis(owner)
+            case ast.Attribute(value=owner, attr="index" | "num_rows" | "values"):
+                return row_axis(owner)
+            case ast.Subscript(value=ast.Attribute(value=owner, attr="shape"), slice=axis):
+                return isinstance(axis, ast.Constant) and axis.value == 0 and row_axis(owner)
+            case ast.Subscript(value=owner):
+                return row_axis(owner)
+        return False
+
+    findings = []
+    for node in nodes:
+        match node:
+            case ast.Call(
+                func=ast.Attribute(attr="to_pylist" | "as_py" | "iterrows" | "itertuples" as method)
+            ):
+                findings.append((node.lineno, f".{method}"))
+            case ast.For(iter=axis) | ast.comprehension(iter=axis):
+                loop = ast.unparse(axis)
+                # The EMA advances one vector of all listings per time step.
+                if row_axis(axis) and (function.name, loop) != ("_ema", "enumerate(values)"):
+                    findings.append((axis.lineno, f"Python row iteration over {loop}"))
+                for call in ast.walk(node):
+                    match call:
+                        case ast.Call(func=ast.Attribute(attr="pivot")):
+                            findings.append((call.lineno, "pivot in the loop"))
+    return findings
+
+
+@pytest.mark.proves("testing.compute_array_owners_use_array_operations")
+def test_the_compute_array_owners_refuse_python_row_work() -> None:
+    """Listing ranks, sector groups, NaN segments and final missing dates are bounded."""
+    root = SCRIPT.parents[1] / "src/alphalattice"
+    findings = []
+    for owner in _COMPUTE_ARRAY_OWNERS:
+        for function in ast.walk(ast.parse((root / owner).read_text(encoding="utf-8"))):
+            if isinstance(function, ast.FunctionDef):
+                findings.extend(
+                    f"{owner}:{line}: {function.name}: {work}"
+                    for line, work in _array_row_sites(function)
+                )
+    assert not findings, "\n".join(sorted(set(findings)))
+
+
+_MINT_OWNERS = (
+    "capabilities/causal_inputs/admission.py",
+    "control/data_platform/maintenance/data_changes.py",
+    "control/product_host/composition/decision_advancement.py",
+    "control/product_host/composition/portfolio_updates.py",
+    "control/product_host/data_preparation/application.py",
+    "control/product_host/data_preparation/feature_research.py",
+    "control/product_host/data_preparation/input_capture.py",
+    "control/product_host/data_preparation/model_training.py",
+    "control/product_host/data_preparation/research_strategy.py",
+    "control/product_host/research_authoring/panel_methodology_sources.py",
+    "foundation/factor_research/publication/artifacts.py",
+    "foundation/research_foundation/runtime/delta_service.py",
+    "investment/alpha_research/calibration/stock_returns.py",
+    "investment/alpha_research/experiments/campaign.py",
+    "investment/alpha_research/experiments/fit_plan.py",
+    "investment/alpha_research/experiments/panel_methodology_models.py",
+    "investment/alpha_research/inputs/panel_feature_materialization.py",
+    "investment/alpha_research/publication/artifacts.py",
+)
+_DIRECT_MINTS = frozenset(
+    {"canonical_hash", "identity_blake3", "integrity_blake3", "blake3_digest"}
+)
+
+
+def _same_path_mints(
+    function: ast.FunctionDef | ast.AsyncFunctionDef,
+) -> list[tuple[int, int, str]]:
+    """Track identical calls through a branch join until their inputs are reassigned."""
+    repeats: set[tuple[int, int, str]] = set()
+    type Mint = tuple[int, frozenset[str]]
+    type Seen = dict[str, Mint]
+
+    def stored_names(node: ast.AST) -> set[str]:
+        return {
+            child.id
+            for child in ast.walk(node)
+            if isinstance(child, ast.Name) and isinstance(child.ctx, ast.Store | ast.Del)
+        }
+
+    def read(node: ast.AST, seen: Seen) -> None:
+        if isinstance(node, ast.IfExp):
+            read(node.test, seen)
+            alternate = seen.copy()
+            read(node.body, seen)
+            read(node.orelse, alternate)
+            seen.update(alternate)
+            return
+        if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef | ast.Lambda):
+            return
+        for child in ast.iter_child_nodes(node):
+            read(child, seen)
+        if not isinstance(node, ast.Call) or not (node.args or node.keywords):
+            return
+        name = getattr(node.func, "id", None) or getattr(node.func, "attr", None)
+        if name not in _DIRECT_MINTS:
+            return
+        call = ast.unparse(node)
+        if call in seen:
+            repeats.add((seen[call][0], node.lineno, call))
+        seen[call] = (
+            node.lineno,
+            frozenset(
+                child.id
+                for argument in (*node.args, *node.keywords)
+                for child in ast.walk(argument)
+                if isinstance(child, ast.Name)
+            ),
+        )
+
+    def block(
+        statements: list[ast.stmt], seen: Seen, continues: list[Seen] | None = None
+    ) -> Seen | None:
+        for statement in statements:
+            if isinstance(statement, ast.If):
+                read(statement.test, seen)
+                first = block(statement.body, seen.copy(), continues)
+                other = block(statement.orelse, seen.copy(), continues)
+                if first is None and other is None:
+                    return None
+                seen = (first or {}) | (other or {})
+                continue
+            if isinstance(statement, ast.For | ast.AsyncFor | ast.While):
+                read(statement.test if isinstance(statement, ast.While) else statement.iter, seen)
+                writes = stored_names(statement)
+                carried = {call: mint for call, mint in seen.items() if writes.isdisjoint(mint[1])}
+                next_iteration: list[Seen] = []
+                once = block(statement.body, carried.copy(), next_iteration)
+                if once is not None:
+                    next_iteration.append(once)
+                for edge in next_iteration:
+                    stable = {
+                        call: mint for call, mint in edge.items() if writes.isdisjoint(mint[1])
+                    }
+                    block(statement.body, stable.copy(), [])
+                    seen.update(stable)
+                block(statement.orelse, seen.copy(), continues)
+            else:
+                read(statement, seen)
+            if isinstance(statement, ast.Continue) and continues is not None:
+                continues.append(seen)
+            if isinstance(statement, ast.Return | ast.Raise | ast.Break | ast.Continue):
+                return None
+            writes = stored_names(statement)
+            seen = {call: mint for call, mint in seen.items() if writes.isdisjoint(mint[1])}
+        return seen
+
+    block(function.body, {})
+    return sorted(repeats)
+
+
+@pytest.mark.proves("testing.key_and_axis_owners_carry_proofs")
+def test_the_key_and_axis_owners_carry_their_direct_mints() -> None:
+    """Reject a second direct mint of the same input on one reachable path."""
+
+    def scan(source: str) -> list[tuple[int, int, str]]:
+        return [
+            repeat
+            for function in ast.walk(ast.parse(source))
+            if isinstance(function, ast.FunctionDef | ast.AsyncFunctionDef)
+            for repeat in _same_path_mints(function)
+        ]
+
+    assert scan(
+        "def publish(axis):\n    first = canonical_hash(axis)\n    return canonical_hash(axis)"
+    ) == [(2, 3, "canonical_hash(axis)")]
+    assert not scan(
+        "def publish(axis, ready):\n    if ready:\n        return canonical_hash(axis)\n"
+        "    return canonical_hash(axis)"
+    )
+    assert scan(
+        "def publish(axis, trials):\n    for trial in trials:\n        send(canonical_hash(axis))"
+    )
+    assert scan(
+        "def publish(axis, trials):\n    for trial in trials:\n"
+        "        if trial.eligible:\n            send(canonical_hash(axis))\n"
+        "            continue\n        return"
+    ) == [(4, 4, "canonical_hash(axis)")]
+    assert not scan(
+        "def publish(axis, trials):\n"
+        "    for trial in trials:\n        send(canonical_hash(trial.axis))"
+    )
+    root = PLAYPEN_ROOT / "src" / "alphalattice"
+    failures = {
+        path: repeats
+        for path in _MINT_OWNERS
+        if (repeats := scan((root / path).read_text(encoding="utf-8")))
+    }
+    assert not failures, failures

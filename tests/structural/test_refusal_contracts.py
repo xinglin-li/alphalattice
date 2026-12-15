@@ -129,6 +129,9 @@ def test_every_product_text_naming_the_workspace_flag_is_a_kept_full_form() -> N
         ("control/product_host/composition/web_launcher.py", "stop_command"): (
             "the stop line: the person's own launch and this workspace's host stop"
         ),
+        ("control/product_host/composition/web_launcher.py", "link_command"): (
+            "a reuse's fresh link: the person's own launch and this workspace's workbench link"
+        ),
         ("interface/local_application/cli.py", "_global_options"): "the option and its help",
         ("interface/local_application/mcp_stdio.py", "run"): "the stdio launcher's own option",
         ("interface/local_application/cli.py", "_repair"): (
@@ -158,11 +161,14 @@ def test_every_product_text_naming_the_workspace_flag_is_a_kept_full_form() -> N
         ("interface/local_application/thin_cli.py", "start_host"): (
             "the resident Host's detached start for the caller's workspace"
         ),
+        ("interface/local_application/thin_cli.py", "serve_held"): (
+            "the MCP server's held start for the workspace its tool names"
+        ),
         ("interface/local_application/client.py", "_write_bundle"): (
             "where an entry's workspace ends, never printed"
         ),
         ("interface/local_application/native_bridge.py", "declaration_setup"): (
-            "a missing declaration's bind, the step after its configure"
+            "a missing declaration's serve and bind, the steps after its configure"
         ),
         ("interface/local_application/cli_profile.py", "<module>"): "`session bind`'s help",
         ("interface/local_application/native_setup.py", "main"): "the bridge setup's bind option",
@@ -250,4 +256,8 @@ def test_every_research_strategy_refusal_has_its_owner_words():
         "research_strategy.task_contract_invalid",
     }
     reachable = set(re.findall('"(research_strategy\\.[a-z_]+)', source)) - internal
-    assert reachable and (not [c for c in sorted(reachable) if not refusal_words(c)]), reachable
+    assert reachable
+    risk_study_required = "portfolio_research.risk_study_required"
+    reachable.add(risk_study_required)
+    assert not [code for code in sorted(reachable) if not refusal_words(code)]
+    assert "`risk_task_id`" in refusal_words(risk_study_required)["detail"]

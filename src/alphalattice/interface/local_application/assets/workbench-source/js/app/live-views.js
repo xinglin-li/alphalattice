@@ -89,7 +89,8 @@ const LiveViews = (() => {
       parts.push(taskKind); words.push(taskKind);
     }
     else { parts.push(entry?.strategy_package_id); words.push(entry?.strategy_package_id ? codeWords(entry.strategy_package_id) : ''); }
-    const [type, value] = String(entry?.entry_id || (declared?.task_id ? 'task:' + declared.task_id : '')).split(':');
+    // an entry id is `<type>:<reference>`, the reference itself typed (`result:blake3:<hex>`): split at its first colon only
+    const [, type = '', value = ''] = /^([^:]*):?(.*)$/.exec(String(entry?.entry_id || (declared?.task_id ? 'task:' + declared.task_id : '')));
     const sessions = declared?.sessions;
     return {
       summary: parts.filter(Boolean).join(' · '),
@@ -145,7 +146,7 @@ const LiveViews = (() => {
   function workspacePopover() {
     const w = Data.workspaceFacts() || {}, clocks = Data.clocks(), prep = Data.preparation(), unprepared = Boolean(prep) && !prep.inputs?.length;
     const fact = (word, value) => html`<div class="menu-row menu-fact" role="presentation"><span class="menu-word">${word}</span><span class="menu-note">${value}</span></div>`;
-    return html`<div class="menu-head"><span class="menu-tile">${icon('cube')}</span><div><strong>${Data.workspace()}</strong><small>${t(unprepared ? 'local · not prepared yet' : 'local')}</small></div></div>${fact(t('Data through'), clocks.data)}${fact(t('Features through'), clocks.feature)}${fact(t('Input versions'), count(Data.inputs().length))}${fact(t('Execution mode'), codeWords(w.execution_mode))}${fact(t('Manifest'), mono(w.workspace_manifest_hash, SHORT.hash))}${fact(t('Tasks needing a decision'), count(openTaskCount()))}<hr class="menu-divider">${menuRow({ic: 'plus', action: 'workspace-how', value: 'create', word: t('Create a workspace'), note: '›'})}${menuRow({ic: 'archive', action: 'workspace-how', value: 'open', word: t('Open an existing workspace'), note: '›'})}${menuRow({ic: 'copy', action: 'copy-text', value: Data.workspace(), word: t('Copy the workspace id')})}<hr class="menu-divider">${menuRow({ic: 'refresh', action: 'go', value: 'upgrade', word: t('What the upgrade changed')})}${menuRow({ic: 'sliders', action: 'go', value: 'settings', word: t('Settings'), note: 'Ctrl ,'})}`;
+    return html`<div class="menu-head"><span class="menu-tile">${icon('cube')}</span><div><strong>${Data.workspaceName()}</strong><small>${t(unprepared ? 'local · not prepared yet' : 'local')}</small></div></div>${fact(t('Data through'), clocks.data)}${fact(t('Features through'), clocks.feature)}${fact(t('Input versions'), count(Data.inputs().length))}${fact(t('Execution mode'), codeWords(w.execution_mode))}${fact(t('Manifest'), mono(w.workspace_manifest_hash, SHORT.hash))}${fact(t('Tasks needing a decision'), count(openTaskCount()))}<hr class="menu-divider">${menuRow({ic: 'plus', action: 'workspace-how', value: 'create', word: t('Create a workspace'), note: '›'})}${menuRow({ic: 'archive', action: 'workspace-how', value: 'open', word: t('Open an existing workspace'), note: '›'})}${menuRow({ic: 'copy', action: 'copy-text', value: Data.workspace(), word: t('Copy the workspace id')})}<hr class="menu-divider">${menuRow({ic: 'refresh', action: 'go', value: 'upgrade', word: t('What the upgrade changed')})}${menuRow({ic: 'sliders', action: 'go', value: 'settings', word: t('Settings'), note: 'Ctrl ,'})}`;
   }
   function workspaceDialog(view = 'create') {
     if (view === 'choose') return Window.toggleWorkspace();
@@ -390,12 +391,16 @@ const LiveViews = (() => {
   function homeOutcomeRows(reading) {
     const {selection:s,value:v,error}=reading, selector=v?.review_selector || s?.review_selector;
     if(!s)return [];
-    const date=v?.schedule?.entry_session || s.positions_session, extra={review_selector:JSON.stringify(selector)};
-    const rows=[objectRow({lead:'portfolio',name:date ? t('Positions for {date}',{date}) : t('Positions not stated'),why:error ? t('Positions not read') : '',to:{page:'evidence',extra}}, {key:'positions:'+s.task_id+':'+selector.update_publication_hash,columns:['book'],props:[s.book_task_id ? link(t('Portfolio study'),'portfolio','text-btn',{book:s.book_task_id,performance:'forward'}) : '']})];
+    const extra={review_selector:JSON.stringify(selector)};
+    // the one reader's state: the same date and review every page names for these positions
+    const p=Data.positionsState(selector,v?.schedule?.entry_session || s.positions_session,v?.review_standing), publication=p?.publication || '';
+    // positions open the positions (the book's forward holdings); the review row opens the review
+    const rows=[objectRow({lead:'portfolio',name:positionsName(p),why:error ? t('Positions not read') : '',to:s.book_task_id ? {page:'portfolio',extra:{book:s.book_task_id,performance:'forward'}} : {page:'evidence',extra}}, {key:'positions:'+s.task_id+':'+selector.update_publication_hash})];
     if(error)return [...rows,notRead(t('Positions not read'),error)];
+    // the review the reader already knows (History, a moving review Task) is said while the update's own read is pending
+    if(p?.review)rows.push(objectRow({lead:'review',name:t('Review'),why:positionsReview(p),to:{page:p.review==='reviewed' ? 'handoff' : 'evidence',extra:{...extra,review_publication:publication}}},{key:'review:'+(publication || s.task_id)}));
     if(!v)return rows;
-    const review=v.review_standing, publication=review?.review_publication_hash, committee=v.committee_context;
-    if(review)rows.push(objectRow({lead:'review',name:t('Review'),why:codeWords(review.status),to:{page:'handoff',extra:{...extra,review_publication:publication || ''}}},{key:'review:'+(publication || s.task_id)}));
+    const committee=v.committee_context;
     if(committee)rows.push(objectRow({lead:'team',name:t('Committee'),why:codeWords(committee.verdict?.outcome || committee.stage),to:{page:'team-committee',extra:{team:committee.native_session_id,committee:committee.update_task_id}}},{key:'committee:'+committee.update_task_id}));
     if(publication)rows.push(objectRow({lead:'file',name:t('Report'),to:{page:'report',extra:{...extra,review_publication:publication}}},{key:'report:'+publication}));
     return rows;
@@ -413,16 +418,18 @@ const LiveViews = (() => {
   /* Outcome first, then the person's decisions and moving work; the audit stays in History. */
   function homeGroups(unprepared) {
     const reading=Data.homeOutcome(), outcome=homeOutcomeRows(reading), decide=decisionRows(), running=runningGroup(), deliveries=homeDeliveries(reading);
-    if(!outcome.length && !decide.length && !String(running).trim() && !deliveries.length)return html`${stackSlot('homeRunning','')}${emptyState(t('No saved research yet.'), unprepared ? '' : link(t('New experiment'),'lab','button primary'),'page-empty')}`;
+    if(!outcome.length && !decide.length && isBlank(running) && !deliveries.length)return html`${stackSlot('homeRunning','')}${emptyState(t('No saved research yet.'), unprepared ? '' : link(t('New experiment'),'lab','button primary'),'page-empty')}`;
     return html`${group(t('Positions'),outcome,undefined,null)}${decisionGroup(decide)}${stackSlot('homeRunning',running)}${group(t('Latest deliveries'),deliveries,undefined,deliveries.length,'','',LOBBY.shown)}`;
   }
   function overview() {
     const prep = Data.preparation(), unprepared = Boolean(prep) && !prep.inputs?.length;
     const f = resumeFacts(prep, unprepared);
     const meta = html`<span>${icon('task')}${countText(openTaskCount(), '{n} Task needs a decision', '{n} Tasks need a decision')}</span><span>${icon('lock')}${t('Local workspace')}</span>`;
-    const goal=Data.currentGoal(), title=goal?.question || t('Home'), date=goal?.target_date || goal?.declaration?.target_date;
+    // an open goal's question titles Home; a completed one stays named among the facts, so its words (often a
+    // state it reached, "reviewed") never stand over the date's positions as their state
+    const goal=Data.currentGoal(), title=goal?.state!=='COMPLETE' && goal?.question || t('Home'), date=goal?.target_date || goal?.declaration?.target_date;
     const facts=homeChips().filter(Boolean);
-    if(goal)facts.unshift([t('Current goal'),html`${btn(t(goal.title || goal.declaration?.title || 'Goal'),'goal-open',goal.goal_id || goal.goal_hash,'text-btn')}${date ? html` · ${date}` : ''}`]);
+    if(goal)facts.unshift([t('Current goal'),html`${btn(t(goal.title || goal.declaration?.title || 'Goal'),'goal-open',goal.goal_id || goal.goal_hash,'text-btn')}${date ? html` · ${date}` : ''}${goal.state==='COMPLETE' && goal.outcome ? html` · ${LiveGoals.outcomeWord(goal.outcome)}` : ''}`]);
     return html`${objectHead(title, meta, html`${f.secondary}${f.primary}`, f.state, HOME_TOOLS(), {object:true,facts})}${unprepared || LiveWorkspace.selectedTask('welcome') ? html`<section class="first-use" aria-label="${t('First use')}">${LiveWorkspace.firstUse()}</section>` : ''}<section class="home-groups" aria-label="${t('Home')}">${homeGroups(unprepared)}</section>`;
   }
   function tasks() {
@@ -685,8 +692,8 @@ const LiveViews = (() => {
       const f=Data.forwardPerformance(), p=f?.selected_window_metric_provenance || {};
       if(key==='observation') return row ? html`<p class="proof-intro">${t('The realized per-session net return as supplied by Portfolio.')}</p>${kv([[t('Formation session'),row.formation_session || ''],[t('Entry session'),row.entry_session || ''],[t('Holding end'),row.holding_end_session || ''],[t('Net simple return'),row.net_simple_return ?? '']])}` : t('No realized observation is recorded for this window.');
       if(key in Data.metrics() || metricAbsence(key)) return html`<p class="proof-intro">${t('Owner-reported metric for the selected realized window; never combined with historical research metrics.')}</p>${kv([[t('Published metric'),key],[t('Value'),Number.isFinite(Data.metrics()[key]) ? fmt(Data.metrics()[key],6) : absentMetric(key)],[t('Value as returned'),f?.selected_window_metrics?.[({annual:'annualized_return',vol:'annualized_volatility',drawdown:'maximum_drawdown',sharpe:'sharpe',sortino:'sortino'})[key]] ?? ''],[t('Unit'),['annual','vol','drawdown'].includes(key)?'%':'ratio'],[t('Owner return unit'),p.return_unit || 'FRACTION'],[t('Window'),`${p.selected_start || ''} — ${p.selected_end || ''}`],[t('Window proof'),hashCell(p.window_hash)],[t('Publication'),hashCell(p.publication_hash)],[t('Source book task'),hashCell(p.source_book_task_id,Infinity)],[t('Observed through'),p.observed_through || ''],[t('Published'),p.published_at || ''],[t('Annualization sessions'),p.annualization_sessions_per_year ?? ''],[t('Volatility degrees of freedom'),p.volatility_degrees_of_freedom ?? ''],[t('Sharpe cash return per session'),p.sharpe_cash_return_per_session ?? ''],[t('Sortino downside threshold'),p.sortino_downside_threshold ?? ''],[t('Claim'),p.claim ? t(p.claim) : ''],[t('Execution basis'),p.execution_basis ? t(p.execution_basis) : '']])}`;
-      if(Data.performanceMode?.()==='forward' && key in {annual:1,vol:1,drawdown:1,sharpe:1,sortino:1}) return html`<p class="proof-intro">${t('No eligible realized forward publication was returned for this book and cost lane.')}</p>${kv([[t('Status'),f?.status || ''],[t('Requested exact book task'),hashCell(Data.subject()?.task_id,Infinity)]])}`;
-      if(key==='context') return html`<p class="proof-intro">${t('Realized forward performance is an owner readback for the exact installed book and cost lane.')}</p>${kv([[t('Status'),f?.status || ''],[t('Strategy package'),hashCell(p.strategy_package_hash)],[t('Checkpoint'),hashCell(p.checkpoint_hash)],[t('Publication'),hashCell(p.publication_hash)],[t('History prefix'),hashCell(p.history_prefix_hash)],[t('Settlement path'),hashCell(p.settlement_path_hash)],[t('Source snapshot'),hashCell(p.source_snapshot_hash)],[t('Window proof'),hashCell(p.window_hash)]])}`;
+      if(Data.performanceMode?.()==='forward' && key in {annual:1,vol:1,drawdown:1,sharpe:1,sortino:1}) return html`<p class="proof-intro">${t('No eligible realized forward publication was returned for this book and cost lane.')}</p>${kv([[t('Status'),f?.status ? coded(f.status) : ''],[t('Requested exact book task'),hashCell(Data.subject()?.task_id,Infinity)]])}`;
+      if(key==='context') return html`<p class="proof-intro">${t('Realized forward performance is an owner readback for the exact installed book and cost lane.')}</p>${kv([[t('Status'),f?.status ? coded(f.status) : ''],[t('Strategy package'),hashCell(p.strategy_package_hash)],[t('Checkpoint'),hashCell(p.checkpoint_hash)],[t('Publication'),hashCell(p.publication_hash)],[t('History prefix'),hashCell(p.history_prefix_hash)],[t('Settlement path'),hashCell(p.settlement_path_hash)],[t('Source snapshot'),hashCell(p.source_snapshot_hash)],[t('Window proof'),hashCell(p.window_hash)]])}`;
     }
     if (app.page === 'portfolio' && Data.performanceMode?.() === 'historical' && Data.rollingPerformance?.()) {
       const rolling = Data.rollingPerformance(), metrics = rolling.metrics || {}, fields = {total: 'cumulative_return', annual: 'annualized_return', vol: 'annualized_volatility', drawdown: 'maximum_drawdown', sharpe: 'sharpe', sortino: 'sortino'};

@@ -139,35 +139,43 @@ gain, a cash distribution, stays apart from a dividend on its day."""
 FULL_DAY: Final = timedelta(hours=6, minutes=30)
 CALENDAR_REACH: Final = timedelta(days=10)
 """Sessions read past the last valid date, so a date after the last session still finds its next."""
-REVISIONS: Final = {
-    "bar_revision": (
-        "market.bar_revision",
+REVISION_TABLES: Final = ("bar_revision", "corporate_action_revision")
+"""The revision source tables, in REVISIONS' order."""
+REVISIONS: Final = dict(
+    zip(
+        REVISION_TABLES,
         (
-            "revision_id",
-            "listing_id",
-            "provider",
-            "session_date",
-            "prior_payload_hash",
-            "next_payload_hash",
-            "observed_at",
-            "reason",
+            (
+                "market.bar_revision",
+                (
+                    "revision_id",
+                    "listing_id",
+                    "provider",
+                    "session_date",
+                    "prior_payload_hash",
+                    "next_payload_hash",
+                    "observed_at",
+                    "reason",
+                ),
+            ),
+            (
+                "market.action_revision",
+                (
+                    "revision_id",
+                    "listing_id",
+                    "provider",
+                    "effective_date",
+                    "action_kind",
+                    "revision_kind",
+                    "prior_payload_hash",
+                    "next_payload_hash",
+                    "observed_at",
+                ),
+            ),
         ),
-    ),
-    "corporate_action_revision": (
-        "market.action_revision",
-        (
-            "revision_id",
-            "listing_id",
-            "provider",
-            "effective_date",
-            "action_kind",
-            "revision_kind",
-            "prior_payload_hash",
-            "next_payload_hash",
-            "observed_at",
-        ),
-    ),
-}
+        strict=True,
+    )
+)
 """The original revision facts, by source table: their registered event type and exact columns.
 Earlier values kept only as digests remain digests; no numerical history is inferred."""
 TABLES: Final = (
@@ -225,8 +233,9 @@ def _universe_journal(events: Sequence[Any], workspace_id: str) -> None:
             },
         )
     epoch = datetime(1970, 1, 1, tzinfo=UTC)
+    lineages = _universe_lineages(workspace_id, (event.market_profile_id for event in events))
     for event in events:
-        identity = universe_lineage(workspace_id, event.market_profile_id)
+        identity = lineages.get(event.market_profile_id)
         if identity is None:
             raise ValueError("universe manifest is not registered")
         attrs = {
@@ -263,37 +272,100 @@ def membership_events(
     through: int | None = None,
 ) -> tuple[Any, ...]:
     """Rebuild the 0.2.7 journal from the machine's registered events."""
-    connection = _universe_surface(connection)
+    _universe_surface(connection)
+    identity = universe_lineage(workspace_id, market_profile_id, log=log)
+    return _membership_events_for_lineage(market_profile_id, identity, cutoff_us, log, through)
+
+
+def _membership_events_for_lineage(
+    market_profile_id: str,
+    identity: str | None,
+    cutoff_us: int | None,
+    log: sqlite3.Connection | None = None,
+    through: int | None = None,
+) -> tuple[MembershipEvent, ...]:
+    if identity is None:
+        return ()
     sequence_bound = "" if through is None else " AND seq <= ?"
     rows = _log_rows(
         "SELECT type, occurred_us, attrs FROM event WHERE subject_kind = 'universe'"
         " AND subject_id = ? AND type IN ('universe.member_added', 'universe.member_removed')"
         " AND (? IS NULL OR occurred_us <= ?)"
         f"{sequence_bound} ORDER BY CAST(json_extract(attrs, '$.sequence') AS INTEGER)",
-        (universe_lineage(workspace_id, market_profile_id, log=log), cutoff_us, cutoff_us)
-        + (() if through is None else (through,)),
+        (identity, cutoff_us, cutoff_us) + (() if through is None else (through,)),
         log=log,
     )
+    return tuple(_membership_event(market_profile_id, *row) for row in rows)
+
+
+def _membership_event(market_profile_id: str, kind: str, occurred: int, raw: str) -> Any:
+    """One registered membership event as the 0.2.7 journal row it was published from."""
+    attrs = json.loads(raw)
     epoch = datetime(1970, 1, 1, tzinfo=UTC)
-    values = []
-    for kind, occurred, raw in rows:
-        attrs = json.loads(raw)
-        values.append(
-            MembershipEvent(
-                market_profile_id=market_profile_id,
-                sequence=attrs["sequence"],
-                listing_id=attrs["listing_id"],
-                kind="ENTRY" if kind == UNIVERSE_EVENTS["ENTRY"] else "EXIT",
-                effective_session=date.fromisoformat(attrs["effective_session"]),
-                observed_at=datetime.fromisoformat(attrs["observed_at"]),
-                decided_at=epoch + timedelta(microseconds=occurred),
-                authority=attrs["authority"],
-                reference_hash=attrs["reference_hash"],
-                manifest_revision=attrs["manifest_revision"],
-                event_hash=attrs["content_digest"],
-            )
-        )
-    return tuple(values)
+    return MembershipEvent(
+        market_profile_id=market_profile_id,
+        sequence=attrs["sequence"],
+        listing_id=attrs["listing_id"],
+        kind="ENTRY" if kind == UNIVERSE_EVENTS["ENTRY"] else "EXIT",
+        effective_session=date.fromisoformat(attrs["effective_session"]),
+        observed_at=datetime.fromisoformat(attrs["observed_at"]),
+        decided_at=epoch + timedelta(microseconds=occurred),
+        authority=attrs["authority"],
+        reference_hash=attrs["reference_hash"],
+        manifest_revision=attrs["manifest_revision"],
+        event_hash=attrs["content_digest"],
+    )
+
+
+def _universe_lineages(
+    workspace_id: str, profiles: Iterable[str], *, log: sqlite3.Connection | None = None
+) -> dict[str, str]:
+    """Each governed profile's universe lineage that exists, read at once."""
+    names = {universe_name(workspace_id, profile): profile for profile in profiles}
+    if not names:
+        return {}
+    if len(names) == 1:
+        name, profile = next(iter(names.items()))
+        identity = _lineage("universe", name, log=log)
+        return {} if identity is None else {profile: identity}
+    rows = _log_rows(
+        "SELECT name, definition_id FROM definition_name WHERE family = 'universe'"
+        " AND name IN (SELECT value FROM json_each(?))",
+        (json.dumps(sorted(names)),),
+        log=log,
+    )
+    return {names[name]: str(definition) for name, definition in rows}
+
+
+def _settled_membership(
+    lineages: Mapping[str, str], pending: Mapping[str, Sequence[Any]]
+) -> dict[tuple[str, int], Any]:
+    """World's events at each profile's own pending sequences, as `membership_events` reads
+    them, by each profile's lineage: no other event of any profile's retained journal is read."""
+    profiles = {subject: profile for profile, subject in lineages.items()}
+    pairs = sorted(
+        {
+            (lineages[profile], item.sequence)
+            for profile, items in pending.items()
+            for item in items
+            if profile in lineages
+        }
+    )
+    rows = _log_rows(
+        "SELECT e.subject_id, e.type, e.occurred_us, e.attrs FROM json_each(?) p"
+        " JOIN event e ON e.subject_id = json_extract(p.value, '$[0]')"
+        " AND CAST(json_extract(e.attrs, '$.sequence') AS INTEGER)"
+        " = json_extract(p.value, '$[1]')"
+        " WHERE e.subject_kind = 'universe'"
+        " AND e.type IN ('universe.member_added', 'universe.member_removed')"
+        " ORDER BY e.subject_id, CAST(json_extract(e.attrs, '$.sequence') AS INTEGER)",
+        (json.dumps(pairs),),
+    )
+    settled = {}
+    for subject, *row in rows:
+        event = _membership_event(profiles[subject], *row)
+        settled[(event.market_profile_id, event.sequence)] = event
+    return settled
 
 
 def merge_membership_events(
@@ -584,12 +656,24 @@ def universe_bootstrap(
 ) -> Any:
     """Rebuild the frozen bootstrap boundary and its cohort at the selection's cutoff."""
     connection = _universe_surface(connection)
+    identity = universe_lineage(workspace_id, market_profile_id, log=log)
+    return _universe_bootstrap_for_lineage(connection, identity, cutoff_us, log, through)
+
+
+def _universe_bootstrap_for_lineage(
+    connection: Any,
+    identity: str | None,
+    cutoff_us: int,
+    log: sqlite3.Connection | None = None,
+    through: int | None = None,
+) -> UniverseBootstrapRecord | None:
+    if identity is None:
+        return None
     sequence_bound = "" if through is None else " AND seq <= ?"
     found = _log_rows(
         "SELECT attrs FROM event WHERE type = 'universe.bootstrapped'"
         f" AND subject_id = ? AND occurred_us <= ?{sequence_bound}",
-        (universe_lineage(workspace_id, market_profile_id, log=log), cutoff_us)
-        + (() if through is None else (through,)),
+        (identity, cutoff_us) + (() if through is None else (through,)),
         log=log,
     )
     if not found:
@@ -597,13 +681,42 @@ def universe_bootstrap(
     if len(found) != 1:
         raise ValueError("universe bootstrap is ambiguous")
     attrs = json.loads(found[0][0])
-    set_id = attrs.pop("member_set")
-    attrs["cohort_listing_ids"] = _member_ids(connection, set_id, cutoff_us, log=log)
+    return _bootstrap_record(
+        attrs, _member_ids(connection, attrs["member_set"], cutoff_us, log=log)
+    )
+
+
+def _bootstrap_record(attrs: dict[str, Any], cohort: tuple[str, ...]) -> Any:
+    """A registered bootstrap event's attributes, with its member set's cohort, as the record."""
+    attrs = {key: value for key, value in attrs.items() if key != "member_set"}
+    attrs["cohort_listing_ids"] = cohort
     for key in ("t0_session", "history_start"):
         attrs[key] = date.fromisoformat(attrs[key])
     for key in ("source_observed_at", "admitted_at"):
         attrs[key] = datetime.fromisoformat(attrs[key])
     return UniverseBootstrapRecord(**attrs)
+
+
+def _settled_bootstraps(lineages: Mapping[str, str], profiles: Iterable[str]) -> dict[str, Any]:
+    """Each profile's bootstrap at LATEST, as `universe_bootstrap` reads it, read at once by
+    each profile's lineage."""
+    profile_of = {lineages[profile]: profile for profile in profiles if profile in lineages}
+    found: dict[str, list[dict[str, Any]]] = {}
+    for subject, raw in _log_rows(
+        "SELECT subject_id, attrs FROM event WHERE type = 'universe.bootstrapped'"
+        " AND subject_id IN (SELECT value FROM json_each(?)) AND occurred_us <= ?",
+        (json.dumps(sorted(profile_of)), LATEST),
+    ):
+        found.setdefault(profile_of[subject], []).append(json.loads(raw))
+    if any(len(rows) != 1 for rows in found.values()):
+        raise ValueError("universe bootstrap is ambiguous")
+    members = _member_sets(
+        _universe_surface(), sorted({rows[0]["member_set"] for rows in found.values()}), LATEST
+    )
+    return {
+        profile: _bootstrap_record(rows[0], members[rows[0]["member_set"]])
+        for profile, rows in found.items()
+    }
 
 
 def admit_universe_manifest(manifest: Any, workspace_id: str) -> str:
@@ -983,15 +1096,18 @@ def _admit_universe_contents(
     providers = dict(
         zip(source_providers["market_profile_id"], source_providers["provider"], strict=True)
     )
+    catalog = _universe_surface()
+    lineages = _universe_lineages(workspace_id, profiles)
     minted: list[Callable[[], None]] = []
     placed = {}
     for profile in sorted(profiles):
         staged = market._workspace_universe_bootstrap(profile)
-        bootstrap = staged or universe_bootstrap(profile, LATEST, workspace_id=workspace_id)
+        identity = lineages.get(profile)
+        bootstrap = staged or _universe_bootstrap_for_lineage(catalog, identity, LATEST)
         if bootstrap is None:
             continue
         pending = market._workspace_membership_events(profile)
-        settled = membership_events(profile, workspace_id=workspace_id)
+        settled = _membership_events_for_lineage(profile, identity, None)
         events = merge_membership_events(settled, pending)
         tail = events[len(settled) :]
         provider = providers[profile]
@@ -1008,7 +1124,7 @@ def _admit_universe_contents(
             _admit_universe_intervals(bootstrap, events, provider, workspace_id)
             _after_commit(lambda: _universe_journal(tail, workspace_id))
 
-        if universe_lineage(workspace_id, profile) is None:
+        if identity is None:
             minted.append(intervals)
         else:
             intervals()
@@ -1029,27 +1145,37 @@ def _retire_universe_stage(
     with storage.transaction(connection):
         if manifests:
             _retire_manifest_stage(connection, workspace_id, manifests)
-        for profile, (bootstrap, pending) in placed.items():
-            if bootstrap is not None:
-                if universe_bootstrap(profile, LATEST, workspace_id=workspace_id) != bootstrap:
-                    raise ValueError("world did not settle the staged universe bootstrap")
-                connection.execute(
-                    "DELETE FROM universe_bootstrap"
-                    " WHERE market_profile_id = ? AND record_hash = ?",
-                    [profile, bootstrap.record_hash],
-                )
-            if pending:
-                settled = {
-                    item.sequence: item
-                    for item in membership_events(profile, workspace_id=workspace_id)
-                }
-                if any(settled.get(item.sequence) != item for item in pending):
-                    raise ValueError("world did not settle the staged universe membership journal")
-                connection.execute(
-                    "DELETE FROM universe_membership_event WHERE market_profile_id = ?"
-                    " AND event_hash IN (SELECT unnest(?))",
-                    [profile, [item.event_hash for item in pending]],
-                )
+        bootstraps = {profile: staged for profile, (staged, _) in placed.items() if staged}
+        pending = {profile: events for profile, (_, events) in placed.items() if events}
+        staged = {*bootstraps, *pending}
+        lineages = _universe_lineages(workspace_id, staged) if staged else {}
+        if bootstraps:
+            settled_bootstraps = _settled_bootstraps(lineages, bootstraps)
+            if any(settled_bootstraps.get(p) != staged for p, staged in bootstraps.items()):
+                raise ValueError("world did not settle the staged universe bootstrap")
+            connection.execute(
+                "DELETE FROM universe_bootstrap USING (SELECT unnest(?::VARCHAR[]) AS profile,"
+                " unnest(?::VARCHAR[]) AS record) staged"
+                " WHERE market_profile_id = staged.profile AND record_hash = staged.record",
+                [list(bootstraps), [staged.record_hash for staged in bootstraps.values()]],
+            )
+        if pending:
+            settled = _settled_membership(lineages, pending)
+            if any(
+                settled.get((profile, item.sequence)) != item
+                for profile, events in pending.items()
+                for item in events
+            ):
+                raise ValueError("world did not settle the staged universe membership journal")
+            keys = [
+                (profile, item.event_hash) for profile, events in pending.items() for item in events
+            ]
+            connection.execute(
+                "DELETE FROM universe_membership_event USING"
+                " (SELECT unnest(?::VARCHAR[]) AS profile, unnest(?::VARCHAR[]) AS event) staged"
+                " WHERE market_profile_id = staged.profile AND event_hash = staged.event",
+                [[profile for profile, _ in keys], [event for _, event in keys]],
+            )
         [(sequence, event_id)] = _log_rows(
             "SELECT seq, event_id FROM event WHERE type = 'admission' AND subject_id = ?"
             " AND json_extract(attrs, '$.dataset') = ? ORDER BY seq DESC LIMIT 1",
@@ -1070,39 +1196,74 @@ def _retire_manifest_stage(
         "CREATE TABLE IF NOT EXISTS universe_manifest_selection (manifest_id VARCHAR PRIMARY KEY,"
         " registered_seq BIGINT NOT NULL)"
     )
-    selected: list[tuple[str, int, str, tuple[str, ...]]] = []
-    for manifest in manifests:
-        key = manifest.manifest_id
-        pending = storage.first(
-            connection.execute(
-                "SELECT * FROM universe_manifest WHERE manifest_id = ? LIMIT 1", [key]
-            )
+    candidates = {manifest.manifest_id: manifest for manifest in manifests}
+    (pending,) = storage.first(
+        connection.execute(
+            "SELECT list(m) FROM universe_manifest m"
+            " WHERE manifest_id IN (SELECT unnest(?::VARCHAR[]))",
+            [list(candidates)],
         )
-        if pending != manifest_values(manifest):
-            continue  # this workspace still owns a legacy field the registered manifest lacks
-        [(sequence, spec)] = _log_rows(
-            "SELECT v.registered_seq, v.spec FROM definition_version v JOIN definition_lineage l"
-            " USING (definition_id) WHERE l.family = 'universe' AND l.name = ?"
-            " AND json_extract(v.spec, '$.revision_sha256') = ?",
-            (
-                universe_name(workspace_id, manifest.profile.market_profile_id),
-                manifest.revision_sha256,
+    )
+    # Keep a local header when a legacy field cannot be reproduced by World.
+    ready = {}
+    for row in pending or ():
+        manifest = candidates[row["manifest_id"]]
+        if tuple(row.values()) == manifest_values(manifest):
+            ready[manifest.manifest_id] = manifest
+    if not ready:
+        return
+    expected = {
+        key: tuple(sorted(item.listing_id for item in manifest.listings))
+        for key, manifest in ready.items()
+    }
+    definitions = _log_rows(
+        "WITH requested AS (SELECT json_extract(value, '$[0]') AS manifest_id,"
+        " json_extract(value, '$[1]') AS name, json_extract(value, '$[2]') AS revision,"
+        " json_extract(value, '$[3]') AS member_name"
+        " FROM json_each(?))"
+        " SELECT r.manifest_id, v.registered_seq, v.spec, m.definition_id FROM requested r"
+        " JOIN definition_lineage l ON l.family = 'universe' AND l.name = r.name"
+        " JOIN definition_version v USING (definition_id)"
+        " LEFT JOIN definition_name m ON m.family = 'universe' AND m.name = r.member_name"
+        " WHERE json_extract(v.spec, '$.revision_sha256') = r.revision",
+        (
+            json.dumps(
+                [
+                    (
+                        key,
+                        universe_name(workspace_id, manifest.profile.market_profile_id),
+                        manifest.revision_sha256,
+                        universe_set_digest(expected[key]),
+                    )
+                    for key, manifest in ready.items()
+                ]
             ),
-        )
+        ),
+    )
+    if len(definitions) != len(ready) or {key for key, _, _, _ in definitions} != ready.keys():
+        raise ValueError("market_data_ops.universe_manifest_membership_changed")
+    selected: list[tuple[str, int, str, tuple[str, ...]]] = []
+    for key, sequence, spec, member_id in definitions:
+        manifest = ready[key]
         registered, set_id = _frozen_manifest(spec)
-        expected = tuple(sorted(item.listing_id for item in manifest.listings))
-        if registered != manifest or universe_set_id(expected) != set_id:
+        if registered != manifest or member_id is None or member_id != set_id:
             raise ValueError("market_data_ops.universe_manifest_membership_changed")
-        selected.append((key, sequence, set_id, expected))
+        selected.append((key, sequence, set_id, expected[key]))
     sets = _member_sets(
         _universe_surface(), sorted({set_id for _, _, set_id, _ in selected}), LATEST
     )
-    for key, sequence, set_id, expected in selected:
-        if sets[set_id] != expected:
-            raise ValueError("market_data_ops.universe_manifest_membership_changed")
-        connection.execute(f"INSERT OR REPLACE INTO {index} VALUES (?, ?)", [key, sequence])
-        connection.execute("DELETE FROM universe_manifest_listing WHERE manifest_id = ?", [key])
-        connection.execute("DELETE FROM universe_manifest WHERE manifest_id = ?", [key])
+    if any(sets[set_id] != expected for _, _, set_id, expected in selected):
+        raise ValueError("market_data_ops.universe_manifest_membership_changed")
+    keys, sequences = zip(*((key, sequence) for key, sequence, _, _ in selected), strict=True)
+    connection.execute(
+        f"INSERT OR REPLACE INTO {index} SELECT unnest(?::VARCHAR[]), unnest(?::BIGINT[])",
+        [list(keys), list(sequences)],
+    )
+    for table in ("universe_manifest_listing", "universe_manifest"):
+        connection.execute(
+            f"DELETE FROM {table} WHERE manifest_id IN (SELECT unnest(?::VARCHAR[]))",
+            [list(keys)],
+        )
 
 
 def _manifest_tables(
@@ -1299,25 +1460,22 @@ def _universe_archive_tables(
 ) -> dict[str, Any]:
     staged = UniverseWorkspaceReader(database.parent, through=connection)
     workspace_id, sequence, _event_id = home
-    profiles = connection.sql(
-        "SELECT market_profile_id FROM market_profile ORDER BY market_profile_id"
-    ).to_arrow_table()
+    profiles = (
+        connection.sql("SELECT market_profile_id FROM market_profile ORDER BY market_profile_id")
+        .to_arrow_table()["market_profile_id"]
+        .to_numpy(zero_copy_only=False)
+    )
+    lineages = _universe_lineages(workspace_id, profiles, log=log)
     bootstraps, events = [], []
-    for profile in profiles["market_profile_id"].to_numpy(zero_copy_only=False):
+    for profile in profiles:
+        identity = lineages.get(profile)
         pending_bootstrap = staged._workspace_universe_bootstrap(profile)
-        record = pending_bootstrap or universe_bootstrap(
-            profile,
-            LATEST,
-            workspace_id=workspace_id,
-            connection=catalog,
-            log=log,
-            through=sequence,
+        record = pending_bootstrap or _universe_bootstrap_for_lineage(
+            catalog, identity, LATEST, log, sequence
         )
         if record is not None:
             bootstraps.append(bootstrap_values(record))
-        settled = membership_events(
-            profile, workspace_id=workspace_id, connection=catalog, log=log, through=sequence
-        )
+        settled = _membership_events_for_lineage(profile, identity, None, log, sequence)
         pending = staged._workspace_membership_events(profile)
         events.extend(map(membership_values, merge_membership_events(settled, pending)))
     result = {
@@ -1438,7 +1596,7 @@ def _bodies_unselected(connection: Any) -> bool:
     )[0]
     return not market_snapshots.anchored(connection) and any(
         storage.first(connection.execute(f"SELECT 1 FROM {table} LIMIT 1")) is not None
-        for table in DELTA
+        for table in DELTA_TABLES
         if table in held
     )
 
@@ -1592,7 +1750,8 @@ def _place_selection(
         market_snapshots.place_versions(
             connection, database, versions, names, world_listing, snapshot, port.log.clock()
         )
-        for table, (kind, date_column) in DELTA.items():
+        for table in DELTA_TABLES:
+            kind, date_column = DELTA[table]
             physical = market_snapshots.pending_table(database, table)
             version = "corporate_action" if kind == "actions" else "raw_bar"
             action = " AND p.action_kind = v.action_key" if kind == "actions" else ""
@@ -1613,13 +1772,33 @@ def _place_selection(
             connection.execute(f"DELETE FROM {JOURNAL} WHERE seq <= ?", [through])
 
 
-DELTA: Final = {
-    "raw_daily_bar_current": ("bars", "session_date"),
-    "provider_adjusted_close_current": ("bars", "session_date"),
-    "corporate_action_current": ("actions", "effective_date"),
-}
+DELTA_TABLES: Final = (
+    "raw_daily_bar_current",
+    "provider_adjusted_close_current",
+    "corporate_action_current",
+)
+"""The tables a journal row names rows of by their exact key, in DELTA's order."""
+DELTA: Final = dict(
+    zip(
+        DELTA_TABLES,
+        (("bars", "session_date"), ("bars", "session_date"), ("actions", "effective_date")),
+        strict=True,
+    )
+)
 """The tables a journal row names rows of by their exact key, listing, provider and day: with
 its kind and their date column."""
+DELTA_READS: Final = (
+    "listing",
+    "provider_symbol_mapping",
+    "market_profile",
+    "raw_daily_bar_current",
+    "provider_adjusted_close_current",
+    "corporate_action_current",
+    "bar_revision",
+    "corporate_action_revision",
+)
+"""The tables `_delta` reads into WORKSPACE, one statement each: TABLES' first six, then the
+revision tables."""
 REVISED: Final = {"bar_revision": "bars", "corporate_action_revision": "actions"}
 """The revision tables a journal row names rows of by their `revision_id`: with its kind."""
 OBSERVED_US: Final = "_observed_us"
@@ -1640,7 +1819,7 @@ def _delta(
     action day's earliest (None: every day, as a whole publish). A mapping's time is its exact
     key's where the journal names it, else its profile's."""
     journal = "" if through is None else f"(SELECT * FROM {JOURNAL} WHERE seq <= {int(through)})"
-    queries: dict[str, str] = {name: f"SELECT * FROM {name}" for name in TABLES[:6]}
+    queries: dict[str, str] = {name: f"SELECT * FROM {name}" for name in DELTA_READS[:6]}
     queries.update(
         (name, f"SELECT {', '.join(columns)} FROM {name}")
         for name, (_, columns) in REVISIONS.items()
@@ -1709,8 +1888,8 @@ def _delta(
         )
         days = dict(zip(dated, firsts, strict=True))
     lake.execute(f"ATTACH ':memory:' AS {WORKSPACE}").complete()
-    for table, query in queries.items():
-        lake.register("delta_rows", connection.sql(query).to_arrow_table())
+    for table in DELTA_READS:  # one read per table
+        lake.register("delta_rows", connection.sql(queries[table]).to_arrow_table())
         try:
             lake.execute(f"CREATE TABLE {WORKSPACE}.{table} AS FROM delta_rows").complete()
         finally:
@@ -1926,7 +2105,8 @@ def sector_transitions(
 def _revisions(port: Any, workspace_id: str) -> None:
     """Retain each workspace's original journal row once, at its own observation time."""
     run = port.lake.execute
-    for table, (type_, columns) in REVISIONS.items():
+    for table in REVISION_TABLES:
+        type_, columns = REVISIONS[table]
         history.define(
             "event_type",
             type_,

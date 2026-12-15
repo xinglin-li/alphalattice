@@ -1,0 +1,83 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "alpha_research.model_lifecycle_replay",
+   "predecessor": "blake3:8e3e6720a3206e2d9c29a0c6b2841719484910f3caf4e0ad074f57eb5e77f329",
+   "successor": "blake3:fa7d9ab49470aa4e68af43a8532ecdd9fd0bcaead0f5de7deed2936f4f843aa5",
+   "change": "Decode market observations per request, lowering the Host's memory peak",
+   "reason": "A settled observation block's decode now ends with its request instead of staying in memory across requests, so the implementation identities of the components that read those blocks move; every result is unchanged, proved by an all-equal replay against the previous development head"
+  },
+  {
+   "role": "product_host.conditional_decision_advancement",
+   "predecessor": "blake3:ffaa423ea202d3f2b1460ebfd124820f1ec888bde0d6b465fdf16739949ea1e8",
+   "successor": "blake3:b515a0a90256b86827f650487045697529dfc4528b015db47cb7bc4bdce3d7d8",
+   "change": "Decode market observations per request, lowering the Host's memory peak",
+   "reason": "A settled observation block's decode now ends with its request instead of staying in memory across requests, so the implementation identities of the components that read those blocks move; every result is unchanged, proved by an all-equal replay against the previous development head"
+  },
+  {
+   "role": "product_host.portfolio_updates",
+   "predecessor": "blake3:ad3c79850627ba4f49a57351a5a8565d633e1c1b6493fd417df6e0601645c0a5",
+   "successor": "blake3:ceb7fcd803880ea0b0b2123f262483a6e5cce6ed13cd074778b6a21ae3700c69",
+   "change": "Decode market observations per request, lowering the Host's memory peak",
+   "reason": "A settled observation block's decode now ends with its request instead of staying in memory across requests, so the implementation identities of the components that read those blocks move; every result is unchanged, proved by an all-equal replay against the previous development head"
+  },
+  {
+   "role": "product_host.research_component_training_input",
+   "predecessor": "blake3:37cf47021c7ff5cbf6933619783da510dfa5d4954cfb8347de4e93459ddbbb8d",
+   "successor": "blake3:29dbdd3212c15f06c0d4998e73d1a6926802abf3ba10a8160113f15d82e7104f",
+   "change": "Decode market observations per request, lowering the Host's memory peak",
+   "reason": "A settled observation block's decode now ends with its request instead of staying in memory across requests, so the implementation identities of the components that read those blocks move; every result is unchanged, proved by an all-equal replay against the previous development head"
+  },
+  {
+   "role": "product_host.research_feature_materialization.prepared",
+   "predecessor": "blake3:d586cbc7379219d12a9afcb42d56f043d07229676f4cc0879f6292eaaad4eb6b",
+   "successor": "blake3:add916c7abfc315d33928117a041011465146f0258c30cea20c39c96ae760aca",
+   "change": "Decode market observations per request, lowering the Host's memory peak",
+   "reason": "A settled observation block's decode now ends with its request instead of staying in memory across requests, so the implementation identities of the components that read those blocks move; every result is unchanged, proved by an all-equal replay against the previous development head"
+  },
+  {
+   "role": "product_host.research_strategy_preparation",
+   "predecessor": "blake3:81651d18ae0c4602b90638a5e4b79ecfac03fa66a8581a4d28c7d002355a0d18",
+   "successor": "blake3:20bb9df9f93041f1dc248df1286f9e03fdd7a79829c9fa3a01fe0039b74cc4f1",
+   "change": "Decode market observations per request, lowering the Host's memory peak",
+   "reason": "A settled observation block's decode now ends with its request instead of staying in memory across requests, so the implementation identities of the components that read those blocks move; every result is unchanged, proved by an all-equal replay against the previous development head"
+  },
+  {
+   "role": "product_host.strategy_calibration",
+   "predecessor": "blake3:f121f481822f9ab31f3b358280dc05f315a906bef448fe90d60a57b573edca85",
+   "successor": "blake3:daac777f6c3d416608082ff23b97a224a94cdd788e2624776c2f2090cf8e5a28",
+   "change": "Decode market observations per request, lowering the Host's memory peak",
+   "reason": "A settled observation block's decode now ends with its request instead of staying in memory across requests, so the implementation identities of the components that read those blocks move; every result is unchanged, proved by an all-equal replay against the previous development head"
+  },
+  {
+   "role": "product_host.strategy_scoring",
+   "predecessor": "blake3:52a78a661cbf15f1241011d81676c7249e389a3bf955f76279e710bbca6e2247",
+   "successor": "blake3:6cc26b4241e5bf10c3c9e10a057fc4aa650b875337362c824ed8a8b0a8bb4085",
+   "change": "Decode market observations per request, lowering the Host's memory peak",
+   "reason": "A settled observation block's decode now ends with its request instead of staying in memory across requests, so the implementation identities of the components that read those blocks move; every result is unchanged, proved by an all-equal replay against the previous development head"
+  },
+  {
+   "role": "research_experiment.alpha.model-development.implementation",
+   "predecessor": "blake3:84f868a7e9b90df8ee9a2c0af0ec2a28d8cd4c2dbcd7b4a090fb1855e4350a9e",
+   "successor": "blake3:c72b8df616a2c9125b0c9ecbe3331fbf7c1340ea6edeb0d9698faa1bbb0afc05",
+   "change": "Decode market observations per request, lowering the Host's memory peak",
+   "reason": "A settled observation block's decode now ends with its request instead of staying in memory across requests, so the implementation identities of the components that read those blocks move; every result is unchanged, proved by an all-equal replay against the previous development head"
+  },
+  {
+   "role": "research_experiment.alpha.model-development.lifecycle.implementation",
+   "predecessor": "blake3:84f868a7e9b90df8ee9a2c0af0ec2a28d8cd4c2dbcd7b4a090fb1855e4350a9e",
+   "successor": "blake3:c72b8df616a2c9125b0c9ecbe3331fbf7c1340ea6edeb0d9698faa1bbb0afc05",
+   "change": "Decode market observations per request, lowering the Host's memory peak",
+   "reason": "A settled observation block's decode now ends with its request instead of staying in memory across requests, so the implementation identities of the components that read those blocks move; every result is unchanged, proved by an all-equal replay against the previous development head"
+  },
+  {
+   "role": "research_experiment.alpha.qualification.implementation",
+   "predecessor": "blake3:fd106ef285803941e92500615f472c160d8c5a37ac6028f4f3693bf8bd51673d",
+   "successor": "blake3:c9cc4050bc6227370efb6e12d93f49716ca0d872aa808c2de94bd66c3c48ee87",
+   "change": "Decode market observations per request, lowering the Host's memory peak",
+   "reason": "A settled observation block's decode now ends with its request instead of staying in memory across requests, so the implementation identities of the components that read those blocks move; every result is unchanged, proved by an all-equal replay against the previous development head"
+  }
+ ]
+}

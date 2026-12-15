@@ -471,7 +471,7 @@ const LiveWorkspace = (() => {
       if(last==='/api/workspace/data-issues/confirm') setNotice(t(body.status==='CONFIRMED_PENDING_REVALIDATION' ? 'Your decision is recorded. It is applied when the data update continues; the owner revalidates the source evidence then.' : body.status==='ALREADY_APPLIED' ? 'This decision was already recorded; nothing changed.' : body.status || 'Completed'));
       // Storage says what it did in bytes and files, never a promise about space: the deleted
       // paths are the owner's count, and a pin is retention until the person lifts it.
-      if(last==='/api/workspace/storage/confirm') setNotice(body.status==='COMPLETED' ? t(body.relinked ? 'Cleanup completed: {n} released, and the retrieval model\'s copy linked to the model store ({size}). Every retained version and the working database are as they were.' : 'Cleanup completed: {n} released. Every retained version and the working database are as they were.',{n:countText(body.deleted_paths ?? 0,'{n} file path','{n} file paths'),size:String(bytesText(Object.values(body.relinked || {}).reduce((a,b)=>a+Number(b || 0),0)))}) : t(body.status || 'Completed'));
+      if(last==='/api/workspace/storage/confirm') setNotice(body.status==='COMPLETED' ? t(body.relinked ? 'Cleanup completed: {n} released, and the retrieval model\'s copy linked to the model store ({size}). Every retained version and the working database are as they were.' : 'Cleanup completed: {n} released. Every retained version and the working database are as they were.',{n:countText(body.deleted_paths ?? 0,'{n} file path','{n} file paths'),size:textOf(bytesText(Object.values(body.relinked || {}).reduce((a,b)=>a+Number(b || 0),0)))}) : t(body.status || 'Completed'));
       if(last==='/api/workspace/backup') setNotice(t('Backed up as generation {g}; nothing in the workspace changed.',{g:short(body.generation_hash,SHORT.hash)}));
       if(last==='/api/workspace/storage/pin') setNotice(body.status==='PINNED' ? t('Version {v} is retained until you unpin it.',{v:short(body.binding_hash,SHORT.hash)}) : body.status==='UNPINNED' ? t('Version {v} is no longer pinned; the owner\'s retention roots decide again.',{v:short(body.binding_hash,SHORT.hash)}) : t(body.status || 'Completed'));
       await refresh(pending.page);
@@ -528,7 +528,7 @@ const LiveWorkspace = (() => {
    * come. The one action is the Home head's primary (Prepare workspace). */
   function unprepared(b, state) {
     const p=get('prepare');
-    const facts=kv([[t('Workspace'),html`<strong>${Data.workspace()}</strong>${infoMark(t('the folder this service was started on; its manifest names it'))}`],[t('Profile'),html`<span class="mono">${b.profile || ''}</span>`],[t('History and cutoff'),t(p ? '{n} years of daily bars before the target session {d}' : 'Named by the preview: the owner sets the target session and the initial history there.',{n:p?.initial_history_years || '',d:p?.target_session || ''})],[t('Universe'),p?.universe || t('Current S&P 500, NASDAQ-100 and DJIA members, merged; named exactly at preview')],[t('Readiness'),readiness(b)]]);
+    const facts=kv([[t('Workspace'),html`<strong>${Data.workspaceName()}</strong>${infoMark(t('the folder this service was started on; its manifest names it'))}`],[t('Profile'),html`<span class="mono">${b.profile || ''}</span>`],[t('History and cutoff'),t(p ? '{n} years of daily bars before the target session {d}' : 'Named by the preview: the owner sets the target session and the initial history there.',{n:p?.initial_history_years || '',d:p?.target_session || ''})],[t('Universe'),p?.universe || t('Current S&P 500, NASDAQ-100 and DJIA members, merged; named exactly at preview')],[t('Readiness'),readiness(b)]]);
     const steps=stepList(PREPARATION_STEPS.map(([id,name,desc])=>({id,name:t(name),mark:'PENDING',note:t(desc)})));
     return html`${p ? planPreview(p) : ''}<section class="panel">${sectionHead(t('Before preparation'),(b.limits || []).includes('NO_DATA_API_KEY') ? '' : t('No data API key is requested or stored.'),stateLine('draft',{word:t(b.status==='LOCAL_DATA_PRESENT' ? 'Local data present · no research input' : 'New workspace · not prepared')}))}<div class="panel-body">${facts}${scope(b)}</div></section>
       ${panel(t('Stages'),t('Data preparation, input publication and selecting a research input are separate actions.'),steps)}${detail(b)}`;
@@ -909,7 +909,7 @@ const LiveWorkspace = (() => {
     const s=states.get('issues');
     if(!s) { void refresh('issues','',true); return {count:0,decided:0,names:[],read:false}; }
     const list=s.body?.issues || [], asking=list.filter(x=>['AWAITING_CHOICE','OPTION_REFUSED'].includes(x.status));
-    return {count:asking.length,agent:asking.length>0 && asking.every(issueAgent),decided:list.filter(x=>x.status==='CONFIRMED_PENDING_REVALIDATION').length,names:asking.flatMap(x=>(x.case?.listing_ids || []).map(id=>x.subjects?.[id] || short(id,SHORT.id))),read:Boolean(s.body)};
+    return {count:asking.length,agent:asking.length>0 && asking.every(issueAgent),decided:list.filter(x=>x.status==='CONFIRMED_PENDING_REVALIDATION').length,names:asking.flatMap(x=>(x.case?.listing_ids || []).map(id=>listingName(x.subjects || {},id))),read:Boolean(s.body)};
   }
   /* A held data update as the Home and Tasks name it (law 58): the Data page's title and way
    * on -- a case that asks first, then a recorded decision, then the owner's code in words. */
@@ -938,11 +938,12 @@ const LiveWorkspace = (() => {
   // Keep the inert membership facts with the figures that open them; it cannot interrupt
   // the shared stack between the following visible sections.
   function dataFigures(b, membership) {
-    const i=b.inputs || {}, m=b.maintenance, store=get('storage');
-    const pending=(x)=>x==null ? html`<span class="ph ph-short" aria-label="${t('Reading')}"></span>` : x;
+    const i=b.inputs || {}, m=b.maintenance, store=get('storage'), storeFailed=Boolean(states.get('storage')?.error);
+    // a figure whose owner is still being read is its skeleton; one whose read failed is an empty slot (ST7)
+    const pending=(x)=>x==null ? storeFailed ? '' : html`<span class="ph ph-short" aria-label="${t('Reading')}"></span>` : x;
     const listings=m?.counts?.listings ?? b.membership?.bootstrap?.cohort_size ?? store?.budget?.active_listing_count;
     const sessions=store ? (store.budget?.research_session_count != null ? count(store.budget.research_session_count) : '') : null;
-    const asOf=i.panel_through || i.data_through;
+    const asOf=i.data_through || i.panel_through; // the market data's session, as Home's Data through; Features beside it when behind
     const asOfWords=i.data_through && i.panel_through && i.data_through!==i.panel_through ? t('Features through {f}; market data through {d}',{f:i.panel_through,d:i.data_through}) : t('Market data and Features through this session');
     return measureStrip(html`${figureTile(t('As of'),asOf || '',b.task_id ? {action:'workspace-task',value:b.task_id} : null,asOfWords)}${figureTile(t('Listings'),listings==null ? '' : count(listings),{action:'facts-open',value:membership.id},t('The listings the data owner maintains; the initial cohort is backfilled, not point-in-time membership.'))}${store && store.budget?.research_session_count == null ? '' : figureTile(t('Market sessions'),pending(sessions),{action:'facts-open',value:membership.id},b.membership?.bootstrap?.history_start ? t('Market sessions from {d}',{d:b.membership.bootstrap.history_start}) : '')}${membership.template}`, t('Data figures'), 'data-figures');
   }
@@ -1029,8 +1030,17 @@ const LiveWorkspace = (() => {
     if(!b) return html`${head}${notices}`;
     const blocker=between ? banner(t('The workspace is between states'),t('The data owner asks for a new update plan before anything else; previewing one names the pending transition.'),'warning',primary('Preview update','preview','update')) : b.current_input_failure ? notRead(t('Current inputs not readable'),b.current_input_failure,t('The working store\'s current inputs could not be read; the update owner names the cause. Nothing is inferred from it.')) : '';
     const membership=membershipFacts(b);
-    const updates=!b.task_id ? emptyState(t('No update recorded yet'),between ? '' : primary('Preview update','preview','update')) : v ? updateRows(b,v,state) : notRead(t('Task not read'),state.viewError,t('The update owner names a Task, but its recovery view was not read. Tasks and the activity feed are unaffected; refresh to ask again.'));
+    const updates=!b.task_id ? updateRecord(b,between) : v ? updateRows(b,v,state) : notRead(t('Task not read'),state.viewError,t('The update owner names a Task, but its recovery view was not read. Tasks and the activity feed are unaffected; refresh to ask again.'));
     return html`${head}${notices}${dataFigures(b,membership)}${blocker}${removedMemberTails(b)}${updates}${dataHealth(b.daily_health)}${issuesSection()}${detail({readback:b,recovery:v},'Exact identity, scope and receipt')}`;
+  }
+  /* The data's last update when no update Task of its own names it (ST1): the update owner's receipt
+   * (one a research update ran, say), else the first use's preparation that brought the data in; only
+   * with neither is no update recorded. */
+  function updateRecord(b, between) {
+    const r=b.receipt, prep=Data.preparation(), way=between ? '' : primary('Preview update','preview','update');
+    if(r?.after?.data_through) return noteLine(t('data.update.last'),html`${dateMove(r.before?.data_through,r.after.data_through)}${r.completed_at ? html` · ${when(r.completed_at)}` : ''}`,'neutral',way,'checkcircle');
+    if(prep?.status==='SUCCEEDED' && prep.task_id) return noteLine(t('data.update.prepared'),b.inputs?.data_through ? t('data.update.through',{date:b.inputs.data_through}) : '','neutral',action('Inspect task','task',prep.task_id),'checkcircle');
+    return emptyState(t('No update recorded yet'),way);
   }
   /* Data issues are Data maintenance's (N5 of the open-issues plan; the user, 2026-09-24): the owner's cases
    * as the lobby's groups -- a Task waiting for the reader before them, the recorded ones folded -- where it
@@ -1075,10 +1085,10 @@ const LiveWorkspace = (() => {
     const resolution=issue.resolution, effect=resolution?.effect, receipt=resolution?.receipt;
     const decided=Boolean(resolution) && issue.status!=='OPTION_REFUSED';
     const asking=!decided && issue.options_current;
-    const subjects=(c.listing_ids || []).map(id=>issue.subjects[id]||short(id,SHORT.id));
+    const subjects=(c.listing_ids || []).map(id=>listingName(issue.subjects,id));
     const evidence=(c.evidence || []).slice(0,6);
     const ok=(o)=>issue.confirmable_option_ids.includes(o.option_id), yours=(c.options || []).filter(ok), owners=(c.options || []).filter(o=>!ok(o));
-    const evidenceMarkup=html`${evidence.map(e=>html`<div class="issue-evidence-item">${evidence.length>1 ? html`<h3>${issue.subjects[e.listing_id] || short(e.listing_id,SHORT.id)}</h3>` : ''}${moveFigure(e)}<p class="issue-checks">${checksText(e)}</p></div>`)}${(c.evidence || []).length>6 ? html`<p class="issue-checks">${countText(c.evidence.length-6,'{n} more listing in the exact record','{n} more listings in the exact record')}</p>` : ''}`;
+    const evidenceMarkup=html`${evidence.map(e=>html`<div class="issue-evidence-item">${evidence.length>1 ? html`<h3>${listingName(issue.subjects,e.listing_id)}</h3>` : ''}${moveFigure(e)}<p class="issue-checks">${checksText(e)}</p></div>`)}${(c.evidence || []).length>6 ? html`<p class="issue-checks">${countText(c.evidence.length-6,'{n} more listing in the exact record','{n} more listings in the exact record')}</p>` : ''}`;
     const standing=issue.standing_quarantine?.standing?.filter(s=>s.continuation_refused?.length) || [];
     const why=html`${standing.length ? noteLine(t('Asked again although a decision stands'),t('the owner could not continue the standing quarantine: {reasons}',{reasons:standing.flatMap(s=>s.continuation_refused).map(x=>codeWords(x)).join(', ')}),'info') : ''}${effect?.failure_reasons?.length ? noteLine(t('Refused at execution'),effect.failure_reasons.map(x=>codeWords(x)).join(', '),'warning') : ''}`;
     // your decision: the permitted responses in words while it is asked; the recorded one in its place
@@ -1092,8 +1102,14 @@ const LiveWorkspace = (() => {
     return html`<section class="panel issue-card" data-box="decision" data-issue-status="${issue.status}"><div class="panel-body">${evidenceMarkup}${earlierDecisions(issue,history)}${why}${recorded}${expired}${form}${theirs}${detail(issue,'Exact case, evidence and decision record')}</div></section>${delegationRows((get('issues')?.delegations || []).filter(g=>g.case_token===c.case_token))}`;
   }
   /* An issue is named by its listing and its kind in the owner's words (`QD000 · Unexplained move`). */
+  /* Every listing the Data issues answer names, by its symbol: an open case's subjects, a rule's decided row, a
+   * standing quarantine. A recorded decision carries its listing ids alone, so its row reads its names here. */
+  const listingNames=(b)=>Object.assign({},...(b.issues || []).map(x=>x.subjects || {}),...[...(b.decided_by_rule?.decided || []),...(b.continued_dispositions || [])].filter(x=>x.listing_id && x.symbol).map(x=>({[x.listing_id]:x.symbol})));
   const issueName=(subjects,code)=>`${subjects.join(', ') || t('Unnamed listing')} · ${codeWords(code)}`;
-  const subjectsOf=(issue)=>(issue.case.listing_ids || []).map(id=>issue.subjects[id] || short(id,SHORT.id));
+  // a listing no answer names reads as unnamed: its id is no name; the id stays in the page's labelled Listing fact
+  const listingName=(names,id)=>names[id] || t('Unnamed listing');
+  const listingFact=(ids)=>[t('Listing'),(ids || []).length ? html`<span class="mono" data-tip="${ids.join(', ')}">${ids.map(id=>short(id,SHORT.id)).join(', ')}</span>` : ''];
+  const subjectsOf=(issue)=>(issue.case.listing_ids || []).map(id=>listingName(issue.subjects,id));
   const firstMove=(c)=>(c.evidence || [])[0]?.unexplained_moves?.[0] || null;
   /* A data issue's own page: its listing and kind the title, its state under
    * it; the move as figures, the owner's checks, the decisions before it and yours -- the form
@@ -1106,17 +1122,17 @@ const LiveWorkspace = (() => {
       const [tone,word]=ISSUE_STATUS[issue.status] || ['review_pending',issue.status], m=firstMove(issue.case), receipt=issue.resolution?.receipt;
       // the way on once decided (N6): the Task that waits for the reader, offered as on the lobby -- only when no case asks first
       const asking=(b.issues || []).some(v=>['AWAITING_CHOICE','OPTION_REFUSED'].includes(v.status)), decided=(b.issues || []).some(v=>v.status==='CONFIRMED_PENDING_REVALIDATION');
-      return html`${objectHead(issueName(subjectsOf(issue),issue.case.failure_code),'','',stateLine(tone,{word:t(issueAgent(issue) ? 'Agent is deciding data issues' : word),next:''}),[],{object:true,id:token,facts:[[t('Move session'),m?.session || ''],...dataDecisionWords(receipt).facts].filter(([,v])=>v)})}${issueBody(issue,history)}${asking ? '' : (b.continuations || []).map((c,i)=>continuationCard(c,i,decided))}`;
+      return html`${objectHead(issueName(subjectsOf(issue),issue.case.failure_code),'','',stateLine(tone,{word:t(issueAgent(issue) ? 'Agent is deciding data issues' : word),next:''}),[],{object:true,id:token,facts:[[t('Move session'),m?.session || ''],listingFact(issue.case.listing_ids),...dataDecisionWords(receipt).facts].filter(([,v])=>v)})}${issueBody(issue,history)}${asking ? '' : (b.continuations || []).map((c,i)=>continuationCard(c,i,decided))}`;
     }
-    const names=Object.assign({},...(b.issues || []).map(x=>x.subjects || {}));
+    const names=listingNames(b);
     const h=history.find(v=>v.case_token===token);
     if(h) {
-      const decision=dataDecisionWords(h.resolution?.receipt), listings=(h.listing_ids || []).map(id=>names[id] || short(id,SHORT.id)), option=h.resolution?.receipt?.policy_decision?.option_id;
+      const decision=dataDecisionWords(h.resolution?.receipt), listings=(h.listing_ids || []).map(id=>listingName(names,id)), option=h.resolution?.receipt?.policy_decision?.option_id;
       const main=html`<section class="panel issue-card" data-box="decision" data-issue-status="RECORDED"><div class="panel-body">${option ? html`<p class="issue-decision">${icon('checkcircle')}<span>${decision.word}: <strong>${optionText({option_id:option})}</strong></span></p>` : ''}${detail(h,'Exact case, evidence and decision record')}</div></section>`;
-      return html`${objectHead(issueName(listings,h.failure_code),'','',stateLine('recorded',{word:t('Recorded'),next:''}),[],{object:true,id:token,facts:decision.facts})}${main}`;
+      return html`${objectHead(issueName(listings,h.failure_code),'','',stateLine('recorded',{word:t('Recorded'),next:''}),[],{object:true,id:token,facts:[listingFact(h.listing_ids),...decision.facts].filter(([,v])=>v)})}${main}`;
     }
     const d=standing.find(v=>'q:'+v.listing_id===token);
-    if(d) return html`${objectHead(`${d.symbol || short(d.listing_id,SHORT.id)} · ${t('standing quarantine')}`,'','',stateLine('deferred',{word:t('Standing quarantine'),next:''}),[],{object:true,id:token})}${dispositionCard(d)}`;
+    if(d) return html`${objectHead(`${d.symbol || t('Unnamed listing')} · ${t('standing quarantine')}`,'','',stateLine('deferred',{word:t('Standing quarantine'),next:''}),[],{object:true,id:token,facts:[listingFact([d.listing_id])]})}${dispositionCard(d)}`;
     return null;
   }
   /* Data issues as a lobby (F2, law 136; Decided 2): grouped by the case's lifecycle -- your
@@ -1127,10 +1143,10 @@ const LiveWorkspace = (() => {
   const LIFECYCLE={AWAITING_CHOICE:0,OPTION_REFUSED:1,CONFIRMED_PENDING_REVALIDATION:2,WAITING_FOR_RETRY:3};
   function issuesLobby(b) {
     const cases=b.issues || [], history=b.recorded_decisions || [], standing=b.continued_dispositions || [];
-    const names=Object.assign({},...cases.map(x=>x.subjects || {}));
+    const names=listingNames(b);
     const items=[...cases.map(x=>({kind:'case',key:x.case.case_token,status:x.status,agent:issueAgent(x),subjects:subjectsOf(x),code:x.case.failure_code,move:firstMove(x.case),more:(x.case.evidence || []).length-1})),
-      ...standing.map(d=>({kind:'standing',key:'q:'+d.listing_id,subjects:[d.symbol || short(d.listing_id,SHORT.id)],d})),
-      ...history.map(h=>({kind:'recorded',key:h.case_token,subjects:(h.listing_ids || []).map(id=>names[id] || short(id,SHORT.id)),code:h.failure_code,option:h.resolution?.receipt?.policy_decision?.option_id}))];
+      ...standing.map(d=>({kind:'standing',key:'q:'+d.listing_id,subjects:[d.symbol || t('Unnamed listing')],d})),
+      ...history.map(h=>({kind:'recorded',key:h.case_token,subjects:(h.listing_ids || []).map(id=>listingName(names,id)),code:h.failure_code,option:h.resolution?.receipt?.policy_decision?.option_id}))];
     const group=(x)=>x.kind==='standing' ? {key:'standing',label:t('Standing quarantine'),rank:4,open:true} : x.kind==='recorded' ? {key:'recorded',label:t('Recorded'),rank:5,open:false} : {key:x.status+(x.agent ? ':agent' : ''),label:t(x.agent ? 'Agent is deciding data issues' : (ISSUE_STATUS[x.status] || ['',x.status])[1]),rank:LIFECYCLE[x.status] ?? 3.5,open:true};
     const to=(x)=>({action:'workspace-issue-open',value:x.key});
     const row=(x)=>x.kind==='case' ? objectRow({lead:statusDot((ISSUE_STATUS[x.status] || ['review_pending'])[0]),ref:short(x.key,SHORT.id),name:issueName(x.subjects,x.code),to:to(x),cls:'issue-row'},{key:x.key,columns:['price-change','session','disposition'],props:[x.move ? html`<span class="num">${pct(Number(x.move.close),Number(x.move.previous_close))}</span>` : '',x.move?.session || '',x.more>0 ? countText(x.more,'{n} more listing','{n} more listings') : '']})
@@ -1151,7 +1167,7 @@ const LiveWorkspace = (() => {
   }
   function dispositionCard(d) {
     const original=d.original || {}, chain=d.continuations || [];
-    return panel(html`${d.symbol || short(d.listing_id,SHORT.id)} · ${t('standing quarantine')}`,t('A recheck re-examines the evidence at its due time; an unchanged anomaly continues under the original decision and is not asked again. Nothing here recovers the listing automatically.'),kv([...(d.recheck_after_at ? [[t('Next recheck'),when(d.recheck_after_at)]] : []),[t('Original decision'),html`${original.option_id ? optionText({option_id:original.option_id}) : t('recorded without a case')}${(original.reason_codes || []).length ? html` · ${original.reason_codes.map(x=>codeWords(x)).join(', ')}` : ''}`],[t('Continuations'),chain.length ? html`${chain.map(x=>html`${when(x.observed_at)} · ${t(x.rule || 'continued')} · ${countText((x.unexplained_sessions || []).length,'{n} unexplained session','{n} unexplained sessions')}<br>`)}` : t('none yet')]]));
+    return panel(html`${d.symbol || t('Unnamed listing')} · ${t('standing quarantine')}`,t('A recheck re-examines the evidence at its due time; an unchanged anomaly continues under the original decision and is not asked again. Nothing here recovers the listing automatically.'),kv([...(d.recheck_after_at ? [[t('Next recheck'),when(d.recheck_after_at)]] : []),[t('Original decision'),html`${original.option_id ? optionText({option_id:original.option_id}) : t('recorded without a case')}${(original.reason_codes || []).length ? html` · ${original.reason_codes.map(x=>codeWords(x)).join(', ')}` : ''}`],[t('Continuations'),chain.length ? html`${chain.map(x=>html`${when(x.observed_at)} · ${t(x.rule || 'continued')} · ${countText((x.unexplained_sessions || []).length,'{n} unexplained session','{n} unexplained sessions')}<br>`)}` : t('none yet')]]));
   }
   function issues(b) {
     const cases=b.issues || [], conts=b.continuations || [], history=b.recorded_decisions || [], standing=b.continued_dispositions || [];

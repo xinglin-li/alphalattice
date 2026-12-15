@@ -6,9 +6,7 @@ import argparse
 import json
 import shlex
 from pathlib import Path
-from types import SimpleNamespace
 from typing import Any
-from urllib.parse import parse_qs, urlsplit
 from uuid import uuid4
 
 import pytest
@@ -31,160 +29,11 @@ from alphalattice.interface.local_application.cli_contract import (
     request_problem,
     task_state,
 )
-from alphalattice.interface.local_application.client import LocalResearchClient
-from alphalattice.interface.local_application.operations import OPERATIONS
 from tests.portfolio_strategy_lab.cli_support import (
     _cli,
 )
 
 SCRIPT = Path(__file__).resolve().parents[3] / "scripts/run_alphalattice.py"
-
-
-def test_every_exact_answer_link_preserves_its_selector_and_follow_scope() -> None:
-    """Exact answer links preserve their object, revision, collection and follow scope."""
-
-    client = object.__new__(LocalResearchClient)
-    client.connection = SimpleNamespace(url="http://127.0.0.1:12345/")
-    client.goal = None
-    task, right, goal, explicit = (str(uuid4()) for _ in range(4))
-    digest = "a" * 64
-    cases = [
-        (
-            {"operation": "FEATURE_CATALOG_PLAN"},
-            {"plan_hash": digest},
-            {"feature_plan": [digest]},
-            {},
-        ),
-        (
-            {
-                "operation": "EXPERIMENT_ALPHA_COMPARE",
-                "left_task_id": task,
-                "left_candidate_id": "ridge-1",
-                "right_task_id": right,
-                "right_candidate_id": "ridge-2",
-            },
-            {},
-            {},
-            {
-                "page": ["alpha"],
-                "study": [task],
-                "alpha_left_task": [task],
-                "alpha_left_candidate": ["ridge-1"],
-                "alpha_right_task": [right],
-                "alpha_right_candidate": ["ridge-2"],
-            },
-        ),
-        (
-            {"operation": "GOAL_SHOW"},
-            {"goal_hash": digest},
-            {},
-            {"page": ["goal"], "goal": [digest]},
-        ),
-        (
-            {"operation": "STRATEGY_ACTIVATE"},
-            {"activation": {"book_task_id": task}},
-            {},
-            {"page": ["portfolio"], "book": [task]},
-        ),
-        (
-            {"operation": "CRO_REVIEW"},
-            {"review_publication_hash": digest},
-            {"history": [f"review:{digest}"]},
-            {},
-        ),
-        (
-            {
-                "operation": "CRO_READBACK",
-                "experiment_task_id": task,
-                "experiment_receipt_hash": digest,
-                "portfolio_session": "2026-10-08",
-            },
-            {},
-            {"review_experiment": [task], "r": [digest], "d": ["2026-10-08"]},
-            {},
-        ),
-        (
-            {
-                "operation": "CRO_READBACK",
-                "update_task_id": task,
-                "update_publication_hash": digest,
-                "position_basis": "CURRENT",
-            },
-            {},
-            {"review_update": [task], "p": [digest], "b": ["CURRENT"]},
-            {},
-        ),
-        (
-            {"operation": "EXPERIMENT_READBACK"},
-            {"task_id": task, "lifecycle": "SUCCEEDED"},
-            {"history": [f"experiment:{task}"]},
-            {},
-        ),
-        ({"operation": "REPORT", "result_hash": digest}, {}, {"history": [f"result:{digest}"]}, {}),
-        ({"operation": "EXPERIMENT_PLAN"}, {"plan_hash": digest}, {"plan": [digest]}, {}),
-        ({"operation": "DATA_UPDATE_READBACK"}, {}, {"panel": ["workspace"]}, {}),
-    ]
-    for document, body, query, fragment in cases:
-        for attributed in (None, goal):
-            answer = {**body, **({"attributed_goal_id": attributed} if attributed else {})}
-            selected = client.selected_url(document, answer)
-            split = urlsplit(selected)
-            assert parse_qs(split.query) == query
-            assert parse_qs(split.fragment) == {
-                **fragment,
-                "follow": [f"goal:{goal}" if attributed else "latest"],
-            }
-            assert client.navigation(document, answer)["url"] == selected
-            if document["operation"] == "EXPERIMENT_ALPHA_COMPARE":
-                assert client.navigation(document, answer)["kind"] == "alpha_comparison"
-    client.goal = explicit
-    assert parse_qs(urlsplit(client.selected_url({}, {})).fragment)["follow"] == [
-        f"goal:{explicit}"
-    ]
-    assert parse_qs(urlsplit(client.selected_url({}, {"attributed_goal_id": goal})).fragment)[
-        "follow"
-    ] == [f"goal:{goal}"]
-    client.goal = None
-    assert parse_qs(
-        urlsplit(client.selected_url({"operation": "GOAL_SHOW"}, {"goal_id": goal})).fragment
-    ) == {"page": ["goal"], "goal": [goal], "follow": [f"goal:{goal}"]}
-    assert parse_qs(
-        urlsplit(
-            client.selected_url({"operation": "GOAL_NARRATIVE"}, {"goal": {"goal_id": goal}})
-        ).fragment
-    ) == {"page": ["goal"], "goal": [goal], "follow": [f"goal:{goal}"]}
-    for document in ({"operation": "REPORT"}, {"operation": "GOAL_NARRATIVE"}):
-        answer = (
-            {"goal": {"goal_id": goal}} if document["operation"] == "REPORT" else {"goal": goal}
-        )
-        assert parse_qs(urlsplit(client.selected_url(document, answer)).fragment)["follow"] == [
-            "latest"
-        ]
-
-    before, current = "a" * 64, "b" * 64
-    operations = [operation for operation in OPERATIONS if operation.startswith("GOAL_")]
-    assert operations
-    for operation in operations:
-        document = {"operation": operation, "goal_hash": before}
-        answer = {"goal_hash": current}
-        selected = client.navigation(document, answer)
-        assert selected["kind"] == "goal"
-        assert parse_qs(urlsplit(selected["url"]).fragment) == {
-            "page": ["goal"],
-            "goal": [current],
-            "follow": ["latest"],
-        }
-        assert parse_qs(urlsplit(client.selected_url(document, {})).fragment) == {
-            "page": ["goal"],
-            "goal": [before],
-            "follow": ["latest"],
-        }
-        collection = client.navigation({"operation": operation}, {})
-        assert collection["label"] == "Open Goals"
-        assert parse_qs(urlsplit(collection["url"]).fragment) == {
-            "page": ["goals"],
-            "follow": ["latest"],
-        }
 
 
 def test_a_request_a_listed_item_offers_is_followed(tmp_path: Path, fake_host, capsys) -> None:
@@ -575,8 +424,20 @@ def test_an_accepted_bundle_heads_the_compact_answer_before_its_queued_task_deta
     assert cli.main(arguments, serve=lambda _: 99) == 0
     stdout = capsys.readouterr().out
     answer = json.loads(stdout)
-    assert list(answer)[:3] == ["status", "next_action", "task_id"]
-    assert list(answer)[3:6] == ["operation", "outcome", "output_file"]
+    # The step leads, its exact next command inside the head an agent's `cut` keeps.
+    assert list(answer)[:10] == [
+        "status",
+        "next_action",
+        "detail",
+        "failure_code",
+        "next_commands",
+        "next_templates",
+        "task_id",
+        "operation",
+        "outcome",
+        "output_file",
+    ]
+    assert stdout.index('"next_commands": {"') < 200 and answer["next_commands"]
     assert (answer["status"], answer["next_action"]) == ("ACCEPTED", "READ_TASK")
     shown_task = task[:12] if view == "compact" else task
     assert answer["task_id"] == shown_task and answer["outcome"] == "OK"
@@ -586,6 +447,86 @@ def test_an_accepted_bundle_heads_the_compact_answer_before_its_queued_task_deta
     assert list(answer)[-1] == "data"
     assert f'"output_file": {json.dumps(str(saved.resolve()))}' in stdout[:9000]
     assert json.loads(saved.read_text("utf-8")) == fake_host.answer
+    # A committee answer's step leads its data where the owner keeps it, in each view, and a
+    # waiting member's reply, or its wait whose cap came first, prints its bounded wait from
+    # the cursor past the messages it returned (3, not the request's 0).
+    stance = tmp_path / "stance.yaml"
+    stance.write_text("kind: STANCE\ntext: Hold.\n", "utf-8")
+    keyed = ["--update", "u", "--role", "PM", "--key", "k"]
+    floor = {"agenda": {"points": "x" * 40_000}, "seen": 3}
+    waiting = floor | {"status": "COMMITTEE_FLOOR", "next_action": "WAIT_FOR_THE_TURNS"}
+    waiting |= {"waiting_on": ["RISK"]}
+    opened = floor | {"status": "COMMITTEE_OPEN", "next_action": "SEND_YOUR_STANCE", "pm_key": "k"}
+    for shown in (view, "summary"):
+        for answered, command, code in (
+            (opened, ["committee", "open", "--update", "u"], 0),
+            (
+                waiting | {"status": "COMMITTEE_MESSAGE_ACCEPTED"},
+                ["committee", "submit", *keyed, "--file", str(stance)],
+                0,
+            ),
+            (waiting, ["committee", "wait", *keyed, "--max-wait", "0.05"], 3),  # PENDING
+        ):
+            fake_host.answer = answered
+            line = ["--workspace", str(tmp_path), "--view", shown, *command]
+            assert cli.main(line, serve=lambda _: 99) == code
+            printed = json.loads(capsys.readouterr().out)
+            fields = ("status", "next_action", "waiting_on", "wait_status", "pm_key")
+            step = [key for key in fields if key in printed["data"]]
+            assert list(printed["data"])[: len(step)] == step and len(step) >= 3
+            assert ("wait_status" in step) == (code == 3)
+            wait = (printed["next_commands"] or {}).get("wait", "")
+            member = "committee wait --update u --role PM --key k --seen 3 --max-wait 540"
+            assert wait.endswith(member) == ("waiting_on" in step)
+    # The stances addressed to a member show whole in each view, past the compact display's
+    # cut of a long text, each message with all its fields while they fit (`step_payload`), and
+    # the printed wait's cursor passes what the view delivers, the summary's projection too; a
+    # stance longer than the compact step payload's share, or than one inline read holds beside
+    # the rest (the summary's), keeps its read offer, and the cursor stays before it, so the next
+    # wait returns it.
+    submit = ["committee", "submit", *keyed, "--file", str(stance)]
+    for length in (4_000, 30_000):
+        said = (("ALPHA", "Hold."), ("RISK", "R" * length), ("CRO", "Keep."), ("PM", "Mine."))
+        revealed = [
+            {"id": f"M{n}", "role": role, "kind": "STANCE", "text": text, "row": {"by": role}}
+            for n, (role, text) in enumerate(said, 1)
+        ]
+        addressed = {"seen": 4, "for_you": ["M1", "M2", "M3"], "messages": revealed}
+        fake_host.answer = waiting | addressed | {"status": "COMMITTEE_MESSAGE_ACCEPTED"}
+        for shown_view in (view, "summary"):
+            line = ["--workspace", str(tmp_path), "--view", shown_view, *submit]
+            if shown_view == "summary":  # a change prints its summary beside its saved answer
+                line += ["--output", str(tmp_path / f"floor-{length}.json")]
+            assert cli.main(line, serve=lambda _: 99) == 0
+            printed = json.loads(capsys.readouterr().out)
+            cut = shown_view != "full" and length > 4_000
+            cursor = member.replace("--seen 3", f"--seen {1 if cut else 4}")
+            assert printed["next_commands"]["wait"].endswith(cursor), (shown_view, length)
+            assert ("messages.1.text" in printed.get("omitted_sections", [])) == cut
+            shown = printed["data"]["messages"]
+            assert shown[1]["text"]["_omitted"] == "text" if cut else shown == revealed
+    # A PM's receipt the size of a measured one (six addressed messages, 28,399 bytes with their
+    # rows) keeps every addressed text whole in the summary, within one inline read beside its
+    # envelope, each row it leaves out named; the cursor passes them all.
+    sizes = ((4_553, 3_520), (2_517, 1_320), (5_970, 1_710), (736, 930), (1_071, 1_270))
+    revealed = [
+        {"id": f"M{n}", "role": "CRO", "kind": "REPLY", "text": "t" * text, "row": {"s": "r" * row}}
+        for n, (text, row) in enumerate((*sizes, (737, 0)), 2)
+    ]
+    revealed[-1]["row"]["s"] = "r" * (28_399 - len(json.dumps(revealed)))
+    assert len(json.dumps(revealed)) == 28_399
+    ids = [message["id"] for message in revealed]
+    fake_host.answer = waiting | {"seen": 7, "for_you": ids, "messages": revealed}
+    line = ["--workspace", str(tmp_path), "--view", "summary", *submit]
+    assert cli.main([*line, "--output", str(tmp_path / "receipt.json")], serve=lambda _: 99) == 0
+    out = capsys.readouterr().out
+    printed = json.loads(out)
+    assert len(out.encode()) <= 29_000
+    shown = printed["data"]["messages"]
+    assert [m["text"] for m in shown] == [m["text"] for m in revealed]
+    cut = {f"messages.{i}.row" for i, m in enumerate(shown) if m["row"] != revealed[i]["row"]}
+    assert cut and cut <= set(printed["omitted_sections"])
+    assert printed["next_commands"]["wait"].endswith(member.replace("--seen 3", "--seen 7"))
 
 
 def test_schema_show_writes_its_output_file(tmp_path: Path, capsys: Any) -> None:

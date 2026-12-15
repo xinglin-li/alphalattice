@@ -983,7 +983,8 @@ by owner facts. One word names one thing; actors retain their actual identity or
 Codes, methods, attributions and count nouns use `codeWords`, `methodWords` and the Glossary.
 A count carries its noun by number, never `(s)`. Internal nouns are translated once: a packet
 is the prepared evidence, a unit a group, a cell issuer × topic. The Glossary holds every noun
-a page keeps. Method handles use mono and owner codes appear on hover; unknown composed codes retain `Word not
+a page keeps. A code whose words live in the product's message catalog (`config/registries/messages.json`)
+reads them there, in both languages; the Workbench keeps no second copy. Method handles use mono and owner codes appear on hover; unknown composed codes retain `Word not
 declared` and their exact value rather than a guess. Person-entered literals such as
 `ALPHALATTICE_NETWORK_DISABLED=1` remain mono `code.literal`, breaking at split width walked
 at 900 and at 1100 for a dense page.
@@ -991,20 +992,21 @@ at 900 and at 1100 for a dense page.
 *Held by:* `codeWords`, `methodWords`, `s_census` (raw codes), `pages_walk` (raw codes, a
 literal excepted),
 `test_workbench_owner_words.py::test_every_composed_closed_owner_value_has_declared_bilingual_words`
-(declared groups, unknown codes and the retired fallback).
+(declared groups, the plugin registry's states and effect modes among them, unknown codes and the retired fallback).
 
 **WD3. References and identifiers.**
 
 *Source:* borrowed: Git's short object references\
 *Adapted:* Compact references retain full hover and Copy.
 
-Rows lead with names and at most one short mono reference, hashes otherwise remain in
+Rows are named by what a person recognizes and carry at most one short mono reference, labelled
+Reference on hover; a typed hash (`blake3:<hex>`) shows its hex, never the algorithm's name; hashes otherwise remain in
 Facts/Record/Copy, locators show their ends and every truncation retains full-value hover and
 Copy without mid-token wrapping or per-value scroll. Phrases wrap, and named
 policies/recipes/rules read as code words with hover code and Copy rather than identities,
 with only FT5 boxes allowed to roll.
 
-*Held by:* `SHORT` in `js/app/components.js` (reference and content-hash lengths),
+*Held by:* `SHORT` and `short` in `js/app/components.js` (reference and content-hash lengths, a typed hash's handle),
 `refCell`, `hashCell`, `codeCell`, `s_census`,
 `clip_census`, `workbench_minor_ui.cjs` (plain and slotted hint phrases; full-value tooltips remain reachable), `workbench_routes.cjs`
 (composed refusal locators retain their exact copy).
@@ -1138,9 +1140,13 @@ licence, never excluded kits, borrowed assets or identities.
 *Adapted:* Placement and shared component shape have separate owners.
 
 Chapter sheets place components without sizing, colouring or spacing them. Shapes belong to
-`components.js` with Workshop specimens and selectors to one sheet.
+`components.js` with Workshop specimens and selectors to one sheet. A fragment is composed only
+as a template (html`…`, `joinMarkup`, or a sentence's slot through `t()`); joined by `+`, a plain
+template literal, `String()` or `.join()` it becomes text whose tags print. A fragment read as data
+goes through `html.js`'s `markupOf`, `isBlank` or `textOf`.
 
-*Held by:* the gate's literal ratchet, review.
+*Held by:* the gate's literal ratchet, review, `workbench_template_joins.cjs` (every join of a
+fragment as text, by file and line).
 
 **PR3. Rule enforcement.**
 

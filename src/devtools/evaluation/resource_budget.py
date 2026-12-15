@@ -2,13 +2,19 @@
 
 from __future__ import annotations
 
+import ctypes
 import json
+import os
+from bisect import bisect_left, bisect_right
 from collections.abc import Iterable
 from pathlib import Path
 from time import perf_counter
 
 from devtools.evaluation.forms import admit_replay_measurement
 from devtools.evaluation.receipts import number, write
+
+MIN_REPLAY_COMPLETE_SHARE = 0.5
+"""Require at least as many complete as dropped samples within an owned replay interval."""
 
 
 def capture_profile(out: Path, facts: dict, workspace, client, client_error) -> None:
@@ -131,6 +137,14 @@ def cost(out: Path):
     return values[-1] if session and values and number(values[-1]) else None
 
 
+def _complete_memory_sample(row: object) -> bool:
+    return (
+        isinstance(row, dict)
+        and row.get("host_tree_complete") is True
+        and number(row.get("host_private_commit_bytes"))
+    )
+
+
 def _memory_samples(out: Path, rows: list | None) -> list:
     legs = (
         [
@@ -146,12 +160,7 @@ def _memory_samples(out: Path, rows: list | None) -> list:
     ):
         return []
     samples = [row for leg in legs for row in leg]
-    if not samples or not all(
-        isinstance(row, dict)
-        and row.get("host_tree_complete") is True
-        and number(row.get("host_private_commit_bytes"))
-        for row in samples
-    ):
+    if not all(_complete_memory_sample(row) for row in samples):
         return []
     return samples
 
@@ -207,6 +216,25 @@ def declared_process_kinds() -> Iterable[str]:
     return read(root / "config/registries/process-budgets.json")["kinds"]
 
 
+def replay_wall_rate() -> float:
+    """Read the system wall rate relative to the ordinary performance counter."""
+    if os.name != "nt":
+        return 1.0
+
+    system = ctypes.WinDLL("KernelBase.dll", use_last_error=True)
+    adjusted, nominal, disabled = ctypes.c_uint64(), ctypes.c_uint64(), ctypes.c_long()
+    if not system.GetSystemTimeAdjustmentPrecise(
+        ctypes.byref(adjusted), ctypes.byref(nominal), ctypes.byref(disabled)
+    ):
+        raise ctypes.WinError()
+    if disabled.value:
+        return 1.0
+    if not adjusted.value or not nominal.value:
+        raise OSError("Windows replay clock returned a zero frequency")
+    # The adjusted frequency gives the counter ticks per UTC second.
+    return nominal.value / adjusted.value
+
+
 def timed_memory_operations(call, windows, operations):
     """Bind the resolved CLI operation to the measured call's monotonic window."""
 
@@ -241,18 +269,69 @@ def memory_sample_stage(sample: dict, instant: float, windows, label: str) -> di
 def replay_memory_meter(
     out: Path, rows: list, kinds: Iterable[str], *, covered: bool, aligned: bool
 ) -> dict:
-    memory = memory_peaks(out, rows=rows, kinds=kinds)
+    samples = [
+        row
+        for row in rows
+        if _complete_memory_sample(row) and row.get("host_tree_observed") is True
+    ]
+    memory = memory_peaks(out, rows=samples, kinds=kinds)
     maximum = memory["tree"]["bytes"] if memory["tree"] else None
-    complete = covered and maximum is not None and all(row["host_tree_observed"] for row in rows)
+    gaps = []
+    if not aligned:
+        gaps.append("METER_CLOCK_UNOBSERVED")
+    elif not covered:
+        gaps.append("LISTENER_COVERAGE_INCOMPLETE")
+    elif not samples or len(samples) < MIN_REPLAY_COMPLETE_SHARE * len(rows):
+        gaps.append("SAMPLE_COVERAGE_BELOW_MINIMUM")
     return dict(
-        host_tree_observed=any(row["host_tree_observed"] for row in rows),
+        host_tree_observed=any(
+            isinstance(row, dict) and row.get("host_tree_observed") is True for row in rows
+        ),
         peak_host_private_commit_bytes=maximum,
         host_private_commit=memory,
-        gaps=[]
-        if complete
-        else ["LISTENER_COVERAGE_INCOMPLETE" if aligned else "METER_CLOCK_UNOBSERVED"],
+        complete_samples=len(samples),
+        dropped_samples=len(rows) - len(samples),
+        minimum_complete_share=MIN_REPLAY_COMPLETE_SHARE,
+        gaps=gaps,
         sampling_seconds=2,
     )
+
+
+def attach_replay_memory(out: Path, measured: dict, samples: list, origin: object) -> dict:
+    """Attach each leg's listener-window meter and report post-end observations."""
+    timed = number(origin) and all(
+        isinstance(sample, dict) and number(sample.get("seconds")) for sample in samples
+    )
+    ticks = [origin + sample["seconds"] for sample in samples] if timed else []
+    aligned = bool(ticks) and all(number(tick) for tick in ticks) and ticks == sorted(ticks)
+    tail_legs = 0
+    tail_count_known = aligned and set(measured) == {"first_use", "daily", "retry", "second_daily"}
+    kinds = tuple(declared_process_kinds())
+    for label, leg in measured.items():
+        first = bisect_left(ticks, leg["started_tick"]) if aligned else 0
+        last = bisect_right(ticks, leg["ended_tick"]) if aligned else 0
+        windows = leg.pop("operation_windows", ())
+        selected, active, coverage, after_end, tail_seen = [], False, True, False, False
+        for index in range(first, last):
+            sample = samples[index]
+            boundary = sample.get("listener_boundary")
+            coverage &= boundary in (None, "start", "end")
+            if boundary == "start":
+                coverage &= not active
+                active, after_end = True, False
+            if active:
+                selected.append(memory_sample_stage(sample, ticks[index], windows, label))
+            elif after_end and sample.get("host_tree_observed") is True:
+                tail_seen = True
+            if boundary == "end":
+                coverage &= active
+                active, after_end = False, True
+        tail_count_known &= coverage and not active and bool(selected)
+        tail_legs += int(tail_seen)
+        leg["meter"] = replay_memory_meter(
+            out, selected, kinds, covered=coverage and not active, aligned=aligned
+        )
+    return dict(legs_with_samples=tail_legs if tail_count_known else None, total_legs=4)
 
 
 def profile_rows(leg: str, receipt: dict, *, admitted: bool) -> tuple:

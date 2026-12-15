@@ -1,0 +1,27 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "alternative_evidence.analysis_policy",
+   "predecessor": "blake3:26b89da9fb6976d5510e380e68cd9d5a73b5cc299b82b99d18569a605f690ad5",
+   "successor": "blake3:5306e42a5563240994c7cce45d6218b586a0d5209a2682d6ac8fe6634fd25335",
+   "change": "Carry verified evidence bodies across readers",
+   "reason": "Evidence carries its verified digest from admission to retrieval and proves each body once; results unchanged"
+  },
+  {
+   "role": "alternative_evidence.canonicalization_binding",
+   "predecessor": "blake3:f6944d616d0fd256a4cb49bcbf07e4924180c42939f2f879c4b12521d1d0c94f",
+   "successor": "blake3:d7d1d8e95ef1b88357dfd0a1d7bc32b130d4310d0e7ff5a2430687366602f56c",
+   "change": "Carry verified evidence bodies across readers",
+   "reason": "Evidence carries its verified digest from admission to retrieval and proves each body once; results unchanged"
+  },
+  {
+   "role": "alternative_evidence.retrieval_binding",
+   "predecessor": "blake3:3dd7fef9ca6d88b7117fa5e6e22220d61ea220571746eb80c1aab53be9699769",
+   "successor": "blake3:c02697ff871fe84f48c9f7ca1ffaf06ee26917fe98506a875b7a31588b463bc8",
+   "change": "Carry verified evidence bodies across readers",
+   "reason": "Evidence carries its verified digest from admission to retrieval and proves each body once; results unchanged"
+  }
+ ]
+}

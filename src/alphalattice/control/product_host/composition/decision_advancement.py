@@ -9,9 +9,11 @@ the existing advancement store until the Portfolio branch is ready to expose.
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping, Sequence
+from contextlib import nullcontext
 from contextvars import ContextVar
 from dataclasses import dataclass
 from datetime import date, datetime
+from functools import partial
 from pathlib import Path
 from sys import getsizeof
 from typing import Any, Literal, Protocol, Self, cast
@@ -21,6 +23,7 @@ import numpy as np
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from alphalattice.capabilities.data.calendar import calendar_read_scope
+from alphalattice.capabilities.domain_contracts.bounded_memo import BoundedMemo
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash, schema_structure
 from alphalattice.capabilities.domain_contracts.identity_successors import is_current
 from alphalattice.capabilities.domain_contracts.project_layout import (
@@ -40,6 +43,9 @@ from alphalattice.control.data_platform.maintenance.contracts import (
     WorkspaceDataUpdateReceipt,
 )
 from alphalattice.control.data_platform.readiness import _latest_common_us_session
+from alphalattice.control.product_host.composition.portfolio_application import (
+    PLAN_FIELDS as PORTFOLIO_PLAN_FIELDS,
+)
 from alphalattice.control.product_host.composition.portfolio_updates import (
     PLAN_FIELDS as DECISION_PLAN_FIELDS,
 )
@@ -68,6 +74,7 @@ from alphalattice.control.product_host.composition.strategy_calibration import (
 )
 from alphalattice.control.product_host.composition.strategy_score_inputs import (
     PreparedWorkspaceComponentInputs,
+    StepBackings,
     workspace_input_status,
     workspace_score_source_identity,
 )
@@ -90,8 +97,13 @@ from alphalattice.control.product_host.maintenance.data_update import (
     _STAGES as DATA_STAGES,
 )
 from alphalattice.control.product_host.maintenance.data_update import (
+    PLAN_FIELDS as DATA_PLAN_FIELDS,
+)
+from alphalattice.control.product_host.maintenance.data_update import (
     InputStatus,
     WorkspaceDataUpdateApplication,
+    carried_input_statuses,
+    carrying_input_status,
     owner_answer,
     read_workspace_inputs,
     score_source_identity,
@@ -99,6 +111,7 @@ from alphalattice.control.product_host.maintenance.data_update import (
 from alphalattice.control.product_host.storage.inventory import require_storage_capacity
 from alphalattice.control.task_control.carried import carried_by
 from alphalattice.control.task_control.contracts import (
+    START_REFUSALS,
     ResearchGoal,
     ResearchPlan,
     TaskEvidence,
@@ -108,6 +121,7 @@ from alphalattice.control.task_control.contracts import (
     TaskLifecycle,
     TaskRecord,
     TaskReplan,
+    TaskStartRefused,
     WorkItemDefinition,
     WorkItemLifecycle,
     failure_code_from,
@@ -137,9 +151,6 @@ from alphalattice.interface.local_application.questions import network_question
 from alphalattice.investment.alpha_research.publication.contracts import (
     FrozenComponentScoreSnapshot,
     FrozenFeaturePreparation,
-)
-from alphalattice.investment.alpha_research.publication.workspace_history import (
-    WorkspaceObservationBacking,
 )
 from alphalattice.investment.alpha_research.scores.model_renewal import (
     AdmittedRenewingInference,
@@ -171,6 +182,7 @@ from alphalattice.investment.portfolio_strategy_lab.publication.advancement_ledg
     AdvancementLedgerStore,
 )
 from alphalattice.investment.portfolio_strategy_lab.reporting.static import render_decision_update
+from alphalattice.kernel.resources import register_task_resource
 
 SCHEMA = DECISION_ADVANCEMENT_SCHEMA
 STAGES = (
@@ -182,11 +194,39 @@ STAGES = (
     "advance_book",
     "publish_readback",
 )
+PLAN_FIELDS = tuple(
+    sorted(
+        {
+            *PORTFOLIO_PLAN_FIELDS,
+            *DATA_PLAN_FIELDS,
+            *SCORE_PLAN_FIELDS,
+            *CALIBRATION_PLAN_FIELDS,
+            *DECISION_PLAN_FIELDS,
+            "experiment_inputs",
+            "data_decision_rule",  # the scores' rebase agreement (strategy_score_inputs)
+        }
+    )
+)
+"""The manifest fields a research update reads: the strategy it serves, the data update it
+runs, each stage owner's fields (scores, calibration, decision updates), the research inputs
+and the data decision rule its scores rebase by. Its plan binds these, never the whole
+manifest (OW10), so another owner's publication of fields it does not read (an Evidence
+review binding, a model's training inputs) leaves a planned update startable."""
 
 
 _IMPLEMENTATION_ROLE = "product_host.conditional_decision_advancement"
 RESUMED_OWN_MOVE = "research_update.resumed_own_move"
 _COMPLETED_OWN_MOVE = "completed_data_update"
+
+
+def start_refusal(task: TaskRecord, error: ValueError) -> ValueError:
+    """The update's start check's refusal as its start meets it: a queued Task's refusal in
+    START_REFUSALS ends it there (`TaskStartRefused`); any other, and one owed its recovery,
+    stands as raised."""
+    refused: ValueError = error
+    if task.lifecycle is TaskLifecycle.QUEUED and str(error) in START_REFUSALS:
+        refused = TaskStartRefused(str(error))
+    return refused
 
 
 def latest_per_recipe(
@@ -483,6 +523,9 @@ class DecisionAdvancementApplication:
         # Each running Task's Feature steps as its current execution verified them, carried to
         # that execution's later stages in this process (task_control.carried).
         self._verified: dict[UUID, tuple[UUID, _VerifiedFeatures]] = {}
+        # One execution's input statuses as it read them, rechecked by their revisions in its later
+        # stages in this process; its resource lifetime's end, whatever ends it, releases them.
+        self._inputs: tuple[UUID, BoundedMemo[tuple[Path, object, bool], InputStatus]] | None = None
 
     def implementation(self) -> str:
         """Bind advancement rule syntax and its scoring, calibration and decision owner identities.
@@ -559,7 +602,7 @@ class DecisionAdvancementApplication:
         )
         root = self.updates._checkpoint(plan.package_id, current=False)
         if (
-            plan.workspace_manifest_hash != self.updates.manifest.manifest_hash
+            plan.workspace_manifest_hash != self._bound_fields()
             or plan.catalog_hash != self.updates.application.resolver.strategy_catalog_hash
             or (moved != checkpoint.content_hash and not self._waits(plan))
             or checkpoint.history_hash != root.content_hash
@@ -663,7 +706,7 @@ class DecisionAdvancementApplication:
                         _IMPLEMENTATION_ROLE, prior.implementation_hash, self.implementation()
                     )
                     or prior.checkpoint_hash != checkpoint.content_hash
-                    or prior.workspace_manifest_hash != self.updates.manifest.manifest_hash
+                    or prior.workspace_manifest_hash != self._bound_fields()
                 ):
                     continue
                 sealed = self._step(prior, STAGES[2])
@@ -816,7 +859,7 @@ class DecisionAdvancementApplication:
         )
         implementation, score, calibration, decision = _advancement_identities()
         plan = DecisionAdvancementPlan.create(
-            workspace_manifest_hash=self.updates.manifest.manifest_hash,
+            workspace_manifest_hash=self._bound_fields(),
             catalog_hash=self.updates.application.resolver.strategy_catalog_hash,
             package_id=package_id,
             score_binding=bindings[0] if len(bindings) == 1 else None,
@@ -946,7 +989,12 @@ class DecisionAdvancementApplication:
         if (task.input, task.goal, task.plan) != task_contract(plan):
             raise ValueError("research_update.task_contract_invalid")
         if current:
-            self._require(plan)
+            try:
+                self._require(plan)
+            except ValueError as error:
+                if (refused := start_refusal(task, error)) is error:
+                    raise
+                raise refused from error
         return cast(DecisionAdvancementPlan, plan)
 
     def replan_request(self, task: TaskRecord) -> dict[str, object]:
@@ -1173,12 +1221,19 @@ class DecisionAdvancementApplication:
             expected_task_hash: Optional optimistic task identity required by execution.
         """
         task = self.session.task_control_registry.task(task_id)
-        self._plan_of(task)
+        # A queued Task's binding is checked at its start (`compatibility`), which ends it on a
+        # moved binding; checked here, the refusal would leave it queued with nothing to run.
+        self._plan_of(task, current=task.lifecycle is not TaskLifecycle.QUEUED)
         # Its stages take the market snapshot it sealed once verified, and run as one request:
         # each frozen observation block it decoded, proved or wrote is held in the request's
         # verified values, which its source checks share, within that holder's bound, until
-        # this run returns.
-        with self.ledger.task_observation_reads(), verified_array_read_scope():
+        # this run returns. The previous publication's issued snapshot and raw basis, proved by
+        # the seal's bridge, are taken again at each book day and at the branch's publication.
+        with (
+            self.ledger.task_observation_reads(),
+            self.updates.store.task_observation_reads(keep=2),
+            verified_array_read_scope(),
+        ):
             self.session.execute_admitted(task, self, self.clock, expected_task_hash)
 
     def compatibility(self, task: TaskRecord) -> TaskExecutionCompatibility:
@@ -1232,8 +1287,14 @@ class DecisionAdvancementApplication:
             refusal code.
         """
         plan, stage = self._plan_of(task), work_item.stage_id
+        if self._inputs is None or self._inputs[0] != execution.execution_id:
+            self._inputs = None  # carried only where the execution's lifetime can release it
+            release = partial(self._release_inputs, execution.execution_id)
+            if register_task_resource("carried_input_status", release, settle_on_success=release):
+                self._inputs = (execution.execution_id, carried_input_statuses())
+        carried = carrying_input_status(self._inputs[1]) if self._inputs else nullcontext()
         try:
-            with verified_lifecycle_admissions():
+            with verified_lifecycle_admissions(), carried:
                 self._cancel(task)
                 value = self._step(plan, stage)
                 if value is None:
@@ -1247,6 +1308,11 @@ class DecisionAdvancementApplication:
             return StageExecutionResult(
                 StageDisposition.BLOCKED, failure_code=failure_code_from(error)
             )
+
+    def _release_inputs(self, execution_id: UUID) -> None:
+        """End an execution's carried input statuses (`execute_stage`), as its lifetime ends."""
+        if self._inputs is not None and self._inputs[0] == execution_id:
+            self._inputs = None
 
     def _execute(
         self,
@@ -1359,7 +1425,7 @@ class DecisionAdvancementApplication:
             # Verify the as-issued valuation bridge before prediction. Revised
             # inputs still feed new research; old proposals consume their own seal.
             with span("verify", "valuation_bridge"):
-                self.updates.continued_market(snapshot, previous)
+                self.updates.verify_continued_market(snapshot, previous)
             with span("write", "market_inputs"):
                 self._save("market-inputs", snapshot)
             products = [snapshot.content_hash]
@@ -1404,8 +1470,15 @@ class DecisionAdvancementApplication:
             }
             remaining = set(through)
             prepared_inputs: dict[int, PreparedWorkspaceComponentInputs | None] = {}
-            decoded_backings: WorkspaceObservationBacking = {}
-            prepared_backings: dict[tuple[object, ...], PreparedWorkspaceComponentInputs] = {}
+            # Each slot read once, before the first preparation: its load takes this read, and
+            # its key counts the history's readers, so a history held for several components goes
+            # when the last of them finishes.
+            frontiers = {
+                index: self.scoring.history_frontier(plan.bindings[index]) for index in through
+            }
+            backings = StepBackings(
+                {index: None if read is None else read.key for index, read in frontiers.items()}
+            )
             without_rebases: set[int] = set()
             sealed: list[tuple[int, Any]] = []
             checked = False  # a full source check after every source read of this stage
@@ -1428,9 +1501,10 @@ class DecisionAdvancementApplication:
                                     expected_source_hash=source,
                                     captured_authority_hash=effective_authorities.get(index),
                                     observed_at=observed_at,
-                                    decoded_backings=decoded_backings,
-                                    prepared_backings=prepared_backings,
+                                    decoded_backings=backings.decoded,
+                                    prepared_backings=backings.prepared,
                                     inputs=carried,
+                                    history_frontier=frontiers.pop(index),
                                 )
                             prepared_inputs[index] = component_capture
                             if component_capture is not None and not component_capture.rebases:
@@ -1438,8 +1512,7 @@ class DecisionAdvancementApplication:
                             del component_capture
                             remaining.remove(index)
                             if not remaining:
-                                decoded_backings.clear()
-                                prepared_backings.clear()
+                                backings.clear()
                         with span("features", "score_features"):
                             result = self.scoring.execute_step(
                                 score_plan,
@@ -1450,6 +1523,7 @@ class DecisionAdvancementApplication:
                             )
                         if day == through.get(index):
                             del prepared_inputs[index]
+                            backings.finished(index)
                         evidence = (score_plan.plan_hash, str(result.evidence[0].content_hash))
                         # The whole source, the Panel's files with it, before the receipt publishes.
                         carried = carried.recheck()
@@ -1469,8 +1543,7 @@ class DecisionAdvancementApplication:
                     sealed.append((index, feature_preparation))
                     products.append(held.content_hash)
             finally:
-                decoded_backings.clear()
-                prepared_backings.clear()
+                backings.clear()
                 prepared_inputs.clear()
             self._record_kept(task, plan, sealed, without_rebases)
             if not checked and carried.recheck().source_identity != source:
@@ -1521,8 +1594,11 @@ class DecisionAdvancementApplication:
                     if held is None and calibrates:
                         if market_rows is None:
                             with span("materialize", "calibration_rows"):
-                                market_rows = PreparedLocalQASnapshotRows(
-                                    market_snapshot,
+                                # Taken as the ledger's identity-checked read gives it (the
+                                # Task's held snapshot), with no second JSON pass over it.
+                                market_rows = PreparedLocalQASnapshotRows.from_source(
+                                    self.ledger.load_decision_observation,
+                                    market_snapshot.content_hash,
                                     artifact_root=self.session.workspace / "artifacts",
                                     capacity=lambda size: require_storage_capacity(
                                         self.session.workspace, additional_bytes=size
@@ -1651,9 +1727,8 @@ class DecisionAdvancementApplication:
                 key = "book_" + day.isoformat()
                 held = self._step(plan, key)
                 if held is None:
-                    orphan = self.index.open(
-                        _DECISION_CANDIDATES, canonical_hash([plan.content_hash, day])
-                    )
+                    candidate_key = canonical_hash([plan.content_hash, day])
+                    orphan = self.index.open(_DECISION_CANDIDATES, candidate_key)
                     if orphan is not None:
                         held = self._commit(plan, key, (orphan.content_hash,), source)
                 if held is None:
@@ -1722,9 +1797,7 @@ class DecisionAdvancementApplication:
                     )
                     # Timestamped value is committed under the request before it
                     # becomes reachable from the public Portfolio parent.
-                    self.index.commit(
-                        _DECISION_CANDIDATES, canonical_hash([plan.content_hash, day]), value
-                    )
+                    self.index.commit(_DECISION_CANDIDATES, candidate_key, value)
                     held = self._commit(plan, key, (value.content_hash,), source)
                 value = self._load(
                     "decision-candidates", held.products[0], PortfolioUpdatePublication
@@ -1755,12 +1828,17 @@ class DecisionAdvancementApplication:
             return self._commit(plan, stage, tuple(v.content_hash for v in branch), source)
         raise ValueError("research_update.stage_unknown")
 
+    def _bound_fields(self) -> str:
+        """The manifest fields this update's plan binds (`PLAN_FIELDS`), as it seals them and as
+        `_require` and a reuse compare them."""
+        return self._owner_fields(PLAN_FIELDS)
+
     def _owner_fields(self, fields: tuple[str, ...]) -> str:
         """The manifest fields a stage's owner binds, as that owner binds them.
 
         Each owner seals its plan with the fields it reads (OW10), not the whole manifest; the
-        update verified the whole manifest against its own plan before the stage (`_require`),
-        so these are the planned fields.
+        update verified its own fields, which hold every stage owner's, against its plan before
+        the stage (`_require`), so these are the planned fields.
         """
         return manifest_fields_hash(self.updates.manifest, fields)
 
@@ -2020,7 +2098,7 @@ class DecisionAdvancementApplication:
         parent = plan.parent_hash
         prior = self._parent(plan)
         checkpoint = self.updates.store.load_decision_checkpoint(self._input(plan))
-        with self.updates.store.decision_observation_reads() as read:
+        with self.updates.store.comparison_reads() as read:
             for value in branch:
                 if (
                     value.parent_hash != parent

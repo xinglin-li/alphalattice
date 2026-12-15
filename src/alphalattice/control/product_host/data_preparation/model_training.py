@@ -220,10 +220,11 @@ def _task_contract(plan: ModelTrainingInputPlan, caller: str):  # type: ignore[n
         summary="Prepare frozen-component Features, targets and supported quarters; "
         "no model fits or strategy activation.",
     )
+    workflow_hash = canonical_hash(STAGES)
     workflow = ResearchPlan.create(
         goal_hash=goal.goal_hash,
-        workflow_definition_hash=canonical_hash(STAGES),
-        verifier_catalog_hash=canonical_hash(STAGES),
+        workflow_definition_hash=workflow_hash,
+        verifier_catalog_hash=workflow_hash,
         work_items=tuple(
             WorkItemDefinition.create(
                 stage_id=stage, dependency_ids=STAGES[:index], verifier_id=f"model_training.{stage}"

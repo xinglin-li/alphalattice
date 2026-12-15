@@ -1,0 +1,13 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "product_host.conditional_decision_advancement",
+   "predecessor": "blake3:4913b790449997b87ab240330d2b0d912ce654f00abb1bcacb0306d1761d13da",
+   "successor": "blake3:897e5bd1fbf3cf49648d8bfa44524d7d474a54e8b1b28e7ea3cc233f7b8701a5",
+   "change": "A daily update reads its input status whole once after it writes",
+   "reason": "Each later stage of one Task execution rechecks the input status it carries by its recorded revisions instead of reading it whole; the end of the execution's resource lifetime releases it, a moved revision reads it whole, and every result is unchanged"
+  }
+ ]
+}

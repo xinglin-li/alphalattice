@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Any, cast
 
 from alphalattice.capabilities.data.errors import DataError
+from alphalattice.capabilities.domain_contracts.spans import span
 from alphalattice.control.workspace_runtime.verified_facts import (
     verified_file_digest,
     write_sealed_file,
@@ -22,7 +23,7 @@ from alphalattice.foundation.data_layer.history_runtime import (
     recording,
     store,
 )
-from alphalattice.foundation.data_layer.log import HostLog, read_committed_log, uuid7
+from alphalattice.foundation.data_layer.log import HostLog, LogSetEvent, read_committed_log, uuid7
 from alphalattice.foundation.data_layer.root import (
     data_root,
     seed_rows,
@@ -262,6 +263,7 @@ def write_alpha_development_chunks(
         log, workspace = port.log, _open["workspace"]
         profiles = _alpha_chunk_profiles(log.read, chunks)
         artifacts: dict[str, str] = {}
+        produced: list[LogSetEvent] = []
         with log.unit():
             for report_hash, measures in (summaries or {}).items():
                 _record_alpha_summary(log, workspace, report_hash, measures)
@@ -286,36 +288,39 @@ def write_alpha_development_chunks(
                     artifacts[digest] = str(profile[1])
                     continue
                 artifact = artifacts[digest] = uuid7()
-                log.record(
-                    "artifact.produced",
-                    ("artifact", artifact),
-                    {
-                        "type": _ALPHA_CHUNK,
-                        "type_version": 1,
-                        "identity_kind": "content",
-                        "storage": "table",
-                        "meaning": "Sealed Alpha development evidence rows.",
-                        "content_digest": digest,
-                        "row_count": table.num_rows,
-                        "shape": shape,
-                        "held": True,
-                    },
-                    workspace=workspace,
-                    node="host",
+                produced.append(
+                    (
+                        "artifact.produced",
+                        ("artifact", artifact),
+                        {
+                            "type": _ALPHA_CHUNK,
+                            "type_version": 1,
+                            "identity_kind": "content",
+                            "storage": "table",
+                            "meaning": "Sealed Alpha development evidence rows.",
+                            "content_digest": digest,
+                            "row_count": table.num_rows,
+                            "shape": shape,
+                            "held": True,
+                        },
+                        workspace,
+                    )
                 )
+            log.record_set(produced, node="host")
         log.flush()
         ids = [artifacts[digest] for digest in profiles]
-        existing = (
-            dict(
-                port.lake.execute(
-                    "SELECT artifact_id, count(*) FROM lake.results.breakdown"
-                    " WHERE list_contains(?::VARCHAR[], artifact_id) GROUP BY artifact_id",
-                    (ids,),
-                ).fetchall()
-            )
-            if ids
-            else {}
-        )
+        proved = port.result_receipts({"breakdown": ids}) if ids else {}
+        existing = {artifact: receipt.rows for (_, artifact), receipt in proved.items()}
+        unproved = [artifact for artifact in ids if artifact not in existing]
+        if unproved:
+            with span("read", "result_body_rows"):
+                existing.update(
+                    port.lake.execute(
+                        "SELECT artifact_id, count(*) FROM lake.results.breakdown"
+                        " WHERE list_contains(?::VARCHAR[], artifact_id) GROUP BY artifact_id",
+                        (unproved,),
+                    ).fetchall()
+                )
         pending = []
         for digest, (_, table) in chunks.items():
             artifact = artifacts[digest]

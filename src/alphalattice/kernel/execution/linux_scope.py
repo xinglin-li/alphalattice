@@ -73,6 +73,30 @@ def release_limit(
             (path / name).write_text(value, encoding="ascii")
 
 
+def _text(path: Path) -> str | None:
+    """A cgroup file's text; None once the kernel has removed its cgroup."""
+    try:
+        return path.read_text(encoding="ascii")
+    except FileNotFoundError:
+        return None
+
+
+def _groups(directory: Path) -> list[Path]:
+    """`directory` and every subgroup below it, by ``os.scandir``: a subgroup the kernel removed
+    meanwhile is absent, and any other unreadable directory raises by name."""
+    try:
+        entries = sorted(entry.name for entry in os.scandir(directory) if entry.is_dir())
+    except FileNotFoundError:
+        return []
+    return [directory, *(group for name in entries for group in _groups(directory / name))]
+
+
+def _name(comm: Path) -> str | None:
+    """A process's name from its ``comm`` file; None once it has ended."""
+    text = _text(comm)
+    return None if text is None else text.strip()
+
+
 def available() -> bool:
     """Find a user manager on a unified cgroup v2 hierarchy."""
     return (
@@ -113,6 +137,13 @@ class LinuxScope:
                 raise
         self._peak = 0
         self._limit_event = False
+
+    def processes(self, proc: Path = Path("/proc")) -> list[tuple[int, str | None]]:
+        """Each process in this scope's cgroup and its subgroups, with its name (None when it
+        has ended since): the members its limit counts. Empty once the kernel has ended them."""
+        listed = [_text(group / "cgroup.procs") for group in _groups(self.directory)]
+        pids = [pid for text in listed if text is not None for pid in text.split()]
+        return [(int(pid), _name(proc / pid / "comm")) for pid in pids]
 
     def sample(self) -> tuple[int, bool]:
         """Keep the observed anonymous peak and any OOM, including after removal."""

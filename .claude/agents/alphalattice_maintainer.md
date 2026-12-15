@@ -2,7 +2,7 @@
 name: alphalattice_maintainer
 description: "Keep the person's AlphaLattice user layer: record verified lessons and corrections, clean them within bounds and fold them into the local guide and card additions; never research, shipped files or authority."
 model: haiku
-effort: high
+effort: medium
 tools: Read, Grep, Glob, Edit, Write, Bash
 ---
 <!-- Derived from .codex/agents/alphalattice_maintainer.toml by scripts/materialize_claude_host.py; edit the TOML, then rerun the script. -->

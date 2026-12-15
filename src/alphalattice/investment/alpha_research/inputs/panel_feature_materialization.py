@@ -766,7 +766,7 @@ def _build_role_surface(
             role=role,
             ordered_feature_ids=feature_ids,
             raw_values=final,
-            native_entity_axis_hash=str(canonical_hash(list(source.ordered_listing_ids))),
+            native_entity_axis_hash=source.listing_axis_hash,
         )
     if role.role_id == "ABSOLUTE_STOCK_TIME_SERIES_STATE":
         selected = _stock_role_formula_values(role=role, source=source, formula=formula)
@@ -781,7 +781,7 @@ def _build_role_surface(
             role=role,
             ordered_feature_ids=feature_ids,
             raw_values=values,
-            native_entity_axis_hash=str(canonical_hash(list(source.ordered_listing_ids))),
+            native_entity_axis_hash=source.listing_axis_hash,
         )
     if role.role_id == "MATURED_STOCK_OUTCOME_HISTORY":
         # The third lane is a raw stock-minus-Sector log return.  Its only
@@ -821,7 +821,7 @@ def _build_role_surface(
             role=role,
             ordered_feature_ids=feature_ids,
             raw_values=cast(FloatArray, _readonly(values, dtype=np.dtype(np.float64))),
-            native_entity_axis_hash=str(canonical_hash(list(source.ordered_listing_ids))),
+            native_entity_axis_hash=source.listing_axis_hash,
         )
     if role.role_id == "SECTOR_CONTEXT":
         selected = _selected_context_values(role=role, source=source)
@@ -836,7 +836,7 @@ def _build_role_surface(
             role=role,
             ordered_feature_ids=feature_ids,
             raw_values=values,
-            native_entity_axis_hash=str(canonical_hash(list(source.ordered_sector_ids))),
+            native_entity_axis_hash=source.sector_axis_hash,
         )
     if role.role_id == "MARKET_CONTEXT":
         selected = _selected_context_values(role=role, source=source)
@@ -851,14 +851,14 @@ def _build_role_surface(
             role=role,
             ordered_feature_ids=feature_ids,
             raw_values=values,
-            native_entity_axis_hash=str(canonical_hash(["MARKET"])),
+            native_entity_axis_hash=source.market_axis_hash,
         )
     values = _category_values(source, output_positions=output_positions)
     return RoleSurface(
         role=role,
         ordered_feature_ids=tuple(f"{role.role_id}::{value}::current" for value in role.source_ids),
         raw_values=values,
-        native_entity_axis_hash=str(canonical_hash(list(source.ordered_listing_ids))),
+        native_entity_axis_hash=source.listing_axis_hash,
     )
 
 
@@ -889,15 +889,19 @@ def _role_descriptor(
         for source_id, transforms in zip(role.source_ids, role.source_transform_ids, strict=True)
         for transform_id in transforms
     )
-    native_ids = (
-        source.ordered_sector_ids
+    native_axis_hash = (
+        source.sector_axis_hash
         if role.role_id == "SECTOR_CONTEXT"
-        else (("MARKET",) if role.role_id == "MARKET_CONTEXT" else source.ordered_listing_ids)
+        else (
+            source.market_axis_hash
+            if role.role_id == "MARKET_CONTEXT"
+            else source.listing_axis_hash
+        )
     )
     return RoleSurfaceDescriptor(
         role=role,
         ordered_feature_ids=feature_ids,
-        native_entity_axis_hash=str(canonical_hash(list(native_ids))),
+        native_entity_axis_hash=native_axis_hash,
     )
 
 
@@ -1421,7 +1425,7 @@ def _receipt(
         native_entity_axis_hash=surface.native_entity_axis_hash,
         source_array_hash=source_array_hash,
         parameter_hash=parameter_hash,
-        fitted_center_scale_hash=str(canonical_hash(parameters)),
+        fitted_center_scale_hash=parameter_hash,
         transformed_array_hash=transformed_array_hash,
         final_scale_identity=final_scale_identity,
         scale_states=states,
@@ -1627,9 +1631,7 @@ def materialize_panel_feature_projection(
             receipt_positions=receipt_positions,
             sector_listing_scale=materialized.sector_listing_scale,
             final_scale_entity_axis_hash=(
-                str(canonical_hash(list(source.ordered_listing_ids)))
-                if materialized.sector_listing_scale is not None
-                else None
+                source.listing_axis_hash if materialized.sector_listing_scale is not None else None
             ),
         )
         receipts.append(receipt)

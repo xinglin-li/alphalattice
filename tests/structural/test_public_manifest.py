@@ -42,6 +42,33 @@ _REVIEW_FIXTURE = "sk-" + "X" * 40 + " x@example.invalid"
 _CHANGED_REVIEW_FIXTURE = "sk-" + "Y" * 40 + " x@example.invalid"
 
 
+@pytest.mark.proves("pipeline.public_manifest_copy_uses_caller_source")
+def test_the_copied_scanner_imports_the_callers_product_source(tmp_path):
+    """A copied scanner reaches its CLI with the source supplied on PYTHONPATH."""
+    from tests.structural.pytest_support import child_environment
+
+    root = Path(__file__).resolve().parents[2]
+    copied = tmp_path / "scratch" / "scanner" / "public_manifest.py"
+    copied.parent.mkdir(parents=True)
+    copied.write_bytes((root / "scripts/release/public_manifest.py").read_bytes())
+    stale = tmp_path / "src" / "alphalattice" / "kernel" / "config"
+    stale.mkdir(parents=True)
+    for package in (stale, stale.parent, stale.parent.parent):
+        (package / "__init__.py").touch()
+
+    run = spawn.run(
+        [sys.executable, "-B", str(copied), "--help"],
+        cwd=tmp_path,
+        env=child_environment(PYTHONPATH=str(root / "src")),
+        capture_output=True,
+        encoding="utf-8",
+        timeout=30,
+        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+    )
+    assert run.returncode == 0, run.stderr
+    assert "--source" in run.stdout
+
+
 @pytest.mark.proves("pipeline.public_manifest_settles_every_file_by_rule")
 @pytest.mark.parametrize(
     ("path", "kind", "rule"),

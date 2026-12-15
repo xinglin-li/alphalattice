@@ -66,16 +66,18 @@ CLASSIFIED: dict[str, str] = {
         WORKSPACE + "; bind the exact sealed source book program to its checkpoint's "
         "package before extending the report; neither is inferred from an installed recipe"
     ),
-    "control/product_host/composition/strategy_activation.py::StrategyActivation._book": WORKSPACE,
     "control/product_host/composition/strategy_activation.py::StrategyActivation._grant": (
         WORKSPACE
     ),
     "control/product_host/composition/strategy_activation.py::"
-    "StrategyActivation._activation_book": (
-        WORKSPACE + "; the unchanged already-active package/hash guard is in the shared "
-        "book admission read used by activation, its offer and REPORT standing"
+    "StrategyActivation._activation_inputs": (
+        WORKSPACE + "; the selected and active package hashes are read by request admission "
+        "and rechecked by the worker, its offer and REPORT standing"
     ),
     "control/product_host/composition/strategy_activation.py::StrategyActivation._state": WORKSPACE,
+    "control/product_host/composition/strategy_activation.py::StrategyActivation.running": (
+        WORKSPACE
+    ),
     "control/product_host/composition/strategy_activation.py::StrategyActivation.dates": (
         WORKSPACE + "; select a sealed model set's fit dates against its training admission's "
         "component recipe, not an admission or reuse of numbers; both records are from that "
@@ -129,7 +131,7 @@ CLASSIFIED: dict[str, str] = {
     "AlphaModelLifecycleAdmission.validate_admission": SELF,
     "investment/alpha_research/scores/model_renewal.py::fit_alpha_refit_child": WORKSPACE,
     "investment/alpha_research/scores/model_renewal.py::_refit_binding": WORKSPACE,
-    "investment/alpha_research/scores/model_renewal.py::_read_lifecycle_estimator": NOT_MOVED,
+    "investment/alpha_research/scores/model_renewal.py::_verify_lifecycle_child": NOT_MOVED,
     "investment/alpha_research/scores/model_renewal.py::reuse_refit_child": NOT_MOVED,
     "investment/alpha_research/scores/model_renewal.py::verify_model_set": WORKSPACE,
     "investment/alpha_research/scores/product_replay.py::"

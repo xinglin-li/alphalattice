@@ -39,7 +39,11 @@ from alphalattice.foundation.causal_outcomes.execution.publication import (
 from alphalattice.foundation.causal_outcomes.execution.readers import (
     CausalExecutionOutcomeDevelopmentReader,
 )
-from alphalattice.foundation.market_data_ops.sources.contracts import CorporateActionEvent
+from alphalattice.foundation.market_data_ops.sources.contracts import (
+    CorporateActionEvent,
+    RawDailyBar,
+)
+from alphalattice.foundation.market_data_ops.sources.sanitization import SanitizedBatch
 from alphalattice.foundation.market_data_ops.storage.duckdb import MarketDataRepository
 from tests._support.identity_fixtures import fixture_digest
 from tests.researcher_methodology_surface.real_workspace import (
@@ -275,24 +279,29 @@ def test_a_re_derived_snapshot_keeps_its_one_seal_and_reuses_exactly_afterwards(
     before = HISTORY_START - timedelta(days=1)
     assert first.manifest.development_chunks[0].first_formation_session > before
 
+    # The dividend is admitted as a provider batch: the listing's first stored bar observed again,
+    # unchanged, with the new action. The store's own write journals it and moves its writer's
+    # revision, which a correction that skipped them would not.
     store = MarketDataRepository(workspace.workspace)
     listing = workspace.manifest.listings[0]
-    connection = store._connect()
-    try:
-        outcome = store._upsert_action(
-            connection,
-            CorporateActionEvent(
-                listing.listing_id,
-                workspace.manifest.profile.provider,
-                before,
-                "CASH_DIVIDEND",
-                cash_amount=0.25,
+    provider = workspace.manifest.profile.provider
+    stored = store.raw_bar_tables({listing.listing_id: None})[listing.listing_id].slice(0, 1)
+    (bar,) = stored.select(["session_date", "open", "high", "low", "close", "volume"]).to_pylist()
+    counts = store.apply_validated_batch(
+        workspace.manifest,
+        SanitizedBatch(
+            provider,
+            bars=(RawDailyBar(listing.listing_id, provider, **bar),),
+            actions=(
+                CorporateActionEvent(
+                    listing.listing_id, provider, before, "CASH_DIVIDEND", cash_amount=0.25
+                ),
             ),
-            observed_at=(OBSERVED_AT + timedelta(minutes=30)).astimezone(UTC).replace(tzinfo=None),
-        )
-    finally:
-        connection.close()
-    assert outcome == "INSERTED"
+        ),
+        ingestion_id="re-derived-dividend",
+        observed_at=OBSERVED_AT + timedelta(minutes=30),
+    )
+    assert counts == {"inserted": 0, "corrected": 0, "action_inserted": 1, "action_corrected": 0}
     moved = workspace.freshness_probe(through=first.manifest.market_as_of)
     assert moved != first.method_binding.source_watermark_hash
 
@@ -976,11 +985,13 @@ def test_outcomes_and_risk_keep_the_historical_members_of_a_ragged_panel(
     from alphalattice.foundation.data_layer.panel_storage import open_panel_chunk_file
     from alphalattice.foundation.feature_engine.panels import reader as panel_reader
 
-    opened = panel_reader.open_panel_manifest_part
+    opened = panel_reader.open_panel_manifest_parts
 
     def unsealed(changed: bool):
-        def open_copy(owner, item):
-            part = opened(owner, item)
+        def open_copies(owner, items):
+            return tuple(copy(part) for part in opened(owner, items))
+
+        def copy(part):
             rows = part.rows()
             if changed:
                 at = next(i for i, f in enumerate(rows.schema) if pa.types.is_floating(f.type))
@@ -990,7 +1001,7 @@ def test_outcomes_and_risk_keep_the_historical_members_of_a_ragged_panel(
             chunk = part.schema.metadata[b"alphalattice.chunk_hash"].decode()
             return open_panel_chunk_file(path, chunk)
 
-        return patch.object(panel_reader, "open_panel_manifest_part", open_copy)
+        return patch.object(panel_reader, "open_panel_manifest_parts", open_copies)
 
     with unsealed(changed=False):
         assert FeaturePanelReader(resolver).listing_axis(ref) == FeaturePanelReader(

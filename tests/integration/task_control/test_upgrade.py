@@ -28,6 +28,7 @@ from alphalattice.control.task_control.registry import (
     resolve_task_control_database,
 )
 from alphalattice.control.task_control.upgrade import RETIRED_DIRECTORY
+from alphalattice.control.workspace_runtime.database import WorkspaceConnection
 from alphalattice.control.workspace_runtime.mutation_gate import WorkspaceMutationGate
 from alphalattice.foundation.data_layer import history
 from alphalattice.foundation.data_layer.log import uuid7
@@ -86,8 +87,9 @@ def _runtime_ledgers_keep_their_readings_across_an_interrupted_switch(
             log.execute("DROP TABLE IF EXISTS workspace_task_heartbeat")
         with sqlite3.connect(path) as con:
             con.execute("CREATE TABLE workspace_task_heartbeat (signal_json TEXT)")
-            con.execute(
-                "INSERT INTO workspace_task_heartbeat VALUES (?)", [signal.model_dump_json()]
+            con.executemany(
+                "INSERT INTO workspace_task_heartbeat VALUES (?)",
+                [(signal.model_dump_json(),)] * 2,
             )
         con.close()
         family = owner.heartbeat_family(path)
@@ -147,8 +149,30 @@ def _runtime_ledgers_keep_their_readings_across_an_interrupted_switch(
             raise _Killed
 
         patch.setattr(os, "replace", killed)
-        with pytest.raises(_Killed):
-            family.step(None)
+        if family_name == "task-heartbeats":
+            statements: list[str] = []
+            with history.held().reading() as connection:
+                connection.set_trace_callback(statements.append)
+                try:
+                    with pytest.raises(_Killed):
+                        family.step(None)
+                finally:
+                    connection.set_trace_callback(None)
+            task_reads = [
+                sql
+                for sql in statements
+                if "FROM workspace_task WHERE task_id" in sql
+                and "workspace_id" in sql.partition("FROM")[0]
+            ]
+            wait_reads = [
+                sql
+                for sql in statements
+                if "resolved_seq IS NULL" in sql and "$.signal.execution_id" in sql
+            ]
+            assert len(task_reads) == len(wait_reads) == 1
+        else:
+            with pytest.raises(_Killed):
+                family.step(None)
     assert path.is_file()  # the old file is kept until its import is set aside
     history.close_history()
     family.step(None)
@@ -239,7 +263,23 @@ def _runtime_ledgers_keep_their_readings_across_an_interrupted_switch(
             with pytest.raises(_Killed):
                 owner.carry_tasks(tmp_path, copy)
         assert not owner._store(copy).exists()
-        assert owner.carry_tasks(tmp_path, copy) == 1  # the next carry completes it
+        statements: list[str] = []
+        execute = WorkspaceConnection.execute
+
+        def record(
+            connection: WorkspaceConnection, query: str, *args: object, **kwargs: object
+        ) -> WorkspaceConnection:
+            statements.append(query)
+            return execute(connection, query, *args, **kwargs)
+
+        with monkeypatch.context() as patch:
+            patch.setattr(WorkspaceConnection, "execute", record)
+            assert owner.carry_tasks(tmp_path, copy) == 1  # the next carry completes it
+        assert (
+            sum(sql.startswith("INSERT INTO workspace_task_work_item ") for sql in statements) == 1
+        )
+        written = owner._read_0_2_7(owner._store(copy))
+        assert len(written["workspace_task_work_item"]) == 2
         ((request, _),) = owner.read_frozen(owner._store(copy).parent)
         assert request.task_id == task.task_id
         kept = copy / path.relative_to(tmp_path)
@@ -575,7 +615,7 @@ def test_task_admission_order_survives_equal_clocks_and_reopen(tmp_path, monkeyp
 @pytest.mark.proves("task_control.a_lost_ledger_rebuilds_only_admitted_work")
 @pytest.mark.parametrize(
     "state",
-    (*TaskLifecycle, "RECOVERY_WITH_CANCEL", "NATIVE_ABORT"),
+    (*TaskLifecycle, "RECOVERY_WITH_CANCEL", "NATIVE_ABORT", "MEMORY_END"),
     ids=lambda state: getattr(state, "value", state),
 )
 def test_new_writer_reconciles_only_orphan_execution_and_accepted_cancel(
@@ -654,6 +694,27 @@ def test_new_writer_reconciles_only_orphan_execution_and_accepted_cancel(
         abort.write_bytes(
             b"Fatal Python error: Aborted\n\nCurrent thread (most recent call first):\n"
         )
+    if state == "MEMORY_END":  # the ended Host's own receipt: its tree's kind, budget and peak
+        from alphalattice.interface.local_application.thin_cli import ended_path
+
+        receipt = ended_path(tmp_path)
+        receipt.parent.mkdir(parents=True, exist_ok=True)
+        ended = {  # as the Host writes it: the holders beside the budget and peak
+            "kind": "host",
+            "budget_bytes": 10_000_000_000,
+            "peak_bytes": 10_040_659_968,
+            "members": [
+                {
+                    "pid": 4242,
+                    "name": "python.exe",
+                    "commit_bytes": 1_947_000_000,
+                    "resident_bytes": 437_000_000,
+                }
+            ],
+        }
+        receipt.write_text(
+            json.dumps({"failure_code": "spawn.tree_memory_limit", **ended}), encoding="utf-8"
+        )
     with WorkspaceApplicationSession.acquire(tmp_path) as session:
         registry = session.task_control_registry
         actual = registry.task(task.task_id)
@@ -666,6 +727,21 @@ def test_new_writer_reconciles_only_orphan_execution_and_accepted_cancel(
             assert actual.lifecycle is TaskLifecycle.RECOVERY_REQUIRED
             assert actual.failure_code == "spawn.host_aborted", actual.failure_code
             assert not abort.exists()
+        elif state == "MEMORY_END":
+            assert actual.lifecycle is TaskLifecycle.RECOVERY_REQUIRED
+            assert actual.failure_code == "spawn.tree_memory_limit", actual.failure_code
+            assert not receipt.exists()
+            (details,) = registry._read(
+                lambda connection: connection.execute(
+                    "SELECT details_json FROM workspace_task_event WHERE task_id = ? AND kind = ?",
+                    [str(task.task_id), "task.recovery_required"],
+                ).fetchone()
+            )
+            assert json.loads(details) == {
+                "failure_code": "spawn.tree_memory_limit",
+                "boundary": "WRITER_ACQUIRED",
+                **{f"ended_{name}": value for name, value in ended.items()},
+            }
             with LocalBackgroundDispatcher(registry) as dispatcher:
                 assert dispatcher.resume({}) == ()
                 assert dispatcher.failure(task.task_id) is None

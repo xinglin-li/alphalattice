@@ -134,6 +134,10 @@
 "task_control.telemetry_clock_naive": {"owner": "alphalattice.control.task_control", "category": "INVALID_ARGUMENT", "classification_note": "The observation lacks an aware source clock; repair its producer rather than guessing an import time."},
 "task_control.telemetry_log_unavailable": {"owner": "alphalattice.control.task_control", "category": "UNAVAILABLE", "classification_note": "The optional observation could not be written or read from the log; its reader reports unavailable and retains its last valid observation."},
 "explorer.wall_deadline": {"owner": "devtools.evaluation", "category": "RESOURCE_EXHAUSTED", "classification_note": "The bounded explorer walk exceeded its wall deadline; inspect the trace before another walk."},
+"fresh_folder.output_inside_repository": {"owner": "devtools.evaluation", "category": "FAILED_PRECONDITION", "classification_note": "Use a person folder outside any Git repository."},
+"native_leg.journey_not_owned": {"owner": "devtools.evaluation", "category": "FAILED_PRECONDITION", "classification_note": "Use the original person folder recorded for this run allocation."},
+"real_use.date_unsettled": {"owner": "devtools.evaluation", "category": "FAILED_PRECONDITION", "classification_note": "No market session has settled for a leg's date; pass --date with a settled session."},
+"real_use.as_of_unsettled": {"owner": "devtools.evaluation", "category": "FAILED_PRECONDITION", "classification_note": "A dated real use's Daily has not settled; pass a date whose next session has, as the refusal names."},
 "causal_outcomes.upgrade_path_invalid": {"owner": "alphalattice.foundation.causal_outcomes", "category": "FAILED_PRECONDITION", "classification_note": "The old outcome path leaves its backed-up workspace."},
 "causal_outcomes.upgrade_chunk_invalid": {"owner": "alphalattice.foundation.causal_outcomes", "category": "FAILED_PRECONDITION", "classification_note": "The old outcome chunk does not match its recorded identity."},
 "causal_outcomes.chunk_identity_invalid": {"owner": "alphalattice.foundation.causal_outcomes", "category": "FAILED_PRECONDITION", "classification_note": "A carried outcome chunk's rows do not rebuild the identity it is named by; carry it again from its workspace."},
@@ -183,6 +187,7 @@
 "market_data_ops.catalog_selection_unpublished": {"owner": "market_data_ops", "category": "FAILED_PRECONDITION", "classification_note": "The workspace still holds market rows its catalog selection has not published; finish the stage that wrote them, then seal again."},
 "market_data_ops.catalog_selection_unavailable": {"owner": "market_data_ops", "category": "FAILED_PRECONDITION", "classification_note": "This data root's market catalog does not hold every version the workspace's or research input's market selection names, as after copying a workspace from another data root; carry them from the data root it was published on, a workspace with world.carry_workspace(<that root>, <its market database>) and a research input with world.carry_selection(<that root>, <its market database>), or restore the workspace from its backup."},
 "data_layer.carried_version_conflict": {"owner": "alphalattice.foundation.data_layer", "category": "FAILED_PRECONDITION", "classification_note": "A carried market version is already held in this data root's catalog with other content; nothing was carried, and the held version stays as it is; report the code."},
+"market_data_ops.selection_read_without_a_holder": {"owner": "market_data_ops", "category": "INTERNAL", "classification_note": "A Market selection was read with no Task, call or connection to hold it, so nothing would release it; nothing was read. Read it inside a Task, held_for_the_call or a connection that binds it, and report the code."},
 "market_data_ops.content_hash_scratch_unowned": {"owner": "market_data_ops", "category": "INTERNAL", "classification_note": "A market index was hashed with no owned scratch for its spill; run the read inside a Task or the workspace's scratch owner, and report the code."},
 "market_data_ops.catalog_version_count_moved": {"owner": "market_data_ops", "category": "INTERNAL", "classification_note": "The catalog versions a publication returned did not each match one of the workspace rows it published, so the workspace selection was not recorded; report the code."},
 "feature_panel.derived_reads_unserved": {"owner": "alphalattice.control.workspace_runtime", "category": "FAILED_PRECONDITION", "classification_note": "A derived Panel read with no data layer registered to read the data root; import the data layer, or unset ALPHALATTICE_PANEL_READS."},
@@ -1074,6 +1079,31 @@
 "agent_bundle.analyst_task_required": {
 "owner": "agent_bundle",
 "category": "INVALID_ARGUMENT"
+},
+"agent_bundle.analyst_part_corrections_spent": {
+"owner": "agent_bundle",
+"category": "FAILED_PRECONDITION",
+"classification_note": "The issuer-scoped answer used its available corrections without a valid answer. Its unit cannot publish a partial analysis."
+},
+"agent_bundle.analyst_part_not_held": {
+"owner": "agent_bundle",
+"category": "FAILED_PRECONDITION",
+"classification_note": "The answer does not match the awaited part at the review's current checkpoint."
+},
+"agent_bundle.analyst_parts_invalid": {
+"owner": "agent_bundle",
+"category": "FAILED_PRECONDITION",
+"classification_note": "The original unit accepts only the complete checked partition, within the existing unit's answer bounds."
+},
+"agent_bundle.analyst_prompt_too_large": {
+"owner": "agent_bundle",
+"category": "RESOURCE_EXHAUSTED",
+"classification_note": "One issuer's complete material exceeds the prompt budget and cannot be split on an issuer boundary."
+},
+"agent_bundle.analyst_split_scope_changed": {
+"owner": "agent_bundle",
+"category": "FAILED_PRECONDITION",
+"classification_note": "An excerpt outside the packet's own issuer scope prevents an exact partition."
 },
 "agent_bundle.answer_settled": {
 "owner": "agent_bundle",
@@ -5013,6 +5043,10 @@
 "owner": "alpha_research",
 "category": "FAILED_PRECONDITION"
 },
+"alpha_research.training_support_view_mismatch": {
+"owner": "alpha_research",
+"category": "FAILED_PRECONDITION"
+},
 "alpha_research.unbounded_target_ddof_invalid": {
 "owner": "alpha_research",
 "category": "INVALID_ARGUMENT"
@@ -5379,6 +5413,14 @@
 "alternative_evidence.coverage_packing_invalid": {
 "owner": "alternative_evidence",
 "category": "INVALID_ARGUMENT"
+},
+"alternative_evidence.briefed_cutoffs_differ": {
+"owner": "alternative_evidence",
+"category": "INVALID_ARGUMENT"
+},
+"alternative_evidence.briefed_reading_unfiled": {
+"owner": "alternative_evidence",
+"category": "FAILED_PRECONDITION"
 },
 "alternative_evidence.coverage_read_filings_invalid": {
 "owner": "alternative_evidence",
@@ -9601,6 +9643,11 @@
 "category": "UNAVAILABLE",
 "classification_note": "The in-flight HTTP exchange times out or raises OSError/HTTPException; delivery outcome is unknown and Task readback precedes retrying a write."
 },
+"local_client.codex_loopback_denied": {
+"owner": "local_client",
+"category": "PERMISSION_DENIED",
+"classification_note": "Windows denied the Codex caller's connection to a published local Host endpoint."
+},
 "local_client.connection_not_local": {
 "owner": "local_client",
 "category": "PERMISSION_DENIED"
@@ -9828,6 +9875,16 @@
 "owner": "local_client",
 "category": "FAILED_PRECONDITION"
 },
+"local_client.installation_inside_project": {
+"owner": "local_client",
+"category": "FAILED_PRECONDITION",
+"classification_note": "The alphalattice MCP server starts no Host while its own installation lies inside the folder its agent opened, whose code the turn can write."
+},
+"local_client.workspace_outside_project": {
+"owner": "local_client",
+"category": "FAILED_PRECONDITION",
+"classification_note": "The alphalattice MCP server starts a Host only for a workspace inside the folder its agent opened."
+},
 "local_client.workspace_unbound": {
 "owner": "local_client",
 "category": "FAILED_PRECONDITION"
@@ -9859,6 +9916,12 @@
 "local_web.goal_id_invalid": {
 "owner": "local_web",
 "category": "INVALID_ARGUMENT"
+},
+"local_web.ingress_full": {
+"owner": "local_web",
+"category": "RESOURCE_EXHAUSTED",
+"message_id": "local_web.ingress_full",
+"next_action": "RETRY_WHEN_THE_HOST_HAS_CAPACITY"
 },
 "local_web.operation_fields_invalid": {
 "owner": "local_web",
@@ -16593,6 +16656,11 @@
   "message_id": "research_workspace.data_root_redirected.detail",
   "next_action": "CHOOSE_AN_ABSOLUTE_DATA_ROOT"
 },
+"research_workspace.data_root_among_workspaces": {
+"owner": "research_workspace",
+"category": "FAILED_PRECONDITION",
+"classification_note": "A relocation named a data root inside a research workspace, or inside the workspaces folder that holds the served one; nothing moved, and the recorded root stands."
+},
 "research_workspace.data_root_missing": {
   "owner": "research_workspace",
   "category": "FAILED_PRECONDITION"
@@ -18486,6 +18554,10 @@
 "owner": "strategy_activation",
 "category": "FAILED_PRECONDITION"
 },
+"strategy_activation.result_unreadable": {
+"owner": "strategy_activation",
+"category": "FAILED_PRECONDITION"
+},
 "strategy_activation.review_required": {
 "owner": "strategy_activation",
 "category": "FAILED_PRECONDITION"
@@ -18837,6 +18909,10 @@
 "task_control.registry_database_not_canonical": {
 "owner": "task_control",
 "category": "INVALID_ARGUMENT"
+},
+"task_control.start_refused_task_not_queued": {
+"owner": "task_control",
+"category": "FAILED_PRECONDITION"
 },
 "task_control.start_version_stale": {
 "owner": "task_control",
@@ -19566,6 +19642,11 @@
 "owner": "workspace_runtime",
 "category": "INVALID_ARGUMENT"
 },
+"workspace_runtime.write_denied": {
+"owner": "workspace_runtime",
+"category": "PERMISSION_DENIED",
+"classification_note": "The operating system refused a write a stage makes (PermissionError naming a path); the block's cause names the refusing operation and every path whole. It is the Host process's file access, not the caller's product authority."
+},
 "workspace_runtime.writer_already_owned": {
 "owner": "workspace_runtime",
 "category": "FAILED_PRECONDITION",
@@ -19615,7 +19696,7 @@
 },
 "message_id": "host.start.breakaway_denied",
 "next_action": "SERVE_FROM_A_PERSON_OWNED_TERMINAL",
-"recovery": "Choose the first applicable terminal_routes entry. A Codex foreground offer requires a declared approval-aware command tool or the person's terminal. Apply terminal_environment when present before running terminal_command. The environment carries the selected root for an unbound workspace.",
+"recovery": "Choose the first applicable terminal_routes entry. Apply terminal_environment when present before running terminal_command. The environment carries the selected root for an unbound workspace.",
 "category": "FAILED_PRECONDITION",
 "classification_note": "web_launcher.py:208-212 starts a child then fails when Windows cannot prove the child escaped Job containment. This tests execution environment, not current caller authority. The admitted design explicitly uses unavailable Job breakaway as FAILED_PRECONDITION and warns that denied in the name does not imply permission. The PermissionError class does not change the tested condition.",
 "terminal_routes": [
@@ -19631,21 +19712,14 @@
 "when": "NO_AGENT_TERMINAL_PANEL",
 "command_field": "terminal_command"
 }
-],
-"codex_terminal_routes": [
-{
-"next_action": "REQUEST_HOST_APPROVED_FOREGROUND_START",
-"who_decides": "AGENT",
-"when": "HOST_APPROVED_FOREGROUND_COMMAND_AVAILABLE",
-"command_field": "terminal_command"
-},
-{
-"next_action": "SERVE_FROM_A_PERSON_OWNED_TERMINAL",
-"who_decides": "PERSON",
-"when": "NO_APPROVED_FOREGROUND_COMMAND",
-"command_field": "terminal_command"
-}
 ]
+},
+"local_web.host_start_in_agent_sandbox": {
+"owner": "alphalattice.control.product_host.composition",
+"message_id": "host.start.codex_mcp",
+"next_action": "SERVE_WITH_THE_MCP_TOOL",
+"category": "FAILED_PRECONDITION",
+"classification_note": "A Windows Codex session's own serve, attached or detached, would run the Host under the turn's sandbox token, which a Job breakaway does not shed and which is denied the data root's writes. The alphalattice MCP server, which Codex launches with the person's token, starts it instead; the refusal is the execution environment's, not the caller's authority."
 },
 "host_facts.observation_incomplete": {
 "owner": "devtools.evaluation",

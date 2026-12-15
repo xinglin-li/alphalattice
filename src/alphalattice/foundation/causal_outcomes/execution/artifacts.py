@@ -9,13 +9,18 @@ from pathlib import Path
 from typing import cast
 
 import pyarrow as pa
+import pyarrow.compute as pc
 
-from alphalattice.capabilities.domain_contracts.arrow_identity import canonical_utf8_row_list_wire
+from alphalattice.capabilities.domain_contracts.arrow_identity import (
+    canonical_row_hashes,
+    canonical_utf8_row_list_wire,
+)
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
 from alphalattice.capabilities.domain_contracts.persistence import replace_with_retry
 from alphalattice.control.workspace_runtime.artifacts import ArtifactDescriptor
 from alphalattice.control.workspace_runtime.content_store import verified_source_value
 from alphalattice.control.workspace_runtime.verified_facts import (
+    verified_bytes,
     verified_file_digest,
     write_sealed_file,
 )
@@ -80,18 +85,30 @@ def chunk_identity(ordered: pa.Table) -> str:
     return tagged_blake3(digest)
 
 
-def rows_intact(rows: list[dict[str, object]]) -> bool:
-    """Whether each row's hash is the canonical hash of its other values, as the compiler hashes
-    it (compile.derive_causal_execution_row)."""
-    return all(
-        row["row_hash"]
-        == canonical_hash({key: value for key, value in row.items() if key != "row_hash"})
-        for row in rows
-    )
+_ROW_PROOF_BATCH_ROWS = 1024
+
+
+def rows_intact(table: pa.Table) -> bool:
+    """Prove canonical row digests in bounded Arrow batches."""
+    clocks = tuple(field.name for field in table.schema if pa.types.is_timestamp(field.type))
+    for batch in table.to_reader(max_chunksize=_ROW_PROOF_BATCH_ROWS):
+        values = pa.Table.from_batches([batch]).drop_columns(["row_hash"])
+        for name in clocks:
+            index = values.schema.get_field_index(name)
+            # Arrow's UTC spelling keeps exact microseconds. Python's datetime
+            # string omits a zero fraction and spells the UTC offset explicitly.
+            clock = pc.replace_substring_regex(
+                pc.cast(values.column(index), pa.string()), r"(?:\.000000)?Z$", "+00:00"
+            )
+            values = values.set_column(index, name, clock)
+        actual = pa.array(canonical_row_hashes(values), type=pa.string())
+        if not actual.equals(batch.column("row_hash")):
+            return False
+    return True
 
 
 def _chunk_payload_matches(ordered: pa.Table, content_hash: str) -> bool:
-    return rows_intact(ordered.to_pylist()) and chunk_identity(ordered) == content_hash
+    return rows_intact(ordered) and chunk_identity(ordered) == content_hash
 
 
 def carried_chunk_check(
@@ -250,7 +267,12 @@ class _ExecutionOutcomeArtifactStore:
         return head, history.read_local_qa_ipc(content)
 
     def _write_local_qa(
-        self, path: Path, content: bytes, *, replace: bool = False, digest: str | None = None
+        self,
+        path: Path,
+        content: bytes | memoryview,
+        *,
+        replace: bool = False,
+        digest: str | None = None,
     ) -> None:
         if path.exists():
             existing = path.read_bytes()
@@ -352,14 +374,17 @@ class _ExecutionOutcomeArtifactStore:
         value = str(payload[identity_field])
         content = canonical_json(payload, ensure_ascii=False).encode("utf-8")
         path = self._json_path(category, value)
-        if path.exists() and path.read_bytes() != content:
-            raise ValueError("causal execution identity was reused with different bytes")
-        if not path.exists():
-            self._atomic_write(path, content)
+        if path.exists():
+            existing, metadata_hash = verified_bytes(path)
+            if existing != content:
+                raise ValueError("causal execution identity was reused with different bytes")
+        else:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            metadata_hash = write_sealed_file(path, content, published=True)
         return ArtifactDescriptor(
             kind=f"causal-execution-{category}",
             content_hash=value,
-            metadata_hash=tagged_blake3(integrity_blake3(content)),
+            metadata_hash=metadata_hash,
             uri=self._uri(category, value),
         )
 

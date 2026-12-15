@@ -295,7 +295,7 @@ def main(argv: list[str] | None = None) -> int:
     arguments = parser.parse_args(argv)
     arguments.command_line = tuple(pack_command(*(sys.argv[1:] if argv is None else argv)))
     if (arguments.view or arguments.output) and (arguments.install or arguments.import_recipe):
-        parser.error(str(worded("read.summary")).format(pointer="--status"))
+        parser.error(str(worded("read.summary_only")).format(pointer="--status"))
     store = arguments.store or model_store._platform_store_root()
     try:
         store = (arguments.store or model_store.default_store_root()).resolve()

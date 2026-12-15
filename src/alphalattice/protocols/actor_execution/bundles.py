@@ -1,8 +1,9 @@
 """What an agent reads: one Markdown file the Host prepared.
 
-The task comes before the material. Sections are packed in order, keeping a
-filing together when it fits. A short bundle is one whole read. A long bundle
-lists its exact, bounded line ranges at the top of the same file.
+The required `README.md` puts the task before the material. A short bundle is one
+whole read. A long bundle lists its exact, bounded line ranges at the top of the
+same file. Optional Analyst excerpts can be supplied in `more.md`.
+Sections keep their order and a filing stays together when it fits.
 
 What a bundle says is the owning domain's; this module only packs it. What
 the Host keeps about a bundle it wrote -- the directory, the role and the exact
@@ -16,8 +17,8 @@ from __future__ import annotations
 
 import os
 import re
-from collections.abc import Iterable, Mapping, Sequence
-from dataclasses import dataclass, field
+from collections.abc import Callable, Iterable, Mapping, Sequence
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Literal, Self
@@ -25,7 +26,7 @@ from typing import Literal, Self
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
-from alphalattice.kernel.identity import BLAKE3_PATTERN
+from alphalattice.kernel.identity import BLAKE3_PATTERN, blake3_digest
 from alphalattice.protocols.actor_execution.answers import SPECIALIST_REFERENCE_COUNT
 
 from .projections import estimate_cl100k_proxy_tokens
@@ -39,14 +40,42 @@ one tool call's output, counted at four bytes a token, and cuts the middle of th
 BUNDLE_FILE_LINES: int = 1500
 BUNDLE_LINE_CHARACTERS: int = 1000
 BUNDLE_INDEX = "README.md"
+BUNDLE_ON_REQUEST = "more.md"
+"""Excerpts the index lists for reading on request; the brief is sized without them."""
 BUNDLE_MATERIAL = "## Material"
 NATIVE_READ_BYTES = 40_000
 NATIVE_READ_LINES = 2_000
 NATIVE_READ_TOKENS = 10_000
-PACKING_RULE = "One Markdown file holds the task and all material."
+READ_COMMAND_BYTES = 4_000
+"""What one read's output holds besides its range: Codex's exec header and the shell's own
+lines (a person's PowerShell profile printed 650 bytes on each read in the 12-14 Luna real
+use). Codex 0.177.4 counts a read at four bytes a token against the budget the call names, so
+a range at the whole 40,000 bytes came back cut, and its Analyst reread it in 90-line slices."""
+READ_RANGE_BYTES = NATIVE_READ_BYTES - READ_COMMAND_BYTES
+PACKING_RULE = (
+    "One Markdown file holds the task and the material; an Analyst's routine excerpts wait in "
+    "more.md, each listed in it where it stands."
+)
 READING_RULE = (
     "Read this file in full before you answer. When it gives line ranges, read each range once."
+    f" On Codex give each read `max_output_tokens` {NATIVE_READ_TOKENS}: it then arrives whole."
 )
+ANALYST_CONTEXT = 200_000
+"""The Analyst's working context: its shipped model's context window (Haiku, 200k tokens)."""
+ANALYST_PROMPT_RESERVE = 72_000
+"""Prompt space outside the rendered brief, based on the retained Daily answer call."""
+ANALYST_ANSWER_ROOM = 16_000
+"""Room one brief's answer needs in the Analyst's context: its reasoning, its answer file
+(8 to 11 KB, about 3k tokens, in the 12-11 real use) and its submit round trip."""
+ANALYST_PROMPT_LIMIT = ANALYST_CONTEXT - ANALYST_ANSWER_ROOM
+"""The most one brief's prompt may estimate: the working context less its answer's room. A
+brief over it is split on issuer boundaries; the limit is never cut to stay under a price
+tier."""
+ANALYST_PACK_ROOM = ANALYST_CONTEXT - ANALYST_PROMPT_RESERVE
+"""The reading one Analyst holds after its session's own prompt: the briefs of its pack, each
+with its answer's room, read one after another."""
+ANALYST_NOTES_SEPARATOR = "\n\n"
+
 ANSWER_READ_FIELD = "read"
 """Beside an external answer's own fields: the names of the bundle files its agent read whole,
 this index included. The Host keeps the list with the answer as provenance, reads the answer
@@ -89,6 +118,14 @@ def bundle_slot(directory: str) -> str:
     return str(canonical_hash({"bundle_directory": bundle_directory_key(directory)}))
 
 
+@dataclass(frozen=True, slots=True)
+class AnalystAnswerLimits:
+    """One brief's share of the sealed unit's answer capacity."""
+
+    findings: int
+    notes: int
+
+
 class AgentBundleRecord(BaseModel):  # type: ignore[misc]
     """Record the Host's binding for one prepared bundle.
 
@@ -107,6 +144,13 @@ class AgentBundleRecord(BaseModel):  # type: ignore[misc]
     allowed_references: tuple[str, ...] = Field(default=(), max_length=SPECIALIST_REFERENCE_COUNT)
     """Exact Task/artifact references this generic specialist bundle admits; never client text."""
     record_hash: str = Field(pattern=BLAKE3_PATTERN)
+    analyst_parts: tuple[str, ...] = Field(default=(), exclude_if=lambda value: not value)
+    """Ordered child directories of a split Analyst unit's submission binding."""
+    analyst_issuers: tuple[str, ...] = Field(default=(), exclude_if=lambda value: not value)
+    """Issuer scope of one brief of a split Analyst unit."""
+    analyst_limits: AnalystAnswerLimits | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
 
     @model_validator(mode="after")  # type: ignore[untyped-decorator]
     def _slot_matches(self) -> Self:
@@ -151,12 +195,25 @@ class BundleFile:
 
 
 @dataclass(frozen=True, slots=True)
+class BundleRoute:
+    """Two spellings of one held bundle's instructions."""
+
+    current: tuple[str, ...]
+    previous: tuple[str, ...] | None
+
+
+@dataclass(frozen=True, slots=True)
 class AgentBundle:
     """The files of one bundle, the index first."""
 
     files: tuple[tuple[str, str], ...]
     read_through: int | None = None
     """For a ranged read, the inclusive last line of the first read."""
+    previous_index: tuple[str, int | None] | None = None
+    """BLAKE3 digest and first read limit of the complete previous index spelling."""
+    required_tokens: int | None = field(default=None, compare=False)
+    """The tokens of every file but `BUNDLE_ON_REQUEST`, as its renderer measured them, so a
+    prepare that sizes, splits and packs the brief encodes its text once."""
 
     def text(self, name: str) -> str:
         """Read one named bundle file.
@@ -223,6 +280,83 @@ class AgentBundle:
             "proxy_tokens": sum(int(str(row["proxy_tokens"])) for row in rows),
             "per_file": rows,
         }
+
+
+def analyst_prompt_estimate(bundle: AgentBundle) -> int:
+    """Estimate the Analyst prompt it must read, with space for the native session.
+
+    `BUNDLE_ON_REQUEST` is read only on request, so a brief that fit before still fits.
+    """
+    return ANALYST_PROMPT_RESERVE + _required_tokens(bundle)
+
+
+def _required_tokens(bundle: AgentBundle) -> int:
+    """Every file's tokens but `BUNDLE_ON_REQUEST`'s: the renderer's measure when it carried
+    one, else counted here."""
+    if bundle.required_tokens is not None:
+        return bundle.required_tokens
+    return sum(
+        int(estimate_cl100k_proxy_tokens(body))
+        for name, body in bundle.files
+        if name != BUNDLE_ON_REQUEST
+    )
+
+
+def analyst_brief_tokens(bundle: AgentBundle) -> int:
+    """What one brief adds to its Analyst's pack: every file's tokens, an on-request file's
+    too, since the pack may read it; only that file is counted apart from the brief's measure."""
+    return _required_tokens(bundle) + sum(
+        int(estimate_cl100k_proxy_tokens(body))
+        for name, body in bundle.files
+        if name == BUNDLE_ON_REQUEST
+    )
+
+
+def split_analyst_bundle(
+    issuers: tuple[str, ...],
+    render: Callable[[tuple[str, ...], int], AgentBundle],
+) -> tuple[tuple[tuple[str, ...], AgentBundle], ...]:
+    """Cut an oversized Analyst brief on issuer boundaries, in packet order."""
+    parts: list[tuple[tuple[str, ...], AgentBundle]] = []
+
+    def split(scope: tuple[str, ...]) -> None:
+        brief = render(scope, len(parts) + 1)
+        if analyst_prompt_estimate(brief) < ANALYST_PROMPT_LIMIT:
+            parts.append((scope, brief))
+        elif len(scope) > 1:
+            cut = len(scope) // 2
+            split(scope[:cut])
+            split(scope[cut:])
+        else:
+            raise ValueError("agent_bundle.analyst_prompt_too_large")
+
+    cut = len(issuers) // 2
+    if cut == 0:
+        raise ValueError("agent_bundle.analyst_prompt_too_large")
+    split(issuers[:cut])
+    split(issuers[cut:])
+    return tuple(parts)
+
+
+def pack_analyst_briefs(tokens: Sequence[int]) -> tuple[tuple[int, ...], ...]:
+    """The briefs, by their index in `tokens` (each brief's tokens, every file counted), packed
+    into the fewest Analyst packs that hold them: each pack's briefs and their answers' room
+    within `ANALYST_PACK_ROOM`. First fit, largest brief first, so the largest briefs open the
+    first packs and start in the first wave; each pack lists its briefs in the given order.
+    A brief too large for a pack alone has its own pack, as it had its own Analyst."""
+    room = ANALYST_PACK_ROOM
+    packs: list[list[int]] = []
+    held: list[int] = []
+    for index in sorted(range(len(tokens)), key=lambda at: (-tokens[at], at)):
+        need = tokens[index] + ANALYST_ANSWER_ROOM
+        place = next((at for at, used in enumerate(held) if used + need <= room), None)
+        if place is None:
+            packs.append([index])
+            held.append(need)
+        else:
+            packs[place].append(index)
+            held[place] += need
+    return tuple(tuple(sorted(pack)) for pack in packs)
 
 
 def wrap_text(text: str, limit: int = BUNDLE_LINE_CHARACTERS) -> list[str]:
@@ -341,18 +475,52 @@ def answer_read(answer: Mapping[str, object]) -> tuple[dict[str, object], tuple[
     return own, read
 
 
-def compose_bundle(index_lines: Sequence[str], files: Sequence[BundleFile]) -> AgentBundle:
+def compose_bundle(
+    index_lines: Sequence[str | BundleRoute], files: Sequence[BundleFile]
+) -> AgentBundle:
     """Compose the task and packed material as one document."""
+    bundle = _compose_index(index_lines, files)
+    if not any(isinstance(part, BundleRoute) and part.previous is not None for part in index_lines):
+        return bundle
+    previous = tuple(
+        line
+        for part in index_lines
+        for line in ((part.previous or part.current) if isinstance(part, BundleRoute) else (part,))
+    )
+    held = _compose_index(previous, files)
+    if held == bundle:
+        return bundle
+    digest = blake3_digest(held.text(BUNDLE_INDEX).encode("utf-8"))
+    return replace(bundle, previous_index=(digest, held.read_through))
+
+
+def _compose_index(
+    index_lines: Sequence[str | BundleRoute], files: Sequence[BundleFile]
+) -> AgentBundle:
     title, *task = index_lines
     index = [title, "", READING_RULE, "", *task]
-    wrapped = [
-        row
-        for line in index
-        for row in ([line] if len(line) <= BUNDLE_LINE_CHARACTERS else wrap_text(line))
-    ]
+    wrapped = []
+    for part in index:
+        if isinstance(part, BundleRoute):
+            for line in part.current:
+                wrapped.extend(_route_rows(line))
+        else:
+            wrapped.extend([part] if len(part) <= BUNDLE_LINE_CHARACTERS else wrap_text(part))
     if files:
         wrapped.extend(("", BUNDLE_MATERIAL))
     return single_file_bundle("\n".join(wrapped), tuple(value.text for value in files))
+
+
+def _route_rows(line: str) -> list[str]:
+    if len(line) <= BUNDLE_LINE_CHARACTERS:
+        return [line]
+    # Wrap the prose around a command. Splitting the command can start a new
+    # shell statement or change the bytes of a quoted path.
+    return [
+        row
+        for index, part in enumerate(re.split(r"(`[^`]+`)", line))
+        for row in ([part] if index % 2 else wrap_text(part))
+    ]
 
 
 def single_file_bundle(task: str, materials: Sequence[str]) -> AgentBundle:
@@ -389,9 +557,11 @@ def single_file_bundle(task: str, materials: Sequence[str]) -> AgentBundle:
 
 
 def _native_read_fits(text: str) -> bool:
+    """Whether one native read returns `text` whole beside the command's own lines: every read
+    range, and so every material part, which a range never divides, leaves `READ_COMMAND_BYTES`."""
     return (
         text.count("\n") <= NATIVE_READ_LINES
-        and len(text.encode("utf-8")) <= NATIVE_READ_BYTES
+        and len(text.encode("utf-8")) <= READ_RANGE_BYTES
         and estimate_cl100k_proxy_tokens(text) <= NATIVE_READ_TOKENS
     )
 
@@ -497,6 +667,7 @@ __all__ = [
     "AgentRole",
     "BundleBlock",
     "BundleFile",
+    "BundleRoute",
     "BundleSection",
     "answer_read",
     "bundle_directory_key",

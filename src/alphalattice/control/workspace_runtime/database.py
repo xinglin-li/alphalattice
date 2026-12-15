@@ -37,12 +37,14 @@ import sys
 import threading
 from collections.abc import Callable, Iterable, Iterator, Mapping
 from contextlib import AbstractContextManager, contextmanager, suppress
+from contextvars import ContextVar
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
 from time import monotonic
-from typing import Any, Final, NamedTuple, cast
-from uuid import uuid4
+from typing import TYPE_CHECKING, Any, Final, NamedTuple, cast
+from uuid import UUID, uuid4
+from weakref import ReferenceType, ref
 
 import duckdb
 
@@ -52,7 +54,7 @@ from alphalattice.capabilities.domain_contracts.persistence import (
     DURABLE_REPLACE_DELAYS,
     replace_with_retry,
 )
-from alphalattice.capabilities.domain_contracts.spans import span
+from alphalattice.capabilities.domain_contracts.spans import span, spanned
 from alphalattice.control.workspace_runtime.reader_threads import (
     configure_duckdb,
     connect_duckdb,
@@ -60,7 +62,15 @@ from alphalattice.control.workspace_runtime.reader_threads import (
 )
 from alphalattice.kernel import storage
 from alphalattice.kernel.execution import interruptible
-from alphalattice.kernel.resources import TaskResource, register_task_resource
+from alphalattice.kernel.resources import TaskResource, register_task_resource, task_resource_owner
+
+if TYPE_CHECKING:
+    import pyarrow as pa
+
+
+class MarketProjection(dict[str, "pa.Table"]):
+    """A selection's Arrow bodies, held by its reader and indexed weakly by the instance."""
+
 
 WORKSPACE_MARKET_DATA_DATABASE_FILENAME = "market-data.duckdb"
 """The market/feature/sector store. Named so other owners can refuse it by name."""
@@ -259,6 +269,7 @@ class WorkspaceConnection:
 
     __slots__ = (
         "__weakref__",
+        "_at_close",
         "_closed",
         "_ddl",
         "_guarded",
@@ -308,6 +319,7 @@ class WorkspaceConnection:
         self._owner = threading.get_ident()
         self._pinned = False
         self._closed = False
+        self._at_close: list[Callable[[], None]] = []  # `at_close`
         self._task_relations: storage.TaskRelations | None = None
         self._task_resource: TaskResource | None = None
         self._ddl = False  # a schema change since this handle's last revision mark
@@ -472,57 +484,58 @@ class WorkspaceConnection:
             self._instance.market_facts.add(fact)
         return found
 
-    def hold_market_selection(
+    def hold_market_selection[Selection](
         self,
-        cache: str,
-        selection: Callable[[Any], object],
-        build: Callable[[duckdb.DuckDBPyConnection, bool], bool],
+        selection: Callable[[Any], Selection],
+        build: Callable[[duckdb.DuckDBPyConnection, bool, Selection], MarketProjection | None],
         root: Path,
-    ) -> bool:
-        """Keep the published market selection of the catalog at `root` in the instance's
-        in-memory database `cache`, attached once: `build` refills it, in a transaction of its
-        own, when the `selection` read there differs from the one it holds. `build` is told
-        whether the instance has attached the catalog, and answers False, having written
-        nothing, when the refill must read it: the catalog is attached then and the refill runs
-        again, so an instance whose selection this process has read already attaches none. A
-        connection in a transaction cannot refill it and answers False unless it holds that
-        selection already; its reads then take the live rows."""
+    ) -> MarketProjection | None:
+        """Hold the selected Arrow bodies for equivalent handles within this Task.
+
+        A new selection is proved in its own transaction. The builder asks for a catalog
+        attachment by returning None. An open transaction can reuse the held selection,
+        or read the live catalog if it cannot wait for a refill.
+        """
+        owner = market_projection_owner()
         with self._instance.catalog_lock:
             self._market_root(root)
-            held = self._instance.market_selection
-            if self._instance.market_cache_attached and selection(self) == held:
-                return True
+            reference = self._instance.market_projection
+            held = reference() if reference is not None else None
+            if (
+                held is not None
+                and self._instance.market_projection_owner == owner
+                and selection(self) == self._instance.market_selection
+            ):
+                return held
             if self._pinned or self.in_transaction():
-                return False
+                return None
             if self._guarded:
                 self._end_transaction()
             try:
-                if not self._instance.market_cache_attached:
-                    self._raw.execute(f"ATTACH ':memory:' AS {cache} (READ_WRITE)").complete()
-                    self._instance.market_cache_attached = True
-                held, filled = self._refill(selection, build)
-                if not filled:  # with the catalog attached, `build` fills the copy or raises
+                selected, bodies = self._refill(selection, build)
+                if bodies is None:  # an attached catalog supplies every selected body or refuses
                     self._attach_catalog()
-                    held, _ = self._refill(selection, build)
-                self._instance.market_selection = held
+                    selected, bodies = self._refill(selection, build)
+                self._instance.market_selection = selected
+                self._instance.market_projection = ref(bodies) if bodies is not None else None
+                self._instance.market_projection_owner = owner
             finally:
                 if self._guarded:
                     self._arm()
-        return True
+        return bodies
 
-    def _refill(
+    def _refill[Selection](
         self,
-        selection: Callable[[Any], object],
-        build: Callable[[duckdb.DuckDBPyConnection, bool], bool],
-    ) -> tuple[object, bool]:
-        """One refill transaction (`hold_market_selection`): the selection read in it, and whether
-        `build` filled the copy, committed, or answered that it needs the catalog, rolled back."""
+        selection: Callable[[Any], Selection],
+        build: Callable[[duckdb.DuckDBPyConnection, bool, Selection], MarketProjection | None],
+    ) -> tuple[Selection, MarketProjection | None]:
+        """Bind a selection and its bodies in one snapshot."""
         with storage.transaction(self._raw) as transaction:
             held = selection(self._raw)
-            filled = build(self._raw, self._instance.catalog_attached)
-            if not filled:
+            bodies = build(self._raw, self._instance.catalog_attached, held)
+            if bodies is None:
                 transaction.discard()
-        return held, filled
+        return held, bodies
 
     def _refuse_unguardable(
         self, query: object
@@ -841,13 +854,21 @@ class WorkspaceConnection:
         if self._task_resource is not None:
             self._task_resource.check_owner()
 
+    def at_close(self, release: Callable[[], None]) -> None:
+        """Run `release` once, when this handle closes: a hold that lasts as long as its use."""
+        self._at_close.append(release)
+
     def close(self) -> None:
         """Close once and release tracked top-level ownership even if engine close raises."""
         try:
             if self._task_relations is not None:
                 self._task_relations.close()
         finally:
-            self._close()
+            try:
+                self._close()
+            finally:
+                while self._at_close:
+                    self._at_close.pop()()
         if self._task_resource is not None:
             self._task_resource.release()
 
@@ -855,6 +876,7 @@ class WorkspaceConnection:
         if self._closed:
             return
         self._closed = True
+        self.bind_on_use({})
         if self._ddl:
             self._mark({duckdb.StatementType.TRANSACTION})
         if not self._top:
@@ -1090,10 +1112,36 @@ class _Instance:
     catalog_attached: bool = False
     """Whether the instance has attached the catalog at `catalog_root`: only once one of its
     reads must read the catalog itself (`hold_market_selection`)."""
-    market_cache_attached: bool = False
     market_selection: object = None
-    """The published market selection held by the instance's in-memory copy
-    (`hold_market_selection`)."""
+    market_projection: ReferenceType[MarketProjection] | None = None
+    market_projection_owner: str | UUID | None = None
+    checkpoint_setting: bool | None = None
+    """The automatic checkpoint setting saved by the current hold, if any."""
+
+    def defer_checkpoints(self) -> None:
+        """Keep commits durable in the WAL until the owning hold ends."""
+        if self.read_only:
+            return
+        assert self.root is not None
+        # The pinned DuckDB switch skips only automatic checkpoints on commit.
+        # The WAL threshold itself is reported with rounded byte precision.
+        self.root.complete()
+        (previous,) = storage.first(
+            self.root.execute("SELECT current_setting('debug_skip_checkpoint_on_commit')")
+        )
+        assert isinstance(previous, bool)
+        self.root.execute("SET GLOBAL debug_skip_checkpoint_on_commit = true").complete()
+        self.checkpoint_setting = previous
+
+    def restore_checkpoints(self) -> None:
+        """Restore the setting on a writable instance that survived the hold."""
+        if self.checkpoint_setting is None:
+            return
+        assert self.root is not None
+        self.root.execute(
+            "SET GLOBAL debug_skip_checkpoint_on_commit = ?", [self.checkpoint_setting]
+        ).complete()
+        self.checkpoint_setting = None
 
     def cursor(self) -> duckdb.DuckDBPyConnection:
         """Borrow from the root under the instance book's lock."""
@@ -1132,6 +1180,17 @@ _UNTRACKED = "workspace_database.access_mode_held_outside_this_owner"
 _OTHER_PROCESS = "workspace_database.file_held_by_another_process"
 _UNKNOWN_HOLDER = "workspace_database.file_held_by_an_unknown_holder"
 _OUTSIDE_HELD = "workspace_database.outside_access_meets_this_threads_connection"
+
+
+SELECTION_READER: ContextVar[UUID | None] = ContextVar("selection_reader", default=None)
+"""A Market read outside any Task: its call's or its connection's own holder
+(`market_snapshots.held_for_the_call`, `market_snapshots.held_for_the_connection`)."""
+
+
+def market_projection_owner() -> str | UUID | None:
+    """Return the Task holding a Market read, else the call holding it outside any Task."""
+    lease = task_resource_owner()
+    return lease.holder if lease is not None else SELECTION_READER.get()
 
 
 def _is_file_lock_refusal(error: duckdb.IOException) -> bool:
@@ -1330,6 +1389,8 @@ def _fold(path: Path) -> None:
     and keeps it idle again. A close of the file still in flight is waited for first."""
     with _STATE:
         _STATE.wait_for(lambda: not _CLOSING.get(path))
+        if _HOLDS.get(path):
+            return
         idle = _IDLE.pop(path, None)
         if idle is None or idle.root is None:
             return
@@ -1442,7 +1503,10 @@ def _acquire(
                     root = _open(path, read_only=opened_read_only, wait=wait, fresh=True)
                     if root is None:
                         continue
+                    instance = _Instance(read_only=opened_read_only, root=root)
                     try:
+                        if _HOLDS.get(path):
+                            instance.defer_checkpoints()
                         raw = root.cursor()
                     except BaseException:
                         try:
@@ -1450,7 +1514,6 @@ def _acquire(
                         finally:
                             _EPOCHS.pop(path, None)
                         raise
-                    instance = _Instance(read_only=opened_read_only, root=root)
                     _INSTANCES[path] = instance
                     connection = _register(
                         instance, raw, path, guarded=read_only and not opened_read_only
@@ -1635,7 +1698,7 @@ def retain_workspace_database(
 def hold_workspace_database(path: Path) -> Iterator[None]:
     """Keep the file's instance open between its connections for a unit of work, so a unit that
     opens and closes the file call by call opens the instance once (a metadata read) and
-    checkpoints it once, at the end. Each opener still receives a connection of its own, a
+    folds its durable WAL at the end. Each opener still receives a connection of its own, a
     cursor of the owner's root connection on the instance (the engine's per-thread connection),
     with its own transactions; the access-mode rules are unchanged. The kept instance is closed,
     and the file released, when the last scope holding it ends; before another DuckDB instance of
@@ -1645,19 +1708,29 @@ def hold_workspace_database(path: Path) -> Iterator[None]:
     instance kept, its writes then checkpointed into the file."""
     resolved = _book_key(path)
     with _STATE:
+        # A closing handle can still return its root to the idle book.
+        _STATE.wait_for(lambda: bool(_HOLDS.get(resolved)) or not _CLOSING.get(resolved))
+        if not _HOLDS.get(resolved):
+            instance = _INSTANCES.get(resolved) or _IDLE.get(resolved)
+            if instance is not None:
+                instance.defer_checkpoints()
         _HOLDS[resolved] = _HOLDS.get(resolved, 0) + 1
     try:
         yield
     finally:
         with _STATE:
+            _STATE.wait_for(lambda: _HOLDS[resolved] > 1 or not _CLOSING.get(resolved))
             _HOLDS[resolved] -= 1
             last = not _HOLDS[resolved]
             if last:
                 del _HOLDS[resolved]
+                instance = _INSTANCES.get(resolved) or _IDLE.get(resolved)
+                if instance is not None:
+                    instance.restore_checkpoints()
             # a Host's session keeps the file past the unit's end (`keep_workspace_databases`)
             let_go = last and not _KEEPS[0]
         if let_go:
-            _let_go(resolved)
+            _let_go(resolved, unheld_only=True)
         elif last:
             _fold(resolved)
 
@@ -1970,6 +2043,7 @@ def live_workspace_connections(path: Path) -> LiveConnections | None:
         )
 
 
+@spanned("write", "database_checkpoint")
 def checkpoint_workspace_database(connection: duckdb.DuckDBPyConnection) -> bool:
     """Fold the write-ahead log into the file now, unless a live reader still needs it.
 

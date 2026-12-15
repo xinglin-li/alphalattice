@@ -1,5 +1,5 @@
 # Maintain data and the workspace
-Last checked: 2026-11-29 against 0.2.12
+Last checked: 2026-11-29 against 0.2.13
 
 Updates preserve the exact inputs bound by earlier studies. Local Web shows the proposed change, progress and receipt; reusing an exact completed update can return its receipt without another Task. Source terms belong to the [third-party data guide](third-party-and-data.md). The [CLI guide](cli.md) describes commands and continuations. The [research-agent guide](../../AGENTS.md#what-only-a-person-decides) lists choices that need you.
 
@@ -88,16 +88,17 @@ refused by name; choose an intact generation and a fresh destination.
 Markets have stable local identifiers. Their MICs are dated names, so changing a
 market code preserves the identities of its listings and sessions.
 
-Since 0.2.10, AlphaLattice uses a new format for data roots and research workspaces.
-Opening an earlier root or workspace returns a terminal refusal before the Host starts.
+AlphaLattice 0.2.13 opens data roots and research workspaces from 0.2.11 and
+0.2.12 in place. Follow [Upgrading](upgrading.md#upgrade-from-0212). A root or
+workspace from before the 0.2.10 format change is refused before the Host starts.
 The code is `data_layer.schema_mismatch` for an incompatible data root or
-`research_workspace.manifest_before_blake3` for an earlier workspace manifest.
-Start a fresh data root and research workspace for this release. The earlier release
-can still open its original data.
+`research_workspace.manifest_before_blake3` for a pre-BLAKE3 workspace manifest.
+Keep those stores with the release that created them and start with fresh data
+and a new workspace on 0.2.13.
 
 Tasks are written to the log in the workspace's data root. Starting in AlphaLattice 0.2.10, a new workspace records that folder and uses it again in a new session. If you set `--data-root` or `ALPHALATTICE_DATA_ROOT`, use the recorded folder while it exists. If the folder is missing, recreate it or pass `--data-root` with the absolute path of its replacement. An older workspace with no recorded root uses your explicit setting, or the machine default when you leave it unset (`%LOCALAPPDATA%/AlphaLattice` on Windows and `$XDG_DATA_HOME/alphalattice` elsewhere). One Host holds a data root at a time. If a second Host reports `data_layer.host_running`, close the other Host or create a separate workspace on its own root. If the Host reports `data_layer.log_unavailable`, restore the data root from its last backup. A model sandbox and a saved-object readback open their copies on a data root of their own, so the copies' Tasks stay out of the machine's history.
 
-Rebuildable caches live outside every workspace and data root, in the user's cache folder: `ALPHALATTICE_CACHE_ROOT` when set, otherwise `%LOCALAPPDATA%/AlphaLatticeCache` on Windows and `$XDG_CACHE_HOME/alphalattice` (by default `~/.cache/alphalattice`) elsewhere. Its `source-identity` folder holds the parsed form of the product's own source that its identities hash, keyed by the exact bytes. The product only adds its own files there and removes none, so each product version leaves a folder behind. Deleting that `source-identity` folder, or any older folder in it, loses nothing; what is needed is rebuilt on the next run. When you set `ALPHALATTICE_CACHE_ROOT`, give it a folder of its own.
+Rebuildable caches live outside every workspace and data root, in the user's cache folder: `ALPHALATTICE_CACHE_ROOT` when set, otherwise `%LOCALAPPDATA%/AlphaLatticeCache` on Windows and `$XDG_CACHE_HOME/alphalattice` (by default `~/.cache/alphalattice`) elsewhere. Its `source-identity` folder holds the parsed form of the product's own source that its identities hash, keyed by the exact bytes. The subfolder is keyed by the interpreter's cache tag and the exact canonicaliser bytes. The product adds its own entries there and removes none. Deleting that `source-identity` folder, or any older folder in it, loses nothing; what is needed is rebuilt on the next run. When you set `ALPHALATTICE_CACHE_ROOT`, give it a folder of its own.
 
 A workspace's market data enters the data root's world when the Host opens it. Its prices, adjusted closes, corporate actions and provider mappings are then read from world, as of the moment of the read. A listing, provider mapping or universe member is known from the start of its valid date in UTC, or from its admission when that date is still ahead, so a first use reads the reference data it has just written; prices and corporate actions are known at their session's close. Provider mappings retain their source's lifecycle state: a delisted interval reads as active before its closing date and delisted from that date on. Universe manifests and membership also enter the data root and are read the same way. World answers only while it holds the workspace's current tables: after a data update, the Host admits the new rows before its next read, and a Task reads the workspace's own tables until then. A research input bound in the Host fixes what its research may see, as a selection recorded in the log: its market values are read as world held them when it was bound, so a later correction never moves a study's inputs. An input bound with no selection, outside a Host or while world did not hold the workspace's tables, reads its own copy. A Panel's sector map is selected the same way at its first read in the Host, when world holds exactly the map's Sectors then; its readers take those Sectors from world as of that moment after, and a map world holds differently reads its own.
 

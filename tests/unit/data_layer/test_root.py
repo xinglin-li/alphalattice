@@ -217,8 +217,22 @@ def _array_read(root_path: Path, monkeypatch: pytest.MonkeyPatch, form: str) -> 
         monkeypatch.setitem(arrays._unplaced, target, path)
     rows = [(array.artifact_id, "present", json.dumps(array.profile))]
     log = lambda _sql, _args: rows
+
+    def packed() -> Any:
+        """The packed read, with every batch reader it opens still held by something else."""
+        held: list[Any] = []
+        iter_batches = pq.ParquetFile.iter_batches
+
+        def holding(self: pq.ParquetFile, *args: Any, **kwargs: Any) -> Any:
+            held.append(iter_batches(self, *args, **kwargs))
+            return held[-1]
+
+        with monkeypatch.context() as patch:
+            patch.setattr(pq.ParquetFile, "iter_batches", holding)
+            return arrays.read_packed(root_path, log, array.content_digest)
+
     reads = {
-        "packed": lambda: arrays.read_packed(root_path, log, array.content_digest),
+        "packed": packed,
         "verified": lambda: arrays.verify(root_path, log, array.content_digest, array.artifact_id),
         "carried": lambda: arrays.read_file(path),
     }

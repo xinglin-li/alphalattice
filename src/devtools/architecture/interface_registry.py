@@ -188,9 +188,11 @@ def interface_inventory(root: Path) -> dict[str, Any]:
                 },
                 "answer": f"{answer.__module__}.{answer.__name__}",
             },
-            "userspace",
+            "internal" if command.internal else "userspace",
             [implementation],
-            [f"cli:{command.noun} {command.verb}"],
+            list(command.internal_consumers)
+            if command.internal
+            else [f"cli:{command.noun} {command.verb}"],
         )
 
     forwarding = routes[CLI_OPERATION]

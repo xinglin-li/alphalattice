@@ -1126,6 +1126,8 @@ DECLARED = frozenset(
         ),
         "host-ended-with-its-workers-running",
         "a-worker-still-writing-its-record",
+        "held-wal-folds-once",
+        "held-wal-restores-after-error",
         # each place a held unit's write checkpointed at once, before the unit's one fold
         "killed-after-a-transaction-closes",
         "killed-after-a-retained-unit-ends",
@@ -1146,6 +1148,12 @@ def test_a_held_file_is_released_where_another_reader_needs_it(
         _host_start_meets_a_record_being_written(tmp_path)
         return
     database = _prepared(tmp_path)
+    if scenario == "held-wal-folds-once":
+        _held_wal_folds_once(database)
+        return
+    if scenario == "held-wal-restores-after-error":
+        _held_wal_restores_after_error(database)
+        return
     if scenario.startswith("killed-after-"):
         _killed_inside_a_held_unit(database, scenario.removeprefix("killed-after-"))
         return
@@ -1163,6 +1171,43 @@ def test_a_held_file_is_released_where_another_reader_needs_it(
         _close_keeps_the_original_instance(database, monkeypatch)
     else:
         _letting_go_waits_for_a_last_close(database, monkeypatch, scenario.partition("-meets")[0])
+
+
+def _held_wal_folds_once(database: WorkspaceDatabase) -> None:
+    """Committed rows larger than the auto-checkpoint threshold stay in the WAL until outer exit."""
+    log = database.path.with_suffix(".duckdb.wal")
+    size_before = database.path.stat().st_size
+    with database.hold():
+        for start in (2, 10_002):
+            with database.hold(), database.transaction() as writer:
+                writer.execute(
+                    "INSERT INTO unit SELECT id, repeat(md5(id::VARCHAR), 64) "
+                    "FROM range(?, ?) AS rows(id)",
+                    [start, start + 10_000],
+                )
+            assert log.is_file() and log.stat().st_size > 16 * 1024**2
+            assert database.path.stat().st_size == size_before
+    assert not log.exists() or log.stat().st_size == 0
+    assert len(_rows(database)) == 20_001
+
+
+def _held_wal_restores_after_error(database: WorkspaceDatabase) -> None:
+    """The outer exit restores the setting on a connection that outlives both holds."""
+    setting = "SELECT current_setting('debug_skip_checkpoint_on_commit')"
+    with database.connect(read_only=False) as writer:
+        before = writer.execute(setting).fetchall()
+        assert before == [(False,)]
+
+        def fail_inside_hold() -> None:
+            with database.hold():
+                with database.hold():
+                    assert writer.execute(setting).fetchall() == [(True,)]
+                assert writer.execute(setting).fetchall() == [(True,)]
+                raise ValueError("held unit failed")
+
+        with pytest.raises(ValueError, match="held unit failed"):
+            fail_inside_hold()
+        assert writer.execute(setting).fetchall() == before
 
 
 def _kept_between_connections(database: WorkspaceDatabase) -> None:

@@ -17,6 +17,24 @@ for(const [owner,codes] of Object.entries(groups)) {
   for(const code of codes)if(owner==='Task stages' ? w.stageOf(code).word==='Word not declared' : owner==='actor kinds' ? !w.ACTORS[code] : !w.declaredCodeWord(code))missing.push(`${owner}: ${code}`);
 }
 assert.deepEqual(missing,[],'every consumed closed owner value has explicit words');
+// WD3: a typed hash is named by its hex, never by its algorithm (rows read `blake3:1`); other identities keep their cut.
+const hex='0123456789abcdef'.repeat(4);
+for(const [id,n,shown] of [['blake3:'+hex,8,hex.slice(0,8)],['blake3:'+hex,12,hex.slice(0,12)],[hex,8,hex.slice(0,8)],
+  ['fixture-workspace-of-the-reader',8,'fixture-workspace'],['goal:weekly-review',8,'goal:weekly-review']])
+  assert.equal(library(appDir).short(id,n),shown,`short(${id}, ${n})`);
+assert.ok(String(w.hashCell('blake3:'+hex)).includes(`>${hex.slice(0,12)}…<`)&&String(w.hashCell('blake3:'+hex)).includes(`data-tip="blake3:${hex}"`),'a hash cell shows its hex and keeps the whole hash on hover');
+// A sentence whose slot holds a fragment stays a fragment: its tags compose, its own words are escaped.
+for(const locale of ['en','zh-CN']) {
+  w.I18N.set(locale);
+  const said=w.t('mapping {m}',{m:w.html`<b class="num">100%</b>`}),markup=String(said);
+  assert.ok(typeof said==='object'&&markup.includes('<b class="num">100%</b>')&&!markup.includes('&lt;b'),`a slotted fragment composes (${locale}): ${markup}`);
+}
+w.I18N.set('en');assert.equal(String(w.t('{a} < {b}',{a:w.html`<i>x</i>`,b:'y'})),'<i>x</i> &lt; y','the sentence around a fragment is escaped');
+// A refusal that came with no detail reads its catalog words beside its code (Evidence once read the bare code).
+for(const code of groups['catalog-worded refusals'])for(const locale of ['en','zh-CN']) {
+  w.I18N.set(locale);
+  assert.ok(String(w.notRead('Not read',{message:code})).includes(w.MESSAGE_WORDS[code][locale].replace(/[&<>"']/g,(c)=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[c])),`${code} reads its ${locale} words`);
+}
 // A declaration without its word fails the same census, rather than quietly escaping it.
 for(const code of groups['Task incident codes']) {
   const saved=w.CODE_WORDS[code];delete w.CODE_WORDS[code];
@@ -78,7 +96,7 @@ for(const file of fs.readdirSync(appDir).filter(f=>f.endsWith('.js'))) {
   const c={...library(appDir),...w,console,app:{page:'tasks'},clearTimeout,setTimeout,
     Data:{readShared:async url=>{reads++;if(url==='/api/tasks')return {tasks:[]};
       if(url==='/api/tasks/guardian')return {tasks:[]};if(url==='/api/tasks/incidents')return {incidents};
-      throw Error('unexpected owner read '+url);},setTasks(){},runsOf:()=>[],taskRefusals:()=>[],unrecoverableTasks:()=>[]},
+      throw Error('unexpected owner read '+url);},setTasks(){},tasks:()=>[],runsOf:()=>[],taskRefusals:()=>[],unrecoverableTasks:()=>[]},
     LiveActivity:{refresh(){}},Window:{renderSide(){},inspectorMode:()=>''},$:()=>null,patchMain(){},stateMoving:()=>false,
     objectHead:library.stubs.empty,btnAttrs:()=>'',icon:()=>'',groupHead:()=>'',pager:()=>'',tile:()=>'',
     emptyState:()=>'',link:()=>'',when:x=>x,pageOf:rows=>({shown:rows,page:0,pages:1})};

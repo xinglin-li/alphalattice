@@ -2,16 +2,18 @@
 
 from __future__ import annotations
 
+import base64
 import json
 import os
 import re
+import shlex
 import subprocess
 import sys
 import time
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
 from contextvars import copy_context
-from dataclasses import asdict, replace
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from functools import partial
 from pathlib import Path
@@ -73,33 +75,27 @@ from alphalattice.interface.local_application.cli_contract import (
     worded,
     worded_refusal,
 )
-from alphalattice.interface.local_application.labels import Label
+from alphalattice.interface.local_application.client import compact_display
 from alphalattice.interface.local_application.portfolio_research import CommitteeMessage
 from alphalattice.interface.local_application.portfolio_research import (
     PortfolioResearchOperationRequest as Request,
 )
-from alphalattice.interface.local_application.request_offers import join, shell
+from alphalattice.interface.local_application.request_offers import join
 from alphalattice.investment.portfolio_strategy_lab.application.advancement_task import (
     ADVANCEMENT_TASK_KIND,
 )
 from alphalattice.investment.portfolio_strategy_lab.application.decision_updates import (
     PortfolioUpdatePublication,
-    advance_decision_state,
     portfolio_update_positions,
 )
 from alphalattice.investment.risk_research.surfaces.returns import RiskReturnSurfaceError
 from alphalattice.kernel.identity import blake3_filename
 from alphalattice.protocols.research_authoring.contracts import AuthoringError
 from devtools.evaluation.committee import fact_findings, thread_findings
+from tests._support.committee_fixtures import committee_readback
 from tests._support.identity_fixtures import fixture_digest
 from tests.portfolio_strategy_lab.local_web_support import _manifest, _resolved, _Resolver
 from tests.portfolio_strategy_lab.node_runner import run_node
-from tests.portfolio_strategy_lab.synthetic_numerical import (
-    HASH,
-    build_numerical,
-    prepared_for,
-    snapshot_for,
-)
 
 TASK = str(UUID(int=11))
 NOW = datetime(2026, 9, 9, 12, 0, tzinfo=UTC)
@@ -108,39 +104,7 @@ NOW = datetime(2026, 9, 9, 12, 0, tzinfo=UTC)
 @pytest.fixture(scope="module")
 def readback() -> dict[str, Any]:
     """A date's sealed publication as its update readback carries it."""
-    listings = tuple(f"c-{i:03d}" for i in range(60))
-    n = build_numerical(listing_ids=listings)
-    value = advance_decision_state(
-        checkpoint=n.checkpoint,
-        previous=None,
-        prepared=prepared_for(n, n.first),
-        observed=snapshot_for(n, n.first),
-        plan_hash=HASH,
-        published_at=NOW,
-    )
-    return {
-        "task_id": TASK,
-        "strategy_package_id": n.checkpoint.package.strategy_id,
-        "labels": asdict(
-            Label(
-                kind="strategy",
-                id=n.checkpoint.package.strategy_id,
-                title="Synthetic test book",
-                summary="Synthetic committee presentation fixture.",
-                title_zh="合成测试组合",
-                summary_zh="委员会展示使用的合成测试样例。",
-            )
-        ),
-        "publication": value.model_dump(mode="json"),
-        "history": [],
-        "listing_labels": {listing: f"N{i}" for i, listing in enumerate(listings)},
-        "review_selector": {
-            "update_task_id": TASK,
-            "update_publication_hash": value.review_name,
-            "position_basis": "CONDITIONAL_ESTIMATE",
-        },
-        "html": "<html><body><h1>Positions</h1></body></html>",
-    }
+    return committee_readback(TASK, NOW)
 
 
 EVIDENCE = {"state": "EVIDENCE_AUTHORITY_NOT_ADMITTED", "evidence_as_of": None}
@@ -554,6 +518,19 @@ def test_a_populated_floor_bounds_stances_and_discloses_every_other_point(tmp_pa
         now=now[0],
     )
     assert len(floor.opened["tension_points"]) > 12
+    # The PM's open as the CLI prints it (`compact_display`): every point and fact whole, past
+    # the eight a list's preview keeps.
+    opened = committee.operate(
+        store,
+        Request(operation="COMMITTEE_OPEN", update_task_id=UUID(task)),
+        now[0],
+        provenance=RequestProvenance(vendor="claude-code", session="s-1", goal_id=str(UUID(int=7))),
+        dated=lambda: (readback | {"task_id": task}, evidence),
+        file_floor=lambda: None,
+    )
+    printed = compact_display(opened)["data"]
+    assert len(opened["points"]) == len(floor.opened["tension_points"])
+    assert printed["points"] == opened["points"] and printed["facts"] == opened["facts"]
     view = committee.state(floor, "ALPHA", 0, now[0])
     agenda = view["agenda"]
     assert len(agenda["aliases"]) == 12
@@ -612,6 +589,10 @@ def test_a_populated_floor_bounds_stances_and_discloses_every_other_point(tmp_pa
             assert refused["author_revision_fields"] == ["committee_message.text"]
             assert set(refused["next_requests"]) == {"floor", "schema"}, refused
             assert refused["agenda_points"] == agenda["aliases"]
+            # The refusal names the point off the agenda, so its author changes that key alone.
+            assert refused["off_agenda"] == [first] and f"names {first}," in refused["detail"]
+            # It says what the agenda holds, so the resend needs no read of the floor.
+            assert f"it holds {', '.join(agenda['aliases'])}." in refused["detail"]
         else:  # a target or a fact-keyed position the Host drops: the message, ready to send
             assert refused["next_requests"]["corrected"]["committee_message"]["text"]
     # regression (a fresh-folder first use): a point typed by its kind, or a holding by its name,
@@ -632,6 +613,8 @@ def test_a_populated_floor_bounds_stances_and_discloses_every_other_point(tmp_pa
     refused = send(request)
     assert refused["failure_code"] == "committee.message_refused:AGENDA"
     assert refused["agenda_size"] == 12
+    off = refused["off_agenda"]
+    assert off and not set(off) & set(agenda["aliases"]) and ", ".join(off) in refused["detail"]
     corrected = Request(**refused["next_requests"]["corrected"])
     assert set(corrected.committee_message.positions) == {*agenda["aliases"], "H1"}
     assert corrected.committee_message.targets == (agenda["aliases"][0],)
@@ -766,7 +749,12 @@ def _read(store: GoalStore, now: list[datetime], role: str | None, seen: int) ->
     return committee.state(floor, role, seen, now[0])
 
 
-def _operate(store: GoalStore, now: list[datetime], fields: dict[str, Any]) -> dict[str, Any]:
+def _operate(
+    store: GoalStore,
+    now: list[datetime],
+    fields: dict[str, Any],
+    file_floor: Callable[[], None] = lambda: None,
+) -> dict[str, Any]:
     """One committee request through the Host's operation, from its member's own session."""
     role = fields.get("committee_role")
     session = RequestProvenance(session="s-1" if role == "PM" else f"child-{str(role).lower()}")
@@ -776,7 +764,7 @@ def _operate(store: GoalStore, now: list[datetime], fields: dict[str, Any]) -> d
         now[0],
         provenance=session,
         dated=lambda: None,
-        file_floor=lambda: None,
+        file_floor=file_floor,
     )
 
 
@@ -788,11 +776,16 @@ def _ask(store: GoalStore, now: list[datetime], role: str) -> dict[str, Any]:
     return _operate(store, now, read | {"committee_key": floor.key(role)})
 
 
-def _follow(store: GoalStore, now: list[datetime], offer: dict[str, Any]) -> dict[str, Any]:
+def _follow(
+    store: GoalStore,
+    now: list[datetime],
+    offer: dict[str, Any],
+    file_floor: Callable[[], None] = lambda: None,
+) -> dict[str, Any]:
     """Send an offered request as it stands, writing only the message text it leaves empty."""
     message = offer["committee_message"]
     written = message | {"text": message["text"] or "As offered."}
-    sent = _operate(store, now, offer | {"committee_message": written})
+    sent = _operate(store, now, offer | {"committee_message": written}, file_floor)
     assert sent["status"] == "COMMITTEE_MESSAGE_ACCEPTED", sent
     return sent
 
@@ -940,10 +933,22 @@ def test_the_floor_answers_a_member_only_with_its_own_key(
     # The PM's own route rides with its key: its submit, the members started together.
     route = " ".join(opened["pm_route"])
     assert f"--role PM --key {floor.key('PM')}" in route and "VERDICT" in route
-    assert "schema show COMMITTEE_SUBMIT" in route and "together" in route
+    # Each answer offers the PM's next message and step: no schema or whole-floor read.
+    assert "together" in route and "--max-wait" in route
+    assert "schema show" not in route and "committee show" not in route
     assert committee.ALIAS_RULE in route  # the PM names by alias as its members do (#6)
+    # What the PM cites rides with its route, the holdings named: no member's bundle to read.
+    held = {h["alias"]: h["name"] for h in floor.opened["holdings"]}
+    assert [f["alias"] for f in opened["facts"]] == [f["alias"] for f in floor.opened["facts"]]
+    points = {p["alias"]: p["target_text"] for p in opened["points"]}
+    assert points.keys() == {p["alias"] for p in floor.opened["tension_points"]}
+    named = [p for p in floor.opened["tension_points"] if p["targets"]]
+    assert named and all(  # each holding a point targets is written with its name
+        f"{h} ({held[h]}," in points[p["alias"]] for p in named for h in p["targets"]
+    )
     other = ask("COMMITTEE_OPEN", session="s-2")  # whose route it is, and the floor's read
-    assert not {"pm_key", "pm_route"} & set(other) and other["detail"] == committee.OPENER_WORDS
+    assert not {"pm_key", "pm_route", "facts", "points"} & set(other)
+    assert other["detail"] == committee.OPENER_WORDS
     assert other["next_requests"]["read"] == {"operation": "COMMITTEE_READ", "update_task_id": TASK}
     plain = CommitteeMessage(kind="STANCE", text="Hold H1.")
     codes = [
@@ -1005,10 +1010,7 @@ def test_a_review_member_answers_its_own_bundle_on_its_thread(
         filed.append(thread)
 
     try:
-        route = (
-            committee.bundle_parts("ANALYST", None, store, now[0], directory, workspace=tmp_path)[1]
-            or ()
-        )
+        route = committee.review_route(store, "ANALYST", directory, workspace=tmp_path) or ()
         reference = committee.bundle_slot(directory)
         ready = {"status": "AGENT_BUNDLE_READY", "agent_role": "ANALYST", "task_id": "T-1"}
         committee.issued(store, {**ready, "bundle_reference": reference}, now[0], file)
@@ -1096,12 +1098,36 @@ def _assert_readme_routes(
     now: datetime,
 ) -> None:
     """The copied line names the Host, its workspace and the applicable goal on its own."""
-    from alphalattice.interface.local_application import native_setup, request_offers
+    from alphalattice.interface.local_application import client, native_setup, request_offers
+    from alphalattice.interface.local_application.cli_contract import entry
+    from alphalattice.protocols.actor_execution.bundles import compose_bundle
 
     quoting = "powershell" if os.name == "nt" else "posix"
     monkeypatch.setattr(request_offers, "environment", lambda: {"ALPHALATTICE_SHELL": quoting})
-    wheel = tmp_path / "Research #1" / "alphalattice-0.2.10-py3-none-any.whl"
-    uvx = ("uvx", "--isolated", "--python", "3.14", "--from", str(wheel), "alphalattice")
+    launch_root = tmp_path / "release files"
+    launch_root.mkdir()
+    monkeypatch.chdir(launch_root)
+    paths = (
+        Path("Research #1 " + "a" * 180) / "alphalattice-0.2.10-py3-none-any.whl",
+        Path("requirements list.txt"),
+        Path("overrides list.txt"),
+    )
+    uvx = (
+        "uvx",
+        "--isolated",
+        "--python",
+        "3.14",
+        "--from",
+        str(paths[0]),
+        "--with-requirements",
+        str(paths[1]),
+        "--overrides",
+        str(paths[2]),
+        "alphalattice",
+    )
+    pinned = [*uvx]
+    for index, path in zip((5, 7, 9), paths, strict=True):
+        pinned[index] = (launch_root / path).as_posix()
     tool = Path(sys.executable).parent / ("alphalattice.exe" if os.name == "nt" else "alphalattice")
     launchers = tmp_path / "launcher fixtures"
     launchers.mkdir()
@@ -1109,25 +1135,35 @@ def _assert_readme_routes(
     adapter.write_text(
         "import sys\n"
         "from alphalattice.control.product_host.composition.entry import main\n"
-        f"assert tuple(sys.argv[1:{len(uvx)}]) == {uvx[1:]!r}\n"
+        f"assert tuple(sys.argv[1:{len(uvx)}]) == {tuple(pinned[1:])!r}\n"
         f"del sys.argv[1:{len(uvx)}]\n"
         "raise SystemExit(main())\n",
         encoding="utf-8",
     )
+    executable = launchers / "uvx"
+    executable.write_text(
+        f'#!/bin/sh\nexec {join([sys.executable, str(adapter)], "posix")} "$@"\n',
+        encoding="utf-8",
+        newline="\n",
+    )
+    executable.chmod(0o755)
+    bash = "sh"
     if os.name == "nt":
         (launchers / "uvx.cmd").write_text(
             f'@"{sys.executable}" "{adapter}" %*\n', encoding="utf-8"
         )
-    else:
-        executable = launchers / "uvx"
-        executable.write_text(
-            f'#!/bin/sh\nexec {join([sys.executable, str(adapter)], "posix")} "$@"\n',
-            encoding="utf-8",
+        git = spawn.run(
+            ["git", "--exec-path"],
+            capture_output=True,
+            text=True,
+            check=True,
+            creationflags=subprocess.CREATE_NO_WINDOW,
         )
-        executable.chmod(0o755)
+        bash = str(Path(git.stdout.strip()).parents[2] / "bin" / "bash.exe")
+        assert Path(bash).is_file()
     project = Path(__file__).resolve().parents[3]
     role_cards = project / ".claude" / "agents"
-    data_root, workspace = tmp_path / "machine data", tmp_path / "served-workspace"
+    data_root, workspace = tmp_path / "machine data", tmp_path / "O\u2019Brien Research"
     elsewhere = tmp_path / "fresh shell"
     workspace.mkdir()
     elsewhere.mkdir()
@@ -1158,15 +1194,34 @@ def _assert_readme_routes(
 
     monkeypatch.setattr(PortfolioResearchOperations, "execute", record)
 
-    def prepare_bundle(_bundles, *, directory, route, **_fields):
+    legacy_layout = False
+
+    def prepare_bundle(bundles, *, role, directory, route, **_fields):
         assert route is not None, directory
-        (Path(directory) / "README.md").write_text("\n\n".join(route), encoding="utf-8")
-        return {"status": "AGENT_BUNDLE_READY"}
+        if legacy_layout:
+            route = tuple(line for part in route for line in getattr(part, "current", (part,)))
+        return bundles.store_bundle(
+            role=role,
+            directory=directory,
+            bundle=compose_bundle(("# Bundle", *route), ()),
+            submission={},
+        )
 
     monkeypatch.setattr(EvidenceReviewBundles, "prepare_agent_bundle", prepare_bundle)
+    records = {}
+
+    def keep(_category, slot, record):
+        assert records.setdefault(slot, record) == record
+
     preparation = SimpleNamespace(
-        review=object(),
-        dispatcher=SimpleNamespace(clock=lambda: now),
+        review=SimpleNamespace(
+            artifacts=SimpleNamespace(
+                publish=keep,
+                exists=lambda _, slot: slot in records,
+                load=lambda _, slot, _kind: records[slot],
+            )
+        ),
+        dispatcher=SimpleNamespace(clock=lambda: now, admit_reader=lambda *args, **kwargs: None),
         goals=SimpleNamespace(store=store),
         workspace_session=SimpleNamespace(workspace=workspace),
         _dated=lambda _: (readback, EVIDENCE),
@@ -1192,7 +1247,11 @@ def _assert_readme_routes(
     with data_history.own_root(data_root), host:
         for mode, role, task_id, goal_id, operation in cases:
             installed = (str(tool),) if mode == "pinned" else ("alphalattice",)
-            launch = uvx if mode == "uvx" else installed
+            launch = (
+                tuple(pinned)
+                if mode == "uvx"
+                else ((tool.as_posix(),) if mode == "pinned" else installed)
+            )
             monkeypatch.setattr(
                 project_layout,
                 "own_launch",
@@ -1200,27 +1259,50 @@ def _assert_readme_routes(
             )
             monkeypatch.setattr(project_layout, "tool_command", lambda captured=installed: captured)
             directory = tmp_path / f"{mode} {role} {'floor' if task_id else 'review'} bundle"
-            directory.mkdir()
-            (directory / "answer.json").write_text("{}", encoding="utf-8")
-            (directory / "message.yaml").write_text("kind: STANCE\ntext: Read.\n", encoding="utf-8")
+            request = Request(
+                operation="AGENT_BUNDLE_PREPARE",
+                agent_role=role,
+                bundle_directory=str(directory),
+                task_id=task_id,
+            )
+            prepare = partial(
+                review_operations.execute,
+                preparation,
+                request,
+                caller="EXTERNAL_AUTOMATION",
+                read_files=None,
+                agent_run=None,
+                accepted_bundle=None,
+            )
+            output = directory / "README.md"
             scope = REQUEST_PROVENANCE.set(RequestProvenance(goal_id=goal_id))
             try:
-                review_operations.execute(
-                    preparation,
-                    Request(
-                        operation="AGENT_BUNDLE_PREPARE",
-                        agent_role=role,
-                        bundle_directory=str(directory),
-                        task_id=task_id,
-                    ),
-                    caller="EXTERNAL_AUTOMATION",
-                    read_files=None,
-                    agent_run=None,
-                    accepted_bundle=None,
-                )
+                if mode == "uvx":
+                    legacy_layout = True
+                    with monkeypatch.context() as legacy:
+                        legacy.setattr(
+                            committee, "bundle_command", lambda words: join(list(words), quoting)
+                        )
+                        previous = prepare()
+                    legacy_layout = False
+                    client._write_bundle(directory, previous, workspace, prefix=entry(workspace))
+                    held = output.read_bytes()
+                current = prepare()
+                try:
+                    client._write_bundle(directory, current, workspace, prefix=entry(workspace))
+                except client.LocalResearchClientError as error:
+                    if str(error) == "local_client.bundle_directory_exists":
+                        raise AssertionError("The held README must be reused") from error
+                    raise
+                if mode == "uvx":
+                    assert current["bundle_reference"] == previous["bundle_reference"]
+                    assert output.read_bytes() == held
+                    assert current["files"][0]["text"].encode("utf-8") != held
             finally:
                 REQUEST_PROVENANCE.reset(scope)
-            readme = (directory / "README.md").read_text(encoding="utf-8")
+            (directory / "answer.json").write_text("{}", encoding="utf-8")
+            (directory / "message.yaml").write_text("kind: STANCE\ntext: Read.\n", encoding="utf-8")
+            readme = current["files"][0]["text"]
             offered = re.search(r"`([^`]+ (?:bundle|committee) submit [^`]+)`", readme)
             assert offered is not None, role
             line = offered[1]
@@ -1232,48 +1314,52 @@ def _assert_readme_routes(
             tools = yaml.safe_load(frontmatter)["tools"]
             allowed = re.findall(r"Bash\(([^()]+):\*\)", tools)
             action = ("committee", "submit") if task_id else ("bundle", "submit")
-            assert line.startswith(join([*launch, *action], quoting) + " "), (mode, role)
+            key = re.search(r"--key ([0-9a-f]{32})", line)
+            expected = (operation, goal_id, key[1] if key else None)
+            commands = [[bash, "-c", line]]
+            if os.name == "nt" and mode in {"uvx", "pinned"}:
+                script = base64.b64encode((line + "\nexit $LASTEXITCODE").encode("utf-16-le"))
+                commands.append(
+                    [
+                        "powershell.exe",
+                        "-NoProfile",
+                        "-NonInteractive",
+                        "-EncodedCommand",
+                        script.decode("ascii"),
+                    ]
+                )
+            checked = []
+            for command in commands:
+                result = spawn.run(
+                    command,
+                    cwd=elsewhere,
+                    env=environment,
+                    capture_output=True,
+                    encoding="utf-8",
+                    errors="replace",
+                    timeout=45,
+                    creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+                )
+                checked.append((result.returncode, result.stderr))
+            assert all(code == 0 for code, _ in checked), (mode, role, checked)
+            assert received[-len(commands) :] == [expected] * len(commands)
+            assert (key is not None) == (goal_id is not None)
+            assert shlex.split(line)[: len(launch) + 2] == [*launch, *action], (mode, role)
             projected = {
-                value
+                tuple(shlex.split(value))
                 for value in allowed
                 if value.endswith((" bundle submit", " committee submit", " committee wait"))
             }
             actions = [("bundle", "submit")]
             if role == "CRO":
                 actions.extend((("committee", "submit"), ("committee", "wait")))
-            assert projected == {join([*launch, *verb], "posix") for verb in actions}
+            assert projected == {(*launch, *verb) for verb in actions}
             assert join([*installed, "session", "unbind"], "posix") in allowed
             if task_id:
                 wait = re.search(r"`([^`]+ committee wait [^`]+)`", readme)
-                assert join([*launch, "committee", "wait"], "posix") in allowed
-                assert wait is not None and wait[1].startswith(
-                    join([*launch, "committee", "wait"], quoting) + " "
-                )
-            if quoting == "powershell":
-                command = [
-                    "powershell.exe",
-                    "-NoProfile",
-                    "-NonInteractive",
-                    "-Command",
-                    line + "\nexit $LASTEXITCODE",
-                ]
-            else:
-                command = ["sh", "-c", line]
-            result = spawn.run(
-                command,
-                cwd=elsewhere,
-                env=environment,
-                capture_output=True,
-                encoding="utf-8",
-                errors="replace",
-                timeout=45,
-                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
-            )
-            assert result.returncode == 0, (role, result.stdout, result.stderr)
-            key = re.search(r"--key ([0-9a-f]{32})", line)
-            assert received[-1] == (operation, goal_id, key[1] if key else None)
-            assert (key is not None) == (goal_id is not None)
-    assert len(received) == len(cases)
+                assert wait is not None
+                assert shlex.split(wait[1])[: len(launch) + 2] == [*launch, "committee", "wait"]
+    assert len(received) == len(cases) + (3 if os.name == "nt" else 0)
 
 
 ACCEPTED_BODY = {"status": "ACCEPTED", "answer_reference": "a" * 64, "task_id": "T-2"}
@@ -1340,7 +1426,14 @@ def test_the_floor_settles_once_every_member_has_spoken_or_passed_its_turn(
         file_floor=lambda: None,
     )
     assert opened["next_action"] == "START_THE_MEMBERS_THEN_SEND_YOUR_STANCE"
-    _follow(store, now, opened["next_requests"]["stance"])  # the PM's stance, before any wait
+    for rule in ("RESERVE", "fact alias", "digits outside aliases"):
+        assert rule in opened["detail"]
+    sent = _follow(store, now, opened["next_requests"]["stance"])  # the PM's stance, first
+    # Its answer is the PM's next step, so no read follows the PM's own message.
+    assert (sent["next_action"], sent["waiting_on"]) == (
+        "WAIT_FOR_THE_REVEAL",
+        ["ALPHA", "RISK", "CRO"],
+    )
     with pytest.raises(ValueError, match=r"message_refused:STANCES"):
         _say(store, now, "ALPHA", "PASS", text="Nothing to add.")
     for role in ("ALPHA", "RISK", "CRO"):
@@ -1384,10 +1477,21 @@ def test_the_floor_settles_once_every_member_has_spoken_or_passed_its_turn(
     assert list(owed["next_requests"]) == [
         f"rule:{late}:{o}" for o in sorted(committee.OUTCOMES["RULING"])
     ]
-    _follow(store, now, owed["next_requests"][f"rule:{late}:REJECT"])
-    closing = _ask(store, now, "PM")
-    assert (closing["floor_status"], closing["next_action"]) == ("SETTLED", "GIVE_THE_VERDICT")
-    _follow(store, now, closing["next_requests"]["verdict:PROCEED"])
+    filed: list[None] = []
+    closing = _follow(
+        store, now, owed["next_requests"][f"rule:{late}:REJECT"], lambda: filed.append(None)
+    )
+    assert (closing["waiting_on"], closing["next_action"]) == (["PM"], "GIVE_THE_VERDICT")
+    for rule in ("RESERVE", "fact alias", "digits outside aliases"):
+        assert rule in closing["detail"]
+    assert len(filed) == 1  # one filing attempt, through the read that answers the PM's step
+    # What the floor addresses to the PM comes with the cursor past it, so a wait from that
+    # cursor returns none of the same messages.
+    assert late in closing["for_you"] and closing["seen"] >= int(late[1:])
+    assert [m["id"] for m in closing["messages"]] == closing["for_you"]
+    assert _ask(store, now, "PM")["floor_status"] == "SETTLED"
+    closed = _follow(store, now, closing["next_requests"]["verdict:PROCEED"])
+    assert "report" in closed["next_requests"]  # the verdict's answer offers the report
     floor = committee.floor_of(store, TASK)
     assert floor is not None and floor.stage(now[0]) == "CLOSED"
     assert not floor.discussion_over(now[0])  # closed with its clock unread
@@ -1646,30 +1750,43 @@ def test_a_long_message_files_within_its_rows_bound_and_names_the_cut(
     assert f"the whole message is {long}" in cut and f"committee show --update {TASK}" in cut
 
 
+_CALLER = "EXTERNAL_AUTOMATION"
+
+
+@pytest.mark.proves("product_host.a_roads_end_offers_its_goals_completion_whole")
+@pytest.mark.parametrize("enabled", [False, True])
 def test_the_daily_committee_is_the_persons_and_the_first_use_asks_it_once(
-    tmp_path: Path, readback: dict[str, Any]
+    tmp_path: Path, readback: dict[str, Any], enabled: bool
 ) -> None:
-    """requirement (COMMITTEE-DAILY-SETTING): the first use's report asks the one question until
-    it is answered; only the person's relayed answer sets it, recorded with its relay."""
+    """The first use asks at opening. Daily readback keeps the choice the person relayed."""
+    from alphalattice.control.product_host.composition.committee_words import DAILY_ASK
+
     store, now = _floor(tmp_path, readback)
     first = store.head(UUID(int=7))
-    goals = SimpleNamespace(store=store, first_use=lambda: first, attributed_goal=lambda _: None)
-    assert committee.daily_asked(tmp_path, goals, TASK, {}) == {}  # not the first use's date
+    complete = {"operation": "GOAL_SUBMIT", "goal_id": str(first.goal_id), "goal_submission": {}}
+    shown: list[tuple[str, str, str]] = []
+
+    def operate(request: Request, caller: str) -> dict[str, Any]:
+        shown.append((request.operation, str(request.goal_id), caller))
+        return {"next_requests": {"show": {}, "complete": complete}}
+
+    goals = SimpleNamespace(
+        store=store, first_use=lambda: first, attributed_goal=lambda _: None, operate=operate
+    )
+    assert committee.delivery_completed(goals, TASK, {}, _CALLER) == {}  # not its date
     store.attribute(first.goal_id, {"operation": "RESEARCH_UPDATE_RUN", "task_id": TASK})
-    asked = committee.daily_asked(tmp_path, goals, TASK, {"status": "EXPORTED"})
-    assert committee.DAILY_ASK in asked["ask_now"]
-    assert asked.get("person_questions", [{}])[0].get("code") == "committee.daily"
-    assert "--question-code committee.daily" in asked["ask_now"][-1]
+    asked = committee.delivery_completed(goals, TASK, {"status": "EXPORTED"}, _CALLER)
+    assert "ask_now" not in asked and "person_questions" not in asked
     from alphalattice.interface.local_application.goals import relayed_decision
     from alphalattice.interface.local_application.portfolio_research import (
         PersonConfirmation,
         decision_hash,
     )
 
-    choice = {"operation": "COMMITTEE_DAILY_SET", "committee_daily_enabled": True}
+    choice = {"operation": "COMMITTEE_DAILY_SET", "committee_daily_enabled": enabled}
     confirmation = PersonConfirmation(
-        question=committee.DAILY_ASK,
-        words="Yes.",
+        question=DAILY_ASK,
+        words="Yes, every day." if enabled else "No, just the PM's view.",
         question_code="committee.daily",
         decision_hash=decision_hash(choice),
     )
@@ -1692,15 +1809,21 @@ def test_the_daily_committee_is_the_persons_and_the_first_use_asks_it_once(
     from alphalattice.interface.local_application.questions import relayed_question
 
     assert relayed_question("COMMITTEE_DAILY_SET", "committee.daily", None) == (
-        committee.DAILY_ASK,
+        DAILY_ASK,
         "committee.daily",
     )
     # regression (fresh-folder acceptance): a lead held the goal open for this answer; the
     # question waits for the person, and the goal's completion goes on beside it.
     assert asked["next_action"] == "COMPLETE_THE_FIRST_USE_GOAL", asked
-    assert asked["next_requests"]["goal"] == {"operation": "GOAL_SHOW", "goal_id": str(UUID(int=7))}
-    assert "committee daily --enabled true" in asked["ask_now"][-1]
-    request = Request(operation="COMMITTEE_DAILY_SET", committee_daily_enabled=True)
+    # The report offers the completion its goal's own read gives, whole, read for its caller.
+    read = {"operation": "GOAL_SHOW", "goal_id": str(UUID(int=7))}
+    assert asked["next_requests"] == {"goal": read, "complete": complete}, asked
+    assert (
+        committee.COMPLETE_HERE in asked["detail"] and committee.COMPLETE_HOW not in asked["detail"]
+    )
+    assert shown == [("GOAL_SHOW", str(UUID(int=7)), _CALLER)]
+    goals.operate = lambda *_: {"next_requests": {"show": {}}}  # a goal that offers none
+    request = Request(operation="COMMITTEE_DAILY_SET", committee_daily_enabled=enabled)
 
     def setting(caller: str) -> dict[str, object]:
         relay = RequestProvenance(vendor="claude-code", session="s-1", relayed=True)
@@ -1724,24 +1847,47 @@ def test_the_daily_committee_is_the_persons_and_the_first_use_asks_it_once(
         store, lambda: now[0], lambda *_: {}, lambda _: now[0], {}.get, workspace=tmp_path
     )
     opened = Request(operation="GOAL_OPEN", goal_declaration=declared, change_reason="Said")
-    goal_id = app.operate(opened, "EXTERNAL_AUTOMATION")["goal_id"]
+    opening = app.operate(opened, "EXTERNAL_AUTOMATION")
+    goal_id = opening["goal_id"]
+    assert [q["words"] for q in opening["person_questions"] if q["code"] == "committee.daily"] == [
+        DAILY_ASK
+    ]
     answered = setting("HUMAN")
-    assert answered["committee_daily"] == "ON"
+    assert answered["committee_daily"] == ("ON" if enabled else "OFF")
     assert answered["next_action"] == "COMPLETE_THE_FIRST_USE_GOAL"
     assert answered["next_requests"]["goal"] == {
         "operation": "GOAL_SHOW",
         "goal_id": str(goal_id),
     }
     record = json.loads((tmp_path / committee.DAILY_PATH).read_text("utf-8"))
-    assert record["relayed_by"] == "claude-code:s-1"
-    answered = committee.daily_asked(tmp_path, goals, TASK, {"status": "EXPORTED"})
+    assert (record["version"], record["enabled"], record["relayed_by"]) == (
+        1,
+        enabled,
+        "claude-code:s-1",
+    )
+    assert not any(
+        q["code"] == "committee.daily"
+        for q in app.operate(opened, "EXTERNAL_AUTOMATION").get("person_questions", [])
+    )
+    answered = committee.delivery_completed(goals, TASK, {"status": "EXPORTED"}, _CALLER)
     assert answered["next_action"] == "COMPLETE_THE_FIRST_USE_GOAL"  # asked, so the road ends
+    assert answered["next_requests"] == {"goal": read}, answered  # none offered: its read
+    assert committee.COMPLETE_HOW in answered["detail"], answered["detail"]
+    goals.attributed_goal = lambda _: SimpleNamespace(
+        goal_id=UUID(int=8), state="OPEN", declaration=SimpleNamespace(kind="RESEARCH")
+    )
+    for task in (TASK, "the-next-dates-task"):
+        later = committee.delivery_completed(goals, task, {"status": "EXPORTED"}, _CALLER)
+        assert later["next_action"] == "COMPLETE_THE_GOAL"
+        assert "ask_now" not in later and "person_questions" not in later
     # The review's Analyst reads are the same kind of standing answer: more than one bundle
     # asks the coded question until a relayed answer covers that many.
     from alphalattice.control.product_host.composition import evidence_review_bundles as reads
     from alphalattice.interface.local_application.questions import person_question
 
     assert "ask_now" not in reads.analyst_reads_answer(tmp_path, 1)  # one: nothing to choose
+    first_use = reads.analyst_reads_answer(tmp_path, 1, require_choice=True)
+    assert first_use["person_questions"][0]["analyst_reads_bundles"] == 1
     asked = reads.analyst_reads_answer(tmp_path, 14, bundle_bytes=140_000)
     question = person_question("review.analyst_reads")
     assert (asked["analyst_reads"], asked["next_requests"]) == ("UNANSWERED", {})  # no default
@@ -1763,6 +1909,8 @@ def test_the_daily_committee_is_the_persons_and_the_first_use_asks_it_once(
     kept = reads.set_analyst_reads(tmp_path, mode="IN_SESSION", bundles=14, relayed_by="c:s-1")
     assert (kept["analyst_reads"], kept["answered_for"]) == ("IN_SESSION", 14)
     assert "ask_now" not in reads.analyst_reads_answer(tmp_path, 14, bundle_bytes=140_000)
+    too_large = reads.analyst_reads_answer(tmp_path, 14, bundle_bytes=301_000)
+    assert set(too_large["person_questions"][0]["choices"]) == {"SUBAGENTS"}
     again = reads.analyst_reads_answer(tmp_path, 15, bundle_bytes=150_000)
     assert again["analyst_reads"] == "IN_SESSION" and "--bundles 15 " in again["ask_now"][-1]
     (tmp_path / reads.ANALYST_READS_PATH).write_text('{"mode": "SUBAGENTS"}', "utf-8")
@@ -1826,8 +1974,9 @@ def test_a_silent_member_reads_not_addressed_when_the_time_boxes_end(
         "REPORT_THE_COMMITTEE",
         "COMPLETE_THE_GOAL",  # no floor on this publication, a daily date, the setting unanswered
     ]
-    # requirement (COMMITTEE-DAILY-SETTING): off, the PM's view with the committee offered; the
-    # person's yes, or the first use's own date, convenes it.
+    # requirement (COMMITTEE-DAILY-SETTING): unanswered, the PM's view with the committee offered;
+    # the person's no, the PM's view with none offered; the person's yes, or the first use's own
+    # date, convenes it.
     assert earlier["next_requests"]["committee"] == opened["next_requests"]["committee"]
     other = {**selector, "update_publication_hash": "e" * 64}
     committee.set_daily(tmp_path, enabled=True, relayed_by="claude-code:s-1")
@@ -1836,7 +1985,10 @@ def test_a_silent_member_reads_not_addressed_when_the_time_boxes_end(
     viewed = offered(other)
     assert viewed["next_action"] == "COMPLETE_THE_GOAL"
     assert "PM's view" in viewed["detail"] and "final message" in viewed["detail"]
-    assert "committee is optional" in viewed["detail"]
+    # regression (r15's Daily): an offer relayed to the person took a yes to the date as a yes to
+    # the committee, so the person's no offers none.
+    assert "committee" not in viewed["next_requests"]
+    assert committee.DAILY_VIEW[True] in viewed["detail"]
     # regression (the first daily): a date's road ends at the PM's view or the committee's report,
     # and each offers the Session's open goal's completion, as the first use's last answer does.
     read = {"operation": "GOAL_SHOW", "goal_id": str(UUID(int=7))}
@@ -1844,13 +1996,19 @@ def test_a_silent_member_reads_not_addressed_when_the_time_boxes_end(
     has_open_goal = False
     without_goal = offered(other)
     assert without_goal["next_action"] == "GIVE_THE_PM_VIEW"
-    assert "goal" not in without_goal["next_requests"]
-    assert "committee is optional" in without_goal["detail"]
+    assert without_goal["next_requests"] == {}
+    assert committee.DAILY_VIEW[True] in without_goal["detail"]
+    committee.set_daily(tmp_path, enabled=True, relayed_by="claude-code:s-1")  # turned on again
+    assert offered(other)["next_requests"]["committee"] == opened["next_requests"]["committee"]
+    committee.set_daily(tmp_path, enabled=False, relayed_by="claude-code:s-1")
     has_open_goal = True
     goals = SimpleNamespace(
-        store=store, first_use=lambda: None, attributed_goal=lambda _: store.head(UUID(int=7))
+        store=store,
+        first_use=lambda: None,
+        attributed_goal=lambda _: store.head(UUID(int=7)),
+        operate=lambda *_: {"next_requests": {}},
     )
-    reported = committee.daily_asked(tmp_path, goals, TASK, {"status": "EXPORTED"})
+    reported = committee.delivery_completed(goals, TASK, {"status": "EXPORTED"}, _CALLER)
     assert (
         reported["next_action"] == "COMPLETE_THE_GOAL" and reported["next_requests"]["goal"] == read
     )
@@ -1905,10 +2063,14 @@ def test_only_the_leads_superseded_refusal_is_offered_its_published_committee(
             produced=lambda task, name: (task, name) == (UUID(TASK), "p" * 64)
         ),
         goals=SimpleNamespace(
-            store=GoalStore(tmp_path, "workspace"), clock=lambda: NOW, first_use=lambda: None
+            store=GoalStore(tmp_path, "workspace"),
+            clock=lambda: NOW,
+            first_use=lambda: None,
+            attributed_goal=lambda _: open_goal[0],
         ),
         workspace_session=SimpleNamespace(task_control_registry=tasks, workspace=tmp_path),
     )
+    open_goal: list[Any] = [None]
     committee.set_daily(tmp_path, enabled=True, relayed_by=None)  # the person's daily yes
 
     def way(code: str, lead: bool = True, **fields: Any) -> dict[str, Any]:
@@ -1923,6 +2085,26 @@ def test_only_the_leads_superseded_refusal_is_offered_its_published_committee(
         "CONVENE_THE_COMMITTEE",
     )
     assert offered["next_requests"]["committee"]["update_task_id"] == TASK
+    # The person's daily no: the PM's view goes on in the review's words, the committee unnamed,
+    # with no request to attach, or with the Session goal's completion.
+    committee.set_daily(tmp_path, enabled=False, relayed_by=None)
+    viewed = way("agent_bundle.preparation_stale")
+    assert (viewed["failure_code"], viewed["next_action"], viewed["next_requests"]) == (
+        "agent_bundle.preparation_stale",
+        "GIVE_THE_PM_VIEW",
+        {},
+    )
+    assert committee.DAILY_VIEW[True] in viewed["message"]
+    assert committee.LEAD_PUBLISHED not in viewed["message"]
+    open_goal[0] = SimpleNamespace(
+        goal_id=UUID(int=7), state="OPEN", declaration=SimpleNamespace(kind="RESEARCH")
+    )
+    completing = way("agent_bundle.preparation_stale")
+    assert completing["next_action"] == "COMPLETE_THE_GOAL"
+    assert list(completing["next_requests"]) == ["goal"]
+    assert committee.DAILY_VIEW[True] in completing["message"]
+    open_goal[0] = None
+    committee.set_daily(tmp_path, enabled=True, relayed_by=None)
     kept = [
         way("EVIDENCE_REFRESH_IN_PROGRESS"),  # transient: its own words and way
         way("REFUSED_EVIDENCE_SELECTION_AMBIGUOUS", lead=False),  # a member, or no thread
@@ -2082,10 +2264,14 @@ def test_a_roles_bundle_carries_its_view_of_a_dates_positions(
     assert committee.route("CRO", None, NOW, workspace=tmp_path) is None
     directory = Path("bundle with spaces 文")
     for role in committee.ROLES[1:]:
-        offered = committee.bundle_parts(
-            role, (readback, EVIDENCE), store, NOW, str(directory), workspace=tmp_path
-        )[1]
-        assert join(["--file", (directory / "message.yaml").as_posix()], shell()) in offered[1]
+        offered = committee.route(role, floor, NOW, str(directory), workspace=tmp_path)
+        assert offered is not None
+        command = re.search(r"`([^`]+ committee submit [^`]+)`", offered[1])
+        assert command is not None
+        assert shlex.split(command[1])[-2:] == [
+            "--file",
+            (directory.absolute() / "message.yaml").as_posix(),
+        ]
         assert "<message.yaml>" not in offered[1]
     exited = [{**h, "weight": 0.0} for h in floor.opened["holdings"]]
     emptied = replace(floor, opened={**floor.opened, "holdings": exited})
@@ -2182,6 +2368,7 @@ def test_a_roles_bundle_carries_its_view_of_a_dates_positions(
     readings = {}
     with (
         patch.object(EvidenceReviewDelivery, "review_standing", current_standing),
+        patch.object(EvidenceReviewBundles, "agent_bundle", return_value=None),
         patch.object(
             EvidenceReviewBundles,
             "prepare_agent_bundle",
@@ -2361,12 +2548,30 @@ def test_a_dates_delivery_carries_the_closed_floor_as_its_commentary(
         setattr(app, name, partial(getattr(host, name), app))
     names = (publication.get("publication_hash"), publication["content_hash"])
     assert names[0] == request.update_publication_hash and names[1] != names[0]
-    with patch.object(committee, "daily_asked", lambda _w, _g, _t, answer: answer):
+    with patch.object(committee, "delivery_completed", lambda _g, _t, answer, _c: answer):
         exports = [
             host._delivery_export(app, replace(request, update_publication_hash=name), "HUMAN")
             for name in names
         ]
     assert exports[0] == exports[1] and exports[0]["commentary"] == said
+    # Its summary carries the person's digest, read from the export's own positions and verdict.
+    value, verdict = exports[0]["sections"]["positions"]["value"], context["verdict"]
+    held, exits = value["position_rows"], [row["name"] for row in value["exit_rows"]]
+    summary = dict(exports[0]["summary"])
+    top = summary.pop("top_holdings")  # ranked by exact weight, its own rows: ties stay exact
+    weights = sorted((float(row["weight"][:-1]) for row in held), reverse=True)[:5]
+    assert all(row in held for row in top) and [float(r["weight"][:-1]) for r in top] == weights
+    assert summary == {
+        "section_status": {"positions": "PRESENT", "evidence_cro": "NOT_SELECTED"},
+        "position_basis": value["basis"],
+        "positions_count": len(held),
+        "held_weight": "100.00%",
+        "exits_count": len(exits),
+        "exits": exits,
+        "entry_session": value["schedule"]["entry_session"],
+        "holding_end_session": value["schedule"]["holding_end_session"],
+        "committee_verdict": {"outcome": "PROCEED", "notes": verdict["text"]},
+    }
     with pytest.raises(AuthoringError, match=r"^research_delivery\.update_subject_mismatch$"):
         export_update_delivery(
             request=replace(request, position_basis="OBSERVED_RESEARCH_ENTRY"),

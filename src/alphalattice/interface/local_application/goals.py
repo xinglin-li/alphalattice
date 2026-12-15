@@ -40,6 +40,7 @@ from alphalattice.interface.local_application.portfolio_research import (
 )
 from alphalattice.interface.local_application.questions import (
     ANALYST_READS_QUESTION,
+    ANALYST_SESSION_BYTES,
     person_question,
     relayed_question,
 )
@@ -67,42 +68,8 @@ FIRST_USE_ASK_NOW: Final = (
 )
 """What a first use answers at its start: its delegated steps, said in one line, and the one
 question only the person answers; the client adds the relay's commands."""
-FIRST_USE_ANALYST_BUNDLES: Final = 512
-"""The Analyst bundles a first use's answer on who reads covers: every review one run prepares
-(the Evidence runtime's `RUN_UNIT_LIMIT`), so its review never stops mid-day to ask."""
-FIRST_USE_ANALYST_ASK: Final = catalog_words()["first_use.analyst_reads_ask"]["en"]
-"""Who reads the review's Analyst bundles, asked at the first use's start."""
-
-
-def first_use_analyst_question() -> dict[str, Any]:
-    """Who reads the review's Analyst bundles, asked at the first use's start beside its network
-    question, so the review never stops for it: subagents, for every later review too."""
-    question = person_question(ANALYST_READS_QUESTION)
-    return question | {
-        "analyst_reads_bundles": FIRST_USE_ANALYST_BUNDLES,
-        "words": FIRST_USE_ANALYST_ASK,
-        "words_zh": catalog_words()["first_use.analyst_reads_ask"]["zh-CN"],
-        "choices": {"SUBAGENTS": question["choices"]["SUBAGENTS"]},
-    }
-
-
-FIRST_USE_ANALYST_RELAY: Final = (
-    "analyst-reads",
-    "set",
-    "--mode",
-    "SUBAGENTS",
-    "--bundles",
-    str(FIRST_USE_ANALYST_BUNDLES),
-    "--person-said",
-    "<their words>",
-    "--asked",
-    FIRST_USE_ANALYST_ASK,
-    "--question-code",
-    ANALYST_READS_QUESTION,
-)
-"""The command that relays the person's yes to `FIRST_USE_ANALYST_ASK`, verbatim but its words."""
-WATCH_IN_WORKBENCH: Final = "You can watch this run in the Workbench: {link}"
-"""The first line a first use asks the lead to relay, with its Workbench link."""
+WATCH_IN_WORKBENCH: Final = catalog_words()["first_use.watch_in_workbench"]["en"]
+"""The first line a first use asks the lead to relay, with its Workbench link command."""
 
 _DAILY_REQUESTS: Final = (
     (
@@ -113,12 +80,16 @@ _DAILY_REQUESTS: Final = (
         ("evidence-consent", "set", "--per-issuer", "3"),
         {"operation": "EVIDENCE_CONSENT_SET", "evidence_documents_per_issuer": 3},
     ),
+    (
+        ("network", "set", "--enabled", "false"),
+        {"operation": "NETWORK_ACCESS_SET", "network_enabled": False},
+    ),
 )
 
 
 @cache
 def daily_network_decisions() -> frozenset[str]:
-    """The two requests a yes to `DAILY_NETWORK_ASK` answers, each once; the Host takes no other.
+    """The requests an answer to `DAILY_NETWORK_ASK` answers, each once; the Host takes no other.
 
     Hashed on the first relay rather than at import: validating them loads request families a
     Host start never reads.
@@ -136,10 +107,33 @@ DAILY_NETWORK_RELAY: Final = tuple(
         "--question-code",
         "network.daily_updates",
     )
-    for words, _request in _DAILY_REQUESTS
+    for words, _request in _DAILY_REQUESTS[:2]
 )
-"""The same two requests as the commands that relay the person's yes, verbatim but its words.
+"""The same requests as the commands that relay the person's answer, verbatim but its words.
 Each names its question's code, so the Host records the answer as that question's."""
+
+FIRST_USE_ANALYST_BUNDLES: Final = 512
+"""The Analyst bundles a first use's answer on who reads covers: as many as one Evidence run
+prepares (`RUN_UNIT_LIMIT`), so its review never stops to ask again for a larger set."""
+_ANALYST_ASK: Final = catalog_words()["first_use.analyst_reads_ask"]
+FIRST_USE_ANALYST_ASK: Final = _ANALYST_ASK["en"].format(bundles=FIRST_USE_ANALYST_BUNDLES)
+"""Who reads the review's Analyst bundles, with the standing scope the relay records."""
+FIRST_USE_ANALYST_RELAY: Final = (
+    *("analyst-reads", "set", "--mode", "<SUBAGENTS or IN_SESSION>"),
+    *("--bundles", str(FIRST_USE_ANALYST_BUNDLES), "--person-said", "<their words>"),
+    *("--asked", FIRST_USE_ANALYST_ASK, "--question-code", ANALYST_READS_QUESTION),
+)
+"""The existing route that relays the person's choice and words on who reads."""
+
+
+def first_use_analyst_question() -> dict[str, Any]:
+    """Who reads the review's Analyst bundles, asked as a first use opens beside its network
+    question, for every bundle its review can hand out."""
+    return person_question(ANALYST_READS_QUESTION) | {
+        "analyst_reads_bundles": FIRST_USE_ANALYST_BUNDLES,
+        "words": FIRST_USE_ANALYST_ASK,
+        "words_zh": _ANALYST_ASK["zh-CN"].format(bundles=FIRST_USE_ANALYST_BUNDLES),
+    }
 
 
 NOT_A_PERSON: Final = re.compile(
@@ -154,7 +148,7 @@ Narrow on purpose: a person's own yes is never refused for its phrasing."""
 def relayed_decision(request: Mapping[str, object], confirmation: PersonConfirmation) -> str:
     """The decision a relayed yes answers: the one it was bound to.
 
-    For the daily question it is only one of its two (`daily_network_decisions`).
+    For the daily question it is only one of its offered requests (`daily_network_decisions`).
 
     Raises:
         ValueError: `person_confirmation.not_the_persons_words`, `.decision_mismatch`,
@@ -181,21 +175,22 @@ def opened_goal(
     *,
     daily_answered: bool = False,
     analysts_answered: bool = False,
+    committee_answered: bool = True,
 ) -> dict[str, Any]:
     """Project the first-use questions the person has not answered: the daily network, and who
-    reads its review's Analyst bundles."""
+    reads its review's Analyst bundles, and whether to convene the committee on a Daily."""
     if answer.get("goal_id") and (declaration or {}).get("kind") == "FIRST_USE":
         asked = [] if daily_answered else [person_question("network.daily_updates")]
         asked += [] if analysts_answered else [first_use_analyst_question()]
+        asked += [] if committee_answered else [person_question("committee.daily")]
         if asked:
             answer["person_questions"] = asked
     return answer
 
 
-def delegated_network(
-    answer: dict[str, Any], goal: str | None, prefix: Sequence[str]
-) -> dict[str, Any]:
-    """Surface only the network action the first-use plan delegated to this Goal."""
+def delegated_network(answer: dict[str, Any], goal: str | None) -> dict[str, Any] | None:
+    """The network request a first-use plan delegates to this Goal, which its own flow sends:
+    only the opening the plan offers under this Goal's delegation, never another."""
     access = (answer.get("source_access") or {}).get("network_access") or {}
     network = (access.get("next_requests") or {}).get("set")
     if (
@@ -203,58 +198,135 @@ def delegated_network(
         and access.get("delegation") == f"first-use-goal:{goal}"
         and network == {"operation": "NETWORK_ACCESS_SET", "network_enabled": True}
     ):
-        return {
-            "next_action": "SET_NETWORK_UNDER_FIRST_USE_DELEGATION",
-            "next_requests": {**(answer.get("next_requests") or {}), "network": network},
-            "next_command": join([*prefix, "network", "set", "--enabled", "true"], shell()),
-        }
-    return {}
+        return dict(network)
+    return None
 
 
-FIRST_USE_BACKGROUND: Final = (
-    "Run the command in the background. On Claude Code, set the Bash tool's run_in_background "
-    "to true and read your saved output on completion. On Codex, start the shell call with "
-    "a short yield and keep its session for the result. For first-use prepare without an "
+FIRST_USE_LAUNCH: Final = (
+    "On Claude Code, run the command in the foreground with --max-wait 540 and the Bash call's "
+    "timeout at 600000, and act on its printed answer; an answer at its cap offers the same "
+    "command again. On Codex, start the shell call with a short yield and keep its session for "
+    "the result. For first-use prepare without an "
     "active Codex goal, use --notify codex-queue so the Host wakes you."
 )
 
 
+def _first_use_prompt(
+    question: dict[str, Any], prefix: Sequence[str], vendor: str
+) -> dict[str, Any]:
+    """One registered question, with tool options and the commands for each answer."""
+    choices: tuple[tuple[tuple[str, ...], ...], ...]
+    details: tuple[tuple[str, str], ...]
+    code = question["code"]
+    if code == "network.daily_updates":
+        header = "Network"
+        labels = (("Allow daily access", "允许每日访问"), ("Keep daily access off", "关闭每日访问"))
+        choices = DAILY_NETWORK_RELAY, ((*_DAILY_REQUESTS[2][0], *DAILY_NETWORK_RELAY[0][4:]),)
+        details = (
+            ("Use the default SEC budget", "使用默认 SEC 额度"),
+            ("Keep the workspace network off", "保持工作区网络关闭"),
+        )
+    elif code == ANALYST_READS_QUESTION:
+        header = "Analysts"
+        bound = f"{ANALYST_SESSION_BYTES:,}"
+        labels = (
+            ("Subagents", "子代理"),
+            (f"In this session (up to {bound} bytes)", f"本会话 (最多 {bound} 字节)"),
+        )
+        modes = ("SUBAGENTS", "IN_SESSION")
+        choices = tuple(
+            (
+                tuple(
+                    mode if word == "<SUBAGENTS or IN_SESSION>" else word
+                    for word in FIRST_USE_ANALYST_RELAY
+                ),
+            )
+            for mode in modes
+        )
+        details = tuple(
+            (question["choices"][mode]["en"], question["choices"][mode]["zh-CN"]) for mode in modes
+        )
+    else:  # the first use's daily committee choice
+        header = "Committee"
+        labels = (("Enable for Daily", "为每日更新启用"), ("Keep it off", "保持关闭"))
+        details = (("Convene the committee", "召集委员会"), ("Use the PM's view", "使用 PM 的观点"))
+        choices = tuple(
+            (
+                (
+                    "committee",
+                    "daily",
+                    "--enabled",
+                    enabled,
+                    "--person-said",
+                    "<their words>",
+                    "--question-code",
+                    code,
+                ),
+            )
+            for enabled in ("true", "false")
+        )
+
+    def prompt(i: int, words: str) -> dict[str, Any]:
+        options = [
+            {"label": label[i], "description": detail[i]}
+            for label, detail in zip(labels, details, strict=True)
+        ]
+        if vendor == "claude-code":
+            return dict(header=header, question=words, multiSelect=False, options=options)
+        return {"title": words, "options": [option["label"] for option in options]}
+
+    return {
+        "kind": code,
+        "prompt": prompt(0, question["words"]),
+        "prompt_zh": prompt(1, question["words_zh"]),
+        "relay": [[[*prefix, *command] for command in option] for option in choices],
+    }
+
+
 def first_use_asks(
-    link: str | None,
     prefix: Sequence[str],
     road: Iterable[tuple[str, Sequence[str], str]],
     questions: Iterable[dict[str, Any]] = (),
+    *,
+    roles: Mapping[str, tuple[str, ...]] | None = None,
+    vendor: str = "codex",
 ) -> dict[str, Any]:
-    """Format the first-use road and unchanged notices beside the Host's questions."""
+    """Format the first-use road and the Host's questions, with any native role checks."""
     selected_shell = shell()
+    watch = WATCH_IN_WORKBENCH.format(command=join([*prefix, "workbench", "link"], selected_shell))
     questions = list(questions)
-    codes = {question.get("code") for question in questions}
-    relays = (
-        [
-            *FIRST_USE_ASK_NOW,
-            *(join([*prefix, *words], selected_shell) for words in DAILY_NETWORK_RELAY),
-        ]
-        if "network.daily_updates" in codes
-        else []
-    )
-    if ANALYST_READS_QUESTION in codes:
-        relays += [FIRST_USE_ANALYST_ASK, join([*prefix, *FIRST_USE_ANALYST_RELAY], selected_shell)]
     return {
         "road": [
             {
                 "step": step,
                 "command": join([*prefix, *words], selected_shell),
-                "does": f"{does} {FIRST_USE_BACKGROUND}" if step == "prepare" else does,
+                "does": f"{does} {FIRST_USE_LAUNCH}" if step == "prepare" else does,
+                **(
+                    {
+                        "role_checkpoint": {
+                            "required_roles": list(roles[step]),
+                            "on_unavailable": "STOP_BEFORE_ROLE",
+                            "detail": (
+                                "Before dispatching a required role, check that spawn_agent "
+                                'offers it and start it with fork_turns="none". If it is missing '
+                                "or cannot start, stop here without filing its answer."
+                            ),
+                        }
+                    }
+                    if roles and step in roles
+                    else {}
+                ),
             }
             for step, words, does in road
         ],
-        "ask_now": [WATCH_IN_WORKBENCH.format(link=link), *relays]
-        if relays
-        else [
-            WATCH_IN_WORKBENCH.format(link=link),
-            "When Evidence is not set up, reviewing positions may acquire recent SEC filings "
+        "before_first_use": [
+            watch,
+            FIRST_USE_ASK_NOW[0]
+            if questions
+            else "When Evidence is not set up, reviewing positions may acquire recent SEC filings "
             "within the default budget and download the retrieval model needed by its setup.",
         ],
+        "ask_now": [_first_use_prompt(question, prefix, vendor) for question in questions],
         "person_questions": questions,
     }
 

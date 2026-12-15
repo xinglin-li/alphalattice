@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import gc
 import inspect
 import os
+import weakref
 from collections import Counter
 from io import BytesIO
 from pathlib import Path
@@ -387,12 +389,31 @@ def test_prepared_readback_proof_keeps_training_binding_check_and_current_rehash
         return original_hash(value)
 
     monkeypatch.setattr(model_renewal, "canonical_hash", training_hash)
+    decoded = []
+    real_decode = model_renewal.immutable_npz_arrays
+
+    def watched_decode(payload):
+        arrays = real_decode(payload)
+        decoded.extend(weakref.ref(array) for _, array in arrays)
+        return arrays
+
+    monkeypatch.setattr(model_renewal, "immutable_npz_arrays", watched_decode)
     for _ in range(2):
         with content_store.verified_array_read_scope():
             model_renewal._verify_prepared_values(store, prepared)
+            # A proof alone keeps none of the arrays it decoded, in its request or the process.
+            gc.collect()
+            assert decoded and all(held() is None for held in decoded)
             values = model_renewal.verified_prepared_values(store, prepared)
             assert values["features"].shape == (6, 4)
     assert checks == 1
+    # A caller reading the values takes the sealed decode every reader shares: no second copy.
+    other, other_identity = _store_with_arrays(tmp_path / "two", _payload())
+    cold = SimpleNamespace(**{**vars(prepared), "array_file_hash": other_identity})
+    with content_store.verified_array_read_scope():
+        values = model_renewal.verified_prepared_values(other, cold)
+        assert values["features"] is model_renewal._arrays(other, other_identity)["features"]
+    assert checks == 2
     # A caller retaining the declared hash cannot reuse a proof for changed semantics.
     prepared.row_count = 7
     with (
@@ -400,7 +421,7 @@ def test_prepared_readback_proof_keeps_training_binding_check_and_current_rehash
         pytest.raises(model_renewal.AlphaLifecycleError, match="prepared_values_invalid"),
     ):
         model_renewal._verify_prepared_values(store, prepared)
-    assert checks == 2
+    assert checks == 3
     path = store._packed_source_path("lifecycle-arrays", identity)
     before = path.stat()
     payload = bytearray(history.read_alpha_part(identity, "current/lifecycle-arrays"))

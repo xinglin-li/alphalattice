@@ -1,0 +1,83 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "alpha_research.model_lifecycle_replay",
+   "predecessor": "blake3:86bf8f9f76c10b3a1e45aa143b732aad9e794d7554fce8b2c9a5c26918e36426",
+   "successor": "blake3:8e508a6788f7f7d274161438e67aa2ffe16ec6d223998d2c3a181d96b6ef5061",
+   "change": "Decode a settled observation block once across a strategy build",
+   "reason": "The strategy build decodes each settled observation block once per process instead of once per Task; every stored result is unchanged (carried across composition on deb0db55ca74f59a56c97c518e6e98ca2e0d03e3)"
+  },
+  {
+   "role": "product_host.conditional_decision_advancement",
+   "predecessor": "blake3:fcef1035f8c5783f0af7258d8473d49f7252adcce844be6ce89962f50df912d1",
+   "successor": "blake3:7cdbe3f85f36015bb5542f7ee896ab81907f0764e22c1397c40ebbcabfdd4d97",
+   "change": "Decode a settled observation block once across a strategy build",
+   "reason": "The strategy build decodes each settled observation block once per process instead of once per Task; every stored result is unchanged (carried across composition on deb0db55ca74f59a56c97c518e6e98ca2e0d03e3)"
+  },
+  {
+   "role": "product_host.portfolio_updates",
+   "predecessor": "blake3:012bed51f0c5f1580768464911fe910deb9c7add137ec9d4eb7e911fbea3fcf8",
+   "successor": "blake3:2ed8e4aefbbbc583b41fbf40664df3f36af75cbf2564ef9f3e837be0a1f4004b",
+   "change": "Decode a settled observation block once across a strategy build",
+   "reason": "The strategy build decodes each settled observation block once per process instead of once per Task; every stored result is unchanged (carried across composition on deb0db55ca74f59a56c97c518e6e98ca2e0d03e3)"
+  },
+  {
+   "role": "product_host.research_component_training_input",
+   "predecessor": "blake3:4885fd2904c4f0d843b5643c07eba410622f625434da0c40061cd95f0500a18f",
+   "successor": "blake3:d3b42774ae3463e10f6cd7c7d1d19b4212d841847bb967bd2a0fa03fc53f3d02",
+   "change": "Decode a settled observation block once across a strategy build",
+   "reason": "The strategy build decodes each settled observation block once per process instead of once per Task; every stored result is unchanged (carried across composition on deb0db55ca74f59a56c97c518e6e98ca2e0d03e3)"
+  },
+  {
+   "role": "product_host.research_feature_materialization.prepared",
+   "predecessor": "blake3:00b212abe5778b10d1467c1078601c5c4c9b4b4581f929b80cb71bf002078286",
+   "successor": "blake3:f0f84c68b1d9f2e649d185d5abab59d4a6be043d7e42a929970fec0c337ea92a",
+   "change": "Decode a settled observation block once across a strategy build",
+   "reason": "The strategy build decodes each settled observation block once per process instead of once per Task; every stored result is unchanged (carried across composition on deb0db55ca74f59a56c97c518e6e98ca2e0d03e3)"
+  },
+  {
+   "role": "product_host.research_strategy_preparation",
+   "predecessor": "blake3:01c9623dfcee4821dd3aa3e06b3ab9cafa83f6f98a60f6d79a579cd70cc4d7ac",
+   "successor": "blake3:003c60f336b858645fdc5e068b14c4a0cfa5acf9c24182bda2a216f864f427f2",
+   "change": "Decode a settled observation block once across a strategy build",
+   "reason": "The strategy build decodes each settled observation block once per process instead of once per Task; every stored result is unchanged (carried across composition on deb0db55ca74f59a56c97c518e6e98ca2e0d03e3)"
+  },
+  {
+   "role": "product_host.strategy_calibration",
+   "predecessor": "blake3:3654f3defdc0f5f810913dd21dab4e8519d9320d2d11ccecabc24733c5c510c6",
+   "successor": "blake3:8f54d28c4a98c189d88f8f846d9d82b66da98c8a8405cd6fd9856feb13170e8b",
+   "change": "Decode a settled observation block once across a strategy build",
+   "reason": "The strategy build decodes each settled observation block once per process instead of once per Task; every stored result is unchanged (carried across composition on deb0db55ca74f59a56c97c518e6e98ca2e0d03e3)"
+  },
+  {
+   "role": "product_host.strategy_scoring",
+   "predecessor": "blake3:a9db2bf8db0c9167a7b7f6aaf012623fe1bfdff00d5c4111f4f4c30cae20f54b",
+   "successor": "blake3:46e2223fd40dbe5c75c6765b4c4d14f1aaa946a20a0d2b197a414ff093e3192d",
+   "change": "Decode a settled observation block once across a strategy build",
+   "reason": "The strategy build decodes each settled observation block once per process instead of once per Task; every stored result is unchanged (carried across composition on deb0db55ca74f59a56c97c518e6e98ca2e0d03e3)"
+  },
+  {
+   "role": "research_experiment.alpha.model-development.implementation",
+   "predecessor": "blake3:f32689e83826b6e0eeb47be3a2872132631832cc1f60f0e3bb3db7ae479d061f",
+   "successor": "blake3:f1b8b0df37df051ed3b613da9b3f0d8c53615e067d6dc1b07347ced20c5f21d9",
+   "change": "Decode a settled observation block once across a strategy build",
+   "reason": "The strategy build decodes each settled observation block once per process instead of once per Task; every stored result is unchanged (carried across composition on deb0db55ca74f59a56c97c518e6e98ca2e0d03e3)"
+  },
+  {
+   "role": "research_experiment.alpha.model-development.lifecycle.implementation",
+   "predecessor": "blake3:f32689e83826b6e0eeb47be3a2872132631832cc1f60f0e3bb3db7ae479d061f",
+   "successor": "blake3:f1b8b0df37df051ed3b613da9b3f0d8c53615e067d6dc1b07347ced20c5f21d9",
+   "change": "Decode a settled observation block once across a strategy build",
+   "reason": "The strategy build decodes each settled observation block once per process instead of once per Task; every stored result is unchanged (carried across composition on deb0db55ca74f59a56c97c518e6e98ca2e0d03e3)"
+  },
+  {
+   "role": "research_experiment.alpha.qualification.implementation",
+   "predecessor": "blake3:db81e8c5614169c7861874ad9e1c23a2931a74c69dde4d2fd1cbbc5167a72839",
+   "successor": "blake3:70c42bbc20a6c66f5cb219ff7a09b6d58613e9568a693c37ad9092d4348f4950",
+   "change": "Decode a settled observation block once across a strategy build",
+   "reason": "The strategy build decodes each settled observation block once per process instead of once per Task; every stored result is unchanged (carried across composition on deb0db55ca74f59a56c97c518e6e98ca2e0d03e3)"
+  }
+ ]
+}

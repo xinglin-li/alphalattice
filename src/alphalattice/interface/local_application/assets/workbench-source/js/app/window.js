@@ -97,7 +97,7 @@ const Window = (() => {
     const head = $(`#side .side-group[data-group="${key}"] > .side-group-head`);
     if (!head) return renderSide();
     head.setAttribute('aria-expanded', String(groupOpen(key)));
-    S.sidePainted = String(sideMarkup());
+    S.sidePainted = markupOf(sideMarkup());
   }
   function hideOverlay() {
     S.sideOverlay = false; S.sidePeek = false;
@@ -246,7 +246,7 @@ const Window = (() => {
     document.title = titleText(); // the window's title leads with what needs you, with the dock's counts (seen from another tab too)
     if (side.querySelector('.menu:not([hidden]):not([data-leaving])')) return syncCounts(); // A leaving menu is no longer open, so a language switch can repaint the side immediately.
     side.classList.toggle('side-folded', railed());
-    const markup = String(sideMarkup()); // the tag returns a Markup; the memo compares its text
+    const markup = markupOf(sideMarkup()); // the memo compares the painted markup
     if (markup === S.sidePainted) return;
     S.sidePainted = markup;
     // the dock keeps its own place: a page change repaints its rows (the current one moves), never its
@@ -261,7 +261,7 @@ const Window = (() => {
   const newRows = () => html`<p class="menu-section">${t('New')}</p>${NEW_KINDS.map(([kind, page]) => menuRow({ic: KIND_MARKS[kind]?.[0] || 'lab', word: t(pageWord(page)), href: routeUrl('lab', {experiment_kind: kind})}))}`;
   const newMenu = () => html`<span class="side-group-new">${btnAttrs(icon('plus'), 'side-new', '', 'icon-btn side-new-btn', html`aria-haspopup="menu" aria-expanded="false" aria-label="${t('New in Studies')}" data-tip="${t('New in Studies')}"`)}<div class="menu" role="menu" aria-label="${t('New in Studies')}" hidden>${newRows()}</div></span>`;
   function sideMarkup() {
-    const name = Data.workspace();
+    const name = Data.workspaceName();
     const shown = name.length <= 24 ? name : name.slice(0, 13) + '…' + name.slice(-7);
     if (railed()) {
       const items = SIDEBAR.map((item) => {
@@ -335,7 +335,7 @@ const Window = (() => {
   function togglePathFold() {
     const wrap = $('#top .top-fold-wrap'), pop = wrap?.querySelector('.menu'), trigger = wrap?.querySelector('.top-fold');
     if (!pop) return false;
-    if (pop.hidden) pop.innerHTML = [...$$('#top .top-where > .top-seg[data-folded]')].map((s) => (s.tagName === 'A' ? menuRow({word: s.textContent.trim(), href: s.getAttribute('href')}) : html`<p class="menu-section">${s.textContent.trim()}</p>`)).join('');
+    if (pop.hidden) pop.innerHTML = markupOf([...$$('#top .top-where > .top-seg[data-folded]')].map((s) => (s.tagName === 'A' ? menuRow({word: s.textContent.trim(), href: s.getAttribute('href')}) : html`<p class="menu-section">${s.textContent.trim()}</p>`)));
     toggleMenu(pop, trigger, {root: wrap});
     return true;
   }
@@ -564,7 +564,7 @@ const Window = (() => {
     const state = main.querySelector('template.page-state')?.innerHTML.trim() || '';
     const info = main.querySelector('template.page-info')?.content.textContent.replace(/\s+/g, ' ').trim() || '';
     const menu = main.querySelector('template.page-menu')?.innerHTML.trim() || '';
-    const path = String(whereMarkup()); // the page's scope and object are known after its paint
+    const path = markupOf(whereMarkup()); // the page's scope and object are known after its paint
     const marks = path + '|' + state + '|' + info + '|' + menu;
     if (where.pageMarks === marks) return fitTop();
     where.pageMarks = marks;
@@ -573,9 +573,9 @@ const Window = (() => {
     if (info) where.insertAdjacentHTML('beforeend', html`<span class="top-info" tabindex="0" role="img" aria-label="${info}" data-tip="${info}">${icon('info')}</span>`);
     if (menu) where.insertAdjacentHTML('beforeend', html`<span class="top-menu">${raw(menu)}</span>`);
     const list = where.querySelector('.top-menu .menu');
-    if (list) list.insertAdjacentHTML('afterbegin', [...slot.querySelectorAll('button[data-action], a[href]')].map((v) => v.tagName === 'A'
+    if (list) list.insertAdjacentHTML('afterbegin', markupOf([...slot.querySelectorAll('button[data-action], a[href]')].map((v) => v.tagName === 'A'
       ? html`<a class="menu-row menu-verb" role="menuitem" href="${v.getAttribute('href')}"><span class="menu-word">${v.textContent.trim()}</span></a>`
-      : btnAttrs(html`<span class="menu-word">${v.textContent.trim()}</span>`, v.dataset.action, v.dataset.value || '', 'menu-row menu-verb', html`role="menuitem"${v.disabled || v.getAttribute('aria-disabled') === 'true' ? html` aria-disabled="true" data-tip="${v.dataset.tip || ''}"` : ''}`)).join('')); // a held verb stays held in the menu, its reason its tip (a plain string here would be escaped: aria-disabled="&quot;true&quot;" pressed through the guard)
+      : btnAttrs(html`<span class="menu-word">${v.textContent.trim()}</span>`, v.dataset.action, v.dataset.value || '', 'menu-row menu-verb', html`role="menuitem"${v.disabled || v.getAttribute('aria-disabled') === 'true' ? html` aria-disabled="true" data-tip="${v.dataset.tip || ''}"` : ''}`)))); // a held verb stays held in the menu, its reason its tip (a plain string here would be escaped: aria-disabled="&quot;true&quot;" pressed through the guard)
     fitTop();
   }
   /* Top-row folding is measured rather than breakpoint-driven so it follows the actual words at every width and text size. */

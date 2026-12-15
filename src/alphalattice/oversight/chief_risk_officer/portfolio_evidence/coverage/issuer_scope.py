@@ -55,7 +55,10 @@ def compile_portfolio_issuer_scope(
     """
     mapping = resolve_portfolio_issuer_mapping(
         registry=registry,
-        listings=tuple((value.listing_id, value.ticker) for value in projection.positions),
+        listings=tuple(
+            (value.listing_id, value.ticker, value.ending_weight > 0)
+            for value in projection.positions
+        ),
     )
 
     ending: dict[str, float] = defaultdict(float)

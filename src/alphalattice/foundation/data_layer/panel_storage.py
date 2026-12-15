@@ -3,12 +3,12 @@
 from __future__ import annotations
 
 import json
-import os
 from bisect import bisect_left
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import closing, contextmanager
 from dataclasses import dataclass, field
 from datetime import date
+from functools import partial
 from operator import itemgetter
 from pathlib import Path
 from sys import getsizeof
@@ -21,6 +21,7 @@ import pyarrow.parquet as pq
 from alphalattice.capabilities.data.errors import DataError
 from alphalattice.capabilities.domain_contracts.bounded_memo import (
     open_stage_digests,
+    stage_blake3_digest,
     stage_digests,
 )
 from alphalattice.capabilities.domain_contracts.identity import canonical_json
@@ -29,6 +30,7 @@ from alphalattice.capabilities.domain_contracts.persistence import (
     fsync_directory,
     replace_with_retry,
 )
+from alphalattice.capabilities.domain_contracts.spans import span
 from alphalattice.control.workspace_runtime.artifacts import (
     ArtifactDescriptor,
     ArtifactReachabilityReport,
@@ -40,10 +42,10 @@ from alphalattice.control.workspace_runtime.content_store import verified_reques
 from alphalattice.control.workspace_runtime.verified_facts import (
     file_read_stamp,
     file_value_reuse_stamp,
-    record_sealed_file,
     verified_file_digest,
     write_sealed_file,
 )
+from alphalattice.foundation.data_layer.arrays import write_parquet_file
 from alphalattice.foundation.data_layer.inputs import held_legacy_panel_body, manifest_held
 from alphalattice.foundation.data_layer.panel_catalog import (
     BODY_ROWS,
@@ -69,7 +71,6 @@ from alphalattice.kernel.identity import (
     Stamp,
     blake3_from_filename,
     integrity_blake3,
-    seal_bytes,
     tagged_blake3,
 )
 
@@ -92,6 +93,11 @@ class PanelPartRead:
 _DEFAULT_PANEL_PART_READ = PanelPartRead()
 
 
+def _read_projection(body: MappedBody, stamp: Stamp | None, columns: list[str] | None) -> pa.Table:
+    with span("serialize", "panel_compatibility_parquet_decode"):
+        return body.read(columns)
+
+
 @dataclass(frozen=True, slots=True)
 class PanelChunkFile:
     """A compatibility part admitted against its recorded kind and logical digest."""
@@ -102,37 +108,78 @@ class PanelChunkFile:
     _admission: PanelFileSeal | None
 
     @contextmanager
-    def _held_body(self) -> Iterator[MappedBody]:
-        """The admitted body mapped once: proved from the mapping, then decoded from it."""
+    def _held_body(self) -> Iterator[tuple[MappedBody, Stamp | None]]:
+        """Hold the mapping and the native stamp its admission proved."""
         with mapped_body(self.path) as body:
             if self._admission is None:
-                yield body
+                yield body, None
                 return
             stamp = file_read_stamp(body.handle)
             _require_panel_digest(self.path, self._admission, body=body)
-            yield body
+            yield body, stamp
             if file_read_stamp(body.handle) != stamp:
                 raise ValueError("feature_panel.chunk_commitment_conflict")
+
+    @contextmanager
+    def _projection_reader(
+        self, body: MappedBody, stamp: Stamp | None
+    ) -> Iterator[Callable[[list[str] | None], pa.Table]]:
+        """Carry the most recent projection inside this one proved mapping."""
+        retained: tuple[tuple[str, ...] | None, pa.Table] | None = None
+
+        def read(columns: list[str] | None) -> pa.Table:
+            nonlocal retained
+            projection = None if columns is None else tuple(columns)
+            if retained is not None and retained[0] == projection:
+                assert stamp is not None
+                if file_read_stamp(body.handle) != stamp:
+                    raise ValueError("feature_panel.chunk_commitment_conflict")
+                return retained[1]
+            retained = None
+            table = _read_projection(body, stamp, columns)
+            if stamp is not None:
+                retained = (projection, table)
+            return table
+
+        try:
+            yield read
+        finally:
+            retained = None
 
     @contextmanager
     def value_reader(
         self,
     ) -> Iterator[tuple[Stamp | None, Callable[[list[str] | None], pa.Table]]]:
         """Share one verified body between row-identity and value checks."""
-        with self._held_body() as body:
+        with (
+            self._held_body() as (body, observed),
+            self._projection_reader(body, observed) as read,
+        ):
             stamp = file_value_reuse_stamp(body.handle)
-
-            def read(columns: list[str] | None) -> pa.Table:
-                return body.read(columns)
-
             yield stamp, read
+            if stamp is not None and file_value_reuse_stamp(body.handle) != stamp:
+                raise ValueError("feature_panel.chunk_commitment_conflict")
+
+    @contextmanager
+    def digest_reader(self) -> Iterator[tuple[str, Callable[[list[str] | None], pa.Table]]]:
+        """The physical commitment and the body's rows, both of one held mapping: an admitted
+        body's digest is the seal its mapping was just proved against, a legacy body's is taken
+        of the mapping its rows decode."""
+        with self._held_body() as (body, observed):
+            digest = (
+                self._admission.body_digest
+                if self._admission is not None
+                else verified_file_digest(self.path, handle=body.handle, mapped=body.view())
+            )
+            stamp = file_value_reuse_stamp(body.handle)
+            yield digest, partial(_read_projection, body, observed)
             if stamp is not None and file_value_reuse_stamp(body.handle) != stamp:
                 raise ValueError("feature_panel.chunk_commitment_conflict")
 
     def rows(self, columns: list[str] | None = None) -> pa.Table:
         """Read the requested columns from the exact compatibility body that was admitted."""
-        with self._held_body() as body:
-            return body.read(columns)
+        with self._held_body() as (body, observed):
+            return _read_projection(body, observed, columns)
 
     def batches(
         self, columns: list[str], read: PanelPartRead = _DEFAULT_PANEL_PART_READ
@@ -159,7 +206,7 @@ class PanelChunkFile:
         predicate = None
         for term in predicates:
             predicate = term if predicate is None else predicate & term
-        with self._held_body() as body:
+        with self._held_body() as (body, _):
             yield from body.batches(
                 columns,
                 filter=predicate,
@@ -278,12 +325,7 @@ def publish_feature_input_file(target: Path, table: pa.Table) -> None:
     """Publish the separately sealed Feature Input compatibility body."""
 
     target.parent.mkdir(parents=True, exist_ok=True)
-    staged = target.with_name(f".{target.name}.{uuid4().hex}.tmp")
-    try:
-        pq.write_table(table, staged, compression="zstd")
-        replace_with_retry(staged, target)
-    finally:
-        staged.unlink(missing_ok=True)
+    write_parquet_file(target, table)
 
 
 def encode_panel_closure(table: pa.Table, *, content_hash: str, kind: str) -> memoryview:
@@ -366,16 +408,22 @@ def publish_panel_retention_receipt(
     exists = target.exists()
     if exists and target.read_bytes() != serialized:
         raise ValueError("storage.eviction_readback_failed")
-    admit_panel_proofs(workspace, [(content_hash, serialized)], kind=RETENTION_KIND)
+    digest: str | None = None
+
+    def seals() -> list[PanelFileSeal]:
+        nonlocal digest
+        proof = _panel_document_proof(RETENTION_KIND, content_hash, serialized)
+        digest = proof.body_digest
+        return [proof]
+
+    admit_workspace_panel_files(workspace, seals)
     if exists:
         return
-    target.parent.mkdir(parents=True, exist_ok=True)
-    staged = target.with_name(f".{target.name}.{uuid4().hex}.tmp")
-    try:
-        staged.write_bytes(serialized)
-        replace_with_retry(staged, target)
-    finally:
-        staged.unlink(missing_ok=True)
+    if digest is None:
+        place_panel_closure_file(target, serialized)
+    else:
+        target.parent.mkdir(parents=True, exist_ok=True)
+        write_sealed_file(target, serialized, digest=digest, published=True, durable=False)
 
 
 def admit_workspace_panel_files(
@@ -409,19 +457,15 @@ def place_panel_closure_file(
     """Place the one compatibility file in a folder-backed closure. A `sealed` body is hashed once
     as it is written and synced, and its digest recorded with no read of the file and returned."""
     target.parent.mkdir(parents=True, exist_ok=True)
+    if sealed:
+        return write_sealed_file(target, body)
     staged = target.with_name(f".{target.name}.{uuid4().hex}.tmp")
     try:
-        seal = None
-        if sealed:
-            seal = seal_bytes(staged, body)
-            with staged.open("r+b") as handle:
-                os.fsync(handle.fileno())
-        else:
-            staged.write_bytes(body)
+        staged.write_bytes(body)
         replace_with_retry(staged, target, delays=DURABLE_REPLACE_DELAYS)
-        return None if seal is None else record_sealed_file(target, seal)
     finally:
         staged.unlink(missing_ok=True)
+    return None
 
 
 def _feature_input_facts(path: Path, digest: str, *, placed: bool) -> tuple[pa.Schema, int]:
@@ -522,11 +566,12 @@ def admit_panel_proofs(workspace: Path, proofs: Sequence[tuple[str, bytes]], *, 
     """Commit the descriptors for a group of immutable compatibility proofs together."""
     admit_workspace_panel_files(
         workspace,
-        lambda: [
-            PanelFileSeal(kind, content_hash, b"", panel_closure_digest(body), 1, "json")
-            for content_hash, body in proofs
-        ],
+        lambda: [_panel_document_proof(kind, content_hash, body) for content_hash, body in proofs],
     )
+
+
+def _panel_document_proof(kind: str, content_hash: str, body: bytes) -> PanelFileSeal:
+    return PanelFileSeal(kind, content_hash, b"", stage_blake3_digest(body), 1, "json")
 
 
 def _read_panel_file_seal(
@@ -654,6 +699,12 @@ class PanelCatalogChunk:
 
             yield (str(self.root), self.binding.artifact_id, self._body_digest), rows
 
+    @contextmanager
+    def digest_reader(self) -> Iterator[tuple[str, Callable[[list[str] | None], pa.Table]]]:
+        """The physical seal and the body's rows, under one check of the catalog body."""
+        with self.value_reader() as ((_root, _artifact, digest), read):
+            yield digest, read
+
     def _rows_on(self, cursor: Any, columns: list[str] | None) -> pa.Table:
         names = self.schema.names if columns is None else columns
         query, parameters, schema = self._projection(names)
@@ -760,6 +811,16 @@ def _authorize_panel_catalog_part(
     return binding, body_bytes
 
 
+def _held_admission(
+    workspace: Path, binding: PanelStorageBinding, content_hash: str, input_binding: str | None
+) -> tuple[PanelStorageBinding, int]:
+    """The part's exact active hold, read as `open_panel_catalog_part` reads it first."""
+    from alphalattice.foundation.data_layer import history_runtime  # lazy: live catalog owner
+
+    with history_runtime._array_reader() as (_root, read):
+        return _authorize_panel_catalog_part(read, workspace, binding, content_hash, input_binding)
+
+
 def open_panel_catalog_part(
     workspace: Path,
     binding: PanelStorageBinding,
@@ -816,7 +877,10 @@ def _catalog_chunk(
 
 
 def _open_panel_catalog_parts(
-    workspace: Path, requests: Sequence[tuple[PanelStorageBinding, str]]
+    workspace: Path,
+    requests: Sequence[tuple[PanelStorageBinding, str]],
+    *,
+    input_binding: str | None = None,
 ) -> tuple[PanelCatalogChunk, ...]:
     """Read the exact descriptors and row extents together on one held catalog snapshot."""
     from duckdb import Error as DuckDBError  # lazy: only a catalog body needs this reader
@@ -825,7 +889,10 @@ def _open_panel_catalog_parts(
 
     with history_runtime._array_reader() as (root, read):
         authorized = [
-            (*_authorize_panel_catalog_part(read, workspace, binding, digest, None), digest)
+            (
+                *_authorize_panel_catalog_part(read, workspace, binding, digest, input_binding),
+                digest,
+            )
             for binding, digest in requests
         ]
     expected = dict.fromkeys((binding.artifact_id, digest) for binding, _, digest in authorized)
@@ -889,8 +956,7 @@ def bind_panel_input(
     if holder is None:
         holder = history_runtime.workspace_on_log(workspace, workspace.name)
     proofs = []
-    for chunk in chunks:
-        part = open_panel_manifest_part(resolver, chunk)
+    for chunk, part in zip(chunks, open_panel_manifest_parts(resolver, chunks), strict=True):
         source_binding = (
             PanelStorageBinding.from_payload(chunk["storage"])
             if isinstance(part, PanelCatalogChunk)
@@ -1009,19 +1075,16 @@ def open_panel_part(
     content_hash: str,
     metadata_hash: str,
     storage: object | None = None,
+    held: PanelPart | None = None,
 ) -> PanelPart:
-    """Bind a semantic part address to its declared Data body."""
+    """Bind a semantic part address to its declared Data body. Every open passes the live
+    admission; a `held` catalog part this address opened before keeps its descriptor, unread
+    again, only while its exact hold still names its binding and body size."""
     if uri != resolver.feature_panel_chunk_uri(content_hash):
         raise ValueError("feature panel chunk URI does not match its content hash")
     bound = _input_panel_binding(resolver.root)
-    expected = None
-    input_binding = None
-    if bound is not None:
-        input_binding, proofs = bound.binding_hash, bound.proofs
-        index = bisect_left(proofs, content_hash, key=itemgetter(0))
-        if index == len(proofs) or proofs[index][:2] != (content_hash, metadata_hash):
-            raise ValueError(f"feature_panel.chunk_commitment_conflict: input part {content_hash}")
-        expected = proofs[index]
+    expected = None if bound is None else _bound_part_proof(bound, content_hash, metadata_hash)
+    input_binding = None if bound is None else bound.binding_hash
     if storage is None and bound is not None:
         if expected is None or expected[3] is not None:
             raise ValueError(f"feature_panel.chunk_unserved: input part {content_hash}")
@@ -1044,9 +1107,13 @@ def open_panel_part(
         )
         if expected is not None and expected[3] != binding.artifact_id:
             raise ValueError(f"feature_panel.chunk_commitment_conflict: input part {content_hash}")
-        part = open_panel_catalog_part(
-            resolver.root.parent, binding, content_hash, input_binding=input_binding
-        )
+        if not isinstance(held, PanelCatalogChunk) or _held_admission(
+            resolver.root.parent, binding, content_hash, input_binding
+        ) != (held.binding, held.byte_count):
+            held = open_panel_catalog_part(
+                resolver.root.parent, binding, content_hash, input_binding=input_binding
+            )
+        part = held
     if artifact_metadata_hash(part.schema.metadata or {}) != metadata_hash:
         raise ValueError(f"feature_panel.chunk_commitment_conflict: {content_hash}")
     if (
@@ -1056,6 +1123,17 @@ def open_panel_part(
     ):
         raise ValueError(f"feature_panel.chunk_commitment_conflict: input part {content_hash}")
     return part
+
+
+def _bound_part_proof(
+    bound: _PanelInputBinding, content_hash: str, metadata_hash: str
+) -> PanelInputProof:
+    """The input binding's proof of one part, which the part must match exactly."""
+    proofs = bound.proofs
+    index = bisect_left(proofs, content_hash, key=itemgetter(0))
+    if index == len(proofs) or proofs[index][:2] != (content_hash, metadata_hash):
+        raise ValueError(f"feature_panel.chunk_commitment_conflict: input part {content_hash}")
+    return proofs[index]
 
 
 def _manifest_part_claim(chunk: Mapping[str, object]) -> tuple[str, str, str]:
@@ -1090,21 +1168,36 @@ def open_panel_manifest_part(resolver: ArtifactResolver, chunk: Mapping[str, obj
 def open_panel_manifest_parts(
     resolver: ArtifactResolver, chunks: Sequence[Mapping[str, object]]
 ) -> tuple[PanelPart, ...]:
-    """Verify a sequence of direct parts together, preserving each manifest entry's order."""
+    """Verify a sequence of direct parts together, preserving each manifest entry's order.
+
+    Catalog parts open on one held catalog snapshot, under an input binding too, where each must
+    match the binding's proof as a single open requires.
+    """
     if not chunks or len(chunks) == 1 or not all("storage" in chunk for chunk in chunks):
         return tuple(open_panel_manifest_part(resolver, chunk) for chunk in chunks)
-    if _input_panel_binding(resolver.root) is not None:
-        return tuple(open_panel_manifest_part(resolver, chunk) for chunk in chunks)
+    bound = _input_panel_binding(resolver.root)
     claims = [_manifest_part_claim(chunk) for chunk in chunks]
     requests = []
-    for chunk, (content_hash, uri, _) in zip(chunks, claims, strict=True):
+    expected: list[PanelInputProof | None] = []
+    for chunk, (content_hash, uri, metadata_hash) in zip(chunks, claims, strict=True):
         if uri != resolver.feature_panel_chunk_uri(content_hash):
             raise ValueError("feature panel chunk URI does not match its content hash")
-        requests.append((PanelStorageBinding.from_payload(chunk["storage"]), content_hash))
-    opened = _open_panel_catalog_parts(resolver.root.parent, requests)
-    for part, (content_hash, _, metadata_hash) in zip(opened, claims, strict=True):
+        binding = PanelStorageBinding.from_payload(chunk["storage"])
+        proof = None if bound is None else _bound_part_proof(bound, content_hash, metadata_hash)
+        if proof is not None and proof[3] != binding.artifact_id:
+            raise ValueError(f"feature_panel.chunk_commitment_conflict: input part {content_hash}")
+        requests.append((binding, content_hash))
+        expected.append(proof)
+    opened = _open_panel_catalog_parts(
+        resolver.root.parent,
+        requests,
+        input_binding=None if bound is None else bound.binding_hash,
+    )
+    for part, (content_hash, _, metadata_hash), proof in zip(opened, claims, expected, strict=True):
         if artifact_metadata_hash(part.schema.metadata or {}) != metadata_hash:
             raise ValueError(f"feature_panel.chunk_commitment_conflict: {content_hash}")
+        if proof is not None and part._body_digest != proof[2]:
+            raise ValueError(f"feature_panel.chunk_commitment_conflict: input part {content_hash}")
     return opened
 
 
@@ -1133,14 +1226,15 @@ def panel_snapshot_missing_files(
     chunks = manifest.get("chunks")
     if not isinstance(chunks, list):
         raise ValueError(f"feature_panel.chunk_unserved: manifest {snapshot_hash}")
-    missing = []
+    missing, present = [], []
     for chunk in chunks:
         if "storage" not in chunk:
             path = resolver._feature_panel_chunk_path(str(chunk["chunk_hash"])).resolve()
             if not path.is_file():
                 missing.append(path)
                 continue
-        open_panel_manifest_part(resolver, chunk)
+        present.append(chunk)
+    open_panel_manifest_parts(resolver, present)
     return tuple(missing)
 
 
@@ -1189,8 +1283,8 @@ def panel_storage_facts(
 
     paths: dict[tuple[str, str | None], set[tuple[Path | None, str]]] = {}
     catalog: dict[Path, dict[str, list[tuple[str, str | None]]]] = {}
-    for key, entry in reachable.items():
-        part = open_panel_manifest_part(resolver, entry)
+    opened = open_panel_manifest_parts(resolver, list(reachable.values()))
+    for key, part in zip(reachable, opened, strict=True):
         if isinstance(part, PanelChunkFile):
             paths[key] = {(None, str(part.path))}
         else:
@@ -1402,8 +1496,7 @@ def legacy_panel_retirement_targets(
 
     current = entries(active)
     try:
-        for chunk in current:
-            open_panel_manifest_part(resolver, chunk)
+        open_panel_manifest_parts(resolver, current)
     except (FileNotFoundError, ValueError) as error:
         raise ValueError("storage.current_panel_root_unavailable") from error
     if busy:
@@ -1561,9 +1654,11 @@ class PanelArtifactResolver(ArtifactResolver):
         exists = target.exists()
         if exists:
             # A prior manifest owns its original proofs for this semantic identity.
-            payload = self.load_feature_panel_manifest(
-                self.feature_panel_manifest_uri(snapshot_hash)
+            payload, metadata_hash = self._admitted_panel_manifest(
+                self.feature_panel_manifest_uri(snapshot_hash), wire_digest=True
             )
+        else:
+            metadata_hash = None
         chunks = payload.get("chunks")
         if not isinstance(chunks, list):
             raise ValueError("feature panel manifest carries no chunk descriptors")
@@ -1572,9 +1667,7 @@ class PanelArtifactResolver(ArtifactResolver):
         for part, chunk in zip(verify_panel_manifest_parts(self, chunks), chunks, strict=True):
             if part.row_count != int(str(chunk["row_count"])):
                 raise ValueError("feature panel chunk row count does not match descriptor")
-        if exists:
-            metadata_hash = verified_file_digest(target)
-        else:
+        if metadata_hash is None:
             serialized = canonical_json(payload, ensure_ascii=False).encode("utf-8")
             metadata_hash = publish_panel_manifest_file(
                 target, serialized, workspace=self.root.parent

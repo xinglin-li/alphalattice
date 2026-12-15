@@ -8,6 +8,7 @@ cannot hold Task Control's joins, the owners' REUSED_EXACT or the log's events t
 from __future__ import annotations
 
 import contextvars
+import dataclasses
 import json
 import os
 import re
@@ -16,7 +17,7 @@ import threading
 import time
 from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, Final, cast
@@ -24,6 +25,7 @@ from uuid import UUID, uuid4
 
 import pytest
 
+from alphalattice.control.product_host.composition.goals import AnalystOfferChanged
 from alphalattice.control.product_host.composition.roads import FILING, Roads, folder_answer
 from alphalattice.control.task_control.contracts import TaskLifecycle
 from alphalattice.evidence.alternative_evidence.runtime.task_adapter import (
@@ -35,9 +37,17 @@ from alphalattice.interface.local_application.cli_contract import (
     RequestProvenance,
 )
 from alphalattice.interface.local_application.dispatcher import LocalBackgroundDispatcher
+from alphalattice.interface.local_application.goals import GoalSession, decision_hash
 from alphalattice.interface.local_application.portfolio_research import (
     PortfolioResearchOperationRequest,
+    validate_request_document,
 )
+from alphalattice.interface.local_application.questions import (
+    ANALYST_READS_QUESTION,
+    PersonConfirmation,
+)
+from alphalattice.kernel.door.decisions import question_key
+from alphalattice.protocols.actor_execution.bundles import bundle_directory_key
 from tests.alternative_evidence_desk.planted_corpus import _NOW, review_store
 from tests.alternative_evidence_desk.review_dossiers import _submission, answer_body
 from tests.alternative_evidence_desk.review_http_support import (
@@ -139,18 +149,76 @@ def test_an_approved_road_walks_to_the_analysts_with_each_task_admitted_once(
         answer.get("checkpoint"),
     )
     assert answer["checkpoint"]["analyst_bundles"], answer
+    # The step its checkpoint names leads the answer, so the agent acts on it unparsed.
+    assert answer["next_action"] == answer["checkpoint"]["next_action"] == "DISPATCH_ANALYSTS"
+    assert answer["detail"] == answer["checkpoint"]["detail"]
     folders = [b["bundle_directory"] for b in answer["checkpoint"]["analyst_bundles"]]
-    shares = answer["checkpoint"]["analyst_shares"]  # at most three Analysts, each folder once
-    assert 0 < len(shares) <= 3 and sorted(f for s in shares for f in s) == sorted(folders), shares
+    assert answer["checkpoint"]["answer_folders"] == folders
+    assert len(folders) == len(set(folders))
+    assert "analyst_shares" not in answer["checkpoint"]
+    # The fixture's briefs are small, so the Host's measure packs them all into one Analyst.
+    assert answer["checkpoint"]["analyst_packs"] == [folders]
     assert answer["checkpoint"]["evidence"]["prepared_task_id"], answer  # the owner's reference
     assert admitted == [_BOOK, _PREPARATION]
     service.session.operations.observer.drain_wakes()
     assert freed, "a Task's start reaches the roads the queue refused"
-    rerun = _run(service, wait_seconds=1, road_id=answer["road_id"])  # held: its briefs again
+    # Version 3 had already sealed bundles, folders and the old dispatch words.
+    road_id = answer["road_id"]
+    ledger = service.session.operations.roads.ledger
+    first = service.tmp_path / "analysts" / "analyst-u99"
+    legacy = {
+        **answer["checkpoint"],
+        "detail": "Start one Analyst per share.",
+        "analyst_bundles": [
+            {
+                "unit": "u99",
+                "bundle_directory": str(first),
+                "answer_file": str(first / "answer.json"),
+            },
+            *answer["checkpoint"]["analyst_bundles"],
+        ],
+        "answer_folders": [str(first), *folders],
+        "analyst_shares": [[str(first), *folders]],
+    }
+    legacy.pop("analyst_packs")  # sealed before packing
+    seq = ledger.checkpoint(road_id, "JUDGEMENT", "briefs", legacy)
+    rerun = _run(service, wait_seconds=1, road_id=road_id)
     again = _run(service, wait_seconds=1, **_inputs(service, "analysts"))
-    assert {rerun["road_id"], again["road_id"]} == {answer["road_id"]}
-    assert {rerun["checkpoint_seq"], again["checkpoint_seq"]} == {answer["checkpoint_seq"]}
+    owed = _run(service, wait_seconds=1, road_id=road_id, road_checkpoint=seq)
+    projected = {k: v for k, v in legacy.items() if k != "analyst_shares"}
+    projected["detail"] = answer["checkpoint"]["detail"]
+    projected["analyst_packs"] = [[folder] for folder in legacy["answer_folders"]]  # as it ran
+    for current in (rerun, again, owed):
+        assert (current["road_id"], current["checkpoint_seq"]) == (road_id, seq)
+        assert current["checkpoint"] == projected
+        assert current["detail"] == projected["detail"]  # the current words, never the sealed
+    assert owed["failure_code"] == "road.caller_step_owed"
+    assert [request["bundle_directory"] for request in owed["next_requests"].values()] == legacy[
+        "answer_folders"
+    ]
+    state = ledger.read(road_id)
+    assert state is not None and state.checkpoint == (seq, "JUDGEMENT", "briefs", legacy)
     assert admitted == [_BOOK, _PREPARATION]
+
+
+@pytest.mark.proves("product_host.a_road_admits_each_finished_step_once")
+def test_a_review_sent_in_another_folder_joins_the_books_walking_road(
+    host: Any, admitted: list[str]
+) -> None:
+    """A review of a book whose review road walks, sent with another folder (an agent's own
+    `strategy-book review --dir` beside the Host's first-use road), joins that road and names its
+    folder: one book run and one preparation. A review on another Evidence cutoff is not it."""
+    service = host()
+    _sub_agents_read(service)
+    first = _run(service, **_inputs(service, "first-use"))
+    assert (first["status"], first["step"]) == ("JUDGEMENT", "briefs"), first.get("failure_code")
+    joined = _run(service, **_inputs(service, "agent-review"))
+    assert (joined["road_id"], joined["step"]) == (first["road_id"], "briefs")
+    assert joined["road_inputs"]["bundle_directory"] == str(service.tmp_path / "first-use")
+    assert admitted == [_BOOK, _PREPARATION]
+    cutoff = (_NOW - timedelta(hours=1)).isoformat()
+    other = _run(service, wait_seconds=1, **_inputs(service, "dated", evidence_as_of=cutoff))
+    assert other["road_id"] != first["road_id"], other
 
 
 @pytest.mark.proves("product_host.a_road_admits_each_finished_step_once")
@@ -183,6 +251,8 @@ def test_a_bundle_the_road_prepares_opens_its_committee_thread_for_the_lead(
 
     # The real Analyst offer is needed even for the fixture's single bundle.
     monkeypatch.setattr(evidence_review_bundles, "ANALYST_SESSION_BYTES", 0)
+    # Lower admission's cutoff so this small packet exercises the oversized-unit route.
+    monkeypatch.setattr(evidence_review_bundles, "ANALYST_PROMPT_LIMIT", 72_000)
     monkeypatch.setenv("ALPHALATTICE_SHELL", "posix")
     monkeypatch.setenv("CODEX_THREAD_ID", "lead-thread")
     monkeypatch.delenv("CLAUDE_CODE_SESSION_ID", raising=False)
@@ -280,22 +350,87 @@ def test_a_bundle_the_road_prepares_opens_its_committee_thread_for_the_lead(
         relay = words[words.index("analyst-reads") :]
         assert relay[relay.index("--asked") + 1] == question["words"]
         relay[relay.index("--person-said") + 1] = "Yes, use subagents."
-        accepted = _lead(service, capsys, *relay)
-        assert accepted.get("analyst_reads") == "SUBAGENTS", accepted
+        other = [*relay]
+        other[other.index("--asked") + 1] = "May an Analyst read each bundle?"  # another ask
+        changed = _lead(service, capsys, *other, exits=None)
+        assert changed["failure_code"] == "person_confirmation.analyst_offer_changed", changed
+        offered = changed["next_requests"]["relay"]["person_confirmation"]
+        assert (offered["question"], offered["question_id"]) == (  # red before: no way on
+            question["words"],
+            relay[relay.index("--question-id") + 1],
+        )
+        # The goal's own question for another count stays pending beside the road's, as at a
+        # first use: the lead's relay without the road's id is the person's word on the road's.
+        session_question = {key: question[key] for key in ("words", "words_zh", "choices")}
+        store.decisions.ask(
+            "question",
+            "ANALYST_READS",
+            {**session_question, "analyst_reads_bundles": 512},
+            attended=True,
+            key=question_key(ANALYST_READS_QUESTION, str(goal["goal_id"]), "lead-thread"),
+        )
+        # Two roads gone or moved on still hold rows asking the same words: no road asks them
+        # now, so neither is eligible; were both asking, nothing would name one road (Q5).
+        twins = {**session_question, "analyst_reads_bundles": question["analyst_reads_bundles"]}
+        for road in ("cancelled-a", "cancelled-b"):
+            store.decisions.ask(
+                "question",
+                "ANALYST_READS",
+                {**twins, "road_id": road},
+                attended=True,
+                key=question_key(
+                    ANALYST_READS_QUESTION, str(goal["goal_id"]), "lead-thread", road=road
+                ),
+            )
+        at = relay.index("--question-id")
+        unnamed = PortfolioResearchOperationRequest(
+            operation="ANALYST_READS_SET",
+            analyst_reads_mode="SUBAGENTS",
+            analyst_reads_bundles=question["analyst_reads_bundles"],
+        )
+        unnamed = dataclasses.replace(
+            unnamed,
+            person_confirmation=PersonConfirmation(
+                question=question["words"],
+                question_code=ANALYST_READS_QUESTION,
+                words="Yes, use subagents.",
+                decision_hash=decision_hash(
+                    {each.name: getattr(unnamed, each.name) for each in dataclasses.fields(unnamed)}
+                ),
+            ),
+        )
+        bound = store.bound(GoalSession(vendor="codex", session_id="lead-thread"))
+        with pytest.raises(AnalystOfferChanged) as ambiguous:  # every row asked: two roads fit
+            operations.goals.relayed(unnamed, "EXTERNAL_AUTOMATION", bound, lead, lambda *_: True)
+        assert ambiguous.value.relay is None  # red before: the newest row's road was guessed
+        line = [*relay[:at], *relay[at + 2 :]]
+        printed = _lead(service, capsys, *line, view="summary")
+        accepted = printed["data"]
+        assert "output_file" not in printed
+        assert accepted.get("analyst_reads") == "SUBAGENTS", accepted  # red before: the stale one
+        assert not accepted.get("next_requests"), accepted  # red before: the switch back offered
+        assert accepted.get("next_action") == "DISPATCH_ANALYSTS", accepted
+        assert accepted["road_id"] == road_id
+        assert accepted["checkpoint"]["analyst_bundles"] == answer["checkpoint"]["analyst_bundles"]
+        assert accepted["checkpoint"]["analyst_packs"] == answer["checkpoint"]["analyst_packs"]
+        assert accepted["next_command"].startswith("spawn_agent(")
+        assert "alphalattice_evidence_analyst" in accepted["next_command"]
+        ready = roads.ledger.read(road_id)
+        assert ready.checkpoint[1:3] == ("JUDGEMENT", "briefs"), ready.checkpoint
+        _oversized_analyst_dispatch(service, capsys, monkeypatch, line, accepted)
         later = PortfolioResearchOperationRequest(
             operation="ANALYST_READS_SET",
             analyst_reads_mode="IN_SESSION",
             analyst_reads_bundles=question["analyst_reads_bundles"],
         )
-        assert operations.execute(later, caller="HUMAN")["analyst_reads"] == "IN_SESSION"
-        answer = _lead(service, capsys, *explicit)
+        standing = operations.execute(later, caller="HUMAN")
+        assert standing["analyst_reads"] == "IN_SESSION" and "checkpoint" not in standing
+        answer = accepted
     finally:
         REQUEST_PROVENANCE.reset(token)
-    assert (answer["status"], answer["step"]) == ("JUDGEMENT", "briefs"), (
-        answer.get("failure_code"),
-        answer.get("checkpoint"),
-    )
     assert answer["checkpoint"]["analyst_reads"] == "SUBAGENTS"
+    briefs = answer["checkpoint"]["analyst_bundles"]
+    assert len(briefs) == 2 and len({bundle["analyst_parent"] for bundle in briefs}) == 1
     for bundle in answer["checkpoint"]["analyst_bundles"]:
         reference = bundle_slot(str(bundle["bundle_directory"]))
         thread = committee.thread_of(store, committee.thread_id(reference))
@@ -313,14 +448,32 @@ def test_a_bundle_the_road_prepares_opens_its_committee_thread_for_the_lead(
 
     relayed = as_lead()  # red before: the road took the lead's relay of an unaccepted answer
     assert relayed["failure_code"] == "committee.message_refused:MEMBER", relayed
+    _part_bounds(service, folder)
     assert _member_submits(service, folder, "member-thread")["status"] == "ACCEPTED"
     assert _received(service, answer["road_id"]) == 1  # red before: 0, until the lead resent it
+    service.session.activity.drain_wakes()
+    waiting = roads.ledger.read(road_id)
+    assert waiting.checkpoint[:3] == (answer["checkpoint_seq"], "JUDGEMENT", "briefs")
+    premature = _execute(
+        service,
+        "AGENT_ANSWER_SUBMIT",
+        bundle_directory=str(folder.parent),
+        agent_answer={"findings": []},
+    )
+    assert premature["failure_code"] == "agent_bundle.analyst_parts_invalid", premature
     resent = as_lead()  # the thread's accepted answer, resent as `review continue` does
     assert resent["status"] == "ACCEPTED", resent
     assert _received(service, answer["road_id"]) == 1
+    token = REQUEST_PROVENANCE.set(
+        RequestProvenance("codex", "other-lead", goal_id=goal["goal_id"])
+    )
+    try:
+        _exhausted_analyst_part(service)
+    finally:
+        REQUEST_PROVENANCE.reset(token)
     for index, other in enumerate(others, 2):
         assert _member_submits(service, other, f"member-thread-{index}")["status"] == "ACCEPTED"
-    cro = _lead(service, capsys, "review", "continue", "--dir", str(folder.parent))
+    cro = _lead(service, capsys, "review", "continue", "--dir", str(folder.parent.parent))
     assert (cro["road_id"], cro["step"]) == (road_id, "analyses"), cro
     assert Path(cro["checkpoint"]["cro_bundle"]["bundle_directory"]).is_dir(), cro
     stale = _lead(service, capsys, *relay, exits=None)
@@ -333,6 +486,253 @@ def test_a_bundle_the_road_prepares_opens_its_committee_thread_for_the_lead(
         },
     }
     assert state.checkpoint[0] == cro["checkpoint_seq"]
+
+
+@pytest.mark.proves("product_host.a_briefed_answer_is_held_until_its_carry_holds")
+def test_a_briefed_preparations_keyed_answer_is_held_never_admitted_and_refused_once_unheld(
+    host: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A briefed preparation's brief is a part, so its member's keyed answer is held for the
+    road to file and admits no analysis; once no road holds its folder, it is refused."""
+    from alphalattice.control.product_host.composition.evidence_review_application import (
+        EvidenceReviewApplication,
+    )
+    from alphalattice.evidence.alternative_evidence.publication.contracts import (
+        AlternativeEvidenceAnalysisPublication,
+    )
+
+    monkeypatch.setattr(EvidenceReviewApplication, "briefed_preparation", lambda *_: True)
+    monkeypatch.setenv("ALPHALATTICE_SHELL", "posix")
+    monkeypatch.setenv("CODEX_THREAD_ID", "lead-thread")
+    monkeypatch.delenv("CLAUDE_CODE_SESSION_ID", raising=False)
+    service = host()
+    _sub_agents_read(service)
+    declaration = {
+        "title": "Review",
+        "objective": "The book's Evidence, reviewed.",
+        "kind": "RESEARCH",
+        "criteria": [{"criterion_id": "review", "text": "The review is published."}],
+    }
+    token = REQUEST_PROVENANCE.set(RequestProvenance("codex", "lead-thread"))
+    try:
+        goal = _execute(service, "GOAL_OPEN", goal_declaration=declaration, change_reason="Review")
+        assert goal["status"] == "GOAL_SAVED", goal
+        answer = _run(service, **_inputs(service, "briefed-analysts"))
+    finally:
+        REQUEST_PROVENANCE.reset(token)
+    assert (answer["status"], answer["step"]) == ("JUDGEMENT", "briefs"), answer
+    briefs = answer["checkpoint"]["analyst_bundles"]
+    parents = [Path(bundle["analyst_parent"]) for bundle in briefs]  # each brief one part
+    assert len(parents) == len(set(parents)) and all(
+        Path(bundle["bundle_directory"]).parent == parent
+        for bundle, parent in zip(briefs, parents, strict=True)
+    ), briefs
+    folder, *_ = _answer_the_briefs(service, answer["checkpoint"])
+    roads = service.session.operations.roads
+    with monkeypatch.context() as patch:  # the road read again elsewhere: nothing holds it
+        patch.setattr(roads, "holding", lambda _folder: None)
+        late = _member_submits(service, folder, "member-thread")
+    assert late["failure_code"] == "agent_bundle.analyst_part_not_held", late
+    held = _member_submits(service, folder, "member-thread")
+    assert held["status"] == "ACCEPTED", held
+    assert _received(service, answer["road_id"]) == 1
+    published = service.review.artifacts.values(
+        "analysis-publications", AlternativeEvidenceAnalysisPublication
+    )
+    assert list(published) == []  # held for the road's filing, no analysis admitted
+
+
+def _part_bounds(service: Any, folder: Path) -> None:
+    """The part says and enforces its shares of both unit limits."""
+    from alphalattice.control.product_host.composition.evidence_review_bundles import (
+        EvidenceReviewBundles,
+    )
+
+    holder = EvidenceReviewBundles(service.review)
+    parent = holder.agent_bundle(str(folder.parent))
+    limits = [holder.agent_bundle(part).analyst_limits for part in parent.analyst_parts]
+    assert sum(limit.findings for limit in limits) == 32
+    assert sum(limit.notes for limit in limits) + 2 * (len(limits) - 1) <= 2_000
+    own = holder.agent_bundle(str(folder)).analyst_limits
+    brief = (folder / "README.md").read_text("utf-8")
+    assert f"up to {own.findings} in one answer" in brief
+    assert f"at most {own.notes:,} characters" in brief
+    path = folder / "answer.json"
+    original = path.read_bytes()
+    finding = json.loads(original)["findings"][0]
+    assert own.findings < 32
+    try:
+        oversized = {
+            "findings": [finding] * own.findings + [None] * (33 - own.findings),
+            "notes": "a" * (own.notes + 1),
+        }
+        path.write_text(json.dumps(oversized), encoding="utf-8")
+        said = _member_submits(service, folder, "member-thread")
+        assert said["status"] == "CORRECT", said
+        problems = [problem["text"] for problem in said["problems"]]
+        assert len(problems) == 2, problems
+        assert any(f"the first {own.findings} are read" in text for text in problems)
+        assert any(f"longer than {own.notes} characters" in text for text in problems)
+    finally:
+        path.write_bytes(original)
+
+
+def _exhausted_analyst_part(service: Any) -> None:
+    """A terminal part stops the unit while the other part still has no answer."""
+    _sub_agents_read(service)
+    begun = _run(service, **_inputs(service, "exhausted-analysts"))
+    first, second = begun["checkpoint"]["analyst_bundles"]
+    # Two real parts, each measured by the Host, share one Analyst: without their measure the
+    # road would give each its own.
+    assert begun["checkpoint"]["analyst_packs"] == [
+        [first["bundle_directory"], second["bundle_directory"]]
+    ]
+    folder = Path(first["bundle_directory"])
+    other = Path(second["answer_file"])
+    path = folder / "answer.json"
+    tasks = {task.task_id for task in service.registry.tasks()}
+    for number in range(3):
+        path.write_text(json.dumps({"findings": [number]}), encoding="utf-8")
+        result = _member_submits(service, folder, "exhausted-member")
+        assert result["status"] == ("CORRECT" if number < 2 else "REFUSED"), result
+    assert result["failure_code"] == "agent_bundle.analyst_part_corrections_spent", result
+    # The stored terminal verdict remains enough after the answer file changes.
+    path.write_text('{"findings": []}', encoding="utf-8")
+    service.session.activity.drain_wakes()
+    refused = _run(service, road_id=begun["road_id"])
+    assert (refused["status"], refused.get("step"), refused.get("failure_code")) == (
+        "REFUSED",
+        "analyses",
+        "agent_bundle.analyst_part_corrections_spent",
+    ), refused
+    assert not other.exists()
+    assert {task.task_id for task in service.registry.tasks()} == tasks
+
+
+@pytest.mark.proves("product_host.a_first_use_briefs_its_date_beside_its_book")
+def test_a_book_correction_keeps_the_date_briefed_beside_it(tmp_path: Path) -> None:
+    """A book answer asked to correct holds the road at the whole pool, the date's brief and
+    its preparation kept, so the date's answer and its check survive the correction."""
+    from alphalattice.control.product_host.composition import evidence_road
+    from alphalattice.control.product_host.composition.roads import RoadWalk
+
+    bundles: list[dict[str, Any]] = [
+        {"unit": "u01", "bundle_directory": str(tmp_path / "analyst-u01")},
+        {"unit": "u04", "bundle_directory": str(tmp_path / "date" / "analyst-u04"), "date": True},
+    ]
+    inbox = {}
+    for bundle in bundles:
+        folder = Path(bundle["bundle_directory"])
+        folder.mkdir(parents=True)
+        (folder / "answer.json").write_text(json.dumps({"findings": []}), encoding="utf-8")
+        digest = folder_answer(str(folder))
+        assert digest is not None
+        inbox[bundle_directory_key(str(folder))] = digest[1]
+    sent: list[str] = []
+
+    class _Filing:  # the owner asks the book's answer to correct a named item
+        operations = SimpleNamespace(review=None)
+        steps = ()
+
+        def send(self, _step: str, document: dict[str, Any]) -> dict[str, Any]:
+            sent.append(Path(document["bundle_directory"]).name)
+            return {"status": "CORRECT", "agent_role": "ANALYST", "problems": [{"text": "x"}]}
+
+    held = {"analyst_bundles": bundles, "book_listings": ["L-u01"], "early_date_task": "prep"}
+    walk = RoadWalk({"book_task_id": "book"}, _Filing(), held=held, inbox=inbox)
+    stopped = evidence_road._analyses(walk)
+    assert stopped is not None and stopped["status"] == "REVIEW_ANSWERS_NEED_CORRECTION", stopped
+    assert sent == ["analyst-u01"]  # the book's alone is filed
+    kept = evidence_road._refs(stopped)
+    assert kept["analyst_bundles"] == bundles and kept["early_date_task"] == "prep", kept
+
+
+@pytest.mark.proves("product_host.a_first_use_filing_stops_at_a_spent_part")
+def test_a_first_use_filing_stops_at_a_spent_part_before_its_unit_completes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A part whose corrections are spent stops a first use's filing at once, while its sibling
+    part and the other unit still read; once every unit is in, each part's settled answer is
+    read once and each answer once, as the filing sends it."""
+    from alphalattice.control.product_host.composition import evidence_road
+    from alphalattice.control.product_host.composition.roads import RoadWalk
+    from alphalattice.protocols.actor_execution.answers import AnswerVerdict
+
+    parent = tmp_path / "analyst-u01"
+    parts = [parent / "part-01", parent / "part-02"]
+    bundles: list[dict[str, Any]] = [
+        {"unit": "u01", "bundle_directory": str(part), "analyst_parent": str(parent)}
+        for part in parts
+    ]
+    bundles.append({"unit": "u02", "bundle_directory": str(tmp_path / "analyst-u02")})
+    spent = SimpleNamespace(verdict=AnswerVerdict.DONE, answer_digest="d", record_hash="r")
+
+    settled: list[Any] = []
+
+    class _Parts:  # the owner's read of a part and its settled answer
+        def __init__(self, _review: Any) -> None:
+            pass
+
+        def agent_bundle(self, _folder: str) -> Any:
+            keys = tuple(bundle_directory_key(str(part)) for part in parts)
+            return SimpleNamespace(submission="s", analyst_issuers=("A",), analyst_parts=keys)
+
+        def settled_analyst_part(self, part: Any) -> Any:
+            settled.append(part)
+            return spent
+
+    class _Filing:  # the road's chain as a filing meets it: each answer accepted
+        def __init__(self) -> None:
+            self.operations = SimpleNamespace(review=None)
+            self.sent: list[str] = []
+
+        def send(self, _step: str, document: dict[str, Any]) -> dict[str, Any]:
+            self.sent.append(str(document["bundle_directory"]))
+            book = {"operation": "EVIDENCE_CRO"}
+            return {"status": "ACCEPTED", "agent_role": "ANALYST", "next_requests": {"book": book}}
+
+        def followed(self, _step: str, _body: Any) -> None:
+            return None
+
+        def offered(self, body: dict[str, Any], name: str) -> Any:
+            return body["next_requests"].get(name)
+
+    monkeypatch.setattr(evidence_road, "EvidenceReviewBundles", _Parts)
+    chain = _Filing()
+    walk = RoadWalk(
+        {"book_task_id": "book"},
+        chain,
+        held={"analyst_bundles": bundles},
+        inbox={bundle_directory_key(str(parts[0])): "d"},
+    )
+    stopped = evidence_road._analyses(walk)
+    assert stopped is not None and stopped["failure_code"] == (
+        "agent_bundle.analyst_part_corrections_spent"
+    ), stopped
+
+    inbox = {}
+    for bundle in bundles:  # every unit in, each part's answer settled
+        folder = Path(bundle["bundle_directory"])
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / "answer.json").write_text(json.dumps({"findings": []}), encoding="utf-8")
+        digest = folder_answer(str(folder))
+        assert digest is not None
+        inbox[bundle_directory_key(str(folder))] = digest[1]
+    spent = SimpleNamespace(
+        verdict=AnswerVerdict.ACCEPTED, answer_digest=digest[1], record_hash="r"
+    )
+    read_bytes, reads = Path.read_bytes, []
+
+    def counted(path: Path) -> bytes:
+        reads.extend([str(path.parent)] if path.name == "answer.json" else [])
+        return read_bytes(path)
+
+    monkeypatch.setattr(Path, "read_bytes", counted)
+    settled.clear()
+    assert evidence_road._analyses(dataclasses.replace(walk, inbox=inbox)) is None
+    assert len(settled) == len(parts)  # each part's settled answer read once
+    assert sorted(reads) == sorted(b["bundle_directory"] for b in bundles)  # each answer once
+    assert sorted(chain.sent) == sorted([str(parent), str(tmp_path / "analyst-u02")])
 
 
 @pytest.mark.proves("product_host.a_road_admits_each_finished_step_once")
@@ -486,6 +886,9 @@ def test_a_preparation_replaced_outside_the_road_is_read_and_its_held_folder_ref
 
 def _answer_the_briefs(service: Any, held: dict[str, Any]) -> list[Path]:
     """Each Analyst's answer, written to its bundle's answer file by the planted analyst."""
+    from alphalattice.control.product_host.composition.evidence_review_bundles import (
+        EvidenceReviewBundles,
+    )
     from tests.alternative_evidence_desk.planted_corpus import _CitingActor
 
     adapter = service.review.evidence_task_adapter
@@ -496,6 +899,12 @@ def _answer_the_briefs(service: Any, held: dict[str, Any]) -> list[Path]:
         packet = adapter.prepared_packet(task, now=service.review.clock(), unit_id=bundle["unit"])
         folder = Path(bundle["bundle_directory"])
         answer = actor(packet=packet).answer.model_dump(mode="json")
+        if bundle.get("analyst_parent"):
+            brief = EvidenceReviewBundles(service.review).agent_bundle(str(folder))
+            answer["findings"] = [
+                item for item in answer["findings"] if item["issuer"] in brief.analyst_issuers
+            ]
+            answer["read"] = ["README.md"]
         (folder / "answer.json").write_text(json.dumps(answer), encoding="utf-8")
         folders.append(folder)
     return folders
@@ -838,12 +1247,13 @@ def _lead(
     *words: str,
     exits: int | None = 0,
     during: Any = None,
+    view: str = "full",
 ) -> dict[str, Any]:
     """One command a lead with no history runs as the skill words it, through the real CLI and
     the Host's HTTP door, while the Host's own Tasks and wakes run, and `during` once it runs."""
     from alphalattice.interface.local_application.cli import main
 
-    line = ["--workspace", str(service.session.workspace), "--view", "full", *words]
+    line = ["--workspace", str(service.session.workspace), "--view", view, *words]
     ended: list[int] = []
     worker = threading.Thread(target=lambda: ended.append(main(line, serve=lambda _: 99)))
     worker.start()
@@ -855,9 +1265,62 @@ def _lead(
         service.session.activity.drain_wakes()
         worker.join(0.2)
     assert not worker.is_alive(), words
-    printed = json.loads(capsys.readouterr().out)
+    output = capsys.readouterr().out
+    printed = json.loads(output)
+    if view == "summary" and printed.get("next_action") == "DISPATCH_ANALYSTS":
+        assert b"spawn_agent(" in output.encode()[:2048] and len(output) < 30_000
     assert exits is None or ended == [exits], printed
-    return printed["data"]
+    return printed if view == "summary" else printed["data"]
+
+
+def _oversized_analyst_dispatch(
+    service: Any,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+    line: list[str],
+    accepted: dict[str, Any],
+) -> None:
+    """Exercise the accepted reply at the CLI boundary without preparing forty briefs."""
+    from alphalattice.interface.local_application.client import LocalResearchClient
+
+    workspace = service.session.workspace
+    folders = [str(workspace / "output" / ("x" * 190) / f"analyst-{i:02}") for i in range(40)]
+    bundles = [
+        {"bundle_directory": folder, "answer_file": str(Path(folder) / "answer.json")}
+        for folder in folders
+    ]
+    checkpoint = {
+        **accepted["checkpoint"],
+        "analyst_bundles": bundles,
+        "answer_folders": folders,
+        "analyst_packs": [folders[i : i + 2] for i in range(0, len(folders), 2)],
+    }
+    whole = accepted | {"checkpoint": checkpoint}
+    raw = json.dumps(whole).encode()
+    assert len(raw) > 30_000
+
+    def exchange(_client, document):
+        assert document["operation"] == "ANALYST_READS_SET"
+        return whole, raw
+
+    with monkeypatch.context() as patch:
+        patch.setattr(LocalResearchClient, "exchange", exchange)
+        summary = _lead(service, capsys, *line, view="summary")
+    file = Path(summary["full_answer"]["file"])
+    assert file == Path(summary["output_file"]) and file.is_relative_to(workspace / "output")
+    assert file.read_bytes() == raw
+    saved = _lead(
+        service,
+        capsys,
+        "answer",
+        "show",
+        "--file",
+        str(file),
+        "--section",
+        "checkpoint.analyst_packs",
+        view="summary",
+    )
+    assert saved["data"]["value"] == checkpoint["analyst_packs"]
 
 
 def _run_line(answer: dict[str, Any]) -> list[str]:
@@ -920,8 +1383,9 @@ def _sub_agents_answer(service: Any, held: dict[str, Any]) -> None:
 
 
 @pytest.mark.proves("product_host.a_lead_drives_a_review_in_three_road_runs")
+@pytest.mark.parametrize("opening", [False, True])
 def test_a_literal_follower_drives_a_first_day_review_to_its_publication(
-    host: Any, monkeypatch: pytest.MonkeyPatch
+    host: Any, monkeypatch: pytest.MonkeyPatch, opening: bool
 ) -> None:
     """A lead that only sends each answer's next requests, its readers answering keyed, reaches
     the published review with no resend and no checkpoint answered twice."""
@@ -936,13 +1400,18 @@ def test_a_literal_follower_drives_a_first_day_review_to_its_publication(
     declaration = {
         "title": "Review",
         "objective": "The book's Evidence, reviewed.",
-        "kind": "RESEARCH",
+        "kind": "FIRST_USE" if opening else "RESEARCH",
         "criteria": [{"criterion_id": "review", "text": "The review is published."}],
     }
     token = REQUEST_PROVENANCE.set(RequestProvenance("codex", "lead-thread"))
     try:
         goal = _execute(service, "GOAL_OPEN", goal_declaration=declaration, change_reason="Review")
         assert goal["status"] == "GOAL_SAVED", goal
+        standing = next(
+            (q for q in goal.get("person_questions", []) if q["code"] == "review.analyst_reads"),
+            None,
+        )
+        assert bool(standing) is opening
         road = {**_inputs(service, "follower-analysts"), "wait_seconds": 20}
         answer = _sent(service, "ROAD_RUN", road)  # the approval `strategy-book review` sends
         seen: list[tuple[Any, ...]] = []
@@ -960,6 +1429,9 @@ def test_a_literal_follower_drives_a_first_day_review_to_its_publication(
                 assert request["operation"] != "AGENT_ANSWER_SUBMIT", ("a resend", answer)
                 if (said := fields.get("person_confirmation")) is not None:  # the relay's template
                     fields["analyst_reads_mode"] = fields["analyst_reads_mode"] or "SUBAGENTS"
+                    if standing is not None:
+                        fields["analyst_reads_bundles"] = standing["analyst_reads_bundles"]
+                        said = {"question_code": standing["code"], "question": standing["words"]}
                     line = {**request, **fields}
                     del line["person_confirmation"]
                     words = "Use sub-agents."  # the person's own, as the CLI binds them
@@ -1215,12 +1687,21 @@ def test_road_run_keeps_an_explicit_wait_seconds_as_its_cap(
     running answers at that cap, not at the command's own."""
     run = {"operation": "ROAD_RUN", "road_id": "r1"}
     door = _RoadDoor(tmp_path, {"status": "STILL_RUNNING", "next_requests": {"run": run}})
-    now = [0.0]  # the command's clock, moved only by its spacing: never the wall clock
+    now = [0.0]  # only the Host's blocking read moves the command's clock
     monkeypatch.setattr(client, "time", SimpleNamespace(monotonic=lambda: now[0]))
-    monkeypatch.setattr(client, "spaced", lambda began, deadline: now.__setitem__(0, now[0] + 5))
+    held = door.request
+
+    def running(document: dict[str, Any], timeout: float | None = None) -> dict[str, Any]:
+        answer = held(document, timeout)
+        assert timeout is not None
+        now[0] += timeout  # the bounded reply uses its margin too
+        return answer
+
+    monkeypatch.setattr(door, "request", running)
+    monkeypatch.setattr(client, "spaced", lambda *_: pytest.fail("the Road Host owns the wait"))
     answer = client.road_run(cast(Any, door), {**run, "wait_seconds": 0.5}, 3600.0)
     assert answer["wait_status"] == "MAX_WAIT_REACHED", answer
-    assert len(door.sent) == 1, len(door.sent)  # one read: past the cap at the first spacing
+    assert now[0] == 0.5 and len(door.sent) == 1, door.sent
     assert door.timeouts == [0.5], door.timeouts  # its reply margin inside the cap, never past it
     # A checkpoint published in the last interval, inside the cap, is still read and returned.
     door = _RoadDoor(tmp_path, {"status": "STILL_RUNNING", "next_requests": {"run": run}})
@@ -1233,15 +1714,15 @@ def test_road_run_keeps_an_explicit_wait_seconds_as_its_cap(
         return answer if ends < 17.0 else {"status": "JUDGEMENT", "road_id": "r1"}
 
     monkeypatch.setattr(door, "request", published_at_17)
-    monkeypatch.setattr(client, "spaced", lambda began, deadline: None)
     answer = client.road_run(cast(Any, door), {**run, "wait_seconds": 20}, 3600.0)
     assert answer["status"] == "JUDGEMENT" and now[0] == 17.0, answer
     assert [each["wait_seconds"] for each in door.sent] == [15.0, 5.0], door.sent
 
 
 @pytest.mark.proves("product_host.a_lead_drives_a_review_in_three_road_runs")
+@pytest.mark.parametrize("located_ended", [None, "ENDED"])
 def test_review_continue_reads_another_packages_activation_offer_after_the_road_publishes(
-    tmp_path: Path,
+    tmp_path: Path, located_ended: str | None
 ) -> None:
     """A road's published review is read by its recorded hashes and keeps its Evidence, its dated
     committee and the activation offer of whatever package `review continue --package` names."""
@@ -1249,7 +1730,7 @@ def test_review_continue_reads_another_packages_activation_offer_after_the_road_
     refs["publication"] = {"review_publication_hash": "blake3:review"}
     refs["publication"]["subject"] = {"update_task_id": "u1"}  # a dated review's selector
     published = {"status": "ENDED", "checkpoint": {"status": "REVIEW_PUBLISHED", **refs}}
-    door, other = _RoadDoor(tmp_path / "cro", published), "another-strategy"
+    door, other = _RoadDoor(tmp_path / "cro", published, ended=located_ended), "another-strategy"
     door.awaited = []
     activate = {"operation": "ACTIVATE", "strategy_package_id": other}
     door.offer = {"activation": {"next_requests": {"activate": activate}}}
@@ -1259,11 +1740,20 @@ def test_review_continue_reads_another_packages_activation_offer_after_the_road_
         "next_action": "CONVENE_THE_COMMITTEE",
         "next_requests": {"committee": convene},
     }
+    (tmp_path / "cro").mkdir()
+    (tmp_path / "cro" / "answer.json").write_text("{}", encoding="utf-8")
     args = SimpleNamespace(bundle_root=tmp_path / "cro", cro_root=None, max_wait=None)
     args.strategy_package_id = other
     answer = client._continue_steps(cast(Any, door), args)
     assert "road_inputs" not in door.sent[0], door.sent[0]  # located by the folder alone
-    read = next(each for each in door.sent if each["operation"] == "EVIDENCE_CRO")
+    assert [each["operation"] for each in door.sent] == [
+        "ROAD_PROPOSE",
+        "ROAD_RUN",
+        "EVIDENCE_CRO",
+        "CONTROLS",
+    ]
+    assert door.sent[1]["road_id"] == "r1"
+    read = door.sent[2]
     hashes = (read["update_task_id"], read["review_publication_hash"])
     assert hashes == ("u1", "blake3:review"), read
     assert door.sent[-1]["strategy_package_id"] == other, door.sent[-1]
@@ -1279,25 +1769,19 @@ def test_review_continue_reads_another_packages_activation_offer_after_the_road_
 def test_review_continue_answers_a_cancelled_roads_end_and_hands_a_completed_one_to_the_review(
     tmp_path: Path, ended: str
 ) -> None:
-    """On a folder whose road was cancelled, `review continue` answers that road's end and sends
-    nothing on; on one whose road completed, the review's own continue answers."""
+    """Read a named road's end once and leave the answer files in their folders."""
     root = tmp_path / "analysts"
     door = _RoadDoor(root, {"status": "ENDED", "outcome": ended, "road_id": "r1"}, ended=ended)
     for folder in door.awaited:
         folder.mkdir(parents=True)
         (folder / "answer.json").write_text("{}", encoding="utf-8")
-    args = SimpleNamespace(bundle_root=root, cro_root=None, strategy_package_id=None)
-    args.max_wait = None
-    try:
-        answer = client._continue_steps(cast(Any, door), args)
-    except client.LocalResearchClientError as error:  # the review's own continue, standalone
-        answer = {"status": "REFUSED", "detail": str(error)}
-    operations = [each["operation"] for each in door.sent]
-    if ended == "CANCELLED":
-        assert operations == ["ROAD_PROPOSE", "ROAD_RUN"], operations  # its end, nothing filed
-        assert answer["outcome"] == "CANCELLED", answer
-    else:
-        assert "ROAD_RUN" not in operations, operations  # the review's own continue answers
+    args = SimpleNamespace(
+        bundle_root=root, cro_root=tmp_path / "unused", strategy_package_id=None, max_wait=None
+    )
+    answer = client._continue_steps(cast(Any, door), args)
+    assert [each["operation"] for each in door.sent] == ["ROAD_PROPOSE", "ROAD_RUN"]
+    assert "road_inputs" not in door.sent[-1], door.sent[-1]
+    assert answer == door.run
 
 
 class _ScriptedHost:
@@ -1305,7 +1789,10 @@ class _ScriptedHost:
     a book of three holdings, a date's update whose positions change one, and an Evidence owner
     that carries each issuer an earlier filed analysis read, as its coverage does, by issuer:
     each issuer is held by its own listing unless `moved` names another for the date, and has a
-    new filing at the date when `filed` names it."""
+    new filing at the date when `filed` names it. A date prepared while the book's packets are
+    briefed (`BRIEFED`) counts their issuers as read, and stays the date's preparation while each
+    issuer it carried is read by a filed answer; one whose answer read nothing (`skipped`) sends
+    the date to a preparation of its own."""
 
     def __init__(
         self,
@@ -1314,6 +1801,7 @@ class _ScriptedHost:
         date: set[str],
         moved: dict[str, str],
         filed: set[str],
+        skipped: set[str],
     ) -> None:
         self.workspace_session = SimpleNamespace(
             workspace=workspace, task_control_registry=SimpleNamespace(workspace_id="ws")
@@ -1334,7 +1822,10 @@ class _ScriptedHost:
             "result_hash": {issuer: [f"L-{issuer}"] for issuer in book},
             "update_task_id": {issuer: [moved.get(issuer, f"L-{issuer}")] for issuer in date},
         }
-        self.states = {self.book: "SUCCEEDED", self.update: "RUNNING"}
+        self.install = str(uuid4())  # the first use's Evidence install
+        self.states = {self.book: "SUCCEEDED", self.update: "RUNNING", self.install: "SUCCEEDED"}
+        self.started: dict[str, str | None] = dict.fromkeys(self.states, "2026-12-07T20:00:00Z")
+        self.stops: dict[str, dict[str, Any]] = {}  # a stopped Task's own words and way on
         self.dispatcher = SimpleNamespace(
             status=lambda task: SimpleNamespace(lifecycle=TaskLifecycle(self.states[str(task)]))
         )
@@ -1344,7 +1835,24 @@ class _ScriptedHost:
         self.briefed: list[tuple[str, str]] = []  # (subject, issuer) per Analyst bundle
         self.folders: dict[str, tuple[dict[str, str], str]] = {}
         self.sent: list[str] = []
+        self.previewed: list[str] = []  # each Evidence preview's subject kind
         self.observer: Any = None
+        self.unread = False  # the update's readback refused
+        self.skipped = skipped
+        self.early_carried: set[str] | None = None  # what the date briefed beside the book carried
+        self.preparations = 0
+        self.review = SimpleNamespace(briefed_by=self._briefed_by)
+        self.standing: int | None = None  # the person's answer: read here, up to this many
+        self.asked: list[int] = []  # each reading choice asked, by its count of bundles
+
+    def _briefed_by(self, task: str) -> Any:
+        """The book's packets as their analyses will read them once filed: one filing each."""
+        from alphalattice.evidence.alternative_evidence.runtime.reuse import BriefedReadings
+
+        book = self.holdings["result_hash"]
+        read_as_of = datetime(2026, 12, 7, 21, tzinfo=UTC)
+        requests = {issuer: "blake3:" + "e" * 64 for issuer in book}
+        return BriefedReadings(read_as_of, {i: frozenset({f"F-{i}"}) for i in book}, requests)
 
     def _subject(self, request: Any) -> dict[str, str]:
         if request.update_task_id:
@@ -1359,12 +1867,14 @@ class _ScriptedHost:
         from alphalattice.control.product_host.composition.evidence_review_application import (
             CARRIED_LISTINGS,
         )
+        from alphalattice.evidence.alternative_evidence.runtime.reuse import BRIEFED
 
-        held, left = CARRIED_LISTINGS.get(), []
+        held, left, briefed = CARRIED_LISTINGS.get(), [], BRIEFED.get()
+        read = self.read | (set() if briefed is None else set(briefed.accessions))
         for issuer in sorted(self.holdings[kind]):
-            if issuer in self.read and held is None and issuer in self.filed:
+            if issuer in read and held is None and issuer in self.filed:
                 self.partial.append(issuer)
-            elif issuer in self.read and (
+            elif issuer in read and (
                 held is None
                 or (set(self.listings[kind][issuer]) <= held and issuer not in self.filed)
             ):
@@ -1372,15 +1882,34 @@ class _ScriptedHost:
             left.append(issuer)
         return left
 
+    def _prepared(self, kind: str, left: list[str]) -> str:
+        """The preparation's Task: the date's briefed one again while what it carried is read."""
+        from alphalattice.evidence.alternative_evidence.runtime.reuse import BRIEFED
+
+        if kind == "result_hash":
+            return "prep-book"
+        if BRIEFED.get() is not None:
+            self.early_carried = self.holdings[kind] - set(left)
+            return "prep-date-briefed"
+        if self.early_carried is not None and self.early_carried <= self.read:
+            return "prep-date-briefed"
+        self.preparations += 1
+        return f"prep-date-{self.preparations}"
+
     def execute(self, request: Any, caller: str = "HUMAN") -> dict[str, Any]:
         operation = request.operation
         self.sent.append(operation)
         match operation:
             case "STATUS":
                 task = str(request.task_id)
-                return {"status": "TASK", "task_id": task, "lifecycle": self.states[task]}
+                body = {"status": "TASK", "task_id": task, "lifecycle": self.states[task]}
+                return {**body, "running_since": self.started[task], **self.stops.get(task, {})}
+            case "RESEARCH_UPDATE_PLAN":
+                return {"status": "PLANNED"}
             case "RESULTS":
                 return {"results": [{"task_id": self.book, "result_hash": "blake3:" + "b" * 64}]}
+            case "RESEARCH_UPDATE_READBACK" if self.unread:
+                return {"status": "REFUSED", "failure_code": "research_update.not_installed"}
             case "REPORT" | "RESEARCH_UPDATE_READBACK":
                 subject = (
                     dict(self.dated)
@@ -1390,6 +1919,8 @@ class _ScriptedHost:
                 offers = {"operation": "EVIDENCE_PREVIEW", **subject}
                 return {
                     "status": operation,
+                    "summary": {"positions_count": 2, "top_holdings": [{"name": "TXN"}]},
+                    "exit_rows": [{"name": "PODD"}],
                     "strategy_package_id": "BAL",
                     "update": {"target_session": "2026-12-07"},
                     "review_selector": subject,
@@ -1400,6 +1931,7 @@ class _ScriptedHost:
                 }
             case "EVIDENCE_PREVIEW":
                 subject = self._subject(request)
+                self.previewed.append(next(iter(subject)))
                 prepare = {"operation": "EVIDENCE_PREPARE", **subject}
                 kind = next(iter(subject))
                 packing = {
@@ -1413,10 +1945,11 @@ class _ScriptedHost:
                 }
             case "EVIDENCE_PREPARE":
                 subject = self._subject(request)
-                left = self._left(next(iter(subject)))
+                left = self._left(kind := next(iter(subject)))
                 bundle = {"operation": "AGENT_BUNDLE_PREPARE", "agent_role": "ANALYST", **subject}
                 return {
                     "status": "EVIDENCE_PREPARED",
+                    "task_id": self._prepared(kind, left),
                     "evidence_as_of": "2026-12-07T21:00:00+00:00",
                     "next_requests": {
                         f"analyst_bundle_{issuer.lower()}": {**bundle, "evidence_unit_id": issuer}
@@ -1434,11 +1967,16 @@ class _ScriptedHost:
                     "files": [{"name": "README.md", "text": f"Read {unit}.\n"}],
                 }
             case "ANALYST_READS":
-                return {"status": "ANALYST_READS", "analyst_reads": "SUBAGENTS"}
+                self.asked.append(request.analyst_reads_bundles)
+                here = self.standing is not None and request.analyst_reads_bundles <= self.standing
+                return {
+                    "status": "ANALYST_READS",
+                    "analyst_reads": "IN_SESSION" if here else "SUBAGENTS",
+                }
             case "AGENT_ANSWER_SUBMIT":
                 subject, unit = self.folders[os.path.normcase(str(request.bundle_directory))]
                 role = "CRO" if unit == "CRO" else "ANALYST"
-                if role == "ANALYST":
+                if role == "ANALYST" and str(unit) not in self.skipped:
                     self.read.add(str(unit))
                 receipt = {"review_publication_hash": "blake3:" + "c" * 64} if role == "CRO" else {}
                 return {
@@ -1467,7 +2005,7 @@ class _ScriptedHost:
 @pytest.fixture
 def scripted(tmp_path: Path) -> Iterator[Any]:
     """The real Roads owner over a scripted Host, its walks on threads of their own as the
-    activity's wake thread runs them."""
+    activity's wake thread runs them, each joined before the Host's log closes."""
     from alphalattice.control.product_host.composition.evidence_road import EVIDENCE_REVIEW
     from alphalattice.control.product_host.composition.roads import RoadLedger
     from alphalattice.foundation.data_layer import create_data_root
@@ -1478,46 +2016,58 @@ def scripted(tmp_path: Path) -> Iterator[Any]:
         date: set[str],
         moved: dict[str, str] | None = None,
         filed: set[str] | None = None,
+        skipped: set[str] | None = None,
     ) -> tuple[_ScriptedHost, Roads]:
-        host = _ScriptedHost(tmp_path / "ws", book, date, moved or {}, filed or set())
+        host = _ScriptedHost(
+            tmp_path / "ws", book, date, moved or {}, filed or set(), skipped or set()
+        )
         roads = Roads(host, (EVIDENCE_REVIEW,), frozenset({TaskLifecycle.RUNNING}))
         roads.ledger = RoadLedger("ws", log=lambda: log)
-        host.observer = SimpleNamespace(
-            queue_road_advance=lambda road: threading.Thread(
-                target=roads.advance, args=(road,)
-            ).start(),
-            queue_road_wake=lambda *_: None,
-        )
+
+        def advance(road: str) -> None:
+            walks.append(threading.Thread(target=roads.advance, args=(road,)))
+            walks[-1].start()
+
+        host.observer = SimpleNamespace(queue_road_advance=advance, queue_road_wake=lambda *_: None)
         return host, roads
 
+    walks: list[threading.Thread] = []
     (tmp_path / "ws").mkdir()
     create_data_root(tmp_path / "root")
     with HostLog.open(tmp_path / "root") as log:
         yield start
+        for walk in walks:
+            walk.join(30)
 
 
-def _read_and_send(roads: Roads, answer: dict[str, Any]) -> None:
+def _read_and_send(roads: Roads, answer: dict[str, Any], filed: set[str] | None = None) -> None:
     """Each brief's reader writes its answer and sends it into the road, as `bundle submit`
-    does for a road's folder."""
+    does for a road's folder; with `filed`, the units the Host filed, each answer is filed
+    alone before the next is sent."""
     held = answer["checkpoint"]
     folders = [b["bundle_directory"] for b in held.get("analyst_bundles") or []]
     folders = folders or [held["cro_bundle"]["bundle_directory"]]
-    for folder in folders:
+    for count, folder in enumerate(folders, 1):
         (Path(folder) / "answer.json").write_text(json.dumps({"read": folder}), encoding="utf-8")
         digest = folder_answer(folder)
         assert digest is not None
         assert roads.receive(answer["road_id"], answer["checkpoint_seq"], folder, digest[1], {})
+        deadline = time.monotonic() + 20
+        while filed is not None and len(filed) < count:
+            assert time.monotonic() < deadline, (count, filed)  # filed as its unit completes
+            time.sleep(0.05)
 
 
-def _approve(roads: Roads, folder: Path, book: str) -> dict[str, Any]:
+def _approve(roads: Roads, folder: Path, book: str, *, wait_seconds: float = 20) -> dict[str, Any]:
     """The Host's approval at the activation: the road bound to the activated book alone."""
     given = {"strategy_package_id": "BAL", "bundle_directory": str(folder), "book_task_id": book}
     return roads.run(
         road="evidence-review", given=given, road_id=None, decision=None, checkpoint=None,
-        wake=None, wait_seconds=20, caller="EXTERNAL_AUTOMATION",
+        wake=None, wait_seconds=wait_seconds, caller="EXTERNAL_AUTOMATION",
     )  # fmt: skip
 
 
+_MISMATCH: Final = "product_host.evidence_review_update_publication_mismatch"
 _SAME: Final = {"u01", "u02", "u03"}
 _ONE_CHANGED: Final = {"u01", "u02", "u04"}
 _READ_AGAIN: Final = ["briefs", "date", "date_analyses"]
@@ -1545,18 +2095,39 @@ def test_a_first_use_review_reads_its_book_beside_the_update_and_rereads_only_wh
     held: bool,
     rebriefed: list[str],
 ) -> None:
-    """A lead sending only run requests gets the book's briefs before the update publishes,
-    then only the changed holding's, and the CRO's on the date's book to the published review."""
+    """The book prepares while the update waits. Briefs cover the book and the changed dated
+    holdings once it publishes, then the CRO's dated judgment leads to publication."""
     host, roads = scripted({"u01", "u02", "u03"}, date, **changes)
-    answer = _approve(roads, tmp_path / "ws" / "review", host.book)
+    answer = _approve(roads, tmp_path / "ws" / "review", host.book, wait_seconds=1)
+    road = answer["road_id"]
+    assert answer["status"] == "STILL_RUNNING" and not host.briefed and not host.asked
+    if not held:
+        assert roads.given(road, {"update_task_id": host.update}) is None
+        running = _ran(roads, road, None, wait_seconds=1)
+        assert running["status"] == "STILL_RUNNING" and not host.briefed and not host.asked
+    assert "RESEARCH_UPDATE_READBACK" not in host.sent
+    host.states[host.update] = "SUCCEEDED"
+    if held:  # the update is handed over only once the data is ready
+        assert roads.given(road, {"update_task_id": host.update}) is None
+    else:
+        roads.task_moved(host.update)
+    answer = _ran(roads, road, None)
     assert (answer["status"], answer["step"]) == ("JUDGEMENT", "briefs"), (
         answer.get("failure_code"),
         answer.get("checkpoint"),
     )
-    assert host.briefed == [("result_hash", unit) for unit in ("u01", "u02", "u03")]
-    if not held:  # admitted beside the book: the road is handed it while it runs
-        assert roads.given(answer["road_id"], {"update_task_id": host.update}) is None
-    seen = [answer["step"]]
+    assert [unit for kind, unit in host.briefed if kind == "result_hash"] == ["u01", "u02", "u03"]
+    book_previews = host.previewed.count("result_hash")
+    refs = answer["checkpoint"]
+    book_bundles = [b for b in refs["analyst_bundles"] if not b.get("date")]
+    book_answer = {**answer, "checkpoint": {**refs, "analyst_bundles": book_bundles}}
+    _read_and_send(roads, book_answer, host.read)
+    roads.advance(road)  # finish the Host's walk before reading the active checkpoint
+    answer = _ran(roads, road, None)
+    assert (answer["status"], answer["step"]) == ("JUDGEMENT", "date"), answer
+    again = roads.given(road, {"update_task_id": str(uuid4())})
+    assert again is not None and again["failure_code"] == "road.input_used"
+    seen = ["briefs", "date"]
     for _turn in range(6):
         if held and "cro_bundle" in answer["checkpoint"]:  # as a road stored before it kept the
             refs = {**answer["checkpoint"], "book": {}}  # update's selector left it: read again
@@ -1565,20 +2136,6 @@ def test_a_first_use_review_reads_its_book_beside_the_update_and_rereads_only_wh
             answer = {**answer, "checkpoint_seq": seq, "next_requests": {"run": run}}
         _read_and_send(roads, answer)
         run = answer["next_requests"]["run"]
-        if seen == ["briefs"]:  # its answers filed, the road waits on the update's publication
-            deadline = time.monotonic() + 20
-            while host.read != {"u01", "u02", "u03"} and time.monotonic() < deadline:
-                time.sleep(0.05)
-            assert "RESEARCH_UPDATE_READBACK" not in host.sent
-            host.states[host.update] = "SUCCEEDED"
-            if held:  # admitted at its data-ready time, its Task's end already known
-                assert roads.given(run["road_id"], {"update_task_id": host.update}) is None
-                deadline = time.monotonic() + 20  # the hand-over alone moves it, no run read
-                while ("update_task_id", "u04") not in host.briefed:
-                    assert time.monotonic() < deadline, host.briefed
-                    time.sleep(0.05)
-            else:
-                roads.task_moved(host.update)
         answer = roads.run(
             road=None, given=None, road_id=run["road_id"], decision=None,
             checkpoint=run["road_checkpoint"], wake=None, wait_seconds=20,
@@ -1591,14 +2148,194 @@ def test_a_first_use_review_reads_its_book_beside_the_update_and_rereads_only_wh
             answer.get("checkpoint"),
         )
         seen.append(answer["step"])
-        if answer["step"] == "date":  # the update it took: no other is handed over now
-            again = roads.given(answer["road_id"], {"update_task_id": str(uuid4())})
-            assert again is not None and again["failure_code"] == "road.input_used"
     assert seen == steps, seen
     assert (answer["status"], answer["checkpoint"]["status"]) == ("ENDED", "REVIEW_PUBLISHED")
     assert answer["checkpoint"]["publication"]["subject"] == host.dated  # its publication too
-    assert [unit for subject, unit in host.briefed if subject == "update_task_id"] == rebriefed
+    assert [
+        unit
+        for subject, unit in host.folders.values()
+        if "update_task_id" in subject and unit != "CRO"
+    ] == rebriefed
     assert not host.partial  # no holding is briefed on an earlier read it reuses
+    assert host.previewed.count("result_hash") == book_previews
+
+
+@pytest.mark.proves("product_host.a_first_use_briefs_its_date_beside_its_book")
+@pytest.mark.parametrize(
+    ("skipped", "answered", "again"),
+    [
+        pytest.param(set(), True, [], id="one-round"),
+        pytest.param({"u02"}, False, ["u02", "u04"], id="not-read"),
+    ],
+)
+def test_a_first_use_briefs_its_date_beside_its_book_and_reads_it_again_when_its_carry_fails(
+    scripted: Any,
+    tmp_path: Path,
+    skipped: set[str],
+    answered: bool,
+    again: list[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A date published by the book's briefs is read in the book's round of Analysts, and again
+    in a collection of its own when a book answer leaves a filing it counted on unread."""
+    host, roads = scripted({"u01", "u02", "u03"}, _ONE_CHANGED, skipped=skipped)
+    host.states[host.install] = "RUNNING"  # the road holds on the install, as a first use's does
+    host.standing = 3  # read here for the book's three alone: the pool of four is not
+    pending = answered  # vary the date's source readiness in the one-round case
+    execute = host.execute
+
+    def preview(request: Any, caller: str = "HUMAN") -> dict[str, Any]:
+        if pending and request.operation == "EVIDENCE_PREVIEW" and request.update_task_id:
+            return {
+                "status": "EVIDENCE_PREREQUISITES_MISSING",
+                "failure_code": "evidence_review.explicit_sec_network_consent_required",
+                "source_ways": {"official": {"before": "The person's source decision is pending."}},
+                "next_requests": {"network": {"operation": "NETWORK_ACCESS"}},
+            }
+        return execute(request, caller)
+
+    monkeypatch.setattr(host, "execute", preview)
+    folder = tmp_path / "ws" / "review"
+    given = {
+        "strategy_package_id": "BAL",
+        "bundle_directory": str(folder),
+        "book_task_id": host.book,
+        "evidence_install": host.install,
+    }
+    answer = roads.run(
+        road="evidence-review", given=given, road_id=None, decision=None, checkpoint=None,
+        wake=None, wait_seconds=0.05, caller="EXTERNAL_AUTOMATION",
+    )  # fmt: skip
+    road = answer["road_id"]  # held on the install: its answer names the road
+    assert roads.given(road, {"update_task_id": host.update}) is None  # handed at activation
+    host.states[host.update] = host.states[host.install] = "SUCCEEDED"
+    roads.task_moved(host.install)
+    answer = _ran(roads, road, None)
+    if pending:
+        assert answer["status"] == "REFUSED", answer
+        assert answer["next_requests"]["network"] == {"operation": "NETWORK_ACCESS"}
+        assert host.asked == []
+        pending = False  # the source owner can now prepare the date's new holding
+        answer = _ran(roads, road, None)
+    assert (answer["status"], answer["step"]) == ("JUDGEMENT", "briefs"), answer
+    pool = [
+        (b.get("date", False), Path(b["bundle_directory"]).name)
+        for b in answer["checkpoint"]["analyst_bundles"]
+    ]
+    book = [(False, f"analyst-{unit}") for unit in ("u01", "u02", "u03")]
+    assert sorted(pool) == [*book, (True, "analyst-u04")], pool  # the date's changed holding
+    assert answer["checkpoint"]["analyst_reads"] == "SUBAGENTS"  # one choice, for all four
+    assert host.asked == [4], host.asked  # asked once over the pool, neither half alone
+    seen = [answer["step"]]
+    for _turn in range(4):
+        held = (answer["answers_received"], answer["answers_awaited"])
+        if seen[-1] == "date":  # its bundles: the ones the book's round answered, or a second's
+            assert (held[0] == held[1] > 0) is answered, held
+        if seen[-1] == "briefs":  # the book files once its own are in: the date's goes first
+            answer["checkpoint"]["analyst_bundles"].sort(key=lambda bundle: not bundle.get("date"))
+        if seen[-1] != "date" or not answered:  # a matched date's answers are in: none is sent
+            _read_and_send(roads, answer)
+        answer = _ran(roads, road, answer["next_requests"]["run"]["road_checkpoint"])
+        if answer["status"] == "ENDED":
+            break
+        assert answer["status"] == "JUDGEMENT", answer
+        seen.append(answer["step"])
+    assert seen == ["briefs", "date", "date_analyses"], seen
+    assert (answer["status"], answer["checkpoint"]["status"]) == ("ENDED", "REVIEW_PUBLISHED")
+    second = sorted(
+        unit for key, (_subject, unit) in host.folders.items() if "positions-again" in key
+    )
+    assert [unit for unit in second if unit != "CRO"] == again
+
+
+def _ran(
+    roads: Roads, road: str, checkpoint: int | None, *, wait_seconds: float = 20
+) -> dict[str, Any]:
+    """The road's next answer, as the lead's `run` reads it."""
+    return roads.run(
+        road=None, given=None, road_id=road, decision=None, checkpoint=checkpoint,
+        wake=None, wait_seconds=wait_seconds, caller="EXTERNAL_AUTOMATION",
+    )  # fmt: skip
+
+
+_MOVED: Final = "research_update.binding_changed"
+_REPLAN: Final = {"operation": "RESEARCH_UPDATE_PLAN", "strategy_package_id": "BAL"}
+
+
+@pytest.mark.proves("product_host.a_road_ends_where_its_given_task_was_refused_at_start")
+@pytest.mark.parametrize("when", ["refused-at-its-start", "blocked-after-it-ran", "rebuilt"])
+def test_a_literal_follower_meets_its_updates_refused_start_and_replans(
+    scripted: Any, tmp_path: Path, when: str
+) -> None:
+    """A follower sending only offered requests meets its update's refused start and replans."""
+    host, roads = scripted({"u01", "u02", "u03"}, {"u01", "u02", "u03"})
+    answer = _approve(roads, tmp_path / "ws" / "review", host.book, wait_seconds=1)
+    assert answer["status"] == "STILL_RUNNING", answer
+    road = answer["road_id"]
+
+    host.states[host.update] = "BLOCKED"  # Task Control's end, as the worker met its start
+    host.started[host.update] = None if when != "blocked-after-it-ran" else "2026-12-07T20:01:00Z"
+    code = "task_control.ledger_rebuilt" if when == "rebuilt" else _MOVED  # rebuilt: never ran
+    way = {"replan": _REPLAN, "recovery": {"operation": "TASK_RECOVERY"}}  # as STATUS offers
+    host.stops[host.update] = {"failure_code": code, "latest_failure_code": code}
+    host.stops[host.update]["next_requests"] = way
+    host.unread = when != "refused-at-its-start"  # it published nothing: its readback refuses
+    assert roads.given(road, {"update_task_id": host.update}) is None
+    answer = _ran(roads, road, None)
+    if when != "refused-at-its-start":  # the readback's own refusal, as before
+        assert (answer["status"], answer["step"]) == ("REFUSED", "briefs"), answer
+        assert answer["failure_code"] != _MOVED, answer
+        assert roads.ledger.read(answer["road_id"]).ended is None  # its caller's step moves it
+        return
+    ended = (answer["status"], answer["outcome"], answer["failure_code"])
+    assert ended == ("ENDED", "REFUSED_AT_START", _MOVED), answer  # as answers.json names it
+    assert answer["next_requests"] == {"replan": _REPLAN}, answer  # the update's own way on
+    assert _MOVED in answer["detail"], answer  # its words name the refusals that are permanent
+    (request,) = answer["next_requests"].values()  # the follower sends what it was offered
+    sent = host.execute(validate_request_document(request).to_operation_request())
+    assert sent == {"status": "PLANNED"}, sent
+
+
+@pytest.mark.proves("product_host.a_lead_drives_a_review_in_three_road_runs")
+def test_a_saved_first_use_briefs_accepts_its_first_dated_handoff(
+    scripted: Any, tmp_path: Path
+) -> None:
+    """A version-3 book already briefed before its date arrived keeps its first Host handoff."""
+    from alphalattice.control.product_host.composition.evidence_road import EVIDENCE_REVIEW
+
+    host, roads = scripted({"u01"}, {"u01"})
+    review = tmp_path / "ws" / "review"
+    folder = str(review / "analyst-u01")
+    inputs = {
+        "strategy_package_id": "BAL",
+        "bundle_directory": str(review),
+        "book_task_id": host.book,
+    }
+    road = roads.ledger.approve(
+        EVIDENCE_REVIEW, inputs, caller="EXTERNAL_AUTOMATION", wake=None, requester={}
+    )
+    seq = roads.ledger.checkpoint(
+        road,
+        "JUDGEMENT",
+        "briefs",
+        {
+            "next_action": "DISPATCH_ANALYSTS",
+            "analyst_bundles": [{"unit": "u01", "bundle_directory": folder}],
+            "answer_folders": [folder],
+        },
+    )
+    assert roads.ledger.read(road).version == 3
+    before = _ran(roads, road, None)
+    assert (before["status"], before["checkpoint_seq"]) == ("JUDGEMENT", seq)
+    assert roads.ledger.read(road).inputs == inputs
+
+    given = {"update_task_id": host.update}
+    assert roads.given(road, given) is None
+    assert roads.ledger.read(road).inputs == {**inputs, **given}
+    assert roads.given(road, given) is None
+    changed = roads.given(road, {"update_task_id": str(uuid4())})
+    assert changed is not None and changed["failure_code"] == "road.input_used"
+    assert _ran(roads, road, None) == before
 
 
 @pytest.mark.proves("product_host.a_lead_drives_a_review_in_three_road_runs")
@@ -1618,7 +2355,7 @@ def test_a_date_only_review_keeps_its_update_and_a_first_use_takes_its_own_from_
     assert identity(update_task_id="a") != identity(update_task_id="b")
     assert identity(book_task_id="k", update_task_id="a") == identity(book_task_id="k")
     host, roads = scripted({"u01"}, {"u01"})
-    answer = _approve(roads, tmp_path / "ws" / "review", host.book)
+    answer = _approve(roads, tmp_path / "ws" / "review", host.book, wait_seconds=1)
     given = {"update_task_id": host.update}
     by_id = roads.run(
         road=None, given=given, road_id=answer["road_id"], decision=None, checkpoint=None,
@@ -1638,7 +2375,11 @@ def test_a_date_only_review_keeps_its_update_and_a_first_use_takes_its_own_from_
     assert by_id["failure_code"] == joined["failure_code"] == "road.inputs_invalid:update_task_id"
     assert "update_task_id" not in roads.ledger.read(answer["road_id"]).inputs
     assert roads.given(answer["road_id"], given) is None
+    # The road at rest, stopped at the update Task that still runs, as the Host's own walk may
+    # already have left it: that Task's end continues it, and only then meets a newer release.
+    roads.advance(answer["road_id"])
     roads.specs["evidence-review"] = replace(EVIDENCE_REVIEW, version=4)  # a newer release's
+    host.states[host.update] = "SUCCEEDED"
     retired = roads.advance(answer["road_id"])
     assert retired is not None and retired["failure_code"] == "road.version_retired:evidence-review"
 
@@ -1653,3 +2394,47 @@ def test_a_first_use_review_refuses_a_book_its_activation_does_not_name(
     assert (other["status"], other["step"]) == ("REFUSED", "book"), other
     assert other["checkpoint"]["failure_code"] == "road.subject_not_activated"
     assert "RESULTS" not in host.sent  # no book read before its activation is checked
+
+
+@pytest.mark.proves("product_host.a_lead_drives_a_review_in_three_road_runs")
+def test_a_dates_question_is_read_with_its_positions_never_kept_in_its_checkpoint(
+    scripted: Any, tmp_path: Path
+) -> None:
+    """A run at the question on a date's positions shows the update's summary and exits."""
+    from alphalattice.control.product_host.composition.evidence_road import HOLDINGS_DETAIL
+    from alphalattice.control.product_host.composition.roads import route
+
+    host, roads = scripted(set(), set())
+    host.roads = roads
+    given = {"strategy_package_id": "BAL", "bundle_directory": str(tmp_path / "ws" / "r")}
+    road_id = roads.ledger.approve(
+        roads.specs["evidence-review"], given, caller="HUMAN", wake=None, requester={}
+    )
+    asked = {"next_action": "ASK_THE_PERSON_ONCE", "book": {"review_selector": host.dated}}
+    fields = ("wake_thread", "road", "road_inputs", "road_decision", "road_checkpoint")
+    request = SimpleNamespace(operation="ROAD_RUN", road_id=road_id, **dict.fromkeys(fields))
+    call = SimpleNamespace(operations=host, request=request, caller="HUMAN")
+    shown = []
+    earlier = {**host.dated, "update_publication_hash": "blake3:" + "e" * 64}
+    for kind, held, unread in (
+        ("PERSON_DECISION", asked, False),
+        ("PERSON_DECISION", asked, True),
+        ("PERSON_DECISION", {**asked, "book": {"review_selector": earlier}}, False),
+        ("PERSON_DECISION", {**asked, "book": {"review_selector": {"result_hash": "b"}}}, False),
+        ("JUDGEMENT", {**asked, "next_action": "DISPATCH_ANALYSTS"}, False),
+    ):
+        host.unread, request.wait_seconds = unread, 1
+        roads.ledger.checkpoint(road_id, kind, "briefs", held)
+        answer = route(call)["checkpoint"]
+        assert roads.ledger.read(road_id).checkpoint[3] == held  # never kept in the checkpoint
+        shown.append((answer.get("holdings"), answer.get("detail") == HOLDINGS_DETAIL))
+    summary = {"positions_count": 2, "top_holdings": [{"name": "TXN"}], "exits": ["PODD"]}
+    refused = {"status": "REFUSED", "failure_code": "research_update.not_installed"}
+    moved = {"status": "REFUSED", "failure_code": _MISMATCH}
+    assert shown == [
+        (summary, True),
+        (refused, False),
+        (moved, False),  # the update's readback names another publication than the question's
+        (None, False),
+        (None, False),
+    ], shown

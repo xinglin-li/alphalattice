@@ -1283,6 +1283,7 @@ def prepare_calibration_inputs(
         resolve_task_control_database,
     )
     from alphalattice.control.workspace_runtime.writer_lease import WorkspaceWriterLease
+    from alphalattice.foundation.data_layer.array_archive import immutable_npy_array
     from alphalattice.investment.alpha_research.publication.artifacts import (
         AlphaCurrentArtifactStore,
     )
@@ -1314,7 +1315,9 @@ def prepare_calibration_inputs(
     identity = _json(manifest_path)["identity"]
     sessions = tuple(date.fromisoformat(v) for v in identity["sessions"][4:])
     listings = tuple(identity["listings"])
-    scores = np.ascontiguousarray(np.load(score_path, allow_pickle=False)[4:], dtype=np.float64)
+    scores = np.ascontiguousarray(
+        immutable_npy_array(score_path.read_bytes())[4:], dtype=np.float64
+    )
     returns = np.full(scores.shape, np.nan, dtype=np.float64)
     eligible = np.zeros(scores.shape, dtype=np.bool_)
     columns = {v: i for i, v in enumerate(listings)}
@@ -1343,7 +1346,7 @@ def prepare_calibration_inputs(
         source_indices = [source_rows[sessions[i].isoformat()] for i in rows]
         target_columns = [columns[v] for v in source_columns]
         for target, name in ((returns, "returns.npy"), (eligible, "eligible.npy")):
-            values = np.load(files[name], allow_pickle=False)
+            values = immutable_npy_array(files[name].read_bytes())
             target[np.ix_(rows, target_columns)] = values[source_indices]
     full_path, full_hash = _snapshot_asset(
         snapshot,
@@ -1375,7 +1378,7 @@ def prepare_calibration_inputs(
     )
     for name, actual in (("curve", curve), ("latest_calibration_row", newest)):
         oracle_path, digest = _source_asset(mu[name], label=f"calibration_{name}_oracle")
-        oracle = np.load(oracle_path, allow_pickle=False)
+        oracle = immutable_npy_array(oracle_path.read_bytes())
         if not np.array_equal(actual, oracle, equal_nan=True):
             raise MaterializationError(f"calibration_frozen_parity_failed:{name}")
         hashes.append(digest)

@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
-from typing import ClassVar
+from typing import TYPE_CHECKING, ClassVar
 
-from alphalattice.capabilities.domain_contracts.domain.models import TypedFailure
+if TYPE_CHECKING:
+    from alphalattice.capabilities.domain_contracts.domain.models import TypedFailure
 
 
 class AlphaLatticeError(RuntimeError):
@@ -29,6 +30,11 @@ class AlphaLatticeError(RuntimeError):
             cause_chain: Ordered lower-level failure descriptions.
         """
         super().__init__(message)
+        # The envelope's model loads at the first failure, not with every importer.
+        from alphalattice.capabilities.domain_contracts.domain.models import (  # lazy: a failure
+            TypedFailure,
+        )
+
         self.failure = TypedFailure(
             category=category,
             code=code,

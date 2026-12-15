@@ -10,6 +10,7 @@ import numpy as np
 import numpy.typing as npt
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from alphalattice.capabilities.domain_contracts.bounded_memo import stage_axis_digest, stage_digests
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
 from alphalattice.kernel.identity import BLAKE3_PATTERN
 
@@ -137,7 +138,9 @@ class StockCalibrationEvidence(_Contract):
             for fold in self.fold_states
         ):
             raise ValueError("ALPHA_STOCK_CALIBRATION_FUTURE_FIT_LEAKAGE")
-        if self.transformed_value_hash != canonical_hash(self.transformed_values_hex):
+        if self.transformed_value_hash != stage_axis_digest(
+            "alpha-calibration-transformed", self.transformed_values_hex
+        ):
             raise ValueError("ALPHA_STOCK_CALIBRATION_VALUES_INVALID")
         if self.evidence_hash != canonical_hash(
             self.model_dump(mode="json", exclude={"evidence_hash"})
@@ -176,6 +179,7 @@ def anchored_expanding_calibration_folds(
     )
 
 
+@stage_digests(use_current=True)
 def calibrate_stock_returns_cross_fitted(
     *,
     recipe: StockCalibrationRecipe,
@@ -231,6 +235,7 @@ def calibrate_stock_returns_cross_fitted(
             )
         )
     encoded = tuple(None if not np.isfinite(value) else float(value).hex() for value in transformed)
+    transformed_value_hash = stage_axis_digest("alpha-calibration-transformed", encoded)
     values = {
         "kind": "StockCalibrationEvidence",
         "recipe": recipe.model_dump(mode="json"),
@@ -240,7 +245,7 @@ def calibrate_stock_returns_cross_fitted(
         "ordered_formation_sessions": [value.isoformat() for value in ordered_formation_sessions],
         "fold_states": [value.model_dump(mode="json") for value in states],
         "transformed_values_hex": list(encoded),
-        "transformed_value_hash": canonical_hash(encoded),
+        "transformed_value_hash": transformed_value_hash,
     }
     evidence = StockCalibrationEvidence(
         recipe=recipe,
@@ -250,7 +255,7 @@ def calibrate_stock_returns_cross_fitted(
         ordered_formation_sessions=ordered_formation_sessions,
         fold_states=tuple(states),
         transformed_values_hex=encoded,
-        transformed_value_hash=canonical_hash(encoded),
+        transformed_value_hash=transformed_value_hash,
         evidence_hash=canonical_hash(values),
     )
     transformed.setflags(write=False)

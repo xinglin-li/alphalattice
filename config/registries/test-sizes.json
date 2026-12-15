@@ -84,7 +84,7 @@
       ]
     },
     "tests/integration/resources/test_caches.py::test_every_cache_the_product_holds_is_registered_with_the_bound_its_source_holds": {
-      "facet": "cache_holdings",
+      "facet": "cache_contract",
       "within": [
         "src/alphalattice/*.py"
       ],
@@ -1644,12 +1644,6 @@
       "size": "medium"
     },
     {
-      "pattern": "tests/unit/data_layer/test_inputs.py::test_a_files_seal_is_the_blake3_of_its_bytes_and_a_binding_lists_relative_paths[[]multiple-mappings[]]",
-      "owner": "tests",
-      "size": "medium",
-      "reason": "Crossing the 64 MiB production mapping window used 67,108,869 temporary bytes and took 0.176 seconds in Windows Workshop."
-    },
-    {
       "pattern": "tests/integration/product_host/test_native_session_binding.py::test_a_project_binding_a_sandbox_denies_is_kept_in_the_workspace_and_said[[]*",
       "owner": "tests.portfolio_strategy_lab",
       "size": "medium",
@@ -2376,6 +2370,31 @@
       "budget": "large:tests/integration/feature_engine/test_local_data_update.py::test_due_raw_and_feature_rechecks_are_both_planned_and_executed*",
       "value": 300,
       "admitted": "2026-12-08: a Medium node moved to the nightly at its measured size keeps the Medium 300 s hang guard it had, so no kill bound rises."
+    },
+    {
+      "budget": "pyramid:agent_eval",
+      "value": "295/335 -> 271/306",
+      "admitted": "2026-12-15: admitted, agent_eval's integration share moving 295/335 -> 271/306: retired code's tests removed, and one unchanged test moved by the layout rule."
+    },
+    {
+      "budget": "pyramid:evaluation",
+      "value": "32/121 -> 33/122",
+      "admitted": "2026-12-15: admitted, evaluation's integration share moving 32/121 -> 33/122: retired code's tests removed, and one unchanged test moved by the layout rule."
+    },
+    {
+      "budget": "pyramid:data_layer",
+      "value": "76/167 -> 77/168",
+      "admitted": "2026-12-11: admitted, data_layer's integration share rising 76/167 -> 77/168 for the read-session setup census holder: a setup census is only visible in a fresh process, so the holder must be one integration child, with no data_layer integration test able to move down."
+    },
+    {
+      "budget": "pyramid:local_application",
+      "value": "342/377 -> 343/378",
+      "admitted": "2026-12-11: admitted, local_application's integration share rising 342/377 -> 343/378 for the connection-slot holder: it needs a real listener's sockets and threads, with no local_application integration test able to move down."
+    },
+    {
+      "budget": "pyramid:task_control",
+      "value": "90/113 -> 93/116",
+      "admitted": "2026-12-11: admitted, task_control's integration share rising 90/113 -> 93/116 for the Daily's lease handoff holders: the Host follower, a stop while a Task is parked, and no item in flight each need the Host's dispatcher, runner and DuckDB Task registry, with no task_control integration test able to move down."
     }
   ],
   "note": "Pytest-timeout enforces setup, call and teardown together at a size's hang guard (limits: Bazel's small 60, medium 300 and large 900 s), which kills a test only as hung; a size's speed is its admission limit, judged solo and reported, never a kill under load. Large declarations form a shrink-only list. Every test budget (a size limit, an admission limit, the growth floor, a Large timeout) only falls; a raised or added one carries a budget_admissions row with its value and a dated decision. Resource confinement is a separate boundary.",
@@ -2915,46 +2934,7 @@
       "review_date": "2026-12-03"
     }
   ],
-  "quarantine": [
-    {
-      "node": "tests/integration/product_host/test_first_use_goal.py::test_a_first_use_decides_its_own_preparations_data_issue_and_its_preparation_goes_on",
-      "owner": "tests.portfolio_strategy_lab",
-      "reason": "In an observed Windows environment, the workspace network decision remains DEFAULT rather than the offline selection; a configured Windows environment passed. Review by its date.",
-      "until": "2026-12-03",
-      "class": "environment",
-      "since": "2026-11-02",
-      "seen_on": [
-        "pc1"
-      ]
-    },
-    {
-      "node": "tests/integration/testing/test_workbench_badge.py::test_real_task_records_drive_home_badges_and_grouped_history",
-      "owner": "tests.portfolio_strategy_lab",
-      "reason": "In an observed Windows environment, Playwright setup is missing (third_party/playwright, installed by scripts/playwright.ps1 setup), so browser and Node.js checks stop; a configured Windows environment passed. Review by its date.",
-      "until": "2026-12-03",
-      "class": "environment",
-      "since": "2026-11-02",
-      "seen_on": [
-        "pc1"
-      ]
-    },
-    {
-      "node": "tests/structural/test_test_shape.py::test_exact_copy_guard_names_original_and_counts_only_added_executable_runs",
-      "owner": "tests.structural",
-      "reason": "Where the locked clone-detection tool is not installed the guard cannot run; held until every test host installs it.",
-      "until": "2026-11-18",
-      "class": "unstable",
-      "since": "2026-11-16"
-    },
-    {
-      "node": "tests/integration/task_control/test_plugin_child.py::test_a_plugin_runs_confined_in_its_child_and_each_wrong_reach_is_refused_by_name",
-      "owner": "tests.task_control",
-      "reason": "In an observed Windows environment, a process at medium integrity cannot set a mandatory integrity label (SetNamedSecurityInfoW answers access denied), so the guarded child's staging cannot be labelled; other Windows and macOS environments run it. Review by its date.",
-      "until": "2026-12-06",
-      "class": "environment",
-      "since": "2026-12-02"
-    }
-  ],
+  "quarantine": [],
   "mandatory": [
     "tests/structural/test_import_contract.py*",
     "tests/structural/test_public_closure.py*",

@@ -88,11 +88,12 @@ def _called(node: ast.AST | None) -> str | None:
     return None
 
 
-def findings(path: str, text: str) -> list[Finding]:
-    """Every ``to_pylist()`` and ``fetchall()`` call in one Python source."""
+def findings(path: str, text: str, tree: ast.Module | None = None) -> list[Finding]:
+    """Every ``to_pylist()`` and ``fetchall()`` call in one Python source (``tree``, when the
+    caller has parsed ``text`` already)."""
     return [
         Finding(path, node.lineno, f"row-crossing[{node.func.attr}]")
-        for node in ast.walk(ast.parse(text, path))
+        for node in ast.walk(ast.parse(text, path) if tree is None else tree)
         if isinstance(node, ast.Call)
         and isinstance(node.func, ast.Attribute)
         and node.func.attr in CROSSINGS
@@ -209,10 +210,11 @@ def _outer_sql(text: str) -> str | None:
     return "".join(outer) if depth == 0 else None
 
 
-def conversions(path: str, text: str) -> list[Finding]:
+def conversions(path: str, text: str, tree: ast.Module | None = None) -> list[Finding]:
     """Every form outside ``findings`` that turns columnar data into Python rows, in one Python
-    source; the ``SINGLE_RECORD`` forms are credited and not counted."""
-    placed = _placed(ast.parse(text, path))
+    source (``tree``, when the caller has parsed it already); the ``SINGLE_RECORD`` forms are
+    credited and not counted."""
+    placed = _placed(ast.parse(text, path) if tree is None else tree)
     scalar_controls = path.startswith(_SCALAR_CONTROL_OWNERS)
     walked: dict[ast.AST, set[str]] = {}  # each scope's names bound to a row-yielding call
     columns: dict[ast.AST, set[str]] = {}  # each scope's names bound to a column, or a list of them

@@ -12,6 +12,7 @@ import pyarrow as pa
 import pytest
 
 from alphalattice.capabilities.domain_contracts.bounded_memo import stage_digests
+from alphalattice.capabilities.domain_contracts.spans import collect
 from alphalattice.control.data_platform.maintenance.contracts import (
     DataRemediationFailureReceipt,
 )
@@ -1732,6 +1733,13 @@ def test_feature_panel_reader_streams_projected_batches_and_supports_concurrent_
     with ThreadPoolExecutor(max_workers=4) as pool:
         results = list(pool.map(lambda _: read(), range(4)))
     assert results == [(4, ("session_date", "listing_id", "factor_a"))] * 4
+
+    with collect() as ledger:
+        assert FeaturePanelReader(resolver).coverage_axes(manifest_ref) == (
+            (date(2025, 1, 2), date(2026, 1, 2)),
+            ("listing-000", "listing-001"),
+        )
+    assert sum(row["count"] for row in ledger.rows() if row["detail"] == "panel_chunk_content") == 1
     forged = request.__class__(
         manifest_ref="playpen://feature-panel/manifests/" + canonical_hash("unknown-snapshot"),
         start_session=request.start_session,

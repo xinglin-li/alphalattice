@@ -111,19 +111,39 @@ def review_evidence_view(
 _CONTINUE = (
     "With every receipt back, `review continue --dir` reads them, prepares the CRO's bundle."
 )
+ANALYSTS_AT_ONCE: Final = 3
+"""The most Evidence Analysts a review runs at once (agreement 1207-L-1)."""
+
+
 REVIEW_DETAIL = {
     "ASK_THE_PERSON_ONCE": "Ask the person `ask_now`'s question if they have yet to answer. "
     "Run its relay command with their exact words before starting Analysts or continuing. "
     "Then read the bundles as they chose and submit each answer by its route. " + _CONTINUE,
     "READ_EACH_BUNDLE_HERE": "Read each bundle yourself in this session, one after another, as "
     "the person chose: follow its README and submit its answer by its route. " + _CONTINUE,
-    "DISPATCH_ANALYSTS": "Start one Analyst per share in `analyst_shares`, at most three, each "
-    "reading its share's bundles one after another and submitting each answer by its route; tell "
-    "the person one progress line as each finishes. " + _CONTINUE,
+    "DISPATCH_ANALYSTS": "Start one fresh Analyst per pack in `analyst_packs`, in order: a "
+    "pack lists the bundle folders one Analyst reads one after another, each whole, "
+    "submitting each bundle's answer by its route before the next. "
+    f"Keep at most {ANALYSTS_AT_ONCE} active and start the next as one finishes: on Claude "
+    "Code each Agent call runs in the background, and its end wakes you. With more packs than "
+    "run at once, say your progress line in the message that starts the next Analyst, and "
+    "close that turn with nothing more; when all are in, tell the person one line. Never end a "
+    "turn only to say the review still runs. " + _CONTINUE,
     "READ_EVIDENCE": "Evidence is prepared with no Analyst bundle to answer; read its review "
     "state.",
 }
 """The review answer's instruction for each next action, so the two never disagree."""
+
+
+def analyst_dispatch_invocation(vendor: str | None) -> str:
+    """The native tool call to make for each pack, within the review's existing limit."""
+    role = "alphalattice_evidence_analyst"
+    if vendor == "codex":
+        return f'spawn_agent(agent_type="{role}", fork_turns="none", message=<pack assignment>)'
+    return (
+        f'Agent(subagent_type="{role}", description="Read Analyst bundle", '
+        "prompt=<pack assignment>, run_in_background=true)"
+    )
 
 
 def analyst_bundle_requests(evidence: dict[str, Any]) -> dict[str, dict[str, Any]]:
@@ -165,24 +185,7 @@ def analyst_bundle_actions(
     return {**reads, "next_action": action, "detail": REVIEW_DETAIL[action]}
 
 
-ANALYSTS_AT_ONCE: Final = 3
-"""The most Evidence Analysts a review runs at once (agreement 1207-L-1)."""
-
-
-def analyst_shares(folders: list[str]) -> list[list[str]]:
-    """The bundle folders as at most `ANALYSTS_AT_ONCE` shares, in order and as even as they
-    divide: each Analyst reads its share one folder after another."""
-    count = min(ANALYSTS_AT_ONCE, len(folders))
-    size, extra = divmod(len(folders), max(count, 1))
-    shares, start = [], 0
-    for share in range(count):
-        end = start + size + (share < extra)
-        shares.append(folders[start:end])
-        start = end
-    return shares
-
-
-def review_prepared(
+def review_assembled(
     chain: Any,
     *,
     root: Path,
@@ -195,24 +198,37 @@ def review_prepared(
     prepared: dict[str, Any],
     resuming: bool,
 ) -> dict[str, Any]:
-    """Return the prepared units and any sealed failures in the agent answer."""
+    """The prepared units and any sealed failures, with no reading choice asked yet: a caller
+    pooling several reviews' bundles asks it once over the pool (`analyst_bundle_actions`)."""
     bundles = chain.bundles(current, root)
     if isinstance(bundles, dict):
         return bundles
     if prepared.get("units_failed") and not bundles:
         return cast(dict[str, Any], chain.stop("evidence", prepared))
     review = chain.offered(readback, "review")
-    actions = analyst_bundle_actions(chain, bundles, root)
-    if "next_action" not in actions:
-        return actions
     return {
         "status": "BOOK_REVIEW_READY" if bundles else "EVIDENCE_PREPARED",
         "strategy_package_id": package,
         ("positions" if update else "book"): subject,
         "evidence": review_evidence_view(preview, current, prepared, resuming=resuming),
         "analyst_bundles": bundles,
-        "analyst_shares": analyst_shares([str(b["bundle_directory"]) for b in bundles]),
         "steps": chain.steps,
-        **actions,
         "next_requests": {} if review is None else {"review": review},
     }
+
+
+ASSEMBLED: Final = frozenset({"BOOK_REVIEW_READY", "EVIDENCE_PREPARED"})
+"""The statuses of an assembled review; any other answer stopped it."""
+
+
+def review_prepared(chain: Any, *, root: Path, **assembly: Any) -> dict[str, Any]:
+    """Return the prepared units and any sealed failures in the agent answer, with the
+    person's reading choice for its bundles."""
+    assembled = review_assembled(chain, root=root, **assembly)
+    if assembled.get("status") not in ASSEMBLED:
+        return assembled
+    actions = analyst_bundle_actions(chain, assembled["analyst_bundles"], root)
+    if "next_action" not in actions:
+        return actions
+    units = {key: value for key, value in assembled.items() if key != "next_requests"}
+    return {**units, **actions, "next_requests": assembled["next_requests"]}

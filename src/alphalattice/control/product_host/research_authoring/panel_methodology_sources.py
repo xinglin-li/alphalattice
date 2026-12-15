@@ -21,6 +21,7 @@ import numpy as np
 import numpy.typing as npt
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from alphalattice.capabilities.domain_contracts.bounded_memo import stage_axis_digest, stage_digests
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
 from alphalattice.capabilities.portfolio_backtesting.clocks import EveryFormationClock
 from alphalattice.capabilities.portfolio_backtesting.contracts import (
@@ -982,6 +983,7 @@ def _resolved_tradability_surfaces(
     return matches[0]
 
 
+@stage_digests(use_current=True)
 def resolve_fixed_portfolio_facts(
     *,
     roots: PanelMethodologySourceRoots,
@@ -1081,9 +1083,14 @@ def resolve_fixed_portfolio_facts(
             source_resolution_hash=source_resolution_hash,
             panel_snapshot_hash=authority.panel_snapshot_hash,
             ordered_session_axis_hash=str(
-                canonical_hash([value.isoformat() for value in authority.sessions])
+                stage_axis_digest(
+                    "fixed-portfolio-session",
+                    tuple(value.isoformat() for value in authority.sessions),
+                )
             ),
-            ordered_listing_axis_hash=str(canonical_hash(list(authority.ordered_listing_ids))),
+            ordered_listing_axis_hash=str(
+                stage_axis_digest("fixed-portfolio-listing", authority.ordered_listing_ids)
+            ),
             ordered_factor_axis_hash=str(canonical_hash(list(factor_ids))),
             formula_observation_policy_hash=str(lineage["formula_observation_policy_hash"]),
             source_availability_policy_hash=source_availability_binding(
@@ -1103,9 +1110,11 @@ def resolve_fixed_portfolio_facts(
             or source_identity.source_resolution_hash != source_resolution_hash
             or source_identity.panel_snapshot_hash != authority.panel_snapshot_hash
             or source_identity.ordered_session_axis_hash
-            != canonical_hash([value.isoformat() for value in authority.sessions])
+            != stage_axis_digest(
+                "fixed-portfolio-session", tuple(value.isoformat() for value in authority.sessions)
+            )
             or source_identity.ordered_listing_axis_hash
-            != canonical_hash(list(authority.ordered_listing_ids))
+            != stage_axis_digest("fixed-portfolio-listing", authority.ordered_listing_ids)
             or not set(execution_sessions).issubset(evidence.formation_sessions)
         ):
             raise AuthoringError("alpha_research.portfolio_fact_handle_identity_mismatch")
@@ -1142,6 +1151,7 @@ def resolve_fixed_portfolio_facts(
     )
 
 
+@stage_digests(use_current=True)
 def resolve_fixed_portfolio_fact_authority(
     *,
     roots: PanelMethodologySourceRoots,
@@ -1180,9 +1190,11 @@ def resolve_fixed_portfolio_fact_authority(
         or source_identity.source_resolution_hash != source_resolution_hash
         or source_identity.panel_snapshot_hash != authority.panel_snapshot_hash
         or source_identity.ordered_session_axis_hash
-        != canonical_hash([value.isoformat() for value in authority.sessions])
+        != stage_axis_digest(
+            "fixed-portfolio-session", tuple(value.isoformat() for value in authority.sessions)
+        )
         or source_identity.ordered_listing_axis_hash
-        != canonical_hash(list(authority.ordered_listing_ids))
+        != stage_axis_digest("fixed-portfolio-listing", authority.ordered_listing_ids)
         or not set(execution_sessions).issubset(evidence.formation_sessions)
     ):
         raise AuthoringError("alpha_research.portfolio_fact_handle_identity_mismatch")

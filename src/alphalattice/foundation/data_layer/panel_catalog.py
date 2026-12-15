@@ -25,7 +25,9 @@ from alphalattice.control.workspace_runtime.content_store import (
 from alphalattice.control.workspace_runtime.verified_facts import (
     file_proof_observation,
     file_read_stamp,
+    files_fact,
     full_proof,
+    record_files_fact,
 )
 from alphalattice.foundation.data_layer.log import uuid7
 from alphalattice.foundation.data_layer.root import (
@@ -87,6 +89,12 @@ RETENTION_KIND = "feature_panel_retention_receipt"
 PART_ROWS = "lake.results.panel_part"
 BODY_ROWS = "lake.results.panel_body"
 _HASH_BATCH_ROWS = 4096
+_SEAL_READ_ROWS = 16 * _HASH_BATCH_ROWS
+"""Rows a seal reads at once: it cuts them into canonical batches itself, so the read size never
+moves a digest, and each fixed-width column's nulls are zeroed once per read, not per batch."""
+_SEAL_SINK_BYTES = 1 << 22
+"""Bytes the encoded stream gathers in C before one hash update, so the hash takes few large,
+threaded updates instead of one call per buffer."""
 _TABLES_HELD: weakref.WeakSet[_PanelPort] = weakref.WeakSet()
 
 
@@ -244,9 +252,9 @@ def _descriptor_rows(entries: Sequence[tuple[str, str, str, _BodyFacts]]) -> pa.
 class _DigestSink(io.RawIOBase):
     """Hash one Arrow stream through a sink without retaining encoded batches."""
 
-    def __init__(self) -> None:
+    def __init__(self, *, threaded: bool = False) -> None:
         super().__init__()
-        self.digest = integrity_blake3()
+        self.digest = integrity_blake3(threaded=threaded)
         self.size = 0
 
     def writable(self) -> bool:
@@ -263,7 +271,7 @@ class _DigestSink(io.RawIOBase):
 
 def _array_seal(rows: pa.Table) -> tuple[str, int]:
     """Hash exact typed values, with no dependence on the input's batch cuts."""
-    digest, size, _ = _stream_seal(rows.schema, rows.to_batches(max_chunksize=_HASH_BATCH_ROWS))
+    digest, size, _ = _stream_seal(rows.schema, rows.to_batches(max_chunksize=_SEAL_READ_ROWS))
     return digest, size
 
 
@@ -271,39 +279,111 @@ def _stream_seal(schema: pa.Schema, batches: Iterable[pa.RecordBatch]) -> tuple[
     """Apply the admission encoding to an ordered, bounded Arrow stream."""
     import pyarrow as pa  # lazy: only Panel admission or read needs Arrow
 
-    sink = _DigestSink()
+    sink = _DigestSink(threaded=True)
     tail = None
     count = 0
-    with pa.PythonFile(sink, mode="w") as stream, pa.ipc.new_stream(stream, schema) as writer:
+    with (
+        pa.PythonFile(sink, mode="w") as raw,
+        pa.BufferedOutputStream(raw, buffer_size=_SEAL_SINK_BYTES) as stream,
+        pa.ipc.new_stream(stream, schema) as writer,
+    ):
         for batch in batches:
-            table = pa.Table.from_batches([batch], schema=schema)
+            table = _zero_fixed_width_nulls(pa.Table.from_batches([batch], schema=schema))
             count += table.num_rows
             if tail is not None:
                 table = pa.concat_tables([tail, table])
-            if table.num_rows >= _HASH_BATCH_ROWS:
+            while table.num_rows >= _HASH_BATCH_ROWS:
                 _write_seal_batch(writer, table.slice(0, _HASH_BATCH_ROWS))
-                table = table.slice(_HASH_BATCH_ROWS).combine_chunks()
-            tail = table if table.num_rows else None
+                table = table.slice(_HASH_BATCH_ROWS)
+            tail = table.combine_chunks() if table.num_rows else None
         if tail is not None:
             _write_seal_batch(writer, tail)
     return tagged_blake3(sink.digest), sink.size, count
 
 
-def _write_seal_batch(writer: Any, rows: pa.Table) -> None:
-    """Normalize bytes under nulls and write one canonical batch."""
+def _masked_take(column: pa.Array) -> pa.Array:
+    """The column with its bytes under nulls zeroed: each row taken by its own index, a null
+    index wherever the row is null."""
     import numpy as np  # lazy: build the ordered indices carrying the validity mask
     import pyarrow as pa  # lazy: only Panel admission or read needs Arrow
 
+    indices: np.ndarray[Any, np.dtype[np.int32]] = np.arange(len(column), dtype=np.int32)
+    return column.take(pa.array(indices, mask=column.is_null().to_numpy(zero_copy_only=False)))
+
+
+def _elementwise(kind: pa.DataType) -> bool:
+    """A type whose values sit one per slot in one data buffer, so zeroing them under nulls is
+    the same over any cut of the rows."""
+    import pyarrow as pa  # lazy: only Panel admission or read needs Arrow
+
+    return bool(
+        pa.types.is_boolean(kind)
+        or pa.types.is_integer(kind)
+        or pa.types.is_floating(kind)
+        or pa.types.is_temporal(kind)
+    )
+
+
+def _zero_fixed_width_nulls(rows: pa.Table) -> pa.Table:
+    """Zero each fixed-width column's bytes under its nulls, over any number of rows at once.
+
+    Elementwise, so a later cut into canonical batches writes the bytes a per-batch take
+    writes; a variable-width column is left to `_write_seal_batch`, whose offsets and data a
+    cut would not keep."""
+    import pyarrow as pa  # lazy: only Panel admission or read needs Arrow
+
     batch = rows.combine_chunks()
-    if any(column.null_count for column in batch.columns):
-        indices = np.arange(batch.num_rows, dtype=np.int32)
-        columns = [
-            column.take(pa.array(indices, mask=column.is_null().to_numpy(zero_copy_only=False)))
-            if column.null_count
+    if not any(column.null_count and _elementwise(column.type) for column in batch.columns):
+        return batch
+    return pa.Table.from_arrays(
+        [
+            _zeroed_under_nulls(column.chunk(0))
+            if column.null_count and _elementwise(column.type)
             else column
             for column in batch.columns
-        ]
-        batch = pa.Table.from_arrays(columns, schema=batch.schema)
+        ],
+        schema=batch.schema,
+    )
+
+
+def _zeroed_under_nulls(column: pa.Array) -> pa.Array:
+    """What `_masked_take` gives an elementwise column, without the index array: its values with
+    zero in each null slot, under its own validity."""
+    import pyarrow as pa  # lazy: only Panel admission or read needs Arrow
+    import pyarrow.compute as pc  # lazy: only Panel admission or read needs Arrow
+
+    zero = (
+        pa.scalar(False)
+        if pa.types.is_boolean(column.type)
+        else pa.array([0], pa.int64() if column.type.bit_width == 64 else pa.int32()).view(
+            column.type
+        )[0]  # zero bytes, the slot a null index takes
+    )
+    values = pc.fill_null(column, zero)
+    return pa.Array.from_buffers(
+        column.type,
+        len(column),
+        [pc.is_valid(column).buffers()[1], values.buffers()[1]],
+        null_count=column.null_count,
+    )
+
+
+def _write_seal_batch(writer: Any, rows: pa.Table) -> None:
+    """Write one canonical batch, its variable-width columns' bytes under nulls zeroed here and
+    its fixed-width columns' already (`_zero_fixed_width_nulls`)."""
+    import pyarrow as pa  # lazy: only Panel admission or read needs Arrow
+
+    batch = rows.combine_chunks()
+    if any(column.null_count and not _elementwise(column.type) for column in batch.columns):
+        batch = pa.Table.from_arrays(
+            [
+                _masked_take(column.chunk(0))
+                if column.null_count and not _elementwise(column.type)
+                else column
+                for column in batch.columns
+            ],
+            schema=batch.schema,
+        )
     writer.write_table(batch)
 
 
@@ -403,6 +483,43 @@ def _existing(port: _PanelPort, kind: str, content_hash: str, storage_form: str)
     if found is not None and found[-1] != 1:
         raise DataError("Panel part has several admissions", code="data_layer.panel_incomplete")
     return found[:-1] if found is not None else None
+
+
+def _admissions(port: _PanelPort, keys: Sequence[tuple[str, str, str]]) -> list[tuple | None]:
+    """Each (kind, content_hash, storage_form)'s admission in one read, in the order given:
+    `_existing`'s row with its admissions' count last, or None."""
+    kinds, hashes, forms = (list(column) for column in zip(*keys, strict=True))
+    facts = port.lake.sql(
+        "SELECT k.ordinal, b.artifact_id, b.schema_wire, b.body_digest, b.row_count,"
+        " b.storage_form, count(*) OVER (PARTITION BY k.ordinal) FROM (SELECT"
+        " unnest(?::VARCHAR[]) AS kind, unnest(?::VARCHAR[]) AS content_hash,"
+        " unnest(?::VARCHAR[]) AS storage_form, unnest(range(?)) AS ordinal) k"
+        f" JOIN {BODY_ROWS} b ON b.kind = k.kind AND b.content_hash = k.content_hash"
+        " AND (b.kind <> ? OR b.storage_form = k.storage_form)"
+        " WHERE b.content_hash IN (SELECT unnest(?::VARCHAR[]))",
+        params=(kinds, hashes, forms, len(keys), PART_KIND, hashes),
+    ).to_arrow_table()
+    found: dict[int, tuple] = {}
+    columns = [column.to_numpy(zero_copy_only=False) for column in facts.columns]
+    for ordinal, *held in zip(*columns, strict=True):
+        found.setdefault(int(ordinal), tuple(held))
+    return [found.get(ordinal) for ordinal in range(len(keys))]
+
+
+def _collected(port: _PanelPort, keys: Sequence[tuple[str, str, str]]) -> set[int]:
+    """The positions in `keys` whose part was collected (`_require_uncollected`), in one read."""
+    wanted = [[kind, content_hash, form == "arrow"] for kind, content_hash, form in keys]
+    return {
+        int(row[0])
+        for row in port.log.read(
+            "SELECT DISTINCT k.key FROM json_each(?) k JOIN definition d"
+            " ON d.family = 'artifact_type' AND d.name = json_extract(k.value, '$[0]')"
+            " JOIN artifact a ON d.definition_id = a.type_id AND d.version = a.type_version"
+            " AND a.content_digest = json_extract(k.value, '$[1]') WHERE (d.name <> ? OR"
+            " (json_extract(a.shape, '$.body_bytes') IS NOT NULL) = json_extract(k.value, '$[2]'))",
+            (json.dumps(wanted), PART_KIND),
+        )
+    }
 
 
 def _name(
@@ -640,14 +757,25 @@ def admit_panel_files(port: _PanelPort, seals: Sequence[PanelFileSeal], *, works
         _tables(port)
         names: dict[tuple[str, str], str] = {}
         fresh = []
-        for key, seal in unique.items():
-            held = _existing(port, *key, seal.storage_form)
+        keys = [(*key, seal.storage_form) for key, seal in unique.items()]
+        admissions = _admissions(port, keys)
+        absent = [at for at, held in enumerate(admissions) if held is None]
+        found = _collected(port, [keys[at] for at in absent]) if absent else set()
+        collected = {absent[at] for at in found}
+        for at, ((key, seal), held) in enumerate(zip(unique.items(), admissions, strict=True)):
             if held is None:
-                _require_uncollected(port, *key, seal.storage_form)
+                if at in collected:
+                    raise DataError(
+                        "The Panel part was collected", code="data_layer.panel_collected"
+                    )
                 artifact_id = uuid7()
                 fresh.append((artifact_id, *key, seal.facts))
+            elif held[-1] != 1:
+                raise DataError(
+                    "Panel part has several admissions", code="data_layer.panel_incomplete"
+                )
             else:
-                artifact_id, *facts = held
+                artifact_id, *facts = held[:-1]
                 if tuple(facts) != seal.facts:
                     raise DataError(
                         "Panel part commitment conflict",
@@ -825,6 +953,18 @@ def _observe_panel_body(
     return tuple(files), complete and unsettled is None, unsettled if complete else None
 
 
+def _carried_panel_kind(
+    attachment: tuple[object, ...], artifact: str, schema: bytes, row_count: int
+) -> str:
+    """The kept fact a Panel body's proof leaves beside its files' digests: its sealed digest
+    under this catalog, artifact, extent and schema wire."""
+    schema_digest = tagged_blake3(identity_blake3(schema))
+    return json.dumps(
+        ["panel-body-seal-v1", repr(attachment), artifact, row_count, schema_digest],
+        separators=(",", ":"),
+    )
+
+
 def _panel_proof_key(
     attachment: tuple[object, ...],
     artifact: str,
@@ -889,11 +1029,21 @@ def verify_panel_body(
             paths = _admitted_panel_paths(admitted, artifact_id, row_count)
             if paths:
                 files, settled, unsettled_file = _observe_panel_body(root, paths)
+                schema_wire = schema.serialize().to_pybytes()
 
                 def check() -> bool:
+                    # A process of this data root proved these exact file versions: each file's
+                    # digest is read at the version observed here, so a file another version
+                    # replaced is proved again, and a proof is kept only for what it proved.
+                    carried = _carried_panel_kind(attachment, artifact_id, schema_wire, row_count)
+                    if settled and files_fact(files, carried) == digest:
+                        require_panel_files(artifact_id, files)
+                        return settled
                     _verify_panel_seal(
                         reader, artifact_id, schema, digest, row_count, inventory=lambda: files
                     )
+                    if settled:
+                        record_files_fact(files, carried, digest)
                     return settled
 
                 if file_trust() and all(stamp[1] for _, stamp in files):
@@ -904,7 +1054,7 @@ def verify_panel_body(
                             _panel_proof_key(
                                 attachment,
                                 artifact_id,
-                                schema.serialize().to_pybytes(),
+                                schema_wire,
                                 digest,
                                 row_count,
                                 files,
@@ -930,7 +1080,7 @@ def _verify_panel_seal(
     query, parameters, _ = panel_part_projection(artifact_id, schema)
     with (
         span("verify", "panel_body_seal"),
-        reader.sql(query, params=parameters).to_arrow_reader(_HASH_BATCH_ROWS) as rows,
+        reader.sql(query, params=parameters).to_arrow_reader(_SEAL_READ_ROWS) as rows,
     ):
         actual, _, count = _stream_seal(
             schema, (batch.rename_columns(schema.names).cast(schema) for batch in rows)

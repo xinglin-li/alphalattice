@@ -80,6 +80,10 @@ def test_a_moved_large_row_keeps_its_budget_and_its_admissions_stay_current() ->
     assert budget_rises(POLICY, moved)  # a rename without its move is an added budget
     assert not budget_rises(POLICY, moved, lambda v: next(iter(carried([v], moves)), v))
     assert validate_policy(timed(600, budget_admissions=[admitted(NAME, 600)]))
+    assert validate_policy(timed(300, budget_admissions=[admitted("pyramid:risk", "3/4 -> 4/5")]))
+    for step in (4, "4/5", "3/4 -> 6/5"):  # a count alone, no start, or a share above one
+        with pytest.raises(ValueError, match=r"test_size\.budget_admission"):
+            validate_policy(timed(300, budget_admissions=[admitted("pyramid:risk", step)]))
     stale = admitted("large:tests/gone.py::t", 600)
     undated = [dict(admitted(NAME, 600), admitted=text) for text in ("why", "2026-02-30: why")]
     for rows in ([stale], [admitted(NAME, 600)] * 2, *([row] for row in undated)):

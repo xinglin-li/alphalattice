@@ -64,7 +64,7 @@ import pyarrow.parquet as pq
 
 from alphalattice.capabilities.data.errors import DataError
 from alphalattice.capabilities.domain_contracts import spawn
-from alphalattice.capabilities.domain_contracts.bounded_memo import BoundedMemo
+from alphalattice.capabilities.domain_contracts.bounded_memo import BoundedMemo, stage_blake3_digest
 from alphalattice.capabilities.domain_contracts.environment import recorded_environment
 from alphalattice.capabilities.domain_contracts.spans import span
 from alphalattice.control.workspace_runtime.verified_facts import (
@@ -74,6 +74,11 @@ from alphalattice.control.workspace_runtime.verified_facts import (
     record_sealed_file,
     verified_file_digest,
     write_sealed_file,
+)
+from alphalattice.foundation.data_layer.array_archive import (
+    immutable_npy_array,
+    open_npz,
+    write_npz,
 )
 from alphalattice.foundation.data_layer.chain import canonical
 from alphalattice.foundation.data_layer.log import HostLog, decoded_array_bodies
@@ -173,7 +178,7 @@ def read_sealed_parquet(path: Path, digest: str, *, columns: Sequence[str]) -> p
 def npz_bytes(arrays: Mapping[str, npt.NDArray[Any]]) -> bytes:
     """Encode arrays in their supplied order using NumPy's NPZ format."""
     stream = BytesIO()
-    np.savez(stream, **arrays)
+    write_npz(stream, arrays)
     return stream.getvalue()
 
 
@@ -197,7 +202,7 @@ def iter_immutable_npz_arrays(
     payload: bytes | memoryview,
 ) -> Generator[tuple[str, npt.NDArray[Any]]]:
     """Open the archive on the supplied buffer and check each member's CRC as it is decoded."""
-    with np.load(pa.BufferReader(payload), allow_pickle=False) as archive:
+    with open_npz(pa.BufferReader(payload)) as archive:
         for member in archive.zip.infolist():
             if not member.filename.endswith(".npy"):
                 raise ValueError(f"{member.filename} is not an array")
@@ -205,27 +210,6 @@ def iter_immutable_npz_arrays(
                 member.filename.removesuffix(".npy"),
                 immutable_npy_array(archive.zip.read(member)),
             )
-
-
-def immutable_npy_array(payload: bytes) -> npt.NDArray[Any]:
-    """View an NPY body's ordinary values directly in immutable bytes."""
-    header = BytesIO(payload)
-    read_header = _NPY_HEADERS.get(np.lib.format.read_magic(header))
-    shape, fortran, dtype = read_header(header) if read_header is not None else ((), False, None)
-    if dtype is None or dtype.hasobject:
-        header.seek(0)
-        decoded = np.lib.format.read_array(header, allow_pickle=False)
-        return np.frombuffer(decoded.tobytes(order="C"), dtype=decoded.dtype).reshape(decoded.shape)
-    count = int(np.prod(shape, dtype=np.int64))
-    array = np.frombuffer(payload, dtype=dtype, count=count, offset=header.tell())
-    return array.reshape(shape, order="F" if fortran else "C")
-
-
-_NPY_HEADERS: Final = {
-    (1, 0): np.lib.format.read_array_header_1_0,
-    (2, 0): np.lib.format.read_array_header_2_0,
-}
-"""The ``.npy`` header forms a view reads; numpy decodes any other."""
 
 
 def digest(columns: Mapping[str, npt.NDArray[Any]]) -> str:
@@ -237,7 +221,7 @@ def digest(columns: Mapping[str, npt.NDArray[Any]]) -> str:
 
 def packed_digest(payload: bytes | memoryview) -> str:
     """Name packed bytes without constructing an array."""
-    return _cited([memoryview(payload)])
+    return stage_blake3_digest(payload)
 
 
 def _cited(buffers: list[memoryview]) -> str:
@@ -623,6 +607,8 @@ def _keep(
     workspace: str | None,
     durable: bool,
     capacity: Callable[[int], None] | None = None,
+    *,
+    when_written: Callable[[str], None] | None = None,
 ) -> str:
     described, content_digest, artifact = array.profile, array.content_digest, array.artifact_id
     target = root / "blobs" / artifact
@@ -676,6 +662,8 @@ def _keep(
             except BaseException:
                 del _unplaced[target]  # refused: its staged body goes at the next start
                 raise
+            if when_written is not None:
+                when_written(content_digest)
         if durable:
             log.flush()
     return content_digest
@@ -1296,13 +1284,16 @@ def _require_present(known: dict[str, Any], content_digest: str) -> None:
 
 
 def _packed_batch(reader: Any, content_digest: str) -> Any:
-    """Decode the legacy frame's single value without reading a whole table."""
+    """Decode the legacy frame's single value without reading a whole table. The batch reader is
+    closed before this returns: open, it holds the reader's source, a body's mapping included,
+    and a mapping still held when its read ends refuses to close."""
     schema = reader.schema_arrow
     if reader.metadata.num_rows != 1 or schema.names != [PACKED]:
         raise _mismatch(content_digest, "its packed form")
     if not (pa.types.is_binary(schema[0].type) or pa.types.is_large_binary(schema[0].type)):
         raise _mismatch(content_digest, "its packed form")
-    batch = next(reader.iter_batches(batch_size=1, use_threads=False), None)
+    with closing(reader.iter_batches(batch_size=1, use_threads=False)) as batches:
+        batch = next(batches, None)
     if batch is None:
         raise _mismatch(content_digest, "its packed form")
     return batch
@@ -1339,6 +1330,8 @@ def _buffer_digest(buffers: list[memoryview]) -> bytes:
     since after a prefix that is not a whole number of BLAKE3's 1 KiB chunks its threads run three
     times slower."""
     size = sum(buffer.nbytes for buffer in buffers)
+    if len(buffers) == 1:
+        return bytes.fromhex(blake3_hex(stage_blake3_digest(buffers[0], threaded=size >= THREADED)))
     body = integrity_blake3(threaded=size >= THREADED)
     for buffer in buffers:
         body.update(buffer)

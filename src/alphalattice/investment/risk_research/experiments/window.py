@@ -33,11 +33,15 @@ from numpy.typing import NDArray
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
-from alphalattice.capabilities.domain_contracts.sealing import scoped_model_digest
+from alphalattice.capabilities.domain_contracts.sealing import (
+    scoped_model_digest,
+    task_payload_digest,
+)
 from alphalattice.investment.risk_research.contracts import CausalRiskReturnSurface
 from alphalattice.investment.risk_research.experiments.formation_selection import (
     DEVELOPMENT_FORMATION_CAPACITY,
 )
+from alphalattice.investment.risk_research.surfaces.artifacts import RISK_INPUT_BINDING_CATEGORY
 from alphalattice.investment.risk_research.surfaces.returns import (
     CausalRiskReturnReader,
     RiskReturnWindow,
@@ -49,14 +53,6 @@ from alphalattice.protocols.research_authoring.contracts import (
 )
 
 type FloatArray = NDArray[np.float64]
-
-RISK_INPUT_BINDING_CATEGORY = "development/input-bindings"
-"""Artifact category of the persisted development input binding.
-
-Namespaced under ``development`` rather than beside the covariance surfaces:
-this artifact exists only for development evidence, and a reader walking the
-published covariance categories must not encounter it.
-"""
 
 REQUIRED_LOOKBACK_SESSIONS = 314
 """Sessions of history each formation consumes.
@@ -175,13 +171,15 @@ class RiskDevelopmentInputBinding(BaseModel):  # type: ignore[misc]
     @model_validator(mode="after")  # type: ignore[untyped-decorator]
     def validate_binding(self) -> Self:
         """Refuse a binding whose session axis is not sorted and bounded, or whose hash differs
-        from its exact payload, answered once per stage for the payload already hashed."""
+        from its exact payload, reusing a proof of that payload in the Task."""
         sessions = self.formation_sessions
         if sessions != tuple(sorted(set(sessions))):
             raise ValueError("risk_research.development_input_session_axis_invalid")
         if len(sessions) > DEVELOPMENT_FORMATION_CAPACITY:
             raise ValueError("risk_research.development_input_window_too_wide")
-        expected = scoped_model_digest(self, "input_binding_hash", digest=canonical_hash)
+        expected = scoped_model_digest(
+            self, "input_binding_hash", digest=canonical_hash, task_scoped=True
+        )
         if self.input_binding_hash != expected:
             raise ValueError("risk_research.development_input_binding_identity_invalid")
         return self
@@ -202,6 +200,7 @@ class RiskDevelopmentInputBinding(BaseModel):  # type: ignore[misc]
         authority_source_watermark_hash: str,
         return_surface_source_watermark_hash: str,
     ) -> RiskDevelopmentInputBinding:
+        """Seal the complete input binding for its Task's validators."""
         fields: dict[str, object] = {
             "kind": "RiskDevelopmentInputBinding",
             "authority_hash": authority_hash,
@@ -228,7 +227,7 @@ class RiskDevelopmentInputBinding(BaseModel):  # type: ignore[misc]
             next_sessions=next_sessions,
             authority_source_watermark_hash=authority_source_watermark_hash,
             return_surface_source_watermark_hash=return_surface_source_watermark_hash,
-            input_binding_hash=str(canonical_hash(fields)),
+            input_binding_hash=task_payload_digest(fields),
         )
 
 

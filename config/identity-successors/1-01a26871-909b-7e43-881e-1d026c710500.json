@@ -1,0 +1,34 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "product_host.conditional_decision_advancement",
+   "predecessor": "blake3:86d85c44d0ca75caae2dacc7e3287f8eb41a7d406e45c542fe64802da5b0236e",
+   "successor": "blake3:c17e9343bdef3fe7e7d27b0731bf7770dd0c7c59e07b497a931369966e378631",
+   "change": "Market data updates write each batch once per table",
+   "reason": "The market store's failure, membership, retraction, onboarding and journal writes became one statement per table per batch, with every journal sequence value as before; the development replay reads ALL EQUAL against the prior source."
+  },
+  {
+   "role": "product_host.research_feature_source_projection",
+   "predecessor": "blake3:922179300d8ca5d6b21e8b307157f02734f8676393bf4f4d6362fe72cb00c620",
+   "successor": "blake3:710b2f4bcd837ac3552d2cd57fde823b26f35835fa717aef6a28607326b3b3b9",
+   "change": "Market data updates write each batch once per table",
+   "reason": "The market store's failure, membership, retraction, onboarding and journal writes became one statement per table per batch, with every journal sequence value as before; the development replay reads ALL EQUAL against the prior source."
+  },
+  {
+   "role": "product_host.strategy_calibration",
+   "predecessor": "blake3:d3d31499ec29942c7b861236359b4a8353543381a99346f742a5027ced4eff01",
+   "successor": "blake3:265976ecb8a9216d28ebd7423ba0df915af298b610e5e49d6077f26e6eec2275",
+   "change": "Market data updates write each batch once per table",
+   "reason": "The market store's failure, membership, retraction, onboarding and journal writes became one statement per table per batch, with every journal sequence value as before; the development replay reads ALL EQUAL against the prior source."
+  },
+  {
+   "role": "product_host.strategy_scoring",
+   "predecessor": "blake3:010e2554f9d67344ebe25088df187574e5a06919e0dee2ee829566558dfc3342",
+   "successor": "blake3:a6ffe8023301ef57e85c694153a2d763c71353728c776f97c61cf8e1e9dd9549",
+   "change": "Market data updates write each batch once per table",
+   "reason": "The market store's failure, membership, retraction, onboarding and journal writes became one statement per table per batch, with every journal sequence value as before; the development replay reads ALL EQUAL against the prior source."
+  }
+ ]
+}

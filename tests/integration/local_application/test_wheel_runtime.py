@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
@@ -22,6 +23,7 @@ from types import SimpleNamespace
 from urllib.parse import unquote, urlsplit
 
 import pytest
+import yaml
 from blake3 import blake3
 from markdown_it import MarkdownIt
 from scripts.release import install_smoke, wheel_smoke
@@ -44,6 +46,7 @@ from alphalattice.interface.local_application import (
     host_lookup,
     native_bridge,
     native_setup,
+    request_offers,
     thin_cli,
 )
 from alphalattice.kernel.config import DATA_ROOT_ENV, Change, override
@@ -431,7 +434,7 @@ def _resident(
             replacement_connections = []
             monkeypatch.setattr(thin_cli, "monotonic", lambda: now[0])
 
-            def near_deadline(check, *, timeout, what):
+            def near_deadline(check, *, timeout, **_options):
                 now[0] += timeout - 0.05
                 return check(0.05)
 
@@ -561,6 +564,10 @@ def _resident(
                 assert exit_code == 0, (answer.get("failure_code"), answer.get("cause"))
                 assert answer["status"] == "ALREADY_SERVING"
                 assert answer["host"]["instance"] == "i" * 16
+                # a reuse names no bare address: its fresh-link command, and any offer's launch link
+                assert answer["next_commands"][0].endswith("workbench link")
+                links = [w.strip('",') for w in json.dumps(answer).split() if "://" in w]
+                assert all("/launch?key=" in link for link in links), links
                 seen.append("launch:" + Path(answer["workspace"]).name)
                 continue
             if case == "passive-stop-absent":
@@ -599,7 +606,7 @@ def _resident(
                         == "USE_THE_SERVING_HOST_OR_NAME_A_FRESH_DATA_ROOT"
                     )
                     assert answer["workspace"] == str(workspaces["other"])
-                    assert answer["address"] == "http://127.0.0.1:40001"
+                    assert "address" not in answer and "://" not in output
                     assert "t" * 32 not in output
                 seen.append(None)
                 continue
@@ -1113,10 +1120,11 @@ print(json.dumps({
     assert {name for name in named if not name.startswith("src/")} <= set(resource_files())
 
 
-def test_both_guides_start_with_the_editable_leg_and_name_the_installed_leg() -> None:
+def test_both_guides_start_with_the_editable_leg_and_name_the_installed_leg(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """Control: Launch guides retain usable editable and installed command forms."""
-    shared = (ROOT / "AGENTS.md").read_bytes()
-    assert len(shared) <= 32_768
+    shared = (ROOT / "AGENTS.md").read_bytes()  # its size: test_repository_root
     first_use = shared.decode("utf-8").split("A project has one first use.", 1)[1]
     daily_road = first_use.split("Trying `serve`", 1)[0]
     assert "its `FIRST_USE` Goal is complete" in daily_road
@@ -1154,6 +1162,67 @@ def test_both_guides_start_with_the_editable_leg_and_name_the_installed_leg() ->
         lines = (ROOT / name).read_text(encoding="utf-8").splitlines()
         named = [python.findall(line) for line in lines if released in line]
         assert all(found == [series.group(1)] for found in named if found), name
+    # Codex starts project servers once, at session start, with the person's token. The release
+    # folder release preparation writes declares the sha256 of its three files; a checkout's
+    # declaration keeps the installed command.
+    shipped = (ROOT / ".codex/config.toml").read_text(encoding="utf-8")
+    assert tomllib.loads(shipped)["mcp_servers"]["alphalattice"]["command"] == "alphalattice-mcp"
+    wheel, folder = tmp_path / "dist" / released, tmp_path / "release folder"
+    wheel.parent.mkdir()
+    with zipfile.ZipFile(wheel, "w") as package:
+        metadata = f"Requires-Python: >={series.group(1)},<4\n"
+        package.writestr("alphalattice-0.dist-info/METADATA", metadata)
+        for name in install_smoke.SIDECARS:
+            package.writestr(install_smoke.RUNTIME + name, name)
+    install_smoke.release_assets(folder, wheel)
+    pinned = tomllib.loads((folder / ".codex/config.toml").read_text(encoding="utf-8"))
+    server = pinned["mcp_servers"]["alphalattice"]
+    names = [released, *(f"alphalattice-{name}" for name in install_smoke.SIDECARS)]
+    prefix = [*install_smoke.BOOT_LAUNCH, "--python", series.group(1), "python", "-I", "-c"]
+    launch, boot_at = server["args"], len(prefix)
+    assert server["command"] == "uv" and launch[:boot_at] == prefix
+    assert {"--no-project", "--no-config", "--isolated", "--managed-python"} <= set(prefix)
+    assert launch[boot_at + 1 :: 2] == names and server["startup_timeout_sec"] >= 300
+    hashes = [hashlib.sha256((folder / name).read_bytes()).hexdigest() for name in names]
+    assert launch[boot_at + 2 :: 2] == hashes
+    # The boot runs no uv or interpreter of the folder: a planted uv.exe and .venv stay idle,
+    # and the trusted uv starts windowless from the verified private copy.
+    (folder / "uv.exe").write_bytes(b"planted")
+    (folder / ".venv/Scripts").mkdir(parents=True)
+    trusted, launched = tmp_path / "tools" / "uv.exe", []
+    monkeypatch.chdir(folder)
+
+    def call(command: list[str], **options: object) -> int:
+        launched.append((command, Path.cwd(), sorted(p.name for p in Path.cwd().iterdir())))
+        launched.append((options.get("creationflags"), options.get("stdin") is sys.stdin))
+        return 0
+
+    def boot(uv: Path) -> str:
+        monkeypatch.setenv("UV", str(uv))
+        monkeypatch.setattr(sys, "argv", ["-c", *launch[boot_at + 1 :]])
+        with pytest.raises(SystemExit) as ended:
+            exec(launch[boot_at], {"__name__": "__main__"})
+        return str(ended.value.code)
+
+    monkeypatch.setattr(subprocess, "call", call)
+    assert boot(folder / "uv.exe").startswith("release_boot.untrusted_tool")
+    assert not launched
+    assert boot(trusted) == "0"
+    (command, cwd, held), flags = launched
+    assert command[:3] == [str(trusted), "tool", "run"] and "--no-config" in command
+    assert cwd != folder.resolve() and held == sorted(names)
+    assert flags == (getattr(subprocess, "CREATE_NO_WINDOW", 0), True)  # its handles passed
+    (folder / names[1]).write_bytes(b"changed")
+    assert boot(trusted).startswith(f"release_boot.hash_mismatch: {names[1]}")
+    (folder / names[1]).unlink()
+    assert boot(trusted).startswith(f"release_boot.file_missing: {names[1]}")
+    # The locked install asks nothing and stays online unless the person asks otherwise.
+    copy = ".claude/skills/alphalattice-research/references/operating.md"
+    for name in (owner, copy):
+        words = " ".join((ROOT / name).read_text(encoding="utf-8").split())
+        assert "under the first use's delegation" in words and "not an offline install" in words
+    words = " ".join((ROOT / "AGENTS.md").read_text(encoding="utf-8").split())
+    assert all(fact in words for fact in ("`--offline` only if", "first reply", "session start"))
     assert "absolute prefix" in guide and "no shell update" in guide
     assert all(value in guide for value in ("uv tool dir", "fresh shell", "continue_here"))
     assert "Activate.ps1" not in guide and "$ws" not in guide
@@ -1368,6 +1437,25 @@ def test_installed_configure_copies_guidance_unchanged_and_refuses_an_overwrite(
             shown = shown.replace(block, "", 1)
 
         def restore(text):
+            if name.startswith(".claude/agents/"):
+                before = re.search(r"(?m)^tools: [^\n]+", original)
+                after = re.search(r"(?m)^tools: [^\n]+", text)
+                assert (before is None) == (after is None)
+                if before is not None and after is not None:
+                    scoped = {"bundle submit", "committee submit", "committee wait"}
+                    bundle = request_offers.bundle_command((launcher,))
+
+                    def installed_rule(match):
+                        prefix = bundle if match[1] in scoped else prefixes[1]
+                        return f"Bash({prefix} {match[1]}:*)"
+
+                    expected = re.sub(
+                        r"Bash\(alphalattice ([^)]*):\*\)",
+                        installed_rule,
+                        yaml.safe_load(before[0])["tools"],
+                    )
+                    assert yaml.safe_load(after[0]) == {"tools": expected}
+                    text = text[: after.start()] + before[0] + text[after.end() :]
             for prefix in prefixes:
                 text = text.replace(prefix, "alphalattice")
             return text
@@ -1381,9 +1469,6 @@ def test_installed_configure_copies_guidance_unchanged_and_refuses_an_overwrite(
             assert restore(shown) == original
         if not shared and re.search(r"(?:`|Bash\(|\n)alphalattice ", original):
             assert launcher in shown or Path(launcher).as_posix() in shown
-        if name.startswith(".claude/agents/"):
-            rules = re.findall(r"Bash\(([^)]*):\*\)", shown.split("\n---", 1)[0])
-            assert all(rule.startswith(prefixes[1] + " ") for rule in rules)
 
     resources = list(resource_files())
     if off_path == "source":
@@ -1401,6 +1486,10 @@ def test_installed_configure_copies_guidance_unchanged_and_refuses_an_overwrite(
         source = Path(sys.executable) if name.startswith(".venv/") else ROOT / name
         destination.write_bytes(source.read_bytes())
     project = installed if off_path == "source" else tmp_path / "agent-project"
+    if host == "codex" and off_path is False:
+        existing = project / ".codex/config.toml"
+        existing.parent.mkdir(parents=True)
+        existing.write_bytes(b'[mcp_servers.other]\ncommand = "other-mcp"\n')
     monkeypatch.setattr(native_setup, "INSTALLED", off_path != "source")
     monkeypatch.setattr(native_setup, "RESOURCE_ROOT", installed)
     monkeypatch.setattr(native_setup, "ROOT", project)
@@ -1429,9 +1518,11 @@ def test_installed_configure_copies_guidance_unchanged_and_refuses_an_overwrite(
     _assert_guidance_links_resolve(project, configured_guidance)
     _assert_guidance_links_resolve(project, ["AGENTS.md"], public_pages=True)
     if host == "codex":
-        hooks = tomllib.loads((project / ".codex/config.toml").read_text(encoding="utf-8")).get(
-            "hooks", {}
-        )
+        config = tomllib.loads((project / ".codex/config.toml").read_text(encoding="utf-8"))
+        hooks = config.get("hooks", {})
+        assert config["mcp_servers"]["alphalattice"]["tool_timeout_sec"] == 540
+        if off_path is False:
+            assert config["mcp_servers"]["other"] == {"command": "other-mcp"}
     else:
         assert (project / "CLAUDE.md").read_bytes() == (ROOT / "CLAUDE.md").read_bytes()
         hooks = json.loads((project / ".claude/settings.json").read_text(encoding="utf-8")).get(
@@ -1467,6 +1558,34 @@ def test_installed_configure_copies_guidance_unchanged_and_refuses_an_overwrite(
     assert native_setup.main() == 0
     assert json.loads(capsys.readouterr().out)["retired_hook_groups_removed"] == 0
     assert declaration.read_bytes() == foreign_bytes
+    if host == "codex" and off_path is False:
+        supplied = (
+            b'[mcp_servers.alphalattice]\ncommand = "alphalattice-mcp"\n'
+            b'args = ["--workspace", "other-workspace"]\n',
+            b'mcp_servers = {other = {command = "other-mcp"}}\n',
+        )
+        for existing in supplied:
+            declaration.write_bytes(existing)
+            assert native_setup.main() == 0, capsys.readouterr().out
+            capsys.readouterr()
+            configured = declaration.read_bytes()
+            assert configured.startswith(existing)
+            assert (
+                tomllib.loads(configured.decode())["mcp_servers"]
+                == tomllib.loads(existing.decode())["mcp_servers"]
+            )
+        table = b"[agents.alphalattice_factor]\n"
+        assert table in foreign_bytes
+        conflict = foreign_bytes.replace(table, table + b'custom_setting = "kept"\n', 1)
+        declaration.write_bytes(conflict)
+        assert native_setup.main() == 2
+        profile = json.loads(capsys.readouterr().out)
+        assert profile["failure_code"] == "native_bridge.existing_configuration_differs"
+        assert profile["configuration_file"] == ".codex/config.toml"
+        assert profile["next_action"] == "REMOVE_THE_CONFLICTING_PROFILE_THEN_CONFIGURE"
+        assert "[agents.alphalattice_factor]" in profile["detail"]
+        assert declaration.read_bytes() == conflict
+        declaration.write_bytes(foreign_bytes)
     if host == "claude-code" and off_path is True:
         roles = project / ".claude" / "agents"
         analyst, cro = [roles / f"alphalattice_{name}.md" for name in ("evidence_analyst", "cro")]
@@ -1509,6 +1628,7 @@ def test_installed_configure_copies_guidance_unchanged_and_refuses_an_overwrite(
         "doctor",
     ]
     assert refused["next_commands"]["doctor"] == doctor
+    assert refused["next_commands"]["configure"][-3:] == ["configure", "--host", host]
     assert declaration.read_bytes() == foreign_bytes
 
     binding_path = project / ".codex/native-research.local.json"

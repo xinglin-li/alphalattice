@@ -5,7 +5,12 @@ from datetime import UTC, datetime, timedelta
 import pytest
 
 from alphalattice.capabilities.domain_contracts.domain.errors import AlphaLatticeError
-from alphalattice.control.task_control.runner import recovery_prefix_refusal, task_last_seen
+from alphalattice.control.task_control.contracts import TaskStartRefused
+from alphalattice.control.task_control.runner import (
+    recovery_prefix_refusal,
+    refused_for_good,
+    task_last_seen,
+)
 
 TEST_SOURCE = "src/alphalattice/control/task_control/runner.py"
 
@@ -99,3 +104,22 @@ def test_an_execution_was_last_seen_at_its_later_heartbeat(durable, operational,
     assert (found.at, found.source, found.age_seconds) == (at(timestamp), source, age)
     assert found.operational_age_seconds == operational_age
     assert found.is_stale is stale
+
+
+_MOVED = "research_update.binding_changed"
+
+
+@pytest.mark.proves("task_control.only_a_start_refused_for_good_ends_its_task")
+@pytest.mark.parametrize(
+    ("error", "code"),
+    [
+        (TaskStartRefused(_MOVED), _MOVED),
+        (TaskStartRefused("x_moved"), None),
+        (ValueError(_MOVED), None),
+        (OSError(), None),
+    ],
+    ids=["for-good", "unlisted", "may-pass", "not-a-refusal"],
+)
+def test_only_a_start_refused_for_good_ends_the_queued_task(error, code) -> None:
+    """Only a start its owner refuses for good ends the queued Task; any other error may pass."""
+    assert refused_for_good(error) == code

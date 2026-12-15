@@ -5,14 +5,17 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+import shutil
 import subprocess
 import sys
 import sysconfig
 from contextlib import asynccontextmanager, contextmanager, suppress
+from contextvars import ContextVar
 from dataclasses import replace
 from datetime import timedelta
 from pathlib import Path
 from threading import Event
+from time import monotonic
 from uuid import UUID, uuid4
 
 import pytest
@@ -20,17 +23,32 @@ import pytest
 from alphalattice.capabilities.domain_contracts.project_layout import (
     RESEARCH_WORKSPACE_MANIFEST_NAME,
 )
-from alphalattice.control.product_host.composition import mcp_entry
+from alphalattice.control.product_host.composition import committee, mcp_entry
 from alphalattice.control.product_host.composition.portfolio_research_operations import (
     PortfolioRunCommand,
+)
+from alphalattice.interface.local_application import mcp_stdio
+from alphalattice.interface.local_application.cli_contract import (
+    BUNDLE_WORKSPACE,
+    command_table,
 )
 from alphalattice.interface.local_application.client import (
     REFERENCE_LEDGER_NAME,
     LocalResearchClient,
 )
+from alphalattice.interface.local_application.mcp_stdio import (
+    CONNECTION_WIDTH,
+    ConnectionGrant,
+    tool_request,
+)
 from alphalattice.interface.local_application.native_bridge import BINDING_NAME
+from alphalattice.interface.local_application.operations import tool_name
+from alphalattice.interface.local_application.portfolio_research import (
+    PortfolioResearchOperationRequest as Request,
+)
 from alphalattice.kernel.config import DATA_ROOT_ENV, data_root
-from alphalattice.kernel.execution import EVENTS
+from alphalattice.kernel.execution import EVENTS, execution_port
+from tests._support.committee_fixtures import committee_readback
 from tests._support.identity_fixtures import fixture_digest
 from tests.portfolio_strategy_lab.goal_support import DECLARATION
 from tests.portfolio_strategy_lab.host_requests import _json
@@ -64,17 +82,13 @@ subprocess.run = launch
 raise SystemExit(main())
 """
 
+ROOT = Path(__file__).resolve().parents[3]
+_JOURNEY = command_table()["journey"]
 _TOOLS = {
-    "workspace_overview",
-    "recent_activity",
-    "read_goal",
-    "task_status",
-    "start_portfolio_run",
-    "wait_task",
-    "cancel_task",
-    "list_data_issues",
-    "resolve_data_issue",
-}
+    tool_name(line) for line, ops in command_table()["commands"].items() if set(ops) & set(_JOURNEY)
+} | {"wait_task", "resolve_data_issue"}
+"""The registry's journey, each operation's command as a tool, and the two composed tools every
+client is offered; a Windows Codex client is also offered `serve_workspace`."""
 
 
 class _Wire:
@@ -163,15 +177,22 @@ async def _connected(command, workspace, diagnostic, **launch):
 
 async def _read_workspace(wire, live):
     tools = (await wire.call("tools/list"))["result"]["tools"]
-    assert {tool["name"] for tool in tools} == _TOOLS
+    # The wire is a Codex client's: only on Windows does it run turns in a sandbox the Host
+    # must not share, and only there is it offered the start.
+    assert {tool["name"] for tool in tools} == _TOOLS | (
+        {"serve_workspace"} if os.name == "nt" else set()
+    )
     assert all(tool["inputSchema"]["additionalProperties"] is False for tool in tools)
-    malformed = await wire.call("tools/call", name="task_status", arguments={})
+    assert {tool["name"] for tool in tools if tool.get("annotations", {}).get("readOnlyHint")} == {
+        "wait_task"
+    }
+    malformed = await wire.call("tools/call", name="task_show", arguments={})
     assert malformed["error"]["code"] == -32602
-    cursor = await wire.call("tools/call", name="recent_activity", arguments={"after": "a" * 257})
+    cursor = await wire.call("tools/call", name="activity_list", arguments={"after": "a" * 257})
     assert cursor["error"]["code"] == -32602
     assert (await wire.call("resources/list"))["result"]["resources"] == []
 
-    overview = (await wire.call("tools/call", name="workspace_overview"))["result"]
+    overview = (await wire.call("tools/call", name="workspace_show"))["result"]
     assert overview["isError"] is False
     details = overview["structuredContent"]
     assert details["workspace_id"] == live.workspace_id
@@ -179,24 +200,28 @@ async def _read_workspace(wire, live):
     assert json.loads(overview["content"][0]["text"]) == details
 
     assert live.dispatcher.suspend_when_idle(0, live._suspend_workspace, live._reopen_workspace)
-    recent = (await wire.call("tools/call", name="recent_activity", arguments={"limit": 1}))[
-        "result"
-    ]
+    recent = (await wire.call("tools/call", name="activity_list", arguments={"limit": 1}))["result"]
     assert recent["isError"] is False
     refusal = (
-        await wire.call("tools/call", name="task_status", arguments={"task_id": str(UUID(int=1))})
+        await wire.call("tools/call", name="task_show", arguments={"task_id": str(UUID(int=1))})
     )["result"]
     assert refusal["isError"] is True
     reason = refusal["structuredContent"]
     assert reason["failure_code"] == "task_control.task_not_found"
     assert reason["next_action"] == "DISCOVER_TASK_IN_CURRENT_WORKSPACE"
     assert reason["next_requests"]["tasks"] == {"operation": "TASKS"}
+    # A journey tool sends its own operation and answers the owner's refusal with its words.
+    unknown = {"road_id": str(UUID(int=9))}
+    road = (await wire.call("tools/call", name="road_run", arguments=unknown))["result"]
+    assert road["isError"] is True, road
+    assert road["structuredContent"]["failure_code"] == "road.unknown", road
+    assert road["structuredContent"]["next_action"] == "PROPOSE_A_REGISTERED_ROAD", road
 
     ambiguous = "12345678-abc"
     candidates = [f"{ambiguous}{suffix}-4123-8123-000000000000" for suffix in ("1", "2")]
     ledger = live.workspace / "runtime" / REFERENCE_LEDGER_NAME
     ledger.write_text("\n".join(candidates) + "\n", encoding="utf-8")
-    refusal = (await wire.call("tools/call", name="task_status", arguments={"task_id": ambiguous}))[
+    refusal = (await wire.call("tools/call", name="task_show", arguments={"task_id": ambiguous}))[
         "result"
     ]
     assert refusal["isError"]
@@ -240,7 +265,7 @@ async def _task_controls(wire, live, monkeypatch, reconnect):
 
     async def admit(spec):
         nonlocal task_subject
-        answer = await wire.tool("start_portfolio_run", spec=spec)
+        answer = await wire.tool("strategy_book_run", spec=spec)
         assert answer["disposition"] == "ADMITTED", answer
         task_id = UUID(answer["task_id"])
         assert registry.task(task_id).lifecycle.value == "QUEUED"
@@ -251,7 +276,11 @@ async def _task_controls(wire, live, monkeypatch, reconnect):
         await wire.send(
             "tools/call",
             number=number,
-            params={"name": "wait_task", "arguments": {**task, "deadline_seconds": 60}, **metadata},
+            params={
+                "name": "wait_task",
+                "arguments": {**task, "deadline_seconds": 540},
+                **metadata,
+            },
         )
 
     with monkeypatch.context() as patched:
@@ -293,7 +322,7 @@ async def _task_controls(wire, live, monkeypatch, reconnect):
             )
             cancelled_call = await wire.receive()
             assert cancelled_call["id"] == 101 and "error" in cancelled_call, cancelled_call
-            still_queued = await wire.tool("task_status", **held_task)
+            still_queued = await wire.tool("task_show", **held_task)
             assert still_queued["task_id"] == held_task["task_id"]
             assert still_queued["lifecycle"] == "QUEUED"
 
@@ -305,14 +334,13 @@ async def _task_controls(wire, live, monkeypatch, reconnect):
 
             async with reconnect() as resumed:
                 await resumed.initialize("codex", "2025-11-25", {})
-                ongoing = await resumed.tool("task_status", **held_task)
+                ongoing = await resumed.tool("task_show", **held_task)
                 assert ongoing["task_id"] == held_task["task_id"]
                 assert ongoing["lifecycle"] == "QUEUED"
-                assert (await resumed.tool("cancel_task", **held_task))["cancel_requested"] is True
+                assert (await resumed.tool("task_cancel", **held_task))["cancel_requested"] is True
                 release_queue.set()
                 await asyncio.to_thread(live.dispatcher.drain_for_tests)
-                assert (await resumed.tool("task_status", **held_task))["lifecycle"] == "CANCELLED"
-                await _person_grant_roundtrip(resumed, live)
+                assert (await resumed.tool("task_show", **held_task))["lifecycle"] == "CANCELLED"
                 await _end_pending_read(resumed, live, patched)
                 return held_task
         finally:
@@ -529,7 +557,7 @@ async def _large_saved_result(wire, live, monkeypatch):
 
     with monkeypatch.context() as patched:
         patched.setattr(application, "dispatch", observe)
-        summary = await wire.tool("read_goal", goal_id=goal_id)
+        summary = await wire.tool("goal_show", goal_id=goal_id)
     (expected,) = captured
     full = json.loads(expected)
     assert len(expected) > 8192 and declaration["scope"] in json.dumps(full, ensure_ascii=False)
@@ -561,7 +589,7 @@ async def _end_pending_read(wire, live, monkeypatch):
     with monkeypatch.context() as patched:
         patched.setattr(application, "dispatch", pending)
         try:
-            await wire.send("tools/call", number=100, params={"name": "workspace_overview"})
+            await wire.send("tools/call", number=100, params={"name": "workspace_show"})
             await asyncio.wait_for(entered.wait(), timeout=8)
             wire.process.stdin.close()
             assert await asyncio.wait_for(wire.process.wait(), timeout=4) == 0
@@ -569,8 +597,8 @@ async def _end_pending_read(wire, live, monkeypatch):
             release.set()
 
 
-@pytest.mark.proves("local_application.mcp_stdio_reaches_the_workspace_door")
-def test_mcp_stdio_speaks_only_protocol_through_workspace_reads(live, tmp_path, monkeypatch):
+def _bound(live, tmp_path):
+    """An agent project bound to the live workspace, its environment, and the binding's writer."""
     project = tmp_path / "agent-project"
     binding = project / ".codex" / BINDING_NAME
     binding.parent.mkdir(parents=True)
@@ -591,6 +619,25 @@ def test_mcp_stdio_speaks_only_protocol_through_workspace_reads(live, tmp_path, 
     (live.workspace / RESEARCH_WORKSPACE_MANIFEST_NAME).write_text(
         active.model_dump_json(), encoding="utf-8"
     )
+    return project, env, bind
+
+
+def _installed(project, env, log):
+    """The server as the plugin launches it, by name on the path of an installed tool, on a wire
+    in the agent project."""
+    plugin = json.loads((ROOT / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8"))
+    server = plugin["mcpServers"]["alphalattice"]
+    path = sysconfig.get_path("scripts")
+    assert shutil.which("uv", path=path) is None
+    assert shutil.which("uvx", path=path) is None
+    found = shutil.which(server["command"], path=path)
+    assert found is not None, server
+    return _connected([found, *server["args"]], None, log, cwd=project, env={**env, "PATH": path})
+
+
+@pytest.mark.proves("local_application.mcp_stdio_reaches_the_workspace_door")
+def test_mcp_stdio_speaks_only_protocol_through_workspace_reads(live, tmp_path, monkeypatch):
+    project, env, bind = _bound(live, tmp_path)
     other = tmp_path / "other-workspace"
     other.mkdir()
     missing_root = str(tmp_path / "missing-root")
@@ -604,24 +651,28 @@ def test_mcp_stdio_speaks_only_protocol_through_workspace_reads(live, tmp_path, 
     manifest_bytes = missing.read_bytes()
 
     async def replay():
-        scripts = Path(sysconfig.get_path("scripts"))
-        name = "alphalattice-mcp.exe" if sys.platform == "win32" else "alphalattice-mcp"
-
-        def reconnect():
-            return _connected(
-                [str(scripts / name)], None, tmp_path / "reconnected.log", cwd=project, env=env
-            )
-
-        async with _connected(
-            [str(scripts / name)], None, tmp_path / "installed.log", cwd=project, env=env
-        ) as wire:
+        async with _installed(project, env, tmp_path / "installed.log") as wire:
             await wire.initialize("codex", "2025-11-25", {})
             await _read_workspace(wire, live)
+            await _person_grant_roundtrip(wire, live)
             resource_uri = await _large_saved_result(wire, live, monkeypatch)
-            bind(other)
+            # A specialist's submit is routed by its bundle, as the CLI routes it.
+            bundle = tmp_path / "bundle"
+            bundle.mkdir()  # its locator as the CLI writes it, beside the bundle's README
+            located = json.dumps({"workspace": str(live.workspace.resolve())}) + "\n"
+            (bundle / BUNDLE_WORKSPACE).write_text(located, encoding="utf-8")
+            (bundle / "README.md").write_text("# Bundle\n", encoding="utf-8")
+            answer = {"bundle_directory": str(bundle), "agent_answer": {}}
+            (project / ".codex" / BINDING_NAME).unlink()  # no binding: the bundle names its own
+            routed = await wire.call("tools/call", name="bundle_submit", arguments=answer)
+            bind(other)  # a binding to another workspace is refused by name, never followed
+            crossed = await wire.call("tools/call", name="bundle_submit", arguments=answer)
+            codes = [r["result"]["structuredContent"]["failure_code"] for r in (routed, crossed)]
+            # The Host's own answer on the bundle, then the CLI's named mismatch.
+            assert codes == ["agent_bundle.not_prepared", "local_client.workspace_context_mismatch"]
             denied = await wire.call("resources/read", uri=resource_uri)
             assert denied["error"]["message"] == "local_client.workspace_mismatch"
-            refused = (await wire.call("tools/call", name="workspace_overview"))["result"]
+            refused = (await wire.call("tools/call", name="workspace_show"))["result"]
             assert refused["isError"]
             assert (
                 refused["structuredContent"]["failure_code"]
@@ -630,22 +681,7 @@ def test_mcp_stdio_speaks_only_protocol_through_workspace_reads(live, tmp_path, 
             assert refused["structuredContent"]["recorded_data_root"] == missing_root
             assert missing_root in refused["structuredContent"]["detail"]
             assert missing.read_bytes() == manifest_bytes
-            bind(live.workspace)
-            previous = live.host_instance
-            live.stop()
-            successor = type(live)(
-                workspace=live.workspace,
-                workspace_manifest=live.workspace_manifest,
-                resolver=live.resolver,
-            )
-            successor.start()
-            try:
-                assert successor.host_instance != previous
-                reattached = (await wire.call("tools/call", name="workspace_overview"))["result"]
-                assert reattached["isError"] is False
-                held_task = await _task_controls(wire, successor, monkeypatch, reconnect)
-            finally:
-                successor.stop()
+        live.stop()
 
         diagnostic = tmp_path / "noisy.log"
         async with _connected(
@@ -660,7 +696,7 @@ def test_mcp_stdio_speaks_only_protocol_through_workspace_reads(live, tmp_path, 
                 cold = await wire.call(
                     "tools/call",
                     name="wait_task",
-                    arguments={**held_task, "deadline_seconds": 3},
+                    arguments={"task_id": str(uuid4()), "deadline_seconds": 3},
                 )
             assert cold.get("result", {}).get("structuredContent", {}).get("failure_code") == (
                 "local_client.service_not_running"
@@ -671,3 +707,184 @@ def test_mcp_stdio_speaks_only_protocol_through_workspace_reads(live, tmp_path, 
         assert "teardown diagnostic" in said
 
     asyncio.run(replay())
+
+
+@pytest.mark.proves("local_application.mcp_stdio_reaches_the_workspace_door")
+def test_mcp_stdio_reattaches_a_replaced_host_and_follows_its_tasks(live, tmp_path, monkeypatch):
+    project, env, _ = _bound(live, tmp_path)
+
+    async def replay():
+        def reconnect():
+            return _installed(project, env, tmp_path / "reconnected.log")
+
+        async with _installed(project, env, tmp_path / "installed.log") as wire:
+            await wire.initialize("codex", "2025-11-25", {})
+            assert (await wire.call("tools/call", name="workspace_show"))["result"][
+                "isError"
+            ] is False
+            previous = live.host_instance
+            live.stop()
+            successor = type(live)(
+                workspace=live.workspace,
+                workspace_manifest=live.workspace_manifest,
+                resolver=live.resolver,
+            )
+            successor.start()
+            try:
+                assert successor.host_instance != previous
+                reattached = (await wire.call("tools/call", name="workspace_show"))["result"]
+                assert reattached["isError"] is False
+                await _task_controls(wire, successor, monkeypatch, reconnect)
+            finally:
+                successor.stop()
+
+    asyncio.run(replay())
+
+
+@pytest.mark.proves("local_application.mcp_stdio_reaches_the_workspace_door")
+def test_a_committee_member_speaks_and_reads_its_floor_through_the_tools(live, tmp_path):
+    project, env, _ = _bound(live, tmp_path)
+    goals, now = live.operations.goals, live.operations.dispatcher.clock()
+    declaration = {
+        "title": "Positions",
+        "objective": "Positions for a date, argued.",
+        "kind": "RESEARCH",
+        "criteria": [{"criterion_id": "positions", "text": "The positions stand, argued."}],
+    }
+    opened = goals.operate(
+        Request(operation="GOAL_OPEN", goal_declaration=declaration, change_reason="The ask"),
+        "EXTERNAL_AUTOMATION",
+    )
+    task = str(uuid4())
+    floor = committee.open_floor(
+        goals.store,
+        UUID(opened["goal_id"]),
+        committee_readback(task, now),
+        {"state": "EVIDENCE_AUTHORITY_NOT_ADMITTED", "evidence_as_of": None},
+        session=("codex", "mcp-wire-owner"),
+        now=now,
+    )
+    member = {
+        "update_task_id": task,
+        "committee_role": "ALPHA",
+        "committee_key": floor.key("ALPHA"),
+    }
+    stance = {"kind": "STANCE", "text": "ALPHA holds H1."}
+
+    async def replay():
+        async with _installed(project, env, tmp_path / "member.log") as wire:
+            await wire.initialize("claude-code", "2025-06-18", {})
+            said = await wire.tool("committee_submit", **member, committee_message=stance)
+            assert said["status"] == "COMMITTEE_MESSAGE_ACCEPTED", said
+            again = await wire.tool("committee_submit", **member, committee_message=stance)
+            assert again["message_id"] == said["message_id"]  # a resent keyed turn is one turn
+            shown = await wire.tool("committee_show", **member)
+            if shown.get("representation") == "alphalattice.mcp-result-summary.v1":
+                reply = await wire.call("resources/read", uri=shown["resource_uri"])
+                shown = json.loads(reply["result"]["contents"][0]["text"])
+            assert (shown["status"], shown["stage"]) == ("COMMITTEE_FLOOR", "STANCES"), shown
+            assert shown["members"]["ALPHA"] == "IN" and shown["verdict"] is None
+            assert [m["id"] for m in shown["messages"]] == [said["message_id"]]
+            forged = {**member, "committee_key": floor.key("RISK")}
+            refused = await wire.call("tools/call", name="committee_show", arguments=forged)
+            assert refused["result"]["structuredContent"]["failure_code"].endswith(":KEY")
+
+    asyncio.run(replay())
+    kept = committee.floor_of(goals.store, task)
+    assert [m["author_session"] for m in kept.messages] == ["mcp-wire-owner"]
+
+
+@pytest.mark.proves("local_application.stdio_exchanges_run_on_the_connection_grant")
+def test_a_full_connection_grant_still_runs_a_cancel_and_frees_a_waiting_exchange(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Long waits fill the connection's width: a cancel still runs, a waiting exchange is
+    cancelled before it starts, and the waits finish once released. A wait whose Session holds
+    no binding runs in the workspace this server served; a named one keeps its own."""
+    work = execution_port().open_threads("mcp-stdio-holder", workers=CONNECTION_WIDTH + 1)
+    release, started = Event(), []
+
+    async def exchange() -> None:
+        loop, full = asyncio.get_running_loop(), asyncio.Event()
+
+        def long_wait(index: int) -> int:
+            started.append(index)
+            if len(started) == CONNECTION_WIDTH:
+                loop.call_soon_threadsafe(full.set)
+            release.wait(10)
+            return index
+
+        grant = ConnectionGrant(work)
+        contact = ContextVar("contact", default=None)
+        contact.set("connection")
+        assert await grant.run(contact.get) == "connection"
+        assert await grant.run(contact.get, control=True) == "connection"
+        width = range(CONNECTION_WIDTH)
+        waits = [asyncio.create_task(grant.run(long_wait, index)) for index in width]
+        queued = asyncio.create_task(grant.run(long_wait, 99))  # one more than the width
+        await asyncio.wait_for(full.wait(), 10)
+        waits[0].cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await waits[0]
+        # Cancelling a caller leaves its blocking worker occupied until it returns.
+        assert await asyncio.wait_for(grant.run(str, "CANCEL", control=True), 5) == "CANCEL"
+        queued.cancel()
+        with suppress(asyncio.CancelledError):
+            await queued
+        control_started = asyncio.Event()
+        control_submitted = asyncio.Event()
+        cancellation_delivered = asyncio.Event()
+        disconnected = Event()
+
+        def active_control() -> int:
+            loop.call_soon_threadsafe(control_started.set)
+            return long_wait(100)
+
+        async def queued_control() -> int:
+            loop.call_soon(control_submitted.set)
+            return await grant.run(long_wait, 101, control=True, disconnect=disconnected.set)
+
+        running = asyncio.create_task(grant.run(active_control, control=True))
+        await asyncio.wait_for(control_started.wait(), 5)
+        pending = asyncio.create_task(queued_control())
+        try:
+            await control_submitted.wait()
+            pending.cancel()
+            loop.call_soon(cancellation_delivered.set)
+            await cancellation_delivered.wait()
+            assert not disconnected.is_set(), "a queued control must never start or disconnect"
+            with pytest.raises(asyncio.CancelledError):
+                await pending
+        finally:
+            release.set()
+        assert await asyncio.wait_for(running, 5) == 100
+        assert await asyncio.wait_for(asyncio.gather(*waits[1:]), 10) == list(width)[1:]
+
+    try:
+        asyncio.run(exchange())
+    finally:
+        release.set()
+        work.close()
+    assert {99, 101}.isdisjoint(started), "a cancelled exchange never took a worker"
+
+    # A serve's workspace is a bounded wait's fallback only where its Session holds no binding (a
+    # Codex turn's sandbox keeps it from binding, and the 12-14 Luna lead's waits were refused
+    # unbound); a named workspace, as a binding, stays the one the wait goes to.
+    for name in ("CODEX_THREAD_ID", "CLAUDE_CODE_SESSION_ID", "CLAUDECODE"):
+        monkeypatch.delenv(name, raising=False)
+    served, named, reached = tmp_path / "served", tmp_path / "named", []
+
+    class Reached(Exception):
+        """The workspace an exchange opened its Host contact in; no Host serves here."""
+
+    @contextmanager
+    def bind(chosen: Path):
+        reached.append(chosen)
+        raise Reached
+        yield
+
+    wait = tool_request("wait_task", {"task_id": str(uuid4()), "deadline_seconds": 5})
+    for chosen in (None, named):
+        with pytest.raises(Reached):
+            mcp_stdio._request(chosen, bind, wait, deadline=monotonic() + 5, served=served)
+    assert reached == [served, named]

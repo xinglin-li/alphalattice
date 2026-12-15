@@ -182,9 +182,35 @@ class LogSpanExporter(SpanExporter):
         """Append each span as its step event; FAILURE when the log refused any."""
         return self.write(step_event(span) for span in spans)
 
-    def write(self, rows: Iterable[Mapping[str, Any]]) -> SpanExportResult:
-        """Append step events another process's spans became, as `export` appends its own."""
-        ok = all([self.append(row) for row in rows])
+    def write(
+        self,
+        rows: Iterable[Mapping[str, Any]],
+        *,
+        remote: ExternalSpanProcessor | None = None,
+    ) -> SpanExportResult:
+        """Append a batch, mirroring only admitted worker spans in their original order."""
+        ok = True
+
+        def accepted() -> Iterable[Mapping[str, Any]]:
+            nonlocal ok
+            for row in rows:
+                try:
+                    admitted = row if remote is None else remote.log_row(row)
+                except (KeyError, TypeError, ValueError) as error:
+                    _LOG.warning("worker span was not recorded: %s", type(error).__name__)
+                    ok = False
+                    continue
+                if self.append(admitted):
+                    yield row
+                else:
+                    ok = False
+
+        recorded = accepted()
+        if remote is None:
+            for _ in recorded:
+                pass
+        else:
+            remote.worker_rows(recorded)
         return SpanExportResult.SUCCESS if ok else SpanExportResult.FAILURE
 
     def append(

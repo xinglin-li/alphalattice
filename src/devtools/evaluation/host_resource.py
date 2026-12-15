@@ -631,13 +631,19 @@ def _workspace_endpoints(workspaces, explicit, connection_type, connection_error
     return endpoints, required_ports, complete
 
 
-def _host_tree(processes, hosts):
+def host_tree_members(processes, hosts):
+    """The union of the named Host roots and their descendants, with each PID counted once."""
     members = set(hosts)
     changed = True
     while changed:
         expanded = members | {p["pid"] for p in processes if p["parent"] in members}
         changed = expanded != members
         members = expanded
+    return members
+
+
+def _host_tree(processes, hosts):
+    members = host_tree_members(processes, hosts)
     private = [p["private"] for p in processes if p["pid"] in members]
     errors = [
         f"pid={p['pid']} error=PrivateCommitUnmeasured stage=memory_info"

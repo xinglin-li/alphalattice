@@ -860,7 +860,7 @@ const LiveReview = (() => {
     const units=wide() ? unitsOf().filter(u=>u.source_check) : [];
     const check=units.length ? factsRef(countText(units.length,'{n} group check','{n} group checks'),html`${units.map(u=>html`<h3>${t('Group')} <span class="mono">${u.unit_id}</span></h3><p>${trafficWords(u.source_check)}</p>${checkFacts(u.source_check,inv.live)}`)}`)
       : p.source_check ? factsRef(t('The last check'),html`<p>${trafficWords(p.source_check)}</p>${checkFacts(p.source_check,inv.live)}`)
-      : hint(t('none'),String(checkFacts(null,inv.live)).replace(/<[^>]+>/g,'')); // the reason a check is absent, on hover
+      : hint(t('none'),textOf(checkFacts(null,inv.live))); // the reason a check is absent, on hover
     const facts=kv([[t('Scope'),scope],[t('Cutoff'),dayWord(p.evidence_as_of)],[hint(t('Candidates'),t('recorded locally; not yet admitted passages')),count(p.recorded_candidate_count || 0)],[t('Managed model'),t(p.managed_model_required ? 'required' : 'not required')],...(p.work_estimate ? [[t('Owner\'s estimate'),workEstimate(p)]] : []),[t('Last check'),check],...campaignRow(p.campaign)],'kv-columns');
     return panel(t('Prepare'),sentence,facts,'','data-overview="prepare"'); // a section of the column, its facts in the lane's columns, the prose its (i)
   }
@@ -996,7 +996,7 @@ const LiveReview = (() => {
     if(S.view?.state==='EVIDENCE_AUTHORITY_NOT_ADMITTED' && !S.refusal) return html`${setup}${other}`;
     // one column -- Set up one line at the top (open while a prerequisite is unmet), the store's figures, Prepare and Keep current, the issuers and their documents, the units, the preparations, the runs, the storage
     const holdings=inv ? holdingsTable(inv) : '', units=inv ? unitsTable() : '', documents=ok ? documentsSection() : '';
-    const jumps=pageJumps([[t('Issuers'),'[data-jump="issuers"]',Boolean(String(holdings))],[t('Units'),'[data-jump="units"]',Boolean(String(units))],[t('Retained documents'),'[data-jump="documents"]',Boolean(String(documents))]]);
+    const jumps=pageJumps([[t('Issuers'),'[data-jump="issuers"]',Boolean(markupOf(holdings))],[t('Units'),'[data-jump="units"]',Boolean(markupOf(units))],[t('Retained documents'),'[data-jump="documents"]',Boolean(markupOf(documents))]]);
     return html`<div class="overview-main sources-flow">${setup}${workspaceWide(S.storage) ? storageLine() : ''}${storeRail()}${jumps}${other}${waysSection()}${workSection('evidence-stream')}${ok ? prepareSection() : ''}${ok ? updateSection() : ''}${holdings}${units}${documents}${ok ? executionSection() : ''}${workspaceWide(S.storage) ? '' : storageLine()}</div>`;
   }
   /* ---- the two handoffs ---- */
@@ -1431,7 +1431,7 @@ const LiveReview = (() => {
     const where=S.view ? html`<p class="review-where">${handoffState()}${days.length ? html` <span class="muted">· ${days.map((d,i)=>html`${i ? ' · ' : ''}${d}`)}</span>` : ''}</p>` : '';
     // one column in the reviewer's order; the changes since the prior review are the Report's
     const list=reviewList(), questions=openQuestions(), answer=croMain(), checks=checksSection(); // the sections, composed once: the jumps name those the page holds
-    return html`${where}${workSection('handoff')}${reviewBanner()}<div class="overview-main">${preparedMain()}${analystMain()}${submittedSection()}${pageJumps([[t('Findings'),'[data-review="findings"], [data-review="issues"]',Boolean(String(list))],[t('Open questions'),'[data-review="questions"]',Boolean(String(questions))],[t('The answer'),'[data-answer-closed], .review-answer',Boolean(String(answer))],[t('Checks by issuer'),'[data-review="checks"]',Boolean(String(checks))]])}${list}${questions}${answer}${checks}</div>`;
+    return html`${where}${workSection('handoff')}${reviewBanner()}<div class="overview-main">${preparedMain()}${analystMain()}${submittedSection()}${pageJumps([[t('Findings'),'[data-review="findings"], [data-review="issues"]',Boolean(markupOf(list))],[t('Open questions'),'[data-review="questions"]',Boolean(markupOf(questions))],[t('The answer'),'[data-answer-closed], .review-answer',Boolean(markupOf(answer))],[t('Checks by issuer'),'[data-review="checks"]',Boolean(markupOf(checks))]])}${list}${questions}${answer}${checks}</div>`;
   }
   /* The Review's ··· (B2; item 5): the packet's and the dossier's exact downloads, and the way to write
    * a role's answer on this page when it is not the role in view (a human review's way is the notice's). */
@@ -1938,7 +1938,8 @@ const LiveReview = (() => {
       case 'REVIEW_INPUT_INCOMPLETE': sentence=t('This book cannot be reviewed yet.'); tone='warning'; break;
       case 'EVIDENCE_AUTHORITY_NOT_ADMITTED': sentence=t('Evidence is not set up for this workspace.'); tone='warning'; primary=stepTo(...BOOK_NEXT[st]); break;
       case 'AWAITING_ALTERNATIVE_EVIDENCE': sentence=continuationRequired() ? t('The selected analysis needs its evidence continuation before CRO.') : t('No evidence is prepared for this book.'); primary=continuationRequired() ? requiredPrimary(blocking) : nextOrStep('Prepare sources','prepare','evidence-stream'); break;
-      case 'EVIDENCE_REFRESH_IN_PROGRESS': sentence=cp && cp.units_total>1 ? t('Preparing: {k} of {n} groups done.',{k:count(cp.units_prepared || 0),n:count(cp.units_total)}) : t('Preparing the evidence.'); tone='accent'; primary=v.task_id ? {word:t('Follow the run'),action:'review-watch',value:v.task_id} : null; break;
+      // with no Task of its own to follow (a review whose Analyst readings are being filed), the owner's own sentence, before any count
+      case 'EVIDENCE_REFRESH_IN_PROGRESS': sentence=v.explanation && !v.task_id ? said(v.explanation) : cp && cp.units_total>1 ? t('Preparing: {k} of {n} groups done.',{k:count(cp.units_prepared || 0),n:count(cp.units_total)}) : t('Preparing the evidence.'); tone='accent'; primary=v.task_id ? {word:t('Follow the run'),action:'review-watch',value:v.task_id} : null; break;
       case 'ANALYST_PACKET_PREPARED': sentence=t('Evidence prepared; awaiting the Analyst\'s answer.'); primary=stepTo(...BOOK_NEXT[st]); break;
       case 'ALTERNATIVE_EVIDENCE_READY_FOR_REVIEW': sentence=t('Analysis published as of {d}; awaiting the CRO\'s assessment.',{d:dayWord(v.evidence_as_of) || ''}); primary=actions.length ? requiredPrimary(blocking) : stepTo(...BOOK_NEXT[st]); break;
       case 'REVIEW_PUBLISHED': sentence=t('Reviewed · {n}.',{n:actions.length ? countText(actions.length,'{n} required action','{n} required actions') : t('no required action')}); tone='good'; primary=blocking ? requiredPrimary(blocking) : stepTo('Read the report','report'); break;

@@ -37,6 +37,7 @@ from alphalattice.interface.local_application.cli_contract import (
     SCHEMA_VERSION,
     Outcome,
     client_refusal,
+    command_table,
     host_checked,
     worded,
 )
@@ -71,8 +72,17 @@ def _typed(value: Any, key: str = "") -> Any:
 
 
 def _schema_surface(name: str, schema: dict[str, Any]) -> dict[str, Any]:
-    models = {name: schema} | {f"{name}/{k}": v for k, v in schema.get("$defs", {}).items()}
-    return {model: _typed(spec) for model, spec in models.items() if "properties" not in spec} | {
+    definitions = schema.get("$defs", {})
+    models = {name: schema} | {f"{name}/{k}": v for k, v in definitions.items()}
+    shapes = {model: _typed(spec) for model, spec in models.items() if "properties" not in spec}
+    # An answer can add a form while keeping its first object form's published fields.
+    if name.startswith("answer:") and schema.keys() <= {"$defs", "anyOf", "title", "description"}:
+        alternatives = schema.get("anyOf", [])
+        if alternatives and set(alternatives[0]) == {"$ref"}:
+            primary = definitions.get(alternatives[0]["$ref"].removeprefix("#/$defs/"), {})
+            if "properties" in primary:
+                models[name] = primary
+    return shapes | {
         f"{model}.{field}": {"required": field in spec.get("required", []), "schema": _typed(value)}
         for model, spec in models.items()
         for field, value in spec.get("properties", {}).items()
@@ -226,6 +236,18 @@ def _additive_request_union(key: str, before: dict[str, Any], after: Any) -> boo
     )
 
 
+def _relaxed_operation(key: str, before: Any, after: Any) -> bool:
+    """An operation that stops requiring a field still admits every old caller's request."""
+    return (
+        key.startswith("operation:")
+        and isinstance(before, dict)
+        and isinstance(after, dict)
+        and before.keys() == after.keys() == {"allowed", "required"}
+        and _compatible(before["allowed"], after["allowed"], "allowed")
+        and set(after["required"]) <= set(before["required"])
+    )
+
+
 def _tag_digest_schema(value: Any) -> Any:
     if isinstance(value, dict):
         return {
@@ -258,6 +280,50 @@ def _digest_transition(key: str, row: Any, frozen: Any, *, retired: bool) -> Ver
         return Version(row["release"])
     except (TypeError, ValueError):
         return None
+
+
+def _plus_null(entry: Any) -> Any:
+    """A frozen answer field's entry with null added to its kind, as the live surface writes a
+    `kind|null` answer: the frozen schema and null as alternatives, its default kept outside."""
+    if not isinstance(entry, dict) or entry.keys() != {"required", "schema"}:
+        return None
+    schema = entry["schema"]
+    if not isinstance(schema, dict) or "anyOf" in schema or schema.get("type") == "null":
+        return None
+    base = {key: value for key, value in schema.items() if key != "default"}
+    kept = {"default": schema["default"]} if "default" in schema else {}
+    return {"required": entry["required"], "schema": {"anyOf": [base, {"type": "null"}], **kept}}
+
+
+def _corrected(key: str, row: Any, frozen: Any, live: Any) -> bool:
+    """One release's correction of a frozen answer field: its kind gains null and nothing else."""
+    if not isinstance(row, dict) or row.keys() != {"from", "to", "reason", "release"}:
+        return False
+    try:
+        Version(row["release"])
+    except (TypeError, ValueError):
+        return False
+    # A frozen kind that cannot gain null widens to nothing, and an absent field is no widening.
+    widened = _plus_null(frozen)
+    return (
+        key.startswith("answer:")
+        and isinstance(row["reason"], str)
+        and bool(row["reason"].strip())
+        and widened is not None
+        and row["from"] == frozen
+        and row["to"] == widened
+        and live == widened
+    )
+
+
+def correction_told(notes: str, key: str, row: Any) -> bool:
+    """Whether a correction's key and reason stand under `### Corrected` in its own release's
+    notes: `## <release> (unreleased)` while that release is pending, `## <release>` once cut."""
+    release = str(row.get("release")) if isinstance(row, dict) else ""
+    heading = rf"^## {re.escape(release)}(?: \(unreleased\))?\n(.*?)(?=\n## |\Z)"
+    section = re.search(heading, notes, re.M | re.S)
+    told = re.search(r"### Corrected\n(.*?)(?=\n### |\Z)", section[1] if section else "", re.S)
+    return bool(release) and told is not None and key in told[1] and str(row["reason"]) in told[1]
 
 
 def surface_problems(
@@ -309,6 +375,14 @@ def surface_problems(
     for key, record in (previous or {}).get("digest_transitions", {}).items():
         if transitions.get(key) != record:
             out.append(f"{prefix} {key}: digest transition edited or erased; retain its history")
+    corrected = set()
+    for key, row in manifest.get("corrections", {}).items():
+        if _corrected(key, row, frozen.get(key), live.get(key)):
+            corrected.add(key)
+        else:
+            out.append(
+                f"{prefix} {key}: invalid correction; only an answer field's kind gains null"
+            )
     active = set()
     for key, row in transitions.items():
         cutover = _digest_transition(key, row, frozen.get(key), retired=key in retirements)
@@ -324,10 +398,14 @@ def surface_problems(
         if not valid:
             out.append(f"{prefix} {key}: live schema differs from the digest transition")
     for key, value in frozen.items():
-        if key in active or key in retirements:
+        if key in active or key in retirements or key in corrected:
             continue
         observed = live.get(key)
-        if not (_compatible(value, observed) or _additive_request_union(key, value, observed)):
+        if not (
+            _compatible(value, observed)
+            or _additive_request_union(key, value, observed)
+            or _relaxed_operation(key, value, observed)
+        ):
             out.append(f"{prefix} {key}: interface changed; restore or declare Deprecated")
     return out
 
@@ -350,6 +428,9 @@ def userspace_problems(root: Path) -> list[str]:
     upcoming = re.findall(r"^## (\d+\.\d+\.\d+) \(unreleased\)$", notes, re.M)
     unreleased = Version(upcoming[0]) if len(upcoming) == 1 else None
     out = surface_problems(manifest, agent_surface(root), previous=previous, unreleased=unreleased)
+    for key, row in manifest.get("corrections", {}).items():
+        if not correction_told(notes, key, row):
+            out.append(f"USERSPACE docs/public-source/release-notes.md:1 {key}: add Corrected")
     for key, row in manifest["retirements"].items():
         section = re.search(rf"### {row['status']}\n(.*?)(?=\n### |\n## |\Z)", notes, re.S)
         if not section or key not in section[1] or row["reason"] not in section[1]:
@@ -493,7 +574,7 @@ def _ui_requests(
     return requests
 
 
-def _relay_forms(forms: dict[str, set[str]]) -> list[str]:
+def _relay_forms(forms: dict[str, set[str]], internal: set[str]) -> list[str]:
     from alphalattice.interface.local_application.operations import fields
     from alphalattice.interface.local_application.portfolio_research import PERSON_DECISIONS
 
@@ -501,7 +582,10 @@ def _relay_forms(forms: dict[str, set[str]]) -> list[str]:
         f"person relay => {operation}; add the CLI form or the relay"
         for operation in PERSON_DECISIONS
         if "person_confirmation" not in fields(operation)[1]
-        or not {"--person-said", "--asked"} <= forms.get(operation, set())
+        or (
+            operation not in internal
+            and not {"--person-said", "--asked"} <= forms.get(operation, set())
+        )
     ]
 
 
@@ -517,6 +601,7 @@ def ui_agent_parity(
 
     options = _cli_options()
     forms = {op: options[form] for form, ops in COMMANDS.items() if form in options for op in ops}
+    internal = set(command_table()["internal"])
     routes, external = _ui_host_routes(root)
     client_paths = _ui_client_paths(root) & external
     allowed = UI_ONLY_ACTIONS if gaps is None else gaps
@@ -529,10 +614,10 @@ def ui_agent_parity(
         f"{action}: no Workbench handler; add the CLI form or the relay"
         for action in inventory.get("unhandled", ())
     )
-    out.extend(_relay_forms(forms))
+    out.extend(_relay_forms(forms, internal))
     unresolved: set[str] = set()
     for row in (*inventory.get("actions", ()), *inventory.get("posts", ())):
-        for request in _ui_requests(row, routes, client_paths) - forms.keys():
+        for request in _ui_requests(row, routes, client_paths) - forms.keys() - internal:
             key = f"{row['action']} => {request}"
             unresolved.add(key)
             if not allowed.get(key):
@@ -691,6 +776,28 @@ def _relay_owner_forwards(methods: dict[str, ast.FunctionDef]) -> list[str]:
     return out
 
 
+OPERATION_OWNER_SOURCES: tuple[str, ...] = (
+    "portfolio_research_operations.py",
+    *(
+        f"portfolio_operations_{part}.py"
+        for part in (
+            "core",
+            "upkeep",
+            "dispatch",
+            "sessions",
+            "answers",
+            "installs",
+            "views",
+            "plans",
+            "recovery",
+            "results",
+            "settings",
+        )
+    ),
+)
+"""The operation owner's source files: its class's module and one module per responsibility."""
+
+
 def relay_authority_problems(root: Path, *, sources: dict[str, str] | None = None) -> list[str]:
     """Relay admission uses normalized authority, never a browser-only or raw-caller gate."""
     base = "src/alphalattice/control/product_host/composition/"
@@ -702,7 +809,14 @@ def relay_authority_problems(root: Path, *, sources: dict[str, str] | None = Non
             else source_syntax_tree(root / base / name)
         )
 
-    host, service = read("local_web_session.py"), read("portfolio_research_operations.py")
+    host = read("local_web_session.py")
+    # The operation owner's class is composed in portfolio_research_operations.py from one
+    # module per responsibility; its methods are read from every one of them that is present.
+    services = {
+        name: read(name)
+        for name in OPERATION_OWNER_SOURCES
+        if (name in sources if sources is not None else (root / base / name).is_file())
+    }
     external = [
         node
         for node in ast.walk(host)
@@ -712,7 +826,12 @@ def relay_authority_problems(root: Path, *, sources: dict[str, str] | None = Non
             for _method, path, admitted in _decorated_routes(node)
         )
     ]
-    methods = {node.name: node for node in ast.walk(service) if isinstance(node, ast.FunctionDef)}
+    methods = {
+        node.name: node
+        for service in services.values()
+        for node in ast.walk(service)
+        if isinstance(node, ast.FunctionDef)
+    }
     out = [] if external else ["person relay: /api/client/operations needs external_client=True"]
     if not _relay_dispatch(methods.get("_execute_observed")):
         out.append("person relay: dispatch needs normalized delegation/relayed authority")
@@ -724,7 +843,7 @@ def relay_authority_problems(root: Path, *, sources: dict[str, str] | None = Non
             ]
         )
     )
-    trees = {"local_web_session.py": host, "portfolio_research_operations.py": service}
+    trees = {"local_web_session.py": host, **services}
     if sources is not None:
         trees.update({name: ast.parse(text) for name, text in sources.items() if name not in trees})
     else:
@@ -1172,8 +1291,10 @@ def problems(root: Path) -> list[str]:
 
     known = set(OPERATIONS)
     out: list[str] = []
-    if sorted(op for ops in COMMANDS.values() for op in ops) != sorted(OPERATIONS):
-        out.append("an operation has no CLI command, or two")
+    declared_table = table_text()
+    cli_operations = sorted(known - set(json.loads(declared_table)["internal"]))
+    if sorted(op for ops in COMMANDS.values() for op in ops) != cli_operations:
+        out.append("a public operation has no CLI command, or two")
     for (noun, verb), ops in sorted(COMMANDS.items()):
         selectors = [PortfolioResearchOperationRequest.field_contract(op)[0] for op in ops]  # type: ignore[arg-type]
         if len(ops) > 1 and any(
@@ -1226,7 +1347,7 @@ def problems(root: Path) -> list[str]:
     out.extend(incomplete_offers(root))
     out.extend(userspace_problems(root))
     table = root / "src/alphalattice/interface/local_application/operations.json"
-    if not table.is_file() or table.read_text(encoding="utf-8") != table_text():
+    if not table.is_file() or table.read_text(encoding="utf-8") != declared_table:
         out.append(
             "operations.json is not the registry's table (the CLI reads it): "
             "python -m devtools.architecture.operation_registry --write"

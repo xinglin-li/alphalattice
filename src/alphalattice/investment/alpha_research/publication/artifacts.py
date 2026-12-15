@@ -19,6 +19,7 @@ import pyarrow.compute as pc
 
 from alphalattice.capabilities.data.errors import DataError
 from alphalattice.capabilities.domain_contracts.arrow_identity import canonical_hash_with_rows
+from alphalattice.capabilities.domain_contracts.bounded_memo import stage_axis_digest, stage_digests
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
 from alphalattice.control.workspace_runtime.content_store import (
     verified_array_read_scope,
@@ -103,6 +104,7 @@ from .contracts import (
 from .workspace_history import (
     RebaseKeep,
     WorkspaceObservationBacking,
+    WorkspaceObservationHistoryFrontier,
     WorkspaceObservationHistoryRetention,
     _WorkspaceObservationHistoryStore,
     patched,
@@ -254,21 +256,39 @@ class AlphaCurrentArtifactStore(AlphaDevelopmentArtifactStore):
         )
 
     def load_workspace_observation_history(
-        self, scope_hash: str, *, backing: WorkspaceObservationBacking | None = None
+        self,
+        scope_hash: str,
+        *,
+        backing: WorkspaceObservationBacking | None = None,
+        frontier: WorkspaceObservationHistoryFrontier | None = None,
     ) -> tuple[WorkspaceObservationHistoryHead, Mapping[str, npt.NDArray[np.float64]]] | None:
         """Verify a stable component/source slot and return immutable exact observation columns.
 
         An absent initial marker is cold. Corrupt or missing named current/previous artifacts
         refuse without repair; the caller proves the actual current dependency prefix before reuse.
         A caller holding the retained roots for one step can share verified decoded values
-        between its reads through ``backing``. Each slot's marker and heads are still verified.
+        between its reads through ``backing``. Each slot's marker and heads are still verified;
+        a ``frontier`` the caller read of the slot (`workspace_observation_history_frontier`)
+        stands for its marker and current head, which are then not read again.
         """
         loaded = _WorkspaceObservationHistoryStore(
             self.root, error=AlphaCurrentArtifactReadbackError
-        ).load(scope_hash, backing=backing)
+        ).load(scope_hash, backing=backing, frontier=frontier)
         return cast(
             tuple[WorkspaceObservationHistoryHead, Mapping[str, npt.NDArray[np.float64]]] | None,
             loaded,
+        )
+
+    def workspace_observation_history_frontier(
+        self, scope_hash: str
+    ) -> WorkspaceObservationHistoryFrontier:
+        """The slot's marker, current head and the step backing key that head loads under, read
+        once without its columns; a cold slot's are None."""
+        return cast(
+            WorkspaceObservationHistoryFrontier,
+            _WorkspaceObservationHistoryStore(
+                self.root, error=AlphaCurrentArtifactReadbackError
+            ).frontier(scope_hash),
         )
 
     def publish_workspace_observation_history(
@@ -1617,6 +1637,7 @@ class AlphaCurrentArtifactStore(AlphaDevelopmentArtifactStore):
         if not condition:
             raise AlphaCurrentArtifactReadbackError(detail)
 
+    @stage_digests(use_current=True)
     def authoritative_readback(self, marker_hash: str) -> PublishedAlphaCurrentRuntime:
         """Read back the full current publication and reconcile every required parent/child lane.
 
@@ -1929,7 +1950,7 @@ class AlphaCurrentArtifactStore(AlphaDevelopmentArtifactStore):
                             and state.candidate_card_hash == report.candidate_card_hash
                             and state.fold_index == fold_index
                             and state.fold_commitment_hash == fold_surface.fold_commitment_hash
-                            and canonical_hash(state.ordered_factor_ids)
+                            and stage_axis_digest("alpha-readback-factor", state.ordered_factor_ids)
                             == surface.ordered_factor_ids_hash,
                             "current Alpha numerical estimator binding changed",
                         )
@@ -1939,7 +1960,7 @@ class AlphaCurrentArtifactStore(AlphaDevelopmentArtifactStore):
                             and state.candidate_id == report.candidate_id
                             and state.scope == "DEVELOPMENT_FOLD"
                             and state.fold_index == fold_index
-                            and canonical_hash(state.ordered_factor_ids)
+                            and stage_axis_digest("alpha-readback-factor", state.ordered_factor_ids)
                             == surface.ordered_factor_ids_hash,
                             "current Alpha development estimator binding changed",
                         )
@@ -2015,7 +2036,8 @@ class AlphaCurrentArtifactStore(AlphaDevelopmentArtifactStore):
                     and state.request_hash == marker.request_hash
                     and state.candidate_id == candidate_id
                     and state.scope == "CURRENT_REFIT"
-                    and canonical_hash(state.ordered_factor_ids) == surface.ordered_factor_ids_hash
+                    and stage_axis_digest("alpha-readback-factor", state.ordered_factor_ids)
+                    == surface.ordered_factor_ids_hash
                     and current_sessions == (current_stability.formation_session,)
                     and assessment.request_hash == marker.request_hash
                     and assessment.selected_candidate_id == candidate_id
@@ -2102,7 +2124,7 @@ class AlphaCurrentArtifactStore(AlphaDevelopmentArtifactStore):
                 and current_state.candidate_id == decision.selected_candidate_id
                 and current_state.scope == "CURRENT_REFIT"
                 and current_state.fold_index is None
-                and canonical_hash(current_state.ordered_factor_ids)
+                and stage_axis_digest("alpha-readback-factor", current_state.ordered_factor_ids)
                 == surface.ordered_factor_ids_hash
                 and refit_assessment.request_hash == marker.request_hash
                 and refit_assessment.selected_candidate_id == decision.selected_candidate_id

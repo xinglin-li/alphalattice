@@ -20,6 +20,10 @@ clock = time.monotonic
 """The clock every deadline reads."""
 READ_SPACING_SECONDS = 1.0
 """The shortest time between the start of one read of an unchanged source and the next."""
+PROMPT_WAIT_SECONDS = 0.2
+"""The longest pause, before its jitter, of a wait a person or a Task start sits behind: with the
+default interval's jitter (at most 0.05 s) it answers within a quarter second of its condition
+rather than up to the default backoff's 2 s late."""
 
 
 class WaitTimeout(TimeoutError):

@@ -171,6 +171,8 @@ def make_owner_exception(cls: type[Exception]) -> tuple[Exception, str]:
         if isinstance(class_code, str)
         else (min(registered_codes) if registered_codes else CODE)
     )
+    if name == "_ConfigurationDiffers":
+        return cls("host", ".codex/alphalattice-project.local.json"), code
     if name == "AlternativeEvidenceDocumentQualityError":
         rejection = module.DocumentRejectionCode.INVALID_MEDIA_TYPE
         return cls(rejection, DETAIL), rejection.value

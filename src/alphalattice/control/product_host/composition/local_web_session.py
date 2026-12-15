@@ -26,6 +26,7 @@ from pydantic import TypeAdapter, ValidationError
 from alphalattice.capabilities.data.errors import DataError
 from alphalattice.capabilities.domain_contracts.host_stop import HOST_STOP_SECONDS
 from alphalattice.capabilities.domain_contracts.project_layout import resolve_playpen_root
+from alphalattice.control.observation_runtime.telemetry.process_metrics import BUSY_SAMPLER
 from alphalattice.control.product_host.composition.application_session import (
     WorkspaceApplicationSession,
 )
@@ -64,6 +65,7 @@ from alphalattice.control.product_host.composition.task_kinds import (
     MODEL_TRAINING_INPUT_TASK_KIND,
     PORTFOLIO_UPDATE_TASK_KIND,
     RESEARCH_STRATEGY_TASK_KIND,
+    STRATEGY_ACTIVATION_TASK_KIND,
     STRATEGY_CALIBRATION_TASK_KIND,
     STRATEGY_SCORE_TASK_KIND,
     STUDY_VERIFICATION_TASK_KIND,
@@ -118,7 +120,6 @@ from alphalattice.foundation.data_layer.history import (
     render_in_background,
 )
 from alphalattice.foundation.data_layer.history_runtime import release_log_reader
-from alphalattice.foundation.data_layer.store import preload_grouping
 from alphalattice.foundation.data_layer.upgrade import UpgradeRunner
 from alphalattice.interface.local_application import native_setup
 from alphalattice.interface.local_application.activity import (
@@ -130,6 +131,7 @@ from alphalattice.interface.local_application.activity import (
 )
 from alphalattice.interface.local_application.call_span import CALL_PATH
 from alphalattice.interface.local_application.cli_contract import (
+    CONTROL_OPERATIONS,
     REQUEST_PROVENANCE,
     SECTOR_DEVELOPMENT_PUBLISH_PATH,
     RequestProvenance,
@@ -526,10 +528,10 @@ class PortfolioForwardPrewarm:
             self.wake()
 
     def start(self) -> None:
-        """Start the serial reader and queue the initial startup read."""
+        """Start the serial reader, with no read queued: its first read follows a completed
+        eligible update, so none competes with the Host's first answer."""
         self._host.start()
         self._started = True
-        self.wake()
 
     def wake(self) -> None:
         """Coalesce another read request without doing any read in the caller."""
@@ -981,6 +983,7 @@ class LocalPortfolioWebSession:
         def _session(_query: Mapping[str, list[str]], _payload: dict[str, Any]) -> object:
             return {
                 "workspace_id": self.workspace_id,
+                "workspace_name": self.workspace.name,
                 "workspace_manifest_hash": self.workspace_manifest.manifest_hash,
                 "execution_mode": "UPGRADE",
                 "session_token": web.session_token,
@@ -1039,7 +1042,6 @@ class LocalPortfolioWebSession:
         )
         publish_client_connection(connection, serving_host=serving_host)
         self.client_connection = connection
-        preload_grouping()  # the admission's grouping engine loads once the Host serves
 
     def _upgrade_in_background(self) -> None:
         """Run the acknowledged upgrade off the request thread, then compose and serve in full."""
@@ -1151,8 +1153,11 @@ class LocalPortfolioWebSession:
             version_moved_error=TaskTransitionRejected,
             version_stale_error=TaskVersionStale,
             clock=self.clock,
-            stop_requested=lambda: self.stop_requested(),
+            stop_requested=lambda: (
+                self.stop_requested() or (self.dispatcher is not None and self.dispatcher.closing)
+            ),
             workers=lambda: running_places(read_queue_setting(self.workspace / "runtime"))[0],
+            verified_run=session.verified_run,
         )
         session.task_control_registry.overlapping = runs_beside_others
         session.task_control_registry.beside = lambda task, other: runs_beside(
@@ -1202,6 +1207,8 @@ class LocalPortfolioWebSession:
             )
 
         self._timers = Timers()
+        # The first Task start reads a completed load window at once, read on this Host's timer.
+        BUSY_SAMPLER.prime(self._timers)
         self.operations = PortfolioResearchOperations(
             dispatcher=self.dispatcher,
             workspace_manifest=self.workspace_manifest,
@@ -1477,6 +1484,7 @@ class LocalPortfolioWebSession:
                 else operations.manifests.current
             )
             if operations.has_portfolio:
+                factories[STRATEGY_ACTIVATION_TASK_KIND] = lambda: operations.activation_task
                 if operations.has_data_update:
                     factories[ADVANCEMENT_TASK_KIND] = partial(
                         _portfolio_recovery, operations, ADVANCEMENT_TASK_KIND
@@ -1971,6 +1979,7 @@ OPERATION_ROUTES: Final[tuple[tuple[str, str, str], ...]] = (
     ("POST", "/api/plugins/run", "PLUGIN_INVOKE"),
     # A person runs a reviewed research book's strategy forward, or stops it (LS1, OW12).
     ("POST", "/api/strategy/activate", "STRATEGY_ACTIVATE"),
+    ("POST", "/api/strategy/activate/run", "STRATEGY_ACTIVATE_RUN"),
     ("POST", "/api/strategy/deactivate", "STRATEGY_DEACTIVATE"),
     ("GET", "/api/feature-research", "FEATURE_EXTENSIONS"),
     ("GET", "/api/feature-research/review", "FEATURE_REVIEW"),
@@ -2366,10 +2375,9 @@ def _maintenance_routes(web: LocalWebApplication, operations: PortfolioResearchO
 
     @web.route(*_HANDLED_ROUTE["RESEARCH_UPDATE_PLAN"], mutates=True)
     def _research_update_plan(_query: Mapping[str, list[str]], payload: dict[str, Any]) -> object:
-        if (
-            "strategy_package_id" not in payload
-            or set(payload) - {"strategy_package_id", "observed_through"}
-            or any(not isinstance(v, str) for v in payload.values())
+        # Unnamed, the plan continues the one strategy that runs forward.
+        if set(payload) - {"strategy_package_id", "observed_through"} or any(
+            not isinstance(v, str) for v in payload.values()
         ):
             raise LocalWebError("research_update.plan_fields_invalid")
         return operations.execute(
@@ -2512,7 +2520,7 @@ def _planning_routes(web: LocalWebApplication, operations: PortfolioResearchOper
 
 
 def _result_routes(web: LocalWebApplication, operations: PortfolioResearchOperations) -> None:
-    @web.route("POST", "/api/cancel", mutates=True)
+    @web.route("POST", "/api/cancel", mutates=True, control=True)
     def _cancel(_query: Mapping[str, list[str]], payload: dict[str, Any]) -> object:
         task_id = payload.get("task_id")
         if not isinstance(task_id, str):
@@ -2753,9 +2761,12 @@ def _dispatch_routes(
     # beside it (HB): a POST whose operation is not one of the registry's reads
     # takes it. A GET never writes.
     for method, path, operation in OPERATION_ROUTES:
-        web.route(method, path, mutates=method == "POST" and operation not in READ_OPERATIONS)(
-            operation_route(operation)
-        )
+        web.route(
+            method,
+            path,
+            mutates=method == "POST" and operation not in READ_OPERATIONS,
+            control=operation in CONTROL_OPERATIONS,
+        )(operation_route(operation))
 
 
 def _native_session_refusal(code: str) -> dict[str, Any]:
@@ -2791,6 +2802,13 @@ def _native_session_routes(
                 usage=request.usage,
             )
         except NativeBridgeError as error:
+            if (
+                provenance.vendor == "codex"
+                and str(error) == "native_bridge.project_declaration_missing"
+            ):
+                # Its sandbox keeps a declaration from being written: the bind, and its usage
+                # choice, is kept where its first research request would bind it.
+                return native_setup.workspace_binding(workspace, request)
             return _native_session_refusal(str(error))
         except OSError as error:
             if owner_failure_code(error) is not None:

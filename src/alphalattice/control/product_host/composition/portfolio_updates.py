@@ -78,6 +78,7 @@ from alphalattice.investment.portfolio_strategy_lab.application.decision_updates
     require_proposal_position,
     source_revision_impact,
     transition_decision_checkpoint,
+    verify_issued_continuation,
 )
 from alphalattice.investment.portfolio_strategy_lab.application.strategy_package import (
     recipe_hashes_match,
@@ -202,10 +203,11 @@ def _task_contract(
         deliverable_kind="PortfolioUpdatePublication",
         summary="Publish a conditional QA proposal and observed settlement.",
     )
+    workflow_hash = canonical_hash(STAGES)
     workflow = ResearchPlan.create(
         goal_hash=goal.goal_hash,
-        workflow_definition_hash=canonical_hash(STAGES),
-        verifier_catalog_hash=canonical_hash(STAGES),
+        workflow_definition_hash=workflow_hash,
+        verifier_catalog_hash=workflow_hash,
         work_items=tuple(
             WorkItemDefinition.create(
                 stage_id=s, dependency_ids=STAGES[:i], verifier_id=f"portfolio_update.{s}"
@@ -216,10 +218,22 @@ def _task_contract(
     return envelope, goal, workflow
 
 
-def update_refusal(error: Exception, fallback: str, **context: object) -> dict[str, object]:
-    """Word an update refusal, retaining complete changed split subjects beside bounded words."""
+def update_refusal(
+    error: Exception,
+    fallback: str,
+    *,
+    running: Callable[[], tuple[str, ...]] | None = None,
+    **context: object,
+) -> dict[str, object]:
+    """Word an update refusal, retaining complete changed split subjects beside bounded words.
+
+    The failure is projected once; `running` is read only for the not-running refusal, whose
+    words name the strategies that do run forward."""
     failure = located_failure(error, fallback)
-    body = failure | refused(str(failure["failure_code"]), **context)
+    code = str(failure["failure_code"])
+    if running is not None and code == "portfolio_update.not_installed":
+        context["running"] = running()
+    body = failure | refused(code, **context)
     if isinstance(error, SplitBasisRevision):
         body["data"] = {
             "split_basis_changes": [
@@ -435,10 +449,26 @@ class PortfolioUpdateApplication:
         """
         if previous is None:
             return current
-        with self.store.decision_observation_reads() as read:
+        with self.store.comparison_reads() as read:
             old = read(previous.source_snapshot_hash)
             raw = self.raw_basis(previous, read=read)
             return continue_issued_observations(old, current, raw_previous=raw)
+
+    def verify_continued_market(
+        self, current: LocalQAMarketSnapshot, previous: PortfolioUpdatePublication | None
+    ) -> None:
+        """Refuse as `continued_market` refuses, without building its continued snapshot.
+
+        Args:
+            current: Current deterministic market snapshot.
+            previous: Optional previous issued publication.
+        """
+        if previous is None:
+            return
+        with self.store.comparison_reads() as read:
+            old = read(previous.source_snapshot_hash)
+            raw = self.raw_basis(previous, read=read)
+            verify_issued_continuation(old, current, raw_previous=raw)
 
     def raw_basis(
         self,
@@ -932,19 +962,22 @@ class PortfolioUpdateApplication:
     ) -> LocalQAMarketSnapshot:
         scope = self.store.decision_observation_reads() if read is None else nullcontext(read)
         with scope as acquire:
-            value = acquire(plan.market_hash)
-            if value.through != plan.observed_through:
-                raise ValueError("portfolio_update.observation_binding_invalid")
             if plan.raw_market_hash is not None:
-                raw = acquire(plan.raw_market_hash)
                 if plan.prior_market_hash is None:
                     raise ValueError("portfolio_update.continuation_parent_missing")
+                # The prior snapshots first: a Task's read holding its last two takes them before
+                # the new ones replace them.
                 old = acquire(plan.prior_market_hash)
                 factual = (
                     None
                     if plan.prior_raw_market_hash is None
                     else acquire(plan.prior_raw_market_hash)
                 )
+            value = acquire(plan.market_hash)
+            if value.through != plan.observed_through:
+                raise ValueError("portfolio_update.observation_binding_invalid")
+            if plan.raw_market_hash is not None:
+                raw = acquire(plan.raw_market_hash)
                 if continue_issued_observations(old, raw, raw_previous=factual) != value:
                     raise ValueError("portfolio_update.continuation_evidence_invalid")
             return value

@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import mmap
 import os
 import sys
 from pathlib import Path
@@ -17,10 +16,14 @@ from alphalattice.capabilities.domain_contracts.domain.errors import WorkspaceCo
 from alphalattice.capabilities.domain_contracts.persistence import DURABLE_REPLACE_DELAYS
 from alphalattice.foundation.data_layer import chain, inputs
 from alphalattice.kernel import files as kernel_files
-from alphalattice.kernel.identity import blake3_digest, blake3_filename, canonical_hash
+from alphalattice.kernel.identity import (
+    blake3_digest,
+    blake3_filename,
+    canonical_hash,
+    integrity_blake3_path,
+)
 
 TEST_SOURCE = "src/alphalattice/foundation/data_layer/inputs.py"
-_SEAL_WINDOW = 64 << 20
 
 
 @pytest.mark.proves("data_layer.research_input_seal_is_blake3_of_its_bytes")
@@ -30,11 +33,10 @@ _SEAL_WINDOW = 64 << 20
         pytest.param(0, id="empty"),
         pytest.param(1, id="one-byte"),
         pytest.param((1 << 20) + 3, id="over-a-mebibyte"),
-        pytest.param(_SEAL_WINDOW + 3, id="multiple-mappings"),
     ],
 )
 def test_a_files_seal_is_the_blake3_of_its_bytes_and_a_binding_lists_relative_paths(
-    tmp_path: Path, size: int, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, size: int
 ) -> None:
     """The seal reads a file of any size, the empty one included, as BLAKE3 over its bytes; a
     binding's files are listed by their relative POSIX paths, nested folders included."""
@@ -43,20 +45,7 @@ def test_a_files_seal_is_the_blake3_of_its_bytes_and_a_binding_lists_relative_pa
     nested.parent.mkdir(parents=True)
     nested.write_bytes(payload)
     (tmp_path / "source" / "market-data.duckdb").write_bytes(b"db")
-    reads = []
-    mmap_file = mmap.mmap
-
-    def read_only(fd, length, *, access, offset):
-        assert access == mmap.ACCESS_READ
-        reads.append((offset, length))
-        return mmap_file(fd, length, access=access, offset=offset)
-
-    with monkeypatch.context() as patches:
-        patches.setattr(mmap, "mmap", read_only)
-        assert inputs.file_digest(nested) == "blake3:" + blake3(payload).hexdigest()
-    assert reads == [
-        (offset, min(_SEAL_WINDOW, size - offset)) for offset in range(0, size, _SEAL_WINDOW)
-    ]
+    assert integrity_blake3_path(nested) == "blake3:" + blake3(payload).hexdigest()
     listed = sorted(relative for relative, _ in inputs.folder_files(tmp_path / "source"))
     assert listed == ["artifacts/panel.parquet", "market-data.duckdb"]
 

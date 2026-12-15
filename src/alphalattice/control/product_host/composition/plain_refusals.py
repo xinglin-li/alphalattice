@@ -10,7 +10,7 @@ so an Agent and a test read exactly what they read before.
 
 from __future__ import annotations
 
-from collections.abc import Collection, Mapping
+from collections.abc import Collection, Mapping, Sequence
 from datetime import datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -173,11 +173,6 @@ _UNREAD_KEYS = {
 each section's keys are printed."""
 
 _RISK_LINK_WORDS = {
-    "portfolio_research.risk_study_required": (
-        "An inverse-volatility rule (`iv1`, `iv2`) weighs each name by a Risk study's per-name "
-        "volatility, and a `portfolio.policy` decides on its covariance: name a completed Risk "
-        "study on this research input in `portfolio.risk_task_id`, or choose `ew` and no policy."
-    ),
     "portfolio_research.risk_study_unread": (
         "Equal weight (`ew`) reads no Risk study: remove `portfolio.risk_task_id`, or choose "
         "`iv1`, `iv2` or a `portfolio.policy`."
@@ -245,6 +240,10 @@ _STRATEGY_ACTIVATION_WORDS = {
         "studies and install it, then run and review its book."
     ),
     "strategy_activation.book_task_absent": "No Task has this id; `study list` names the books.",
+    "strategy_activation.result_unreadable": (
+        "The activation's recorded answer could not be read. Open the strategy's book controls "
+        "to see whether it runs forward."
+    ),
     "strategy_activation.book_task_required": (
         "A strategy runs forward from one of its books: name a completed run of an installed "
         "strategy's book."
@@ -375,10 +374,34 @@ def _package_selection(
     }
 
 
+def _updates(running: Sequence[str]) -> dict[str, Any]:
+    """The update of each strategy that runs forward, as `next_requests` offer it."""
+    one = len(running) == 1
+    return {
+        "update" if one else f"update:{p}": {
+            "operation": "RESEARCH_UPDATE_PLAN",
+            "strategy_package_id": p,
+        }
+        for p in running
+    }
+
+
+def _running_words(running: Sequence[str]) -> str:
+    """Which strategies run forward, and which request continues each."""
+    names = ", ".join(f"`{p}`" for p in running)
+    if len(running) == 1:
+        return f" {names} runs forward: `next_requests.update` continues it."
+    return f" {names} run forward: `next_requests` offers each one's update."
+
+
 def forward_availability_words(
-    code: str, installed_packages: Collection[str] | None, strategy_package_id: str | None
+    code: str,
+    installed_packages: Collection[str] | None,
+    strategy_package_id: str | None,
+    running: Sequence[str] = (),
 ) -> dict[str, Any]:
-    """Word an unavailable forward book and its activation or replacement route."""
+    """Word an unavailable forward book and its activation or replacement route; a strategy
+    that does not run forward names those that do (`running`) and their update."""
     base = code.partition(":")[0]
     if base == "portfolio_update.revised_split_basis_requires_review":
         return {
@@ -399,14 +422,26 @@ def forward_availability_words(
         return {
             "detail": "`strategy_package_id` does not name an installed strategy. "
             "Read the offered workspace's installed strategies, put one strategy's "
-            "identifier in this field and send the request again.",
+            "identifier in this field and send the request again."
+            + (_running_words(running) if running else ""),
             "fields": [["strategy_package_id"]],
             "reasons": {"strategy_package_id": code},
             "schema_command": [*command_prefix(), "schema", "show", "RESEARCH_UPDATE_PLAN"],
             "next_requests": {
+                **_updates(running),
                 "valid_values": {"operation": "WORKSPACE_SHOW"},
                 "schema": schema_request("RESEARCH_UPDATE_PLAN"),
             },
+        }
+    if base == "portfolio_update.not_installed" and strategy_package_id is None:
+        # An unnamed update, and no strategy runs forward: each installed one's activation.
+        packages = sorted(installed_packages or ())
+        return {
+            "detail": worded("portfolio_update.nothing_runs_forward"),
+            "next_requests": {
+                f"books:{p}": {"operation": "CONTROLS", "strategy_package_id": p} for p in packages
+            }
+            or {"books": {"operation": "CONTROLS"}},
         }
     return {
         "detail": (
@@ -416,8 +451,12 @@ def forward_availability_words(
             "continue with this package's Forward update. Installation, activation and "
             "the automatic schedule are separate facts; activation does not enable the "
             "automatic schedule."
-        ),
-        "next_requests": {"books": {"operation": "CONTROLS"}},
+        )
+        + (_running_words(running) if running and base == "portfolio_update.not_installed" else ""),
+        "next_requests": {
+            **(_updates(running) if base == "portfolio_update.not_installed" else {}),
+            "books": {"operation": "CONTROLS"},
+        },
     }
 
 
@@ -457,6 +496,7 @@ def explain(
     trial: Mapping[str, Any] | None = None,
     installed_packages: Collection[str] | None = None,
     strategy_package_id: str | None = None,
+    running: Sequence[str] = (),
     workspace: Path | None = None,
     now: datetime | None = None,
 ) -> dict[str, Any]:
@@ -468,6 +508,7 @@ def explain(
     `portfolio` names a Portfolio declaration's Alpha study and candidate. `trial` offers
     runnable studies or Factor handoffs (`FeatureTrials.way_on`). `installed_packages` names
     admitted ids or packages for an absent selector; the selector may have supplied their hashes.
+    `running` names the strategies that run forward, which an update refusal offers.
     """
     task = {"task_id": task_id} if task_id else {}
     base, _sep, subject = code.partition(":")
@@ -612,13 +653,25 @@ def explain(
             else {},
         }
     if base in _NOT_RUNNING_FORWARD:
-        return forward_availability_words(code, installed_packages, strategy_package_id)
+        return forward_availability_words(code, installed_packages, strategy_package_id, running)
+    if base == "research_update.strategy_package_required" and running:
+        return {
+            **refusal_words(code),
+            "strategy_package_ids": list(running),
+            "next_requests": {
+                f"plan:{p}": {"operation": "RESEARCH_UPDATE_PLAN", "strategy_package_id": p}
+                for p in running
+            },
+        }
     if base in _STRATEGY_ACTIVATION_WORDS:
         return {
             "detail": _STRATEGY_ACTIVATION_WORDS[base].format(
                 subject=subject.replace("..", " to ") or "its components"
             ),
-            "next_requests": {"books": {"operation": "CONTROLS"}},
+            # Already running, its way on is the update, which continues it unnamed.
+            "next_requests": {"update": {"operation": "RESEARCH_UPDATE_PLAN"}}
+            if base == "strategy_activation.already_active"
+            else {"books": {"operation": "CONTROLS"}},
         }
     if base == "alpha_research.saved_comparison_score_support_mismatch":
         return {
@@ -811,13 +864,15 @@ def explain(
             "fields": [["research", "purpose"], ["parent_goal_id"]],
             "next_requests": {"goals": {"operation": "GOAL_LIST"}},
         }
-    if base in _RISK_LINK_WORDS or base in _PORTFOLIO_POLICY_WORDS:
+    risk_link = base in _RISK_LINK_WORDS or base == "portfolio_research.risk_study_required"
+    if risk_link or base in _PORTFOLIO_POLICY_WORDS:
         # A Portfolio declaration is rewritten from its Alpha study's Portfolio draft,
         # never from `study controls`, which writes no Portfolio study.
         source = portfolio or {}
+        detail = _RISK_LINK_WORDS.get(base) or _PORTFOLIO_POLICY_WORDS.get(base)
         return {
-            "detail": _RISK_LINK_WORDS.get(base) or _PORTFOLIO_POLICY_WORDS[base],
-            "fields": [["portfolio", "risk_task_id" if base in _RISK_LINK_WORDS else "policy"]],
+            "detail": detail or refusal_words(code)["detail"],
+            "fields": [["portfolio", "risk_task_id" if risk_link else "policy"]],
             "next_requests": {
                 "portfolio_draft": {
                     "operation": "EXPERIMENT_PORTFOLIO_DRAFT",

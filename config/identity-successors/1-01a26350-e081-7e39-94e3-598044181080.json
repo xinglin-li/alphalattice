@@ -1,0 +1,20 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "product_host.research_input_materializer",
+   "predecessor": "blake3:f0c9e0376d9321fc8eff2bee5351eaf254655593170dd3de58b5dc023ac5d0a6",
+   "successor": "blake3:8ef9d34765df8bb9f07e7e146d29010b22cd89d8f5e4d4bdb54c174942545905",
+   "change": "Reuse the verified Market index during binding",
+   "reason": "The canonical development replay matched 47373 records at the repair. The carried Market index retains both its byte seal and its committed selection."
+  },
+  {
+   "role": "product_host.workspace_preparation",
+   "predecessor": "blake3:367c1e2c922d71338e909fb1eb5ea860cbcd391b4051f77643b67f8b0cd25961",
+   "successor": "blake3:191f28b778f4abf0a598368a7a2ea3a587fc59f3a673c0ddbee2004e7e679951",
+   "change": "Reuse the verified Market index during binding",
+   "reason": "The canonical development replay matched 47373 records at the repair. The carried Market index retains both its byte seal and its committed selection."
+  }
+ ]
+}

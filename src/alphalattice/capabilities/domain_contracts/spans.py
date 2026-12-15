@@ -67,6 +67,7 @@ _P = ParamSpec("_P")
 _R = TypeVar("_R")
 
 _ACTIVE: ContextVar[SpanLedger | None] = ContextVar("alphalattice_span_ledger", default=None)
+_REQUEST: ContextVar[SpanLedger | None] = ContextVar("alphalattice_request_spans", default=None)
 _OPEN: list[SpanLedger] = []
 """The ledgers open in this process. A thread an owner starts does not inherit the context
 variable, so a span there counts toward the one open ledger, and toward none when several are."""
@@ -213,13 +214,13 @@ class SpanLedger:
 class span:
     """Count the block's time under ``category`` (and ``detail``) in the open ledger."""
 
-    __slots__ = ("_category", "_census", "_detail", "_ledger", "_started")
+    __slots__ = ("_category", "_census", "_detail", "_ledgers", "_started")
 
     def __init__(self, category: str, detail: str | None = None) -> None:
         """Name the work; ``category`` is one of ``SPAN_CLASSES``, ``detail`` a short label."""
         self._category = category
         self._detail = None if detail is None else detail[:MAXIMUM_DETAIL_CHARACTERS]
-        self._ledger: SpanLedger | None = None
+        self._ledgers: tuple[SpanLedger, ...] = ()
         self._started = 0.0
         self._census: Any = None
 
@@ -227,17 +228,17 @@ class span:
         """Start the block's clock when a ledger is open; nothing otherwise."""
         if _CENSUS is not None:
             self._census = _CENSUS.opened(self._category, self._detail, sys._getframe(1))
-        ledger = _ACTIVE.get() or _sole_open()
-        self._ledger = ledger
-        if ledger is not None:
-            ledger._stack().append(0.0)
+        ledger, request = _ACTIVE.get() or _sole_open(), _REQUEST.get()
+        self._ledgers = tuple(dict.fromkeys(each for each in (ledger, request) if each is not None))
+        for each in self._ledgers:
+            each._stack().append(0.0)
+        if self._ledgers:
             self._started = time.perf_counter()
 
     def __exit__(self, *_exc: object) -> None:
         """Add the block's time to its row; returns None, so every exception goes through."""
-        ledger = self._ledger
-        if ledger is not None:
-            elapsed = time.perf_counter() - self._started
+        elapsed = time.perf_counter() - self._started if self._ledgers else 0.0
+        for ledger in self._ledgers:
             stack = ledger._stack()
             held = stack.pop() if stack else 0.0
             if stack:
@@ -370,6 +371,21 @@ def collect(scope: tuple[str, str, str] | None = None) -> Iterator[SpanLedger]:
             _CENSUS.collected(ledger)
 
 
+@contextmanager
+def requested() -> Iterator[SpanLedger]:
+    """Also count, for a request, the spans its own thread closes in the block: rows alone.
+
+    Each span still counts toward its own ledger and the work census as before; this adds a
+    copy of its row here, and takes no resource reading and no readout (``SpanLedger.rows``).
+    """
+    ledger = SpanLedger()
+    token = _REQUEST.set(ledger)
+    try:
+        yield ledger
+    finally:
+        _REQUEST.reset(token)
+
+
 def readout(ledger: SpanLedger) -> dict[str, Any]:
     """What a closed ledger read: its wall, resources and span rows."""
     value = ledger.readout_value
@@ -389,6 +405,7 @@ __all__ = [
     "collect",
     "cpu_seconds_of",
     "readout",
+    "requested",
     "span",
     "spanned",
 ]

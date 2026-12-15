@@ -1190,8 +1190,9 @@ def record_backup_failure(workspace: Path, error: BaseException | None, *, at: d
 def defer_automatic_backup(workspace: Path, *, at: datetime) -> None:
     """Record that a data update's backup waits for the Host's idle time.
 
-    The update publishes without it; `take_automatic_backup` takes it once no Task runs, and
-    the next update's first stage settles one still waiting or failed
+    The update publishes without it; `take_automatic_backup` takes it once no Task runs or may
+    start now (a deferred Task, or one queued behind a held place, writes nothing until its own
+    command runs), and the next update's first stage settles one still waiting or failed
     (`settle_automatic_backup`).
 
     Args:
@@ -1208,37 +1209,47 @@ def take_automatic_backup(
     gate: WorkspaceMutationGate,
     tasks_waiting: Callable[[], bool],
     stop: Callable[[], bool],
-) -> None:
+) -> bool:
     """Take a waiting automatic backup in the Host's idle time, at below-normal priority, after
     the collection of removed workspaces' backups (`collect_removed_backups`).
 
     It checks for Tasks before idle work and again under the writer gate. New Task admissions
     need the same gate, so the copy checkpoints can yield to its waiters or to Host shutdown.
+    The copy is consistent by the gate alone: every write is whole under it.
 
     Args:
         workspace: The workspace directory.
         clock: The time the generation and its outcome are stamped with.
         gate: The workspace's mutation gate.
-        tasks_waiting: Whether a Task already holds or awaits its running place.
+        tasks_waiting: Whether a Task runs or may start now; its end is the next take.
         stop: Whether the Host is stopping.
+
+    Returns:
+        Whether the backup still waits only for another writer that held or awaited the gate:
+        that writer's release of the gate is its next take (`WorkspaceMutationGate.after_release`).
     """
 
     def should_stop() -> bool:
         return gate.has_waiters() or stop()
 
-    if should_stop() or tasks_waiting():
-        return
+    if stop() or tasks_waiting():
+        return False
+    if gate.has_waiters():
+        return True
     with below_normal_thread(), gate_subject("WORKSPACE_BACKUP"):
         collect_removed_backups()
-        if (last_automatic_attempt(workspace) or {}).get("status") == "PENDING":
-            _take(
-                workspace,
-                clock=clock,
-                gate=gate,
-                stop=should_stop,
-                wait_seconds=1.0,
-                tasks_waiting=tasks_waiting,
-            )
+        if (last_automatic_attempt(workspace) or {}).get("status") != "PENDING":
+            return False
+        outcome = _take(
+            workspace,
+            clock=clock,
+            gate=gate,
+            stop=should_stop,
+            wait_seconds=1.0,
+            tasks_waiting=tasks_waiting,
+            due=frozenset({"PENDING"}),
+        )
+    return outcome is _YIELDED and not stop()
 
 
 def settle_automatic_backup(
@@ -1261,14 +1272,25 @@ def settle_automatic_backup(
     if status not in {"PENDING", "FAILED"}:
         return None
     for _attempt in range(2 if status == "PENDING" else 1):
-        failure = _take(workspace, clock=clock, gate=gate, stop=lambda: False, wait_seconds=30.0)
-        if failure is None:
+        failure = _take(
+            workspace,
+            clock=clock,
+            gate=gate,
+            stop=lambda: False,
+            wait_seconds=30.0,
+            due=frozenset({"PENDING", "FAILED"}),
+        )
+        if failure is None or failure is _YIELDED:
             return None
     return failure
 
 
 class _Stopped(Exception):
     """The backup was left waiting: a Task waits, the Host closes, or the gate stays busy."""
+
+
+_YIELDED = "workspace_backup.yielded"
+"""`_take`'s answer when another writer held or awaited the gate: the backup still waits."""
 
 
 def _take(
@@ -1278,28 +1300,38 @@ def _take(
     gate: WorkspaceMutationGate,
     stop: Callable[[], bool],
     wait_seconds: float,
+    due: frozenset[str],
     tasks_waiting: Callable[[], bool] | None = None,
 ) -> str | None:
+    """Copy under the gate, once the attempt read again under it is still `due`, and record its
+    outcome under the same hold: an idle take and an update's settle never both copy, and neither
+    reads an attempt PENDING that the other has copied. None when it was taken or nothing was due,
+    `_YIELDED` when a writer held or awaited the gate, else the failure code it recorded."""
     try:
-        with (
-            gate.try_hold(timeout_seconds=wait_seconds),
-            WorkspaceDatabase(workspace).retain(read_only=False),
-            span("copy", "held_state_backup"),
-        ):
-            if tasks_waiting is not None and tasks_waiting():
-                return None
-            WorkspaceBackups(
-                workspace,
-                workspace_id=read_research_workspace_manifest(workspace).workspace_id,
-                clock=clock,
-            ).create(reason="DATA_UPDATE", stop=stop)
+        with gate.try_hold(timeout_seconds=wait_seconds):
+            try:
+                with (
+                    WorkspaceDatabase(workspace).retain(read_only=False),
+                    span("copy", "held_state_backup"),
+                ):
+                    if (last_automatic_attempt(workspace) or {}).get("status") not in due:
+                        return None
+                    if tasks_waiting is not None and tasks_waiting():
+                        return None
+                    WorkspaceBackups(
+                        workspace,
+                        workspace_id=read_research_workspace_manifest(workspace).workspace_id,
+                        clock=clock,
+                    ).create(reason="DATA_UPDATE", stop=stop)
+            except (_Stopped, TimeoutError):
+                raise
+            except Exception as error:
+                record_backup_failure(workspace, error, at=clock())
+                return str((last_automatic_attempt(workspace) or {}).get("failure_code"))
+            record_backup_failure(workspace, None, at=clock())
+            return None
     except (_Stopped, TimeoutError):
-        return None
-    except Exception as error:
-        record_backup_failure(workspace, error, at=clock())
-        return str((last_automatic_attempt(workspace) or {}).get("failure_code"))
-    record_backup_failure(workspace, None, at=clock())
-    return None
+        return _YIELDED
 
 
 def _record_attempt(workspace: Path, status: str, code: str | None, at: datetime) -> None:

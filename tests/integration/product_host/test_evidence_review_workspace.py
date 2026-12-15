@@ -1291,9 +1291,9 @@ def test_cli_selects_only_the_declared_local_retrieval_environment(tmp_path, mon
     assert command[0] == str(interpreter)
     assert command[1:3] == ["-m", "alphalattice.control.product_host.composition.web_launcher"]
     assert command[3:] == args
+    # The child's import path is the installation's own source alone; the caller's is dropped.
     assert options["env"]["PYTHONPATH"].split(os.pathsep) == [
-        str(resolve_playpen_root(Path(__file__)) / "src"),
-        str(foreign_source),
+        str(resolve_playpen_root(Path(__file__)) / "src")
     ]
     assert os.environ["PYTHONPATH"] == str(foreign_source)
     detached = []

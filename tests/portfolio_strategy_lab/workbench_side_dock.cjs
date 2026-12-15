@@ -25,4 +25,16 @@ run('workbench_side_dock', async () => {
     counts.task_row_counts=(counts.task_row_counts||0)+1;
   });
 
+  // The workspace row names the folder a person chose, not the workspace's id.
+  for(const lang of ['en','zh']) await check('Workspace row names its folder/'+lang,async()=>{
+    const c=localizedContext(lang,{realData:true}), side={innerHTML:'',classList:{toggle(){}},querySelector(){return null;},querySelectorAll(){return [];}};
+    const select=c.document.querySelector;c.document.querySelector=selector=>selector==='#side'?side:select(selector);
+    const fetch=c.fetch;c.fetch=async(endpoint,options)=>{const answer=await fetch(endpoint,options);if(!endpoint.startsWith('/api/session'))return answer;
+      const value={...JSON.parse(await answer.text()),workspace_id:'research-26bbff76-0e31-4c55',workspace_name:'my-research'};return {...answer,text:async()=>JSON.stringify(value)};};
+    await connect(c);vm.runInContext("savePreference('navigation', 'sidebar');",c);c.probe.Window.renderSide();
+    const row=String(side.innerHTML).match(/data-anchor="workspace"[\s\S]*?side-anchor-name">([^<]*)</)?.[1];
+    assert.equal(row,'my-research','the workspace row says the folder: '+row);
+    counts.workspace_folder_rows=(counts.workspace_folder_rows||0)+1;
+  });
+
 });

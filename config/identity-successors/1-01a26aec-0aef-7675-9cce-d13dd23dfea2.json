@@ -1,0 +1,69 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "portfolio_strategy_lab.public_path",
+   "predecessor": "blake3:8d87d9e81013d1059f48d27cc7e47735c8405e947587f8c6f1655282b8f46ecd",
+   "successor": "blake3:a524ce54361ac384cfbc143716b060a006bc3213696d6dd7db1c9c0e5d2f56ad",
+   "change": "Reduce repeated work in market data storage",
+   "reason": "nine roles follow the market storage source fingerprints; the replay compares 47372 records ALL EQUAL with predecessors kept for existing readers"
+  },
+  {
+   "role": "product_host.conditional_decision_advancement",
+   "predecessor": "blake3:a40ec3f223413e8868f649237a993a4876b04e41b8a760e184ff1454086a1c71",
+   "successor": "blake3:954b3e1fbdb94837cc137d57a595fa4a49af125ad111985527c46da7c4be7c47",
+   "change": "Reduce repeated work in market data storage",
+   "reason": "nine roles follow the market storage source fingerprints; the replay compares 47372 records ALL EQUAL with predecessors kept for existing readers"
+  },
+  {
+   "role": "product_host.portfolio_updates",
+   "predecessor": "blake3:a755372477f5a94459a70289ad9be6a1fb58bf98b39d7a97b0190f2205f84dc7",
+   "successor": "blake3:ad3c79850627ba4f49a57351a5a8565d633e1c1b6493fd417df6e0601645c0a5",
+   "change": "Reduce repeated work in market data storage",
+   "reason": "nine roles follow the market storage source fingerprints; the replay compares 47372 records ALL EQUAL with predecessors kept for existing readers"
+  },
+  {
+   "role": "product_host.research_feature_source_projection",
+   "predecessor": "blake3:710b2f4bcd837ac3552d2cd57fde823b26f35835fa717aef6a28607326b3b3b9",
+   "successor": "blake3:8381e8b85b0444493a900a92417a21b1a64f1b14e2e0468416e237bd44137f26",
+   "change": "Reduce repeated work in market data storage",
+   "reason": "nine roles follow the market storage source fingerprints; the replay compares 47372 records ALL EQUAL with predecessors kept for existing readers"
+  },
+  {
+   "role": "product_host.research_strategy_preparation",
+   "predecessor": "blake3:44a7acee919ad9e6910e8bc5fafb27463d08eaf77016c2113f0083ce99ea7335",
+   "successor": "blake3:9e9b2951f4258f59a03e6dc9c9cd6688bd3510202be8554c600a209d9917cc47",
+   "change": "Reduce repeated work in market data storage",
+   "reason": "nine roles follow the market storage source fingerprints; the replay compares 47372 records ALL EQUAL with predecessors kept for existing readers"
+  },
+  {
+   "role": "product_host.strategy_calibration",
+   "predecessor": "blake3:2ef9658e89a22d681b9d857d2350efdcdbc4a2e8e553d2d7954b258db4b9bd18",
+   "successor": "blake3:a26d9b0f91032af0534fb54141b75903c28a2d81d7dfa7f7e30a8556f454a0fc",
+   "change": "Reduce repeated work in market data storage",
+   "reason": "nine roles follow the market storage source fingerprints; the replay compares 47372 records ALL EQUAL with predecessors kept for existing readers"
+  },
+  {
+   "role": "product_host.strategy_scoring",
+   "predecessor": "blake3:b4f25e47f48ea8dc46423ba55b86a032214045f9c315f723d3e04b36900905ab",
+   "successor": "blake3:f489acbb1d710e05aa8c503f0018eff6c5bd2ca76d4a34dacd39a525232d6ded",
+   "change": "Reduce repeated work in market data storage",
+   "reason": "nine roles follow the market storage source fingerprints; the replay compares 47372 records ALL EQUAL with predecessors kept for existing readers"
+  },
+  {
+   "role": "research_experiment.portfolio.policy-development.implementation",
+   "predecessor": "blake3:6552cd5c7f4933db9ebc6bc81be31a90236237ed49a4fb46ec8836f9e0a5242e",
+   "successor": "blake3:dd61084949e0188a199108e7d1bfcdd568fcc4cad8f8df446eebab0dd3677e00",
+   "change": "Reduce repeated work in market data storage",
+   "reason": "nine roles follow the market storage source fingerprints; the replay compares 47372 records ALL EQUAL with predecessors kept for existing readers"
+  },
+  {
+   "role": "research_experiment.risk.covariance-development.implementation",
+   "predecessor": "blake3:956d93d08c2c0b9d698dc2b2365859e77a4597e473f4d950dbd58ed51220e212",
+   "successor": "blake3:f666168049689ab35507f9a5bf800661f5d3217b6e4a057f758a4911c7f591da",
+   "change": "Reduce repeated work in market data storage",
+   "reason": "nine roles follow the market storage source fingerprints; the replay compares 47372 records ALL EQUAL with predecessors kept for existing readers"
+  }
+ ]
+}

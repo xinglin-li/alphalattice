@@ -1,0 +1,27 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "product_host.conditional_decision_advancement",
+   "predecessor": "blake3:a93db753816b1b8f7e89a6319c5b9e45babb6ed5c42e5f27fe73a1ad61ebabd9",
+   "successor": "blake3:a76431dd7e08cc8114493502bf4c7801b2f3b8c2e20088c5b1df9d5d39757372",
+   "change": "Read each stored page and input manifest once per step",
+   "reason": "Repeated proofs and reads found by the work census are removed in their owners; results unchanged"
+  },
+  {
+   "role": "product_host.portfolio_updates",
+   "predecessor": "blake3:12973833d1aefd81e1e89150ee06f08d182326a1cebb7b1f3210528abcbe862f",
+   "successor": "blake3:d4457de73918afeb3aa614c8dba3d724d5708f6d04366ca8db1fa0842ab60697",
+   "change": "Read each stored page and input manifest once per step",
+   "reason": "Repeated proofs and reads found by the work census are removed in their owners; results unchanged"
+  },
+  {
+   "role": "product_host.strategy_calibration",
+   "predecessor": "blake3:5e75630c3470580a5b0d06e0a3d3be3056ce3c601f79f82a0f1d7dce06ded560",
+   "successor": "blake3:63ccc54e711fa054f73e5a6b31cdf60dd8855affc2dec3d9313b225fba81e9bc",
+   "change": "Read each stored page and input manifest once per step",
+   "reason": "Repeated proofs and reads found by the work census are removed in their owners; results unchanged"
+  }
+ ]
+}

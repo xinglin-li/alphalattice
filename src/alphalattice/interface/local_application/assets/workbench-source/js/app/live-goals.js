@@ -109,10 +109,10 @@ const LiveGoals = (() => {
   const sessionGroup = (g) => { const all = g.sessions || []; return all.length ? {key: all.map((x) => x.vendor + ':' + x.session_id).join(','), label: all.map(sessionWords).join(' · '), rank: all.length, open: true} : {key: '', label: t('No session yet'), rank: Infinity, open: false}; };
   function lobby(rows) {
     const kinds = [...new Set(rows.goals.map((g) => g.kind).filter(Boolean))];
-    const row = (g, d) => { const on = (k) => d.props[k] !== false; return objectRow({name: g.title, why: g.objective, ref: short(g.goal_hash, SHORT.hash), to: {action: 'goal-open', value: g.goal_id}}, {key: g.goal_id, columns: ['kind', 'revision', 'references'], props: [on('kind') ? kindWord(g.kind) : '', on('revision') ? t('revision {n}', {n: g.revision}) : '', on('references') ? countText(g.reference_count, '{n} reference', '{n} references') : ''], time: when(g.recorded_at)}); };
+    const row = (g, d) => { const on = (k) => d.props[k] !== false; return objectRow({name: goalWords(g).title, why: goalWords(g).objective, ref: short(g.goal_hash, SHORT.hash), to: {action: 'goal-open', value: g.goal_id}}, {key: g.goal_id, columns: ['kind', 'revision', 'references'], props: [on('kind') ? kindWord(g.kind) : '', on('revision') ? t('revision {n}', {n: g.revision}) : '', on('references') ? countText(g.reference_count, '{n} reference', '{n} references') : ''], time: when(g.recorded_at)}); };
     const state = (g) => ({key: g.state, label: t((GOAL_STATES[g.state] || [])[1] || '') || codeWords(g.state), rank: RANK[g.state] ?? 9, open: g.state === 'OPEN'});
     return Lobby.render('goals', {items: rows.goals, row, axes: [{key: 'state', label: t('State'), group: state}, {key: 'kind', label: t('Kind'), group: (g) => ({key: g.kind, label: kindWord(g.kind), rank: kinds.indexOf(g.kind), open: true})}, {key: 'session', label: t('Agent session'), group: sessionGroup}, {key: 'time', label: t('Time'), group: (g) => timeGroup(g.recorded_at)}],
-      words: (g) => [g.title, g.objective, g.goal_id, g.goal_hash].join(' '), placeholder: t('Title, objective or reference'),
+      words: (g) => [goalWords(g).title, goalWords(g).objective, g.goal_id, g.goal_hash].join(' '), placeholder: t('Title, objective or reference'),
       properties: [['kind', t('Kind')], ['revision', t('Revision')], ['references', t('References')]],
       cls: 'lines', // one line a row (LS2): the objective cut beside its title, whole on hover
       foot: rows.next_cursor ? Lobby.older(t('Older goals are not read yet'), 'goal-more', rows.next_cursor, Boolean(S.paging)) : ''});
@@ -130,7 +130,7 @@ const LiveGoals = (() => {
   /* The goal's head, the same on each folder: its title, its objective as the lede, its completion criteria, its
    * state and what is missing; the ways a person changes it in the tools. */
   function head(b) {
-    const g = b.goal, d = g.declaration, isOpen = writable(b), gaps = passComplete(b) ? (b.gaps || []) : [], firstUse = d.kind === 'FIRST_USE';
+    const g = b.goal, d = g.declaration, said = g.session_work ? goalWords(g) : {title: t(d.title), objective: d.objective}, isOpen = writable(b), gaps = passComplete(b) ? (b.gaps || []) : [], firstUse = d.kind === 'FIRST_USE';
     const tools = [...(isOpen ? [...(firstUse ? [] : [{ic: 'edit', action: 'goal-edit', word: t('Revise goal'), why: t('A new revision is recorded')}]), {ic: 'plus', action: 'goal-attach', word: t('Attach exact evidence'), why: t('A saved owner read, verified before it is kept')}, ...(firstUse ? [] : [{ic: 'stop', action: 'goal-abandon', word: t('Abandon goal'), why: t('Closes it; a follow-up opens a new goal')}])] : []),
       {ic: 'file', action: 'goal-export', value: 'json', word: t('Export JSON'), why: t('The exact goal')}, {ic: 'file', action: 'goal-export', value: 'html', word: t('Export HTML'), why: t('The exact goal')}, {ic: 'file', action: 'goal-export', value: 'yaml', word: t('Export YAML'), why: t('Its declaration')}, {ic: 'history', action: 'goal-list', word: t('Goals'), why: t('Every saved goal')}];
     const primary = !passComplete(b) && !S.verifying ? btn(t('Check reference integrity'), 'goal-verify', '', 'button primary') : isOpen ? btn(t('Add a decision note'), 'goal-note', '', 'button primary') : '';
@@ -139,7 +139,7 @@ const LiveGoals = (() => {
     const newer = b.head_hash && g.goal_hash !== b.head_hash;
     const historical = newer ? noteLine(t('A newer revision exists.'), '', 'neutral', btn(t('Open current revision'), 'goal-open', g.goal_id, 'button compact')) : '';
     const missing = gaps.length ? noteLine(t('Missing'), gaps.map((x) => x.stage ? codeWords(x.stage) : x.reference_id).join(' · '), 'warning') : '';
-    return html`${objectHead(t(d.title), html`<p class="lede owner-text">${d.objective}</p>${criteria}`, primary, checkLine(b.head || g), tools, {object: true, id: g.goal_hash, facts, scope: {name: t(d.title), href: routeUrl('goal', {goal: addressed()}), self: app.page === 'goal'}})}${historical}${missing}`;
+    return html`${objectHead(said.title, html`<p class="lede owner-text">${said.objective}</p>${criteria}`, primary, checkLine(b.head || g), tools, {object: true, id: g.goal_hash, facts, scope: {name: said.title, href: routeUrl('goal', {goal: addressed()}), self: app.page === 'goal'}})}${historical}${missing}`;
   }
   function page() {
     if (!selected() && !listing()) return null;

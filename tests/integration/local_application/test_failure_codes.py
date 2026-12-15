@@ -179,6 +179,11 @@ def test_a_contract_failure_answers_one_located_shape(
         build_local_web_application,
     )
     from alphalattice.interface.local_application.web import AdmittedRequest, LocalWebApplication
+    from alphalattice.protocols.actor_execution.bundles import (
+        AgentBundleRecord,
+        bundle_directory_key,
+        bundle_slot,
+    )
 
     document = {"operation": operation, **invalid, "private_field": "private-value"}
     path = "/api/client/operations"
@@ -194,17 +199,30 @@ def test_a_contract_failure_answers_one_located_shape(
         )
     else:
         app = LocalWebApplication()
-        bundle = SimpleNamespace(role="CRO", record_hash="fixture", submission=document)
+        folder = bundle_directory_key(str(tmp_path / "bundle"))
+        bundle = AgentBundleRecord(
+            role="CRO",
+            record_hash=bundle_slot(folder),
+            submission=document,
+            bundle_directory=folder,
+            files=("README.md",),
+        )
         monkeypatch.setattr(EvidenceReviewBundles, "agent_bundle", lambda *_: bundle)
-        request = SimpleNamespace(bundle_directory="bundle", agent_answer={}, committee_key=None)
+        request = SimpleNamespace(bundle_directory=folder, agent_answer={}, committee_key=None)
         host = SimpleNamespace(
             review=SimpleNamespace(_answer_turn=lambda _: nullcontext()),
             goals=SimpleNamespace(store=SimpleNamespace(committee=lambda _: None)),
             roads=SimpleNamespace(holding=lambda _: None),  # no review road holds this folder
             _agent_run=lambda: None,
         )
+
+        def resolve_analyst_book(_request):
+            pytest.fail("The CRO answer should validate its own binding.")
+
         app.route("POST", path, traced=False)(
-            lambda *_: submit_agent_answer(host, request, "EXTERNAL_AUTOMATION")
+            lambda *_: submit_agent_answer(
+                host, request, "EXTERNAL_AUTOMATION", resolve_analyst_book
+            )
         )
     route = app.routes["POST", path]
     body = json.dumps(document).encode()

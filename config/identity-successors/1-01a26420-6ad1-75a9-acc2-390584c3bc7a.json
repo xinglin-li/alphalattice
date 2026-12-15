@@ -1,0 +1,41 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "product_host.conditional_decision_advancement",
+   "predecessor": "blake3:facc2add669e4da16897d95397df845dec9aba94ad56d6545912ed74e774b5c4",
+   "successor": "blake3:00d25f575fc942ce099d9b99cd7ada5ef853cb1aefcb837baf14f640fafd44e5",
+   "change": "Reuse verified Market inputs in score preparation",
+   "reason": "Score inputs carry the Market proof once into each consumer; results unchanged"
+  },
+  {
+   "role": "product_host.portfolio_updates",
+   "predecessor": "blake3:6137773ab45e72bd27c6823ca9cfa1fc7843b8a38f26b9e3a6f70f0ea4784fc4",
+   "successor": "blake3:c12079668e64fae9d658bf9c8474ca48cb1dfa4c39446712d632229f74c100fc",
+   "change": "Reuse verified Market inputs in score preparation",
+   "reason": "Score inputs carry the Market proof once into each consumer; results unchanged"
+  },
+  {
+   "role": "product_host.research_component_training_input",
+   "predecessor": "blake3:f51f4d06676fed15dedb27c173960fb53bc0f3567dadb2d6e9b6c86bde86fae7",
+   "successor": "blake3:b4a63d35ef76301f95b93f23c8d24398476a172fa7333ec2974098cb1b73b32a",
+   "change": "Reuse verified Market inputs in score preparation",
+   "reason": "Score inputs carry the Market proof once into each consumer; results unchanged"
+  },
+  {
+   "role": "product_host.strategy_calibration",
+   "predecessor": "blake3:635ae86ceb1ba02cb67dbb069701c9174067f740b491d85430960220c7449a60",
+   "successor": "blake3:75319b9f820afddd22d5fd0ea21f772d3f6ff73a56bb46d8d2371d0e0414ebdf",
+   "change": "Reuse verified Market inputs in score preparation",
+   "reason": "Score inputs carry the Market proof once into each consumer; results unchanged"
+  },
+  {
+   "role": "product_host.strategy_scoring",
+   "predecessor": "blake3:300073e44470076f323758dc4bb46a41d1eafb0ea4dc0c78ef9b563968aa653b",
+   "successor": "blake3:61aa309e9515ef510dae635b90891f7b71bf87aa30163959458c3d5967d79d27",
+   "change": "Reuse verified Market inputs in score preparation",
+   "reason": "Score inputs carry the Market proof once into each consumer; results unchanged"
+  }
+ ]
+}

@@ -1,6 +1,6 @@
 # alphalattice.control.task_control.ledger
 Date: 2026-09-26
 
-A 0.2.7 workspace's frozen Task requests, read once as the workspace moves onto the log and then set aside.
+Each admitted Task's frozen request: what it was admitted to do (LAWS DA2).
 
 ::: alphalattice.control.task_control.ledger

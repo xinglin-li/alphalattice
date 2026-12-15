@@ -52,7 +52,7 @@ Explain the publication's `claim` as research positions, not trade advice, with 
 | Stage | Read | Your next step |
 |---|---|---|
 | The book exists | `alphalattice strategy-book controls --package <package>`: the book and its dates | Name the book and the date; you activate under the first use, otherwise the person does |
-| Activated, its update running | The activation answer's `update.run` | Follow that Task at once, in the background |
+| Activated, its update running | The activation answer's `update.run` | Follow that Task at once with its offered wait, in the foreground |
 | Activated, its update held | The activation answer's `update.plan.held_until` and `reading` | Tell the person the time in one line; keep `alphalattice activity wait --goal <goal-id>` running, which wakes when the held update ends |
 | Positions published | `alphalattice research-update show --task <task>`: formation, entry, basis, `claim` | Read them out with their dates; they are research positions |
 | Their review prepared | `alphalattice strategy-book review --update <task> --package <package> --dir "<workspace>/output/<session>/review"`: the review road's first checkpoint | A `PERSON_DECISION` asks the Analyst reading choice: relay the person's exact answer before starting, then run the answer's run request with `--decision`. A `JUDGEMENT` gives the Analysts' briefs. |

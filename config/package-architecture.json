@@ -729,6 +729,9 @@
     "xxhash": "identity"
   },
   "deferred_imports": {
+    "alphalattice.foundation.data_layer.project": "Load the log's projections and registry when a data root builds its log, not with every reader of the root.",
+    "alphalattice.capabilities.domain_contracts.project_layout": "Read the installation kind only when a lake extension fails to load and its repair is named.",
+    "alphalattice.capabilities.domain_contracts.domain.models": "Load the typed failure envelope's model at the first AlphaLattice error, not with every module that imports the error classes.",
     "alphalattice.capabilities.domain_contracts.arrow_identity": "Load Arrow row encoding and hashing only when a reader or Feature worker has a batch to hash.",
     "alphalattice.control.product_host.composition.roads": "Load the road executor at the Host's first road call or its start's road resume.",
     "alphalattice.control.product_host.composition.evidence_road": "Load the registered roads' steps with the Host's road owner, at the first road call or its start's road resume.",
@@ -777,6 +780,7 @@
     "alphalattice.control.product_host.composition.data_operations": "Dispatch only requests that read or prepare workspace data.",
     "alphalattice.control.product_host.composition.decision_advancement": "Read or run decision-advancement Tasks and their saved stages.",
     "alphalattice.control.product_host.composition.entry": "Load the shared workspace binder after the MCP entry has reserved protocol stdout.",
+    "alphalattice.control.product_host.composition.strategy_activation_task": "Open the activation Task adapter when admission or recovery needs it.",
     "alphalattice.control.product_host.composition.evidence_authority_setup": "Read, admit or recover a workspace Evidence installation.",
     "alphalattice.control.product_host.composition.evidence_review_application": "Compose a workspace Evidence review when admitted.",
     "alphalattice.control.product_host.composition.evidence_review_bundles": "Read or change the Analyst's answer-read setting.",
@@ -955,6 +959,7 @@
     "alphalattice.foundation.data_layer.history": "Load the Host's history only for a step a Host records; it brings the OpenTelemetry SDK.",
     "alphalattice.foundation.data_layer.log": "Record a kept worker in its data root only when its first call names the root; the data-layer package it loads brings blake3 and DuckDB, which a worker's start does not need.",
     "alphalattice.foundation.data_layer.root": "Preflight the Host log or name the data root when a kept worker's call is handed over or run. Loading the data-layer package brings blake3 and DuckDB, which a worker's start does not need.",
+    "alphalattice.foundation.data_layer.result_receipts": "Load the receipt proof owner when a catalog reader takes its live connection. Its file verification dependency loads DuckDB.",
     "alphalattice.foundation.data_layer.store": "Open the DuckDB/DuckLake writer only when a Host admits world rows or receives or reads native telemetry; ordinary history and CLI startup need no catalog.",
     "alphalattice.foundation.data_layer.telemetry": "Load decoding only for Host ingest; the data-layer package imports numerical storage dependencies that a spawned launcher must not load before its worker budget.",
     "alphalattice.foundation.data_layer.spans": "Defer this optional implementation until a Host or a traced worker call records a span; dependencies: opentelemetry-sdk.",
@@ -1036,7 +1041,10 @@
     "alphalattice.control.product_host.composition.evidence_road::<module>": {
       "alphalattice.interface.local_application.client._Chain": "The road issues the CLI review's own steps through the review's chain, overriding only how a request is sent and a Task is followed."
     },
-    "alphalattice.control.product_host.composition.portfolio_research_operations::<module>": {
+    "alphalattice.control.product_host.composition.portfolio_operations_plans::<module>": {
+      "alphalattice.interface.local_application.portfolio_research._spec_document": "The exact request serialization, including omitted fields, remains the equality fence."
+    },
+    "alphalattice.control.product_host.composition.portfolio_operations_results::<module>": {
       "alphalattice.interface.local_application.portfolio_research._spec_document": "The exact request serialization, including omitted fields, remains the equality fence."
     },
     "alphalattice.control.product_host.composition.portfolio_result_context::<module>": {
@@ -1287,36 +1295,8 @@
       "reason": "the upgrade reads an older heartbeat store once to carry its rows"
     },
     "src/alphalattice/control/workspace_runtime/artifacts.py::ArtifactResolver.publish_adjusted_return_semantic_revision::unrecorded-seal": {
-      "count": 2,
-      "reason": "a file named by a digest of its data or of a key, not of its bytes: there is no byte seal to record without a second hash"
-    },
-    "src/alphalattice/control/workspace_runtime/artifacts.py::ArtifactResolver.publish_feature_panel_semantic_index::unrecorded-seal": {
       "count": 1,
-      "reason": "a file named by a digest of its data or of a key, not of its bytes: there is no byte seal to record without a second hash"
-    },
-    "src/alphalattice/control/workspace_runtime/artifacts.py::ArtifactResolver.publish_panel_clip_observation::unrecorded-seal": {
-      "count": 1,
-      "reason": "a file named by a digest of its data or of a key, not of its bytes: there is no byte seal to record without a second hash"
-    },
-    "src/alphalattice/control/workspace_runtime/artifacts.py::ArtifactResolver.publish_panel_clipping_evidence::unrecorded-seal": {
-      "count": 1,
-      "reason": "a file named by a digest of its data or of a key, not of its bytes: there is no byte seal to record without a second hash"
-    },
-    "src/alphalattice/control/workspace_runtime/artifacts.py::ArtifactResolver.publish_panel_preprocessing_binding::unrecorded-seal": {
-      "count": 1,
-      "reason": "a file named by a digest of its data or of a key, not of its bytes: there is no byte seal to record without a second hash"
-    },
-    "src/alphalattice/control/workspace_runtime/artifacts.py::ArtifactResolver.publish_panel_preprocessing_marker::file-verification": {
-      "count": 1,
-      "reason": "a stored file proved against its recorded digest outside the trust door, which holds no stamp record for this store"
-    },
-    "src/alphalattice/control/workspace_runtime/artifacts.py::ArtifactResolver.publish_panel_preprocessing_marker::unrecorded-seal": {
-      "count": 1,
-      "reason": "a file named by a digest of its data or of a key, not of its bytes: there is no byte seal to record without a second hash"
-    },
-    "src/alphalattice/control/workspace_runtime/content_store.py::ContentAddressedStore.load_document::file-verification": {
-      "count": 1,
-      "reason": "a document read by its content name and proved in full against it, the store's full proof (EV2)"
+      "reason": "the moving cursor names a sealed adjusted-return revision and has no reader of a raw cursor digest"
     },
     "src/alphalattice/foundation/causal_outcomes/execution/artifacts.py::_ExecutionOutcomeArtifactStore._read_local_qa_table::file-verification": {
       "count": 2,
@@ -1361,22 +1341,6 @@
     "src/alphalattice/foundation/market_data_ops/storage/duckdb.py::MarketDataRepository.raw_bar_sessions_by_listing::attach-file": {
       "count": 2,
       "reason": "a SQL statement held in a name its scope binds more than once, which the guard cannot read; one binding per statement makes it readable"
-    },
-    "src/alphalattice/investment/alpha_research/experiments/development_artifacts.py::AlphaDevelopmentArtifactStore._frozen_payload_with_identity::file-verification": {
-      "count": 1,
-      "reason": "a stored file proved against its recorded digest outside the trust door, which holds no stamp record for this store"
-    },
-    "src/alphalattice/investment/alpha_research/experiments/development_artifacts.py::AlphaDevelopmentArtifactStore.import_packed::file-verification": {
-      "count": 1,
-      "reason": "the development artifact store, which no Daily reads"
-    },
-    "src/alphalattice/investment/alpha_research/experiments/development_artifacts.py::AlphaDevelopmentArtifactStore.publish_panel_score_authority_group::file-verification": {
-      "count": 1,
-      "reason": "the development artifact store, which no Daily reads"
-    },
-    "src/alphalattice/investment/alpha_research/scores/heterogeneous_replay.py::_immutable_scores::file-verification": {
-      "count": 1,
-      "reason": "a stored file proved against its recorded digest outside the trust door, which holds no stamp record for this store"
     },
     "src/alphalattice/kernel/door/decisions.py::Decisions.pending_plugin_activations::attach-file": {
       "count": 1,

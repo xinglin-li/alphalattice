@@ -47,6 +47,10 @@ class _Silent:
         self.code = -9
         self._killed.set()
 
+    def end(self, *, kill: bool, seconds: float) -> None:  # its owner's end (`PipedService.end`)
+        if kill:
+            self.kill()
+
 
 @pytest.mark.proves("data_layer.a_stuck_log_reader_is_ended")
 def test_a_reader_that_does_not_answer_is_ended_and_refused_by_name(tmp_path, monkeypatch):

@@ -330,6 +330,32 @@ def test_configuration_and_detach_preserve_unrelated_settings(tmp_path, monkeypa
     )
     assert entry.main() == 0
     assert entry.main() == 0
+    capsys.readouterr()
+    with monkeypatch.context() as command:
+        command.setattr(entry.sys, "argv", [*entry.sys.argv, "--usage", "off"])
+        assert entry.main() == 2
+    refused = json.loads(capsys.readouterr().out)
+    assert (refused["failure_code"], refused["configuration_field"], refused["next_action"]) == (
+        "native_bridge.existing_configuration_differs",
+        "usage",
+        "UNBIND_THEN_BIND_THIS_WORKSPACE",
+    )
+    marker = tmp_path / ".codex" / entry.PROJECT_DECLARATION_NAME
+    declared = marker.read_bytes()
+    conflict = declared.replace(b'"codex"', b'"claude-code"')
+    marker.write_bytes(conflict)
+    with monkeypatch.context() as command:
+        command.setattr(entry.sys, "argv", ["native", "configure", "--host", "codex"])
+        assert entry.main() == 2
+    refused = json.loads(capsys.readouterr().out)
+    assert (refused["failure_code"], refused["configuration_field"], refused["next_action"]) == (
+        "native_bridge.existing_configuration_differs",
+        "host",
+        "MOVE_THE_CONFLICTING_FILE_ASIDE_THEN_CONFIGURE",
+    )
+    assert refused["configuration_file"] == f".codex/{entry.PROJECT_DECLARATION_NAME}"
+    assert marker.read_bytes() == conflict
+    marker.write_bytes(declared)
     monkeypatch.setattr(entry.sys, "argv", ["native", "unbind", "--session-id", "wrong"])
     assert entry.main() == 2
     assert NativeResearchBinding.read(tmp_path).session_id == "parent"
@@ -474,12 +500,22 @@ def test_ordinary_project_setup_validates_local_declarations_without_trust(
         )
     entry = _entry()
     monkeypatch.setattr(entry.sys, "argv", ["native", "--project", str(project), "doctor"])
-    assert entry.main() == 2  # not yet configured: both steps offered, ready to run
+    assert entry.main() == 2  # not yet configured: each step offered, ready to run
     preflight = json.loads(capsys.readouterr().out)["attachment_preflight"]
     assert preflight["next_action"] == "CONFIGURE_THE_AGENT_PROJECT_THEN_BIND_FROM_IT"
-    configure, bind = preflight["commands"]
+    configure, serve, bind = preflight["commands"]  # a bind is sent to a serving Host
     assert configure.endswith("configure --host codex") and str(project.resolve()) in configure
-    assert bind.endswith("session bind")
+    assert serve.endswith("serve --no-browser --detach") and bind.endswith("session bind")
+    if git_checkout is False:
+        # Inside a Codex Session, whose sandbox refuses those three steps, the one step is the
+        # Host's own binding on the first research request (the 12-14 Luna lead ran all three).
+        monkeypatch.setenv("CODEX_THREAD_ID", "fixture-codex-thread")
+        entry.main()
+        answer = json.loads(capsys.readouterr().out)
+        for inside in (answer, answer["attachment_preflight"]):  # the notice, never the refusal
+            assert inside["status"] == "BIND_ON_FIRST_RESEARCH_REQUEST"
+            assert not {"failure_code", "commands", "next_action"} & inside.keys()
+        monkeypatch.delenv("CODEX_THREAD_ID")
     if isinstance(git_checkout, str):
         marker = project / ".codex" / native_bridge.PROJECT_DECLARATION_NAME
         opening = Path.open
@@ -763,7 +799,7 @@ def test_doctor_reports_windows_path_and_packaged_shell(tmp_path, monkeypatch, c
         (directory / "research-workspace.json").write_text("{}", encoding="utf-8")
     (tmp_path / "notes.txt").write_text("", encoding="utf-8")  # a file is no workspace
 
-    def contact(workspace, _timeout, *, mode, provenance):
+    def contact(workspace, _timeout, *, mode):
         assert mode == "discover"
         return thin_cli.HostContact("SERVING" if workspace in {good, launched} else "REFUSED")
 

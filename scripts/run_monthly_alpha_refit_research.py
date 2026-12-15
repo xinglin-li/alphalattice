@@ -28,7 +28,6 @@ if str(PLAYPEN_SRC) not in sys.path:
 
 import numpy as np  # noqa: E402
 import pyarrow as pa  # noqa: E402
-import pyarrow.parquet as pq  # noqa: E402
 
 from alphalattice.capabilities.alpha_modeling.adapters.lightgbm_dynamic_panel import (  # noqa: E402
     DynamicPanelLightGBMParameters,
@@ -55,6 +54,8 @@ from alphalattice.control.product_host.research_authoring.panel_methodology_sour
     resolve_corrected_feature_t_panel_source,
     resolve_corrected_panel_snapshot_hash,
 )
+from alphalattice.foundation.data_layer.arrays import write_parquet_file  # noqa: E402
+from alphalattice.foundation.data_layer.root import mapped_body  # noqa: E402
 from alphalattice.investment.alpha_research.experiments.panel_methodology_models import (  # noqa: E402
     build_panel_model_catalog,
 )
@@ -374,6 +375,7 @@ def _fit_month_with_estimator(
     )
     training_feature_hash = alpha_model_array_content_hash(projection.training_features)
     training_target_hash = alpha_model_array_content_hash(projection.training_targets)
+    purge_row_axis_hash = str(canonical_hash([]))
     # The installed LightGBM capability has one nested-fit protocol even for
     # FIXED_ITERATION.  The adapter intentionally ignores the tuning values on
     # that branch and fits all parent rows for exactly 300 iterations.  Bind the
@@ -384,7 +386,7 @@ def _fit_month_with_estimator(
         "parent_training_binding_hash": binding_hash,
         "ordered_feature_ids": list(projection.ordered_feature_ids),
         "tuning_training_row_axis_hash": projection.common_training_row_axis_hash,
-        "purge_row_axis_hash": str(canonical_hash([])),
+        "purge_row_axis_hash": purge_row_axis_hash,
         "tuning_validation_row_axis_hash": projection.common_training_row_axis_hash,
         "tuning_training_feature_values_hash": training_feature_hash,
         "tuning_training_target_values_hash": training_target_hash,
@@ -400,7 +402,7 @@ def _fit_month_with_estimator(
         parent_training_binding_hash=binding_hash,
         ordered_feature_ids=projection.ordered_feature_ids,
         tuning_training_row_axis_hash=projection.common_training_row_axis_hash,
-        purge_row_axis_hash=str(canonical_hash([])),
+        purge_row_axis_hash=purge_row_axis_hash,
         tuning_validation_row_axis_hash=projection.common_training_row_axis_hash,
         tuning_training_feature_values_hash=training_feature_hash,
         tuning_training_target_values_hash=training_target_hash,
@@ -501,7 +503,6 @@ def _write_month(
 ) -> dict[str, Any]:
     shard = output_root / "score-shards" / f"{month}.parquet"
     shard.parent.mkdir(parents=True, exist_ok=True)
-    temporary = shard.with_suffix(".parquet.tmp")
     table = pa.table(
         {
             "formation_session": pa.array(projection.row_sessions, type=pa.date32()),
@@ -509,8 +510,7 @@ def _write_month(
             "score": pa.array(scores, type=pa.float64()),
         }
     )
-    pq.write_table(table, temporary, compression="zstd", version="2.6")
-    temporary.replace(shard)
+    write_parquet_file(shard, table)
     shard_hash = _sha256(shard)
     receipt = {
         **receipt,
@@ -559,15 +559,18 @@ def _load_completed(output_root: Path, month: str) -> dict[str, Any] | None:
 
 
 def _consolidate(output_root: Path, receipts: list[dict[str, Any]]) -> dict[str, Any]:
-    tables = [
-        pq.read_table(output_root / value["artifact_relative_path"])
-        for value in sorted(receipts, key=lambda item: item["month"])
-    ]
+    tables = []
+    for value in sorted(receipts, key=lambda item: item["month"]):
+        with mapped_body(output_root / value["artifact_relative_path"]) as body:
+            # The original Arrow dataset read's batches determine the encoded bytes.
+            tables.append(
+                pa.Table.from_batches(
+                    body.batches(batch_size=131_072), schema=body.parquet().schema_arrow
+                )
+            )
     combined = pa.concat_tables(tables)
     surface = output_root / "monthly-alpha-scores.parquet"
-    temporary = surface.with_suffix(".parquet.tmp")
-    pq.write_table(combined, temporary, compression="zstd", version="2.6")
-    temporary.replace(surface)
+    write_parquet_file(surface, combined)
     sessions = combined.column("formation_session").to_pylist()
     listings = combined.column("listing_id").to_pylist()
     scores = combined.column("score").to_numpy(zero_copy_only=False)
@@ -841,7 +844,7 @@ def main() -> int:
             "feature_view_id": profile.view_id,
             **_profile_identity_fields(profile),
             "feature_count": len(feature_ids),
-            "feature_axis_hash": str(canonical_hash(list(feature_ids))),
+            "feature_axis_hash": policy_identity["feature_axis_hash"],
             "vintage_count": len(receipts),
             "vintage_receipt_hashes": [
                 value["receipt_hash"] for value in sorted(receipts, key=lambda item: item["month"])

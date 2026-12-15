@@ -300,6 +300,7 @@ def table_road(tmp_path: Path) -> Iterator[tuple[Roads, list[bool]]]:
         ("a step refused again the same way", "CALLER"),
         ("briefs with every answer in", "HOST"),
         ("a walk advancing", "HOST"),
+        ("a named approval without a checkpoint", "HOST"),
         ("an ended road", "NOBODY"),
     ],
 )
@@ -359,8 +360,18 @@ def test_each_road_status_waits_only_where_the_host_moves_it_next(
             ), answer
         return
     road_id = roads.ledger.approve(
-        _TABLE, inputs, caller="EXTERNAL_AUTOMATION", wake=None, requester={}
+        _TABLE,
+        inputs,
+        caller="EXTERNAL_AUTOMATION",
+        wake=None,
+        requester={"agent_session": "fixture"}
+        if row == "a named approval without a checkpoint"
+        else {},
     )
+    if row == "a named approval without a checkpoint":
+        pending, seconds = run(None)
+        assert pending["status"] == "STILL_RUNNING" and seconds >= 2.5, (pending, seconds)
+        return
     folder = tmp_path / "analyst-u01"
     folder.mkdir()
     (folder / "answer.json").write_text(json.dumps({"findings": []}), encoding="utf-8")

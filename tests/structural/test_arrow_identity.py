@@ -25,6 +25,7 @@ from alphalattice.capabilities.domain_contracts.arrow_identity import (
     canonical_utf8_row_list_wires,
     utf8_value_hashes,
 )
+from alphalattice.capabilities.domain_contracts.bounded_memo import stage_digests
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
 from alphalattice.kernel.identity import blake3_digest, canonical_json
 
@@ -153,6 +154,14 @@ def test_row_and_value_hashes_equal_the_canonical_encoder(seed: int) -> None:
                     None if value is None else blake3_digest(value.encode("utf-8"))
                     for value in column.to_pylist()
                 ]
+        # Inside a stage a chunk holding a value its wire memo holds (4 KiB or more) takes the
+        # stage digest for every value, its short ones too: each is its own digest, a null kept.
+        mixed = pa.array(["x" * 5000, None, "short", "y" * 4096, "z" * 4095], pa.string())
+        with stage_digests():
+            assert utf8_value_hashes(mixed) == [
+                None if value is None else blake3_digest(value.encode("utf-8"))
+                for value in mixed.to_pylist()
+            ]
         # Rows as positional lists in column order, the shape a store hashes
         # when its identity is a sequence of per-row tuples.
         assert canonical_hash_with_row_lists(payload, key="rows", table=doubled) == canonical_hash(

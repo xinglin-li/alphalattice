@@ -1325,8 +1325,7 @@
         "alpha_research.publication.AlphaCurrentArtifactStore"
       ],
       "writers": [
-        "data_layer.history_runtime:_carry",
-        "data_layer.arrays:npz_bytes"
+        "data_layer.history_runtime:_carry"
       ],
       "readers": [
         "alpha_research.candidates.committer",
@@ -2093,7 +2092,7 @@
         "feature_engine.panels.development_overlay:DevelopmentFeatureOverlayService",
         "data_layer.arrays:parquet_bytes",
         "feature_engine.panels.development_overlay:_write_manifest",
-        "data_layer.arrays:write_parquet_file",
+        "feature_engine.panels.development_overlay:_write_parquet",
         "product_host.research_authoring.feature_materialization:materialize_feature_columns",
         "product_host.research_authoring.feature_preprocessing:prepare_feature_overlay"
       ],
@@ -2770,7 +2769,6 @@
       ],
       "writers": [
         "data_layer.inputs:_carry_manifest",
-        "product_host.research_authoring.factor_inputs:_copy_input_bytes",
         "product_host.research_authoring.factor_inputs:_record_input_publication",
         "product_host.research_authoring.factor_inputs:_seal_factor_inputs",
         "product_host.research_authoring.factor_inputs:_share_bound_artifacts",
@@ -2866,6 +2864,27 @@
         "product_host.composition.evidence_review_resume",
         "product_host.composition.local_web_session",
         "product_host.composition.portfolio_research_operations"
+      ]
+    },
+    "strategy-activation": {
+      "summary": "Verified activation and first-update answers for Strategy Activation Tasks",
+      "class": "backup-install",
+      "tier": 4,
+      "home": "Content-addressed stage answers opened through Task Control's verified receipts",
+      "location": "workspace-file",
+      "bytes": null,
+      "covers": [
+        "artifacts:artifacts/strategy-activation"
+      ],
+      "authority_owners": [
+        "product_host.composition.strategy_activation_task.StrategyActivationCommand"
+      ],
+      "writers": [
+        "workspace_runtime.content_store:ContentAddressedStore"
+      ],
+      "readers": [
+        "product_host.composition.portfolio_operations_plans",
+        "product_host.composition.strategy_activation_task"
       ]
     },
     "evidence-install": {
@@ -3591,7 +3610,9 @@
       "bytes": null,
       "writers": [
         "alternative_evidence.documents.workspace:AlternativeEvidenceDocumentPublisher",
-        "alternative_evidence.storage.world:_keep"
+        "alternative_evidence.storage.world:_import_original",
+        "alternative_evidence.storage.world:_keep",
+        "alternative_evidence.storage.world:_place_original"
       ],
       "readers": [
         "alternative_evidence.retrieval.service",
@@ -3609,7 +3630,7 @@
       "bytes": null,
       "writers": [
         "knowledge.model_store:_transfer",
-        "knowledge.model_store:bind_retained_recipe",
+        "knowledge.model_store:_bind_pack_file",
         "knowledge.model_store:hub_fetcher",
         "knowledge.model_store:install_pack",
         "knowledge.model_store:remember_store"
@@ -3889,10 +3910,10 @@
       "placement_reason": "The view is refreshed from the log's chunk and term rows and rebuilt when its chunk stamp no longer matches. It owns no source body or admission."
     },
     "knowledge-vector-index": {
-      "summary": "read-only float32 vector matrix and row metadata for the Host's retrieval index",
+      "summary": "read-only float32 vector matrix, row metadata and derived scope projection for the Host's retrieval index",
       "class": "derived",
       "tier": 4,
-      "home": "machine/knowledge-index.f32 and machine/knowledge-index.npz, replaced from adjacent staging files by the Host",
+      "home": "machine/knowledge-index.f32, machine/knowledge-index.npz, machine/knowledge-index.tail and machine/knowledge-index.scope.npz, maintained by the Host",
       "location": "machine-data-root",
       "bytes": null,
       "writers": ["data_layer.knowledge:NumpyVectorIndex"],
@@ -3917,6 +3938,7 @@
         "data_layer.root:link_body",
         "data_layer.root:publish_body",
         "data_layer.root:stage_body_copy",
+        "data_layer.root:stage_sealed_copy",
         "data_layer.root:sync_body",
         "data_layer.store:stage",
         "data_layer.backup:restore_data_root",
@@ -3940,6 +3962,8 @@
     }
   },
   "helpers": {
+    "data_layer.array_archive:write_npz": "the shared packed-array encoder writes to the supplied stream; the caller owns the destination and publication",
+    "data_layer.arrays:write_parquet_file": "shared sealed Parquet writer; the caller owns the data family",
     "domain_contracts.persistence:write_new": "the shared create-only write; each caller is a family's writer",
     "domain_contracts.persistence:replace_with_retry": "the shared atomic replace; each caller is a family's writer",
     "files:replace_with_retry": "the kernel's one file replacement, retried past a reader's brief hold; each caller is a family's writer",

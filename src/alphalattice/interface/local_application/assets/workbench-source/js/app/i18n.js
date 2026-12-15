@@ -222,9 +222,9 @@ const I18N = (() => {
   }
 
   return {
-    t: (key, vars) => validCatalog() ? message(key, vars, t) : '',
+    t: (key, vars) => validCatalog() ? composed(vars, (v) => message(key, v, t)) : '',
     said: (text) => validCatalog() ? message(text, null, said) : '',
-    plural: (count, one, many, vars) => validCatalog() ? plural(count, one, many, vars) : '',
+    plural: (count, one, many, vars) => validCatalog() ? composed(vars, (v) => plural(count, one, many, v)) : '',
     set,
     ensure,
     get locale() {
@@ -248,6 +248,17 @@ const I18N = (() => {
     return raw.match(/^\s*/)[0] +
       interpolate(words[key][locale === 'zh-CN' ? 'zh-CN' : 'en'], vars) + raw.match(/\s*$/)[0];
   }
+  /* A sentence whose slot holds a fragment (a number in its mono span) stays a fragment: the
+   * sentence is translated around a mark in that slot, its words escaped and the fragment kept,
+   * where interpolating the fragment as text would print its tags. */
+  function composed(vars, sentence) {
+    const fragments = [];
+    const marked = vars && typeof Markup !== 'undefined' && Object.values(vars).some((v) => v instanceof Markup)
+      ? Object.fromEntries(Object.entries(vars).map(([k, v]) => [k, v instanceof Markup ? '\u0001' + (fragments.push(v) - 1) + '\u0001' : v]))
+      : null;
+    if (!marked) return sentence(vars);
+    return raw(sentence(marked).split(/\u0001(\d+)\u0001/).map((part, i) => (i % 2 ? fragments[part].markup : esc(part))).join(''));
+  }
   function registeredSubjectSentence(s) {
     if (typeof MESSAGE_WORDS === 'undefined') return null;
     for (const id of ['retrieval.legacy_canary_rebuild', 'research_update.stage_missing',
@@ -255,15 +266,20 @@ const I18N = (() => {
       'goal.page_token_invalid.detail', 'goal.page_token_scope_mismatch.detail',
       'goal.page_token_stale.detail',
       'goal.reference_operation_not_admitted.detail', 'research_workspace.data_root_conflict.detail',
-      'host.start.breakaway_denied', 'host.start.breakaway_denied.panel', 'committee.agenda.detail']) {
+      'host.start.breakaway_denied', 'host.start.breakaway_denied.panel', 'committee.agenda.detail',
+      'upgrade.in_progress']) {
       const words = MESSAGE_WORDS[id];
       if (!words) continue;
-      const slot = id === 'research_workspace.data_root_conflict.detail' ? '{root}' : '{subject}';
-      const parts = words.en.split(slot);
+      // Every slot the sentence names is captured, and each Chinese slot takes its own value.
+      const pieces = words.en.split(/(\{\w+\})/), slots = pieces.filter((_, i) => i % 2);
+      const parts = pieces.filter((_, i) => !(i % 2));
       if (!s.startsWith(parts[0])) continue;
       const pattern = '^' + parts.map((p) => p.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('(.*?)') + '$';
       const match = s.match(new RegExp(pattern));
-      if (match) { let i = 0; return words['zh-CN'].replaceAll(slot, () => match[++i]); }
+      if (match) {
+        return words['zh-CN'].replace(/\{\w+\}/g,
+          (slot) => slots.includes(slot) ? match[slots.indexOf(slot) + 1] : slot);
+      }
     }
     // The unit's recorded cause and way on follow this registered sentence.
     const unitStop = MESSAGE_WORDS['evidence.unit_stopped'];

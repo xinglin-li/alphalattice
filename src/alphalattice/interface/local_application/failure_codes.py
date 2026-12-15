@@ -44,7 +44,6 @@ _FAILURE_FIELDS = frozenset({"failure_code", "refused", "latest_failure_code"})
 
 class OccupiedHost(TypedDict, total=False):
     workspace: str
-    address: str
 
 
 class LocalResearchClientError(ValueError):
@@ -65,13 +64,10 @@ class LocalResearchClientError(ValueError):
 
 
 def host_contact_error(contact: HostContact) -> LocalResearchClientError:
-    """Keep only the authenticated holder's workspace and loopback address."""
+    """Keep only the authenticated holder's workspace; its descriptor keeps the address."""
     error = LocalResearchClientError(host_contact_failure(contact))
     if contact.status == "OCCUPIED" and contact.record is not None:
-        error.occupied_host = {
-            "workspace": contact.record["workspace"],
-            "address": contact.record["url"],
-        }
+        error.occupied_host = {"workspace": contact.record["workspace"]}
     return error
 
 

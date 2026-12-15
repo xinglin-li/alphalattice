@@ -10,6 +10,8 @@ embedding index) keeps them as its rebuild key.
 from __future__ import annotations
 
 import importlib.metadata
+import ntpath
+import os
 import platform
 import sys
 from collections.abc import Iterable, Iterator, Mapping
@@ -99,13 +101,26 @@ def python_series() -> str:
 
 
 def ducklake_extensions() -> Iterator[tuple[str, str]]:
-    """The two engine-matched extension binaries installed with the data extra."""
+    """The two engine-matched extension binaries installed with the data extra, quoted for a
+    `LOAD`. On Windows each is named by its extended-length form, so a binary under a deep
+    installation (a uv cache in a long folder) loads past the 260-character path limit."""
     version = _installed_version("duckdb")
     for name in ("sqlite_scanner", "ducklake"):
         path = resources.files(f"duckdb_extension_{name}").joinpath(
             "extensions", f"v{version}", f"{name}.duckdb_extension"
         )
-        yield name, str(path).replace("\\", "/").replace("'", "''")
+        yield name, loadable(str(path)).replace("'", "''")
+
+
+def loadable(path: str, *, windows: bool = os.name == "nt") -> str:
+    """A binary's path as the engine's loader reads it: forward slashes, or on Windows the
+    absolute path behind the extended-length prefix, which lifts the 260-character limit."""
+    if not windows:
+        return path.replace("\\", "/")
+    full = ntpath.abspath(path)
+    if full.startswith("\\\\?\\"):
+        return full
+    return "\\\\?\\UNC\\" + full[2:] if full.startswith("\\\\") else "\\\\?\\" + full
 
 
 @cache

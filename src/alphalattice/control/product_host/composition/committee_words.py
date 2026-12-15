@@ -83,6 +83,9 @@ ALIAS_RULE: Final = (
     "message by M alias. Cite floor figures by alias. A STANCE or REPLY may include other "
     "figures in its prose."
 )
+MESSAGE_TEMPLATE_RULES: Final = (
+    "For a RESERVE, cite a fact alias. Use aliases for figures, with no digits outside aliases."
+)
 """How every member and the PM name what they speak of; NUMBER and TARGET refusals hold it."""
 BELOW_FINDING: Final = "Below the agenda line, a HIGH Evidence negative on {holdings}"
 """The report's appendix row for a HIGH issue no stance judged, in the CRO's own words."""
@@ -112,7 +115,7 @@ GIVE_VERDICT: Final = (
 """The PM's words once the debate has settled and the verdict is its step."""
 SEND_STANCE: Final = (
     "Send your STANCE now, with its reason: the round is blind, and its reveal still waits on "
-    "these stances: {roles}."
+    "these stances: {roles}. " + MESSAGE_TEMPLATE_RULES
 )
 """Every member's words, the PM's included, while its own stance is the floor's next step,
 naming the stances that can still arrive."""
@@ -120,7 +123,7 @@ START_THEN_STANCE: Final = (
     "Prepare the three members' bundles and start the three together; right after, before any "
     "wait and before you answer the person, send your own STANCE with its reason (the offered "
     "stance): the round is blind and reveals only once all four stances are in, so the members "
-    "wait on yours."
+    "wait on yours. " + MESSAGE_TEMPLATE_RULES
 )
 """The open's words to the PM: who moves after the open, and why its stance cannot wait."""
 WAIT_REVEAL: Final = (
@@ -156,6 +159,13 @@ COMPLETE_HOW: Final = (
 )
 """How a goal's completion is written, from the read its road's end offers."""
 
+COMPLETE_HERE: Final = (
+    "Its completion is offered here, its references selected (`next_requests.complete`): write "
+    "your judgment in its outcome, summary and each criterion's answer, send it with "
+    "`request --file <file>`, and send each attach its answer offers for a reference it lacks."
+)
+"""How a goal's completion is written where its road's end offers it whole."""
+
 NO_PM_STANCE: Final = (
     "The PM gave no stance, so the floor never reached its debate; its time box closed it "
     "without a verdict."
@@ -187,17 +197,27 @@ DAILY_ASK: Final = (
 """The one question the first use's report asks, word for word, until the person answers it."""
 DAILY_WORDS: Final = {
     "ON": "Each daily update's published review convenes the investment committee.",
-    "OFF": "A daily update's published review gets the PM's view on the reviewed positions; the "
-    "committee is offered, not convened.",
     "UNANSWERED": "Never answered, so off: a daily update's review gets the PM's view, and the "
     "committee is offered.",
 }
+DAILY_OFF: Final = "committee.daily.off"
+"""The person's daily no, worded from the message catalog."""
+DAILY_VIEW: Final = {
+    False: "The committee is optional.",
+    True: "The person set the daily committee off: neither offer nor convene it; it convenes for "
+    "a date only when the person asks for it.",
+}
+"""Added to the PM's view, by whether the person declined the daily committee."""
 
 LEAD_PUBLISHED: Final = (
     "Nothing was submitted for this bundle; the date's review is already published, so its "
     "committee is offered."
 )
 """A refusal to the lead where the review stands published: the committee, not a new bundle."""
+LEAD_REVIEWED: Final = (
+    "Nothing was submitted for this bundle; the date's review is already published."
+)
+"""The same refusal where the review offers no committee, before the review's own words."""
 
 RELAY_WORD: Final = "Relayed by the agent"
 PASSED: Final = "{member} passed its discussion turn"
@@ -226,11 +246,3 @@ ROUTE_END: Final = (
     "when the floor accepts your turn. The PM follows the floor to its verdict."
 )
 """A member route's last step: the route is its only final action."""
-
-DAILY_ASK_HOW: Final = (
-    "Ask the person once, in these words, and go on: the goal's completion does not wait for "
-    "their answer, which may come at any later time, and the setting stays as it is until then. "
-    "On their yes, run the command after the question once, their words verbatim in place of "
-    "`<their words>`; on a no, the same with `--enabled false`:"
-)
-"""How the first use's report asks the daily question: it never holds the goal's completion."""

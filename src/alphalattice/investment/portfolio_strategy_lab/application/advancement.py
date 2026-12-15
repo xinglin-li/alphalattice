@@ -1,4 +1,6 @@
-"""What `ADVANCE_TO_WATERMARK` produces: lane coverage, domain receipts, one intersection.
+"""Portfolio advancement collects lane coverage and receipts and intersects their session axes.
+
+The public update command is `alphalattice research-update run`.
 
 Advancement and study slicing are different operations on different objects, and
 the delivery plan separates them for a reason a date picker cannot express:

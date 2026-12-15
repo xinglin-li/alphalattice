@@ -104,6 +104,7 @@ from alphalattice.kernel.resources.cpu_budget import (
     ProcessCapacityError,
     apply_process_affinity,
     current_allowed_logical_processors,
+    native_thread_width,
 )
 from alphalattice.protocols.research_authoring.contracts import DecisionCutoff, MarketPhase
 from tests._support.surfaces_0210 import keep_legacy_panel_part
@@ -662,7 +663,7 @@ def test_the_panel_driver_never_deletes_a_development_workspace(
                     "PanelClosureArtifactStore",
                     "ArtifactOnlyPanelRematerializer",
                     "FeaturePanelObservationClockVerifier",
-                    "duckdb",
+                    "connect_duckdb",
                 ):
                     patched.setattr(driver, attribute, tripwire(attribute), raising=True)
                 with pytest.raises(driver.DevelopmentWorkspaceRefused, match=code):
@@ -763,7 +764,7 @@ def test_the_panel_driver_never_deletes_a_development_workspace(
                     "PanelClosureArtifactStore",
                     "ArtifactOnlyPanelRematerializer",
                     "FeaturePanelObservationClockVerifier",
-                    "duckdb",
+                    "connect_duckdb",
                 ):
                     patched.setattr(driver, attribute, tripwire(attribute), raising=True)
                 with pytest.raises(driver.DevelopmentWorkspaceRefused, match=code):
@@ -801,7 +802,12 @@ def test_the_panel_driver_never_deletes_a_development_workspace(
         patched.setattr(
             sys, "argv", ["run_feature_observation_clock_panel.py", "--stage", "verify"]
         )
-        for attribute in ("MarketDataRepository", "WorkspaceRuntime", "ArtifactResolver", "duckdb"):
+        for attribute in (
+            "MarketDataRepository",
+            "WorkspaceRuntime",
+            "ArtifactResolver",
+            "connect_duckdb",
+        ):
             patched.setattr(driver, attribute, tripwire(attribute), raising=True)
         patched.setattr(driver, "apply_process_affinity", tripwire("apply_process_affinity"))
         opened.clear()
@@ -1195,7 +1201,9 @@ def _assert_capacity_ceiling_holds(
     )
     assert receipt["configured_share_of_machine"] == round(allowed / detected, 4)
     for name in ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS"):
-        assert os.environ[name] == str(receipt["configured_logical_processors"])
+        # the configured width, BLAS at most its cap (each BLAS thread commits its own buffer)
+        width = native_thread_width(name, int(receipt["configured_logical_processors"]))
+        assert os.environ[name] == str(width)
 
     for refused in (detected + 1, allowed + 1, 0, -1):
         with pytest.raises(ProcessCapacityError, match="logical_processor_budget_invalid"):

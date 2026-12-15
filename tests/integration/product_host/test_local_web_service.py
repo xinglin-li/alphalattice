@@ -31,6 +31,7 @@ import pytest
 from alphalattice.capabilities.data.errors import DataError
 from alphalattice.capabilities.domain_contracts import spawn
 from alphalattice.capabilities.domain_contracts.project_layout import command_prefix
+from alphalattice.capabilities.domain_contracts.waits import wait_until
 from alphalattice.control.product_host.composition.local_web_session import (
     HANDLED_OPERATION_ROUTES,
     OPERATION_ROUTES,
@@ -620,6 +621,16 @@ def test_read_routes_and_registered_read_requests_do_not_refresh_activity(live, 
     assert live.dispatcher._last_needed == before
     trim = getattr(live, "trim_idle", None)
     assert callable(trim)
+
+    def served() -> None:
+        """Wait out the last request's serving scope, which ends after its client has the answer:
+        a trim judges the Host idle only once it ends, as the resident launcher's deadline does."""
+        wait_until(
+            lambda _left: live.dispatcher.seconds_to_trim(120, 1800) is not None,
+            timeout=20,
+            what="the served request's scope to end",
+        )
+
     lease, address = live.session.writer_lease, live.url
     store = live.workspace / "qa-resident-trim.duckdb"
 
@@ -632,6 +643,7 @@ def test_read_routes_and_registered_read_requests_do_not_refresh_activity(live, 
     assert not trim() and lease.held  # less than two idle minutes
     read_store()
     assert storage.opens()[str(store.resolve())] == opened
+    served()
     ticks[0] = before + 120
     released, finish_trim, arrived = (threading.Event() for _ in range(3))
     close, scope = WorkspaceWriterLease.close, live.web.application.request_scope
@@ -699,6 +711,7 @@ def test_read_routes_and_registered_read_requests_do_not_refresh_activity(live, 
         patch.setattr(
             "alphalattice.evidence.alternative_evidence.runtime.execution.memory_reading", reading
         )
+        served()
         assert trim(memory_pressure=True) and lease.held
         assert not trim(memory_pressure=True)
         assert pressure_trims == [before + 120] and read_in_transition == [True]
@@ -711,6 +724,7 @@ def test_read_routes_and_registered_read_requests_do_not_refresh_activity(live, 
     live.web.application.route("POST", "/api/qa-write", mutates=True)(lambda *_: {"written": True})
     assert _json(live, "/api/qa-write", method="POST", payload={})["written"]
     assert live.dispatcher._last_needed == ticks[0]
+    served()
 
     dispatcher = live.dispatcher
     application = live.application
@@ -1168,7 +1182,7 @@ def test_shutdown_joins_a_slow_authenticated_handler(
     live.web.application.route("GET", "/api/qa-slow")(slow_handler)
     if held == "source":
         from alphalattice.capabilities.domain_contracts import source_identity
-        from alphalattice.control.product_host.composition import portfolio_research_operations
+        from alphalattice.control.product_host.composition import portfolio_operations_plans
 
         source_package = Path(source_identity.__file__).resolve().parents[2]
         source_version = source_identity.FileDigestTrust.version
@@ -1206,7 +1220,7 @@ def test_shutdown_joins_a_slow_authenticated_handler(
             return facts
 
         monkeypatch.setattr(
-            portfolio_research_operations, "source_read_admission", watch_source_admission
+            portfolio_operations_plans, "source_read_admission", watch_source_admission
         )
         monkeypatch.setattr(
             source_identity.FileDigestTrust, "version", staticmethod(finish_one_source_read)
@@ -1903,12 +1917,12 @@ def test_a_published_input_refreshes_every_manifest_holder(live: LocalPortfolioW
 
 @pytest.mark.untyped_failure
 def test_a_genuine_fault_stays_a_fault_at_every_web_owner_entry(
-    read_only_live, monkeypatch
+    read_only_live, live, monkeypatch
 ) -> None:
     "each public handler dependency and the activation owner still"
     from tests.portfolio_strategy_lab.web_refusal_support import exercise_untyped_fault_matrix
 
-    exercise_untyped_fault_matrix(read_only_live, monkeypatch)
+    exercise_untyped_fault_matrix(read_only_live, monkeypatch, activation_live=live)
 
 
 def test_a_port_the_browser_refuses_is_never_the_workbenchs():
@@ -2237,22 +2251,49 @@ def test_results_selects_reused_task_metadata_without_scanning_reports(
     assert body["next_action"] == "COPY_FULL_TASK_ID_FROM_HISTORY"
 
 
+_ACTIVATION_REFUSAL_BATCHES = 8
+_REGISTERED_REFUSAL_BATCHES = 4
+
+
+@pytest.mark.parametrize(
+    "group",
+    (
+        ("deactivation", None),
+        ("observed", None),
+        *(("registered", batch) for batch in range(_REGISTERED_REFUSAL_BATCHES)),
+        *(("queued", batch) for batch in range(_ACTIVATION_REFUSAL_BATCHES)),
+    ),
+    ids=lambda group: group[0] if group[1] is None else f"{group[0]}-{group[1] + 1}",
+)
 def test_every_web_handler_preserves_every_typed_owner_exception(
-    read_only_live, monkeypatch
+    request, monkeypatch, group
 ) -> None:
-    "Every web handler preserves every typed owner exception."
+    "Synchronous handlers and queued activation preserve every typed owner exception."
     from tests.portfolio_strategy_lab.typed_owner_refusals import typed_owner_cases
-    from tests.portfolio_strategy_lab.web_refusal_support import exercise_registered_handler_matrix
+    from tests.portfolio_strategy_lab.web_refusal_support import (
+        exercise_activation_owner_matrix,
+        exercise_observed_owner_matrix,
+        exercise_registered_handler_matrix,
+    )
 
-    exercise_registered_handler_matrix(read_only_live, monkeypatch, typed_owner_cases())
-    from tests.portfolio_strategy_lab.typed_owner_refusals import typed_owner_cases
-    from tests.portfolio_strategy_lab.web_refusal_support import exercise_activation_owner_matrix
-
-    exercise_activation_owner_matrix(read_only_live, monkeypatch, typed_owner_cases())
-    from tests.portfolio_strategy_lab.typed_owner_refusals import typed_owner_cases
-    from tests.portfolio_strategy_lab.web_refusal_support import exercise_observed_owner_matrix
-
-    exercise_observed_owner_matrix(read_only_live, monkeypatch, typed_owner_cases())
+    cases = typed_owner_cases()
+    path, batch = group
+    if path == "queued":
+        # Each case creates a real Task. Bound the number of Tasks one test starts.
+        live = request.getfixturevalue("live")
+        exercise_activation_owner_matrix(
+            live, monkeypatch, cases[batch::_ACTIVATION_REFUSAL_BATCHES], "STRATEGY_ACTIVATE"
+        )
+        return
+    read_only_live = request.getfixturevalue("read_only_live")
+    if path == "registered":
+        exercise_registered_handler_matrix(
+            read_only_live, monkeypatch, cases[batch::_REGISTERED_REFUSAL_BATCHES]
+        )
+    elif path == "deactivation":
+        exercise_activation_owner_matrix(read_only_live, monkeypatch, cases, "STRATEGY_DEACTIVATE")
+    else:
+        exercise_observed_owner_matrix(read_only_live, monkeypatch, cases)
 
 
 def test_report_html_is_the_sealed_page_read_back(completed_host: LocalPortfolioWebSession) -> None:

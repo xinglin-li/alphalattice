@@ -148,6 +148,10 @@ class TaskStatusAnswer(_Answer):
     view (`recovery show <task>`), and its owner's own requests where the Host has them. A
     DEFERRED one's: `resume`, its plan sent again once `retry_after_at` has passed, and `read`,
     its owner's readback."""
+    activation_result: dict[str, Any] | None = None
+    """A succeeded strategy activation's verified result: the reviewed book and bound models,
+    calibration seed and decision checkpoint, the first dated update's plan and run or hold,
+    and the update, deactivation and review offers the activation supplied."""
     timing: dict[str, Any] | None = None
     """Task Control's recorded queued/running spans and stage timings at this read."""
     preview: dict[str, Any] | None = None
@@ -716,6 +720,8 @@ def _declared(operation: str, row: dict[str, Any], purpose: str) -> type[BaseMod
         annotation = functools.reduce(
             operator.or_, (_KINDS[kind] for kind in str(field["kind"]).split("|"))
         )
+        if name == "status" and "values" in field:
+            annotation = Literal[tuple(field["values"])]
         reserved = name in dir(BaseModel) or name.startswith("_")
         fields[name + ("_" if reserved else "")] = (
             annotation,
@@ -764,10 +770,17 @@ def _declared_answers() -> dict[str, type[BaseModel]]:
                 "copy of the answer keeps so `--from` reads the same read again.",
             },
         ]
-    return {
+    models = {
         operation: _declared(operation, row, contract["purposes"][operation])
         for operation, row in rows.items()
     }
+    models["STRATEGY_ACTIVATE"] = create_model(
+        "StrategyActivateForms",
+        __base__=RootModel,
+        __doc__="The completed activation, or the Task to follow when the request ends first.",
+        root=(models["STRATEGY_ACTIVATE"] | models["STRATEGY_ACTIVATE_RUN"], ...),
+    )
+    return models
 
 
 class GoalProfileAnswer(_Answer):

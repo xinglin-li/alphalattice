@@ -26,7 +26,7 @@
     ".claude/skills": "Portable guidance projected with the installed command when configuring an agent project."
   },
   "host_declarations": {
-    ".codex/config.toml": "Codex hook and role declarations read by native configure.",
+    ".codex/config.toml": "Codex role and MCP declarations read by native configure.",
     ".claude/settings.json": "Claude hook declarations read by native configure."
   },
   "development_source_hashes": {

@@ -6,7 +6,8 @@ Each ratchet counts its findings per ``path::rule`` against its own baseline: th
 (devtools.architecture.type_ignores, over every tracked Python file), each ``to_pylist()`` and
 ``fetchall()`` call (devtools.architecture.row_crossings, over src/alphalattice/) and each other
 form that turns columnar data into Python rows, a single-record read credited by its named form
-(row_crossings.conversions, over src/alphalattice/). A commit's
+(row_crossings.conversions, over src/alphalattice/) and each identity antipattern the audit names
+(devtools.architecture.identity_antipatterns, over src/alphalattice/ and scripts/). A commit's
 staged files are read as staged, in one Git read for all; a file's findings above its baseline are
 refused, each by line with its repair. A baseline holds the cases that existed when its rules came
 in: it only falls,
@@ -17,7 +18,9 @@ move keeps its old path's counts; the commit
 that moves a counted file carries them to its new path with ``--update``. A file the public
 manifest's rules make private has its count in the baseline's private side, its name ending
 ``-baseline-private.json``, which the manifest's PRIVATE_ALLOWANCE rule keeps private; the public
-baseline names no private file, and a checkout without private files has no private side.
+baseline names no private file, and a checkout without private files has no private side. A
+site baseline its structural tests hold exactly to the tree (``ROW_BASELINES``) is judged here
+against the base too: each row's count only falls.
 """
 
 from __future__ import annotations
@@ -39,7 +42,12 @@ from scripts.release.public_manifest import classify  # noqa: E402
 
 from alphalattice.capabilities.domain_contracts import spawn  # noqa: E402
 from alphalattice.kernel.config import maintainer_entry  # noqa: E402
-from devtools.architecture import row_crossings, type_ignores, waits  # noqa: E402
+from devtools.architecture import (  # noqa: E402
+    identity_antipatterns,
+    row_crossings,
+    type_ignores,
+    waits,
+)
 from devtools.architecture.git_inputs import read_blobs, staged_changes, staged_moves  # noqa: E402
 
 
@@ -104,7 +112,93 @@ ROW_CONVERSIONS = Ratchet(
     "keep the data columnar (Arrow or NumPy), read one record by a credited form "
     f"({'; '.join(row_crossings.SINGLE_RECORD)}), never raise the baseline",
 )
-RATCHETS = (WAITS, TYPE_IGNORES, ROW_CROSSINGS, ROW_CONVERSIONS)
+IDENTITY_ANTIPATTERNS = Ratchet(
+    "identity_antipatterns",
+    "config/identity-antipattern-baseline.json",
+    ("src/alphalattice/", "scripts/"),
+    identity_antipatterns.findings,
+    "devtools.architecture.identity_antipatterns over src/alphalattice/ and scripts/; "
+    "path::Class.kind[scope]@owner counts; lower only",
+    "repair each by its credited form (devtools.architecture.identity_antipatterns.KINDS), "
+    "never raise the baseline",
+)
+RATCHETS = (WAITS, TYPE_IGNORES, ROW_CROSSINGS, ROW_CONVERSIONS, IDENTITY_ANTIPATTERNS)
+ROW_BASELINES = {
+    "config/concurrency-baseline.json": {
+        "sites": (("path", "scope", "what"), True),
+        "browser": (("path", "scope", "what"), True),
+        "caches": (("key",), False),
+    },
+    "config/storage-compute-baseline.json": {
+        "sites": (("path", "scope", "class", "what"), True),
+    },
+}
+"""Baselines of sites whose structural tests hold them exactly to the tree (owner waits, browser
+delays, process caches, storage and compute shapes), by section: the fields that name a row, and
+whether its holder reads its count. Each has its private side as a ratchet's (`Ratchet.sides`).
+Here a counted row weighs its count (1 when it names none), any other row weighs one whatever
+count it carries, and each row's weight only falls against the base: a new row or a heavier one
+is refused."""
+ROW_SIDES = [
+    side for name in ROW_BASELINES for side in (name, name.removesuffix(".json") + "-private.json")
+]
+
+
+"""Every file the site baselines may be held in: each public baseline and its private side."""
+
+
+@dataclass(frozen=True)
+class SiteClassifier:
+    """The classifier that finds a site baseline's rows: its function (``module:name``, given
+    files' bytes by path, each row's count by its fields) and its section."""
+
+    function: str
+    section: str
+
+    def measure(self, files: dict[str, bytes]) -> Counter:
+        """Each row's weight in ``files``, keyed as ``risen_rows`` keys it."""
+        import importlib  # here only: the commit imports a classifier only when a row rose
+
+        module, _, name = self.function.partition(":")
+        sites = getattr(importlib.import_module(module), name)(files)
+        return Counter({(self.section, " | ".join(map(str, key))): n for key, n in sites.items()})
+
+
+ROW_CLASSIFIERS = {
+    "config/storage-compute-baseline.json": SiteClassifier(
+        "devtools.architecture.storage_compute:sites_in", "sites"
+    ),
+}
+"""Each site baseline whose rows a classifier finds. A row that rose is measured, with the
+classifier as it stands, in the base tree's copy of the file it names, and is admitted at that
+count: a site the base tree already held (newly seen by a changed classifier, or brought by a
+merge of the target) is recognized, and a site the change itself adds is refused."""
+
+
+def risen_rows(
+    now: str | None,
+    before: str | None,
+    sections: dict[str, tuple[tuple[str, ...], bool]],
+    measured: Counter | None = None,
+) -> list:
+    """Each row of ``now`` weighed above ``before``'s, a new one included, as (section, key, now,
+    before); none when either holds no such baseline (a tree before its first commit). A row
+    ``measured`` in the base tree's files weighs there the larger of the two."""
+    if now is None or before is None:
+        return []
+
+    def counts(text: str) -> Counter:
+        held: Counter = Counter()
+        for section, (fields, counted) in sections.items():
+            for row in json.loads(text).get(section, []):
+                weight = row.get("count", 1) if counted else 1
+                held[(section, " | ".join(str(row[f]) for f in fields))] += weight
+        return held
+
+    later, earlier = counts(now), counts(before)
+    for key, weight in (measured or Counter()).items():
+        earlier[key] = max(earlier[key], weight)
+    return [(*key, n, earlier[key]) for key, n in sorted(later.items()) if n > earlier[key]]
 
 
 def _git(*words: str) -> str:
@@ -172,6 +266,11 @@ def write(ratchet: Ratchet, counts: dict[str, int]) -> None:
             old = json.loads(destination.read_text(encoding="utf-8"))
             if "credits" in old:
                 payload["credits"] = old["credits"]
+        if ratchet is IDENTITY_ANTIPATTERNS and destination.is_file():
+            old = json.loads(destination.read_text(encoding="utf-8"))
+            kept = {key: reason for key, reason in old.get("kept", {}).items() if key in side}
+            if kept:
+                payload["kept"] = kept
         destination.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8", newline="\n")
 
 
@@ -256,10 +355,10 @@ def main(argv: list[str] | None = None) -> int:
     gone = {path for meta, path in pairs if meta[4] == "D"} if not args.staged else set()
     sources = sorted({p for paths in scanned.values() for p in paths})
     sides = [name for ratchet in RATCHETS for name in ratchet.sides]
-    specs = [f"{base}:{name}" for name in sides]
+    specs = [f"{base}:{name}" for name in [*sides, *ROW_SIDES]]
     specs += [f"{base}:{p}" for paths in old_scanned.values() for p in paths]
     if args.staged:  # one read for both baselines, here and at the base, and every staged file
-        specs += [":" + name for name in sides] + [":" + path for path in sources]
+        specs += [":" + name for name in [*sides, *ROW_SIDES]] + [":" + p for p in sources]
     blobs = read_blobs(specs, ROOT, timeout=60)
     if args.staged:
         texts = {path: blobs[":" + path] for path in sources if ":" + path in blobs}
@@ -314,6 +413,32 @@ def main(argv: list[str] | None = None) -> int:
             gone=gone,
             update=args.update,
         )
+    for name in ROW_SIDES:
+        public = name.replace("-private.json", ".json")
+        sections = ROW_BASELINES[public]
+        if args.staged:
+            now = blobs.get(":" + name)
+        else:
+            now = (ROOT / name).read_text(encoding="utf-8") if (ROOT / name).is_file() else None
+        before = blobs.get(f"{base}:{name}")
+        risen = risen_rows(now, before, sections)
+        classifier = ROW_CLASSIFIERS.get(public)
+        if risen and classifier is not None:  # did the base tree hold each risen row's site?
+            named = sorted(
+                {key.split(" | ")[0] for kind, key, _, _ in risen if kind == classifier.section}
+            )
+            held_then = read_blobs([f"{base}:{path}" for path in named], ROOT, timeout=60)
+            measured = classifier.measure(
+                {spec.partition(":")[2]: text.encode("utf-8") for spec, text in held_then.items()}
+            )
+            risen = risen_rows(now, before, sections, measured)
+        for section, key, n, held in risen:
+            print(
+                f"{name}: {section} {key} rose to {n} above its base's {held}; it only falls: "
+                "repair the site where it is written",
+                file=sys.stderr,
+            )
+            passed = False
     return 0 if passed else 1
 
 

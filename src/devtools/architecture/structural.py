@@ -747,6 +747,7 @@ _PERSISTING_CALLS = frozenset(
         "SealingOutput",
         "seal_bytes",
         "write_sealed_file",
+        "write_parquet_file",
         "publish_json",
         "publish_bytes",
         "publish_keyed_file",
@@ -1084,6 +1085,7 @@ def _is_duckdb_connect(node: ast.AST) -> bool:
     )
 
 
+_DEFAULT_EXECUTOR = "asyncio.run_in_executor(None)"
 _POOL_CONSTRUCTORS = frozenset(
     {
         "concurrent.futures.ThreadPoolExecutor",
@@ -1102,6 +1104,10 @@ _POOL_CONSTRUCTORS = frozenset(
         "loky.ProcessPoolExecutor",
         "loky.process_executor.ProcessPoolExecutor",
         "loky.get_reusable_executor",
+        # Doors to a loop's implicit default executor or anyio's process-wide thread limiter.
+        "asyncio.to_thread",
+        "anyio.to_thread.run_sync",
+        _DEFAULT_EXECUTOR,
     }
 )
 _PROCESS_OPENERS = frozenset(
@@ -1133,13 +1139,10 @@ _OWNED_THREAD_SITES = {
     "control/product_host/composition/web_launcher.py": {"_ready", "_serve"},
     "control/product_host/maintenance/signals.py": {"MaintenanceBackgroundHost.__init__"},
     "control/task_control/child.py": {"_hold.ended", "_hand_back", "_worker_started"},
-    "control/task_control/plugin_child.py": {"GuardedPlugin.__call__"},
-    "foundation/data_layer/history_startup.py": {"open_history"},
+    "control/task_control/plugin_child.py": {"_held"},
     "foundation/data_layer/log.py": {"HostLog._arm"},
-    "foundation/data_layer/store.py": {"preload_grouping"},
     "interface/local_application/client.py": {"LocalResearchClient._exchange"},
     "interface/local_application/web.py": {"_Server.process_request", "LocalWebService.start"},
-    "kernel/telemetry/meter.py": {"MemoryPeak.__init__"},
     "devtools/testing/sizes.py": {"SessionFootprint.__init__"},
 }
 _SPAWN_OWNERS = (
@@ -1237,6 +1240,20 @@ def _resource_call_names(data: bytes) -> list[list[Any]]:
     rows: list[list[Any]] = []
     for node in ast.walk(tree):
         name = qualified(node.func) if isinstance(node, ast.Call) else ""
+        if (
+            isinstance(node, ast.Call)
+            and isinstance(node.func, ast.Attribute)
+            and node.func.attr == "run_in_executor"
+        ):
+            executor = (
+                node.args[0]
+                if node.args
+                else next(
+                    (keyword.value for keyword in node.keywords if keyword.arg == "executor"), None
+                )
+            )
+            if isinstance(executor, ast.Constant) and executor.value is None:
+                name = _DEFAULT_EXECUTOR
         if isinstance(node, ast.expr) and (
             cpu_name := _cpu_resource_name(node, parents.get(node), name)
         ):
@@ -1259,12 +1276,12 @@ def resource_owner_violations(paths: tuple[Path, ...]) -> tuple[str, ...]:
     """Refuse resource settings and constructors outside their registered owners."""
     violations: list[str] = []
     this = sys.modules[__name__]
-    with kept_facts("task-resource-openers-v4", this):
+    with kept_facts("task-resource-openers-v5", this):
         for path in sorted(paths):
             filename = path.as_posix()
             rows = kept_fact(
                 this,
-                "task-resource-openers-v4",
+                "task-resource-openers-v5",
                 path.read_bytes(),
                 _resource_call_names,
                 lambda rows: (
@@ -1309,6 +1326,242 @@ def resource_owner_violations(paths: tuple[Path, ...]) -> tuple[str, ...]:
                 if not owned:
                     violations.append(f"{filename}:{line}: host.resource_owner_required: {name}")
     return tuple(violations)
+
+
+_SAMPLED_FILE_READS = frozenset({"exists", "is_file", "isfile", "is_dir", "isdir"})
+"""The calls that sample a file's presence: a readiness read by one is a poll, never an event."""
+_SAMPLED_WAITS = frozenset({"wait_until", "wait_for"})
+_SAMPLED_READS: Final = (
+    *((name, "a sampled file") for name in sorted(_SAMPLED_FILE_READS)),
+    ("poll", "a sampled exit"),  # a process's exit, which its owner's blocking wait reaps
+)
+"""What a wait that samples instead of blocking reads, by the call that samples it: pairs, so
+the scan's loaded identity holds them and a change to them is a fresh scan."""
+_TIMED_PAUSES = frozenset({"sleep", "pause", "spaced"})
+"""The calls that pause for a time: `time.sleep`, `waits.pause` and `waits.spaced`. A loop that
+pauses samples what it waits for; only a pause after a refused attempt is a retry's backoff."""
+_WAIT_OWNER = (
+    Path(__file__).resolve().parents[2] / "alphalattice/capabilities/domain_contracts/waits.py"
+)
+"""The one module that may sample: the bounded wait the rest of the tree calls, at its canonical
+path in this tree. A copy of its bytes anywhere else is an ordinary module."""
+_OWNER_SAMPLES: Final = frozenset({"a sampled wait", "a pausing loop"})
+"""The rows the wait owner may hold: the wait itself samples between pauses."""
+
+
+def _called_name(node: ast.AST | None) -> str | None:
+    """The last name a call names: `x.y.exists()` gives "exists", `Event()` gives "Event"."""
+    if not isinstance(node, ast.Call):
+        return None
+    func = node.func
+    return func.attr if isinstance(func, ast.Attribute) else getattr(func, "id", None)
+
+
+def _own_nodes(node: ast.AST) -> Iterator[ast.AST]:
+    """A node's descendants outside any function, lambda or class it defines."""
+    stack = list(ast.iter_child_nodes(node))
+    while stack:
+        child = stack.pop()
+        if isinstance(child, ast.FunctionDef | ast.AsyncFunctionDef | ast.Lambda | ast.ClassDef):
+            continue
+        yield child
+        stack.extend(ast.iter_child_nodes(child))
+
+
+def _scopes(tree: ast.Module) -> dict[ast.AST, str]:
+    """Each node's enclosing definitions, dotted (`Class.method`); a module-level node's is
+    `<module>`. A site keyed by its scope keeps its row when lines above it move."""
+    scope: dict[ast.AST, str] = {}
+
+    def visit(node: ast.AST, name: str) -> None:
+        for child in ast.iter_child_nodes(node):
+            inner = name
+            if isinstance(child, ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef):
+                inner = child.name if name == "<module>" else f"{name}.{child.name}"
+            scope[child] = inner
+            visit(child, inner)
+
+    visit(tree, "<module>")
+    return scope
+
+
+def _owner_wait_rows(data: bytes) -> list[list[Any]]:
+    """Each wait no owner's event ends, with its line and scope.
+
+    - An Event made and waited on in one call, or made in a function that only waits on it,
+      looks at or clears it (`a fresh Event`).
+    - A wait helper's predicate, positional or `check=`, or a pausing loop's test, that reads a
+      file's presence or polls a process's exit (`a sampled file`, `a sampled exit`).
+    - Any other `wait_until`: it samples its predicate between pauses, whether the predicate is
+      a lambda or a named function the scan cannot read into (`a sampled wait`).
+    - Any other loop that pauses, directly or through a function of the same module that
+      pauses (`a pausing loop`): it samples whatever ends it. Only a loop whose every pause sits
+      in an `except` handler, a retry's backoff after a refused attempt, is credited.
+
+    It fails closed: a loop or a wait it cannot read into is a row, never a pass. The rows depend
+    on the bytes alone; the wait owner's credit is its path's (`_owner_wait_facts`)."""
+    rows: set[tuple[int, str, str]] = set()
+
+    labels = dict(_SAMPLED_READS)
+
+    def sampled(node: ast.AST) -> str | None:
+        return next(
+            (labels[name] for part in ast.walk(node) if (name := _called_name(part)) in labels),
+            None,
+        )
+
+    tree = ast.parse(file_text(data))
+    scope = _scopes(tree)
+    pausing = {
+        function.name
+        for function in ast.walk(tree)
+        if isinstance(function, ast.FunctionDef | ast.AsyncFunctionDef)
+        and _pauses_outside_a_retry(function, set())
+    }
+    events = {"Event"} | {
+        item.asname
+        for node in ast.walk(tree)
+        if isinstance(node, ast.ImportFrom)
+        for item in node.names
+        if item.name == "Event" and item.asname
+    }
+    for node in ast.walk(tree):
+        where = scope.get(node, "<module>")
+        if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef):
+            rows |= {
+                (line, what, scope.get(node, "<module>"))
+                for line, what in _unwritten_event_waits(node, events)
+            }
+        what = None
+        if isinstance(node, ast.Call) and _called_name(node) in _SAMPLED_WAITS:
+            given = [*node.args[:1], *(word.value for word in node.keywords if word.arg == "check")]
+            predicate = next((part for part in given if isinstance(part, ast.Lambda)), None)
+            what = None if predicate is None else sampled(predicate.body)
+            if what is None and _called_name(node) == "wait_until":
+                what = "a sampled wait"
+        elif isinstance(node, ast.While | ast.For | ast.AsyncFor):
+            pauses = {_called_name(part) for part in ast.walk(node)}
+            what = sampled(node.test) if isinstance(node, ast.While) else None
+            # A timed pause (`sleep`, `waits.pause`) between polls samples; a loop that blocks on
+            # the process itself (its `wait`) is its owner's wait.
+            timed = bool(pauses & {"sleep", "pause"})
+            if not (timed or ("wait" in pauses and what == "a sampled file")):
+                what = None
+            if what is None and _pauses_outside_a_retry(node, pausing):
+                what = "a pausing loop"
+        if (
+            isinstance(node, ast.Call)
+            and isinstance(node.func, ast.Attribute)
+            and node.func.attr == "wait"
+            and _called_name(node.func.value) in events
+        ):
+            rows.add((node.lineno, "a fresh Event", where))
+        elif what is not None and isinstance(node, ast.Call | ast.While | ast.For | ast.AsyncFor):
+            rows.add((node.lineno, what, where))
+    return [list(row) for row in sorted(rows)]
+
+
+def _pauses_outside_a_retry(node: ast.AST, pausing: set[str]) -> bool:
+    """Whether a loop or a function pauses other than in an `except` handler: a timed pause, or
+    a call to a function of its module that so pauses, in its own body. A retry pauses only after
+    a refused attempt, in its handler; any other pause waits on what the next pass samples."""
+    retried = {
+        id(call)
+        for handler in _own_nodes(node)
+        if isinstance(handler, ast.ExceptHandler)
+        for call in _own_nodes(handler)
+    }
+    return any(
+        isinstance(call, ast.Call)
+        and id(call) not in retried
+        and ((name := _called_name(call)) in _TIMED_PAUSES or name in pausing)
+        for call in _own_nodes(node)
+    )
+
+
+def _unwritten_event_waits(
+    function: ast.FunctionDef | ast.AsyncFunctionDef, events: set[str]
+) -> set[tuple[int, str]]:
+    """The waits on an Event a function makes and never hands on or sets: its every other read
+    is a wait, a look (`is_set`) or a `clear`, so no writer can end the wait."""
+    made = {
+        target.id
+        for node in ast.walk(function)
+        if isinstance(node, ast.Assign | ast.AnnAssign) and _called_name(node.value) in events
+        for target in (node.targets if isinstance(node, ast.Assign) else [node.target])
+        if isinstance(target, ast.Name)
+    }
+    parents = {child: node for node in ast.walk(function) for child in ast.iter_child_nodes(node)}
+    found: set[tuple[int, str]] = set()
+    for name in made:
+        reads = [
+            parents.get(node)
+            for node in ast.walk(function)
+            if isinstance(node, ast.Name) and node.id == name and isinstance(node.ctx, ast.Load)
+        ]
+        if reads and all(
+            isinstance(read, ast.Attribute) and read.attr in {"wait", "is_set", "clear"}
+            for read in reads
+        ):
+            found |= {
+                (call.lineno, "a fresh Event")
+                for read in reads
+                if isinstance(read, ast.Attribute)
+                and read.attr == "wait"
+                and isinstance(call := parents.get(read), ast.Call)
+            }
+    return found
+
+
+def _owner_wait_facts(paths: tuple[Path, ...]) -> Iterator[tuple[Path, int, str, str]]:
+    """Each file's owner-wait rows, kept by its bytes: (path, line, what, scope). The wait owner,
+    at its canonical path only, holds none of its own samples."""
+    this = sys.modules[__name__]
+    with kept_facts("owner-waits-v6", this):
+        for path in sorted(paths):
+            rows = kept_fact(
+                this,
+                "owner-waits-v6",
+                path.read_bytes(),
+                _owner_wait_rows,
+                lambda rows: (
+                    isinstance(rows, list)
+                    and all(
+                        isinstance(row, list)
+                        and len(row) == 3
+                        and type(row[0]) is int
+                        and isinstance(row[1], str)
+                        and isinstance(row[2], str)
+                        for row in rows
+                    )
+                ),
+            )
+            owner = path.resolve() == _WAIT_OWNER
+            for line, what, scope in sorted(rows):
+                if not (owner and what in _OWNER_SAMPLES):
+                    yield path, line, what, scope
+
+
+def owner_wait_violations(paths: tuple[Path, ...]) -> tuple[str, ...]:
+    """Refuse a wait no owner's event ends (`_owner_wait_rows`): a wait on an Event no writer
+    holds, a readiness wait that samples a file or an exit, any other `wait_until`, and a loop
+    that pauses outside a retry's backoff. A readiness or a release comes from its owner: a pipe,
+    a frame, an Event its writer holds, a blocking wait, or the end of the tree."""
+    return tuple(
+        f"{path.as_posix()}:{line}: host.owner_event_required: {what}"
+        for path, line, what, _scope in _owner_wait_facts(paths)
+    )
+
+
+def owner_wait_sites(paths: tuple[Path, ...], *, root: Path) -> dict[tuple[str, str, str], int]:
+    """The owner-wait rows counted by site: (path relative to `root`, scope, what) to how many.
+    A baseline keyed by them holds a site while the lines above it move."""
+    return dict(
+        Counter(
+            (path.relative_to(root).as_posix(), scope, what)
+            for path, _line, what, scope in _owner_wait_facts(paths)
+        )
+    )
 
 
 def gate_after_instance_violations(paths: tuple[Path, ...]) -> tuple[str, ...]:
@@ -1942,6 +2195,8 @@ _TRANSACTION_OWNERS: Final = frozenset(
 _RUNS_SQL = frozenset({"execute", "sql", "query"})
 _TRANSACTION_METHODS = frozenset({"begin", "commit", "rollback"})
 """The engines' method forms of a transaction statement: DuckDB's and SQLite's take no argument."""
+_METER_READINGS: Final = frozenset({"private_bytes", "lifetime_peak_bytes", "tree_reading"})
+"""The one meter's readings (kernel.telemetry.meter): a loop that repeats one samples memory."""
 _MEMORY_READS = frozenset(
     {  # psutil's, POSIX's and the native per-process memory readings
         "memory_info",
@@ -2022,6 +2277,13 @@ _LAWFUL_BYPASSES: Final[Mapping[str, Mapping[str, str]]] = {
 _BYPASS_OWNERS: Final[Mapping[str, frozenset[str]]] = {
     "transaction": _TRANSACTION_OWNERS,
     "memory-read": frozenset({"alphalattice.kernel.telemetry.meter"}),  # one quantity
+    "memory-sampler": frozenset(  # one sampling meter; a tree's TreeMemory watches its tree
+        {
+            "alphalattice.control.observation_runtime.telemetry.process_metrics",
+            "alphalattice.kernel.execution.spawn",
+            "alphalattice.kernel.telemetry.meter::tree_reading",  # one snapshot, each process once
+        }
+    ),
     "lake-file": frozenset(
         {
             "alphalattice.foundation.data_layer.*",
@@ -2031,7 +2293,7 @@ _BYPASS_OWNERS: Final[Mapping[str, frozenset[str]]] = {
     ),
     "npz": frozenset(
         {
-            "alphalattice.foundation.data_layer.arrays",  # the array door
+            "alphalattice.foundation.data_layer.array_archive",  # the array door's packed codec
             *_LAWFUL_BYPASSES["npz"],
         }
     ),
@@ -2058,7 +2320,10 @@ _BYPASS_OWNERS: Final[Mapping[str, frozenset[str]]] = {
     "digest-tag": _IDENTITY_OWNERS,
     "canonical-json": _IDENTITY_OWNERS,
     "file-verification": frozenset(_FILE_TRUST_OWNERS),
+    "stored-digest": frozenset(_FILE_TRUST_OWNERS),
     "unrecorded-seal": _IDENTITY_OWNERS,
+    "result-buffer-copy": frozenset(),
+    "batched-owner-sql": frozenset(),
     "catalog-write": frozenset(  # StorePort's ordered writers, by module::function
         f"alphalattice.foundation.data_layer.store::{writer}"
         for writer in (
@@ -2081,12 +2346,21 @@ _BYPASS_REPAIRS: Final[Mapping[str, str]] = {
         "encode or hash a value through kernel.identity's canonical_json or canonical_hash"
     ),
     "file-verification": "verify the file through verified_facts.verified_file_digest",
+    "stored-digest": (
+        "prove stored bytes through the verification center (verified_facts.verified_file_digest, "
+        "verified_bytes or verified_body) and take its verified value"
+    ),
     "unrecorded-seal": "record the placed file's digest with record_sealed",
+    "result-buffer-copy": "pass the Arrow buffer view to the writer",
+    "batched-owner-sql": "run the set through the existing owner's batched statement",
     "catalog-write": "write the catalog through StorePort's commit, publish or carry",
     "transaction": "run it inside kernel.storage.transaction, which begins, commits and rolls back",
-    "memory-read": "read private bytes through kernel.telemetry (private_bytes or MemoryPeak)",
+    "memory-read": "read private bytes through kernel.telemetry's private_bytes",
+    "memory-sampler": (
+        "sample memory over time with the one meter, process_metrics.ProcessResourceMonitor"
+    ),
     "lake-file": "keep the body in the lake or the data layer's kept files through StorePort",
-    "npz": "read and write packed arrays through data_layer.arrays (immutable_npz_arrays)",
+    "npz": "read and write packed arrays through data_layer.array_archive",
     "heartbeat-age": "read a Task's age through task_control.contracts.task_last_seen",
     "attach-file": "read the database through the instance workspace_runtime.database keeps",
     "held-log": "read the Host log through one reader the log keeps per process, not per call",
@@ -2115,6 +2389,28 @@ _SEAL_RECORDS = frozenset(
 )
 """The trust record's writer ports; ``record_file_fact`` records only when called with
 ``written``. ``write_sealed_file`` places and records in one call, so it places nothing here."""
+
+_RESULT_BUFFER_ENCODERS = frozenset(
+    {
+        ("alphalattice.foundation.data_layer.history_execution_outcomes", "local_qa_part_bytes"),
+        (
+            "alphalattice.foundation.data_layer.history_sector_results",
+            "encode_sector_context_payload",
+        ),
+    }
+)
+_BATCHED_SQL_CALLERS = frozenset(
+    {
+        ("alphalattice.foundation.data_layer.store", "StorePort._registered"),
+        ("alphalattice.foundation.data_layer.store", "collect_unheld"),
+        ("alphalattice.foundation.data_layer.history_validation", "write_validation_receipts"),
+        ("alphalattice.foundation.data_layer.history_validation", "record_validation_claims"),
+    }
+)
+_RESULT_SEAL_WRITER = (
+    "alphalattice.foundation.data_layer.history_sector_results",
+    "publish_sector_context",
+)
 
 
 def import_contract_violations(
@@ -2291,12 +2587,7 @@ def owner_bypass_refusals(
             continue
         path = f"src/{qualified.replace('.', '/')}.py"
         for line, kind, scope in rows:
-            owners = _BYPASS_OWNERS[kind]
-            if (
-                module in owners
-                or f"{module}::{scope}" in owners
-                or any(module.startswith(o[:-1]) for o in owners if o.endswith(".*"))
-            ):
+            if bypass_owner(kind, module, scope):
                 continue
             key = f"{path}::{scope}::{kind}"
             if left[key] < 1:
@@ -2309,6 +2600,17 @@ def owner_bypass_refusals(
         if count > 0 and key.split("::", 1)[0] in paths
     )
     return out
+
+
+def bypass_owner(kind: str, module: str, scope: str) -> bool:
+    """Whether ``module`` (its unit ``scope``) is an owner of the bypass ``kind``
+    (``_BYPASS_OWNERS``): the module, the module's unit, or a package's ``.*``."""
+    owners = _BYPASS_OWNERS[kind]
+    return (
+        module in owners
+        or f"{module}::{scope}" in owners
+        or any(module.startswith(o[:-1]) for o in owners if o.endswith(".*"))
+    )
 
 
 def vacated_bypasses(named: Iterable[str], present: Collection[str]) -> list[str]:
@@ -2495,7 +2797,13 @@ def _import_bindings(nodes: Iterable[ast.AST], module: str) -> dict[str, str]:
     return bindings
 
 
-def _owner_sites(data: bytes, module: str = "") -> list[list[Any]]:
+def _owner_sites(
+    data: bytes,
+    module: str = "",
+    tree: ast.Module | None = None,
+    *,
+    publications: bool = False,
+) -> list[list[Any]]:
     """One module's converged-owner bypass sites from its bytes: [line, kind, scope], each kind
     one form read with ast. ``connect``: a ``sqlite3.connect`` or ``duckdb.connect`` call, its
     name resolved through the module's imports. ``digest-tag``: a ``blake3:`` string written in
@@ -2503,9 +2811,16 @@ def _owner_sites(data: bytes, module: str = "") -> list[list[Any]]:
     digest taken of ``json.dumps`` text, directly or through a name the function assigned it to,
     or a separate strict, compact, sorted JSON encoder.
     ``file-verification``: a byte digest compared in place, one taken of ``read_bytes()``, or an
-    ``update_mmap`` read. ``unrecorded-seal``: a function that takes a byte digest or a digest
-    filename and places a file (``os.replace``, a one-argument ``replace`` or ``rename``, or the
-    store's ``atomic_write``) without recording its seal. ``catalog-write``: an SQL text that
+    ``update_mmap`` read. ``stored-digest``: a byte digest of stored bytes read here, from a
+    handle an ``open`` bound (``read``, ``readinto`` into its buffer), an ``mmap`` mapping, a hasher
+    fed them, or the opened handle itself. ``unrecorded-seal``: a
+    function that takes a byte digest or a digest filename and places a file (``os.replace``, a
+    one-argument ``replace`` or ``rename``, or a store's ``atomic_write``) without recording its
+    seal; the content store's own ``self.atomic_write`` records its seal itself. With
+    ``publications`` (the identity antipatterns' E9 reading), a function that holds a digest it
+    did not take here (a parameter or binding named for one, ``_DIGEST_HOLDER``, or a logical
+    digest call, ``_LOGICAL_DIGESTS``) is read for its placements the same way.
+    ``catalog-write``: an SQL text that
     inserts, updates, deletes or merges into the catalog (``lake.``). ``transaction``: an
     ``execute`` call, or a call of a name bound to one, whose statement is BEGIN, COMMIT or
     ROLLBACK: a string, an f-string or concatenation with that literal head, either branch of a
@@ -2514,6 +2829,10 @@ def _owner_sites(data: bytes, module: str = "") -> list[list[Any]]:
     ``query``), the engines' method forms. ``memory-read``: a call of a per-process memory
     reading (psutil's ``memory_info`` or ``memory_full_info``, ``resource.getrusage``,
     ``GetProcessMemoryInfo`` or ``proc_pid_rusage``), by its name on any receiver.
+    ``memory-sampler``: a loop that reads the meter (``_METER_READINGS``) on each pass, directly
+    or through a function this module defines that does, so samples memory over time: in a
+    ``while`` loop's test or body, or a ``for`` loop's body. Its limit: a comprehension or a
+    ``map`` over the meter is not seen here.
 
     ``lake-file``, ``npz``, ``held-log`` and ``loopback-contact``: a reference to a name the kind
     owns (``_OWNED_NAMES``), resolved through the module's imports (relative ones and its own
@@ -2527,8 +2846,9 @@ def _owner_sites(data: bytes, module: str = "") -> list[list[Any]]:
     reads one, unless its target is ``':memory:'``, or a statement held in a name its innermost
     binding scope binds to SQL text and also otherwise (``heads``), which cannot be read and
     fails closed. Its limit: a statement that reaches ``execute`` only through a parameter or a
-    call's result is not seen here; the SQL owner's runtime check holds that path."""
-    tree = ast.parse(data.decode("utf-8"))
+    call's result is not seen here; the SQL owner's runtime check holds that path. ``tree`` is
+    the module already parsed from ``data``, when the caller holds it."""
+    tree = ast.parse(data.decode("utf-8")) if tree is None else tree
     nodes = list(ast.walk(tree))
     parents = {child: parent for parent in nodes for child in ast.iter_child_nodes(parent)}
     home = module.removesuffix(".__init__")
@@ -2560,14 +2880,7 @@ def _owner_sites(data: bytes, module: str = "") -> list[list[Any]]:
         bound = bindings.get(head, head)
         return f"{bound}.{rest}" if rest else bound
 
-    def scope(node: ast.AST) -> str:
-        names = []
-        parent = parents.get(node)
-        while parent is not None:
-            if isinstance(parent, ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef):
-                names.append(parent.name)
-            parent = parents.get(parent)
-        return ".".join(reversed(names)) or "<module>"
+    scope = partial(_scope_name, parents=parents)
 
     def operation(node: ast.AST) -> bool:  # a digest taken, or a file read by mapping
         return isinstance(node, ast.Call) and called(node) in _DIGEST_OPERATIONS
@@ -2772,12 +3085,87 @@ def _owner_sites(data: bytes, module: str = "") -> list[list[Any]]:
                 names.setdefault(n.id, []).append(
                     getattr(parent, "value", None) if assigned else None
                 )
-            elif isinstance(n, ast.arg):  # bound by no literal: a parameter, an import, a def
+            elif isinstance(n, ast.arg):
                 names.setdefault(n.arg, []).append(None)
             elif isinstance(n, ast.alias):
-                names.setdefault((n.asname or n.name).partition(".")[0], []).append(None)
+                names.setdefault((n.asname or n.name).partition(".")[0], []).append(n)
             elif isinstance(n, ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef):
                 names.setdefault(n.name, []).append(None)
+
+    members: dict[tuple[str, str], list[tuple[str, ast.AST | None]]] = {}
+    store_class = f"{_SEALING_WRITER}.ContentAddressedStore"
+    if any(
+        isinstance(n, ast.alias)
+        and n.name in (_SEALING_WRITER, "content_store", "ContentAddressedStore")
+        for n in nodes
+    ):
+        for where, body in bodies.items():
+            owner = where.rpartition(".")[0]
+            while owner and owner not in classes:
+                owner = owner.rpartition(".")[0]
+            if owner not in classes:
+                continue
+            for n in body:
+                if (
+                    isinstance(n, ast.Attribute)
+                    and isinstance(n.value, ast.Name)
+                    and n.value.id == "self"
+                    and isinstance(n.ctx, ast.Store | ast.Del)
+                ):
+                    parent = parents.get(n)
+                    value = parent.value if isinstance(parent, ast.Assign | ast.AnnAssign) else None
+                    members.setdefault((owner, n.attr), []).append((where, value))
+
+    def store_write(call: ast.Call, where: str) -> bool:
+        """Recognize an atomic write by its one bound content-store constructor."""
+        if not isinstance(call.func, ast.Attribute) or call.func.attr != "atomic_write":
+            return False
+        receiver = call.func.value
+        if isinstance(receiver, ast.Name):
+            bound = binding(receiver.id, where)
+            if bound is None or len(bound[1]) != 1:
+                return False
+            origin, values = bound
+            value = values[0]
+        elif (
+            isinstance(receiver, ast.Attribute)
+            and isinstance(receiver.value, ast.Name)
+            and receiver.value.id == "self"
+            and len(binds.get(where, {}).get("self", ())) == 1
+        ):
+            owner = where.rpartition(".")[0]
+            definitions = members.get((owner, receiver.attr), ())
+            if len(definitions) != 1:
+                return False
+            origin, value = definitions[0]
+            if origin != f"{owner}.__init__":
+                return False
+        else:
+            return False
+        if not isinstance(value, ast.Call):
+            return False
+        head, _, rest = ast.unparse(value.func).partition(".")
+        imported = binding(head, origin)
+        if imported is None or len(imported[1]) != 1:
+            return False
+        alias = imported[1][0]
+        if not isinstance(alias, ast.alias):
+            return False
+        qualified = _import_bindings((parents[alias],), module).get(head)
+        return (
+            qualified is not None and (f"{qualified}.{rest}" if rest else qualified) == store_class
+        )
+
+    local_writes: dict[str, tuple[_ArgumentPosition, tuple[_ArgumentPosition, ...]]] = {}
+    for function in nodes:
+        if isinstance(function, ast.FunctionDef | ast.AsyncFunctionDef):
+            own = f"{scope(function)}.{function.name}".removeprefix("<module>.")
+            local_write_parameter = _local_unsealed_parameter(
+                function, bodies.get(own, ()), resolved, module, partial(store_write, where=own)
+            )
+            if local_write_parameter is not None:
+                local_writes[own] = local_write_parameter
+
     sites: list[list[Any]] = []
     for own, body in bodies.items():
         values: dict[str, list[ast.AST]] = {}  # each local name's assigned values
@@ -2787,11 +3175,15 @@ def _owner_sites(data: bytes, module: str = "") -> list[list[Any]]:
                 pairs = [(target, n.value) for target in n.targets]
             elif isinstance(n, ast.AnnAssign | ast.NamedExpr) and n.value is not None:
                 pairs = [(n.target, n.value)]
-            for target, value in pairs:
-                if isinstance(target, ast.Tuple) and isinstance(value, ast.Tuple):
-                    pairs.extend(zip(target.elts, value.elts, strict=False))
+            elif isinstance(n, ast.withitem) and n.optional_vars is not None:
+                pairs = [(n.optional_vars, n.context_expr)]  # a handle a with statement opens
+            elif isinstance(n, ast.For | ast.AsyncFor):
+                pairs = [(n.target, n.iter)]  # each chunk a loop takes from what it iterates
+            for target, assigned_value in pairs:
+                if isinstance(target, ast.Tuple) and isinstance(assigned_value, ast.Tuple):
+                    pairs.extend(zip(target.elts, assigned_value.elts, strict=False))
                 elif isinstance(target, ast.Name):
-                    values.setdefault(target.id, []).append(value)
+                    values.setdefault(target.id, []).append(assigned_value)
 
         def carried(seed: Callable[[ast.AST], bool], names: dict[str, list[ast.AST]]) -> set[str]:
             held: set[str] = set()
@@ -2921,7 +3313,36 @@ def _owner_sites(data: bytes, module: str = "") -> list[list[Any]]:
         def read(c: ast.AST) -> bool:
             return isinstance(c, ast.Call) and called(c) == "read_bytes"
 
+        def opened(c: ast.AST) -> bool:  # a file opened: open(), Path.open(), io.open()
+            return isinstance(c, ast.Call) and called(c) == "open"
+
+        handles = carried(opened, values)
+
+        def stored(c: ast.AST, handles: set[str] = handles) -> bool:  # read off a handle, or mapped
+            if not isinstance(c, ast.Call):
+                return False
+            if resolved(c) == "mmap.mmap":
+                return True
+            return (
+                called(c) in _HANDLE_READS
+                and isinstance(c.func, ast.Attribute)
+                and holds(c.func.value, opened, handles)
+            )
+
+        fed: dict[str, list[ast.AST]] = {name: list(assigned) for name, assigned in values.items()}
+        for c in body:  # where stored bytes go besides an assignment
+            if not isinstance(c, ast.Call) or not c.args:
+                continue
+            if (  # a hasher fed them (hasher.update(chunk)) carries them to its digest
+                called(c) == "update"
+                and isinstance(c.func, ast.Attribute)
+                and isinstance(c.func.value, ast.Name)
+            ):
+                fed.setdefault(c.func.value.id, []).append(c.args[0])
+            elif called(c) in _INTO_READS and isinstance(c.args[0], ast.Name) and stored(c):
+                fed.setdefault(c.args[0].id, []).append(c)  # readinto writes them into its buffer
         reads = carried(read, values)
+        streamed = carried(stored, fed)
         compared = [
             side
             for n in body
@@ -2953,7 +3374,43 @@ def _owner_sites(data: bytes, module: str = "") -> list[list[Any]]:
             )
             if verified:
                 sites.append([_line(n), "file-verification", own])
-        if not any(isinstance(n, ast.Call) and called(n) in _SEALS for n in body):
+            elif holds(n, stored, streamed) or any(  # stored bytes read here, or the opened handle
+                holds(argument, opened, handles) for argument in getattr(n, "args", ())
+            ):
+                sites.append([_line(n), "stored-digest", own])
+        if (module, own) in _RESULT_BUFFER_ENCODERS:
+            sites.extend(
+                [_line(n), "result-buffer-copy", own]
+                for n in body
+                if isinstance(n, ast.Call) and called(n) in {"bytes", "to_pybytes", "tobytes"}
+            )
+        if (module, own) in _BATCHED_SQL_CALLERS:
+            for n in body:
+                if not isinstance(n, ast.Call) or not _repeated_in_loop(n, parents):
+                    continue
+                sql = runs(n, values, own)
+                if called(n) == "read" and n.args:
+                    sql += heads(n.args[0], own)
+                if any(
+                    head is not None
+                    and head.lstrip()
+                    .upper()
+                    .startswith(("SELECT ", "WITH ", "INSERT ", "UPDATE ", "DELETE "))
+                    for head in sql
+                ):
+                    sites.append([_line(n), "batched-owner-sql", own])
+        seals = [n for n in body if isinstance(n, ast.Call) and called(n) in _SEALS]
+        holds_digest = publications and any(
+            (isinstance(n, ast.arg) and _DIGEST_HOLDER.search(n.arg))
+            or (
+                isinstance(n, ast.Name)
+                and isinstance(n.ctx, ast.Store)
+                and _DIGEST_HOLDER.search(n.id)
+            )
+            or (isinstance(n, ast.Call) and called(n) in _LOGICAL_DIGESTS)
+            for n in body
+        )
+        if (module, own) != _RESULT_SEAL_WRITER and not seals and not holds_digest:
             continue  # a function that takes no byte digest places no seal
         open_: dict[str, list[ast.Call]] = {}  # each destination's placements not yet sealed
         calls = sorted(
@@ -2961,7 +3418,41 @@ def _owner_sites(data: bytes, module: str = "") -> list[list[Any]]:
             key=lambda c: (c.lineno, c.col_offset),  # write order
         )
         for n in calls:
-            destination = _placed(n, resolved)
+            if store_write(n, own):
+                continue
+            destination = _placed(n, resolved, module)
+            if destination is None:
+                name = ast.unparse(n.func)
+                if name.startswith(("self.", "cls.")):
+                    name = f"{own.rpartition('.')[0]}.{name.partition('.')[2]}"
+                if (caller_write_parameter := local_writes.get(name)) is not None:
+                    target_argument, wire_arguments = caller_write_parameter
+                    wire_inputs = {
+                        ast.unparse(actual)
+                        for position in wire_arguments
+                        if (actual := _argument(n, *position)) is not None
+                    }
+                    if wire_inputs:
+                        while (
+                            definitions := {
+                                ast.unparse(value)
+                                for expression in wire_inputs
+                                for value in values.get(expression, ())
+                            }
+                            - wire_inputs
+                        ):
+                            wire_inputs.update(definitions)
+
+                        def wire_input(candidate: ast.AST, inputs: set[str] = wire_inputs) -> bool:
+                            return ast.unparse(candidate) in inputs
+
+                        aliases = carried(wire_input, values)
+                        if not any(
+                            called(seal) in _BYTE_DIGESTS and holds(seal, wire_input, aliases)
+                            for seal in seals
+                        ):
+                            continue
+                    destination = _argument(n, *target_argument)
             if destination is not None:
                 open_.setdefault(ast.unparse(destination), []).append(n)
             elif (path := _argument(n, 0, "path")) is not None and (
@@ -2982,15 +3473,54 @@ def _owner_sites(data: bytes, module: str = "") -> list[list[Any]]:
         sites.extend(
             [_line(n), "unrecorded-seal", own] for placed in open_.values() for n in placed
         )
+    defined = {n.name: n for n in nodes if isinstance(n, ast.FunctionDef | ast.AsyncFunctionDef)}
+
+    def named(node: ast.AST) -> set[str]:  # the names a node calls, by name or attribute
+        return {
+            c.func.id if isinstance(c.func, ast.Name) else c.func.attr
+            for c in ast.walk(node)
+            if isinstance(c, ast.Call) and isinstance(c.func, ast.Name | ast.Attribute)
+        }
+
+    reading: set[str] = set(_METER_READINGS)
+    while added := {name for name, fn in defined.items() if named(fn) & reading} - reading:
+        reading |= added
+    for loop in nodes:
+        repeated: list[ast.AST] = []  # what a loop runs again each pass
+        if isinstance(loop, ast.While):
+            repeated = [loop.test, *loop.body]
+        elif isinstance(loop, ast.For | ast.AsyncFor):
+            repeated = list(loop.body)
+        if any(named(part) & reading for part in repeated):
+            sites.append([_line(loop), "memory-sampler", scope(loop)])
     return sorted(sites)
 
 
+_HANDLE_READS = frozenset({"read", "readinto", "readinto1", "readall"})
+"""A handle's reads of stored bytes, credited only on a name bound to an opened file."""
+_INTO_READS = frozenset({"readinto", "readinto1"})
+"""Reads that write the stored bytes into their buffer argument and return a count."""
 _DIGEST_OPERATIONS = _BYTE_DIGESTS | {"hexdigest", "update_mmap"}
 _SEALS = _BYTE_DIGESTS | {"blake3_filename"}
+_DIGEST_HOLDER = re.compile(r"(digest|_hash)$|^hash$")
+"""A name that holds a digest, as ``_owner_sites``' publications reading takes it."""
+_LOGICAL_DIGESTS = frozenset({"canonical_hash", "canonical_digest"})
+"""Digests of a value, not of bytes: a function that takes one holds a digest to publish by."""
 
 
 def _line(node: ast.AST) -> int:
     return int(getattr(node, "lineno", 0))
+
+
+def _scope_name(node: ast.AST, parents: Mapping[ast.AST, ast.AST]) -> str:
+    """The dotted names of the functions and classes that hold ``node``; ``<module>`` for none."""
+    names = []
+    parent = parents.get(node)
+    while parent is not None:
+        if isinstance(parent, ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef):
+            names.append(parent.name)
+        parent = parents.get(parent)
+    return ".".join(reversed(names)) or "<module>"
 
 
 def _within(
@@ -3002,6 +3532,31 @@ def _within(
         if test(parent):
             return True
         parent = parents.get(parent)
+    return False
+
+
+def _repeated_in_loop(node: ast.AST, parents: Mapping[ast.AST, ast.AST]) -> bool:
+    """Whether an enclosing loop can run this expression more than once."""
+    while (parent := parents.get(node)) is not None:
+        if isinstance(parent, ast.FunctionDef | ast.AsyncFunctionDef | ast.Lambda):
+            break
+        if isinstance(parent, ast.For | ast.AsyncFor):
+            if node in parent.body:
+                return True
+        elif isinstance(parent, ast.While):
+            if node is parent.test or node in parent.body:
+                return True
+        elif isinstance(parent, ast.comprehension):
+            comp = parents[parent]
+            assert isinstance(comp, ast.ListComp | ast.SetComp | ast.DictComp | ast.GeneratorExp)
+            if node is not parent.iter or comp.generators[0] is not parent:
+                return True
+        elif (
+            isinstance(parent, ast.ListComp | ast.SetComp | ast.DictComp | ast.GeneratorExp)
+            and node not in parent.generators
+        ):
+            return True
+        node = parent
     return False
 
 
@@ -3091,17 +3646,94 @@ _OWNER_REPLACES = frozenset(
 call."""
 
 
-def _placed(call: ast.Call, resolved: Callable[[ast.Call], str]) -> ast.AST | None:
+_SEALING_WRITER = "alphalattice.control.workspace_runtime.content_store"
+"""The module whose ``ContentAddressedStore.atomic_write`` seals the bytes it writes and records
+them, so its own ``self.atomic_write`` places a sealed file."""
+
+type _ArgumentPosition = tuple[int, str]
+
+
+def _local_unsealed_parameter(
+    function: ast.FunctionDef | ast.AsyncFunctionDef,
+    body: Iterable[ast.AST],
+    resolved: Callable[[ast.Call], str],
+    module: str,
+    store_write: Callable[[ast.Call], bool],
+) -> tuple[_ArgumentPosition, tuple[_ArgumentPosition, ...]] | None:
+    """Find the rename destination and the arguments supplying its staged wire."""
+    params = [arg.arg for arg in (*function.args.posonlyargs, *function.args.args)]
+    if params and params[0] in {"self", "cls"}:
+        params = params[1:]
+    calls = [node for node in body if isinstance(node, ast.Call)]
+    if any(
+        (getattr(node.func, "id", None) or getattr(node.func, "attr", None))
+        in _SEAL_RECORDS | {"record_file_fact"}
+        for node in calls
+    ):
+        return None
+    placements = [
+        (call, target.id)
+        for call in calls
+        if not store_write(call)
+        and isinstance(target := _placed(call, resolved, module), ast.Name)
+        and target.id in params
+    ]
+    destinations = {target for _, target in placements}
+    if len(destinations) != 1:
+        return None
+    (name,) = destinations
+    staged = {
+        ast.unparse(source)
+        for call, _ in placements
+        if (source := _argument(call, 0, "src" if resolved(call) == "os.replace" else "source"))
+        is not None
+    }
+    wire_names = {
+        node.id
+        for call in calls
+        if isinstance(call.func, ast.Attribute)
+        and call.func.attr in {"write_bytes", "write_text"}
+        and ast.unparse(call.func.value) in staged
+        and (wire := _argument(call, 0, "data")) is not None
+        for node in ast.walk(wire)
+        if isinstance(node, ast.Name)
+    }
+    # Follow local encodings as well as direct parameter writes. A bare rename
+    # has no known wire here, so the caller still owes the conservative check.
+    while upstream := {
+        child.id
+        for node in body
+        if isinstance(node, ast.Assign)
+        and any(isinstance(target, ast.Name) and target.id in wire_names for target in node.targets)
+        for child in ast.walk(node.value)
+        if isinstance(child, ast.Name) and child.id not in wire_names
+    }:
+        wire_names.update(upstream)
+    return (params.index(name), name), tuple(
+        (index, param) for index, param in enumerate(params) if param in wire_names
+    )
+
+
+def _placed(
+    call: ast.Call, resolved: Callable[[ast.Call], str], module: str = ""
+) -> ast.AST | None:
     """The destination a call places a file at: ``os.replace``'s second argument, a files
-    owner replace's target, the store's ``atomic_write`` path, or a one-argument path
-    ``replace`` or ``rename``'s target."""
+    owner replace's target, a store's ``atomic_write`` path, or a one-argument path ``replace``
+    or ``rename``'s target. The content store's own ``self.atomic_write`` places none: it seals
+    and records what it writes; any other receiver's ``atomic_write`` still needs its record."""
     if resolved(call) == "os.replace":
         return _argument(call, 1, "dst")
     func = call.func
     if resolved(call) in _OWNER_REPLACES:
         return _argument(call, 1, "target")
     if (getattr(func, "attr", None) or getattr(func, "id", None)) == "atomic_write":
-        return _argument(call, 0, "path")
+        sealing = (
+            module == _SEALING_WRITER
+            and isinstance(func, ast.Attribute)
+            and isinstance(func.value, ast.Name)
+            and func.value.id == "self"
+        )
+        return None if sealing else _argument(call, 0, "path")
     if (
         isinstance(func, ast.Attribute)
         and func.attr in {"replace", "rename"}
@@ -3485,6 +4117,7 @@ __all__ = [
     "load_storage_authority_registry",
     "load_store_surface",
     "mutual_package_dependencies",
+    "owner_wait_violations",
     "package_architecture_violations",
     "package_dependency_components",
     "package_root_file_violations",

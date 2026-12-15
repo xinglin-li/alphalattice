@@ -21,24 +21,24 @@
       },
       "description": "Keeps only coordinate permutations and ranks shared by chunks with the same axis."
     },
-    "src/alphalattice/evidence/live_evidence/online_sources.py::<module>._LAYOUTS::evidence-unit-layouts": {
-      "owner": "alphalattice.evidence.live_evidence",
+    "src/alphalattice/evidence/alternative_evidence/documents/canonicalization.py::<module>._FULL_FILINGS::evidence-unit-full-filings": {
+      "owner": "alphalattice.evidence.alternative_evidence.documents",
       "defined_by": [
-        "src/alphalattice/evidence/live_evidence/online_sources.py::_LAYOUTS"
+        "src/alphalattice/evidence/alternative_evidence/documents/canonicalization.py::_FULL_FILINGS"
       ],
-      "definition_line": 116,
-      "key": "Exact immutable filing bytes within one Evidence unit",
-      "dependency_coverage": "The filing bytes and installed inline-XBRL and layout normalization",
+      "definition_line": 98,
+      "key": "A document's verified source-content commitment and form within one Evidence unit",
+      "dependency_coverage": "The commitment names the filing's bytes, source, revision and media type; the form selects the table carry",
       "invalidation_rule": "Canonicalization completes, acquisition produces no source set, or Task resources settle",
       "size_bound": "24 MiB",
       "bound_scope": "One Evidence unit, admitted against the serving Host tree budget",
       "eviction": "Least recently used at capacity; cleared at scope exit",
-      "safe_to_drop": "Yes. Normalize the verified filing again before applying the reader's table policy.",
+      "safe_to_drop": "Yes. Extract the verified filing again with its table carry.",
       "location": {
         "scope": "Evidence unit",
-        "path_expression": "In-memory _LAYOUTS while extracting or canonicalizing the unit"
+        "path_expression": "In-memory _FULL_FILINGS while citing or canonicalizing the unit"
       },
-      "description": "Retains normalized layout bytes only after Markdown extraction succeeds."
+      "description": "Retains a filing's full canonical text only after its extraction succeeds, for the unit's citation and canonical document."
     },
     "src/alphalattice/control/workspace_runtime/verified_facts.py::<module>._FILE_OBSERVATIONS::request-file-observations": {
       "owner": "alphalattice.control.workspace_runtime",
@@ -77,6 +77,25 @@
         "path_expression": "In-memory _PUBLISHED_BODIES in its owner"
       },
       "description": "Keeps a published body's first proof within its request or Task stage, so its links and rereads there take it."
+    },
+    "src/alphalattice/control/workspace_runtime/verified_facts.py::<module>._VERIFIED_MODELS::run-verified-models": {
+      "owner": "alphalattice.control.workspace_runtime",
+      "defined_by": [
+        "src/alphalattice/control/workspace_runtime/verified_facts.py::_VERIFIED_MODELS"
+      ],
+      "definition_line": 131,
+      "key": "the file owner's identity of a store artifact (Linux file handle with generation, or device, file ID and creation time) and its native change stamp, whichever spelling of its path a caller holds, with its content identity, contract, identity field and seal mode, within one request, Task stage or run",
+      "dependency_coverage": "The owner's identity separates a reused inode; its change stamp moves on a rewrite in place even when the modification time is put back; the file is observed again after the load, and a version the owner cannot name is never kept",
+      "invalidation_rule": "the artifact's identity or change stamp changes, or the scope ends; full proof and trust off answer nothing",
+      "size_bound": "BoundedMemo owner capacity, 64 MiB of model file bytes",
+      "bound_scope": "request",
+      "eviction": "LRU at capacity; a request's scope exit, or a session run's drop (a writer lend keeps it)",
+      "safe_to_drop": "Yes: the next load reads and validates the file once more",
+      "location": {
+        "scope": "request",
+        "path_expression": "In-memory _VERIFIED_MODELS in its owner"
+      },
+      "description": "Keeps a deeply immutable model validated from a store artifact, so a run's Tasks and a request's rereads of the unchanged file take it with no read."
     },
     "src/alphalattice/interface/local_application/thin_cli.py::_build::process-host-build": {
       "owner": "alphalattice.interface.local_application",
@@ -182,20 +201,20 @@
       "defined_by": [
         "src/alphalattice/foundation/factor_research/research_loop/decisions.py::_policy_hash_for"
       ],
-      "definition_line": 105,
+      "definition_line": 106,
       "key": "root",
       "dependency_coverage": "No external resource digest in key; fixed-install/process assumption",
-      "invalidation_rule": "none; restart or explicit cache_clear (no production cache_clear caller found)",
-      "size_bound": "unbounded",
-      "bound_scope": "unbounded",
-      "eviction": "none; process/closure end",
+      "invalidation_rule": "Process exit runs atexit.register(_policy_hash_for.cache_clear)",
+      "size_bound": "8 entries",
+      "bound_scope": "8 entries",
+      "eviction": "LRU",
       "safe_to_drop": "Yes: recompute from identical retained inputs; close users before clearing",
       "location": {
         "scope": "process",
         "path_expression": "In-memory _policy_hash_for in its module, instance, or call namespace"
       },
       "source_commit": "4e29de787036643360b3448d9cddba114f06d739",
-      "description": "Caches each checkout root's Factor review policy source hash until process restart."
+      "description": "Caches each checkout root's Factor review policy source hash within its entry bound."
     },
     "src/alphalattice/foundation/feature_engine/catalog/contracts.py::_resource_payload::module-resource-payload": {
       "owner": "alphalattice.foundation.feature_engine",
@@ -222,10 +241,10 @@
       "defined_by": [
         "src/alphalattice/foundation/feature_engine/producers/arithmetic_identity.py::control_arithmetic_content_hash"
       ],
-      "definition_line": 225,
+      "definition_line": 252,
       "key": "unit key; installed module namespace",
       "dependency_coverage": "No external resource digest in key; fixed-install/process assumption",
-      "invalidation_rule": "none; restart or explicit cache_clear (no production cache_clear caller found)",
+      "invalidation_rule": "Process exit runs atexit.register(control_arithmetic_content_hash.cache_clear)",
       "size_bound": "1 entries",
       "bound_scope": "1 entries",
       "eviction": "LRU",
@@ -235,47 +254,47 @@
         "path_expression": "In-memory control_arithmetic_content_hash in its module, instance, or call namespace"
       },
       "source_commit": "4e29de787036643360b3448d9cddba114f06d739",
-      "description": "Caches the installed base-control arithmetic identity until process restart."
+      "description": "Caches the installed base-control arithmetic identity within its entry bound."
     },
     "src/alphalattice/foundation/feature_engine/producers/arithmetic_identity.py::method_family_rule_identity::module-method-family-rule-identity": {
       "owner": "alphalattice.foundation.feature_engine",
       "defined_by": [
         "src/alphalattice/foundation/feature_engine/producers/arithmetic_identity.py::method_family_rule_identity"
       ],
-      "definition_line": 242,
+      "definition_line": 272,
       "key": "method_family, owners",
       "dependency_coverage": "No external resource digest in key; fixed-install/process assumption",
-      "invalidation_rule": "none; restart or explicit cache_clear (no production cache_clear caller found)",
-      "size_bound": "unbounded",
-      "bound_scope": "unbounded",
-      "eviction": "none; process/closure end",
+      "invalidation_rule": "Process exit runs atexit.register(method_family_rule_identity.cache_clear)",
+      "size_bound": "64 entries",
+      "bound_scope": "64 entries",
+      "eviction": "LRU",
       "safe_to_drop": "Yes: recompute from identical retained inputs; close users before clearing",
       "location": {
         "scope": "process",
         "path_expression": "In-memory method_family_rule_identity in its module, instance, or call namespace"
       },
       "source_commit": "4e29de787036643360b3448d9cddba114f06d739",
-      "description": "Caches each factor method family's rule identity by its name and owner modules until process restart."
+      "description": "Caches each factor method family's rule identity by its name and owner modules within its entry bound."
     },
     "src/alphalattice/foundation/feature_engine/producers/arithmetic_identity.py::method_family_content_hash::module-method-family-content-hash": {
       "owner": "alphalattice.foundation.feature_engine",
       "defined_by": [
         "src/alphalattice/foundation/feature_engine/producers/arithmetic_identity.py::method_family_content_hash"
       ],
-      "definition_line": 268,
+      "definition_line": 300,
       "key": "method_family, owners",
       "dependency_coverage": "No external resource digest in key; fixed-install/process assumption",
-      "invalidation_rule": "none; restart or explicit cache_clear (no production cache_clear caller found)",
-      "size_bound": "unbounded",
-      "bound_scope": "unbounded",
-      "eviction": "none; process/closure end",
+      "invalidation_rule": "Process exit runs atexit.register(method_family_content_hash.cache_clear)",
+      "size_bound": "64 entries",
+      "bound_scope": "64 entries",
+      "eviction": "LRU",
       "safe_to_drop": "Yes: recompute from identical retained inputs; close users before clearing",
       "location": {
         "scope": "process",
         "path_expression": "In-memory method_family_content_hash in its module, instance, or call namespace"
       },
       "source_commit": "4e29de787036643360b3448d9cddba114f06d739",
-      "description": "Caches each factor method family's recorded value identity by its name and owner modules until process restart."
+      "description": "Caches each factor method family's recorded value identity by its name and owner modules within its entry bound."
     },
     "src/alphalattice/foundation/feature_engine/producers/factors/formula.py::reference_value.at::reference-value-at": {
       "owner": "alphalattice.foundation.feature_engine",
@@ -583,20 +602,20 @@
       "defined_by": [
         "src/alphalattice/investment/alpha_research/experiments/campaign_evidence.py::_policy_hash_for"
       ],
-      "definition_line": 402,
+      "definition_line": 414,
       "key": "root",
       "dependency_coverage": "No external resource digest in key; fixed-install/process assumption",
-      "invalidation_rule": "none; restart or explicit cache_clear (no production cache_clear caller found)",
-      "size_bound": "unbounded",
-      "bound_scope": "unbounded",
-      "eviction": "none; process/closure end",
+      "invalidation_rule": "Process exit runs atexit.register(_policy_hash_for.cache_clear)",
+      "size_bound": "8 entries",
+      "bound_scope": "8 entries",
+      "eviction": "LRU",
       "safe_to_drop": "Yes: recompute from identical retained inputs; close users before clearing",
       "location": {
         "scope": "process",
         "path_expression": "In-memory _policy_hash_for in its module, instance, or call namespace"
       },
       "source_commit": "4e29de787036643360b3448d9cddba114f06d739",
-      "description": "Caches each checkout root's Alpha campaign decision-policy source hash until process restart."
+      "description": "Caches each checkout root's Alpha campaign decision-policy source hash within its entry bound."
     },
     "src/alphalattice/investment/alpha_research/scaling/adapters.py::_implementation_content_hash::module-implementation-content-hash": {
       "owner": "alphalattice.investment.alpha_research",
@@ -778,15 +797,35 @@
       "source_commit": "4e29de787036643360b3448d9cddba114f06d739",
       "description": "Caches the configured Windows process-module enumeration API until process restart."
     },
+    "src/alphalattice/kernel/identity/_digests.py::_blake3_backend::module-blake3-backend": {
+      "owner": "alphalattice.kernel.identity",
+      "defined_by": [
+        "src/alphalattice/kernel/identity/_digests.py::_blake3_backend"
+      ],
+      "definition_line": 69,
+      "key": "unit key; installed module namespace",
+      "dependency_coverage": "Yes for the installed BLAKE3 backend; no mutable research input",
+      "invalidation_rule": "none; restart or explicit cache_clear (no production cache_clear caller found)",
+      "size_bound": "1 entry",
+      "bound_scope": "1 entry",
+      "eviction": "none; process/closure end",
+      "safe_to_drop": "Yes: recompute from identical retained inputs; close users before clearing",
+      "location": {
+        "scope": "process",
+        "path_expression": "In-memory _blake3_backend in its module, instance, or call namespace"
+      },
+      "source_commit": "0bd6f28ed",
+      "description": "Caches the lazily imported BLAKE3 module, whose constructor every BLAKE3 open reads, until process restart."
+    },
     "src/alphalattice/capabilities/domain_contracts/identity_successors.py::_audit_digest::identity-successor-digest-formats": {
       "owner": "alphalattice.capabilities.domain_contracts",
       "defined_by": [
         "src/alphalattice/capabilities/domain_contracts/identity_successors.py::_audit_digest"
       ],
-      "definition_line": 35,
+      "definition_line": 36,
       "key": "exact digest spelling",
       "dependency_coverage": "Complete for the installed digest format rules",
-      "invalidation_rule": "Process restart when digest format rules change",
+      "invalidation_rule": "Process exit runs atexit.register(_audit_digest.cache_clear)",
       "size_bound": "4096 entries",
       "bound_scope": "4096 entries",
       "eviction": "LRU",
@@ -803,20 +842,20 @@
       "defined_by": [
         "src/alphalattice/capabilities/domain_contracts/identity_successors.py::_ledger"
       ],
-      "definition_line": 112,
+      "definition_line": 116,
       "key": "root",
       "dependency_coverage": "No external resource digest in key; fixed-install/process assumption",
-      "invalidation_rule": "none; restart or explicit cache_clear (no production cache_clear caller found)",
-      "size_bound": "unbounded",
-      "bound_scope": "unbounded",
-      "eviction": "none; process/closure end",
+      "invalidation_rule": "Process exit runs atexit.register(_ledger.cache_clear)",
+      "size_bound": "4 entries",
+      "bound_scope": "4 entries",
+      "eviction": "LRU",
       "safe_to_drop": "Yes: recompute from identical retained inputs; close users before clearing",
       "location": {
         "scope": "process",
         "path_expression": "In-memory _ledger in identity_successors"
       },
       "source_commit": "4e29de787036643360b3448d9cddba114f06d739",
-      "description": "Keeps the admitted moves and their lookup indexes per checkout root until process restart."
+      "description": "Keeps the admitted moves and their lookup indexes per checkout root within its entry bound."
     },
     "src/alphalattice/capabilities/domain_contracts/source_identity.py::<module>._ROLE_CLOSURES::source-role-closures": {
       "owner": "alphalattice.capabilities.domain_contracts",
@@ -843,8 +882,8 @@
       "defined_by": [
         "src/alphalattice/capabilities/domain_contracts/source_identity.py::_MODULE_STAMPS"
       ],
-      "definition_line": 1177,
-      "key": "Module file path and relative import package",
+      "definition_line": 1503,
+      "key": "Settled native file stamp and relative import package",
       "dependency_coverage": "File identity, size and both source change clocks",
       "invalidation_rule": "A different stamp, or an unsettled or unavailable stamp",
       "size_bound": "2048 entries",
@@ -856,7 +895,7 @@
         "path_expression": "In-memory _MODULE_STAMPS in source_identity"
       },
       "source_commit": "a31a8dfb41cccaaea75de370781874053b6b488e",
-      "description": "Reuses the canonical module input for closures and roles that reach the same file."
+      "description": "Finds the canonical module input by its byte-cache key for closures and roles that share the settled source."
     },
     "src/alphalattice/protocols/actor_execution/projections.py::_cl100k::module-cl100k": {
       "owner": "alphalattice.protocols.actor_execution",
@@ -2135,25 +2174,25 @@
       "source_commit": "4e29de787036643360b3448d9cddba114f06d739",
       "description": "Keeps each development chunk's content hash by its file's SHA-256 and identity hash, deriving and verifying a chunk again after an eviction."
     },
-    "src/alphalattice/investment/alpha_research/experiments/development_artifacts.py::<module>._SIDECAR_SCOPE::alpha-model-fit-sidecar-operation-scope": {
+    "src/alphalattice/investment/alpha_research/experiments/development_artifacts.py::<module>._LIFECYCLE_READS::alpha-lifecycle-admission-verification-scope": {
       "owner": "alphalattice.investment.alpha_research",
       "defined_by": [
-        "src/alphalattice/investment/alpha_research/experiments/development_artifacts.py::_SIDECAR_SCOPE"
+        "src/alphalattice/investment/alpha_research/experiments/development_artifacts.py::_LIFECYCLE_READS"
       ],
-      "definition_line": 278,
-      "key": "store,operation/sidecar identity; receipts/leases checked",
-      "dependency_coverage": "Scoped exact verified sidecar",
-      "invalidation_rule": "formation/block scope exit",
-      "size_bound": "unbounded",
-      "bound_scope": "unbounded",
-      "eviction": "scope exit",
-      "safe_to_drop": "Yes, reverify; fresh estimator copy",
+      "definition_line": 282,
+      "key": "Store and admission, preparation, child or fit evidence identity",
+      "dependency_coverage": "Child and fit entries bind every source version and retain the byte proof for recent stamps",
+      "invalidation_rule": "A changed or unreadable source invalidates its value. The outer Task or request clears all entries on exit.",
+      "size_bound": "BoundedMemo default capacity of 1024 entries per logical CPU",
+      "bound_scope": "outer Task or request",
+      "eviction": "Least recently used at capacity. Close releases every entry.",
+      "safe_to_drop": "Yes, prove the sources again",
       "location": {
         "scope": "process",
-        "path_expression": "In-memory _SIDECAR_SCOPE in its module, instance, or call namespace"
+        "path_expression": "In-memory _LIFECYCLE_READS in its Task or request scope"
       },
       "source_commit": "4e29de787036643360b3448d9cddba114f06d739",
-      "description": "Caches verified model-fit sidecars by store and operation binding until the formation or block scope exits."
+      "description": "Shares Alpha lifecycle admission, preparation, child and fit verification within one Task or request."
     },
     "src/alphalattice/investment/alpha_research/experiments/dynamic_panel_artifacts.py::DynamicPanelArtifactStore.__init__.self._surface_cache::alpha-dynamicpanel-surface-manifest-memo": {
       "owner": "alphalattice.investment.alpha_research",
@@ -2274,26 +2313,6 @@
       },
       "source_commit": "4e29de787036643360b3448d9cddba114f06d739",
       "description": "Caches heterogeneous component feature matrices by component and vintage until the admitted evidence object is discarded."
-    },
-    "src/alphalattice/investment/alpha_research/scores/model_renewal.py::<module>._VERIFIED::alpha-lifecycle-admission-verification-scope": {
-      "owner": "alphalattice.investment.alpha_research",
-      "defined_by": [
-        "src/alphalattice/investment/alpha_research/scores/model_renewal.py::_VERIFIED"
-      ],
-      "definition_line": 101,
-      "key": "store,path,expected hash / model-set publication hash",
-      "dependency_coverage": "Yes within one verification scope",
-      "invalidation_rule": "operation/stage scope exit",
-      "size_bound": "unbounded",
-      "bound_scope": "unbounded",
-      "eviction": "scope exit",
-      "safe_to_drop": "Yes, full verification",
-      "location": {
-        "scope": "process",
-        "path_expression": "In-memory _VERIFIED in its module, instance, or call namespace"
-      },
-      "source_commit": "4e29de787036643360b3448d9cddba114f06d739",
-      "description": "Caches Alpha lifecycle admission and model-set verification results by exact artifact identities until the outer operation scope exits."
     },
     "src/alphalattice/investment/alpha_research/experiments/panel_alpha_fold_execution.py::_compute_fold.provider.role_cache::alpha-fold-materialization-role-memo": {
       "owner": "alphalattice.investment.alpha_research",
@@ -4219,25 +4238,63 @@
       },
       "description": "Keeps each stored Task document this process has verified, validating it again after an eviction at capacity."
     },
+    "src/alphalattice/foundation/market_data_ops/storage/duckdb.py::_MAINTENANCE_FINGERPRINTS::market-maintenance-fingerprint": {
+      "owner": "alphalattice.foundation.market_data_ops",
+      "defined_by": [
+        "src/alphalattice/foundation/market_data_ops/storage/duckdb.py::_MAINTENANCE_FINGERPRINTS"
+      ],
+      "definition_line": 344,
+      "key": "workspace database path, universe cutoff, manifest revision, requested listing scope and committed writer revision",
+      "dependency_coverage": "The key binds the requested scope and the writer generation that advances with every admitted change",
+      "invalidation_rule": "A changed writer revision or requested scope is a different key; full proofs and legacy files without an admitted revision read the journals directly",
+      "size_bound": "BoundedMemo owner capacity, default 1024 entries per logical CPU",
+      "bound_scope": "process",
+      "eviction": "LRU at capacity",
+      "safe_to_drop": "Yes: the next request recomputes the same fingerprint from its journals",
+      "location": {
+        "scope": "process",
+        "path_expression": "In-memory _MAINTENANCE_FINGERPRINTS in the market repository module"
+      },
+      "description": "Shares the maintenance fingerprint across readers of the same committed writer generation."
+    },
+    "src/alphalattice/foundation/market_data_ops/storage/duckdb.py::_SOURCE_WATERMARKS::market-source-watermark": {
+      "owner": "alphalattice.foundation.market_data_ops",
+      "defined_by": [
+        "src/alphalattice/foundation/market_data_ops/storage/duckdb.py::_SOURCE_WATERMARKS"
+      ],
+      "definition_line": 345,
+      "key": "workspace database path, universe cutoff, manifest revision, resolved listing scope and through date, held with the committed writer revision it was read at",
+      "dependency_coverage": "Every coverage, revision, rebase and reapplication write the watermark reads journals a delta that advances the writer revision in its transaction",
+      "invalidation_rule": "A held value read at another writer revision is read again; full proofs and legacy files without an admitted revision read the journals directly",
+      "size_bound": "BoundedMemo owner capacity, default 1024 entries per logical CPU",
+      "bound_scope": "process",
+      "eviction": "LRU at capacity",
+      "safe_to_drop": "Yes: the next request reads the same watermark from its journals",
+      "location": {
+        "scope": "process",
+        "path_expression": "In-memory _SOURCE_WATERMARKS in the market repository module"
+      },
+      "description": "Shares the execution source watermark across readers of the same committed writer generation."
+    },
     "src/alphalattice/foundation/market_data_ops/storage/market_snapshots.py::_READ::market-selection-read": {
       "owner": "alphalattice.foundation.market_data_ops",
       "defined_by": [
         "src/alphalattice/foundation/market_data_ops/storage/market_snapshots.py::_READ"
       ],
-      "definition_line": 29,
-      "key": "catalog data root and the selection read: its published anchor and version-index digest, whichever workspace file or research input copy holds it",
-      "dependency_coverage": "Yes: the published anchor and every version-index row (UUIDv7 versions) the bodies are read by",
-      "invalidation_rule": "a moved anchor or version index refills from the catalog; LRU eviction or process restart",
+      "definition_line": 54,
+      "key": "catalog data root, published anchor and committed writer revision, proved frozen content identity or legacy version-index digest",
+      "dependency_coverage": "The published anchor and source generation bind the catalog versions the held columns are read by",
+      "invalidation_rule": "A moved anchor or generation reads the catalog again; an entry goes at its last holder's release (a Task's end, or the end of a call outside any Task), by LRU past four selections, or at process restart",
       "size_bound": "4 entries",
       "bound_scope": "4 entries",
-      "eviction": "LRU",
-      "safe_to_drop": "Yes: the next fresh instance reads the selection from the catalog again",
+      "eviction": "LRU past four selections, or at its last holder's release",
+      "safe_to_drop": "Yes: the next reader reads the selection from the catalog again",
       "location": {
         "scope": "process",
         "path_expression": "In-memory _READ in its module, instance, or call namespace"
       },
       "source_commit": "469ee7d0f13fd56f1e7151dc97f0c69e0158fba7",
-      "description": "Keeps each published market selection's bodies as this process read them from the catalog, so a fresh database instance of any file holding the same selection fills its in-memory copy without attaching or reading the catalog again."
+      "description": "Keeps each published market selection's Arrow tables, with the readers holding them, so every reader of one selection shares one catalog read until the last releases it."
     },
     "src/alphalattice/kernel/telemetry/meter.py::_KINDS::process-kind-labels": {
       "owner": "alphalattice.kernel.telemetry",
@@ -4317,6 +4374,26 @@
         "path_expression": "In-memory _BODY_PROOFS"
       },
       "description": "Keeps verified Evidence bodies scoped to the file proof that admitted them."
+    },
+    "src/alphalattice/control/product_host/maintenance/data_update.py::<module>._CARRIED_INPUTS::task-execution-input-statuses": {
+      "owner": "alphalattice.control.product_host",
+      "defined_by": [
+        "src/alphalattice/control/product_host/maintenance/data_update.py::_CARRIED_INPUTS"
+      ],
+      "definition_line": 164,
+      "key": "confined workspace root, data update binding and transition flag",
+      "dependency_coverage": "Each later read rechecks the held status by its recorded revisions (InputStatus.recheck) and reads it whole when one moved",
+      "invalidation_rule": "a moved readiness record, data revision, active Panel or readiness input; the end of the Task execution's resource lifetime",
+      "size_bound": "4 entries",
+      "bound_scope": "one Task execution",
+      "eviction": "LRU at the bound; released when its execution's resource lifetime ends, whatever ends it",
+      "safe_to_drop": "Yes",
+      "location": {
+        "scope": "process",
+        "path_expression": "In-memory holder the advancement keeps for its one current Task execution, bound to _CARRIED_INPUTS"
+      },
+      "source_commit": "0aa95337f5c5c30427664dd33f9e2f4cc0075325",
+      "description": "Carries each input status a Task execution read whole to its later stages, which recheck it instead of reading it whole again."
     }
   }
 }

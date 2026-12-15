@@ -101,3 +101,91 @@ def test_canonical_product_design_and_repository_root_are_complete(tmp_path, cas
         if re.search(r"\]\([^)]*product-desgin", (path := ROOT / value).read_text(encoding="utf-8"))
     )
     assert stale_links == ()
+
+
+# Codex joins the project's AGENTS files root-down, from the enclosing Git root to the folder, and
+# cuts them at `project_doc_max_bytes` (32 KiB by default): a person's own AGENTS.md at their
+# repository's root comes first, so the guide leaves a reserve and Codex still loads it whole.
+CODEX_PROJECT_DOC_MAX_BYTES = 32 * 1024
+GUIDE_RESERVE_BYTES = 2 * 1024
+GUIDE_KEPT_BYTES = CODEX_PROJECT_DOC_MAX_BYTES - 2 * GUIDE_RESERVE_BYTES
+"""Even a cut twice the reserve keeps these whole: what only a person decides, how to ask for a
+strategy's activation, the first use, where a workspace goes, and which Workbench link the person
+gets on a first use and a Daily, and by what form it is known. A heading protects its section;
+other words, their paragraph."""
+PROTECTED = (
+    b"### What only a person decides",
+    b"Outside the first use, activation is the person's",
+    b"## Run the first use from the person's sentence",
+    b"Create each workspace inside the folder the person opened, as `workspaces/<name>`",
+    b"Without that browser, give the person the launch link once the Host serves",
+    b"`/launch?key=` link on serve's `Portfolio Research workspace:` line or "
+    b"`workbench.launch_url`",
+    b"On a Host already serving, run `alphalattice --workspace <workspace> workbench link`",
+    b"With a goal, use the Codex wait below.",
+)
+
+
+def _guide_faults(guide: bytes) -> list[str]:
+    """What keeps Codex from loading the guide's protected rules whole: its size past the reserve,
+    a protected rule cut from it, or a protected section or paragraph ending past the kept bytes (a
+    section ends at the next heading of its level or above, a paragraph at its blank line, either at
+    the guide's end)."""
+    faults = []
+    if len(guide) > CODEX_PROJECT_DOC_MAX_BYTES - GUIDE_RESERVE_BYTES:
+        faults.append(f"size {len(guide)}")
+    for rule in PROTECTED:
+        begin = guide.find(rule)
+        if begin < 0:
+            faults.append(f"{rule.decode()} missing")
+            continue
+        level = rule.split(b" ", 1)[0]
+        marks = (
+            [b"#" * n + b" " for n in range(1, len(level) + 1)] if level.startswith(b"#") else []
+        )
+        later = [guide.find(b"\n" + mark, begin + len(rule)) for mark in marks]
+        later = later or [guide.find(b"\n\n", begin)]
+        end = min((at + 1 for at in later if at >= 0), default=len(guide))
+        if end > GUIDE_KEPT_BYTES:
+            faults.append(f"{rule.decode()} ends at {end}")
+    return faults
+
+
+@pytest.mark.proves("pipeline.agent_guide_loads_whole_in_codex")
+@pytest.mark.parametrize(
+    "case",
+    [
+        "this checkout",
+        "a 30,721-byte guide",
+        "a protected rule cut",
+        "a protected rule past 28 KiB",
+    ],
+)
+def test_codex_loads_the_whole_agent_guide_beside_a_persons_own_instructions(case) -> None:
+    """Control: the guide fits Codex's budget and keeps each protected rule whole within 28 KiB, and
+    a guide one byte too large, cut of a protected rule or with one past 28 KiB is refused."""
+    guide = (ROOT / "AGENTS.md").read_bytes()
+    if case == "this checkout":
+        assert _guide_faults(guide) == []
+        return
+    if case == "a 30,721-byte guide":
+        bigger = guide + b"x" * (CODEX_PROJECT_DOC_MAX_BYTES - GUIDE_RESERVE_BYTES + 1 - len(guide))
+        assert len(bigger) == 30_721 and _guide_faults(bigger) == ["size 30721"]
+        return
+    if case == "a protected rule cut":
+        cut = guide.replace(PROTECTED[3], b"For a new workspace under the current data root")
+        cut = cut.replace(PROTECTED[5], b"launch link")
+        assert _guide_faults(cut) == [f"{PROTECTED[i].decode()} missing" for i in (3, 5)]
+        return
+    decisions = guide.index(PROTECTED[0])
+    section = guide[decisions : guide.index(b"\n### ", decisions + 1) + 1]
+    rules = b"".join(rule + b"\n\n" for rule in PROTECTED[3:])
+    early = b"# Guide\n\n" + PROTECTED[2] + b"\n\n" + rules + b"## Other\n\n"
+    filler = b"filler\n" * ((GUIDE_KEPT_BYTES - len(early) - len(section)) // 7 + 1)
+    late = early + filler + section + b"## End\n"
+    assert len(late) <= CODEX_PROJECT_DOC_MAX_BYTES - GUIDE_RESERVE_BYTES
+    faults = _guide_faults(late)
+    assert [fault.split(" ends at ")[0] for fault in faults] == [
+        "### What only a person decides",
+        "Outside the first use, activation is the person's",
+    ]

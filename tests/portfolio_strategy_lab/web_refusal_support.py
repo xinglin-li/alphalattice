@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import secrets
 from collections import Counter
 from collections.abc import Callable, Iterable
 from contextlib import closing
@@ -28,12 +29,14 @@ from alphalattice.interface.local_application.cli_contract import (
     CLIENT_HEADER,
     INSTANCE_HEADER,
     SECTOR_DEVELOPMENT_PUBLISH_PATH,
+    WORKBENCH_LINK_PATH,
     WORKSPACE_HEADER,
     command_table,
     refusal_words,
 )
 from alphalattice.interface.local_application.client import workspace_connection_key
 from alphalattice.interface.local_application.failure_codes import untyped_failure
+from alphalattice.interface.local_application.native_bridge import NativeBridgeError
 from alphalattice.interface.local_application.portfolio_research import (
     PortfolioResearchRequestDocument,
 )
@@ -203,6 +206,7 @@ PUBLIC_SEAMS = frozenset(
     {
         "execute",
         "session_projection",
+        "token_urlsafe",
         "open_html",
         "load_authoring_document",
         "read",
@@ -338,6 +342,7 @@ def registered_route_probes(live: Any) -> tuple[RouteProbe, ...]:
                 "PORTFOLIO_READBACK",
             ),
             ("GET", "/api/session"): ({}, "session_projection", None),
+            ("POST", WORKBENCH_LINK_PATH): ({}, "token_urlsafe", None),
             ("GET", "/report"): ({"result_hash": HASH}, "open_html", None),
             ("GET", "/api/client/report"): ({"result_hash": HASH}, "open_html", None),
             ("POST", "/api/experiments/declaration"): (
@@ -391,6 +396,8 @@ def registered_route_probes(live: Any) -> tuple[RouteProbe, ...]:
 
 def public_seam(live: Any, seam: str) -> tuple[Any, str, Any | None]:
     """Find the public method a route calls, with its owner when one instance is held."""
+    if seam == "token_urlsafe":
+        return secrets, seam, None
     if seam == "publish":
         from alphalattice.investment.sector_research.experiments.service import (
             SectorResearchDevelopmentService,
@@ -515,6 +522,14 @@ def inject_public_refusal(
     target, attribute, owner = public_seam(live, probe.seam)
     counter = {"calls": 0}
 
+    if probe.seam == "activate":
+        # The queued probe starts at the worker's owner. Its synthetic book has
+        # an eligible request, then the actual Task runs the planted exception.
+        def admit_probe(activation: Any, task_id: Any) -> None:
+            assert activation is owner and str(task_id) == probe.fields["task_id"]
+
+        patch.setattr(target, "check_admission", admit_probe)
+
     def raise_refusal(*args: Any, **kwargs: Any) -> Any:
         if owner is not None:
             assert args[0] is owner, (probe.key, case.name, probe.seam)
@@ -555,8 +570,7 @@ def exercise_matrix(
             # other raised owner refusals keep the HTTP400 boundary.
             owner_returned = (
                 probe.seam == "admitted_session_project"
-                and case.name
-                == "alphalattice.interface.local_application.native_bridge.NativeBridgeError"
+                and isinstance(case.factory(), NativeBridgeError)
             ) or (
                 probe.seam == "load_authoring_document"
                 and case.name in RETURNED_TASK_AUTHORITY_ERRORS
@@ -596,11 +610,12 @@ def activation_owner_probes(live: Any) -> tuple[RouteProbe, ...]:
 
 
 def exercise_activation_owner_matrix(
-    live: Any, monkeypatch: Any, cases: Iterable[RefusalCase]
+    live: Any, monkeypatch: Any, cases: Iterable[RefusalCase], operation: str
 ) -> None:
-    """Every typed owner error passes through the activation owner's real catch."""
+    """Every typed owner error passes through the selected activation operation."""
+    (probe,) = (probe for probe in activation_owner_probes(live) if probe.operation == operation)
     # Returned REFUSED dictionaries retain this route's HTTP200 answer contract.
-    exercise_matrix(live, monkeypatch, activation_owner_probes(live), cases, 200)
+    exercise_matrix(live, monkeypatch, (probe,), cases, 200)
 
 
 def exercise_observed_owner_matrix(
@@ -662,7 +677,7 @@ def exercise_observed_owner_matrix(
     assert all(marker not in rendered for case in cases for marker in case.private_markers)
 
 
-def exercise_untyped_fault_matrix(live: Any, monkeypatch: Any) -> None:
+def exercise_untyped_fault_matrix(live: Any, monkeypatch: Any, *, activation_live: Any) -> None:
     """Genuine faults remain HTTP500, with fingerprints and withheld private text."""
     marker = "PRIVATE-WEB-FAULT-PAYLOAD/never-serve-this"
     fault = FaultCase(
@@ -672,19 +687,21 @@ def exercise_untyped_fault_matrix(live: Any, monkeypatch: Any) -> None:
     for probe in registered_route_probes(live):
         representatives.setdefault(probe.seam, probe)
     assert set(representatives) == PUBLIC_SEAMS
-    for probe in activation_owner_probes(live):
-        assert probe.seam not in representatives, probe.seam
-        representatives[probe.seam] = probe
-    assert set(representatives) == PUBLIC_SEAMS | ACTIVATION_SEAMS
-    assert live.web is not None
-    for probe in representatives.values():
+    activation = {probe.seam: probe for probe in activation_owner_probes(activation_live)}
+    assert set(activation) == ACTIVATION_SEAMS and not (activation.keys() & representatives.keys())
+    probes = [
+        *((live, probe) for probe in representatives.values()),
+        *((activation_live, probe) for probe in activation.values()),
+    ]
+    for host, probe in probes:
+        assert host.web is not None
         original_handler = probe.route.handler
         with monkeypatch.context() as patch:
-            counter = inject_public_refusal(patch, live, probe, fault)
-            status, answer = over_loopback(live, probe)
+            counter = inject_public_refusal(patch, host, probe, fault)
+            status, answer = over_loopback(host, probe)
         label = (probe.key, probe.seam)
         assert counter["calls"] == 1, (label, "owner not reached", status, answer)
-        assert live.web.application.routes[probe.key].handler is original_handler, label
+        assert host.web.application.routes[probe.key].handler is original_handler, label
         assert status == 500, (label, status, answer)
         code = answer.get("failure_code") or answer.get("refused")
         assert untyped_failure(str(code)), (label, answer)

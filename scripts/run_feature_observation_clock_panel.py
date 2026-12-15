@@ -78,13 +78,12 @@ SOURCE_ROOT = PLAYPEN_ROOT / "src"
 if str(SOURCE_ROOT) not in sys.path:
     sys.path.insert(0, str(SOURCE_ROOT))
 
-import duckdb  # noqa: E402
-
 from alphalattice.control.observation_runtime.telemetry.process_metrics import (  # noqa: E402
     process_cpu_seconds,
 )
 from alphalattice.control.product_host.composition.workspace import WorkspaceRuntime  # noqa: E402
 from alphalattice.control.workspace_runtime.artifacts import ArtifactResolver  # noqa: E402
+from alphalattice.control.workspace_runtime.reader_threads import connect_duckdb  # noqa: E402
 from alphalattice.foundation.feature_engine.catalog.contracts import FeatureCatalog  # noqa: E402
 from alphalattice.foundation.feature_engine.contracts import (  # noqa: E402
     FeatureBuildRequest,
@@ -409,7 +408,7 @@ def seed(*, source: Path, output: Path) -> dict[str, object]:
     if not target.exists():
         # Hold DuckDB's read-only lock throughout copying; another process must
         # not write the source while the destination snapshot is being formed.
-        with duckdb.connect(str(source_database), read_only=True):
+        with connect_duckdb(source_database, read_only=True):
             shutil.copy2(source_database, target)
     staging = source / "staging" / "sector-reference"
     if staging.is_dir() and not (output / "staging" / "sector-reference").exists():
@@ -418,7 +417,7 @@ def seed(*, source: Path, output: Path) -> dict[str, object]:
 
     dropped: list[str] = []
     # Read-write, and only here: this is the one step that edits the *copy*.
-    with duckdb.connect(str(target), read_only=False) as connection:
+    with connect_duckdb(target, read_only=False) as connection:
         # Views first: ``feature_ineligibility`` and ``feature_daily_runtime``
         # read the tables below, so dropping the tables under them leaves the
         # schema owner unable to rebuild either. Both are recreated by
@@ -426,10 +425,9 @@ def seed(*, source: Path, output: Path) -> dict[str, object]:
         for view in DERIVED_VIEWS:
             connection.execute(f"DROP VIEW IF EXISTS {view}")
             dropped.append(f"view:{view}")
-        held = {
-            str(row[0])
-            for row in connection.execute("SELECT table_name FROM duckdb_tables()").fetchall()
-        }
+        held = set(
+            connection.execute("SELECT table_name FROM duckdb_tables()").fetchnumpy()["table_name"]
+        )
         for table in DERIVED_TABLES:
             if table in held:
                 connection.execute(f"DROP TABLE {table}")
@@ -445,7 +443,7 @@ def seed(*, source: Path, output: Path) -> dict[str, object]:
                 'feature_input_admission', 'current_universe_quality_admission'
             ) ORDER BY table_name
             """
-        ).fetchall()
+        ).fetchnumpy()
     after = _identity(source_database)
     if before != after:
         raise ValueError("SUCCESSOR_PANEL_SOURCE_WORKSPACE_MUTATED")
@@ -485,7 +483,9 @@ def seed(*, source: Path, output: Path) -> dict[str, object]:
         "provider_calls": 0,
         "copy_seconds": round(copied, 3),
         "copied_bytes": target.stat().st_size,
-        "retained_qualified_inputs": {name: size for name, size in retained},
+        "retained_qualified_inputs": dict(
+            zip(retained["table_name"], retained["estimated_size"].tolist(), strict=True)
+        ),
     }
 
 
@@ -566,7 +566,7 @@ def build(*, output: Path, history_start: date, as_of: date | None) -> dict[str,
         # it here is what lets genesis run first on a freshly re-seeded workspace.
         runtime.market_data.bootstrap(manifest)
         runtime.feature_state.ensure_current_storage()
-        with duckdb.connect(str(store.database.path), read_only=True) as connection:
+        with connect_duckdb(store.database.path, read_only=True) as connection:
             watermark = connection.execute(
                 "SELECT max(session_date) FROM raw_daily_bar_current"
             ).fetchone()
@@ -648,7 +648,7 @@ def publish(*, output: Path, history_start: date, as_of: date | None) -> dict[st
     )
     started = time.perf_counter()
     try:
-        with duckdb.connect(str(store.database.path), read_only=True) as connection:
+        with connect_duckdb(store.database.path, read_only=True) as connection:
             watermark = connection.execute(
                 "SELECT max(session_date) FROM raw_daily_bar_current"
             ).fetchone()

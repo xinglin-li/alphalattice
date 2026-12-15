@@ -678,7 +678,7 @@ Submits an agent's answer to its bundle; the Host accepts it or names each probl
 
 ### committee daily
 
-Sets, on the person's relayed answer, whether each daily update's published review convenes the committee; off, the PM gives its view and the committee is offered.
+Sets, on the person's relayed answer, whether each daily update's published review convenes the committee; off, the PM gives its view and the committee convenes for a date only when the person asks.
 
 - Required `--enabled`.
 - Optional `--person-said`.
@@ -1030,10 +1030,9 @@ Shows the latest preparation Task, or the one named, and the inputs it published
 
 ### research-update plan
 
-Plans a research update bringing data, scores, calibration and the book to the latest completed session, or to the close before --date, the trade date whose positions it yields.
+Plans a research update bringing data, scores, calibration and the book to the latest completed session, or to the close before --date, the trade date whose positions it yields, for the one strategy that runs forward unless --package names one of several.
 
-- Required `--package`.
-- Optional `--through`, `--date`, `--recovery-task-hash`, `--recovery-task-id`.
+- Optional `--through`, `--date`, `--recovery-task-hash`, `--recovery-task-id`, `--package`.
 
 ### research-update run
 

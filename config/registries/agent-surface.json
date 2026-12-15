@@ -1,4 +1,56 @@
 {
+  "corrections": {
+    "answer:COMMITTEE_READ.discussion_closes_at": {
+      "from": {
+        "required": true,
+        "schema": {
+          "type": "string"
+        }
+      },
+      "to": {
+        "required": true,
+        "schema": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "reason": "never true on the wire: the Host sends null before the stances are revealed and before a verdict",
+      "release": "0.2.13"
+    },
+    "answer:COMMITTEE_READ.verdict": {
+      "from": {
+        "required": false,
+        "schema": {
+          "additionalProperties": true,
+          "default": null,
+          "type": "object"
+        }
+      },
+      "to": {
+        "required": false,
+        "schema": {
+          "anyOf": [
+            {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "reason": "never true on the wire: the Host sends null before the stances are revealed and before a verdict",
+      "release": "0.2.13"
+    }
+  },
   "digest_transitions": {
     "request:Request.analysis_context_hash": {
       "new_schema": {
@@ -2090,6 +2142,14 @@
       "schema": {
         "default": null,
         "type": "string"
+      }
+    },
+    "answer:AGENT_BUNDLE_PREPARE.parts": {
+      "required": false,
+      "schema": {
+        "default": null,
+        "items": {},
+        "type": "array"
       }
     },
     "answer:AGENT_BUNDLE_PREPARE.review_key": {
@@ -30232,6 +30292,8 @@
         "USAGE_READING"
       ]
     },
+    "command:workbench": {},
+    "command:workbench link": {},
     "command:workspace": {},
     "command:workspace show": {
       "operations": [
@@ -59047,6 +59109,122 @@
       "required": false,
       "type": null
     },
+    "option:workbench link/--data-root": {
+      "choices": null,
+      "nargs": null,
+      "required": false,
+      "type": "_data_root"
+    },
+    "option:workbench link/--goal": {
+      "choices": null,
+      "nargs": null,
+      "required": false,
+      "type": null
+    },
+    "option:workbench link/--help": {
+      "choices": null,
+      "nargs": 0,
+      "required": false,
+      "type": null
+    },
+    "option:workbench link/--lang": {
+      "choices": [
+        "en",
+        "zh"
+      ],
+      "nargs": null,
+      "required": false,
+      "type": null
+    },
+    "option:workbench link/--output": {
+      "choices": null,
+      "nargs": null,
+      "required": false,
+      "type": "Path"
+    },
+    "option:workbench link/--request-timeout": {
+      "choices": null,
+      "nargs": null,
+      "required": false,
+      "type": "float"
+    },
+    "option:workbench link/--view": {
+      "choices": [
+        "compact",
+        "full",
+        "summary"
+      ],
+      "nargs": null,
+      "required": false,
+      "type": null
+    },
+    "option:workbench link/--workspace": {
+      "choices": null,
+      "nargs": null,
+      "required": false,
+      "type": "Path"
+    },
+    "option:workbench link/-h": {
+      "choices": null,
+      "nargs": 0,
+      "required": false,
+      "type": null
+    },
+    "option:workbench/--data-root": {
+      "choices": null,
+      "nargs": null,
+      "required": false,
+      "type": "_data_root"
+    },
+    "option:workbench/--goal": {
+      "choices": null,
+      "nargs": null,
+      "required": false,
+      "type": null
+    },
+    "option:workbench/--help": {
+      "choices": null,
+      "nargs": 0,
+      "required": false,
+      "type": null
+    },
+    "option:workbench/--lang": {
+      "choices": [
+        "en",
+        "zh"
+      ],
+      "nargs": null,
+      "required": false,
+      "type": null
+    },
+    "option:workbench/--request-timeout": {
+      "choices": null,
+      "nargs": null,
+      "required": false,
+      "type": "float"
+    },
+    "option:workbench/--view": {
+      "choices": [
+        "compact",
+        "full",
+        "summary"
+      ],
+      "nargs": null,
+      "required": false,
+      "type": null
+    },
+    "option:workbench/--workspace": {
+      "choices": null,
+      "nargs": null,
+      "required": false,
+      "type": "Path"
+    },
+    "option:workbench/-h": {
+      "choices": null,
+      "nargs": 0,
+      "required": false,
+      "type": null
+    },
     "option:workspace show/--choices": {
       "choices": null,
       "nargs": null,
@@ -61536,6 +61714,7 @@
     "refusal:local_web.goal_header_invalid": {},
     "refusal:local_web.goal_id_invalid": {},
     "refusal:local_web.handler_failed": {},
+    "refusal:local_web.ingress_full": {},
     "refusal:local_web.operation_fields_invalid": {},
     "refusal:local_web.query_parameter_invalid": {},
     "refusal:local_web.result_has_no_originating_task": {},

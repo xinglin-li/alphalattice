@@ -33,7 +33,7 @@ class SectorContextStore:
         """
         self.root = artifact_root.resolve() / "alpha-research" / "sector-context"
 
-    def publish(self, *, manifest: SectorContextManifest, payload: bytes) -> None:
+    def publish(self, *, manifest: SectorContextManifest, payload: bytes | memoryview) -> None:
         """Publish a context payload before its manifest, accepting only exact replay.
 
         Args:

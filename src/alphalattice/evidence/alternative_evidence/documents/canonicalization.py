@@ -2,11 +2,18 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Iterator
+from contextlib import contextmanager
+from contextvars import ContextVar
+from sys import getsizeof
 from typing import cast
 
+from alphalattice.capabilities.domain_contracts.bounded_memo import BoundedMemo
 from alphalattice.evidence.live_evidence.errors import LiveEvidenceError
-from alphalattice.evidence.live_evidence.online_sources import extract_canonical_markdown
+from alphalattice.evidence.live_evidence.online_sources import (
+    PARSE_MEMO_ENTRY_BYTES,
+    extract_canonical_markdown,
+)
 from alphalattice.kernel.identity import blake3_digest
 
 from ..contracts import ADMITTED_DOCUMENT_CAPACITY, AlternativeEvidenceReadingDepth
@@ -84,6 +91,70 @@ class SecTableCarry:
             # The financial statements set after Part IV re-use "Item 1".
             return self.part in {None, "I", "II"} and self.item in _DISCLOSURE_ITEMS_10K
         return False
+
+
+type FullFilingMemo = BoundedMemo[tuple[str, str], bytes | tuple[str, str]]
+"""One unit's full-filing canonical texts, or their settled refusals as (code, message), by
+source-content commitment and form."""
+
+_FULL_FILINGS: ContextVar[FullFilingMemo | None] = ContextVar("unit_full_filings", default=None)
+
+
+def full_filing_size(_key: tuple[str, str], payload: bytes | tuple[str, str]) -> int:
+    """Count a held canonical text, or a refusal's code and message, and the entry that keeps it."""
+    held = (payload,) if isinstance(payload, bytes) else payload
+    return sum(getsizeof(value) for value in held) + cast(int, PARSE_MEMO_ENTRY_BYTES)
+
+
+@contextmanager
+def use_unit_full_filings(memo: FullFilingMemo) -> Iterator[None]:
+    """Share each filing's one extraction between its citation and its canonical document."""
+    token = _FULL_FILINGS.set(memo)
+    try:
+        yield
+    finally:
+        _FULL_FILINGS.reset(token)
+
+
+def full_filing_markdown(
+    document: AcquiredEvidenceDocument, *, input_cap_bytes: int = MAXIMUM_SOURCE_BYTES
+) -> bytes:
+    """Extract an HTML document read whole, carrying an SEC filing's disclosure tables.
+
+    Within a unit (`use_unit_full_filings`) the citation's excerpt and the canonical
+    document read one extraction, held by the document's verified source-content
+    commitment and form; each caller's byte cap is still checked by the extractor. A refusal
+    of bytes within the cap is settled by them, so it is held and given again, never re-read.
+    """
+    memo = _FULL_FILINGS.get()
+    key = (document.source_content_hash, document.document_type)
+    held: bytes | tuple[str, str] | None = None if memo is None else memo.get(key)
+    if held is not None and len(document.content) <= input_cap_bytes:
+        if isinstance(held, tuple):
+            raise LiveEvidenceError(held[1], code=held[0])
+        return held
+    try:
+        payload = cast(
+            bytes,
+            extract_canonical_markdown(
+                document.content,
+                input_cap_bytes=input_cap_bytes,
+                tables=(
+                    SecTableCarry(document.document_type)
+                    if document.source_name == "SEC_EDGAR"
+                    else None
+                ),
+                whole_document=document.source_name == "SEC_EDGAR",
+            ),
+        )
+    except LiveEvidenceError as refused:
+        if memo is not None and len(document.content) <= input_cap_bytes:
+            # Its code and message only: the error's traceback holds the filing's bytes.
+            memo[key] = (refused.failure.code, str(refused))
+        raise
+    if memo is not None:
+        memo[key] = payload
+    return payload
 
 
 def canonicalize_source_documents(
@@ -232,21 +303,7 @@ def _canonical_markdown(
                 labels,
                 ("Default reading scope is limited to pre-registered material SEC sections.",),
             )
-        return (
-            cast(
-                bytes,
-                extract_canonical_markdown(
-                    document.content,
-                    input_cap_bytes=MAXIMUM_SOURCE_BYTES,
-                    tables=(
-                        SecTableCarry(document.document_type)
-                        if document.source_name == "SEC_EDGAR"
-                        else None
-                    ),
-                ),
-            ),
-            *_FULL_NARRATIVE,
-        )
+        return (full_filing_markdown(document), *_FULL_NARRATIVE)
     try:
         text = document.content.decode("utf-8")
     except UnicodeDecodeError as error:
@@ -297,4 +354,12 @@ def _material_section(form: str, label: str) -> bool:
     return False
 
 
-__all__ = ["TABLE_CARRY_RULES_ID", "SecTableCarry", "canonicalize_source_documents"]
+__all__ = [
+    "TABLE_CARRY_RULES_ID",
+    "FullFilingMemo",
+    "SecTableCarry",
+    "canonicalize_source_documents",
+    "full_filing_markdown",
+    "full_filing_size",
+    "use_unit_full_filings",
+]

@@ -1,0 +1,41 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "portfolio_strategy_lab.public_path",
+   "predecessor": "blake3:d169aba8bdc1398b14d973d857d0b2884d0fc672d0be8cd6e87f3a6a75fd072d",
+   "successor": "blake3:b80925de4d65d52e06d4981bdce4338079c276f925fc4acb73126bcc0afb219a",
+   "change": "Reuse freshly built tradability matrices during strategy preparation",
+   "reason": "Strategy preparation uses the tradability matrices it just built instead of reading them back, and still checks a reused body before carrying it; every stored result reads the same, and results recorded before the change stay current (carried across composition on eebd8697a2ac7ee801743f8223c8fe0b04516898)"
+  },
+  {
+   "role": "product_host.conditional_decision_advancement",
+   "predecessor": "blake3:52e92ae35d73bfdf00e43fbcf673b68a1e676fb84a146b53fd8f8ce685f7d763",
+   "successor": "blake3:f39112c756c6c5caace75cf3b703d9516a4eaceb30f3c65e8764714254e37b77",
+   "change": "Reuse freshly built tradability matrices during strategy preparation",
+   "reason": "Strategy preparation uses the tradability matrices it just built instead of reading them back, and still checks a reused body before carrying it; every stored result reads the same, and results recorded before the change stay current (carried across composition on eebd8697a2ac7ee801743f8223c8fe0b04516898)"
+  },
+  {
+   "role": "product_host.research_strategy_preparation",
+   "predecessor": "blake3:6a7e9fe1e2b582d4d9b47360797c5cde223fcdc86853e0a67b5498eebebed8cd",
+   "successor": "blake3:d828c7780e2c6f703ec42927d1213c08eb587d0665b5ca063eba7da01f313f49",
+   "change": "Reuse freshly built tradability matrices during strategy preparation",
+   "reason": "Strategy preparation uses the tradability matrices it just built instead of reading them back, and still checks a reused body before carrying it; every stored result reads the same, and results recorded before the change stay current (carried across composition on eebd8697a2ac7ee801743f8223c8fe0b04516898)"
+  },
+  {
+   "role": "product_host.strategy_calibration",
+   "predecessor": "blake3:68d9d428c6abcd92116e71b20041f8e96680afd2a0abbe3abbe66cb83c85ffab",
+   "successor": "blake3:664396a6bc7daf05b21fcdb3ea8a25a5e9f9cf40fc8a6f2232bfae67c6d3ccaf",
+   "change": "Reuse freshly built tradability matrices during strategy preparation",
+   "reason": "Strategy preparation uses the tradability matrices it just built instead of reading them back, and still checks a reused body before carrying it; every stored result reads the same, and results recorded before the change stay current (carried across composition on eebd8697a2ac7ee801743f8223c8fe0b04516898)"
+  },
+  {
+   "role": "research_experiment.portfolio.policy-development.implementation",
+   "predecessor": "blake3:f64f2c0e021f5ecd0956a4c01a740a6fdeda300319d1cfeb400798d2f83cc481",
+   "successor": "blake3:bc2e77274549845e66867a617588ea178c021d92ee7b41eb1b1e447b06cccc9d",
+   "change": "Reuse freshly built tradability matrices during strategy preparation",
+   "reason": "Strategy preparation uses the tradability matrices it just built instead of reading them back, and still checks a reused body before carrying it; every stored result reads the same, and results recorded before the change stay current (carried across composition on eebd8697a2ac7ee801743f8223c8fe0b04516898)"
+  }
+ ]
+}

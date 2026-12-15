@@ -512,3 +512,129 @@ def test_a_published_body_edited_in_place_is_proved_cold(tmp_path: Path, monkeyp
             assert len(hashed) == 2
     finally:
         facts.release_file_facts(tmp_path)
+
+
+@pytest.mark.proves("workspace_runtime.a_runs_tasks_share_the_centers_proofs")
+def test_a_runs_tasks_share_the_centers_proofs_until_a_file_moves(
+    tmp_path: Path, monkeypatch
+) -> None:
+    """A run's next Task neither proves a published body nor loads a model again until its file
+    moves, and full proof loads every model (1125-L-9, 1129-L-18)."""
+    from pydantic import BaseModel, ConfigDict
+
+    from alphalattice.control.workspace_runtime import verified_facts as facts
+
+    class _Plan(BaseModel):
+        model_config = ConfigDict(frozen=True)
+        content_hash: str
+
+    loaded: list[object] = []  # each body the store reads and validates, never a cache entry
+    validate = _Plan.model_validate_json
+    monkeypatch.setattr(
+        _Plan, "model_validate_json", lambda b, **k: (loaded.append(b), validate(b, **k))[1]
+    )
+
+    facts.keep_file_facts(tmp_path)
+    run = facts.VerifiedRun()
+    try:
+        with facts.verified_file_scope(fresh=True, run=run):  # the first Task writes and reads
+            target, hashed = _counted_published_body(facts, tmp_path, monkeypatch)
+            digest = facts.verified_file_digest(target)
+        with facts.verified_file_scope(fresh=True, run=run):  # the run's next Task
+            assert facts.verified_file_digest(target) == digest
+        assert len(hashed) == 1  # its writer's alone
+        stat = target.stat()
+        with target.open("r+b") as handle:  # same size, another byte, a later time
+            handle.write(b"Q")
+        os.utime(target, ns=(stat.st_atime_ns, stat.st_mtime_ns + 1_000_000))
+        with facts.verified_file_scope(fresh=True, run=run):
+            assert facts.verified_file_digest(target) == _named(target.read_bytes())
+        assert len(hashed) == 2
+        plain = tmp_path / "plain.bin"
+        plain.write_bytes(b"unsettled")  # written now: its stamp is inside the racy tick
+        for _ in range(2):
+            with facts.verified_file_scope(fresh=True, run=run):
+                facts.verified_file_digest(plain)
+        assert len(hashed) == 4
+        store = content_store.ContentAddressedStore(tmp_path / "store", uri_prefix="artifact://qa")
+        plan = _Plan(content_hash=_named(b"plan"))
+        store.publish_model(category="plans", value=plan, identity_field="content_hash")
+        model_file = store.artifact_path(category="plans", content_hash=plan.content_hash)
+        other_name = tmp_path / "elsewhere.json"  # the same file under another path
+        os.link(model_file, other_name)  # before any read: a new link moves the change clock
+        read = lambda: store.load_model(
+            category="plans",
+            content_hash=plan.content_hash,
+            model=_Plan,
+            identity_field="content_hash",
+        )
+        for _ in range(2):  # two Tasks, each reading it twice: one load
+            with facts.verified_file_scope(fresh=True, run=run):
+                assert read() == plan and read() is read()
+        with facts.verified_file_scope(fresh=True, models_of=run):  # the session's request
+            assert read() == plan
+        run.close()  # the session lends its writer, then takes it back
+        with facts.verified_file_scope(fresh=True, run=run):
+            assert read() == plan
+            key = (plan.content_hash, _Plan, "content_hash", False)
+            assert facts.run_model(other_name, key, lambda: None, shared=bool) == plan
+        assert len(loaded) == 1
+        stat, sealed = model_file.stat(), model_file.read_bytes()
+        digit = b"1" if sealed[-3:-2] == b"0" else b"0"  # the hash's last digit, before '"}'
+        model_file.write_bytes(sealed[:-3] + digit + sealed[-2:])  # tampered in place, same size
+        os.utime(model_file, ns=(stat.st_atime_ns, stat.st_mtime_ns))  # its time put back
+        with facts.verified_file_scope(fresh=True, run=run):
+            assert read() == plan  # an ordinary read keeps the proved bytes at the same file
+            refused = pytest.raises(content_store.ContentAddressedStoreError, match="tampered")
+            with refused, facts.full_content_proof():
+                read()  # full proof reads the current bytes and refuses them
+        assert len(loaded) == 2  # the ordinary read checked no body; full proof checked one
+        model_file.unlink()
+        model_file.write_bytes(sealed)  # another file at the name
+        with facts.verified_file_scope(fresh=True, run=run):
+            assert read() == plan
+        assert len(loaded) == 3  # the replacement is read and validated
+    finally:
+        run.close()
+        facts.release_file_facts(tmp_path)
+
+
+def _request_value(built: list[str], stamp: str) -> tuple[str, str]:
+    """A settled decode under its stamp, request-only, counting each build."""
+    build = lambda: built.append(stamp) or ("decoded", stamp)
+    return content_store.verified_request_value(
+        ("request", stamp), build, nbytes=8, _request_only=True
+    )
+
+
+@pytest.mark.proves("workspace_runtime.a_request_only_value_ends_with_its_request")
+def test_a_request_only_value_is_built_again_in_the_next_request():
+    """requirement: a request-only decode is built once in its request and again in the next,
+    so no decode outlives the request that read it."""
+    built: list[str] = []
+    with content_store.verified_array_read_scope():
+        first = _request_value(built, "a")
+        assert _request_value(built, "a") is first
+    with content_store.verified_array_read_scope():  # the build's next Task
+        assert _request_value(built, "a") is not first
+    assert built == ["a", "a"]
+
+
+@pytest.mark.proves("workspace_runtime.a_request_only_value_ends_with_its_request")
+def test_a_request_only_value_inside_a_source_build_is_built_once_with_its_checks(
+    tmp_path, monkeypatch
+):
+    """requirement: inside a source build a request-only decode is its request's, so the build
+    and its source checks, run on the check pool, build it once."""
+    monkeypatch.setattr(content_store, "worker_width", lambda _: 2)
+    (tmp_path / "sealed.bin").write_bytes(b"sealed")
+    built: list[str] = []
+    read: list[tuple[str, str]] = []
+
+    def source() -> None:
+        read.append(_request_value(built, "a"))
+        content_store.verify_source_checks((lambda: read.append(_request_value(built, "a")),) * 2)
+
+    with content_store.verified_array_read_scope():
+        content_store.verified_source_value(("s",), (tmp_path / "sealed.bin",), source, nbytes=0)
+    assert built == ["a"] and len(read) == 3 and all(value is read[0] for value in read)

@@ -403,7 +403,7 @@ def _parsed_payload(
         return held
     entry = _PARSED.get(exact)
     if entry is None:
-        tree = _mutable_tree(payload, filename, change_xxh3_128_hex(payload))
+        tree = _mutable_tree(payload, filename)
         imported = _imports(tree, package=package)
         if bindings:
             _bind_syntax_imports(tree, dict(bindings))
@@ -639,7 +639,7 @@ class _Canonical:
     """One module's code with each imported name a numbered placeholder (``canonical_closure``).
 
     Attributes:
-        key: The module's bytes' SHA-256 and its package.
+        key: The module's byte cache digest and its package.
         walked: The modules its imports name, as the closure's walk follows them.
         template: The dumped tree split at its placeholders: text, then each placeholder's
             number and the text after it.
@@ -655,7 +655,7 @@ class _Canonical:
 
 
 _CANONICAL: dict[tuple[str, str], _Canonical] = {}
-"""A module's canonical template by its bytes' SHA-256 and its package, as ``_PARSED``."""
+"""A module's canonical template by its byte cache digest and its package, as ``_PARSED``."""
 
 _DIGESTS: dict[tuple[tuple[str, str], tuple[str, ...], tuple[str, ...]], str] = {}
 """A module's digest outside any ring, by its template's key and what its names resolve to: the
@@ -868,14 +868,12 @@ def _routed(held: _Canonical) -> _Canonical:
 
 def _canonical(path: Path, package: str) -> _Canonical:
     bound_stamp, stamp = _trusted_source_stamp(path)
-    identity = path, package
-    held = _MODULE_STAMPS.get(identity) if stamp is not None else None
-    if stamp is not None and held is not None and held[0] == stamp:
+    if stamp is not None and (held := _canonical_at_stamp(stamp, package)) is not None:
         _confirm_source_stamp(path, stamp)
-        return held[1]
+        return held
     parsed = _read_canonical(path, package, stamp=bound_stamp)
     if stamp is not None:
-        _MODULE_STAMPS[identity] = stamp, parsed
+        _MODULE_STAMPS[stamp, package] = parsed.key
     return parsed
 
 
@@ -900,7 +898,7 @@ def _cached_canonical(payload: bytes, key: tuple[str, str], filename: str) -> _C
     """
     place = _cache_place()
     if place is None:
-        return _canonical_tree(_mutable_tree(payload, filename, key[0]), key)
+        return _canonical_tree(_mutable_tree(payload, filename), key)
     folder, canonicaliser, tag = place
     named = {
         "bytes": tagged_blake3(identity_blake3(payload)),
@@ -913,7 +911,7 @@ def _cached_canonical(payload: bytes, key: tuple[str, str], filename: str) -> _C
         held = _proved(entry, digest)
         if held is not None and held.get("key") == named and (form := _shaped(held, key)):
             return form
-    canonical = _canonical_tree(_mutable_tree(payload, filename, key[0]), key)
+    canonical = _canonical_tree(_mutable_tree(payload, filename), key)
     _keep(folder, stem, named, canonical)
     return canonical
 
@@ -1032,17 +1030,29 @@ def _keep(folder: Path, stem: str, named: dict[str, str], canonical: _Canonical)
             partial.unlink(missing_ok=True)
 
 
-_TREES: BoundedMemo[tuple[str, bytes], ast.Module] = BoundedMemo()
+_TREES: BoundedMemo[bytes, ast.Module] = BoundedMemo()
 _TREE_LOCK = Lock()
 
 
-def _mutable_tree(payload: bytes, filename: str, change_key: str) -> ast.Module:
-    """Return a private tree from the observed source change key and exact bytes."""
-    key = change_key, payload
+def release_parsed_trees() -> None:
+    """Let go of every parsed tree once no work needs one: a walk's syntax and canonical reads of
+    one closure share them, and what each read derives stays in ``_PARSED`` and the canonical
+    memo, so a later miss parses its source again. A tree holds about 30 times its source's
+    bytes, so trees kept past their walk hold hundreds of MB in a Host that ran first use."""
     with _TREE_LOCK:
-        tree = _TREES.get(key)
+        _TREES.clear()
+
+
+def _mutable_tree(payload: bytes, filename: str) -> ast.Module:
+    """Return a private tree of these exact bytes.
+
+    The bytes are the key: a source is keyed by its change key once, where its canonical form
+    is kept (``_bytes_key``), and never again for its parse.
+    """
+    with _TREE_LOCK:
+        tree = _TREES.get(payload)
         if tree is None:
-            tree = _TREES[key] = _tree(payload, filename)
+            tree = _TREES[payload] = _tree(payload, filename)
     return deepcopy(tree)
 
 
@@ -1499,9 +1509,15 @@ type _RoleInput = tuple[
 ]
 _ROLE_CLOSURES = BoundedMemo[_RoleInput, str](capacity=128)
 """Each role's closure identity as this process first read it: the code it imported."""
-_MODULE_STAMPS = BoundedMemo[tuple[Path, str], tuple[Stamp, _Canonical]](capacity=2048)
+_MODULE_STAMPS = BoundedMemo[tuple[Stamp, str], tuple[str, str]](capacity=2048)
+"""A settled native file observation locates the canonical proof by its byte digest."""
 _ROLE_READ = Lock()
 _PHASE_LOCK = Lock()
+
+
+def _canonical_at_stamp(stamp: Stamp, package: str) -> _Canonical | None:
+    key = _MODULE_STAMPS.get((stamp, package))
+    return _CANONICAL.get(key) if key is not None else None
 
 
 class _RoleSources:
@@ -1613,11 +1629,10 @@ class _ClosureInputs:
 
     def canonical(self, path: Path, package: str) -> tuple[_Canonical, tuple[str, ...]]:
         stamp = self.versions[path][1]
-        identity = path, package
         settled = stamp is not None and _settled_stamp(stamp, self.recorded_at)
-        held = _MODULE_STAMPS.get(identity) if settled else None
-        if stamp is not None and held is not None and held[0] == stamp:
-            parsed = held[1]
+        held = _canonical_at_stamp(stamp, package) if settled and stamp is not None else None
+        if stamp is not None and held is not None:
+            parsed = held
             if self.scoped:
                 self.acquired.confirmed[path] = True, stamp
         else:
@@ -1626,7 +1641,7 @@ class _ClosureInputs:
             self.acquired.confirmed.pop(path, None)
             parsed = _read_canonical(path, package, stamp=stamp if self.scoped else None)
             if settled and stamp is not None:
-                self.parsed[identity] = stamp, parsed
+                self.parsed[path, package] = stamp, parsed
         routed = _routed(parsed)  # an installed route is identity input, as in canonical_closure
         return routed, routed.walked
 
@@ -1635,12 +1650,11 @@ class _ClosureInputs:
         stable = _matches_role(self.versions.items(), self.recorded_at, confirmed)
         # The final check can also confirm the modules parsed in this acquisition.
         # When it stops at a changed input, independently confirm only the unvisited modules.
-        for identity, (stamp, parsed) in self.parsed.items():
-            path, _ = identity
+        for (path, package), (stamp, parsed) in self.parsed.items():
             if path not in confirmed:
                 confirmed[path] = _file_version(path)
             if confirmed[path] == (True, stamp):
-                _MODULE_STAMPS[identity] = stamp, parsed
+                _MODULE_STAMPS[stamp, package] = parsed.key
         return stable
 
 
@@ -1822,6 +1836,7 @@ __all__ = [
     "number_deciding_closure",
     "number_deciding_rule",
     "observe_source_closures",
+    "release_parsed_trees",
     "source_bytes_syntax_digest",
     "source_component_id",
     "source_component_id_from_tracked_path",

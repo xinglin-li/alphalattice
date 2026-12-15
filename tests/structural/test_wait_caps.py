@@ -140,7 +140,17 @@ def test_every_host_deadline_owner_has_its_wait_or_nonwait_reviewed() -> None:
                 "control/product_host/composition/host_answer_submission.py",
                 "submit_evidence_analysis",
             ),
-            ("control/product_host/composition/portfolio_research_operations.py", "_moved_on"),
+            ("control/product_host/composition/portfolio_operations_plans.py", "_moved_on"),
+            # Activation sets one deadline before admission. The legacy reply spends only
+            # its remainder on Task status and offers the exact Task read when it expires.
+            (
+                "control/product_host/composition/portfolio_operations_installs.py",
+                "_strategy_activation",
+            ),
+            (
+                "control/product_host/composition/portfolio_operations_installs.py",
+                "_activation_legacy_result",
+            ),
             # A road call takes one deadline from its wait_seconds, at most waits.CEILING, at its
             # start: a decision waits for the road's lock only until it, and the call then holds
             # on its road's own events until it (`_awaited`); nothing else in a road waits.

@@ -29,25 +29,19 @@ from contextlib import ExitStack, closing, contextmanager, nullcontext
 from dataclasses import dataclass
 from importlib import resources
 from pathlib import Path, PurePath, PurePosixPath, PureWindowsPath
+from stat import S_IMODE, S_IWUSR
 from typing import Any, BinaryIO, Final, Literal, cast
 from uuid import uuid4
 
 from alphalattice.capabilities.data.errors import DataError
-from alphalattice.capabilities.domain_contracts.environment import ducklake_extensions
 from alphalattice.capabilities.domain_contracts.persistence import (
     fsync_directory,
     replace_with_retry,
 )
-from alphalattice.capabilities.domain_contracts.project_layout import installation
-from alphalattice.control.workspace_runtime.verified_facts import (
-    published_body,
-    record_sealed_file,
-)
-from alphalattice.foundation.data_layer.project import register, uuid7
 from alphalattice.kernel import storage
 from alphalattice.kernel.config import DATA_ROOT_ENV as DATA_ROOT_ENV
 from alphalattice.kernel.config import data_root as data_root
-from alphalattice.kernel.identity import FileDigestTrust, Sealed
+from alphalattice.kernel.identity import FileDigestTrust, Sealed, SealingOutput, seal_file
 from alphalattice.kernel.resources import cpu_width
 
 SCHEMA_VERSION: Final = 17
@@ -129,6 +123,8 @@ def build_log(
     seed_version: int = 2,
 ) -> None:
     """Build the log's seed registry, minting ids for a new root and retaining them on replay."""
+    from alphalattice.foundation.data_layer.project import register, uuid7  # lazy: a new log
+
     connection.executescript(schema_text("log.sql"))
     with connection:
         for family, name, version, *fields in seed_rows():
@@ -262,9 +258,14 @@ def publish_body(
 ) -> None:
     """Publish a staged body or generation. A log writer syncs before it records the body. A body
     its writer hashed as it wrote it (`sealed`: ``SealingOutput``, ``seal_bytes``) is recorded
-    under that digest once named, so no read hashes it again; a copy, a link, a database or a
-    generation folder is published with none. A body is named a published body for the file
-    scope, never rewritten in place, so its first proof answers its later reads there."""
+    under that digest once named, so no read hashes it again. A byte-equal copy or link can
+    carry the same proof under the staged file's stamp. A published body is never rewritten in
+    place, so its first proof answers later reads in that file scope."""
+    from alphalattice.control.workspace_runtime.verified_facts import (  # lazy: a write
+        published_body,
+        record_sealed_file,
+    )
+
     if not synced:
         sync_body(staged if manifest is None else staged / manifest)
     if manifest is None:
@@ -292,13 +293,67 @@ def stage_body_copy(
         raise
 
 
-def copy_body(source: Path, target: Path, *, verify: Callable[[Path], None] | None = None) -> None:
-    """Copy through a durable sibling and publish it under the final name."""
+def stage_sealed_copy(source: Path, staged: Path, *, preserve_metadata: bool = False) -> Sealed:
+    """Copy to a private stage and seal its bytes, including after metadata is placed."""
+    try:
+        if preserve_metadata:
+            from alphalattice.control.workspace_runtime.verified_facts import (  # lazy: a write
+                record_sealed_file,
+            )
+
+            shutil.copy2(source, staged)
+            mode = S_IMODE(staged.stat().st_mode)
+            with ExitStack() as opened:
+                handle = None
+                if not mode & S_IWUSR:
+                    # A flush needs a writable handle, even when the copy must stay read-only.
+                    staged.chmod(mode | S_IWUSR)
+                    try:
+                        handle = opened.enter_context(staged.open("r+b"))
+                    finally:
+                        staged.chmod(mode)
+                sealed = seal_file(staged, handle=handle)
+            fsync_directory(staged.parent)
+            stamp = FileDigestTrust.stamp(staged)
+            if stamp != sealed.stamp:
+                raise OSError(f"{staged} changed after its bytes were sealed")
+            record_sealed_file(staged, sealed, durable=False, observed_stamp=stamp)
+            return sealed
+        with source.open("rb") as reader, SealingOutput(staged) as writer:
+            buffer = memoryview(bytearray(COMPARE_BLOCK_BYTES))
+            while size := reader.readinto(buffer):
+                writer.write(buffer[:size])
+            sealed = writer.seal()
+        sync_body(staged)
+        return sealed
+    except BaseException:
+        staged.unlink(missing_ok=True)
+        raise
+
+
+def copy_body(
+    source: Path,
+    target: Path,
+    *,
+    verify: Callable[[Path], None] | None = None,
+    equal_to_digest: str | None = None,
+) -> None:
+    """Publish a durable independent copy, carrying its byte proof when the caller names it."""
     make_body_directory(target.parent)
     staged = target.with_name(f".{target.name}.{uuid4().hex}.partial")
-    stage_body_copy(source, staged, verify=verify)
     try:
-        publish_body(staged, target, synced=True)
+        if equal_to_digest is None:
+            stage_body_copy(source, staged, verify=verify)
+            sealed = None
+        else:
+            sealed = stage_sealed_copy(source, staged)
+            if sealed.digest != equal_to_digest:
+                raise DataError(
+                    f"Invalid kept body {equal_to_digest}", code="data_layer.input_invalid"
+                )
+            if verify is not None:
+                verify(staged)
+        publish_body(staged, target, sealed=sealed, synced=True)
     except BaseException:
         staged.unlink(missing_ok=True)
         raise
@@ -452,6 +507,7 @@ def link_body(
     *,
     verify: Callable[[Path], None] | None = None,
     equal_to: bytes | memoryview | None = None,
+    equal_to_digest: str | None = None,
 ) -> bool:
     """Name a published body again: a link verified and synced before it is named, where the
     volume allows and the body's durable write-open succeeds, else `copy_body`. Nothing rewrites a
@@ -461,46 +517,70 @@ def link_body(
     not remove from a read-only body without changing the body, and the body is copied with its
     permissions kept. Only that open falls back: a verification, sync or publication error
     raises. With `equal_to`, a body whose bytes are not exactly those is named nowhere and the
-    answer is False, compared block by block so no second body is held; True once named."""
-    if equal_to is not None and not _holds(source, equal_to):
+    answer is False, compared block by block so no second body is held; True once named.
+    ``equal_to_digest`` carries the digest of those expected bytes into the publication of the
+    verified staged name, whether linked or copied."""
+    if equal_to_digest is not None and equal_to is None:
+        raise ValueError("a carried seal requires the expected bytes")
+    if equal_to is not None and equal_to_digest is None and not _holds(source, equal_to):
         return False
+    from alphalattice.control.workspace_runtime.verified_facts import (  # lazy: a write
+        published_body,
+    )
+
     make_body_directory(target.parent)
+    staged = target.with_name(f".{target.name}.{uuid4().hex}.partial")
     try:
-        written = source.open("r+b", buffering=0)  # the durable write-open the link would need
-    except OSError:  # any refusal of the write-open: a permission, an ACL, a read-only mount
-        copy_body(source, target, verify=verify)
-        return True
-    with written:
-        staged = target.with_name(f".{target.name}.{uuid4().hex}.partial")
-        published_body(source)  # the link names the same published file: one proof answers both
-        try:
-            os.link(source, staged)
-        except OSError:  # another volume, or a file system without links
-            copy_body(source, target, verify=verify)
-            return True
-        published_body(staged)
-        try:
-            if verify is not None:
-                verify(staged)
-            os.fsync(written.fileno())  # the link's body: one file under two names
-            fsync_directory(staged.parent)
-            publish_body(staged, target, synced=True)
-        except BaseException:
-            staged.unlink(missing_ok=True)
-            raise
+        with ExitStack() as stack:
+            written: BinaryIO | None
+            try:
+                written = stack.enter_context(source.open("r+b", buffering=0))
+            except OSError:  # a permission, an ACL, or a read-only mount
+                written = None
+            if written is not None:
+                published_body(source)
+                try:
+                    os.link(source, staged)
+                except OSError:  # another volume or no file links
+                    written = None
+            if written is None:
+                stage_body_copy(source, staged, verify=verify)
+            else:
+                published_body(staged)
+                if verify is not None:
+                    verify(staged)
+            sealed = None
+            if equal_to_digest is not None and equal_to is not None:
+                with staged.open("rb") as handle:
+                    stamp = FileDigestTrust.stamp(staged, handle=handle)
+                    if not _equal_bytes(handle, equal_to):
+                        return False
+                    if FileDigestTrust.stamp(staged, handle=handle) != stamp:
+                        return False
+                    sealed = Sealed(equal_to_digest, stamp)
+            if written is not None:
+                os.fsync(written.fileno())
+                fsync_directory(staged.parent)
+            publish_body(staged, target, sealed=sealed, synced=True)
+    finally:
+        staged.unlink(missing_ok=True)
     return True
 
 
 def _holds(path: Path, expected: bytes | memoryview) -> bool:
     """Whether a file's bytes are exactly `expected`, read in bounded blocks."""
-    view, offset = memoryview(expected).cast("B"), 0
     with path.open("rb") as stream:
-        if os.fstat(stream.fileno()).st_size != len(view):
+        return _equal_bytes(stream, expected)
+
+
+def _equal_bytes(stream: BinaryIO, expected: bytes | memoryview) -> bool:
+    view, offset = memoryview(expected).cast("B"), 0
+    if os.fstat(stream.fileno()).st_size != len(view):
+        return False
+    for block in iter(lambda: stream.read(COMPARE_BLOCK_BYTES), b""):
+        if block != view[offset : offset + len(block)]:
             return False
-        for block in iter(lambda: stream.read(COMPARE_BLOCK_BYTES), b""):
-            if block != view[offset : offset + len(block)]:
-                return False
-            offset += len(block)
+        offset += len(block)
     return offset == len(view)
 
 
@@ -520,20 +600,9 @@ def _database(path: Path, build, *, before_writer: bool) -> bool:
 
 EXTENSION_REPAIR: Final = {
     "checkout": "Restore the locked data dependencies with uv sync --locked --extra data.",
-    "uvx": "Run your uvx launch again with --reinstall after uvx, which rebuilds its environment; "
-    "a uv cache on a deep path (UV_CACHE_DIR) can make an extension's file name too long to load.",
+    "uvx": "Run your uvx launch again with --reinstall after uvx, which rebuilds its environment.",
     "wheel": "Reinstall this release as you installed it, with uv tool install --reinstall and "
     "its runtime requirements and overrides.",
-    "windows_wheel_long_path": (
-        "The extension path is too long for Windows. In PowerShell set "
-        r'$env:UV_TOOL_DIR = "$env:LOCALAPPDATA\uvt"'
-        ". From the release files' directory, run "
-        "uv tool install --reinstall --python 3.14 <release-wheel> "
-        "--with-requirements alphalattice-runtime-requirements.txt "
-        "--constraints alphalattice-runtime-requirements.txt "
-        "--overrides alphalattice-runtime-overrides.txt, replacing <release-wheel> "
-        "with the same wheel's filename."
-    ),
 }
 """A data extension's repair by installation (`project_layout.installation`): only a checkout
 has the locked environment `uv sync` restores."""
@@ -543,18 +612,18 @@ def load_extensions(connection) -> None:
     """Load engine-matched binaries from the installed wheels, never INSTALL or a repository."""
     import duckdb  # lazy: data is optional; log creation works without DuckDB
 
+    from alphalattice.capabilities.domain_contracts.environment import (  # lazy: a lake
+        ducklake_extensions,
+    )
+    from alphalattice.capabilities.domain_contracts.project_layout import (  # lazy: a lake
+        installation,
+    )
+
     for name, quoted in ducklake_extensions():
         try:
             connection.execute(f"LOAD '{quoted}'").complete()
         except duckdb.Error as error:
-            kind = installation()
-            if (
-                kind == "wheel"
-                and os.name == "nt"
-                and "filename or extension is too long" in str(error).casefold()
-            ):
-                kind = "windows_wheel_long_path"
-            repair = EXTENSION_REPAIR[kind]
+            repair = EXTENSION_REPAIR[installation()]
             raise DataError(
                 f"The installed {name} extension could not load. {repair}",
                 code="data_layer.extension_unavailable",

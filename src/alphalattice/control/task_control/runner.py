@@ -8,6 +8,7 @@ second store (a graph checkpoint) holds a Task's progress.
 from __future__ import annotations
 
 import logging
+import os
 import re
 import sqlite3
 from collections.abc import Callable, Mapping
@@ -33,7 +34,7 @@ from alphalattice.capabilities.domain_contracts.source_identity import source_ro
 from alphalattice.capabilities.domain_contracts.spans import SpanLedger, collect
 from alphalattice.control.workspace_runtime.content_store import verified_array_read_scope
 from alphalattice.control.workspace_runtime.mutation_gate import carry_background
-from alphalattice.control.workspace_runtime.verified_facts import verified_file_scope
+from alphalattice.control.workspace_runtime.verified_facts import VerifiedRun, verified_file_scope
 from alphalattice.foundation.data_layer.history import held
 from alphalattice.kernel.clock import carry_observation, task_observation, utc_now
 from alphalattice.kernel.execution import (
@@ -66,6 +67,7 @@ from .child import (
 )
 from .contracts import (
     FAILURE_CODE_MAX_LENGTH,
+    START_REFUSALS,
     StageFailureCause,
     TaskEvidence,
     TaskExecution,
@@ -76,8 +78,10 @@ from .contracts import (
     TaskRecord,
     TaskSafeProjection,
     TaskStageReceipt,
+    TaskStartRefused,
     WorkItemDefinition,
     WorkItemLifecycle,
+    failure_code_from,
     task_last_seen,
 )
 from .registry import DuckDbTaskControlRegistry, TaskTransitionRejected
@@ -194,6 +198,45 @@ def _untyped_stage_cause(error: BaseException, *, detail: str = "") -> StageFail
     )
 
 
+WRITE_DENIED: Final = "workspace_runtime.write_denied"
+"""A stage's write the operating system refused (`denied_write`)."""
+
+
+def denied_write(error: BaseException) -> StageExecutionResult | None:
+    """Block a stage whose write the operating system refused, by its typed code, with the
+    refused operation and every path the refusal named, whole; None for any other error.
+
+    The operation is the function that made the refused call, read from the raising frame, and
+    the paths are the error's own, so the block says which write was refused where rather than
+    a message cut to a code's length. The cause keeps each path whole in its ``paths``; its
+    400-character ``detail`` always opens with the operation, and shows the paths' end when
+    they are longer than the rest of it.
+    """
+    if not isinstance(error, PermissionError) or error.filename is None:
+        return None
+    trace = error.__traceback__
+    while trace is not None and trace.tb_next is not None:
+        trace = trace.tb_next
+    named = ("unknown",)
+    if trace is not None:
+        module = trace.tb_frame.f_globals.get("__name__", "")
+        code = trace.tb_frame.f_code
+        named = (f"{module}.{code.co_qualname}".lstrip("."), code.co_name)
+    paths = tuple(
+        os.fsdecode(name) if isinstance(name, (str, bytes)) else str(name)
+        for name in (error.filename, error.filename2)
+        if name is not None
+    )
+    operation = named[0] if len(named[0]) <= 200 else named[1][:200]
+    detail = f"{operation}: {' -> '.join(paths)}"
+    if len(detail) > 400:
+        detail = f"{operation}: ...{' -> '.join(paths)[len(detail) - 397 :]}"
+    cause = _untyped_stage_cause(error).model_copy(update={"detail": detail, "paths": paths})
+    return StageExecutionResult(
+        StageDisposition.BLOCKED, failure_code=WRITE_DENIED, failure_cause=cause
+    )
+
+
 type _StageScope = Callable[[], AbstractContextManager[object]]
 
 
@@ -226,6 +269,8 @@ def _bounded_raise(
             raise
         if getattr(error, "failure_class", None) or attempt < REPEATED_STAGE_RAISES:
             raise
+        if (denied := denied_write(error)) is not None:
+            return denied
         _LOG.exception("a stage raised on attempt %s; it is blocked, not resumed", attempt)
         return StageExecutionResult(
             StageDisposition.BLOCKED,
@@ -243,6 +288,7 @@ def _spanned[T](
     phase: str,
     call: Callable[[], T],
     digests: StageDigests | None = None,
+    run: VerifiedRun | None = None,
 ) -> T:
     """Run one phase of a stage inside a span ledger and keep what it spent its time on (A4).
 
@@ -253,7 +299,7 @@ def _spanned[T](
         with (
             stage_digests(digests),
             source_role_acquisition(fresh=True),
-            verified_file_scope(fresh=True),
+            verified_file_scope(fresh=True, run=run),
             verified_array_read_scope(),
             collect((str(task_id), stage_id, phase)) as ledger,
         ):
@@ -504,6 +550,13 @@ class TaskHeartbeatReader:
             raise _StoreUnreadable("task_control.heartbeat_signal_invalid") from error
 
 
+def refused_for_good(error: BaseException) -> str | None:
+    """The code of a start its owner refused for good (`TaskStartRefused` with a code listed in
+    `START_REFUSALS`), which ends the queued Task; None for any other error, which may pass."""
+    code = failure_code_from(error)
+    return code if isinstance(error, TaskStartRefused) and code in START_REFUSALS else None
+
+
 class TaskControlRunner:
     """Execute the next admitted task; DuckDB remains the business authority."""
 
@@ -522,6 +575,8 @@ class TaskControlRunner:
         stage_gate: Callable[[TaskRecord], str | None] | None = None,
         stage_scope: Callable[[], AbstractContextManager[_StageScope]] | None = None,
         execution_timeout: float | None = None,
+        verified_run: VerifiedRun | None = None,
+        work_boundary: Callable[[], object] | None = None,
     ) -> None:
         """Bind the installed adapters, business authority and operational heartbeat owner.
 
@@ -542,6 +597,9 @@ class TaskControlRunner:
                 result: the Host's memory check).
             stage_scope: The Host's storage measurement. Serial stages each open their own
                 scope. A wider pool enters the scope yielded by one opening per invocation.
+            work_boundary: Called at each step with no item in flight, before the step reads
+                the Task's cancel, time limit and the Host's stop: the Host's lease may hand the
+                Task's cores to the Daily's Task here and return once they are back.
 
         Raises:
             ValueError: The heartbeat interval is not positive.
@@ -558,15 +616,21 @@ class TaskControlRunner:
         self.task_scope = task_scope
         self.stage_gate = stage_gate
         self.stage_scope = stage_scope
+        self.work_boundary = work_boundary
         self.execution_timeout = execution_timeout
         self.worker_instance_id = uuid4()
         # The runtime file's name names the heartbeat sidecar beside it; its folder keeps the
         # stages' spans.
         self._runtime_path = Path(runtime_path)
         self._heartbeat_store = _LogHeartbeatStore(heartbeat_store_path(self._runtime_path))
+        # The center's proofs its Tasks share: the session's run, or this runner's own.
+        self._owned_run = VerifiedRun() if verified_run is None else None
+        self._verified_run = verified_run or self._owned_run
 
     def close(self) -> None:
-        """Release what the runner holds between executions: nothing since W10's loop."""
+        """Release what the runner holds between executions: its own run's proofs, if any."""
+        if self._owned_run is not None:
+            self._owned_run.close()
 
     def run_next(
         self, *, expected_task_id: UUID | None = None, expected_task_hash: str | None = None
@@ -590,8 +654,21 @@ class TaskControlRunner:
             raise ValueError("task_control.queued_task_identity_mismatch")
         adapter = self._adapter(queued)
         with self.task_scope(queued) if self.task_scope else nullcontext():
+            try:
+                compatibility = adapter.compatibility(queued)
+            except ValueError as error:
+                if (code := refused_for_good(error)) is None:
+                    raise  # it may pass: left queued for the worker's retry
+                # Its owner refuses this start for good: the Task ends BLOCKED with the code,
+                # and whatever waits on it is answered at that end, not left on a queued Task.
+                return self.registry.refuse_start(
+                    task_id=queued.task_id,
+                    expected_task_hash=expected_task_hash or queued.record_hash,
+                    failure_code=code,
+                    observed_at=self._now(),
+                )
             started = self.registry.start_next(
-                compatibility=adapter.compatibility(queued),
+                compatibility=compatibility,
                 worker_instance_id=self.worker_instance_id,
                 observed_at=self._now(),
                 expected_task_id=queued.task_id,
@@ -678,6 +755,7 @@ class TaskControlRunner:
                                 work_item=definitions[item.stage_id],
                                 evidence=item.evidence,
                             ),
+                            run=self._verified_run,
                         )
                         if verified != item.evidence:
                             raise ValueError("verifier changed evidence identity")
@@ -829,6 +907,8 @@ class TaskControlRunner:
         """One step of the work board: claim what is ready, record what finished; go on or not."""
         registry = context.registry
         pool = context.pool
+        if not pool and self.work_boundary is not None:
+            self.work_boundary()  # no item in flight; the checks below follow its return
         task = registry.task(task_id)
         if task.lifecycle is TaskLifecycle.CANCEL_REQUESTED:
             raise ExecutionStopped(CANCELLED)
@@ -911,6 +991,7 @@ class TaskControlRunner:
                         context.stage_scope,
                     ),
                     digests,
+                    self._verified_run,
                 ),
             )
         if not pool:
@@ -1006,6 +1087,7 @@ class TaskControlRunner:
                         work_item=definition,
                         evidence=item.evidence,
                     ),
+                    run=self._verified_run,
                 )
             except ChildStartFailed:
                 raise
@@ -1075,6 +1157,7 @@ class TaskControlRunner:
                     evidence=result.evidence,
                 ),
                 digests,
+                run=self._verified_run,
             )
         finally:
             digests.close()
@@ -1162,6 +1245,7 @@ class _LogHeartbeatStore:
 
 
 __all__ = [
+    "WRITE_DENIED",
     "StageDisposition",
     "StageExecutionResult",
     "TaskControlRunner",
@@ -1169,6 +1253,7 @@ __all__ = [
     "TaskHeartbeatReader",
     "TaskHeartbeatReadout",
     "TaskLastSeen",
+    "denied_write",
     "heartbeat_store_path",
     "task_last_seen",
 ]

@@ -1,0 +1,20 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "alternative_evidence.analysis_policy",
+   "predecessor": "blake3:87969e3cb25ca1e0960df2384fb9b6ba17cf8d628a1ae9194c1b43c90fb69561",
+   "successor": "blake3:26b89da9fb6976d5510e380e68cd9d5a73b5cc299b82b99d18569a605f690ad5",
+   "change": "Apply each Analyst part budget in the shared answer screen",
+   "reason": "Ordinary answers retain the same defaults and split parts supply their assigned limits to the same screen."
+  },
+  {
+   "role": "alternative_evidence.decision_policy",
+   "predecessor": "blake3:766b872988bb1c9c94577832a95d4b86f2a533bef1fa02851afa05570de04aba",
+   "successor": "blake3:a349c629c7cb7f6b3b161f4365cc79fa341b45670dc88ba2c8ad02c5c71bfebf",
+   "change": "Apply each Analyst part budget in the shared answer screen",
+   "reason": "Ordinary answers retain the same defaults and split parts supply their assigned limits to the same screen."
+  }
+ ]
+}

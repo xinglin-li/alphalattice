@@ -61,6 +61,7 @@ from alphalattice.interface.local_application.cli_contract import (
     READ_VIEW,
     SESSION_LAUNCHES,
     SURFACE_USE,
+    WORKBENCH_OFFER,
     WORKSPACE_FROM,
     ClientRefusal,
     Outcome,
@@ -80,6 +81,7 @@ from alphalattice.interface.local_application.cli_contract import (
     join,
     offered_requests,
     operation_schema,
+    outcome_of,
     refusal_words,
     shell,
     terminal_serve_command,
@@ -256,9 +258,22 @@ class _SchemaParser(_Parser):
         return argparse.ArgumentParser.parse_known_args(self, args, namespace)
 
 
+_SUMMARY_NEEDS_OUTPUT: ContextVar[tuple[str, list[str]] | None] = ContextVar(
+    "summary_needs_output", default=None
+)
+"""The parser error a summary of stdin input raises and the line that repairs it: the same line,
+its input sent again, naming an unused file for the answer."""
+
+
 def _repair(parser: argparse.ArgumentParser, message: str) -> dict[str, Any]:
     """The repair a parser's error names, where one is certain (the review's F5)."""
     help_line = f"{parser.prog} --help"
+    if (needs := _SUMMARY_NEEDS_OUTPUT.get()) is not None and message == needs[0]:
+        return {
+            "repair": worded("read.summary_output_for_stdin"),
+            "corrected_command": needs[1],
+            "help": help_line,
+        }
     if (state := _PARSER_LINE.get()) is not None:
         root, arguments, _ = state
         token = _PARSER_LINE.set((root, arguments, True))
@@ -1103,7 +1118,7 @@ def schema(operation: str) -> dict[str, Any]:
     )
 
     required, allowed = _fields(operation)
-    noun, verb = next(name for name, ops in _commands().items() if operation in ops)
+    command = next((name for name, ops in _commands().items() if operation in ops), None)
     request = operation_schema(
         full_request_document().model_json_schema(),
         ["operation", *sorted(allowed)],
@@ -1116,11 +1131,13 @@ def schema(operation: str) -> dict[str, Any]:
         **request,
     }
     shown = command_table()["positional"].get(operation)
+    invocation = f"alphalattice {' '.join(command)}{' <id>' if shown else ''}" if command else None
     answer = ANSWERS.get(operation)
     written = _WRITTEN_BY.get(operation)
     lines = [
-        f"# {operation}: alphalattice {noun} {verb}{' <id>' if shown else ''}, or this file "
-        "with alphalattice request --file <file>",
+        f"# {operation}: {invocation}, or this file with alphalattice request --file <file>"
+        if invocation
+        else f"# {operation}: sent by a composed client flow",
         *([f"# Its declaration is written elsewhere: {written}."] if written else []),
         f"operation: {operation}",
     ]
@@ -1132,7 +1149,7 @@ def schema(operation: str) -> dict[str, Any]:
             lines.append(f"# {name}:  # optional; {kinds}")
     return {
         "operation": operation,
-        "command": f"alphalattice {noun} {verb}{' <id>' if shown else ''}",
+        **({"command": invocation} if invocation else {}),
         "required": sorted(required),
         "allowed": sorted(allowed),
         **request,
@@ -1676,6 +1693,7 @@ def main(
     """Run one command line and print its envelope; the invocation is one span, ended at the
     Host its requests reached with its exit code (`_command_line` runs the line)."""
     scope = call_span.CALL.set(None)
+    workbench = WORKBENCH_OFFER.set({})
     code = 1  # what Python exits with when the line raises
     try:
         with composing(__name__):
@@ -1694,6 +1712,7 @@ def main(
     finally:
         call_span.end(cli_invocation.environment(), code, reached=code != EXIT_CODES["NO_HOST"])
         call_span.CALL.reset(scope)
+        WORKBENCH_OFFER.reset(workbench)
 
 
 def _command_line(
@@ -2337,7 +2356,7 @@ def _bind(args: argparse.Namespace, started: float) -> int:
     bridge reads and every later command of the session, or of its own specialists,
     finds from any folder of its project."""
     from alphalattice.interface.local_application import client  # lazy: bind through the Host
-    from alphalattice.interface.local_application.native_bridge import (
+    from alphalattice.interface.local_application.native_bridge import (  # lazy: its own bridge
         NativeBridgeError,
         session_project,
     )
@@ -2360,7 +2379,14 @@ def _bind(args: argparse.Namespace, started: float) -> int:
         return _refused("local_client.session_unnamed", started)
     host, _session_id = session
     try:
-        project = session_project(cli_invocation.cwd(), host)
+        try:
+            project = session_project(cli_invocation.cwd(), host)
+        except NativeBridgeError as error:
+            if host != "codex" or str(error) != "native_bridge.project_declaration_missing":
+                raise
+            # Its sandbox protects `.codex`: the Host keeps this bind, and its usage choice, in
+            # the workspace's own folder, where its first research request would bind it.
+            project = cli_invocation.cwd()
         bound = transport.bind_native_session(project, usage=args.usage)
     except NativeBridgeError as error:
         return _refused(f"local_client.session_bind_refused:{error}", started)
@@ -2477,12 +2503,19 @@ def _summary_source(parser: _Parser, args: argparse.Namespace) -> tuple[str, ...
             "choices",
         )
     )
-    if getattr(args, "output", None) is None and not pure and not stdin:
-        args.view = None  # a change's summary is its answer: nothing larger is saved to point to
+    dispatch = operations == ("ANALYST_READS_SET",)
+    if getattr(args, "output", None) is None and not (pure or stdin or dispatch):
+        args.view = None  # other changes print their answer when nothing larger is saved
         return ()
     if getattr(args, "output", None) is None and stdin:
         READ_VIEW.set(("summary", (), summary_display))
-        parser.error(str(worded("read.summary")).format(pointer="--output PATH"))
+        saved, number = Path("answer.json").resolve(), 1
+        while saved.exists():
+            saved, number = saved.with_name(f"answer-{number}.json"), number + 1
+        needs = str(worded("read.summary_only")).format(pointer="--output PATH")
+        line = [*command_prefix(), *args.command_line, "--output", str(saved)]
+        _SUMMARY_NEEDS_OUTPUT.set((needs, line))
+        parser.error(needs)
     return (*command_prefix(), *args.command_line) if pure and not stdin else ()
 
 
@@ -2516,6 +2549,9 @@ def _command(
                     )
                     if getattr(args, switch)
                 ),
+                # the launcher prints in this line's language, in any process it runs in
+                "--lang",
+                ANSWER_LANGUAGE.get(),
             ]
         )
     common = {
@@ -2546,6 +2582,22 @@ def _command(
 
     note_loaded(client.__name__)
 
+    if getattr(args, "client_command", None) == ("workbench", "link"):
+        transport = client.LocalResearchClient(Path(args.workspace), timeout=args.request_timeout)
+        answer = transport.workbench_link()
+        outcome = outcome_of(answer)
+        print(
+            answer_json(
+                envelope(
+                    operation="WORKBENCH_LINK",
+                    outcome=outcome,
+                    body=answer,
+                    elapsed_seconds=time.perf_counter() - started,
+                    **_saved(args, answer),
+                )
+            )
+        )
+        return EXIT_CODES[outcome]
     if hasattr(args, "client_command"):
         return client.run(
             argparse.Namespace(**common, format="json", **_client_fields(parser, args))

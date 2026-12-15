@@ -1,7 +1,32 @@
 # Upgrading AlphaLattice
-Last checked: 2026-12-08 against 0.2.12
+Last checked: 2026-12-08 against 0.2.13
+
+## Upgrade from 0.2.12
+
+0.2.13 opens a 0.2.12 or 0.2.11 data root and research workspace in place.
+Use these steps for either version.
+
+1. Back up your agent project's `.alphalattice/user/` folder and record the
+   absolute paths of your data root and workspace.
+2. Run `host stop` through the existing release's launcher with those paths.
+   For an isolated wheel, keep the old `uvx` prefix and replace `serve` and its
+   options with `host stop`. Wait for the Host to release the workspace.
+3. For a wheel, copy the 0.2.13 command for your shell from
+   [Install and start](install.md#start-alphalattice-0213). Keep the wheel,
+   requirements and overrides from that command. In PowerShell, replace
+   `Join-Path $PWD.Path 'alphalattice-data'` with the quoted absolute path of
+   your data root. In Bash, replace `"$PWD/alphalattice-data"` with the quoted
+   data-root path. In either shell, replace `./alphalattice-workspace` with the
+   quoted absolute path of your workspace. Run the whole line with those
+   substitutions and keep its launcher prefix for later commands.
+
+   For a source checkout, follow [Source checkout](#source-checkout) to update
+   to 0.2.13. Start it with the updated checkout's launcher on the same data
+   root and workspace.
 
 ## Upgrade from 0.2.11
+
+**Historical: 0.2.11 or 0.2.10 to 0.2.12.**
 
 0.2.12 opens a 0.2.11 or 0.2.10 data root and research workspace in place.
 Use these steps for either version.
@@ -10,8 +35,8 @@ Use these steps for either version.
    workspace's absolute path.
 2. Stop the existing Host with `alphalattice host stop` and wait until it has
    released the workspace.
-3. Install 0.2.12 with Python 3.14 as [Getting started](getting-started.md)
-   describes. Keep the same `ALPHALATTICE_DATA_ROOT` or `--data-root`, and start
+3. Install the wheel from the [0.2.12 release](https://github.com/xinglin-li/alphalattice/releases/tag/v0.2.12) with Python 3.14.
+   Keep the same `ALPHALATTICE_DATA_ROOT` or `--data-root`, and start
    the Host on the same workspace:
 
    ```powershell
@@ -41,25 +66,23 @@ the next section describes.
 
 ## Start with fresh data on 0.2.10
 
-Starting with 0.2.10, AlphaLattice opens only data in its BLAKE3 format. Keep your earlier data root,
-workspace and backups together with the original release. Use that release to
-read the records or restore those backups.
+Starting with 0.2.10, AlphaLattice opens only data in its BLAKE3 format. To use
+0.2.13 from a pre-0.2.10 release, keep the earlier data root, workspace and
+backups together with the original release for reads and restores.
 
 1. Back up your project's `.alphalattice/user/` and record the earlier workspace
-   and data-root paths. Stop your own Host with `alphalattice host stop` and wait
-   for it to release its workspace if you are replacing that installation.
-2. Follow the [0.2.12 installation instructions](install.md) with Python 3.14.
-3. Set `ALPHALATTICE_DATA_ROOT` to the absolute path of a fresh data root in
-   the shell where you launch the Host. You can also give the absolute path
-   through the global `--data-root` option. With that root selected, use a
-   new workspace. From the new project folder, run:
-
-   ```powershell
-   alphalattice --workspace "workspaces/new-research" serve --no-browser --detach
-   ```
-
-   Keep that data-root selection for follow-up commands or use the Host's offered
-   commands. Begin first use in the new workspace.
+   and data-root paths. If replacing a running installation, use its existing
+   launcher and those paths to run `host stop`. Wait for the Host to release
+   its workspace.
+2. Choose a fresh data root and a new workspace. For a wheel, take your shell's
+   pinned 0.2.13 launcher from [Install and start](install.md#start-alphalattice-0213).
+   If its default pair is fresh, run it as shown. Otherwise substitute both
+   fresh absolute paths in that same invocation, using the shell-specific
+   substitutions above. Run the resulting command once and keep its prefix for
+   follow-up commands. For a source checkout, follow the
+   [checkout startup](getting-started.md#first-run-from-a-source-checkout) with
+   the fresh root and new workspace.
+3. Begin first use in the new workspace.
 
 An earlier data root is refused as `data_layer.schema_mismatch`, an earlier
 workspace as `research_workspace.manifest_before_blake3`, and an earlier backup
@@ -83,15 +106,13 @@ cover installation requirements and setup repairs.
 1. Back up your agent project's `.alphalattice/user/` folder to a safe location
    outside the installation. It holds your lessons, corrections and local guide
    additions; releases do not overwrite it.
-2. Write down your research workspace's absolute path. Keep that workspace and
-   its data; a relative path can select a different folder after you change
-   installation directories.
-3. Stop the Host serving that workspace with `alphalattice host stop`. Name the
-   saved workspace path explicitly if your session is not bound to it:
-
-   ```powershell
-   alphalattice --workspace "<existing-workspace-path>" host stop
-   ```
+2. Write down the absolute paths of your research workspace and data root. A
+   relative path can select a different folder after you change installation
+   directories.
+3. Stop the Host through the launcher of the release it is serving. Keep the
+   saved absolute workspace path and data-root selection in the invocation.
+   For an isolated wheel, keep that release's `uvx` prefix, including its wheel,
+   runtime requirements and overrides. Replace `serve` and its options with `host stop`.
 
    The Host stops Tasks at safe points and retains completed work for resumption.
    Task status remains readable while it stops. Wait until it has released the
@@ -105,76 +126,28 @@ From your existing checkout's root, get the new source:
 git pull
 ```
 
-To select a particular release instead, use `git checkout <release-tag>`, replacing
-the placeholder with that release's published tag. Then install its locked
-dependencies and run the doctor:
-
-```powershell
-uv sync --locked --all-extras
-uv run python -m alphalattice.interface.local_application.native_setup doctor
-```
-
-Follow the doctor's missing setup items and the repair commands it returns.
-This can include rebuilding the Workbench and refreshing the installed command's
-locked runtime. [Getting started](getting-started.md#first-run-from-a-source-checkout)
-explains those repairs and their permissions.
-
-If the doctor calls for agent-project configuration, run it from the same root:
-
-```powershell
-uv run python -m alphalattice.interface.local_application.native_setup configure --host claude-code
-```
-
-Use `--host codex` for Codex. In a shell outside an agent session,
-give the doctor the same host choice; otherwise its fallback is Codex. Read the
-files named in `continue_here` to continue in the same session. Configuration
-refuses to overwrite different files; follow its answer if it refuses.
-Run the doctor again after repairs or configuration.
+To select a particular release, use `git checkout <release-tag>` with its
+published tag. Then follow the locked sync, doctor, and configuration steps in
+[First run from a source checkout](getting-started.md#first-run-from-a-source-checkout)
+through step 4. Continue with your saved workspace below.
 
 ## Release wheel
 
-Download the new release's wheel to a separate installation directory. Extract
-the locked requirements and resolver overrides from that same wheel, as in the
-[operating reference](../../.agents/skills/alphalattice-research/references/operating.md#setup-and-launch).
-To build the wheel from a checkout, run these commands in its root:
-
-```powershell
-uv run python scripts/build_local_web_ui.py --product
-uv build --wheel
-```
-
-The installation commands below apply to that wheel or a release that declares
-Python 3.14. Replace `<version>` with the wheel's version in both commands.
-For the published 0.2.9 wheel, use its declared Python series, `--python 3.12`.
-The wheel must contain both runtime files:
+Download the replacement wheel to a separate installation directory. Replace
+`<version>` with its version. Use the Python series declared by the wheel, such
+as `--python 3.12` for the published 0.2.9 wheel. Extract the requirements and
+resolver overrides from that same wheel. The replacement command uses
+`--force` to replace the existing tool installation.
 
 ```powershell
 python -c "from zipfile import ZipFile; from pathlib import Path; wheel = ZipFile('alphalattice-<version>-py3-none-any.whl'); Path('alphalattice-runtime-requirements.txt').write_bytes(wheel.read('alphalattice/_runtime/config/release/runtime-requirements.txt')); Path('alphalattice-runtime-overrides.txt').write_bytes(wheel.read('alphalattice/_runtime/config/release/runtime-overrides.txt'))"
 uv tool install --force --compile-bytecode --python 3.14 ./alphalattice-<version>-py3-none-any.whl --with-requirements alphalattice-runtime-requirements.txt --constraints alphalattice-runtime-requirements.txt --overrides alphalattice-runtime-overrides.txt
 ```
 
-`--force` replaces the previous tool installation. To switch between the wheel
-and source-checkout installation methods, first run `uv tool uninstall alphalattice`,
-as the operating reference describes.
-
-Run the new tool's doctor against your existing agent project. Replace
-`<agent-project>` with that folder's path:
-
-```powershell
-$toolDir = uv tool dir
-& "$toolDir/alphalattice/Scripts/python.exe" -m alphalattice.interface.local_application.native_setup --project "<agent-project>" doctor --host claude-code
-```
-
-If the doctor calls for configuration, use the same interpreter and project:
-
-```powershell
-& "$toolDir/alphalattice/Scripts/python.exe" -m alphalattice.interface.local_application.native_setup --project "<agent-project>" configure --host claude-code
-```
-
-Use `--host codex` for Codex. On macOS and Linux the interpreter is
-`bin/python` rather than `Scripts/python.exe`; see [Getting started](getting-started.md#release-wheel)
-for platform requirements. Follow any setup repairs, read `continue_here` after
-configuration and run the doctor again.
+To switch between the wheel and checkout methods, first run
+`uv tool uninstall alphalattice`. Follow the doctor and configuration steps
+under [Release wheel](getting-started.md#release-wheel) with your existing
+agent project, then continue with your saved workspace below.
 
 ## Continue your daily update
 

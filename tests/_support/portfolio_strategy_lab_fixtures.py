@@ -84,11 +84,8 @@ def fake_host(monkeypatch: pytest.MonkeyPatch) -> Any:
             raw = state.raw if state.raw is not None else json.dumps(answer).encode("utf-8")
             return answer, raw
 
-        def selected_url(self, *_args: Any) -> None:
-            return None
-
-        def navigation(self, *_args: Any) -> dict[str, str]:
-            return {}
+        def request(self, document: Any, **_: Any) -> dict[str, Any]:
+            return self.exchange(document)[0]
 
     monkeypatch.setattr(client, "LocalResearchClient", Host)
     return state

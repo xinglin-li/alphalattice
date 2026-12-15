@@ -1,0 +1,27 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "product_host.conditional_decision_advancement",
+   "predecessor": "blake3:f39112c756c6c5caace75cf3b703d9516a4eaceb30f3c65e8764714254e37b77",
+   "successor": "blake3:5f2641f07f18d256356a8c3f630c087aefdfe9f7d3c6fa8c704c8415d1266cbd",
+   "change": "Research steps in one session reread each saved result only once",
+   "reason": "The canonical development replay returned ALL EQUAL. The holder proves a session's Tasks and requests share one validated model per unchanged file version, an ordinary read keeps the proved bytes while the same file stands at the name, and full proof reads and refuses a changed one."
+  },
+  {
+   "role": "product_host.portfolio_updates",
+   "predecessor": "blake3:ad9ea6b0e45238dc34f329045e1131691de998a6bb2b2898efaf68f081fc9820",
+   "successor": "blake3:3049eb8ab8ba4d7cbce4037741fcf0ca057bc4162a6ca34cfdf050fa0f2392cc",
+   "change": "Research steps in one session reread each saved result only once",
+   "reason": "The canonical development replay returned ALL EQUAL. The holder proves a session's Tasks and requests share one validated model per unchanged file version, an ordinary read keeps the proved bytes while the same file stands at the name, and full proof reads and refuses a changed one."
+  },
+  {
+   "role": "product_host.strategy_calibration",
+   "predecessor": "blake3:664396a6bc7daf05b21fcdb3ea8a25a5e9f9cf40fc8a6f2232bfae67c6d3ccaf",
+   "successor": "blake3:0ee64fa5dc61e450b88917d85c14bd4040ce743d7afa22808b160cf9650b1c30",
+   "change": "Research steps in one session reread each saved result only once",
+   "reason": "The canonical development replay returned ALL EQUAL. The holder proves a session's Tasks and requests share one validated model per unchanged file version, an ordinary read keeps the proved bytes while the same file stands at the name, and full proof reads and refuses a changed one."
+  }
+ ]
+}

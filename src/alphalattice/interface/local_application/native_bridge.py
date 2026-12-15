@@ -1590,11 +1590,6 @@ def session_setup(project: Path, session: tuple[str, str] | None) -> dict[str, A
             binding = None
         answer = attachment_preflight(project, binding, session[0])
     answer.update({k: item for k, item in agent_setup().items() if item["present"] is False})
-    if session is not None and session[0] == "codex":
-        trust = codex_project_trust(
-            project, cli_invocation.environment()
-        )  # missing gates; unknown never does
-        answer.update({} if trust["present"] is True else {"project_trust": trust})
     return answer
 
 
@@ -1654,16 +1649,18 @@ def declaration_setup(project: Path, host: str) -> list[str]:
         host: The host whose declaration is missing.
 
     Returns:
-        This host's configure of the project, with the product's own interpreter, then the bind
-        run from it.
+        This host's configure of the project, with the product's own interpreter, then a Host
+        serving the workspace (the bind is sent to one; one already serving answers so), then
+        the bind run from it.
     """
     checkout = resolve_playpen_root(Path(__file__))
     python = checkout / ".venv" / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
     python = python if (checkout / "pyproject.toml").is_file() else Path(sys.executable)
     module = "alphalattice.interface.local_application.native_setup"
     configure = [str(python), "-m", module, "--project", str(project), "configure", "--host", host]
-    bind = [*cli_invocation.command_prefix(), "--workspace", "<dir>", "session", "bind"]
-    return [join(configure, shell()), join(bind, shell())]
+    named = [*cli_invocation.command_prefix(), "--workspace", "<dir>"]
+    serve, bind = [*named, "serve", "--no-browser", "--detach"], [*named, "session", "bind"]
+    return [join(configure, shell()), join(serve, shell()), join(bind, shell())]
 
 
 AUTOBIND_ROOT = Path("runtime") / "native-sessions"
@@ -1721,9 +1718,8 @@ def session_binding(
     return None if held is None else (root, held)
 
 
-SETUP_GATE: Final = ("installed_leg", "retrieval_runtime", "project_trust")
-"""The setup a first use opens nothing without: the command its specialists run, the runtime,
-and on Codex the project's trust, without which Codex loads none of its specialists."""
+SETUP_GATE: Final = ("installed_leg", "retrieval_runtime")
+"""The setup a first use opens nothing without: the specialists' command and runtime."""
 
 
 def setup_missing_words() -> str:
@@ -1762,8 +1758,35 @@ def setup_reading(
     missing project binding.
     """
     answer = session_setup(project, session)
-    if answer.get("failure_code") and session and session_binding(None, workspace, session):
+    if session is None or not (failure := answer.get("failure_code")):
+        return answer
+    if session_binding(None, workspace, session):
         notice = binding_notice("BOUND_IN_WORKSPACE")
-        kept = {k: v for k, v in answer.items() if k in SETUP_GATE}
-        answer = {"status": notice["status"], **notice, **kept, "session_binding": notice}
-    return answer
+    elif session[0] == "codex" and failure == "native_bridge.project_declaration_missing":
+        notice = first_request_binding()
+    else:
+        return answer
+    kept = {k: v for k, v in answer.items() if k in SETUP_GATE}
+    return {**notice, **kept, "session_binding": notice}
+
+
+def first_request_binding() -> dict[str, str]:
+    """A Codex Session whose project holds no declaration (its sandbox protects `.codex`): the
+    served Host binds it in the workspace on its first research request, so its one step is
+    research naming its workspace. The configure, detached serve and bind its sandbox refuses are
+    not offered; the 12-14 Luna lead ran each and met each refusal on both days."""
+    return {
+        "status": "BIND_ON_FIRST_RESEARCH_REQUEST",
+        "detail": str(worded("native_bridge.bind_on_first_research_request")),
+    }
+
+
+def codex_preflight(preflight: dict[str, Any]) -> dict[str, Any]:
+    """A Codex Session's preflight (`attachment_preflight`): with no project declaration, the
+    `first_request_binding` notice in place of the refusal and its setup steps, so no reader
+    counts the refusal it replaces; any other failure keeps its own refusal."""
+    if preflight.get("failure_code") != "native_bridge.project_declaration_missing":
+        return preflight
+    refusal = {"failure_code", "commands", "next_action", "detail"}
+    kept = {k: v for k, v in preflight.items() if k not in refusal}
+    return {**kept, **first_request_binding()}

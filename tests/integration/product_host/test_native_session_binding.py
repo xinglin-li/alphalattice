@@ -8,6 +8,7 @@ import re
 import shlex
 import sys
 import threading
+import urllib.request
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -24,6 +25,8 @@ from alphalattice.interface.local_application.native_bridge import (
     BINDING_NAME,
     NativeBridgeError,
     NativeResearchBinding,
+    autobind_root,
+    setup_reading,
 )
 from alphalattice.interface.local_application.native_setup import (
     PROJECT_DECLARATION_NAME,
@@ -33,7 +36,7 @@ from alphalattice.interface.local_application.native_setup import (
 )
 from alphalattice.interface.local_application.request_offers import join, shell
 from tests.portfolio_strategy_lab.cli_support import _agent_project, _session_cli
-from tests.portfolio_strategy_lab.host_requests import _json
+from tests.portfolio_strategy_lab.host_requests import _json, _request
 from tests.portfolio_strategy_lab.local_web_support import _manifest, _resolved, _Resolver
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -141,7 +144,7 @@ def _session(monkeypatch, host: str, session: str | None = "fixture-parent") -> 
 
 @pytest.mark.parametrize("host", ("codex", "claude-code"))
 def test_session_bind_uses_the_host_writer_and_never_claims_attachment(
-    live, monkeypatch, capsys, host
+    live, monkeypatch, capsys, host, tmp_path
 ):
     project = _project(live, host)
     _session(monkeypatch, host)
@@ -158,15 +161,31 @@ def test_session_bind_uses_the_host_writer_and_never_claims_attachment(
         return opening(path, mode, *args, **kwargs)
 
     monkeypatch.setattr(Path, "open", agent_cannot_write)
+    output = tmp_path / "bind-answer.json"
     assert (
         cli.main(
-            ["--lang", "zh", "--workspace", str(live.workspace), "session", "bind"],
+            [
+                "--lang",
+                "zh",
+                "--workspace",
+                str(live.workspace),
+                "session",
+                "bind",
+                "--output",
+                str(output),
+            ],
             serve=lambda _: 99,
         )
         == 0
     )
     answer = json.loads(capsys.readouterr().out)
     assert answer["status"] == "BOUND"
+    offered = "workbench" in answer
+    assert offered, "Session bind omitted the top-level Workbench offer"
+    launch = answer["workbench"]["launch_url"]
+    assert [_launch_status(launch) for _ in "ab"] == [303, 403]
+    assert "workbench" not in json.loads(output.read_bytes())
+    assert launch.encode() not in output.read_bytes()
     assert answer["detail"]
     assert answer["data"]["project"] == str(project)
     # No hook exists to trust or attach: the answer claims neither.
@@ -257,6 +276,14 @@ def test_host_bind_refuses_unadmitted_paths_and_session_fields(live, monkeypatch
         _session(monkeypatch, host, None)
         expected = "local_client.session_unnamed"
     answer, _ = LocalResearchClient(live.workspace)._exchange("/api/client/session/bind", payload)
+    if (host, problem) == ("codex", "marker_missing"):
+        # A Codex project its sandbox keeps from declaring: the bind is kept in the workspace's
+        # own folder, where its first research request would bind it, never the named path.
+        assert answer["session_binding"]["status"] == "BOUND_IN_WORKSPACE", answer
+        kept = autobind_root(live.workspace)
+        assert NativeResearchBinding.read(kept, session=(host, "fixture-parent")) is not None
+        assert not (project / ".codex" / BINDING_NAME).exists()
+        return
     assert answer["status"] == "REFUSED"
     assert answer["failure_code"] == expected
     assert answer.get("error_info", {}).get("reason") == expected
@@ -762,12 +789,18 @@ def test_a_fresh_clone_binds_a_workspace_kept_outside_it_after_the_documented_co
     asked = client.request({"operation": "SESSION_USAGE_READ"})
     assert asked["status"] == "READ"
     assert [session["host"] for session in asked["sessions"]] == [host]
-    # A project that declares nothing is not admitted for an outside workspace.
+    # A project that declares nothing is not admitted for an outside workspace: a Codex Session,
+    # whose sandbox keeps it from declaring, is kept in the workspace's own folder instead.
     plain = tmp_path / "undeclared"
     (plain / ".codex").mkdir(parents=True)
     _session(monkeypatch, host, "fixture-other")
-    refused = client.bind_native_session(plain)
-    assert refused["failure_code"] == "native_bridge.project_declaration_missing"
+    answered = client.bind_native_session(plain)
+    if host == "codex":
+        assert answered["session_binding"]["status"] == "BOUND_IN_WORKSPACE", answered
+        kept = autobind_root(live.workspace)
+        assert NativeResearchBinding.read(kept, session=(host, "fixture-other")) is not None
+    else:
+        assert answered["failure_code"] == "native_bridge.project_declaration_missing"
     assert not (plain / ".codex" / BINDING_NAME).exists()
 
 
@@ -971,11 +1004,14 @@ def test_only_a_person_turns_usage_reading_off_and_then_nothing_is_read(
     assert (large["analyst_reads"], large["answered_for"]) == ("IN_SESSION", 4)
 
 
-@pytest.mark.parametrize("host", ("codex", "claude-code"))
+@pytest.mark.parametrize(
+    ("host", "declared"),
+    [("codex", True), ("claude-code", True), pytest.param("codex", False, id="codex-undeclared")],
+)
 def test_a_session_that_opens_a_goal_here_is_bound_without_a_separate_step(
-    live: LocalPortfolioWebSession, monkeypatch, host
+    live: LocalPortfolioWebSession, monkeypatch, capsys, host, tmp_path, declared
 ) -> None:
-    """A session that opens a goal here is bound without a separate step."""
+    """An authenticated request binds to the project or the active workspace."""
     declaration = {
         "title": "A study",
         "objective": "Does the signal survive costs?",
@@ -984,23 +1020,46 @@ def test_a_session_that_opens_a_goal_here_is_bound_without_a_separate_step(
         "deliverables": [{"deliverable_id": "result", "kind": "RESULT", "description": "It"}],
     }
 
-    project = _project(live, host)
+    project = _project(live, host) if declared else live.workspace.parent
+    root = project if declared else autobind_root(live.workspace)
     _session(monkeypatch, host)
-    assert NativeResearchBinding.read(project, session=(host, "fixture-parent")) is None
+    session = (host, "fixture-parent")
+    if not declared:
+        monkeypatch.chdir(project)
+        offered = setup_reading(project, live.workspace, session)
+        assert offered["status"] == "BIND_ON_FIRST_RESEARCH_REQUEST"
+        assert "commands" not in offered
+        # Its explicit bind is kept where its first research request would bind it, with its
+        # usage choice, never refused to configure first (the 12-14 Luna lead met that refusal
+        # on both days and configured a folder of its own); the opt-out holds from then on.
+        line = ["--workspace", str(live.workspace), "session", "bind", "--usage", "off"]
+        assert cli.main(line, serve=lambda _: 99) == 0
+        asked = json.loads(capsys.readouterr().out)
+        assert asked["status"] == "BOUND" and asked["failure_code"] is None, asked
+        assert asked["next_action"] == "NAME_THE_WORKSPACE_ON_EACH_COMMAND", asked
+        chosen = NativeResearchBinding.read(root, session=session)
+        assert chosen is not None and chosen.usage == "OFF"
+    else:
+        assert NativeResearchBinding.read(root, session=session) is None
     client = LocalResearchClient(live.workspace)
     opening = {"operation": "GOAL_OPEN", "goal_declaration": declaration}
     opened = client.request(opening)
     assert opened["status"] == "GOAL_SAVED", opened
-    binding = NativeResearchBinding.read(project, session=(host, "fixture-parent"))
+    binding = NativeResearchBinding.read(root, session=session)
     assert binding is not None and binding.workspace == live.workspace.resolve()
-    assert binding.usage == "READ"
-    record = binding.record_path(project).read_bytes()
+    assert binding.usage == ("READ" if declared else "OFF")
+    if not declared:
+        assert setup_reading(project, live.workspace, session)["status"] == "BOUND_IN_WORKSPACE"
+        assert not (project / ".codex").exists()
+    record = binding.record_path(root).read_bytes()
     again = client.request({**opening, "goal_declaration": {**declaration, "title": "Another"}})
     assert again["status"] == "GOAL_SAVED", again
-    assert binding.record_path(project).read_bytes() == record
-    # Startup opens once; ordinary repeats offer none; a sealed Goal opens its own view.
-    offered = opened["workbench"]
+    assert binding.record_path(root).read_bytes() == record
+    # Startup opens once, on the Session's first answer (an explicit bind's, where it bound
+    # first); ordinary repeats offer none; a sealed Goal opens its own view.
+    offered = (opened if declared else asked)["workbench"]
     assert offered["next_action"] == "OPEN_THE_WORKBENCH" and "workbench" not in again
+    assert declared or "workbench" not in opened
     assert offered["launch_url"].startswith(live.url.rstrip("/") + "/launch?key=")
     assert [_launch_status(offered["launch_url"]) for _ in "ab"] == [303, 403]
     done = dict(again["next_requests"]["submit"])
@@ -1019,9 +1078,47 @@ def test_a_session_that_opens_a_goal_here_is_bound_without_a_separate_step(
     assert closed["workbench"]["goal_hash"] == closed["goal_hash"]
     assert [_launch_status(link) for _ in "ab"] == [303, 403]
     _session(monkeypatch, host, "fixture-other")
-    other = client.request({"operation": "GOAL_LIST"})
+    monkeypatch.chdir(project)
+    path = tmp_path / "goal.json"
+    path.write_text(json.dumps(declaration), encoding="utf-8")
+    assert (
+        cli.main(
+            [
+                "--workspace",
+                str(live.workspace),
+                "--view",
+                "summary",
+                "goal",
+                "open",
+                "--file",
+                str(path),
+            ],
+            serve=lambda _: 99,
+        )
+        == 0
+    )
+    other = json.loads(capsys.readouterr().out)
+    assert other["status"] == "GOAL_SAVED"
     assert other["workbench"]["launch_url"] != offered["launch_url"]
     assert "workbench" not in client.request({"operation": "GOAL_LIST"})
+
+    # A person outside a native Session can ask this same Host again after spending an offer.
+    _session(monkeypatch, host, "")
+    command = ["--workspace", str(live.workspace), "workbench", "link"]
+    seen = set()
+    for _ in range(2):
+        assert cli.main(command, serve=lambda _: 99) == 0
+        link = json.loads(capsys.readouterr().out)["workbench"]["launch_url"]
+        assert link.startswith(live.url.rstrip("/") + "/launch?key=") and link not in seen
+        seen.add(link)
+        browser = urllib.request.build_opener(urllib.request.HTTPCookieProcessor())
+        with browser.open(link, timeout=10) as opened:
+            assert opened.status == 200
+        with browser.open(live.url.rstrip("/") + "/api/session", timeout=10) as session:
+            assert session.status == 200
+        assert _launch_status(link) == 403
+    for path_ in ("/launch", "/api/session"):
+        assert _request(live, path_, token=None, cookie=None)[0] == 403
 
 
 def _launch_status(url: str) -> int:

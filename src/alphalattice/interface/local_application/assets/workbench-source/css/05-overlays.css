@@ -120,7 +120,8 @@ body[data-page] .menu-row .menu-segments [data-control="segment"] { min-height: 
    an action menu keeps the neutral fill. */
 :is(.picker-pop, .choice-list) .menu-row { white-space: nowrap; overflow-wrap: normal; min-width: 0; max-width: 100%; } /* a grid item shrinks only when told to */
 .picker-pop .menu-row { min-width: max-content; max-width: none; }
-:is(.picker-pop, .choice-list) .picker-option { content-visibility: auto; contain-intrinsic-block-size: auto var(--row-dense); }
+.choice-list .picker-option { content-visibility: auto; contain-intrinsic-block-size: auto var(--row-dense); }
+.picker-pop .picker-option { content-visibility: visible; } /* an open list's rows draw whole: a skipped row sizes as empty, so the list it widens cuts its widest title; PICKER_WINDOW bounds the rows drawn */
 :is(.picker-pop, .choice-list) .menu-words { display: flex; align-items: center; gap: 0; min-width: 0; flex: 1 1 auto; } /* The words keep their content basis so a squeeze reaches the checkmark and metadata before the title. */
 :is(.picker-pop, .choice-list) .menu-words > strong { display: block; flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: var(--weight-label); }
 :is(.picker-pop, .choice-list) .menu-words > strong > .icon { vertical-align: middle; margin-right: var(--space-2); }
@@ -129,7 +130,6 @@ body[data-page] .menu-row .menu-segments [data-control="segment"] { min-height: 
 .picker-trigger.picker-chip > .picker-trigger-label { display: inline-flex; align-items: center; gap: var(--space-2); min-width: 0; } /* the chip's label, its divider, its value */
 :is(.picker-pop, .choice-list) .picker-option:is(:hover, :focus-visible) { background: var(--fill-highlight); }
 .picker-pop.measuring .menu-list { width: max-content; max-width: none; }
-.picker-pop.measuring .picker-option { content-visibility: visible; }
 .picker-pop.measuring .menu-words > small { display: none; }
 :is(.picker-pop, .choice-list) .menu-check { width: auto; flex: 0 999999 var(--icon-size); min-width: var(--icon-xs); overflow: visible; }
 /* Below 640 the list is a sheet from the foot (Apple's), never a squeezed list. */

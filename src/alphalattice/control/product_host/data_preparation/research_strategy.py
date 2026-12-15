@@ -303,10 +303,11 @@ def _contract(plan: ResearchStrategyPlan, caller: str):  # type: ignore[no-untyp
             "no fit, book or current activation."
         ),
     )
+    workflow_hash = canonical_hash((STAGE,))
     workflow = ResearchPlan.create(
         goal_hash=goal.goal_hash,
-        workflow_definition_hash=canonical_hash((STAGE,)),
-        verifier_catalog_hash=canonical_hash((STAGE,)),
+        workflow_definition_hash=workflow_hash,
+        verifier_catalog_hash=workflow_hash,
         work_items=(
             WorkItemDefinition.create(
                 stage_id=STAGE,

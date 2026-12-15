@@ -1,4 +1,8 @@
-"""Complete-fold out-of-sample evidence for Factor Research."""
+"""Complete-fold out-of-sample evidence for the selected Factor Research horizon.
+
+The policy and report carry the horizon, with one session as the default.
+The calculation uses the overlap lag for that horizon.
+"""
 
 from __future__ import annotations
 

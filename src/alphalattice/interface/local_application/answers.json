@@ -851,7 +851,7 @@
     "name": "missing",
     "kind": "array",
     "required": false,
-    "meaning": "Each item the record lacks, by code, with the criterion, deliverable, reference or Task it concerns, and for `goal.outcome_contradicts_criteria` the `outcome` its criteria require. Only with `INCOMPLETE`."
+    "meaning": "Each item the record lacks, by code, with the criterion, deliverable, reference or Task it concerns. For `goal.outcome_contradicts_criteria`, the item names the required `outcome` and explains both ways to correct the submission. Only with `INCOMPLETE`."
    },
    {
     "name": "record",
@@ -1119,7 +1119,7 @@
     "name": "summary",
     "kind": "object",
     "required": true,
-    "meaning": "The delivery in brief: the book's Task, receipt and session, each section's status, the book's result, and any comparison, Risk reference or review it names."
+    "meaning": "The delivery in brief: the book's Task, receipt and session, each section's status, the book's result, and any comparison, Risk reference or review it names. A dated book's delivery gives instead each section's status and its digest: the positions' basis, count, held weight and top five holdings, the exits (`exits_count`, the first ten named in `exits`), the entry and holding-end sessions, and the committee's verdict with its notes (`committee_verdict`)."
    },
    {
     "name": "commentary",
@@ -7338,7 +7338,7 @@
     "name": "next_action",
     "kind": "string",
     "required": false,
-    "meaning": "On an agent's read of a research update's published review: `CONVENE_THE_COMMITTEE` with its `committee` request (on a daily date with the person's daily committee setting off, `COMPLETE_THE_GOAL` while the Session goal is open and `GIVE_THE_PM_VIEW` otherwise, with the committee optional), or `REPORT_THE_COMMITTEE` with its `committee_report` once the floor opened on that publication has closed."
+    "meaning": "On an agent's read of a research update's published review: `CONVENE_THE_COMMITTEE` with its `committee` request (on a daily date with the daily committee setting not on, `COMPLETE_THE_GOAL` while the Session goal is open and `GIVE_THE_PM_VIEW` otherwise: unanswered, with the committee optional; set off by the person, with no `committee` request), or `REPORT_THE_COMMITTEE` with its `committee_report` once the floor opened on that publication has closed."
    },
    {
     "name": "committee_unreadable",
@@ -8590,7 +8590,7 @@
     "name": "next_requests",
     "kind": "object",
     "required": true,
-    "meaning": "The request that submits the answer: `submit`, the bundle directory bound and `agent_answer` left to fill; a carried-forward review offers `task` and `book` instead."
+    "meaning": "The request that submits the answer: `submit`, the bundle directory bound and `agent_answer` left to fill. A split Analyst unit offers `submit_part_01` and the remaining parts by number. A carried-forward review offers `task` and `book` instead."
    },
    {
     "name": "status",
@@ -8627,6 +8627,12 @@
     "kind": "array",
     "required": false,
     "meaning": "The bundle's files: each by `name` with its `text` from the Host; the CLI writes them and lists `name`, `lines` and `bytes` instead."
+   },
+   {
+    "name": "parts",
+    "kind": "array",
+    "required": false,
+    "meaning": "For an oversized Analyst brief, the issuer-scoped briefs in packet order, each with its own files and submission offer."
    },
    {
     "name": "packing_rule",
@@ -8720,7 +8726,7 @@
     "name": "next_action",
     "kind": "string",
     "required": true,
-    "meaning": "What the agent does next: `CORRECT_THE_NAMED_ITEMS_AND_SUBMIT_AGAIN`, `RETURN_THE_RECEIPT_TO_YOUR_LEAD`, or `REPORT_REVIEW_STALLED`; refused on a review bundle's thread, `START_THE_MEMBER` (MEMBER, KEY) or `RETURN_THE_RECEIPT_TO_YOUR_LEAD` (ENDED); the lead's earlier bundle refused as stale or ambiguous after a second preparation, on its Task's own publication whose review stands published, `CONVENE_THE_COMMITTEE` or `REPORT_THE_COMMITTEE`, its failure code kept."
+    "meaning": "What the agent does next: `CORRECT_THE_NAMED_ITEMS_AND_SUBMIT_AGAIN`, `RETURN_THE_RECEIPT_TO_YOUR_LEAD`, or `REPORT_REVIEW_STALLED`; refused on a review bundle's thread, `START_THE_MEMBER` (MEMBER, KEY) or `RETURN_THE_RECEIPT_TO_YOUR_LEAD` (ENDED); the lead's earlier bundle refused as stale or ambiguous after a second preparation, on its Task's own publication whose review stands published, `CONVENE_THE_COMMITTEE` or `REPORT_THE_COMMITTEE`, or with the person's daily committee setting off the PM's view (`COMPLETE_THE_GOAL` or `GIVE_THE_PM_VIEW`) in the review's own words with no committee request, its failure code kept."
    },
    {
     "name": "blocker",
@@ -9981,6 +9987,12 @@
     "kind": "object",
     "required": false,
     "meaning": "The later sealed review bound to this exact publication. publication.cro_status records its standing at publication time; next_requests.published_review opens the later review when one exists. Its `cutoff_words` name Evidence read on a session after the positions' formation. If its lineage cannot be read, review_standing is UNREADABLE with detail and failure_code; the sealed positions and original continuation requests remain readable."
+   },
+   {
+    "name": "review_expiry_warning",
+    "kind": "string",
+    "required": false,
+    "meaning": "Only when the published review expires before the positions' entry open. Gives both times and names the book-bound evidence_preview request and the cutoff for refreshing."
    }
   ]
  },
@@ -10196,7 +10208,7 @@
     "name": "summary",
     "kind": "object",
     "required": false,
-    "meaning": "Current positive-weight positions_count and up to five top_holdings, ranked by the canonical position basis's exact weights. Exits are not holdings; displayed weights retain their existing precision. Only with a publication."
+    "meaning": "Current positive-weight positions_count, their held_weight and up to five top_holdings, ranked by the canonical position basis's exact weights. Exits are not holdings; displayed weights retain their existing precision. Only with a publication."
    },
    {
     "name": "schedule",
@@ -10307,10 +10319,16 @@
     "meaning": "The later sealed review bound to this exact publication. publication.cro_status records its standing at publication time; next_requests.published_review opens the later review when one exists. Its `cutoff_words` name Evidence read on a session after the positions' formation. If its lineage cannot be read, review_standing is UNREADABLE with detail and failure_code; the sealed positions and original continuation requests remain readable."
    },
    {
+    "name": "review_expiry_warning",
+    "kind": "string",
+    "required": false,
+    "meaning": "Only when the published review expires before the positions' entry open. Gives both times and names the book-bound evidence_preview request and the cutoff for refreshing."
+   },
+   {
     "name": "next_action",
     "kind": "string",
     "required": false,
-    "meaning": "On an agent's read whose review stands published: `CONVENE_THE_COMMITTEE` with its `committee` request (on a daily date with the person's daily committee setting off, `COMPLETE_THE_GOAL` while the Session goal is open and `GIVE_THE_PM_VIEW` otherwise, with the committee optional), or `REPORT_THE_COMMITTEE` with its `committee_report` once the floor opened on that publication has closed."
+    "meaning": "On an agent's read whose review stands published: `CONVENE_THE_COMMITTEE` with its `committee` request (on a daily date with the daily committee setting not on, `COMPLETE_THE_GOAL` while the Session goal is open and `GIVE_THE_PM_VIEW` otherwise: unanswered, with the committee optional; set off by the person, with no `committee` request), or `REPORT_THE_COMMITTEE` with its `committee_report` once the floor opened on that publication has closed."
    },
    {
     "name": "committee_unreadable",
@@ -10485,6 +10503,12 @@
     "kind": "array",
     "required": true,
     "meaning": "Each installed strategy package: its id, hash, score source modes, and whether its research update is configured. Each entry carries strategy_dates from the same owner as controls and activation, including the cutoff sources and forward book first decided session, first actionable session, in-sample replay range and model renewals."
+   },
+   {
+    "name": "runs_forward",
+    "kind": "array",
+    "required": true,
+    "meaning": "Each strategy that runs forward, as its activation binds it: its `strategy_package_id` and `status` `ACTIVE`; the daily update continues it, and `research-update plan` with no --package plans it while it is the only one."
    },
    {
     "name": "caller",
@@ -10793,6 +10817,18 @@
     "meaning": "The PM's own route with its key: start the three members together, the message fields and schema, each ruling and the verdict once the wait answers `settled`."
    },
    {
+    "name": "facts",
+    "kind": "array",
+    "required": false,
+    "meaning": "For the session that opened the floor, each fact its messages cite, its floor `alias` and `text`, the holdings it names written with their names and weights: no member's bundle is needed to cite it."
+   },
+   {
+    "name": "points",
+    "kind": "array",
+    "required": false,
+    "meaning": "For the session that opened the floor, each point on the floor, its floor `alias`, `text` and `target_text`, the holdings it targets written with their names and weights, for its stance's positions."
+   },
+   {
     "name": "next_requests",
     "kind": "object",
     "required": true,
@@ -10862,7 +10898,7 @@
    },
    {
     "name": "discussion_closes_at",
-    "kind": "string",
+    "kind": "string|null",
     "required": true,
     "meaning": "When the discussion window closes and a silent turn counts as passed (ISO 8601); null before the stances are revealed."
    },
@@ -10916,7 +10952,7 @@
    },
    {
     "name": "verdict",
-    "kind": "object",
+    "kind": "object|null",
     "required": false,
     "meaning": "The PM's verdict once given (`PROCEED`, `PROCEED_WITH_NOTES`, `DECLINE` or `FOR_THE_PERSON`) with its words, the committee's discussion record and not an approval or advice; `FOR_THE_PERSON` when the floor closed without one."
    },
@@ -11096,7 +11132,7 @@
     "name": "analyst_reads",
     "kind": "string",
     "required": true,
-    "meaning": "`SUBAGENTS` when at most three Analyst subagents read the bundles, each its share; `IN_SESSION` when the lead session reads each itself; `UNANSWERED` when the person never answered. A record the product did not write reads as `UNANSWERED`."
+    "meaning": "`SUBAGENTS` when one fresh Analyst subagent reads each pack of bundles, with at most three active at once; `IN_SESSION` when the lead session reads each itself; `UNANSWERED` when the person never answered. A record the product did not write reads as `UNANSWERED`."
    },
    {
     "name": "answered_for",
@@ -11142,7 +11178,7 @@
     "name": "analyst_reads",
     "kind": "string",
     "required": true,
-    "meaning": "`SUBAGENTS` when at most three Analyst subagents read the bundles, each its share; `IN_SESSION` when the lead session reads each itself; `UNANSWERED` when the person never answered. A record the product did not write reads as `UNANSWERED`."
+    "meaning": "`SUBAGENTS` when one fresh Analyst subagent reads each pack of bundles, with at most three active at once; `IN_SESSION` when the lead session reads each itself; `UNANSWERED` when the person never answered. A record the product did not write reads as `UNANSWERED`."
    },
    {
     "name": "answered_for",
@@ -11638,6 +11674,53 @@
    }
   ]
  },
+ "STRATEGY_ACTIVATE_RUN": {
+  "fields": [
+   {
+    "name": "status",
+    "kind": "string",
+    "required": true,
+        "values": ["ADMITTED", "JOINED"],
+        "meaning": "`ADMITTED`: the activation Task was queued. `JOINED`: follow the existing activation Task for this book."
+   },
+   {
+    "name": "task_id",
+    "kind": "string",
+    "required": true,
+    "meaning": "The activation's Task, by its id. Follow this Task for its result."
+   },
+   {
+    "name": "lifecycle",
+    "kind": "string",
+    "required": true,
+    "meaning": "The activation Task's lifecycle at admission."
+   },
+   {
+    "name": "next_requests",
+    "kind": "object",
+    "required": true,
+    "meaning": "`status`: read or follow the activation Task. Its terminal result names the checkpoint, first update and review offer."
+   },
+   {
+    "name": "attributed_goal_id",
+    "kind": "string",
+    "required": false,
+    "meaning": "The goal the Host counted this request toward, by its id; only when the request named a goal or its agent session holds one."
+   },
+   {
+    "name": "network_use",
+    "kind": "object",
+    "required": false,
+    "meaning": "Present when the admitted work may reach the network while it is on: `under`, whose setting allows it (`PERSON`, `RELAYED_YES` or `FIRST_USE_DELEGATION`), and `words`, the one line to say to the person."
+   },
+   {
+    "name": "ask_now",
+    "kind": "array",
+    "required": false,
+    "meaning": "Present with `network_use`: its `words`, the one line to say to the person now, as returned."
+   }
+  ]
+ },
  "STRATEGY_DEACTIVATE": {
   "fields": [
    {
@@ -11980,7 +12063,7 @@
     "name": "receipt",
     "kind": "object",
     "required": true,
-    "meaning": "The run's receipt: its `invocation_id`, its `idempotency_key` (named by the capability, its code, its parameters and its inputs' versions), its `status`, its `output`, a staging write's committed `staging_manifest` and `provenance_ids`, and its `wall_ms` and `peak_bytes`."
+    "meaning": "The run's receipt: its `invocation_id`, its `idempotency_key` (named by the capability, its code, its parameters and its inputs' versions), its `status`, its `output`, a staging write's committed `staging_manifest` and `provenance_ids`, and its `wall_ms` and `peak_bytes`. A staged run's `peak_bytes` is its guarded child's tree peak as the Host's spawn owner read it: on Windows the Job's lifetime peak; elsewhere a sample, which can miss a short rise: on Linux the highest anonymous bytes its cgroup's memory.stat showed when its memory is enforced, else, as on macOS, the tree watcher's highest sum of private bytes read each second."
    }
   ]
  },
@@ -12075,6 +12158,18 @@
     "meaning": "The checkpoint, as a decision on it names it (`--road-checkpoint`); a decision naming one the road has moved on from is refused, and a run naming it with no decision answers at the next checkpoint past it, as the answer's run request does, or `road.caller_step_owed` at once while the road still waits there on the caller's own step."
    },
    {
+    "name": "next_action",
+    "kind": "string",
+    "required": false,
+    "meaning": "The next action its checkpoint names (for the evidence review, `DISPATCH_ANALYSTS`, `READ_EACH_BUNDLE_HERE`, `DISPATCH_CRO` or `CONVENE_THE_COMMITTEE`), the same as `checkpoint.next_action`; absent where the checkpoint names none."
+   },
+   {
+    "name": "detail",
+    "kind": "string",
+    "required": false,
+    "meaning": "What that next action asks, the same as `checkpoint.detail`; absent where the checkpoint gives none. At a `REFUSED_AT_START` end, why the Task cannot run, its replan, and which start refusals are permanent."
+   },
+   {
     "name": "checkpoint",
     "kind": "object",
     "required": false,
@@ -12096,7 +12191,7 @@
     "name": "failure_code",
     "kind": "string",
     "required": false,
-    "meaning": "A refusal's code, with the step's own answer under `checkpoint`."
+    "meaning": "A refusal's code, with the step's own answer under `checkpoint`; at a `REFUSED_AT_START` end, the code its Task was refused with at its start (`research_update.binding_changed`)."
    },
    {
     "name": "running_task_id",
@@ -12114,7 +12209,7 @@
     "name": "outcome",
     "kind": "string",
     "required": false,
-    "meaning": "An ended road's end: `ENDED` or `CANCELLED`."
+    "meaning": "An ended road's end: `ENDED`, `CANCELLED`, or `REFUSED_AT_START` where a Task the road was given was refused at its start for good and will never run; that end names the refusal's `failure_code` and the caller's way on outside the road in `next_requests` (`replan`)."
    }
   ]
  },

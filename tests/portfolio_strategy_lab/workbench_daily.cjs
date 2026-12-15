@@ -77,6 +77,15 @@ const settle=(ms=20)=>new Promise(r=>setTimeout(r,ms));
   assert.ok(markup.includes('FIG(As of:2026-07-31') && markup.includes('FIG(Listings:120>facts-open)') && !markup.includes('FIG(Input versions') && !markup.includes('>issues)') && !markup.includes('>storage)'),'the strip says the data\'s own facts; the versions and the storage are the other tabs (N5): '+markup.slice(0,400));
   assert.ok(markup.includes('EMPTY(No update recorded yet)BTN(Preview update:workspace-preview:update:)'),'the returning user sees the one explicit way in, in the empty list\'s place');
   assert.equal(posts.length,0,'reading the data page posts nothing');assert.equal(c.app.data,'2026-07-31');
+  // with no update Task of its own, the owner's receipt (a research update's) is the last update, with its move (ST1)
+  bodies['/api/data-update']=readback({receipt});await w.refresh('data');markup=w.page();
+  assert.ok(markup.includes(c.t('data.update.last'))&&markup.includes('2026-08-03')&&!markup.includes('EMPTY(No update recorded yet)'),'the receipt is the last data update, never no update');
+  bodies['/api/data-update']=readback();await w.refresh('data');markup=w.page();
+  // Features one session behind the market data: the tile says the market data's date, as Home's Data through does,
+  // and its words name the Features' session beside it.
+  bodies['/api/data-update']=readback({inputs:inputs('2026-12-09','2026-12-08')});await w.refresh('data');markup=w.page();
+  assert.ok(markup.includes('FIG(As of:2026-12-09'),'the Data page names the market data\'s date first: '+markup.slice(0,400));
+  bodies['/api/data-update']=readback();await w.refresh('data');markup=w.page();
   draft={input_id:'factor-development',input_binding_hash:OLD}; // the draft's version is marked on Research inputs (below), never an overview figure
   // ---- preview: the owner's plan in its own terms; commit admits; the scene is this page ----
   await w.preview('update');
@@ -245,8 +254,11 @@ const settle=(ms=20)=>new Promise(r=>setTimeout(r,ms));
   projections=[{task_id:EARLIER,task_kind:'workspace_data_update',lifecycle:'RUNNING',verified_stage_count:1}];const quiet=reads.length;w.observe();await settle();assert.equal(reads.length,quiet,'nothing is read while the continued Task moves');
   bodies['/api/workspace/data-issues']={status:'NO_PENDING_CASE_CATALOG',issues:[],continuations:[],recorded_decisions:[{case_token:'701f330072b97351',issue_hash:'i',listing_ids:['7644a0b9'],failure_code:'data.unexplained_raw_move',resolution:{receipt:{actor_submission:{actor_kind:'HUMAN',actor_id:'fixture-person'},policy_decision:{option_id:'recoverable_quarantine'}}},claim_limit:'H'}],continued_dispositions:[],next_cursor:null,claim_limit:'c'};
   projections=[{task_id:EARLIER,task_kind:'workspace_data_update',lifecycle:'SUCCEEDED',verified_stage_count:3}];w.observe();await settle();markup=w.page();
-  assert.ok(reads.slice(quiet).includes('/api/workspace/data-issues') && markup.includes('H1:7644a0b9 · Unexplained move|') && markup.includes('BADGE(recorded:Recorded)') && markup.includes('Your decision: <strong>Quarantine the listing until it requalifies</strong>'),'once the continued Task settles the page reads the owner again: the decision is history, its page says so');
-  c.location.hash='#page=issues';markup=w.page();assert.ok(markup.includes('<span>Recorded</span><b class="num">1</b>') && markup.includes('ROW(7644a0b9 · Unexplained move|Quarantine the listing until it requalifies)'),'the recorded decisions are the lobby\'s folded group, one row each');
+  assert.ok(reads.slice(quiet).includes('/api/workspace/data-issues') && markup.includes('H1:Unnamed listing · ') && !markup.includes('H1:7644a0b9') && markup.includes('BADGE(recorded:Recorded)') && markup.includes('Your decision: <strong>Quarantine the listing until it requalifies</strong>'),'once the continued Task settles the page reads the owner again: the decision is history, its page says so');
+  c.location.hash='#page=issues';markup=w.page();assert.ok(markup.includes('<span>Recorded</span><b class="num">1</b>') && markup.includes('ROW(Unnamed listing · ') && !markup.includes('ROW(7644a0b9'),'the recorded decisions are the lobby\'s folded group, one row each');
+  // a recorded decision carries its listing ids alone: its row reads the symbol the same answer names elsewhere (a rule's decided row)
+  bodies['/api/workspace/data-issues']={...bodies['/api/workspace/data-issues'],decided_by_rule:{decided:[{listing_id:'7644a0b9',symbol:'AAPL',option_id:'retain_isolated_raw_move_with_caveat'}]}};
+  await w.refresh('issues');markup=w.page();assert.ok(markup.includes('ROW(AAPL · Unexplained move|'),'a recorded row is named by its listing\'s symbol, not its id');
   // the returning path: a continuation confirmed here settles while another page is read; entering this page again (the router's page change) reads the owner once, and the admission notice says what the Task became
   bodies['/api/workspace/data-issues']={status:'ISSUES_PENDING',issues:[issue('CONFIRMED_PENDING_REVALIDATION',{receipt:{actor_submission:{actor_kind:'HUMAN',actor_id:'fixture-person'},receipt_hash:'326dfabe18',policy_decision:{option_id:'recoverable_quarantine'}},effect:{}})],continuations:[continuation],recorded_decisions:[],continued_dispositions:[],next_cursor:null,claim_limit:'c',next_requests:onward};
   projections=[{task_id:EARLIER,task_kind:'workspace_data_update',lifecycle:'BLOCKED',verified_stage_count:1}];

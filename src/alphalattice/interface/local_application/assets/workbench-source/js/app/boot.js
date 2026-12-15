@@ -48,6 +48,7 @@
     team: Object.freeze({scene: LiveTeam.scene, resolve: LiveTeam.resolve, resolved: LiveTeam.resolved, roleName: LiveTeam.roleName, recipientName: LiveTeam.recipientName, unique: TeamMembers.unique}),
     untranslated: I18N.untranslated,
     i18nKeys: I18N.keys,
+    goalWords, // a goal's title and objective as every page words it, for tooling that judges them
     action: (name, value) => dispatchAction(name, value),
     hasAction: (name) => Object.hasOwn(PRODUCT_ACTIONS, name) || READ_ACTIONS.has(name),
     actions: () => [...new Set([...Object.keys(PRODUCT_ACTIONS), ...READ_ACTIONS])],

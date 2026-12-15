@@ -1,4 +1,6 @@
-"""One background dispatcher for every local application command.
+"""Background dispatch for commands that run on the Host.
+
+Client-only model scaffold, check and sandbox commands run through their CLI owners.
 
 `PortfolioResearchApplication.run()` blocks through a whole Task. That is right
 for a script and wrong for a service: a browser asking for a run has to be told
@@ -8,11 +10,9 @@ told that without a second lifecycle appearing behind the answer.
 So this owns exactly one thing -- when the work happens -- and delegates
 everything else:
 
-- **Task Control still admits.** Admission runs on the calling thread, because
-  the caller has to be handed a real task id and because the workspace's
-  one-active/one-queued rule is enforced there. A full queue refuses here for
-  the same reason it refuses anywhere: it is the registry's answer, surfaced,
-  not a capacity this dispatcher invented.
+- **Task Control still admits.** Admission runs on the calling thread so the caller
+  gets the task ID. Task Control enforces the workspace's waiting and running limits
+  and returns the refusal if the queue is full.
 - **Task Control still executes.** The worker calls the command's own
   `execute`, which builds the same `TaskControlRunner` over the same checkpoint
   namespace and the same workspace lease.
@@ -55,7 +55,7 @@ from alphalattice.control.task_control.contracts import (
 )
 from alphalattice.control.workspace_runtime.content_store import verified_array_read_scope
 from alphalattice.control.workspace_runtime.mutation_gate import gate_subject, run_background
-from alphalattice.control.workspace_runtime.verified_facts import verified_file_scope
+from alphalattice.control.workspace_runtime.verified_facts import VerifiedRun, verified_file_scope
 from alphalattice.interface.local_application.thin_cli import HOST_ABORTED, TREE_MEMORY_LIMIT
 from alphalattice.kernel.clock import utc_now
 from alphalattice.kernel.execution import (
@@ -284,6 +284,10 @@ class LocalBackgroundDispatcher:
     workers: Callable[[], int] = lambda: 1
     """How many Tasks may run at once, read at each start: one worker each."""
 
+    verified_run: VerifiedRun | None = None
+    """The session's run: its served requests and commands share its validated models with
+    its Tasks."""
+
     _threads: ExecutionPool | None = field(default=None, init=False, repr=False)
     _pending: int = field(default=0, init=False, repr=False)
     _lanes: dict[UUID, ExecutionLane] = field(default_factory=dict, init=False, repr=False)
@@ -328,11 +332,14 @@ class LocalBackgroundDispatcher:
 
     # ------------------------------------------------------------- lifecycle
 
-    def _admit(self, action: Callable[[], _Value], activity: bool = True) -> _Value:
-        """Reserve an admitted action through its nested handoffs, outside the state lock."""
+    def _admit(
+        self, action: Callable[[], _Value], activity: bool = True, *, idle: bool = False
+    ) -> _Value:
+        """Reserve an admitted action through its nested handoffs, outside the state lock. A new
+        idle owner's work is refused once the dispatcher closed, whatever stop was asked."""
         depth = getattr(self._depth, "value", 0)
         with self._lock:
-            if self._closed and not depth and (activity or not self.stop_requested()):
+            if self._closed and not depth and (activity or idle or not self.stop_requested()):
                 raise _DispatcherClosed("local_application.dispatcher_closed")
             self._resume_if_suspended()
             self._admitting += 1
@@ -354,7 +361,11 @@ class LocalBackgroundDispatcher:
                 self._resume_if_suspended()
             self._serving += 1
         try:
-            with stage_digests(), verified_array_read_scope(), verified_file_scope():
+            with (
+                stage_digests(),
+                verified_array_read_scope(),
+                verified_file_scope(models_of=self.verified_run),
+            ):
                 yield
         finally:
             with self._lock:
@@ -390,6 +401,23 @@ class LocalBackgroundDispatcher:
             return self._admit(action, activity)
         finally:
             self._depth.lane = previous
+
+    def admit_idle(self, action: Callable[[], None]) -> bool:
+        """Run an idle owner's work on the caller's thread under an admission the Host's stop
+        drains, never counted as activity.
+
+        Args:
+            action: The idle work; it reads `closing` at its own boundaries.
+
+        Returns:
+            Whether it ran: False, with nothing run, once the dispatcher closed, the Host's stop
+            included: a queued idle take never reopens a workspace the stop is draining.
+        """
+        try:
+            self._admit(action, activity=False, idle=True)
+        except _DispatcherClosed:
+            return False
+        return True
 
     def check_task_admission(self) -> None:
         """Refuse read-only preparation while stopping, before a Task has its lease."""
@@ -1084,7 +1112,7 @@ class LocalBackgroundDispatcher:
                 # once, as a served request does.
                 stage_digests(),
                 source_role_acquisition(),
-                verified_file_scope(),
+                verified_file_scope(models_of=self.verified_run),
             ):
                 seen = self._stamp()
                 try:

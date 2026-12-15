@@ -11,7 +11,12 @@ import numpy as np
 import pyarrow as pa
 import pytest
 
-from alphalattice.capabilities.domain_contracts.identity import canonical_hash
+from alphalattice.capabilities.domain_contracts.bounded_memo import (
+    ScopedStageDigests,
+    open_stage_digests,
+    stage_digests,
+)
+from alphalattice.capabilities.domain_contracts.identity import canonical_hash, canonical_json
 from alphalattice.control.product_host.research_authoring.risk_reports import RiskReportLinks
 from alphalattice.investment.risk_research.contracts import (
     CausalRiskReturnSurface,
@@ -39,7 +44,14 @@ from alphalattice.investment.risk_research.experiments.series import (
     RiskDevelopmentSeries,
 )
 from alphalattice.investment.risk_research.experiments.verification import RiskEvidenceVerifier
-from alphalattice.investment.risk_research.surfaces.artifacts import RiskArtifactStore
+from alphalattice.investment.risk_research.experiments.window import (
+    RISK_INPUT_BINDING_CATEGORY,
+    RiskDevelopmentInputBinding,
+)
+from alphalattice.investment.risk_research.surfaces.artifacts import (
+    RiskArtifactError,
+    RiskArtifactStore,
+)
 from alphalattice.investment.risk_research.surfaces.returns import (
     CausalRiskReturnReader,
     RiskReturnArtifactStore,
@@ -54,7 +66,7 @@ from alphalattice.protocols.research_authoring.contracts import (
     ResolvedResearchAuthority,
     SealedResearchProgram,
 )
-from tests._support.identity_fixtures import fixture_digest
+from tests._support.identity_fixtures import count_identity_hashes, fixture_digest
 from tests._support.surfaces_0210 import keep_risk_return, surface_history
 
 
@@ -477,7 +489,7 @@ def _synthetic_run(root, days, authority, values, *, missing=(), captured=None):
 
 
 @pytest.mark.proves("risk_research.return_preparation_keeps_its_sealed_body")
-def test_return_preparation_proves_its_body_and_honors_cancellation(tmp_path):
+def test_return_preparation_proves_its_body_and_honors_cancellation(tmp_path, monkeypatch):
     """Return preparation verifies exact bytes and checks for cancellation before writing."""
     days, original = _authority()
     values = np.random.default_rng(91).normal(0, 0.01, (len(days), 3))
@@ -529,6 +541,49 @@ def test_return_preparation_proves_its_body_and_honors_cancellation(tmp_path):
     assert verifier.verified_binding is not None
     assert verifier.verified_binding.return_surface_hash == surface.surface_hash
     assert verifier.verified_binding.input_binding_hash == execution.desk_input_binding_hash
+
+    binding = verifier.verified_binding
+    values_for_replay = binding.model_dump(exclude={"kind", "input_binding_hash"})
+    formations = tuple(date(2000, 1, 1) + timedelta(days=offset) for offset in range(3000))
+    values_for_replay["formation_sessions"] = formations
+    payload = binding.model_dump(mode="json", exclude={"input_binding_hash"}) | {
+        "formation_sessions": [session.isoformat() for session in formations],
+    }
+    wire = canonical_json(payload).encode()
+    assert len(wire) > 32_768
+    identity = canonical_hash(payload)
+    store = RiskArtifactStore(tmp_path / "binding-replay")
+    with monkeypatch.context() as probe, stage_digests():
+        hashes = count_identity_hashes(probe)
+        task = open_stage_digests()
+        with stage_digests(ScopedStageDigests(task=task)):
+            created = RiskDevelopmentInputBinding.create(**values_for_replay)
+            assert created.input_binding_hash == identity
+            artifact = store.publish_json(
+                category=RISK_INPUT_BINDING_CATEGORY,
+                payload=created.model_dump(mode="json"),
+                identity_field="input_binding_hash",
+            )
+        where = {
+            "category": RISK_INPUT_BINDING_CATEGORY,
+            "uri": artifact.uri,
+            "identity_field": "input_binding_hash",
+        }
+        with stage_digests(ScopedStageDigests(task=task)):
+            assert RiskDevelopmentInputBinding.model_validate(store.load_json(**where)) == created
+        assert hashes[wire] == 1
+        with stage_digests(), stage_digests(ScopedStageDigests(task=open_stage_digests())):
+            assert RiskDevelopmentInputBinding.model_validate(store.load_json(**where)) == created
+        assert hashes[wire] == 2
+        changed = payload | {"next_sessions": created.next_sessions + 1}
+        path = store.root / RISK_INPUT_BINDING_CATEGORY / f"{blake3_filename(identity)}.json"
+        path.write_text(json.dumps(changed | {"input_binding_hash": identity}), encoding="utf-8")
+        with (
+            stage_digests(ScopedStageDigests(task=task)),
+            pytest.raises(RiskArtifactError, match=r"^risk_research\.json_tampered$"),
+        ):
+            store.load_json(**where)
+        assert hashes[canonical_json(changed).encode()] == 1
 
     cancelled_output = tmp_path / "cancelled"
     with pytest.raises(RiskDevelopmentCancelled, match="cancelled_during_input_preparation"):

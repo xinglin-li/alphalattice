@@ -13,13 +13,23 @@ const LiveTasks = (() => {
   // unfinished Task as Guanyin sees it; `incidents`: the incident records, open first; `remedy`:
   // the last remedy attempted from this page, said in place
   const S={selected:null,record:null,view:null,status:null,guardian:null,incidents:null,remedy:null,error:'',fetching:null,timer:null,confirming:null,busy:false,painted:'',settling:false,closureFailures:[]};
+  let completed = null;
   const subjects=new Map(); // admission context, refreshed by receipts; never current Task state
   const shownTasks=()=>Data.tasks().filter(v=>stateMoving(v.lifecycle)).slice(0,LOBBY.shown);
+  // a moving CRO review: the positions state reads its subjects (Data.reviewingTask), shown in the preview or not
+  const reviews=()=>Data.tasks().filter(v=>v.task_kind==='chief_risk_officer.portfolio_review' && stateMoving(v.lifecycle)).map(v=>v.task_id);
   function subjectContext(id,renewed=false) {
     const held=subjects.get(id);
     if(renewed){if(held){held.dirty=true;held.view=null;}return;}
     if(!held || held.dirty && !held.pending)queueMicrotask(()=>readSubject(id));
     return (held ? held.view : S.selected===id ? S.view : null)?.subject_context;
+  }
+  /* The exact subjects a Task's admission names, from the same held recovery read: undefined
+   * while unread or unreadable (never an empty match), and read again once the Task is renewed. */
+  function subjectsOf(id) {
+    subjectContext(id);
+    const view=subjects.get(id)?.view || (S.selected===id ? S.view : null);
+    return view ? view.subjects || [] : undefined;
   }
   async function readSubject(id) {
     if(subjects.get(id)?.pending || subjects.get(id)?.view && !subjects.get(id).dirty)return;
@@ -35,18 +45,18 @@ const LiveTasks = (() => {
       Object.assign(entry,{pending:false,error:e.message});
     }
     paintCurrent();
+    if(reviews().includes(id))(typeof patchMain==='function' ? patchMain : render)(); // the page whose positions state reads this review says it
   }
   const currentGroup=()=>stackSlot('currentWork',LiveViews.runningGroup(true));
   const currentPaint=new WeakMap();
   function paintCurrent() {
     const home=app.page==='overview', slot=$(home ? '#homeRunning' : '#currentWork');
     if(!slot)return;
-    const content=String(LiveViews.runningGroup(!home));
+    const content=markupOf(LiveViews.runningGroup(!home));
     if(currentPaint.get(slot)!==content){const saved=preserveSurface(slot);fillStackSlot(slot,content);currentPaint.set(slot,content);restoreSurface(saved);}
   }
-  /* Keep polling while Task Control says the Task moves or the dispatcher says its operation
-   * has not returned; the two facts are read apart and never masked over each other. */
-  const alive=()=>stateMoving(S.record?.lifecycle) || (S.view ? stateMoving(S.view.lifecycle) || S.view.operation_running : false);
+  /* Keep polling while work is in progress or the selected activation's STATUS answer is due. */
+  const alive=()=>completed?.id===S.selected || stateMoving(S.record?.lifecycle) || (S.view ? stateMoving(S.view.lifecycle) || S.view.operation_running : false);
   // The already-read STATUS span belongs only to the exact Task the body names.
   const timedTask=(v)=>S.status?.task_id===v.task_id ? {...v,timing:S.status.timing} : v;
   // An owner's sentence keeps its meaning; only installed operation identifiers take their
@@ -336,14 +346,14 @@ const LiveTasks = (() => {
    * Center page is patched section by section. */
   function refreshInspector() {
     if(S.selected && Window.inspectorMode()==='task' && Window.openedBy('task',S.selected)) { // the card shows the selected Task: while another Task's record is read, the one shown stays whole (law 149: no collapse on a switch)
-      const body=runBody(), markup=String(body);
+      const body=runBody(), markup=markupOf(body);
       if(S.painted!==markup) { Window.setInspectorBody(body); S.painted=markup; }
     }
   }
   function paint() {
     Window.renderSide(); // the Tasks row's count
     refreshInspector();
-    const visible=$('#homeRunning') || $('#currentWork'), kept=new Set([...(visible ? shownTasks().map(v=>v.task_id) : []),S.selected]);
+    const visible=$('#homeRunning') || $('#currentWork'), kept=new Set([...(visible ? shownTasks().map(v=>v.task_id) : []),S.selected,...reviews()]);
     for(const [id,entry] of subjects){if(!kept.has(id))subjects.delete(id);else if(entry.error)void readSubject(id);}
     if(app.page==='tasks')patchMain();else paintCurrent();
   }
@@ -375,6 +385,15 @@ const LiveTasks = (() => {
           S.record=record; S.view=view; S.status=status; S.error=''; S.settling=false;
           if(view)subjects.set(selected,{pending:false,view});
           if(ended) LiveReview.taskFinished(selected);
+          // STATUS owns the verified activation result. A recovery projection can advance
+          // independently, so keep following until STATUS can answer the completion itself.
+          const answered = status?.lifecycle === 'SUCCEEDED' ? Boolean(status.activation_result)
+            : ['BLOCKED', 'CANCELLED', 'RECOVERY_REQUIRED'].includes(status?.lifecycle);
+          if (completed?.id === selected && status?.task_id === selected && answered) {
+            const notify = completed.notify;
+            completed = null;
+            notify(status);
+          }
         }
       } catch(e) { S.error=e.message; }
     })();
@@ -382,10 +401,9 @@ const LiveTasks = (() => {
     finally {
       S.fetching=null; paint();
       if(selected!==S.selected) queueMicrotask(refresh);
-      // R11 (N8): a moving Task the reader has open is followed by the Host's own wait -- it answers when the Task
-      // moves on (its lifecycle or a verified stage), or at the wait's end -- never by a poll. The list alone, a
-      // settled Task or a failed read keep the timer; a hidden document slows it, never stops it.
-      else if(alive() && !S.error && S.selected) void awaitMove(S.selected);
+      // The Host waits on a moving Task's lifecycle or verified stage.
+      else if(alive() && !S.error && S.selected && stateMoving(S.status?.lifecycle ?? S.record?.lifecycle)) void awaitMove(S.selected);
+      // Host timer: the Task list and recovery operations have no status wait, and a failed read needs backoff.
       else if(alive()) S.timer=setTimeout(refresh,S.error ? CADENCE.failed : document.hidden ? CADENCE.hidden : CADENCE.moving);
     }
   }
@@ -398,26 +416,27 @@ const LiveTasks = (() => {
     catch(e) { /* the refresh that follows reads again and says why */ }
     finally { if(S.following===id) S.following=null; }
     if(S.selected!==id || !alive()) return;
-    // an answer that moved, or one the Host held, is read at once; one given at once unmoved (a state the Host does
-    // not wait on) goes back to the timer, so a follow never spins
     const moved=Boolean(seen && held) && [seen.lifecycle,seen.verified_stage_count].join()!==held;
-    if(moved || Date.now()-began>=FOLLOW_WAIT*1000/2) await refresh(); else S.timer=setTimeout(refresh,CADENCE.moving); // held at least half its wait: the Host waited
+    if(moved || Date.now()-began>=FOLLOW_WAIT*1000/2) await refresh();
+    // Host timer: a short unchanged or refused status response leaves no held wait. Delay the next read.
+    else S.timer=setTimeout(refresh,CADENCE.moving);
   }
   const titleOf=(id, recorded=null)=>LiveViews.nameOf(Data.tasks().find(v=>v.task_id===id) || (S.record?.task_id===id ? S.record : recorded) || {task_id:id,task_kind:'',goal_summary:''}).name || id;
   /* The Task opens in the inspector: the same body from a row's Enter or Space, the
    * Home, History, a study's link or a cold address. Closing the inspector clears the selection
    * and the address; the poll stops with it. */
-  function open(id, wanted=()=>true) {
+  function open(id, wanted=()=>true, onComplete=null) {
     if(!id || !wanted()) return Promise.resolve(false);
     const same=S.selected===id;
+    if (!same || onComplete) completed = onComplete ? {id, notify:onComplete} : null;
     S.selected=id; if(!same) { S.record=null; S.view=null; S.status=null; S.remedy=null; S.error=''; S.painted=''; }
     Inspect.selectAddressMode('task', {task:id});
     LiveActivity.markSeen();
     Inspect.closeLens(false); closeDialog();
     // law 149 (the user, 2026-09-24: 侧栏点出来会闪烁): the record opens whole -- read first and shown
     // once, the list giving way in the same frame; a read slower than OPEN_WAIT shows its skeleton first
-    const closed=({nextMode}={})=>{ if(S.selected===id) { S.selected=null; S.record=null; S.view=null; S.status=null; S.remedy=null; S.painted=''; clearTimeout(S.timer); if(hashParams().get('task')===id && (nextMode!=='record' || app.page!=='tasks')) replaceHash({task:''}); patchMain(); } };
-    const show=()=>{ if(!wanted() || S.selected!==id || (Window.inspectorMode()==='task' && Window.openedBy('task',id))) return; const nextMode=Inspect.addressedMode(); if(nextMode!=='task' || hashParams().get('task')!==id) { closed({nextMode}); return; } const recorded=S.record; Window.openInspector({mode:'task', readHeader:()=>({title:titleOf(id,recorded),kind:t('Task')}), title:titleOf(id), kind:t('Task'), body:runBody(), by:['task',id], onClose:closed}); S.painted=String(runBody()); };
+    const closed=({nextMode}={})=>{ if(S.selected===id) { completed=null; S.selected=null; S.record=null; S.view=null; S.status=null; S.remedy=null; S.painted=''; clearTimeout(S.timer); if(hashParams().get('task')===id && (nextMode!=='record' || app.page!=='tasks')) replaceHash({task:''}); patchMain(); } };
+    const show=()=>{ if(!wanted() || S.selected!==id || (Window.inspectorMode()==='task' && Window.openedBy('task',id))) return; const nextMode=Inspect.addressedMode(); if(nextMode!=='task' || hashParams().get('task')!==id) { closed({nextMode}); return; } const recorded=S.record; Window.openInspector({mode:'task', readHeader:()=>({title:titleOf(id,recorded),kind:t('Task')}), title:titleOf(id), kind:t('Task'), body:runBody(), by:['task',id], onClose:closed}); S.painted=markupOf(runBody()); };
     if(same && S.record) { show(); return refresh(); }
     const switching=Window.inspectorMode()==='task'; // another Task's record is shown: it stays until this one is read, then this one replaces it at once
     const slow=switching ? null : setTimeout(show,OPEN_WAIT);
@@ -599,5 +618,5 @@ const LiveTasks = (() => {
     window.addEventListener('pageshow',(e)=>{if(e.persisted&&alive())refresh();});
     LiveActivity.bind(); void LiveActivity.refresh();
   }
-  return {follow,page,open,refresh,refreshInspector,currentGroup,subjectContext,preview,commit,previewUnrecoverable,unrecoverableActions,previewRemedy,commitRemedy,replanPreview,previewRequest,replanCommit,turnIncidents,close,openResult,bind,paintActivity:paint,standing,liveness,dismissConfirmation:()=>{S.confirming=null;},toggle:()=>navigate('tasks'),view:()=>S.view,confirming:()=>S.confirming,selected:()=>S.selected};
+  return {follow,page,open,refresh,refreshInspector,currentGroup,subjectContext,subjectsOf,preview,commit,previewUnrecoverable,unrecoverableActions,previewRemedy,commitRemedy,replanPreview,previewRequest,replanCommit,turnIncidents,close,openResult,bind,paintActivity:paint,standing,liveness,dismissConfirmation:()=>{S.confirming=null;},toggle:()=>navigate('tasks'),view:()=>S.view,confirming:()=>S.confirming,selected:()=>S.selected};
 })();

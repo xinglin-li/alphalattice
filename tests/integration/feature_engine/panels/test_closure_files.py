@@ -10,6 +10,7 @@ from types import SimpleNamespace
 import pyarrow as pa
 import pytest
 
+from alphalattice.capabilities.domain_contracts import bounded_memo
 from alphalattice.control.workspace_runtime.artifacts import ArtifactResolver
 from alphalattice.foundation.data_layer import arrays, history, panel_storage
 from alphalattice.foundation.data_layer.upgrade import Family, UpgradeRunner
@@ -22,7 +23,7 @@ from alphalattice.foundation.feature_engine.panels.closure_files import (
     KeptFiles,
     closure_upgrade_family,
 )
-from alphalattice.kernel.identity import blake3_filename
+from alphalattice.kernel.identity import blake3_filename, tagged_blake3
 from tests._support.identity_fixtures import fixture_digest
 
 TEST_SOURCE = "src/alphalattice/foundation/feature_engine/panels/closure_files.py"
@@ -111,16 +112,31 @@ def test_the_upgrade_moves_a_workspaces_closure_onto_the_log_all_equal(
     new = PanelClosureArtifactStore(ArtifactResolver(fresh / "artifacts"))
     assert isinstance(new.files, KeptFiles)
     new.publish_json(category="sector-maps", content_hash=content, payload={"map": 3})
-    hashed: list[bool] = []
-    for owner in (arrays, panel_storage):  # the array door's hasher and the closure digest's
-        hasher = owner.integrity_blake3
-        monkeypatch.setattr(
-            owner,
-            "integrity_blake3",
-            lambda *a, h=hasher, **k: (hashed.append(True), h(*a, **k))[1],
-        )
-    new.publish_parquet(category="patch-rows", content_hash=content, kind="rows", table=table)
-    assert len(hashed) == 1  # the log's digest names the body: no second hash
+    hashed = []
+
+    def observe(hasher):
+        def counted(*args, **kwargs):
+            result = hasher(*args, **kwargs)
+            hashed.append(result)
+            return result
+
+        return counted
+
+    for owner, name in (
+        (arrays, "integrity_blake3"),
+        (panel_storage, "integrity_blake3"),
+        (bounded_memo, "blake3_digest"),
+        (bounded_memo, "identity_blake3"),
+    ):
+        monkeypatch.setattr(owner, name, observe(getattr(owner, name)))
+    published = new.publish_parquet(
+        category="patch-rows",
+        content_hash=content,
+        kind="rows",
+        table=table,
+    )
+    digests = [result if isinstance(result, str) else tagged_blake3(result) for result in hashed]
+    assert digests.count(published.physical_digest) == 1
     assert not (fresh / "artifacts" / "feature-panel").exists() and not family.holds(fresh)
     linked = tmp_path / "linked"
     (linked / "artifacts" / "feature-panel").mkdir(parents=True)

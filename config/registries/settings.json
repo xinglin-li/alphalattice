@@ -138,7 +138,7 @@
           "AGENTS.md:101",
           ".agents/skills/alphalattice-research/references/operating.md:83",
           ".claude/skills/alphalattice-research/references/operating.md:83",
-          "docs/public-source/cli.md:31",
+          "docs/public-source/cli.md:56",
           "docs/public-source/release-notes.md:17"
         ]
       },
@@ -254,8 +254,7 @@
           "tests/integration/local_application/test_product_script_refusals.py:349",
           "tests/integration/local_application/test_product_script_refusals.py:358",
           "tests/integration/product_host/test_workspace_preparation.py:1259",
-          "tests/integration/product_host/test_workspace_preparation.py:1280",
-          "tests/workspace_task_runner/README.md:94"
+          "tests/integration/product_host/test_workspace_preparation.py:1280"
         ]
       },
       "reader_basis": "Public static key/attribute references, including declarations, writes and tests; same-named fields may belong to other contracts. Private maintainer references are tracked separately. This is not runtime or type-flow proof."
@@ -2306,8 +2305,7 @@
           "tests/integration/data_platform/test_workspace_readiness.py:893",
           "tests/integration/data_platform/test_workspace_readiness.py:917",
           "tests/integration/data_platform/test_workspace_readiness.py:919",
-          "tests/integration/data_platform/test_workspace_readiness.py:932",
-          "tests/workspace_task_runner/README.md:42"
+          "tests/integration/data_platform/test_workspace_readiness.py:932"
         ]
       },
       "reader_basis": "Public static key/attribute references, including declarations, writes and tests; same-named fields may belong to other contracts. Private maintainer references are tracked separately. This is not runtime or type-flow proof."
@@ -4543,10 +4541,7 @@
           "tests/integration/data_platform/test_workspace_readiness.py:763",
           "tests/integration/data_platform/test_workspace_readiness.py:907",
           "tests/integration/data_platform/test_workspace_readiness.py:99",
-          "tests/workspace_readiness/unexplained_move.py:26",
-          "tests/workspace_task_runner/README.md:103",
-          "tests/workspace_task_runner/README.md:20",
-          "tests/workspace_task_runner/README.md:42"
+          "tests/workspace_readiness/unexplained_move.py:26"
         ]
       },
       "reader_basis": "Public static key/attribute references, including declarations, writes and tests; same-named fields may belong to other contracts. Private maintainer references are tracked separately. This is not runtime or type-flow proof."

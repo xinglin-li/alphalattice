@@ -12,9 +12,11 @@ import pytest
 from alphalattice.capabilities.domain_contracts import spawn
 from alphalattice.capabilities.domain_contracts.runtime_resources import runtime_json
 from alphalattice.capabilities.domain_contracts.waits import wait_until
+from alphalattice.control.observation_runtime.telemetry.process_metrics import (
+    ProcessResourceMonitor,
+)
 from alphalattice.kernel.execution import child_process, process_execution
 from alphalattice.kernel.telemetry import (
-    MemoryPeak,
     lifetime_peak_bytes,
     meter,
     private_bytes,
@@ -34,15 +36,19 @@ def test_the_meter_reads_private_bytes_on_every_platform() -> None:
     held = private_bytes()
     assert held is not None and held > 0
     assert private_bytes(_NEVER_A_PID) is None
+    assert meter.memory_sample(_NEVER_A_PID) is None
+    sample = meter.memory_sample(os.getpid())
+    assert sample is not None and sample[0] > 0 and sample[1] > 0
     lifetime = lifetime_peak_bytes()
     if sys.platform.startswith("linux"):
         assert lifetime is None  # Linux keeps no private peak
     else:
         assert lifetime is not None and lifetime >= held
-    with MemoryPeak(interval=0.01) as peak:
-        ballast = b"\x01" * (64 << 20)  # written, so every platform charges its pages
-        assert len(ballast) == 64 << 20
-    assert peak.bytes >= held + (32 << 20)
+    sampled = ProcessResourceMonitor(sample_interval_seconds=0.01)  # the one sampling meter
+    sampled.start()
+    ballast = b"\x01" * (64 << 20)  # written, so every platform charges its pages
+    assert len(ballast) == 64 << 20
+    assert sampled.finish().peak_rss_bytes >= held + (32 << 20)
 
 
 _ROLLUP = b"Rss: 900 kB\nPrivate_Clean: 3 kB\nPrivate_Dirty: 4 kB\nPrivate_Hugetlb: 0 kB\n"
@@ -72,10 +78,22 @@ def test_a_linux_member_reads_by_its_state(state: str, monkeypatch) -> None:
     private bytes; only an ended or unreadable member reads None, which the tree watch refuses
     while that member still runs."""
     read, expected = _LINUX_MEMBERS[state]
+    reads: list[Path] = []
     with monkeypatch.context() as patched:
         patched.setattr(Path, "read_bytes", read)
         held = meter._linux_private(4242)
+        patched.setattr(Path, "read_bytes", lambda path: reads.append(path) or read(path))
+        patched.setattr(meter.sys, "platform", "linux")
+        sample = meter.memory_sample(4242)  # private and resident lines of the one read
+    assert len(reads) == 1  # one sample, never two moments
     assert held == expected
+    assert sample == (
+        (7 * 1024, 900 * 1024)
+        if state == "live"
+        else (0, 0)
+        if state.endswith("no Private line")
+        else None
+    )
 
 
 _KINDS = runtime_json("config/registries/process-budgets.json")["kinds"]
@@ -118,7 +136,8 @@ def test_each_registered_kind_is_read_under_its_kind(
     kind: str | None, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Each kind in process-budgets.json, started the way its owner starts it, is read under its
-    kind, never as an unlabelled process; a child started with no kind is named by pid."""
+    kind, never as an unlabelled process, and a run hands back its tree's peak and that peak's
+    source; a child started with no kind is named by pid and has no tree peak."""
     environment = {**os.environ, "ALPHALATTICE_PROCESS_MEMORY_MODE": "observe"}
     launch = _LAUNCH.get(kind or "", "run")
     if launch == "current_tree":  # the Host labels itself as it takes its tree
@@ -193,3 +212,12 @@ def test_each_registered_kind_is_read_under_its_kind(
         finally:
             gate.touch()
             done.result(timeout=60)
+    if launch != "attached":  # a run hands back its tree's peak and which reading that peak is
+        ran, sources = done.result(), {"win32": {"windows_job_peak"}}
+        if kind is None:
+            assert (ran.peak_bytes, ran.peak_source) == (None, None)
+        else:
+            assert ran.peak_bytes > 0
+            assert ran.peak_source in sources.get(
+                sys.platform, {"cgroup_anon_sample", "tree_watcher_sample"}
+            )

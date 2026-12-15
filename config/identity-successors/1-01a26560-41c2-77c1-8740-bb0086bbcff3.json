@@ -1,0 +1,160 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "alpha_research.campaign_decision_policy",
+   "predecessor": "blake3:c5fc2b0bfa7856789de0a02bce861d15d2993dfc95f3408361fa6fc60a30b76e",
+   "successor": "blake3:03334fa52077ab34c9f8c79f3faf6923fae4687a02146b86b20f0d10af6673d4",
+   "change": "Reuse verified research keys and record file seals",
+   "reason": "Keys and axes minted once; Panel and Risk proofs carried; four JSON publishers record their seal; replay ALL EQUAL"
+  },
+  {
+   "role": "alpha_research.model_lifecycle_replay",
+   "predecessor": "blake3:f53e261a691e3ee39a7e7c382b064142b950bf339fe63da795d404620a2145a8",
+   "successor": "blake3:53cd1cd68d1a8ae81cba7849c417bd201dced91bb7c8d3d0a08ddb696322ae38",
+   "change": "Reuse verified research keys and record file seals",
+   "reason": "Keys and axes minted once; Panel and Risk proofs carried; four JSON publishers record their seal; replay ALL EQUAL"
+  },
+  {
+   "role": "alpha_research.return_unit_capability",
+   "predecessor": "blake3:bf611e1d14cd72911aec692cc32d34ea35d3ccfbbbc130369bd020c7b8989a7e",
+   "successor": "blake3:007f8d6c813d82e7e4e693e092c272bb80b18fac3cf98c927f9fe9f0731eb349",
+   "change": "Reuse verified research keys and record file seals",
+   "reason": "Keys and axes minted once; Panel and Risk proofs carried; four JSON publishers record their seal; replay ALL EQUAL"
+  },
+  {
+   "role": "portfolio_strategy_lab.public_path",
+   "predecessor": "blake3:96db128dee041fcc8c703a0a8ecd1f7f412f0153176a7b591ad36b4dd2fbd358",
+   "successor": "blake3:62f55eaa283bdbb45fbcdaf0c47b3d2ff6f96cf9c274b6d846a23cd07986e8c6",
+   "change": "Reuse verified research keys and record file seals",
+   "reason": "Keys and axes minted once; Panel and Risk proofs carried; four JSON publishers record their seal; replay ALL EQUAL"
+  },
+  {
+   "role": "product_host.conditional_decision_advancement",
+   "predecessor": "blake3:53ede77ffb1fd363192fbef0d05f211ef5a0fe4d2d8d2c89b0619621bfcbb2ab",
+   "successor": "blake3:2b89917ee4361f4d2bbb7d25133174e9639935f5d824a24dcd1edcf56006ffbc",
+   "change": "Reuse verified research keys and record file seals",
+   "reason": "Keys and axes minted once; Panel and Risk proofs carried; four JSON publishers record their seal; replay ALL EQUAL"
+  },
+  {
+   "role": "product_host.portfolio_updates",
+   "predecessor": "blake3:fa0b360fef285a2ebb1c181032eafe0970ea148f5350c533b55baa9aa0ed3ef2",
+   "successor": "blake3:6574a1b83fbd084087c0800cd0d904b025b127a106977e205f63036e01ad6054",
+   "change": "Reuse verified research keys and record file seals",
+   "reason": "Keys and axes minted once; Panel and Risk proofs carried; four JSON publishers record their seal; replay ALL EQUAL"
+  },
+  {
+   "role": "product_host.research_component_training_input",
+   "predecessor": "blake3:e2e437b83fa3c21f51e900d4f9de37288f3ea66ecf45b6338fd57707b7739617",
+   "successor": "blake3:06aacdf5e73f69e658c7d88665af2902d406daeb137eaf24d115f8c071583aed",
+   "change": "Reuse verified research keys and record file seals",
+   "reason": "Keys and axes minted once; Panel and Risk proofs carried; four JSON publishers record their seal; replay ALL EQUAL"
+  },
+  {
+   "role": "product_host.research_feature_materialization",
+   "predecessor": "blake3:7d2ee9bb181860504511ad9c4493d803f22ea2d387d8c929daaf0b15fb1454df",
+   "successor": "blake3:b14e30234e7dad8a6ce3358a3faedf0b14d70188bc28088173ad9e626b7c060f",
+   "change": "Reuse verified research keys and record file seals",
+   "reason": "Keys and axes minted once; Panel and Risk proofs carried; four JSON publishers record their seal; replay ALL EQUAL"
+  },
+  {
+   "role": "product_host.research_feature_materialization.prepared",
+   "predecessor": "blake3:708e0ebfff223357249ba028e5fd5703b9f56014439b2291a7c6b24a3b0eb1fe",
+   "successor": "blake3:a50251a52a229a1b3308b106e98c2b4eaebcbad0b5689669bfcd37e04bff542e",
+   "change": "Reuse verified research keys and record file seals",
+   "reason": "Keys and axes minted once; Panel and Risk proofs carried; four JSON publishers record their seal; replay ALL EQUAL"
+  },
+  {
+   "role": "product_host.research_input_capture",
+   "predecessor": "blake3:3cfd41ae0612251d1a48080c611d028145d525ddce7bd545670f852f1e4e21a0",
+   "successor": "blake3:807ebacec8c3134e76fcae075b49ca878bc2ddaad62bc2060d66b5542bc0516d",
+   "change": "Reuse verified research keys and record file seals",
+   "reason": "Keys and axes minted once; Panel and Risk proofs carried; four JSON publishers record their seal; replay ALL EQUAL"
+  },
+  {
+   "role": "product_host.research_input_materializer",
+   "predecessor": "blake3:bbb5e55ffa660f5a2d8d959d9c838f4c2fa6aa564de8aac81d167ccc692b4821",
+   "successor": "blake3:3b2768cb5db0eb9d96ddbc3d2629a6dd5cab95a7c2db0e38c1690ee0ee22de23",
+   "change": "Reuse verified research keys and record file seals",
+   "reason": "Keys and axes minted once; Panel and Risk proofs carried; four JSON publishers record their seal; replay ALL EQUAL"
+  },
+  {
+   "role": "product_host.research_strategy_preparation",
+   "predecessor": "blake3:f55f032754513687d871221d1195f256a9128029dd6520e92977d17a31bbc1ea",
+   "successor": "blake3:736c33f5f2db5305747c354954d408f68eb21c06f8e7565012f5db0275081170",
+   "change": "Reuse verified research keys and record file seals",
+   "reason": "Keys and axes minted once; Panel and Risk proofs carried; four JSON publishers record their seal; replay ALL EQUAL"
+  },
+  {
+   "role": "product_host.strategy_calibration",
+   "predecessor": "blake3:a0da1949ff74737e452edd10646f53c2db1521d90d47e6f35e7d2635d6a58489",
+   "successor": "blake3:545ba1b9cc755eb81e67a60b511aee2fd352b4b46bd8695b38cffc530f02824d",
+   "change": "Reuse verified research keys and record file seals",
+   "reason": "Keys and axes minted once; Panel and Risk proofs carried; four JSON publishers record their seal; replay ALL EQUAL"
+  },
+  {
+   "role": "product_host.strategy_scoring",
+   "predecessor": "blake3:41372117f2ddcf19f4fc03f005ea76210a890f244f854e353423f0e321739178",
+   "successor": "blake3:5d55d4d434374b6a88d393ff2305bf19f648a0db62cc38f25deccdf2af6e005f",
+   "change": "Reuse verified research keys and record file seals",
+   "reason": "Keys and axes minted once; Panel and Risk proofs carried; four JSON publishers record their seal; replay ALL EQUAL"
+  },
+  {
+   "role": "product_host.workspace_preparation",
+   "predecessor": "blake3:497becfb718ed1f0b9ed2bb435c904512ca2681b9214b960e6f2a82080e6bbcd",
+   "successor": "blake3:2150ae240b44c3648f7778d06c27dfbb768950fa6d7648dce7cae00c08f27e1b",
+   "change": "Reuse verified research keys and record file seals",
+   "reason": "Keys and axes minted once; Panel and Risk proofs carried; four JSON publishers record their seal; replay ALL EQUAL"
+  },
+  {
+   "role": "research_experiment.alpha.model-development.implementation",
+   "predecessor": "blake3:b3222b157ebc6615ea0e06149e1c1b9633265733e4be7919df41865c43b2cb77",
+   "successor": "blake3:06a2c4a0c0f4e8281e0fc1bfabf4e5b6cb4bc9651c7f6a6eb03c5e65fe095af5",
+   "change": "Reuse verified research keys and record file seals",
+   "reason": "Keys and axes minted once; Panel and Risk proofs carried; four JSON publishers record their seal; replay ALL EQUAL"
+  },
+  {
+   "role": "research_experiment.alpha.model-development.lifecycle.implementation",
+   "predecessor": "blake3:b3222b157ebc6615ea0e06149e1c1b9633265733e4be7919df41865c43b2cb77",
+   "successor": "blake3:06a2c4a0c0f4e8281e0fc1bfabf4e5b6cb4bc9651c7f6a6eb03c5e65fe095af5",
+   "change": "Reuse verified research keys and record file seals",
+   "reason": "Keys and axes minted once; Panel and Risk proofs carried; four JSON publishers record their seal; replay ALL EQUAL"
+  },
+  {
+   "role": "research_experiment.alpha.qualification.implementation",
+   "predecessor": "blake3:4f6cd81cde2dc111f69d0000e78c283359cf3bebf95becbcec2b5a3383173089",
+   "successor": "blake3:b0e7f5e13071f25f3160c29c7497c06c087bfa1f0ce9e7ee1140054f738e9bc8",
+   "change": "Reuse verified research keys and record file seals",
+   "reason": "Keys and axes minted once; Panel and Risk proofs carried; four JSON publishers record their seal; replay ALL EQUAL"
+  },
+  {
+   "role": "research_experiment.factor.screening-development.implementation",
+   "predecessor": "blake3:16e4925f6ae348d868f544d8af76864dd8b22988fe554d1f2a5d977264d57961",
+   "successor": "blake3:80e0bb75cc6a60df61dfc2b2bef346aac37ae56637bd6b4a6f95bdd34b89e549",
+   "change": "Reuse verified research keys and record file seals",
+   "reason": "Keys and axes minted once; Panel and Risk proofs carried; four JSON publishers record their seal; replay ALL EQUAL"
+  },
+  {
+   "role": "research_experiment.portfolio.policy-development.implementation",
+   "predecessor": "blake3:c248c1235f9ccb3acf2c859df21f4fc044c8d0717693e5357f831ece3f2f6c71",
+   "successor": "blake3:6a1d84cf2042b602a92f758a91fd28e247fe94e4f88b0c899bcf4d6a24f44ad3",
+   "change": "Reuse verified research keys and record file seals",
+   "reason": "Keys and axes minted once; Panel and Risk proofs carried; four JSON publishers record their seal; replay ALL EQUAL"
+  },
+  {
+   "role": "research_experiment.risk.covariance-development.implementation",
+   "predecessor": "blake3:eb8067e72d97162292e23569698b744b22d91c81f90ef315815a48e0a7ce392b",
+   "successor": "blake3:956d93d08c2c0b9d698dc2b2365859e77a4597e473f4d950dbd58ed51220e212",
+   "change": "Reuse verified research keys and record file seals",
+   "reason": "Keys and axes minted once; Panel and Risk proofs carried; four JSON publishers record their seal; replay ALL EQUAL"
+  },
+  {
+   "role": "sector_research.development_execution",
+   "predecessor": "blake3:b4f5ef0d0d1d11dae920ebe15f09bb7686334f908e59ba25872fc8e2fd0fbe7d",
+   "successor": "blake3:2649583402d67ab9784baa4190f5b278aebe992a0af2767e4f827e58d10733da",
+   "change": "Reuse verified research keys and record file seals",
+   "reason": "Keys and axes minted once; Panel and Risk proofs carried; four JSON publishers record their seal; replay ALL EQUAL"
+  }
+ ]
+}

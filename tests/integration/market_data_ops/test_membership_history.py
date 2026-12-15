@@ -24,7 +24,6 @@ from alphalattice.foundation.market_data_ops.sources.membership import (
     MembershipEvent,
     UniverseBootstrapRecord,
     UniverseSourceObservation,
-    membership_effective_session,
     membership_identity,
     resolve_membership_schedule,
 )
@@ -199,25 +198,6 @@ def test_store_appends_only_actual_changes_and_refuses_gaps_and_rewrites(
         assert world.membership_events(record.market_profile_id, workspace_id="w1") == expected
     finally:
         history.release_history()
-
-
-@pytest.mark.parametrize(
-    ("observed", "decided", "expected"),
-    [
-        ("2026-09-04T19:00:00+00:00", "2026-09-05T12:00:00+00:00", "2026-09-04"),
-        ("2026-09-04T21:00:00+00:00", "2026-09-04T22:00:00+00:00", "2026-09-08"),
-        ("2026-11-27T17:59:00+00:00", "2026-11-27T20:00:00+00:00", "2026-11-27"),
-        ("2026-11-27T18:01:00+00:00", "2026-11-27T20:00:00+00:00", "2026-11-30"),
-    ],
-)
-def test_membership_clock_uses_observation_close_and_decision_deadline(
-    observed: str, decided: str, expected: str
-) -> None:
-    assert membership_effective_session(
-        observed_at=datetime.fromisoformat(observed),
-        decided_at=datetime.fromisoformat(decided),
-        not_before=date(2026, 1, 1),  # A historical catch-up target grants no earlier knowledge.
-    ) == date.fromisoformat(expected)
 
 
 def test_journal_refuses_a_current_observation_backdated_inside_an_unobserved_gap(

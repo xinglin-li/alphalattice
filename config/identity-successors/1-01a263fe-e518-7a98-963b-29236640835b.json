@@ -1,0 +1,139 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "alpha_research.campaign_decision_policy",
+   "predecessor": "blake3:5fd25c4b08386e073aee4a05078a1fb6feb48bf5e35c1a02e4bb830cf1cd2c3c",
+   "successor": "blake3:c5fc2b0bfa7856789de0a02bce861d15d2993dfc95f3408361fa6fc60a30b76e",
+   "change": "Bound memory retained by checkout and method identity caches",
+   "reason": "Process caches bounded by capacity; source-only successor pairs; results unchanged"
+  },
+  {
+   "role": "alpha_research.model_lifecycle_replay",
+   "predecessor": "blake3:f6a803c5df825d3bb4b87c922abbbc7e20967daf7385a558fff08fe33feb94ce",
+   "successor": "blake3:f53e261a691e3ee39a7e7c382b064142b950bf339fe63da795d404620a2145a8",
+   "change": "Bound memory retained by checkout and method identity caches",
+   "reason": "Process caches bounded by capacity; source-only successor pairs; results unchanged"
+  },
+  {
+   "role": "factor_research.review_decision_policy",
+   "predecessor": "blake3:1cba6cb9fde19c467db269ef2f335dcf6b248d5c4f409221b2778ab037a98d2b",
+   "successor": "blake3:e11a0a4d47f7b4210c5cb93eb83a1a700b6dbe7fc2734e11f6ddb5ef01eadc8f",
+   "change": "Bound memory retained by checkout and method identity caches",
+   "reason": "Process caches bounded by capacity; source-only successor pairs; results unchanged"
+  },
+  {
+   "role": "product_host.conditional_decision_advancement",
+   "predecessor": "blake3:0f46c891ba45e6d62dd3d653e03202f7afe29343414f28adf144c57e46c90fe2",
+   "successor": "blake3:facc2add669e4da16897d95397df845dec9aba94ad56d6545912ed74e774b5c4",
+   "change": "Bound memory retained by checkout and method identity caches",
+   "reason": "Process caches bounded by capacity; source-only successor pairs; results unchanged"
+  },
+  {
+   "role": "product_host.portfolio_updates",
+   "predecessor": "blake3:864e168a15a9a28fe35199b32f07ff92144bcafed0690eacbb50cad18939d8f3",
+   "successor": "blake3:6137773ab45e72bd27c6823ca9cfa1fc7843b8a38f26b9e3a6f70f0ea4784fc4",
+   "change": "Bound memory retained by checkout and method identity caches",
+   "reason": "Process caches bounded by capacity; source-only successor pairs; results unchanged"
+  },
+  {
+   "role": "product_host.research_component_training_input",
+   "predecessor": "blake3:962d41018e30a16f17bbf87b204395cc6de1d0921f63c195542fe9ce73bf021f",
+   "successor": "blake3:f51f4d06676fed15dedb27c173960fb53bc0f3567dadb2d6e9b6c86bde86fae7",
+   "change": "Bound memory retained by checkout and method identity caches",
+   "reason": "Process caches bounded by capacity; source-only successor pairs; results unchanged"
+  },
+  {
+   "role": "product_host.research_feature_materialization",
+   "predecessor": "blake3:9bbbc6bd3948a30a663e98b5b341ab1c273eaaa91927c4b93da6838d1f7f9053",
+   "successor": "blake3:7d2ee9bb181860504511ad9c4493d803f22ea2d387d8c929daaf0b15fb1454df",
+   "change": "Bound memory retained by checkout and method identity caches",
+   "reason": "Process caches bounded by capacity; source-only successor pairs; results unchanged"
+  },
+  {
+   "role": "product_host.research_feature_materialization.prepared",
+   "predecessor": "blake3:1bdbab337870146ad50303bcd6a9a2ea5243461c3313c0b01223f0442ee631a6",
+   "successor": "blake3:708e0ebfff223357249ba028e5fd5703b9f56014439b2291a7c6b24a3b0eb1fe",
+   "change": "Bound memory retained by checkout and method identity caches",
+   "reason": "Process caches bounded by capacity; source-only successor pairs; results unchanged"
+  },
+  {
+   "role": "product_host.research_feature_source_projection",
+   "predecessor": "blake3:6e5fc23631429fcf97321dae417bdd25966eea4b85b8d99b34c32233e4a8d2a3",
+   "successor": "blake3:8cdafa4ba3408d0f1452d2010bbd612a43e38eb3084fc53c0884ed57d64cd2ee",
+   "change": "Bound memory retained by checkout and method identity caches",
+   "reason": "Process caches bounded by capacity; source-only successor pairs; results unchanged"
+  },
+  {
+   "role": "product_host.research_input_materializer",
+   "predecessor": "blake3:8ef9d34765df8bb9f07e7e146d29010b22cd89d8f5e4d4bdb54c174942545905",
+   "successor": "blake3:bbb5e55ffa660f5a2d8d959d9c838f4c2fa6aa564de8aac81d167ccc692b4821",
+   "change": "Bound memory retained by checkout and method identity caches",
+   "reason": "Process caches bounded by capacity; source-only successor pairs; results unchanged"
+  },
+  {
+   "role": "product_host.research_strategy_preparation",
+   "predecessor": "blake3:248f6056ee7a7e33ad3c7b10c9238abaa74f53b6b8b36179ec5c9b447a1d1aaa",
+   "successor": "blake3:f55f032754513687d871221d1195f256a9128029dd6520e92977d17a31bbc1ea",
+   "change": "Bound memory retained by checkout and method identity caches",
+   "reason": "Process caches bounded by capacity; source-only successor pairs; results unchanged"
+  },
+  {
+   "role": "product_host.strategy_calibration",
+   "predecessor": "blake3:91ccceb62bbe0bab603187f62561987538fd4380e5170d14a651441ec975bace",
+   "successor": "blake3:635ae86ceb1ba02cb67dbb069701c9174067f740b491d85430960220c7449a60",
+   "change": "Bound memory retained by checkout and method identity caches",
+   "reason": "Process caches bounded by capacity; source-only successor pairs; results unchanged"
+  },
+  {
+   "role": "product_host.strategy_scoring",
+   "predecessor": "blake3:199638c634a82ade1f04ca7fa5037f489748456aba389b915ee59159fd167d97",
+   "successor": "blake3:300073e44470076f323758dc4bb46a41d1eafb0ea4dc0c78ef9b563968aa653b",
+   "change": "Bound memory retained by checkout and method identity caches",
+   "reason": "Process caches bounded by capacity; source-only successor pairs; results unchanged"
+  },
+  {
+   "role": "product_host.workspace_preparation",
+   "predecessor": "blake3:191f28b778f4abf0a598368a7a2ea3a587fc59f3a673c0ddbee2004e7e679951",
+   "successor": "blake3:497becfb718ed1f0b9ed2bb435c904512ca2681b9214b960e6f2a82080e6bbcd",
+   "change": "Bound memory retained by checkout and method identity caches",
+   "reason": "Process caches bounded by capacity; source-only successor pairs; results unchanged"
+  },
+  {
+   "role": "research_experiment.alpha.model-development.implementation",
+   "predecessor": "blake3:d92b4d6d7dfca817247e265cc60e17288e8440cef8a0b7285819a379dfca2973",
+   "successor": "blake3:b3222b157ebc6615ea0e06149e1c1b9633265733e4be7919df41865c43b2cb77",
+   "change": "Bound memory retained by checkout and method identity caches",
+   "reason": "Process caches bounded by capacity; source-only successor pairs; results unchanged"
+  },
+  {
+   "role": "research_experiment.alpha.model-development.lifecycle.implementation",
+   "predecessor": "blake3:d92b4d6d7dfca817247e265cc60e17288e8440cef8a0b7285819a379dfca2973",
+   "successor": "blake3:b3222b157ebc6615ea0e06149e1c1b9633265733e4be7919df41865c43b2cb77",
+   "change": "Bound memory retained by checkout and method identity caches",
+   "reason": "Process caches bounded by capacity; source-only successor pairs; results unchanged"
+  },
+  {
+   "role": "research_experiment.alpha.qualification.implementation",
+   "predecessor": "blake3:8037e0d96261745e489d528ab3c57779c8ac2090966f676d888a38a31e177613",
+   "successor": "blake3:4f6cd81cde2dc111f69d0000e78c283359cf3bebf95becbcec2b5a3383173089",
+   "change": "Bound memory retained by checkout and method identity caches",
+   "reason": "Process caches bounded by capacity; source-only successor pairs; results unchanged"
+  },
+  {
+   "role": "research_experiment.factor.screening-development.implementation",
+   "predecessor": "blake3:15a64ef2bef32aa11b83e779c9a695d87d13063f2265d2cb8cc807fd7b44c2af",
+   "successor": "blake3:16e4925f6ae348d868f544d8af76864dd8b22988fe554d1f2a5d977264d57961",
+   "change": "Bound memory retained by checkout and method identity caches",
+   "reason": "Process caches bounded by capacity; source-only successor pairs; results unchanged"
+  },
+  {
+   "role": "research_experiment.portfolio.policy-development.implementation",
+   "predecessor": "blake3:c759ef94ccae1ee5ee83247e16c9cbdd08af8bef091e9856c4c86eced601df36",
+   "successor": "blake3:c248c1235f9ccb3acf2c859df21f4fc044c8d0717693e5357f831ece3f2f6c71",
+   "change": "Bound memory retained by checkout and method identity caches",
+   "reason": "Process caches bounded by capacity; source-only successor pairs; results unchanged"
+  }
+ ]
+}

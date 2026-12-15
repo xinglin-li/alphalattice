@@ -11,32 +11,13 @@ from typing import Any
 import pytest
 
 from devtools.evaluation import explorer as explorer_module
-from devtools.evaluation.explorer import Explorer, mutations
+from devtools.evaluation.explorer import Explorer
 from devtools.evaluation.forms import Scenario
 
 
 def _explorer(call, work, name, sentence, *, mutation_limit=None, **kwargs):
     scenario = Scenario(name, sentence, "2026-10-10T15:00:00+00:00", (), (), "agent", ())
     return Explorer(call, lambda _: {}, scenario, work, mutation_limit=mutation_limit, **kwargs)
-
-
-def test_strategy_plan_mutations_reach_the_document_owner():
-    "A document probe removes its required field while retaining the operation envelope."
-    request = dict(operation="RESEARCH_STRATEGY_PLAN", experiment_document={"alpha_task_ids": [1]})
-    changed = [v for v in mutations(request, []) if v[0] == "drop-field"]
-    assert changed == [("drop-field", {**request, "experiment_document": {}}, "alpha_task_ids")]
-    assert request["experiment_document"] == {"alpha_task_ids": [1]}
-
-
-def test_alias_mistakes_change_the_alias_and_keep_the_members_words() -> None:
-    """An alias mutation changes the referenced value without replacing its surrounding words."""
-    message = {"kind": "CHALLENGE", "text": "H1 conflicts with T2.", "targets": ["H1"]}
-    request = {"operation": "COMMITTEE_SUBMIT", "committee_message": message}
-    changed = next(value for kind, value, _ in mutations(request, []) if kind == "alias-number")
-    assert changed["committee_message"] == {**message, "text": "1 conflicts with T2."}
-    assert request["committee_message"] == message
-    reply = next(value for kind, value, _ in mutations(request, []) if kind == "reply")
-    assert reply["committee_message"] == {**message, "reply_to": "M9999"}
 
 
 def test_the_walk_names_each_failure_an_agent_would_meet_with_its_part(

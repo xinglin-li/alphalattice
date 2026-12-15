@@ -1,0 +1,13 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "product_host.conditional_decision_advancement",
+   "predecessor": "blake3:ef07db849e51b6f4e3479f6bdc7b8e686557da4c71bd60defb7caa6c0c838932",
+   "successor": "blake3:10e84096be6b84d0db363cb3164fedba3244e73d5f6b92cedeb0b6400105fb02",
+   "change": "A research update that can never start now ends, offering its replan",
+   "reason": "A research update that can never start now ends at once with its reason, and the first use waiting on it is told to replan instead of waiting; every stored result reads the same, and results recorded before the change stay current"
+  }
+ ]
+}

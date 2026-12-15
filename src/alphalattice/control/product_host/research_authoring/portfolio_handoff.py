@@ -22,9 +22,6 @@ from alphalattice.capabilities.portfolio_backtesting.contracts import RebalanceC
 from alphalattice.capabilities.portfolio_inputs.session_marks import (
     resolve_session_mark_availability,
 )
-from alphalattice.capabilities.portfolio_inputs.tradability.readback import (
-    read_tradability_matrices,
-)
 from alphalattice.capabilities.portfolio_inputs.tradability.surface import (
     HistoricalTradabilityBuilder,
     PortfolioTradabilityMarketInputs,
@@ -161,6 +158,7 @@ class PortfolioMarketContext:
     outcome_snapshot_hash: str
     formation_sessions: tuple[date, ...]
     ordered_listing_ids: tuple[str, ...]
+    panel_sessions: tuple[date, ...]
     clock: RebalanceClock = field(default_factory=EveryFormationClock)
 
 
@@ -744,7 +742,10 @@ def prepare_portfolio_market_inputs(
         raise AuthoringError("portfolio_research.local_qa_outcome_binding_mismatch")
     panel_resolver = ArtifactResolver(artifact_root)
     panel_ref = panel_resolver.feature_panel_manifest_uri(source.panel_snapshot_hash)
-    available = FeaturePanelReader(panel_resolver).available_sessions(panel_ref)
+    if isinstance(source, PortfolioMarketContext):
+        available = source.panel_sessions
+    else:
+        available = FeaturePanelReader(panel_resolver).available_sessions(panel_ref)
     # Include the owner-derived entry/holding-end sessions, not a weekday guess.
     available = tuple(
         sorted(
@@ -774,20 +775,17 @@ def prepare_portfolio_market_inputs(
         market_store=market, artifact_root=output, capacity=capacity
     )
     try:
-        published = builder.build(market_inputs=inputs, should_cancel=cancellation)
+        published = builder.build(
+            market_inputs=inputs, should_cancel=cancellation, carry_matrices=True
+        )
     except TradabilityBuildCancelled as error:
         # The builder stops between immutable chunks, the same safe boundary
         # the authored experiment reports to Task Control as cancellation.
         raise PortfolioExperimentCancelled(
             "portfolio_research.market_preparation_cancelled"
         ) from error
-    decision, execution, adv = read_tradability_matrices(
-        store=builder.artifacts,
-        decision=published.decision,
-        execution=published.execution,
-        sessions=sessions,
-        listings=listings,
-    )
+    assert published.matrices is not None
+    decision, execution, adv = published.matrices
     membership = market.membership_schedule(
         manifest.profile.market_profile_id,
         sessions=sessions,

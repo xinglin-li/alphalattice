@@ -42,3 +42,25 @@ def test_the_encoding_version_is_part_of_the_hash(monkeypatch) -> None:
     assert _hash() != before
     with pytest.raises(TypeError, match=r"goal\.declaration_untyped"):
         goals._typed(object())
+
+
+@pytest.mark.proves("local_application.only_a_goals_delegated_network_opening_is_sent")
+@pytest.mark.parametrize(
+    ("delegation", "enabled", "sent"),
+    [
+        pytest.param("first-use-goal:G", True, True, id="this-goal-opens"),
+        pytest.param("first-use-goal:other", True, False, id="another-goal"),
+        pytest.param("first-use-goal:G", False, False, id="a-closing"),
+    ],
+)
+def test_only_this_goals_delegated_opening_is_sent_by_its_flow(
+    delegation: str, enabled: bool, sent: bool
+) -> None:
+    """The flow sends a network request only where the plan delegates the opening to it."""
+    access = {
+        "next_action": "SET_NETWORK_UNDER_FIRST_USE_DELEGATION",
+        "delegation": delegation,
+        "next_requests": {"set": {"operation": "NETWORK_ACCESS_SET", "network_enabled": enabled}},
+    }
+    request = goals.delegated_network({"source_access": {"network_access": access}}, "G")
+    assert (request is not None) is sent

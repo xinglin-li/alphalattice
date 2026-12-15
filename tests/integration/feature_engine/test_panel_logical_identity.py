@@ -12,9 +12,9 @@ from alphalattice.capabilities.domain_contracts.identity import canonical_hash
 from alphalattice.control.workspace_runtime.artifacts import ArtifactResolver
 from alphalattice.foundation.data_layer.panel_storage import (
     PanelArtifactResolver,
-    PanelChunkFile,
     open_panel_manifest_part,
 )
+from alphalattice.foundation.data_layer.root import MappedBody
 from alphalattice.foundation.feature_engine.panels.closure_artifacts import (
     PanelClosureArtifactStore,
 )
@@ -257,13 +257,13 @@ def test_current_pointer_compare_and_swap_is_fail_closed(tmp_path: Path) -> None
 def test_an_unchanged_chunk_is_taken_as_published(tmp_path: Path, monkeypatch) -> None:
     """A chunk the current publication holds gives its year as published, equal to a build."""
     reads: list[object] = []
-    read_rows = PanelChunkFile.rows
+    read_rows = MappedBody.read
 
-    def counted_rows(part, columns=None):
+    def counted_rows(body, columns=None):
         reads.append(columns)
-        return read_rows(part, columns)
+        return read_rows(body, columns)
 
-    monkeypatch.setattr(PanelChunkFile, "rows", counted_rows)
+    monkeypatch.setattr(MappedBody, "read", counted_rows)
     markers = []
     kept = {"suffix": "kept", "values": (1.0, 2.0, 3.0, 4.0), "valid": (True,) * 4}
     for mode in ("cold", "warm", "copied"):

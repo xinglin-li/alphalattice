@@ -1,6 +1,6 @@
 # Feature Input Gateway and Recoverable Research Universe
 
-This runnable playpen case closes the boundary between mutable data/feature
+This runnable case closes the boundary between mutable data/feature
 maintenance and Factor Research. It does not alter raw OHLCV, corporate
 actions, base features, or sector-neutral math.
 
@@ -22,13 +22,11 @@ candidate manifest
 - Provider macro failures aggregate at `max(25, ceil(active * 15%))`;
   sector cohorts use `max(5, ceil(sector * 35%))`. They defer before any
   listing quarantine or Agent call.
-- The live remediation adapter reaches the real `create_deep_agent` harness
-  through the confined kernel and has no unsafe built-in capability surface:
-  mutation, deletion, execution, Todo, and general-purpose delegation are
-  excluded. One no-argument ToolRuntime tool returns the complete admitted
-  Markdown case and finite options. The model returns a fresh-token option
-  selection; the Host supplies run, case, and evidence identity when creating
-  `DataRemediationProposal`.
+- A retry-exhausted listing becomes one token-scoped Data Engineer case: the
+  complete admitted Markdown case and its finite options. A selection names a
+  fresh-token option; the Host validates it against the stored case and
+  supplies run, case, and evidence identity when it records the
+  `DataRemediationProposal`. A stale token is refused.
 - The host owns every executable argument. Quarantine and next-manifest
   exclusion are recoverable; raw data and old manifests remain immutable.
 - An unexplained isolated move cannot be retained automatically. Market or
@@ -46,25 +44,13 @@ candidate manifest
 ## Run
 
 ```powershell
-$env:PYTHONPATH='playpen/src'
-uv run --extra application --extra data pytest --no-cov `
-  --basetemp playpen/experiments/pytest-feature-input-gateway `
-  tests/integration/feature_engine/test_feature_input_gateway.py -q
+.venv\Scripts\python.exe -m pytest --no-cov tests/integration/feature_engine/test_feature_input_gateway.py -q
 ```
 
-The case is deterministic and offline. It includes a fake tool-calling model
-that executes the real Deep Agent harness, validates the primary/repair/recovery
-modes, proves at most two executions, and verifies context overflow before any
-model call. No model provider or network is used.
+The case is deterministic and offline. No model provider or network is used.
 
 ## Validation evidence
 
-- The dedicated case includes the original gateway portfolio plus focused
-  Agent-interface scenarios for complete Markdown, hidden ToolRuntime context,
-  host-bound identity, protocol repair, budget recovery, terminal double
-  failure, business rejection, and the workspace-maintenance adapter.
-- The dedicated Feature Input Gateway portfolio has 23 passing scenarios.
-- The combined affected regression portfolio has 96 passing scenarios across
-  Feature Input, Front Desk Data Operations, the pre-Factor remediation adapter
-  and terminal, workspace maintenance, and the shared Agent profile/protocol
-  catalogs.
+The holder is `tests/integration/feature_engine/test_feature_input_gateway.py`:
+the clean zero-agent path, the aggregation thresholds, the stale-case refusal,
+host-bound identity and the immutable panel manifest.

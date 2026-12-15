@@ -1390,7 +1390,9 @@ def test_missing_quality_scope_refuses_publication_and_child_evidence_still_refu
         assert after["inputs"]["manifest_revision"] == parent.revision_sha256
         assert after["inputs"]["panel_through"] == before["panel_through"]
 
-        def refuse(self, source, target, *, requested_as_of, now):
+        def refuse(
+            self, source, target, *, requested_as_of, now, verified=frozenset(), cutoff_us=None
+        ):
             raise ValueError("source manifest has no reusable action-audit receipt: fixture")
 
         monkeypatch.setattr(MarketDataRepository, "bind_action_audit_receipts_to_manifest", refuse)

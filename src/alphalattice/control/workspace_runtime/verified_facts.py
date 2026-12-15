@@ -36,10 +36,10 @@ import os
 import re
 import zlib
 from collections import deque
-from collections.abc import Buffer, Callable, Iterable, Iterator, Mapping, MutableMapping
+from collections.abc import Buffer, Callable, Iterable, Iterator, Mapping, MutableMapping, Sequence
 from contextlib import ExitStack, contextmanager, suppress
 from contextvars import ContextVar
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from pathlib import Path
 from tempfile import NamedTemporaryFile
@@ -118,6 +118,7 @@ type _BodyKey = tuple[object, ...]
 class _BodyProof:
     stored: bytes | None
     body: bytes
+    physical_digest: str | None = None
 
 
 type _BodyEntry = _BodyProof | _BodyKey
@@ -126,6 +127,17 @@ _BODY_PROOFS: ContextVar[BoundedMemo[_BodyKey, _BodyEntry] | None] = ContextVar(
 )
 _BODY_PROOF_BYTES = 20 * 1024 * 1024
 """Room for one maximum admitted Evidence body and its legacy encoded stream."""
+_MODEL_BYTES = 64 * 1024 * 1024
+"""The run's validated models, by their files' bytes: a model is about the size of its JSON."""
+_VERIFIED_MODELS: ContextVar[BoundedMemo[tuple[object, ...], object] | None] = ContextVar(
+    "verified_models", default=None
+)
+
+
+def _model_memo() -> BoundedMemo[tuple[object, ...], object]:
+    return BoundedMemo(
+        byte_capacity=_MODEL_BYTES, retained_size_estimate=lambda key, _: cast(Stamp, key[1])[2]
+    )
 
 
 def _body_proof_size(key: _BodyKey, value: _BodyEntry) -> int:
@@ -732,29 +744,96 @@ def _content_shared(kind: str) -> bool:
     return kind in {"columns", "market-index-content-v1"} or kind.startswith("columns-v2:")
 
 
+@dataclass(frozen=True, slots=True)
+class VerifiedRun:
+    """What a run's Tasks share of the center's proofs (1125-L-9, 1129-L-18): settled file
+    observations, published bodies' proofs and validated models (``run_model``), each keyed by
+    the file's identity and stamp, so a file whose identity, size or times moved, or whose stamp
+    is unsettled, is proved again; a published body or model is never rewritten in place, so
+    its stamp need not have settled. Body proofs, keyed by the bytes object a phase holds, stay
+    with the phase."""
+
+    observations: BoundedMemo[str, Stamp] = field(default_factory=BoundedMemo)
+    published: BoundedMemo[object, PublishedProof] = field(default_factory=BoundedMemo)
+    models: BoundedMemo[tuple[object, ...], object] = field(default_factory=_model_memo)
+
+    def close(self) -> None:
+        """Return the run's observations and published proofs when the session that owns the run
+        lends or ends its writer. Its validated models stay, within their bound, until the run is
+        dropped: each answer is keyed by its file's identity and stamp, observed again at each
+        answer, so a lend's next writer, which places a file by rename, never meets a kept one."""
+        self.published.close()
+        self.observations.close()
+
+
 @contextmanager
-def verified_file_scope(*, fresh: bool = False) -> Iterator[None]:
-    """Keep settled file observations for one served request or Task phase."""
+def verified_file_scope(
+    *, fresh: bool = False, run: VerifiedRun | None = None, models_of: VerifiedRun | None = None
+) -> Iterator[None]:
+    """Keep settled file observations for one served request or Task phase; inside a `run`, its
+    observations and published bodies' proofs are the run's, shared by its Tasks. A served
+    request of a session passes the session's run as `models_of`: it shares the run's validated
+    models (``run_model``) with the session's Tasks, and keeps its own observations."""
     if not fresh and _FILE_OBSERVATIONS.get() is not None:
         yield
         return
-    observations: BoundedMemo[str, Stamp] = BoundedMemo()
-    published: BoundedMemo[object, PublishedProof] = BoundedMemo()
+    observations = BoundedMemo[str, Stamp]() if run is None else run.observations
+    published = BoundedMemo[object, PublishedProof]() if run is None else run.published
+    owner = run or models_of
+    models = _model_memo() if owner is None else owner.models
     bodies: BoundedMemo[_BodyKey, _BodyEntry] = BoundedMemo(
         capacity=64, byte_capacity=_BODY_PROOF_BYTES, retained_size_estimate=_body_proof_size
     )
     token = _FILE_OBSERVATIONS.set(observations)
     published_token = _PUBLISHED_BODIES.set(published)
     body_token = _BODY_PROOFS.set(bodies)
+    model_token = _VERIFIED_MODELS.set(models)
     try:
         yield
     finally:
+        _VERIFIED_MODELS.reset(model_token)
         _BODY_PROOFS.reset(body_token)
         _PUBLISHED_BODIES.reset(published_token)
         _FILE_OBSERVATIONS.reset(token)
         bodies.close()
-        published.close()
-        observations.close()
+        if owner is None:
+            models.close()
+        if run is None:
+            published.close()
+            observations.close()
+
+
+def run_model[T](
+    path: Path, key: tuple[object, ...], load: Callable[[], T], *, shared: Callable[[T], bool]
+) -> T:
+    """The model ``load`` validates from the file at ``path``, once per file version in this run
+    or request. The file owner names the version: the file for its lifetime (``identity``: a
+    reused inode is another file) and its native change stamp (``version``: a rewrite in place
+    moves the change clock, even when the modification time is put back), whichever spelling of
+    its path a caller holds. A file whose version the owner cannot name, or that moved during
+    the load, is never kept, and a value ``shared`` refuses (one a caller could change) is never
+    kept: each caller loads its own. Full proof, or trust switched off, loads every time."""
+    models = _VERIFIED_MODELS.get()
+    if models is None or full_proof() or not file_trust():
+        return load()
+    entry = _model_version(path)
+    if entry is None:
+        return load()  # the reader verifies a version the owner cannot name
+    entry += key
+    held = models.get(entry)
+    if held is not None:
+        return cast(T, held)
+    value = load()
+    if shared(value) and _model_version(path) == entry[:2]:
+        models[entry] = value
+    return value
+
+
+def _model_version(path: Path) -> tuple[object, Stamp] | None:
+    """The file now at ``path`` and its change stamp, as the file owner names them, or None."""
+    identity = FileDigestTrust.identity(path)
+    _, stamp = FileDigestTrust.version(path)
+    return None if identity is None or stamp is None else (identity, stamp)
 
 
 @contextmanager
@@ -808,19 +887,27 @@ def record_sealed_file(
     published: bool = False,
     whole_file: bool = True,
     durable: bool = True,
+    observed_stamp: Stamp | None = None,
 ) -> str:
     """Record what the writer sealed on its private file once it has been durably renamed.
+    A writer that just checked the destination's stamp passes that observation here.
     In the publication scope, a format seal must match the exact stamp of the open descriptor."""
     return _DIGEST_TRUST.written(
-        path, sealed, published=published, whole_file=whole_file, durable=durable
+        path,
+        sealed,
+        published=published,
+        whole_file=whole_file,
+        durable=durable,
+        observed_stamp=observed_stamp,
     )
 
 
-def published_body(path: Path) -> None:
+def published_body(path: Path, digest: str | None = None, *, stamp: Stamp | None = None) -> None:
     """Name the file now at `path`, placed or named again by the data layer's publish or link path
     (whose law forbids an in-place rewrite), a published body for this file scope: its first proof
-    answers every later read of it while its size and modification time hold, with no hash."""
-    _DIGEST_TRUST.published_body(path)
+    answers every later read of it while its size and modification time hold, with no hash. A
+    caller that just proved it passes that `digest` with the `stamp` it was read under: no open."""
+    _DIGEST_TRUST.published_body(path, digest, stamp=stamp)
 
 
 def write_sealed_file(
@@ -829,13 +916,19 @@ def write_sealed_file(
     *,
     digest: str | None = None,
     model_seal: tuple[type, str, str] | None = None,
+    published: bool = False,
+    durable: bool = True,
 ) -> str:
     """Write `path` through a private sibling that hashes each byte as it is written (bytes in
     hand, or a writer given the stream), publish it durably and record its digest, with the
     verified model seal (model, field, identity) it contains when given: one hash, no read. A
     writer that already hashed its bytes in hand names their `digest`, and they are not hashed
-    again."""
+    again. A `published` body (one its owner never rewrites in place) answers later reads in this
+    scope with that digest, even inside the racy tick (``published_body``).
+    A compatibility publisher with atomic placement uses `durable=False`: its file proof
+    stays with this process, and neither the stage nor its seal is forced to disk here."""
     staged = path.with_name(f".{path.name}.{uuid4().hex}.partial")
+    kind = None if model_seal is None else (_model_seal_kind(*model_seal[:2]), model_seal[2])
     try:
         if callable(body):
             with SealingOutput(staged) as output:
@@ -843,12 +936,16 @@ def write_sealed_file(
                 sealed = output.seal()
         else:
             sealed = seal_bytes(staged, body, digest)
-        replace_durably(staged, path)
+        if durable:
+            replace_durably(staged, path)
+            return _DIGEST_TRUST.written(path, sealed, model_seal=kind, published=published)
+        replace_with_retry(staged, path)
+        return _DIGEST_TRUST.written(
+            path, sealed, model_seal=kind, published=published, durable=False
+        )
     except BaseException:
         staged.unlink(missing_ok=True)
         raise
-    kind = None if model_seal is None else (_model_seal_kind(*model_seal[:2]), model_seal[2])
-    return _DIGEST_TRUST.written(path, sealed, model_seal=kind)
 
 
 class FileTrustScrub:
@@ -1013,6 +1110,58 @@ def record_file_fact(
             _append(root / FILE_FACTS, _line((key, entry)))
 
 
+def files_fact(files: Sequence[tuple[Path, Stamp]], kind: str) -> str | None:
+    """The value proved for these files' exact bytes together, as `file_fact` keeps one file's,
+    keyed by each file's trusted digest at the version given. None under full proof, or when a
+    file is unreadable or another version now."""
+    held = _version_digests(files)
+    if held is None:
+        return None
+    digests, _ = held
+    return file_fact(files[0][0], _files_kind(kind, digests), _content=digests[0])
+
+
+def record_files_fact(files: Sequence[tuple[Path, Stamp]], kind: str, value: str) -> None:
+    """Remember a value a reader proved from these files' bytes together, at the versions it
+    proved: kept across processes beside their digests, and never when any file moved since."""
+    held = _version_digests(files)
+    if held is not None and all(file_proof_observation(path)[1] == stamp for path, stamp in files):
+        digests, first = held
+        record_file_fact(
+            files[0][0], _files_kind(kind, digests), value, stat=first, _content=digests[0]
+        )
+
+
+def _version_digests(
+    files: Sequence[tuple[Path, Stamp]],
+) -> tuple[tuple[str, ...], os.stat_result] | None:
+    """Each file's trusted digest, read off one open of it and bound to the version given: the
+    trust record answers it for the stamp it observed, and that open's stamp is the version both
+    before and after the read. With the first file's stat off that open; None under full proof
+    or on any other version."""
+    if not files or full_proof():
+        return None
+    digests, first = [], None
+    try:
+        for path, stamp in files:
+            with storage.outside(path), path.open("rb") as handle:
+                if file_proof_observation(path, handle=handle)[1] != stamp:
+                    return None
+                digest, bound = _DIGEST_TRUST.verified(path, handle)
+                if not bound or file_proof_observation(path, handle=handle)[1] != stamp:
+                    return None  # a write moves the change time: the bytes read were another's
+                digests.append(digest)
+                first = first or os.fstat(handle.fileno())
+    except OSError:
+        return None
+    return tuple(digests), cast(os.stat_result, first)
+
+
+def _files_kind(kind: str, digests: tuple[str, ...]) -> str:
+    """`kind` bound to every file's digest after the first, which keys the fact itself."""
+    return json.dumps([kind, *digests[1:]], ensure_ascii=False, separators=(",", ":"))
+
+
 def _model_seal_kind(model: type, field: str) -> str:
     return f"model-seal-v1:{model.__module__}:{model.__qualname__}:{field}"
 
@@ -1155,6 +1304,14 @@ def verified_body(
     return stored
 
 
+def raw_body_matches(stored: Buffer, digest: str) -> bool:
+    """Verify the bytes a writer holds, including an encoder's buffer view."""
+    if isinstance(stored, bytes):
+        return verified_body(stored, digest, form="raw") is not None
+    with _body_proof_span():
+        return tagged_blake3(integrity_blake3(stored)) == digest
+
+
 def verified_body_file[T: bytes | None](
     path: Path,
     identity: tuple[object, ...],
@@ -1162,18 +1319,20 @@ def verified_body_file[T: bytes | None](
 ) -> T:
     """Open a sealed body through this scope, using the current native file stamp.
 
-    The caller binds the expected digest and decoder form in identity. A new file or write
-    changes the stamp, so another read proves the new bytes before it can be kept.
+    The caller binds the expected digest and decoder form in identity. Open the caller's
+    path before looking up its native identity and stamp. A new file or write changes the
+    stamp, so another read proves the new bytes before it can be kept.
     """
     proofs = None if full_proof() else _BODY_PROOFS.get()
     if proofs is None:
         return decode(path.read_bytes())
     with path.open("rb") as handle:
         stamp = _DIGEST_TRUST.reuse_stamp(handle)
-        key = ("file", os.path.normcase(os.path.abspath(path)), stamp, *identity)
+        key = ("file", stamp, *identity)
         if stamp is not None and (held := _kept_body(proofs, key)) is not None:
             return cast(T, held[1].body)
-        body = decode(handle.read())
+        with span("verify", "native_body_file"):
+            body = decode(handle.read())
         if body is not None and stamp is not None and stamp == _DIGEST_TRUST.reuse_stamp(handle):
             owner = _kept_body(proofs, ("body", id(body)))
             proofs[key] = (
@@ -1219,22 +1378,35 @@ def file_proof_version(path: Path) -> tuple[bool, Stamp | None]:
     return _DIGEST_TRUST.reuse_version(path)
 
 
-def file_proof_observation(path: Path) -> tuple[bool, Stamp | None, bool]:
+def file_proof_observation(
+    path: Path, *, handle: BinaryIO | None = None
+) -> tuple[bool, Stamp | None, bool]:
     """Read the proof owner's stamp and settlement decision without reading bytes."""
-    return _DIGEST_TRUST.proof_observation(path)
+    return _DIGEST_TRUST.proof_observation(path, handle=handle)
 
 
 def verified_bytes(path: Path) -> tuple[bytes, str]:
     """A file's bytes and its BLAKE3 through the trust record, both off one open, so the digest
     answered is that of the bytes returned while the file's stamp holds. A miss, and full proof,
     hash the very bytes returned: the file is read once."""
+    proofs = None if full_proof() else _BODY_PROOFS.get()
     kept: list[bytes] = []
     with storage.outside(path), path.open("rb") as handle:
-        digest = verified_file_digest(path, handle=handle, kept=kept)
-        if kept:
-            return kept[-1], digest
-        handle.seek(0)
-        return handle.read(), digest
+        stamp = _DIGEST_TRUST.reuse_stamp(handle) if proofs is not None else None
+        key = ("verified-file-bytes", stamp)
+        if proofs is not None and stamp is not None and (held := _kept_body(proofs, key)):
+            digest = held[1].physical_digest
+            if digest is not None:
+                return held[1].body, digest
+        with span("verify", "native_body_file"):
+            digest = verified_file_digest(path, handle=handle, kept=kept)
+        if not kept:
+            handle.seek(0)
+            kept.append(handle.read())
+        body = kept[-1]
+        if proofs is not None and stamp is not None and stamp == _DIGEST_TRUST.reuse_stamp(handle):
+            proofs[key] = _BodyProof(None, body, digest)
+        return body, digest
 
 
 def _verified(path: Path) -> str:

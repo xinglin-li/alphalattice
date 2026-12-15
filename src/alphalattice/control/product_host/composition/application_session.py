@@ -14,13 +14,12 @@ from threading import Lock
 from typing import Any, BinaryIO
 from uuid import uuid4
 
-import psutil
-
 from alphalattice.capabilities.data.errors import DataError
 from alphalattice.capabilities.domain_contracts import spawn
 from alphalattice.capabilities.domain_contracts.environment import recorded_environment
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
 from alphalattice.capabilities.domain_contracts.project_layout import installation
+from alphalattice.capabilities.domain_contracts.source_identity import release_parsed_trees
 from alphalattice.control.observation_runtime.telemetry.process_metrics import (
     busy_logical_processors,
     resident_memory_pressure,
@@ -28,6 +27,7 @@ from alphalattice.control.observation_runtime.telemetry.process_metrics import (
 )
 from alphalattice.control.product_host.composition.research_workspace import named_workspace_id
 from alphalattice.control.product_host.composition.resource_estimates import gate_for
+from alphalattice.control.product_host.composition.task_kinds import RESEARCH_EXPERIMENT_TASK_KIND
 from alphalattice.control.product_host.storage.backup import WorkspaceBackups
 from alphalattice.control.product_host.storage.inventory import storage_capacity_scope
 from alphalattice.control.task_control.child import (
@@ -46,6 +46,7 @@ from alphalattice.control.task_control.runner import TaskControlRunner, TaskDoma
 from alphalattice.control.task_control.scratch import own_task_scratch, reclaim_task_scratch
 from alphalattice.control.workspace_runtime.database import (
     WORKSPACE_MARKET_DATA_DATABASE_FILENAME,
+    market_projection_owner,
     release_idle_workspace_databases,
     retain_workspace_database,
 )
@@ -59,10 +60,12 @@ from alphalattice.control.workspace_runtime.reader_threads import (
     clear_reader_threads,
     release_unused_reader_memory,
 )
+from alphalattice.control.workspace_runtime.verified_facts import VerifiedRun
 from alphalattice.control.workspace_runtime.writer_lease import WorkspaceWriterLease
 from alphalattice.evidence.alternative_evidence.runtime.execution import (
     TASK_LEASES,
     CpuBudgetStore,
+    LeaseRank,
     TaskReaderExecution,
     below_normal_thread,
     machine_load,
@@ -87,7 +90,7 @@ from alphalattice.interface.local_application.thin_cli import (
     ABORT_INSTANCE_PREFIX,
     ended_path,
     host_abort_path,
-    host_ended,
+    host_end,
 )
 from alphalattice.kernel.clock import utc_now
 from alphalattice.kernel.execution import KeptWorkerAdmission, install_kept_worker_admission
@@ -100,12 +103,18 @@ from alphalattice.kernel.resources import (
     worker_width,
     workspace_cpu_ceiling,
 )
-from alphalattice.kernel.telemetry import tree_reading
 
 PORTFOLIO_PUBLIC_RUNTIME_FILENAME = "portfolio-public-task-checkpoints.sqlite"
 
 _DAILY_ADVANCEMENT = "portfolio_public_watermark_advancement"
-"""The Daily's Task, whose data stage builds the new sessions' Features in the Task's worker."""
+"""The Daily's Task, whose data stage builds the new sessions' Features in the Task's worker,
+and to whose lease a running Task gives way (`TaskCpuLeases`)."""
+
+
+def lease_rank(task: TaskRecord) -> LeaseRank:
+    """The Daily's Task is `daily` in the Host's lease, so a running Task gives way to it."""
+    return "daily" if task.task_kind == _DAILY_ADVANCEMENT else "ordinary"
+
 
 _TASK_READER_POLICY = Lock()
 
@@ -122,9 +131,11 @@ def _admit_kept_workers(minimum: int = 2) -> KeptWorkerAdmission | None:
 
 def install_task_worker_admission() -> None:
     """Expose admitted Task workers to reusable owners through the execution port, and bind the
-    memory meter that keeps or retires spare ones."""
+    memory meter that keeps or retires spare ones and keeps the Tasks admitted within the Host
+    tree's budget."""
     install_kept_worker_admission(_admit_kept_workers)
     install_memory_check(resident_memory_pressure)
+    TASK_LEASES.bind_tree_budget(_host_tree)
 
 
 def _apply_task_reader_policy() -> int:
@@ -134,7 +145,7 @@ def _apply_task_reader_policy() -> int:
         if widest is None:
             clear_reader_threads()
             release_idle_workspace_databases()
-            market_snapshots.release_selection_reads()
+            release_parsed_trees()
             return 1  # No Task remains to use the DuckDB grant.
         threads: int = apply_reader_threads(widest)
         return threads
@@ -145,18 +156,46 @@ _JOINING_STUDY_BYTES = 2 * 1024**3
 on pc1 the tree held 6.9-7.1 GB of private bytes when the Alpha study would join the Risk study,
 and the pair peaked at 8.1-8.3 GB (1.2-1.4 GB more), the studies in series at 7.6 GB."""
 
+TREE_RESERVATIONS = {RESEARCH_EXPERIMENT_TASK_KIND: _JOINING_STUDY_BYTES}
+"""What a Task of each kind reserves of the Host tree's budget while it runs, where its growth
+was measured (`TASK_LEASES.bind_tree_budget`); another kind reserves none, and what it holds
+counts as the meter reads it."""
+
+
+def _host_tree() -> tuple[int, int] | str | None:
+    """What the Host's tree holds, as the one meter reads it, and its budget; None while no
+    budget is configured; else why the budget or the reading could not be read, which stops
+    the admission it decides and is never taken for an absent budget."""
+    try:
+        budget = spawn.tree_memory("host").budget_bytes
+    except (OSError, LookupError, ValueError) as error:
+        return f"the Host's tree budget could not be read ({error})"
+    if budget is None:
+        return None
+    reading = memory_reading()
+    if reading is None:
+        return f"the Host's tree could not be read against its {budget} bytes"
+    return reading["private_bytes"], budget
+
+
+def _reserve_refusal() -> str | None:
+    """Why the machine admits no Task beside the ones running: available memory below the OS
+    reserve; else None. An ordinary Task's room in the Host's tree is the lease's
+    (`TASK_LEASES.bind_tree_budget`)."""
+    return "available memory is below the OS reserve" if resident_memory_pressure() else None
+
 
 def _memory_refusal() -> str | None:
-    """Why memory admits no Task beside the ones running, or None.
-
-    Available memory must stay above the OS reserve, and the Host's tree must keep room within
-    its budget for what a study beside the running ones adds (`_JOINING_STUDY_BYTES`).
-    """
-    if resident_memory_pressure():
-        return "available memory is below the OS reserve"
-    budget = spawn.tree_memory("host").budget_bytes
-    held = tree_reading(psutil)["private_bytes"]
-    if budget is not None and held + _JOINING_STUDY_BYTES > budget:
+    """Why memory admits the Daily's Task beside the ones running, or None: available memory
+    must stay above the OS reserve, and the Host's tree must keep room within its budget for
+    what a study beside the running ones adds (`_JOINING_STUDY_BYTES`)."""
+    if (refused := _reserve_refusal()) is not None:
+        return refused
+    tree = _host_tree()
+    if tree is None or isinstance(tree, str):
+        return tree
+    held, budget = tree
+    if held + _JOINING_STUDY_BYTES > budget:
         return f"the Host's tree holds {held} of its {budget} bytes"
     return None
 
@@ -335,6 +374,8 @@ class WorkspaceApplicationSession:
     scratch_cleanup: dict[str, object]
     host_instance: str | None = None
     _abort_recording: tuple[Path, BinaryIO] | None = field(default=None, init=False, repr=False)
+    verified_run: VerifiedRun = field(default_factory=VerifiedRun, init=False, repr=False)
+    """The center's proofs this session's Tasks share while their files' identity and stamp hold."""
 
     @staticmethod
     def open_history(workspace_id: str, workspace: Path, clock: Callable[[], datetime]) -> None:
@@ -376,6 +417,12 @@ class WorkspaceApplicationSession:
             with self.task_resources(record, clock) as start:
                 yield
 
+        def work_boundary() -> None:
+            # No item in flight: the Task may give its cores to the Daily's Task and wait for
+            # them; the runner then reads its cancel, time limit and the Host's stop.
+            if TASK_LEASES.yield_at_work_item(admits=lambda: _memory_refusal() is None):
+                _apply_task_reader_policy()
+
         def stage_gate(record: TaskRecord) -> str | None:
             nonlocal start
             refused = gate.stage_refusal(record)
@@ -398,7 +445,9 @@ class WorkspaceApplicationSession:
             clock=clock,
             task_scope=resources,
             stage_gate=stage_gate,
+            work_boundary=work_boundary,
             stage_scope=storage_capacity_scope,
+            verified_run=self.verified_run,
         )
         try:
             if task.lifecycle is TaskLifecycle.RECOVERY_REQUIRED:
@@ -432,7 +481,9 @@ class WorkspaceApplicationSession:
         # It joins the Tasks running only when it may take a place beside them; one that may
         # not runs after them, with the whole grant.
         joining = others > 0 and self.task_control_registry.may_start(task.task_id)
-        refused = _memory_refusal() if places > 1 and joining else None
+        # The Daily's Task keeps its own memory admission; an ordinary one's tree is the lease's.
+        refusal = _memory_refusal if lease_rank(task) == "daily" else _reserve_refusal
+        refused = refusal() if places > 1 and joining else None
         shares = (
             places > 1
             and refused is None
@@ -470,13 +521,21 @@ class WorkspaceApplicationSession:
                 alone=refused is not None,
                 live_workers=bool(processor_ids) and not shares,
                 policy=(budget, machine),
+                rank=lease_rank(task),
+                reserve=TREE_RESERVATIONS.get(task.task_kind, 0),
             ) as beside,
+            ExitStack() as after_task_resources,
             below_normal_thread() if shares or beside else nullcontext(False) as lowered,
             task_resource_lifetime(
                 strict=installation() == "checkout",
                 parallel_width=live_width if preparation else None,
             ),
         ):
+            # The Task's Market reads hold under the identity they were admitted with; its
+            # release names that identity, since the lease may end before the release runs.
+            reader = market_projection_owner()
+            assert reader is not None
+            after_task_resources.callback(market_snapshots.release_selection_reads, reader)
             grant = current_resource_lease()
             assert grant is not None
             admitted_budget, admitted_machine, reason = TASK_LEASES.admitted_policy
@@ -486,6 +545,8 @@ class WorkspaceApplicationSession:
                 reason += f"; its reader request is {cores} cores"
             if refused is not None:
                 reason += f"; after the Tasks running, as memory admits none beside them: {refused}"
+            if (waited := TASK_LEASES.memory_wait(task.task_id)) is not None:
+                reason += f"; after a release, as {waited}"
             if processor_ids:
                 reason += (
                     f"; independent units share up to {grant.amounts.workers} cores as load changes"
@@ -709,6 +770,7 @@ class WorkspaceApplicationSession:
                 trace.close()
                 path.unlink(missing_ok=True)
         finally:
+            self.verified_run.close()
             self.writer_lease.close()
 
     def reopen_writer(self) -> None:
@@ -761,9 +823,9 @@ def _reconcile_host_stop(root: Path, registry: DuckDbTaskControlRegistry) -> Non
     """Use the last Host's recorded cause when the exclusive writer proves it has gone: a Task
     it left running is owed a recovery under that cause, which settles each readiness it had
     entered (`RESUMED_READINESS`)."""
-    ended = host_ended(root)
+    ended, tree = host_end(root)  # one read: the cause and the ended tree's holders
     registry.reconcile_after_writer_acquisition(
-        observed_at=utc_now(), interrupted_by=ended or "TASK_WRITER_INTERRUPTED"
+        observed_at=utc_now(), interrupted_by=ended or "TASK_WRITER_INTERRUPTED", ended_tree=tree
     )
     if ended:
         ended_path(root).unlink(missing_ok=True)

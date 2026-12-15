@@ -252,6 +252,23 @@ def test_a_published_revision_and_snapshot_are_rebuilt_from_the_log(
     from alphalattice.foundation.data_layer.log import replay
     from alphalattice.foundation.data_layer.project import differences
 
+    rng = np.random.default_rng(20261211)
+    rows = rng.standard_normal((65, 384)).astype(np.float32)
+    rows /= np.linalg.norm(rows, axis=1, keepdims=True)
+    query = rng.standard_normal(384).astype(np.float32)
+    query /= np.linalg.norm(query)
+    selected = [0, 11, 32, 64]
+    all_scores = knowledge._score_rows(rows, query)
+    np.testing.assert_array_equal(
+        knowledge._score_rows(rows[selected], query).view(np.uint32),
+        all_scores[selected].view(np.uint32),
+        err_msg="a row's score bits must survive a batch shape change",
+    )
+    for row in selected:
+        assert knowledge._score_rows(rows[row : row + 1], query)[0].view(np.uint32) == (
+            all_scores[row].view(np.uint32)
+        ), "a row's score bits must survive a batch shape change"
+
     root = tmp_path / "source"
     create_data_root(root)
     metadata = {"document": {"document_id": "reference.guide"}, "revision": 1}
@@ -474,6 +491,26 @@ def test_a_published_revision_and_snapshot_are_rebuilt_from_the_log(
             finally:
                 con.set_trace_callback(None)
         assert not any("knowledge_embedding_batch" in sql for sql in statements)
+        assert sum("SELECT event_id FROM event" in sql for sql in statements) == 1
+        assert not any("FROM knowledge_workspace_source w" in sql for sql in statements)
+        cached_scope = tmp_path / "knowledge-index.scope.npz"
+
+        def unexpected_scope_write(*_args, **_kwargs):
+            pytest.fail("scope archive was written without a changed mapped projection")
+
+        with monkeypatch.context() as no_write:
+            no_write.setattr(knowledge, "write_sealed_file", unexpected_scope_write)
+            log.record("workspace.created", ("workspace", "cold-no-op"), {"name": "cold-no-op"})
+            with store.vector_index(recipe_id=recipe, model_id=model, directory=tmp_path) as stable:
+                assert stable.search(query_vector, first_scope) == first_hits
+                log.record("workspace.created", ("workspace", "warm-no-op"), {"name": "warm-no-op"})
+                assert stable.refresh()
+
+        cached_scope.write_bytes(b"truncated scope projection")
+        with store.vector_index(recipe_id=recipe, model_id=model, directory=tmp_path) as repaired:
+            assert repaired.search(query_vector, first_scope) == first_hits
+        with np.load(cached_scope, allow_pickle=False) as saved:
+            assert saved["stamp"][1:3].tolist() == [recipe, model]
         # Each open writes only its tail's rows and names and maps what a full write gives, bit for
         # bit, whatever the tail or a stop before its record left: the first open writes it whole.
         log.record("workspace.created", ("workspace", "appended"), {"name": "appended"})
@@ -536,9 +573,13 @@ def test_a_published_revision_and_snapshot_are_rebuilt_from_the_log(
         seen = [0]
         with monkeypatch.context() as counted:
             counted.setattr(np, "memmap", Written)
-            counted.setattr(
-                np, "savez", lambda *a, **k: (written.append(("sidecar", 1)), savez(*a, **k))
-            )
+
+            def save_index_parts(*args, **parts):
+                if "ids" in parts:
+                    written.append(("sidecar", 1))
+                return savez(*args, **parts)
+
+            counted.setattr(np, "savez", save_index_parts)
             publish(10)
             open_grown(whole_sidecar=True)
             for documents in (4, 0, 1):
@@ -589,7 +630,30 @@ def test_a_published_revision_and_snapshot_are_rebuilt_from_the_log(
                 ranges=((origin.source_id, first_hit.ordinal, first_hit.ordinal),),
             )
             outside = replace(inside, ranges=((origin.source_id, 999, 999),))
-            ranked_inside = index.search(query_vector, inside)
+            scored: list[int] = []
+            einsum = np.einsum
+
+            def count_rows(signature, *operands, **kwargs):
+                if signature == "ij,j->i":
+                    scored.append(len(operands[0]))
+                return einsum(signature, *operands, **kwargs)
+
+            with monkeypatch.context() as count:
+                count.setattr(np, "einsum", count_rows)
+                ranked_inside = index.search(query_vector, inside)
+                assert scored == [1], "vector ranking must only score eligible rows"
+                all_appended = index.search(query_vector, appended_scope)
+                row_order = sorted(
+                    all_appended, key=lambda hit: index._ids.index(hit.chunk.chunk_id)
+                )
+                separated = row_order[:3:2]
+                ranges = tuple((hit.source_id, hit.ordinal, hit.ordinal) for hit in separated)
+                scored.clear()
+                ranked_separated = index.search(
+                    query_vector, replace(appended_scope, ranges=ranges)
+                )
+            assert scored == [2], "score separated eligible rows in one bounded call"
+            assert ranked_separated == tuple(hit for hit in all_appended if hit in separated)
             assert [hit.chunk for hit in ranked_inside] == [first_hit.chunk]
             overlapping = replace(inside, ranges=inside.ranges * 2)
             assert index.search(query_vector, overlapping) == ranked_inside
@@ -620,7 +684,29 @@ def test_a_published_revision_and_snapshot_are_rebuilt_from_the_log(
                     [(1.0, 0.0, 0.0)] * len(missing), dtype=np.float32
                 ),
             )
-            assert index.refresh()
+            previous_scopes = index._scopes.copy()
+            flatnonzero, searchsorted = np.flatnonzero, np.searchsorted
+            advanced_codes = []
+
+            def search_scope_ranges(rows, codes, *args, **kwargs):
+                if rows is index._codes:
+                    assert not log._guard.locked(), "scope projection held the Host log read lock"
+                    advanced_codes.append(codes.tolist())
+                return searchsorted(rows, codes, *args, **kwargs)
+
+            def reject_full_position_scan(mask):
+                assert len(mask) < len(index._codes), "scope refresh scanned the whole index"
+                return flatnonzero(mask)
+
+            with monkeypatch.context() as scoped_refresh:
+                scoped_refresh.setattr(np, "searchsorted", search_scope_ranges)
+                scoped_refresh.setattr(np, "flatnonzero", reject_full_position_scan)
+                assert index.refresh()
+            newest_code = index._version_codes[newest_id]
+            assert advanced_codes == [[newest_code]] * 4
+            assert {
+                scope for scope, rows in index._scopes.items() if rows is not previous_scopes[scope]
+            } == {("w1", "evidence"), ("w1", None)}
             assert (
                 index.search(query_vector, store.scope(workspace="w1", cutoff_us=400))[0].version
                 == newest.version
@@ -632,6 +718,17 @@ def test_a_published_revision_and_snapshot_are_rebuilt_from_the_log(
                 )
                 == ()
             )
+            unchanged: list[str] = []
+            with log.reading() as con:
+                con.set_trace_callback(unchanged.append)
+                try:
+                    assert index.refresh()
+                finally:
+                    con.set_trace_callback(None)
+            assert len(unchanged) == 1
+            assert "SELECT event_id FROM event" in unchanged[0]
+            assert "SELECT chunk_id FROM knowledge_chunk" in unchanged[0]
+
             # an event no scope reads projects nothing; a publication into a workspace does
             projected: list[None] = []
             project = index.refresh_scopes
@@ -649,11 +746,33 @@ def test_a_published_revision_and_snapshot_are_rebuilt_from_the_log(
                 )
                 == newest_id
             )
-            assert index.refresh() and len(projected) == 1
-            assert [
-                hit.version
-                for hit in index.search(query_vector, store.scope(workspace="other", cutoff_us=400))
-            ] == [newest.version]
+            advanced: list[str] = []
+            with log.reading() as con:
+                con.set_trace_callback(advanced.append)
+                try:
+                    assert index.refresh() and len(projected) == 1
+                finally:
+                    con.set_trace_callback(None)
+            assert sum("touched_versions AS" in sql for sql in advanced) == 1
+            assert not any("FROM knowledge_workspace_source w" in sql for sql in advanced)
+            scored.clear()
+            with monkeypatch.context() as count:
+                count.setattr(np, "einsum", count_rows)
+                other_hits = index.search(
+                    query_vector, store.scope(workspace="other", cutoff_us=400)
+                )
+            assert [hit.version for hit in other_hits] == [newest.version]
+            assert scored == [1], "the delta must only score eligible rows"
+            assert (
+                store.publish_revision(
+                    workspace_id="other", metadata=external, content=body, origin=origin
+                )
+                == first
+            )
+            assert index.refresh()
+            assert index._scopes["other", None].tolist() == sorted(
+                index._ids.index(chunk.chunk_id) for chunk in (*chunks, *newest_chunks)
+            )
 
             class Encoder:
                 def embed_query(self, _: str) -> np.ndarray:
@@ -780,6 +899,10 @@ def test_a_published_revision_and_snapshot_are_rebuilt_from_the_log(
                 )
                 == ()
             )
+            with monkeypatch.context() as retiring:
+                retiring.setattr(knowledge, "write_sealed_file", unexpected_scope_write)
+                index.close()
+            assert index.matrix.size == 0
         assert store.retire(origin.source_id, known_us=500) == retirement
         assert [
             hit.version

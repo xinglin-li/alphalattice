@@ -5,7 +5,12 @@ from typing import cast
 import pytest
 
 from alphalattice.interface.local_application import web
-from alphalattice.interface.local_application.thin_cli import CLI_OPERATION, OPERATIONS_PATH
+from alphalattice.interface.local_application.cli_contract import CONTROL_OPERATIONS, command_table
+from alphalattice.interface.local_application.thin_cli import (
+    CLI_OPERATION,
+    FORWARDED_COMMANDS,
+    OPERATIONS_PATH,
+)
 
 TEST_SOURCE = "src/alphalattice/interface/local_application/web.py"
 
@@ -61,3 +66,20 @@ def test_bounded_cli_requests_share_the_existing_read_admission(path, operation,
         "POST", path, lambda _query, _payload: None, mutates=True, external_client=True
     )
     assert route.admits_read(operation, {"TASKS"}) is read
+
+
+@pytest.mark.proves("local_application.controls_reach_the_host_by_name")
+def test_every_stop_and_cancel_reaches_the_host_under_its_own_name() -> None:
+    """The ingress capacity knows a control by its operation, so the thin CLI forwards none."""
+    controls = [
+        line.split()
+        for line, operations in command_table()["commands"].items()
+        if operations and set(operations) <= CONTROL_OPERATIONS
+    ]
+    assert sorted(" ".join(words) for words in controls) == [
+        "goal abandon",
+        "host stop",
+        "road cancel",
+        "task cancel",
+    ]
+    assert not {tuple(words) for words in controls} & FORWARDED_COMMANDS

@@ -23,7 +23,7 @@ from alphalattice.control.product_host.research_authoring.factor_inputs import (
 )
 from alphalattice.foundation.data_layer import history, inputs
 from alphalattice.foundation.data_layer.backup import backup_data_root, restore_data_root
-from alphalattice.kernel.identity import blake3_digest, blake3_filename
+from alphalattice.kernel.identity import blake3_digest, blake3_filename, integrity_blake3_path
 from tests._support.identity_fixtures import fixture_digest
 
 TEST_SOURCE = "src/alphalattice/control/product_host/research_authoring/factor_inputs.py"
@@ -147,7 +147,7 @@ def _kept_read_back_and_removed(tmp_path: Path, original: Path, *, apart: bool) 
             )
             assert sorted(kept) == sorted(relative for relative, _path in files)
             for relative, path in files:
-                assert inputs.file_digest(kept[relative]) == inputs.file_digest(path)
+                assert integrity_blake3_path(kept[relative]) == integrity_blake3_path(path)
 
 
 @pytest.mark.proves("product_host.research_input_copy_replay_unequal_keeps_every_copy")
@@ -289,3 +289,39 @@ def test_a_removal_stopped_part_way_resumes_to_the_same_end(
     assert sorted(p.name for p in (workspace / "research-inputs").iterdir()) == ["publications"]
     for binding_hash in bindings:
         assert read_factor_bundle(workspace, binding_hash).binding_hash == binding_hash
+
+
+@pytest.mark.proves("product_host.a_staged_input_copy_is_proved_once")
+def test_a_staged_private_copy_answers_its_keeper_with_no_second_hash(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The binding's own staged copy, proved once, answers the keeper's read in the same scope
+    with no hash, though its stamp is unsettled; a linked input shares its source and is proved
+    again."""
+    from alphalattice.control.product_host.research_authoring import factor_inputs
+    from alphalattice.control.workspace_runtime import verified_facts as facts
+    from alphalattice.kernel.identity import file_facts
+
+    hashed: list[bool] = []
+    for name in ("integrity_blake3", "integrity_blake3_stream"):
+        hasher = getattr(file_facts, name)
+        monkeypatch.setattr(
+            file_facts, name, lambda *a, h=hasher, **k: (hashed.append(True), h(*a, **k))[1]
+        )
+    copy, linked = tmp_path / "market-data.duckdb", tmp_path / "panel.parquet"
+    for path, body in ((copy, b"copied bytes"), (linked, b"linked bytes")):
+        path.write_bytes(body * 512)
+        ahead = path.stat().st_mtime_ns + 60 * 10**9  # inside its racy tick throughout
+        os.utime(path, ns=(ahead, ahead))
+    facts.keep_file_facts(tmp_path)
+    try:
+        with facts.verified_file_scope(fresh=True):
+            proved = factor_inputs.file_digests((copy,), staged=True)
+            proved |= factor_inputs.file_digests((linked,))
+            assert len(hashed) == 2
+            assert facts.verified_file_digest(copy) == proved[copy]
+            assert len(hashed) == 2  # the staged copy answers from its one proof
+            assert facts.verified_file_digest(linked) == proved[linked]
+            assert len(hashed) == 3  # the link is unsettled and not the binding's: proved again
+    finally:
+        facts.release_file_facts(tmp_path)

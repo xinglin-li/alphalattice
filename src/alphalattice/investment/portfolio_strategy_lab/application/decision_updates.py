@@ -757,21 +757,28 @@ def _late_splits(
     return tuple(v for v in reported if v not in held)
 
 
-def continue_issued_observations(
+def verify_issued_continuation(
     previous: LocalQAMarketSnapshot,
     current: LocalQAMarketSnapshot,
     *,
     raw_previous: LocalQAMarketSnapshot | None = None,
-) -> LocalQAMarketSnapshot:
-    """Keep the issued prefix; only future observations extend its valuation.
+) -> None:
+    """Refuse as `continue_issued_observations` refuses, without building its sealed result.
 
-    Provider bars are split-adjusted. A split the issued basis did not hold translates each
-    issued bar before its effective date by its factor, one over its ratio, as the market store
-    rebases them; bars from it stand. A newly effective split so moves the whole prefix, and a
-    split reported late the sessions before it. Each conversion is proved against the factual
-    basis, bar by bar. Corrections to an already observed split cannot establish a unit
-    conversion and refuse. Other late revisions remain in the separately sealed current snapshot.
+    A stage that only verifies the as-issued bridge before its own reads (the research update's
+    seal) proves each refusal here; a valid bridge's continued snapshot, built from these
+    validated records, cannot refuse.
     """
+    _issued_conversions(previous, current, raw_previous)
+
+
+def _issued_conversions(
+    previous: LocalQAMarketSnapshot,
+    current: LocalQAMarketSnapshot,
+    raw_previous: LocalQAMarketSnapshot | None,
+) -> tuple[Callable[[str, date], float], tuple[CorporateActionEvent, ...]]:
+    """The continuation's axis and clock checks, its late splits and each split's factor, every
+    conversion proved against the factual basis bar by bar (`continue_issued_observations`)."""
     if current.through < previous.through or not set(previous.ordered_listing_ids) <= set(
         current.ordered_listing_ids
     ):
@@ -801,10 +808,13 @@ def continue_issued_observations(
                 value /= ratio
         return value
 
-    known = {(v.session_date, v.listing_id): v for v in current.bars}
+    converted = {held for held, _, _ in splits}
+    if not converted:
+        return factor, late  # no conversion to prove: no bar is read
+    known = {(v.session_date, v.listing_id): v for v in current.bars if v.listing_id in converted}
     # Establish the conversion from successive factual versions. Issued prices
     # may deliberately differ after a correction and cannot prove this ratio.
-    for listing in sorted({held for held, _, _ in splits}):
+    for listing in sorted(converted):
         pairs = [
             (v, known.get((v.session_date, listing)))
             for v in factual.bars
@@ -825,6 +835,26 @@ def continue_issued_observations(
             )
         ):
             raise ValueError("portfolio_update.split_conversion_unverified")
+    return factor, late
+
+
+def continue_issued_observations(
+    previous: LocalQAMarketSnapshot,
+    current: LocalQAMarketSnapshot,
+    *,
+    raw_previous: LocalQAMarketSnapshot | None = None,
+) -> LocalQAMarketSnapshot:
+    """Keep the issued prefix; only future observations extend its valuation.
+
+    Provider bars are split-adjusted. A split the issued basis did not hold translates each
+    issued bar before its effective date by its factor, one over its ratio, as the market store
+    rebases them; bars from it stand. A newly effective split so moves the whole prefix, and a
+    split reported late the sessions before it. Each conversion is proved against the factual
+    basis, bar by bar. Corrections to an already observed split cannot establish a unit
+    conversion and refuse. Other late revisions remain in the separately sealed current snapshot.
+    """
+    factor, late = _issued_conversions(previous, current, raw_previous)
+    known = {(v.session_date, v.listing_id): v for v in current.bars}
     for bar in previous.bars:
         scale = factor(bar.listing_id, bar.session_date)
         known[bar.session_date, bar.listing_id] = replace(

@@ -502,13 +502,22 @@ def _tree(tmp_path):
 
 _STORE = "alphalattice.control.high.store"
 _RECORDS = "from alphalattice.kernel.identity import blake3_digest, record_sealed\n"
+_STORED = (
+    f"{_STORE}:{{}}: owner-bypass stored-digest {{}}; prove stored bytes through the verification "
+    "center (verified_facts.verified_file_digest, verified_bytes or verified_body) and take its "
+    "verified value"
+)
 _TRANSACTION = (
     f"{_STORE}:{{}}: owner-bypass transaction write; run it inside kernel.storage.transaction,"
     " which begins, commits and rolls back"
 )
 _MEMORY_READ = (
     f"{_STORE}:{{}}: owner-bypass memory-read read; read private bytes through"
-    " kernel.telemetry (private_bytes or MemoryPeak)"
+    " kernel.telemetry's private_bytes"
+)
+_MEMORY_SAMPLER = (
+    f"{_STORE}:{{}}: owner-bypass memory-sampler {{}}; sample memory over time with the one"
+    " meter, process_metrics.ProcessResourceMonitor"
 )
 OWNER_BYPASS_CASES = {  # case: (module, its source, the refusals, the units the registry names)
     "a-new-sqlite-connect-is-refused": (
@@ -629,6 +638,75 @@ OWNER_BYPASS_CASES = {  # case: (module, its source, the refusals, the units the
         ],
         {},
     ),
+    "a-stored-body-read-off-its-handle-and-hashed-is-refused": (
+        _STORE,
+        _RECORDS + "def proof(path):\n    with path.open('rb') as handle:\n"
+        "        return blake3_digest(handle.read())\n",
+        [_STORED.format(4, "proof")],
+        {},
+    ),
+    "a-stored-body-mapped-and-hashed-is-refused": (
+        _STORE,
+        _RECORDS + "import mmap\ndef proof(stream):\n"
+        "    with mmap.mmap(stream.fileno(), 0, access=mmap.ACCESS_READ) as mapped:\n"
+        "        return blake3_digest(mapped)\n",
+        [_STORED.format(5, "proof")],
+        {},
+    ),
+    "a-hasher-fed-stored-chunks-is-refused-at-its-digest": (
+        _STORE,
+        _RECORDS + "def proof(path, hasher):\n    with open(path, 'rb') as handle:\n"
+        "        for chunk in iter(lambda: handle.read(1 << 20), b''):\n"
+        "            hasher.update(chunk)\n    return blake3_digest(hasher)\n",
+        [_STORED.format(6, "proof")],
+        {},
+    ),
+    "a-hasher-fed-a-buffer-readinto-filled-is-refused-at-its-digest": (
+        _STORE,
+        _RECORDS + "def proof(path, hasher):\n    buffer = bytearray(1 << 20)\n"
+        "    with open(path, 'rb') as handle:\n"
+        "        while count := handle.readinto(buffer):\n"
+        "            hasher.update(memoryview(buffer)[:count])\n"
+        "    return hasher.hexdigest()\n",
+        [_STORED.format(7, "proof")],
+        {},
+    ),
+    "a-buffer-readinto-filled-and-hashed-is-refused": (
+        _STORE,
+        _RECORDS + "def proof(path):\n    buffer = bytearray(64)\n"
+        "    with open(path, 'rb') as handle:\n        handle.readinto(buffer)\n"
+        "    return blake3_digest(buffer)\n",
+        [_STORED.format(6, "proof")],
+        {},
+    ),
+    "an-opened-handle-given-to-a-digest-is-refused": (
+        _STORE,
+        _RECORDS + "def proof(path):\n    with path.open('rb') as handle:\n"
+        "        return blake3_digest(handle)\n",
+        [_STORED.format(4, "proof")],
+        {},
+    ),
+    "a-new-body-hashed-as-it-is-written-mints-and-is-not-refused": (
+        _STORE,
+        _RECORDS + "def mint(path, body):\n    with path.open('wb') as handle:\n"
+        "        handle.write(body)\n    return blake3_digest(body)\n",
+        [],
+        {},
+    ),
+    "the-center-proves-stored-bytes-itself": (
+        "alphalattice.control.workspace_runtime.verified_facts",
+        _RECORDS + "def proof(path):\n    with path.open('rb') as handle:\n"
+        "        return blake3_digest(handle.read())\n",
+        [],
+        {},
+    ),
+    "a-reviewed-stored-digest-is-credited-by-its-allowance": (
+        _STORE,
+        _RECORDS + "def proof(path):\n    with path.open('rb') as handle:\n"
+        "        return blake3_digest(handle.read())\n",
+        [],
+        {"src/alphalattice/control/high/store.py::proof::stored-digest": 1},
+    ),
     "a-placement-that-records-no-seal-is-refused": (
         _STORE,
         _RECORDS + "import os\ndef put(staged, path, body):\n"
@@ -639,11 +717,111 @@ OWNER_BYPASS_CASES = {  # case: (module, its source, the refusals, the units the
         ],
         {},
     ),
+    "a-local-rename-helper-does-not-hide-an-unrecorded-seal": (
+        _STORE,
+        _RECORDS + "import os\nclass Store:\n    @staticmethod\n"
+        "    def _place(path, staged):\n        os.replace(staged, path)\n"
+        "    def put(self, staged, path, body):\n        self._place(path, staged)\n"
+        "        return blake3_digest(body)\n",
+        [
+            f"{_STORE}:8: owner-bypass unrecorded-seal Store.put; record the placed file's digest "
+            "with record_sealed"
+        ],
+        {},
+    ),
+    "a-caller-can-record-the-local-rename-helpers-seal": (
+        _STORE,
+        _RECORDS + "import os\ndef _place(staged, path):\n    os.replace(staged, path)\n"
+        "def put(staged, path, body):\n    _place(staged, path)\n"
+        "    record_sealed(path, blake3_digest(body))\n",
+        [],
+        {},
+    ),
+    "a-local-encoded-wire-still-needs-its-file-seal": (
+        _STORE,
+        _RECORDS + "import os\ndef _place(path, text):\n"
+        "    staged = path.with_suffix('.tmp')\n"
+        "    wire = text.encode()\n"
+        "    staged.write_bytes(wire)\n"
+        "    os.replace(staged, path)\n"
+        "def put(path, text):\n"
+        "    wire_source = text\n"
+        "    _place(path, wire_source)\n"
+        "    return blake3_digest(text.encode())\n",
+        [
+            f"{_STORE}:10: owner-bypass unrecorded-seal put; record the placed file's digest "
+            "with record_sealed"
+        ],
+        {},
+    ),
+    "a-local-manifest-rename-is-separate-from-the-caller-data-digest": (
+        _STORE,
+        _RECORDS + "import os\nfrom alphalattice.kernel.identity import blake3_filename\n"
+        "def _place(path, manifest):\n"
+        "    staged = path.with_suffix('.tmp')\n"
+        "    staged.write_text(str(manifest))\n"
+        "    os.replace(staged, path)\n"
+        "def put(path, manifest, columns):\n"
+        "    name = blake3_filename(manifest.overlay_hash)\n"
+        "    _place(path, manifest)\n"
+        "    return blake3_digest(columns)\n",
+        [],
+        {},
+    ),
     "a-placement-that-records-its-seal-passes": (
         _STORE,
         _RECORDS + "import os\ndef put(staged, path, body):\n    os.replace(staged, path)\n"
         "    record_sealed(path, blake3_digest(body))\n",
         [],
+        {},
+    ),
+    "a-sector-placement-needs-its-writer-seal": (
+        "alphalattice.foundation.data_layer.history_sector_results",
+        "from alphalattice.capabilities.domain_contracts.persistence import replace_with_retry\n"
+        "def publish_sector_context(staged, path):\n"
+        "    for item in staged:\n        replace_with_retry(item, path)\n",
+        [
+            "alphalattice.foundation.data_layer.history_sector_results:4: owner-bypass "
+            "unrecorded-seal publish_sector_context; record the placed file's digest "
+            "with record_sealed"
+        ],
+        {},
+    ),
+    "a-result-encoder-keeps-its-arrow-buffer": (
+        "alphalattice.foundation.data_layer.history_execution_outcomes",
+        "def local_qa_part_bytes(sink):\n    return sink.getvalue().to_pybytes()\n",
+        [
+            "alphalattice.foundation.data_layer.history_execution_outcomes:2: owner-bypass "
+            "result-buffer-copy local_qa_part_bytes; pass the Arrow buffer view to the writer"
+        ],
+        {},
+    ),
+    "a-lineage-read-in-the-caller-loop-bypasses-its-set": (
+        "alphalattice.foundation.data_layer.store",
+        "class StorePort:\n    def _registered(self, names):\n"
+        "        for name in names:\n"
+        "            self.log.read('SELECT 1 FROM definition_lineage WHERE name = ?', (name,))\n",
+        [
+            "alphalattice.foundation.data_layer.store:4: owner-bypass batched-owner-sql "
+            "StorePort._registered; run the set through the existing owner's batched statement"
+        ],
+        {},
+    ),
+    "the-content-stores-own-atomic-write-records-its-seal": (
+        "alphalattice.control.workspace_runtime.content_store",
+        _RECORDS + "class Store:\n    def put(self, path, body):\n"
+        "        self.atomic_write(path, body)\n        return blake3_digest(body)\n",
+        [],
+        {},
+    ),
+    "another-receivers-atomic-write-needs-its-record": (
+        _STORE,
+        _RECORDS + "def put(store, path, body):\n    store.atomic_write(path, body)\n"
+        "    return blake3_digest(body)\n",
+        [
+            f"{_STORE}:3: owner-bypass unrecorded-seal put; record the placed file's digest "
+            "with record_sealed"
+        ],
         {},
     ),
     "one-seal-covers-only-its-own-placement": (
@@ -747,6 +925,59 @@ OWNER_BYPASS_CASES = {  # case: (module, its source, the refusals, the units the
         {},
     ),
     **{
+        f"a-second-memory-sampler-{form}": (_STORE, source, [_MEMORY_SAMPLER.format(4, unit)], {})
+        for form, source, unit in (
+            (
+                "direct",
+                "from alphalattice.kernel.telemetry import private_bytes\n"
+                "def peak(stop):\n    top = 0\n    while not stop.wait(0.2):\n"
+                "        top = max(top, private_bytes() or 0)\n",
+                "peak",
+            ),
+            (
+                "through-a-method",
+                "from alphalattice.kernel.telemetry import private_bytes\nclass Peak:\n"
+                "    def run(self):\n        while not self.stop.wait(0.2):\n"
+                "            self.read()\n    def read(self):\n        private_bytes()\n",
+                "Peak.run",
+            ),
+            (
+                "while-test",
+                "from alphalattice.kernel.telemetry import private_bytes\n"
+                "def peak(limit):\n    top = 0\n"
+                "    while (top := private_bytes() or 0) < limit:\n        pass\n",
+                "peak",
+            ),
+            (
+                "for-body",
+                "from alphalattice.kernel.telemetry import private_bytes\n"
+                "def peak(n):\n    top = 0\n    for _ in range(n):\n"
+                "        top = max(top, private_bytes() or 0)\n",
+                "peak",
+            ),
+        )
+    },
+    "a-memory-peak-sampler-in-the-meter-module": (  # its exemption is tree_reading's alone
+        "alphalattice.kernel.telemetry.meter",
+        "def private_bytes():\n    return 1\n"
+        "def tree_reading(pids):\n    for pid in pids:\n        private_bytes()\n"
+        "class MemoryPeak:\n    def _sample(self):\n"
+        "        while not self.stop.wait(0.2):\n            private_bytes()\n",
+        [
+            "alphalattice.kernel.telemetry.meter:8: owner-bypass memory-sampler"
+            " MemoryPeak._sample; sample memory over time with the one meter,"
+            " process_metrics.ProcessResourceMonitor"
+        ],
+        {},
+    ),
+    "an-uncovered-sampler-form-a-comprehension": (  # the scan's named limit, held here
+        _STORE,
+        "from alphalattice.kernel.telemetry import private_bytes\n"
+        "def peak(n):\n    return max(private_bytes() or 0 for _ in range(n))\n",
+        [],
+        {},
+    ),
+    **{
         f"a-memory-read-{form}": (_STORE, source, [_MEMORY_READ.format(line)], {})
         for form, source, line in (
             ("psutil", "import psutil\ndef read():\n    psutil.Process().memory_info()\n", 3),
@@ -772,7 +1003,7 @@ OWNER_BYPASS_CASES = {  # case: (module, its source, the refusals, the units the
 }
 _REPAIRS = {  # each held owner's repair, as its refusal names it
     "lake-file": "keep the body in the lake or the data layer's kept files through StorePort",
-    "npz": "read and write packed arrays through data_layer.arrays (immutable_npz_arrays)",
+    "npz": "read and write packed arrays through data_layer.array_archive",
     "heartbeat-age": "read a Task's age through task_control.contracts.task_last_seen",
     "attach-file": "read the database through the instance workspace_runtime.database keeps",
     "held-log": "read the Host log through one reader the log keeps per process, not per call",
@@ -976,7 +1207,7 @@ _HELD_PASSING = (  # (kind, module, source): its owner, a lawful row, or a looka
     ),
     (
         "npz",
-        "alphalattice.foundation.data_layer.arrays",
+        "alphalattice.foundation.data_layer.array_archive",
         "import numpy as np\ndef keep(p):\n    np.load(p)\n",
     ),
     (

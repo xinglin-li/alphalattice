@@ -379,6 +379,7 @@ def admit_decision_input_set(
     )
     admitted = all(item.disposition == "ADMITTED" for item in results)
     ordered_formations = tuple(sorted(formation_sessions))
+    formation_axis_hash = str(canonical_hash([value.isoformat() for value in ordered_formations]))
     return AdmittedInformationSet.create(
         strategy_schedule_hash=schedule.schedule_hash,
         input_surface_hashes={item.input_id: item.surface_hash for item in authorities},
@@ -386,17 +387,11 @@ def admit_decision_input_set(
             item.input_id: item.authority_hash for item in authorities
         },
         results=results,
-        admitted_sessions_hash=str(
-            canonical_hash([value.isoformat() for value in ordered_formations])
-            if admitted
-            else canonical_hash([])
-        ),
+        admitted_sessions_hash=formation_axis_hash if admitted else str(canonical_hash([])),
         admitted_session_count=len(ordered_formations) if admitted else 0,
         first_admitted_session=ordered_formations[0] if admitted else None,
         last_admitted_session=ordered_formations[-1] if admitted else None,
-        formation_axis_hash=str(
-            canonical_hash([value.isoformat() for value in ordered_formations])
-        ),
+        formation_axis_hash=formation_axis_hash,
         session_axis_hash=str(canonical_hash([value.isoformat() for value in ordered_axis])),
         disposition="ADMITTED" if admitted else "REFUSED",
     )

@@ -146,6 +146,21 @@ jobs:
         run: |
           npm ci --omit=dev --ignore-scripts --no-audit --no-fund
           if [ "$RUNNER_OS" = Linux ]; then
+            # Chromium's system packages come from the Ubuntu archive alone: the image's own
+            # ubuntu.sources stays, every other source file moves where apt does not read it, so
+            # this refresh and Playwright's own see Ubuntu only. A failing archive still fails.
+            sources=/etc/apt/sources.list.d
+            if [ ! -f "$sources/ubuntu.sources" ]; then
+              echo "::error file=$sources/ubuntu.sources::the runner image has no ubuntu.sources"; exit 1
+            fi
+            if [ -f /etc/apt/sources.list ] && grep -Eqv '^[[:space:]]*(#|$)' /etc/apt/sources.list; then
+              echo "::error file=/etc/apt/sources.list::the runner image has an active entry in sources.list"; exit 1
+            fi
+            sudo mkdir -p /etc/apt/sources.list.d.set-aside
+            for entry in "$sources"/*; do
+              [ "$entry" = "$sources/ubuntu.sources" ] || sudo mv -- "$entry" /etc/apt/sources.list.d.set-aside/
+            done
+            sudo apt-get update
             npx --no-install playwright install --with-deps chromium
           else
             npx --no-install playwright install chromium

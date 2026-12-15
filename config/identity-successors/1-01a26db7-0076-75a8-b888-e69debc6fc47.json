@@ -1,0 +1,41 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "product_host.conditional_decision_advancement",
+   "predecessor": "blake3:899e1ecc2f1f7b7bb2313633bb21e4e7c5f92ee38be943ad4aa7e0d1199ce1f0",
+   "successor": "blake3:ffaa423ea202d3f2b1460ebfd124820f1ec888bde0d6b465fdf16739949ea1e8",
+   "change": "Record each onboarding batch's quality results in one commit",
+   "reason": "An onboarding batch commits its post-audit outcomes in one transaction, each unit written once at its final state; five Host roles moved by source alone, reads unchanged and the replay ALL EQUAL"
+  },
+  {
+   "role": "product_host.research_feature_source_projection",
+   "predecessor": "blake3:fd613401b4cef94a5f9b7dfa410bac6bcd6400bd9ae89b15a347350ba05ff9c6",
+   "successor": "blake3:6bc38f401fa0ee0805cd309efe2c26083ffc1fe9398ae205ed835212ee78d069",
+   "change": "Record each onboarding batch's quality results in one commit",
+   "reason": "An onboarding batch commits its post-audit outcomes in one transaction, each unit written once at its final state; five Host roles moved by source alone, reads unchanged and the replay ALL EQUAL"
+  },
+  {
+   "role": "product_host.strategy_calibration",
+   "predecessor": "blake3:44c2f27ea229f7b4c78e9f310eb86c737974ad94a861d110eb26840febfc0002",
+   "successor": "blake3:f121f481822f9ab31f3b358280dc05f315a906bef448fe90d60a57b573edca85",
+   "change": "Record each onboarding batch's quality results in one commit",
+   "reason": "An onboarding batch commits its post-audit outcomes in one transaction, each unit written once at its final state; five Host roles moved by source alone, reads unchanged and the replay ALL EQUAL"
+  },
+  {
+   "role": "product_host.strategy_scoring",
+   "predecessor": "blake3:5cdefb49f7b7361b87571865d1feca9e8c90bd15b7ee4d8a1a2ee0d78c055753",
+   "successor": "blake3:52a78a661cbf15f1241011d81676c7249e389a3bf955f76279e710bbca6e2247",
+   "change": "Record each onboarding batch's quality results in one commit",
+   "reason": "An onboarding batch commits its post-audit outcomes in one transaction, each unit written once at its final state; five Host roles moved by source alone, reads unchanged and the replay ALL EQUAL"
+  },
+  {
+   "role": "product_host.workspace_preparation",
+   "predecessor": "blake3:75d9061ab445db452376ff380cd2edc2ae5769de63afe9abb00d3d99b168823e",
+   "successor": "blake3:029c4e0b844f977ee74af8048c1218581c9bf038c44a72a8209acd19b26a2249",
+   "change": "Record each onboarding batch's quality results in one commit",
+   "reason": "An onboarding batch commits its post-audit outcomes in one transaction, each unit written once at its final state; five Host roles moved by source alone, reads unchanged and the replay ALL EQUAL"
+  }
+ ]
+}

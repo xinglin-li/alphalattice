@@ -29,7 +29,6 @@ const Portfolio = (() => {
     return {forward, projection, basis, weightLabel, rows: forward ? (projection?.available === true ? projection.holdings || [] : []) : Data.holdings()};
   };
   const ownerHoldings = () => holdingsContext().rows;
-  const positionsDate = () => holdingsContext().forward ? holdingsContext().projection?.entry_session : Data.raw()?.position?.session;
   const sectorsAbsent = () => ownerHoldings().length > 0 && ownerHoldings().every((x) => !x.sector);
   const mappingAbsent = () => ownerHoldings().length > 0 && ownerHoldings().every((x) => x.mapped == null);
   const uniformAbsence = () => sectorsAbsent() && mappingAbsent();
@@ -637,12 +636,17 @@ const Portfolio = (() => {
   }
   function portfolioHead() {
     const subject=Data.subject(), sessions=Data.sessions(), recorded=Data.history().find((x)=>x.task_id===subject.task_id&&['portfolio.policy-development','INSTALLED_RESULT'].includes(x.raw.kind));
-    const context=holdingsContext(), date=positionsDate();
+    const context=holdingsContext();
     const headFacts=[[t('Declared as-of'),subject.input_date],[t('Report'),dateRange(sessions[0],sessions.at(-1))],[t('trading|Sessions'),count(sessions.length)],[t('Recorded'),recorded?.recordedAt ? when(recorded.recordedAt) : ''],[t('Input'),subject.input_id === 'Bound historical input' ? t(subject.input_id) : subject.input_id || Data.raw()?.research_input_id || '']];
     const title=bookTitle();
-    const selector=context.forward ? context.projection?.review_selector : Data.raw()?.reviewSelector, review=context.forward ? context.projection?.review_standing : Data.raw()?.review_standing;
-    const standing=review?.status ? stateLine(review.status,{word:codeWords(review.status),next:''}) : '';
-    return objectHead(date ? t('Positions for {date}',{date}) : title, html`<p class="lede">${title} · ${Data.notice()}</p>`, selector ? link(html`${t('Review evidence')}${icon('arrow')}`, 'evidence', 'button', {review_selector: JSON.stringify(selector)}) : '', standing, LiveViews.bookTools(subject), {object:true,id:subject.task_id,facts:headFacts});
+    // the book's delivered positions, named and reviewed as every page names them: the forward tab's own
+    // publication (the holdings beneath it), else the book's latest delivery; a study with none (never run
+    // forward) is its own book: its title and its own review standing
+    const forward=context.forward ? Data.positionsState(context.projection?.review_selector,context.projection?.entry_session,context.projection?.review_standing) : null;
+    const p=forward?.selector ? forward : Data.bookPositions(subject.task_id,Data.raw()?.forward_holdings?.review_standing) || forward; // the book read's own standing, where it names the delivery
+    const selector=p?.selector || Data.raw()?.reviewSelector, review=Data.raw()?.review_standing;
+    const standing=p ? positionsReview(p) : review?.status ? stateLine(review.status,{word:codeWords(review.status),next:''}) : '';
+    return objectHead(p ? positionsName(p) : title,html`<p class="lede">${title} · ${Data.notice()}</p>`, selector ? link(html`${t('Review evidence')}${icon('arrow')}`, 'evidence', 'button', {review_selector: JSON.stringify(selector)}) : '', standing, LiveViews.bookTools(subject), {object:true,id:subject.task_id,facts:headFacts});
   }
   function page() {
     const subject=Data.subject(), context=holdingsContext();

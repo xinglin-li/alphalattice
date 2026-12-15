@@ -17,7 +17,7 @@ import secrets
 import sqlite3
 import struct
 import uuid
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from datetime import datetime, timedelta
 from typing import Any, Final
 
@@ -112,7 +112,7 @@ REFS: Final = {
 becomes a definition_ref row, so a check guards what the JSON alone would not."""
 
 Con = sqlite3.Connection
-Row = sqlite3.Row
+Row = sqlite3.Row | Mapping[str, Any]
 Attrs = dict[str, Any]
 Projection = Callable[[Con, Row, Attrs, str | None], None]
 HANDLERS: Final[dict[str, Projection]] = {}
@@ -132,7 +132,7 @@ def on(*types: str) -> Callable[[Projection], Projection]:
 
 def project(
     con: sqlite3.Connection,
-    event: sqlite3.Row,
+    event: Row,
     text: str | None,
     legacy_identity: Callable[[str, str], str] | None = None,
 ) -> None:
@@ -155,16 +155,18 @@ def project(
             ).startswith(prefix):
                 raise
             _status_refusal(con, event, str(error).removeprefix(prefix))
-    for role in ("used", "produced"):  # any step names what it used and produced
-        for artifact in a.get(role, ()):
-            con.execute(
-                "INSERT OR IGNORE INTO event_artifact VALUES (?, ?, ?)",
-                (event["seq"], role, artifact),
-            )
+    if artifacts := [  # any step names what it used and produced
+        (event["seq"], role, artifact)
+        for role in ("used", "produced")
+        for artifact in a.get(role, ())
+    ]:
+        con.executemany("INSERT OR IGNORE INTO event_artifact VALUES (?, ?, ?)", artifacts)
+    tags = []
     for key, values in a.get("tags", {}).items():  # any event may tag its subject
         named = _tag_key(con, key, None)
-        for value in values if isinstance(values, list) else [values]:
-            _tag(con, event, named, value)
+        tags += [(named, value) for value in (values if isinstance(values, list) else [values])]
+    if tags:
+        _tag(con, event, tags)
     if event["phase"] in ENDED:  # the day's totals, in the step's own transaction
         _daily(con, event, a)
 
@@ -296,6 +298,25 @@ def require_lineage(con: sqlite3.Connection, family: str, name: str) -> str:
     return found
 
 
+def require_lineages(con: sqlite3.Connection, family: str, names: Iterable[str]) -> dict[str, str]:
+    """The lineage each of `names` names in `family`, read as one set; refused by name at the
+    first, in the order given, that none does."""
+    wanted = list(dict.fromkeys(names))
+    if not wanted:
+        return {}
+    found = json.loads(
+        con.execute(
+            "SELECT json_group_object(name, definition_id) FROM definition_name WHERE family = ?"
+            " AND name IN (SELECT value FROM json_each(?))",
+            (family, json.dumps(wanted)),
+        ).fetchone()[0]
+    )
+    for name in wanted:
+        if name not in found:
+            raise _refuse(f"{family}_unregistered", f"no {family} definition is named {name}")
+    return {name: str(found[name]) for name in wanted}
+
+
 def definition_names(
     type_: str, phase: str | None, node: str, attrs: Attrs, text: str | None
 ) -> Iterable[tuple[str, str]]:
@@ -336,14 +357,17 @@ def register(
         (found, version, *fields),
     )
     spec = json.loads(fields[3])
-    for field, referred, version_field in REFS.get(family, ()):
+    for field, referred, version_field in REFS.get(family, ()):  # one per family
         names = spec.get(field)
-        for named in names if isinstance(names, list) else [] if names is None else [names]:
-            ref_version = spec.get(version_field) if version_field else None
-            con.execute(
-                "INSERT INTO definition_ref VALUES (?, ?, ?, ?, ?)",
-                (found, version, field, require_lineage(con, referred, named), ref_version),
-            )
+        named = names if isinstance(names, list) else [] if names is None else [names]
+        ref_version = spec.get(version_field) if version_field else None
+        if not named:
+            continue
+        lineages = require_lineages(con, referred, named)
+        con.executemany(
+            "INSERT INTO definition_ref VALUES (?, ?, ?, ?, ?)",
+            [(found, version, field, lineages[name], ref_version) for name in named],
+        )
     return found
 
 
@@ -372,15 +396,16 @@ def _tag_key(con: sqlite3.Connection, key: str, version: int | None) -> tuple[st
     return str(found[0]), int(found[1])
 
 
-def _tag(con: sqlite3.Connection, e: sqlite3.Row, key: tuple[str, int], value: Any) -> None:
-    con.execute(
+def _tag(con: sqlite3.Connection, e: Row, tags: list[tuple[tuple[str, int], Any]]) -> None:
+    """Each (key, value) tag of `e`'s subject, as one statement."""
+    con.executemany(
         "INSERT OR IGNORE INTO tag (subject_kind, subject_id, key_id, tag_version, value, seq)"
         " VALUES (?, ?, ?, ?, ?, ?)",
-        (e["subject_kind"], e["subject_id"], *key, str(value), e["seq"]),
+        [(e["subject_kind"], e["subject_id"], *key, str(value), e["seq"]) for key, value in tags],
     )
 
 
-def _daily(con: sqlite3.Connection, e: sqlite3.Row, a: dict[str, Any]) -> None:
+def _daily(con: sqlite3.Connection, e: Row, a: dict[str, Any]) -> None:
     cost = a.get("cost_usd")
     con.execute(
         "INSERT INTO daily_span VALUES (date(? / 1000000, 'unixepoch'), ?, ?, ?, ?, ?, 1, ?, ?, ?,"
@@ -1205,18 +1230,14 @@ def _artifact_shape(e: Row, a: Attrs, text: str | None) -> Any:
 
 @on("result.recorded")
 def _result(con: Con, e: Row, a: Attrs, text: str | None) -> None:
-    for metric, version, named, value in a["measures"]:
-        con.execute(
-            "INSERT INTO measure VALUES (?, ?, ?, ?, ?, ?)",
-            (
-                e["subject_id"],
-                require_lineage(con, "metric", metric),
-                version,
-                dims(named),
-                value,
-                e["seq"],
-            ),
-        )
+    metrics = require_lineages(con, "metric", (measure[0] for measure in a["measures"]))
+    con.executemany(
+        "INSERT INTO measure VALUES (?, ?, ?, ?, ?, ?)",
+        [
+            (e["subject_id"], metrics[metric], version, dims(named), value, e["seq"])
+            for metric, version, named, value in a["measures"]
+        ],
+    )
     owner = con.execute(
         "SELECT trial_id FROM artifact WHERE artifact_id = ?", (e["subject_id"],)
     ).fetchone()
@@ -1231,14 +1252,28 @@ def _result(con: Con, e: Row, a: Attrs, text: str | None) -> None:
 
 @on("artifact.collected")
 def _collected(con: Con, e: Row, a: Attrs, text: str | None) -> None:
-    moved = con.execute(
-        "UPDATE artifact SET body_state = 'collected', collected_seq = ? WHERE artifact_id = ?"
-        " AND body_state <> 'collected'",
-        (e["seq"], e["subject_id"]),
+    collect_bodies(con, [(e["subject_id"], e["seq"])])
+
+
+def collect_bodies(con: Con, collected: Sequence[tuple[str, int]]) -> None:
+    """Apply a collection's body-state and hold projection in its log unit."""
+    decided = """WITH decided AS (
+               SELECT json_extract(value, '$[0]') AS artifact_id,
+                      min(json_extract(value, '$[1]')) AS seq
+               FROM json_each(?) GROUP BY 1
+           ) """
+    keys = (json.dumps(collected),)
+    con.execute(
+        decided + "UPDATE artifact AS a SET body_state = 'collected', collected_seq = d.seq"
+        " FROM decided d WHERE a.artifact_id = d.artifact_id AND a.body_state <> 'collected'",
+        keys,
     )
-    if moved.rowcount:
-        con.execute("DELETE FROM artifact_body WHERE artifact_id = ?", (e["subject_id"],))
-        con.execute("DELETE FROM live_ref WHERE artifact_id = ?", (e["subject_id"],))
+    moved = (
+        " WHERE artifact_id IN (SELECT d.artifact_id FROM decided d JOIN artifact a"
+        " ON a.artifact_id = d.artifact_id AND a.collected_seq = d.seq)"
+    )
+    con.execute(decided + "DELETE FROM artifact_body" + moved, keys)
+    con.execute(decided + "DELETE FROM live_ref" + moved, keys)
 
 
 @on("artifact.restored")
@@ -1446,18 +1481,20 @@ def _publication(con: Con, e: Row, a: Attrs, text: str | None) -> None:
 
 @on("ledger.posted")
 def _ledger(con: Con, e: Row, a: Attrs, text: str | None) -> None:
-    for line, (account, asset_kind, asset_id, quantity_n) in enumerate(a["lines"], 1):
-        con.execute(
-            "INSERT INTO ledger_entry VALUES (?, ?, ?, ?, ?, ?, ?)",
-            (e["seq"], line, e["subject_id"], account, asset_kind, asset_id, quantity_n),
-        )
+    con.executemany(
+        "INSERT INTO ledger_entry VALUES (?, ?, ?, ?, ?, ?, ?)",
+        [
+            (e["seq"], line, e["subject_id"], account, asset_kind, asset_id, quantity_n)
+            for line, (account, asset_kind, asset_id, quantity_n) in enumerate(a["lines"], 1)
+        ],
+    )
     if con.execute("SELECT 1 FROM ledger_unbalanced WHERE seq = ?", (e["seq"],)).fetchone():
         raise _refuse("ledger_unbalanced", "the lines of one posting sum to zero for each asset")
 
 
 @on("tag.added")
 def _tag_added(con: Con, e: Row, a: Attrs, text: str | None) -> None:
-    _tag(con, e, _tag_key(con, a["key"], a.get("version")), a["value"])
+    _tag(con, e, [(_tag_key(con, a["key"], a.get("version")), a["value"])])
 
 
 @on("tag.removed")

@@ -371,6 +371,7 @@ class AlternativeEvidenceCoverageRun(AlternativeEvidenceContract):
         read = [(value.entity_id, value.accession) for value in self.read_filings]
         if (
             read != sorted(set(read))
+            or not all(value.named for value in self.read_filings)
             or not {entity for entity, _accession in read} <= set(entities) | set(self.carried)
             or not set(self.carried) <= {entity for entity, _accession in read}
             or any(

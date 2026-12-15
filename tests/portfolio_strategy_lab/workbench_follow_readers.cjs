@@ -11,7 +11,7 @@ const library=require('./workbench_library.cjs'); // the library's constants and
 const finish=library.guard('workbench_follow_readers');
 const root=process.argv[2];
 const runShapes=(root)=>{const src=require('node:fs').readFileSync(require('node:path').join(root,'components.js'),'utf8');const a=src.indexOf('/* ---- run shapes:');const b=src.indexOf('/* ---- end of run shapes ---- */');return src.slice(a,b)+';globalThis.stepList=stepList;globalThis.runLog=runLog;globalThis.logLine=logLine;globalThis.observationLine=observationLine;globalThis.logMove=logMove;globalThis.logHeld=logHeld;globalThis.logRetain=logRetain;';};
-const toasts=[],dialogs=[],renders=[],requests=[],entries=[],urls=[],posts=[],dialogActions=[],dialogBodies=[];
+const toasts=[],dialogs=[],renders=[],requests=[],entries=[],urls=[],posts=[],dialogActions=[],dialogBodies=[],timers=[];
 const gates={};const gate=(key)=>{let release;const promise=new Promise(r=>{release=r;});gates[key]={promise,release,entered:false};return gates[key];};
 const entered=async(held,label)=>{for(let i=0;i<50 && !held.entered;i++)await settled();assert.ok(held.entered,'the held request was entered: '+label);};
 const settled=()=>new Promise(r=>setImmediate(r));
@@ -59,7 +59,7 @@ const el=()=>({classList:{add(){},remove(){},toggle(){}},open:false,close(){this
 const region=()=>{const r=el();let markup='',writes=0;Object.defineProperty(r,'innerHTML',{get:()=>markup,set:(v)=>{markup=v;writes+=1;}});Object.defineProperty(r,'childElementCount',{get:()=>markup?1:0});r.writes=()=>writes;return r;};
 const body=region(),inspector={mode:null};
 const c={console,URLSearchParams,Date,Number,Math,Set,Map,Object,Array,String,Promise,JSON,Boolean,Error,Symbol,
-  setTimeout:(fn,ms)=>0,clearTimeout(){},queueMicrotask:(fn)=>Promise.resolve().then(fn),setImmediate,
+  setTimeout:(callback,delay)=>{timers.push({callback,delay});return timers.length;},clearTimeout(){},queueMicrotask:(fn)=>Promise.resolve().then(fn),setImmediate,
   window:{ALPHA_PRODUCT:true,FIXTURES:null,addEventListener(){},confirm:()=>true},
   document:{hidden:false,addEventListener(){},querySelector:()=>null,activeElement:null,body:{dataset:{page:''},classList:{add(){},remove(){},toggle(){}}}},
   location:{get hash(){return hash.value;},set hash(v){hash.value=v;}},
@@ -270,6 +270,12 @@ const projection=(task,lifecycle)=>({[task]:{...TASKS[task],lifecycle}});
   assert.ok(incidents.startsWith('GROUP(Incidents:2)'),'the incidents are a group of the Task Center');
   assert.ok(incidents.indexOf('task.stalled')<incidents.indexOf('task.worker_lost'),'open first, then the resolved');
   assert.ok(incidents.includes('No stage moved for an hour.|[blocked:Open]|1 attempt')&&incidents.includes('[succeeded:Resolved]'),'each incident with its state and attempts: '+incidents.slice(0,400));
+  const status=responses['/api/status'];
+  responses['/api/status']=(q)=>q.get('task_id')==='task-b' ? {...TASKS['task-b'],lifecycle:'SUCCEEDED'} : status(q);
+  urls.length=0;timers.length=0;await T.refresh();await settled();
+  assert.ok(!urls.some(url=>url.includes('wait_seconds')), 'settled status leaves the remaining recovery work on the bounded timer');
+  assert.deepEqual(timers.filter(timer=>timer.callback===T.refresh).map(timer=>timer.delay),[2000],'one bounded Task refresh follows the settled status');
+  responses['/api/status']=status;
   delete responses['/api/tasks/guardian'];delete responses['/api/tasks/incidents'];c.app.page='lab';
   // A Task that stops moving in Task Control's report is said once, through the real reader (the
   // user, 2026-09-25): a move to an ended state toasts; the same report again, a Task first seen,
@@ -366,5 +372,39 @@ const projection=(task,lifecycle)=>({[task]:{...TASKS[task],lifecycle}});
     await T.open(id);await settled();
     assert.equal(body.innerHTML.includes('task-result'),offered,kind+': Open result only where a result page exists');
   }
+  c.typedBtn=c.btn;
+  const id='interrupted-activation';
+  TASKS[id]={...TASKS['task-b'],task_id:id,task_kind:'strategy_activation',lifecycle:'RECOVERY_REQUIRED',latest_failure_code:'TASK_EXECUTION_INTERRUPTED'};
+  const interrupted=recoveryView(id,liveness('STALE','DURABLE',60,null));
+  recoveryViews[id]={...interrupted,task_kind:'strategy_activation',lifecycle:'RECOVERY_REQUIRED',operation_running:false,
+    actions:interrupted.actions.map(action=>action.action==='RECOVER'?{...action,available:true,reason:null}:action),
+    next_requests:{recover:{operation:'RECOVER',task_id:id,expected_task_hash:H('e')}}};
+  const completed=[];
+  await T.open(id,undefined,answer=>completed.push(answer));await settled();await T.refresh();
+  assert.deepEqual(completed.map(answer=>[answer.task_id,answer.lifecycle]),[[id,'RECOVERY_REQUIRED']]);
+  assert.ok(body.innerHTML.includes('task-recovery'),'the stopped activation keeps its Resume action');
+  const readStatus=responses['/api/status'];
+  for(const missing of ['running','failed']) {
+    const id='completed-activation-'+missing;
+    const result={status:'ACTIVATED',book_task_id:'task-b'};
+    TASKS[id]={...TASKS['task-b'],task_id:id,task_kind:'strategy_activation',lifecycle:'SUCCEEDED'};
+    recoveryViews[id]={...recoveryView(id,liveness('OBSERVED','DURABLE',0,null)),task_kind:'strategy_activation',lifecycle:'SUCCEEDED',operation_running:false};
+    let verified=false;
+    responses['/api/status']=q=>{
+      if(q.get('task_id')!==id)return readStatus(q);
+      if(verified)return {...TASKS[id],activation_result:result};
+      if(missing==='running')return {...TASKS[id],lifecycle:'RUNNING'};
+    };
+    const seen=[];
+    timers.length=0;
+    await T.open(id,undefined,answer=>seen.push(answer));await settled();
+    assert.equal(seen.length,0,missing+': a terminal recovery view cannot answer activation completion');
+    const follow=timers.findLast(timer=>timer.callback===T.refresh);
+    assert.ok(follow,missing+': the shared follower schedules the next STATUS read');
+    verified=true;
+    await follow.callback();await T.refresh();
+    assert.deepEqual(seen.map(answer=>[answer.task_id,answer.lifecycle,answer.activation_result]),[[id,'SUCCEEDED',result]],missing+': verified STATUS completes activation once');
+  }
+  responses['/api/status']=readStatus;
   finish();
 })().catch(e=>{console.error(e);process.exitCode=1;});

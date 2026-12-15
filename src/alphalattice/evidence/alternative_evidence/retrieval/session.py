@@ -13,7 +13,6 @@ from typing import Any, NamedTuple
 from alphalattice.capabilities.domain_contracts.bounded_memo import BoundedMemo
 from alphalattice.control.workspace_runtime.verified_facts import (
     record_rendering,
-    verified_body,
     verified_file_scope,
 )
 from alphalattice.evidence.live_evidence.online_sources import (
@@ -209,10 +208,16 @@ def passage_hash(text: str, start: int, end: int) -> str:
     return blake3_digest(" ".join(text[start:end].split()).encode("utf-8"))
 
 
-OriginalReader = Callable[[str], tuple[bytes, str, str] | None]
-"""`(document id) -> (original bytes, content sha256, media type)` for a
-document of the open set, verified by the caller against its sealed
-source commitment; None when no original is retained (a recorded text)."""
+class VerifiedOriginal(NamedTuple):
+    """The original whose reader matched its sealed source commitment."""
+
+    content: bytes
+    digest: str
+    media_type: str
+
+
+OriginalReader = Callable[[str], VerifiedOriginal | None]
+"""Read and prove the referenced original at the cutoff, or return None if absent."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -354,7 +359,7 @@ class AlternativeEvidenceRetrievalSession:
         self.library = library
         self._search_store = search
         self._original_for = original_for
-        self._originals: dict[str, tuple[bytes, str, str] | None] = {}
+        self._originals: dict[str, VerifiedOriginal | None] = {}
         self._parsed_tables: (
             tuple[BoundedMemo[TableParseKey, ParsedTables], TaskResource] | None
         ) = None
@@ -794,10 +799,14 @@ class AlternativeEvidenceRetrievalSession:
         """
         if self._closed:
             raise ValueError("alternative_evidence.retrieval_session_closed")
-        original = self._worker.submit(self._original_of, document_id=document_id).result()
+        with verified_file_scope():
+            context = copy_context()
+            original = self._worker.submit(
+                lambda: context.run(self._original_of, document_id=document_id)
+            ).result()
         return original is not None and original[2] == "text/html"
 
-    def _original_of(self, *, document_id: str) -> tuple[bytes, str, str] | None:
+    def _original_of(self, *, document_id: str) -> VerifiedOriginal | None:
         if document_id not in self._originals:
             reader = self._original_for
             self._originals[document_id] = None if reader is None else reader(document_id)
@@ -839,8 +848,6 @@ class AlternativeEvidenceRetrievalSession:
                 "alternative_evidence.table_view_original_unavailable" for _ in placeholders
             )
         content, content_digest, _media_type = original
-        if verified_body(content, content_digest, form="raw") is None:
-            raise ValueError("alternative_evidence.table_view_original_tampered")
         tables = self._original_tables(
             content, content_digest, source_name=reference.source_name, form=reference.document_type
         )
@@ -933,8 +940,6 @@ class AlternativeEvidenceRetrievalSession:
         self.matter_read_count += 1
         anchors = self._resolve_spans(span_handles, grow=False)
         resolved: list[AlternativeEvidenceResolvedSpan] = []
-        # The session pins these bytes in _originals even if the proof memo evicts their entry.
-        proved_originals: set[tuple[int, str]] = set()
         per_span_bytes = _MAX_TOOL_BYTES // len(span_handles)
         for anchor in anchors:
             placeholder, rows_from = self._table_views[anchor.span_handle]
@@ -947,11 +952,6 @@ class AlternativeEvidenceRetrievalSession:
                     f"original behind {reference.semantic_handle}"
                 )
             content, content_digest, media_type = original
-            proof_key = (id(content), content_digest)
-            if proof_key not in proved_originals:
-                if verified_body(content, content_digest, form="raw") is None:
-                    raise ValueError("alternative_evidence.table_view_original_tampered")
-                proved_originals.add(proof_key)
             if media_type != "text/html":
                 raise TableViewError(
                     "alternative_evidence.table_view_original_unavailable: the original is "

@@ -4,25 +4,40 @@ from __future__ import annotations
 
 import struct
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
+from concurrent.futures import Future, wait
 from contextlib import closing, contextmanager
+from contextvars import ContextVar, copy_context
 from datetime import date
 from functools import partial
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from threading import RLock
 from typing import Any, Final
+from uuid import UUID, uuid4
 
 import pyarrow as pa
 import pyarrow.compute as pc
 
-from alphalattice.capabilities.domain_contracts.bounded_memo import BoundedMemo
+from alphalattice.capabilities.domain_contracts.bounded_memo import (
+    STAGE_WIRE_BYTES,
+    BoundedMemo,
+    StageBlake3,
+)
+from alphalattice.capabilities.domain_contracts.environment import file_trust
+from alphalattice.capabilities.domain_contracts.spans import spanned
 from alphalattice.control.workspace_runtime.database import (
+    SELECTION_READER,
+    MarketProjection,
     WorkspaceDatabase,
     bind_each_connection,
+    market_projection_owner,
     table_columns,
 )
+from alphalattice.control.workspace_runtime.verified_facts import file_fact, full_proof
 from alphalattice.foundation.data_layer import history
 from alphalattice.foundation.data_layer.root import attached_output
 from alphalattice.kernel import storage
+from alphalattice.kernel.execution import execution_port
 from alphalattice.kernel.identity import canonical_json, fold_file, identity_blake3, tagged_blake3
 
 RECORD_BATCH_ROWS: Final = 4_096
@@ -31,17 +46,18 @@ RECORD_BATCH_ROWS: Final = 4_096
 VERSIONS = "market_catalog_version"
 """The workspace's exact current market version per local market key."""
 ANCHOR = "market_catalog_anchor"
+INDEX_REVISION: Final = "index_revision"
+"""The anchor's marker of the version index, minted by each placement (`place_versions`) and by
+nothing else: a held selection is read again when it moves, not when a pending write lands."""
 UNIVERSE_SELECTION: Final = "universe_manifest_selection"
-CACHE = "market_selection"
-"""Each database instance's in-memory copy of the published selection's bodies: a read of the
-shared catalog costs about ten times one of a native table, in every statement
-(`bind_pending_reads`)."""
-_READ: BoundedMemo[tuple[str, object], dict[str, pa.Table]] = BoundedMemo(capacity=4)
-"""Up to four published selections this process read from a catalog root, keyed by its anchor
-and its version index's rows. An instance's copy ends with the instance, and a Host reopens one
-around each byte proof of the store and opens each research input's copy of it, so a fresh
-instance of any file holding a selection already read fills its copy from here, with no catalog
-attached. A moved anchor or index reads the catalog, and an idle Host releases these tables."""
+type _ReadKey = tuple[str, object]
+_READ: BoundedMemo[_ReadKey, tuple[MarketProjection, set[str | UUID]]] = BoundedMemo(capacity=4)
+"""Up to four projections, one per catalog root and selection (its anchor and sealed revision),
+each with the readers holding it (a Task; outside any Task, a call or a connection): read once
+while any holds it, and dropped at the last one's release."""
+_READ_LOCK = RLock()
+"""Orders a reader's admission against a release: a reader takes the held projection before it is
+dropped, or reads the selection again after it."""
 DATES = {
     "raw_bar": "session_date",
     "corporate_action": "effective_date",
@@ -126,8 +142,14 @@ def install(connection: Any) -> None:
     connection.execute(
         "CREATE TABLE IF NOT EXISTS market_catalog_anchor ("
         "singleton BOOLEAN PRIMARY KEY CHECK (singleton), snapshot_id BIGINT NOT NULL,"
-        "cutoff_us BIGINT NOT NULL)"
+        "cutoff_us BIGINT NOT NULL, index_revision VARCHAR)"
     )
+
+
+def _ensure_index_revision(connection: Any) -> None:
+    """Add the anchor's index revision to a workspace installed before it had one."""
+    if INDEX_REVISION not in dict(table_columns(connection, ANCHOR)):
+        connection.execute(f"ALTER TABLE {ANCHOR} ADD COLUMN {INDEX_REVISION} VARCHAR")
 
 
 def enabled(connection: Any) -> bool:
@@ -158,10 +180,13 @@ def closed_selection(connection: Any, database: Path) -> tuple[int, int] | None:
     if not enabled(connection):
         return None
     anchor = storage.first(connection.execute(f"SELECT snapshot_id, cutoff_us FROM {ANCHOR}"))
-    if anchor is None or any(
-        storage.first(connection.execute(f"SELECT 1 FROM {pending_table(database, table)} LIMIT 1"))
-        for table in OVERLAYS
-    ):
+    if anchor is None:
+        raise ValueError("market_data_ops.catalog_selection_unpublished")
+    checks = " OR ".join(
+        f"EXISTS (SELECT 1 FROM {pending_table(database, table)})" for table in OVERLAYS
+    )
+    (pending,) = storage.first(connection.execute(f"SELECT {checks}"))
+    if pending:
         raise ValueError("market_data_ops.catalog_selection_unpublished")
     return int(anchor[0]), int(anchor[1])
 
@@ -277,16 +302,39 @@ def source_reapplications(
         return list(selected)
 
 
-def _write_archived_table(connection: Any, target: str, table: pa.Table) -> None:
-    """Write a portable relation and remove its link to the published owner."""
+def _write_archived_table(
+    connection: Any, target: str, table: pa.Table, *, spill: Path | None = None
+) -> dict[str, str]:
+    """Write a portable relation and, when freezing an index, hash its typed input."""
     connection.register("selected_universe", table)
     try:
         connection.execute(f"INSERT INTO {target} FROM selected_universe")
+        digests = {}
+        if spill is not None:
+            columns = connection.sql(f"DESCRIBE SELECT * FROM {target}").to_arrow_table()
+            positions = [f"c{index}" for index in range(len(columns))]
+            # INSERT maps the archive's columns by position and casts to the target types.
+            projection = [
+                f'CAST({position} AS {kind}) AS "' + name.replace('"', '""') + '"'
+                for position, name, kind in zip(
+                    positions,
+                    columns["column_name"].to_numpy(zero_copy_only=False),
+                    columns["column_type"].to_numpy(zero_copy_only=False),
+                    strict=True,
+                )
+            ]
+            query = (
+                f"SELECT {', '.join(projection)} FROM selected_universe"
+                f" AS archived({', '.join(positions)})"
+            )
+            digests = _table_digests(connection, query, table.num_rows, spill)
     finally:
         connection.unregister("selected_universe")
     connection.execute(f"COMMENT ON TABLE {target} IS NULL")
+    return digests
 
 
+@spanned("write", "selection_index")
 def write_selection_index(
     connection: Any,
     database: Path,
@@ -298,8 +346,9 @@ def write_selection_index(
 ) -> tuple[int, int, str]:
     """Freeze the published index and supporting tables without any market bodies: the
     selection's snapshot and cutoff, and the frozen file's logical content (`content_hash`, its
-    spill in `scratch`), refused by name with no scratch before anything is written. Its archived
-    universe rows have the same columns and values as a workspace that kept them locally."""
+    spill in `scratch`), hashed from the copy's inputs in the same transaction. Refused by name
+    with no scratch before anything is written. Its archived universe rows have the same columns
+    and values as a workspace that kept them locally."""
     if scratch is None:
         raise ValueError("market_data_ops.content_hash_scratch_unowned")
     if destination.exists():
@@ -307,18 +356,18 @@ def write_selection_index(
     (source,) = storage.first(connection.execute("SELECT current_database()"))
     archive = archive or {}
     quoted = '"' + source.replace('"', '""') + '"'
+    contents = {}
     with attached_output(connection, destination, name="frozen_selection"):
-        with storage.transaction(connection):
+        with (
+            storage.transaction(connection),
+            TemporaryDirectory(prefix="content-hash-", dir=scratch) as spill_path,
+        ):
+            spill = Path(spill_path)
             selected = closed_selection(connection, database)
             if selected is None:
                 raise ValueError("market_data_ops.catalog_selection_unpublished")
             connection.execute(f"COPY FROM DATABASE {quoted} TO frozen_selection (SCHEMA)")
-            tables = connection.sql(
-                "SELECT table_name FROM duckdb_tables() WHERE database_name = ?"
-                " AND schema_name = 'main' ORDER BY table_name",
-                params=[source],
-            ).to_arrow_table()
-            names = tables["table_name"].to_pylist()
+            names = _main_tables(connection, source)
             if UNIVERSE_SELECTION in names:
                 if "universe_manifest" not in archive and storage.first(
                     connection.execute(f"SELECT 1 FROM {UNIVERSE_SELECTION} LIMIT 1")
@@ -334,6 +383,11 @@ def write_selection_index(
             if "row_key" in dict(table_columns(connection, "market_delta")):
                 connection.execute("ALTER TABLE frozen_selection.market_delta DROP COLUMN row_key")
                 live_columns["market_delta"] = "row_key"
+            if INDEX_REVISION in dict(table_columns(connection, ANCHOR)):
+                connection.execute(
+                    "ALTER TABLE frozen_selection.market_catalog_anchor DROP COLUMN index_revision"
+                )
+                live_columns[ANCHOR] = INDEX_REVISION
             for table, drop in (
                 (
                     "bar_revision",
@@ -353,20 +407,23 @@ def write_selection_index(
                     connection.execute(drop)
                     live_columns[table] = "reapplied_seq"
             for name in names:
-                if name == UNIVERSE_SELECTION or name in omit or name in OVERLAYS:
+                if name == UNIVERSE_SELECTION:
                     continue
                 table = '"' + name.replace('"', '""') + '"'
                 target = f"frozen_selection.main.{table}"
-                if name in archive:
-                    _write_archived_table(connection, target, archive[name])
-                elif name in live_columns:
-                    connection.execute(
-                        f"INSERT INTO {target} SELECT * EXCLUDE ({live_columns[name]})"
-                        f" FROM {quoted}.main.{table}"
+                column = live_columns.get(name)
+                select = f"SELECT * EXCLUDE ({column})" if column is not None else "SELECT *"
+                query = f"{select} FROM {quoted}.main.{table}"
+                if name in omit or name in OVERLAYS:
+                    contents[name] = _table_digests(connection, f"{query} LIMIT 0", 0, spill)
+                elif name in archive:
+                    contents[name] = _write_archived_table(
+                        connection, target, archive[name], spill=spill
                     )
                 else:
-                    connection.execute(f"INSERT INTO {target} FROM {quoted}.main.{table}")
-        return (*selected, content_hash(connection, "frozen_selection", scratch=scratch))
+                    (rows,) = storage.first(connection.execute(f"INSERT INTO {target} {query}"))
+                    contents[name] = _table_digests(connection, query, int(rows), spill)
+        return (*selected, _content_digest(contents))
 
 
 _CONTENT_VERSION: Final = 1
@@ -378,6 +435,9 @@ digest: its writer records it at the freeze, and a later check reads it while th
 
 _BATCH_ROWS: Final = 1 << 16
 """The sorted rows `content_hash` holds at once: one record batch of one table."""
+_DIGEST_THREADS: Final = 8
+"""The most threads one table's columns are hashed on, within the holder's grant: an execution
+setting, since each column's digest is its own byte stream whatever thread takes it."""
 
 
 def content_hash(connection: Any, catalog: str, *, scratch: Path | None) -> str:
@@ -388,47 +448,96 @@ def content_hash(connection: Any, catalog: str, *, scratch: Path | None) -> str:
     table's name and column digests. Never a file's bytes or a writer's version, so neither
     DuckDB's padding nor a library upgrade moves it.
 
-    The sorted rows stream in record batches, so no table, column or column's bytes is held
-    whole. Each column's validity feeds its hasher as it arrives, its length the table's row
-    count. Its values follow the whole validity in the encoding, so each batch's are written in
-    their final form to `scratch`, the caller's owned scratch, and hashed after the stream, their
-    length the file's. Refused by name with none: a spill outside its owner outlives a stopped
-    process."""
+    The sorted rows stream in record batches. A stage holds a bounded column wire for reuse
+    while its exact bytes still match. Larger columns keep streaming. Each column's validity
+    comes first, its length the table's row count. Its values follow the whole validity. Each batch
+    writes them in their final form to the caller's owned `scratch`, so the column can add their
+    total length before their bytes. A missing scratch directory is refused by name."""
 
-    (tables,) = storage.first(  # one row: the list of names
+    if scratch is None:
+        raise ValueError("market_data_ops.content_hash_scratch_unowned")
+    contents = {}
+    quoted_catalog = '"' + catalog.replace('"', '""') + '"'
+    tables = _main_tables(connection, catalog)
+    relations = [f'{quoted_catalog}.main."' + name.replace('"', '""') + '"' for name in tables]
+    with TemporaryDirectory(prefix="content-hash-", dir=scratch) as spill:
+        # The counts and sorted rows read the same transaction snapshot or read-only file.
+        if len(relations) == 1:
+            counts = storage.first(connection.execute(f"SELECT count(*) FROM {relations[0]}"))
+        elif relations:
+            statements = " UNION ALL ".join(
+                f"SELECT {index} AS table_ordinal, count(*) AS row_count FROM {relation}"
+                for index, relation in enumerate(relations)
+            )
+            (counts,) = storage.first(
+                connection.execute(
+                    f"SELECT list(row_count ORDER BY table_ordinal) FROM ({statements})"
+                )
+            )
+        else:
+            counts = ()
+        for name, relation, rows in zip(tables, relations, counts, strict=True):
+            contents[name] = _table_digests(
+                connection, f"SELECT * FROM {relation}", int(rows), Path(spill)
+            )
+    return _content_digest(contents)
+
+
+def _main_tables(connection: Any, catalog: str) -> list[str]:
+    (tables,) = storage.first(
         connection.execute(
             "SELECT coalesce(list(table_name ORDER BY table_name), []) FROM duckdb_tables()"
             " WHERE database_name = ? AND schema_name = 'main'",
             [catalog],
         )
     )
-    if scratch is None:
-        raise ValueError("market_data_ops.content_hash_scratch_unowned")
-    contents = {}
-    quoted_catalog = '"' + catalog.replace('"', '""') + '"'
-    with TemporaryDirectory(prefix="content-hash-", dir=scratch) as spill:
-        for name in tables:
-            quoted = '"' + name.replace('"', '""') + '"'
-            relation = f"{quoted_catalog}.main.{quoted}"
-            # the count and the sorted rows read one transaction's snapshot, or a read-only file
-            (rows,) = storage.first(connection.execute(f"SELECT count(*) FROM {relation}"))
-            sorted_rows = connection.sql(f"SELECT * FROM {relation} ORDER BY ALL")
-            batches = sorted_rows.fetch_record_batch(_BATCH_ROWS)
-            contents[name] = _streamed_digests(batches, int(rows), Path(spill))
+    return list(tables)
+
+
+def _content_digest(contents: dict[str, dict[str, str]]) -> str:
     encoded = canonical_json({"version": _CONTENT_VERSION, "tables": contents}).encode("utf-8")
     return tagged_blake3(identity_blake3(encoded))
 
 
+def _table_digests(connection: Any, query: str, rows: int, spill: Path) -> dict[str, str]:
+    sorted_rows = connection.sql(f"SELECT * FROM ({query}) AS content ORDER BY ALL")
+    with sorted_rows.to_arrow_reader(_BATCH_ROWS) as batches:
+        return _streamed_digests(batches, rows, spill)
+
+
 def _streamed_digests(batches: pa.RecordBatchReader, rows: int, spill: Path) -> dict[str, str]:
-    """Each column's digest over one pass of the table's batches (`content_hash`)."""
+    """Each column's digest over one pass of the table's batches (`content_hash`).
+
+    The columns are independent byte streams, so they are hashed side by side: each batch's
+    columns go to the held threads, and the next batch is read once they finish, so a column
+    takes its batches in order and one batch is held at a time, as when they ran in turn. Each
+    call runs in a copy of the caller's context, so its stage digests are the caller's."""
     columns: list[_Column] = []
     try:
+        wire_limit = STAGE_WIRE_BYTES // max(1, len(batches.schema))
         for index, field in enumerate(batches.schema):
-            columns.append(_Column(field, rows, spill / str(index)))
-        for batch in batches:
-            for column, array in zip(columns, batch.columns, strict=True):
-                column.take(array)
-        return {column.name: column.digest() for column in columns}
+            columns.append(_Column(field, rows, spill / str(index), wire_limit))
+        pool = execution_port().held_threads(
+            "content-digest", workers=max(1, min(len(columns), _DIGEST_THREADS))
+        )
+        running: list[Future[None]] = []
+        try:
+            for batch in batches:
+                running = [
+                    pool.submit(copy_context().run, column.take, array)
+                    for column, array in zip(columns, batch.columns, strict=True)
+                ]
+                wait(running)
+                for future in running:
+                    future.result(timeout=0)
+            running = [pool.submit(copy_context().run, column.digest) for column in columns]
+            wait(running)
+            return {
+                column.name: future.result(timeout=0)
+                for column, future in zip(columns, running, strict=True)
+            }
+        finally:
+            wait(running)
     finally:
         for column in columns:
             column.close()
@@ -439,10 +548,10 @@ class _Column:
     its values, each part length-prefixed so no two columns share a byte stream. A type the index
     does not hold is refused by name once the column holds a value."""
 
-    def __init__(self, field: pa.Field, rows: int, spill: Path) -> None:
+    def __init__(self, field: pa.Field, rows: int, spill: Path, wire_limit: int) -> None:
         self.name, kind = field.name, field.type
         self.values = _values_encoder(self.name, kind) if rows else None
-        self.hasher = identity_blake3()
+        self.hasher = StageBlake3(wire_limit)
         for part in (self.name.encode("utf-8"), str(kind).encode("utf-8")):
             self.hasher.update(struct.pack("<Q", len(part)) + part)
         self.hasher.update(struct.pack("<Q", rows))  # one validity byte a row
@@ -464,9 +573,16 @@ class _Column:
         sizes = [path.stat().st_size for path in self.paths]
         self.hasher.update(struct.pack("<Q", sum(sizes)))
         for path, size in zip(self.paths, sizes, strict=True):
-            if size:
-                fold_file(self.hasher, path)
-        return tagged_blake3(self.hasher)
+            if not size:
+                continue
+            if self.hasher.fits(size):
+                with path.open("rb") as handle:
+                    payload = handle.read(size + 1)
+                if len(payload) == size:
+                    self.hasher.update(payload)
+                    continue
+            fold_file(self.hasher.streaming(), path)
+        return self.hasher.tagged_digest()
 
     def close(self) -> None:
         """Release the column's files; the scratch folder's owner removes what is left."""
@@ -625,8 +741,11 @@ def place_versions(
     finally:
         connection.unregister("snapshot_providers")
         connection.unregister("snapshot_listings")
+    _ensure_index_revision(connection)
     connection.execute(
-        f"INSERT OR REPLACE INTO {ANCHOR} VALUES (true, ?, ?)", [snapshot, cutoff_us]
+        f"INSERT OR REPLACE INTO {ANCHOR} (singleton, snapshot_id, cutoff_us, {INDEX_REVISION})"
+        " VALUES (true, ?, ?, ?)",
+        [snapshot, cutoff_us, uuid4().hex],
     )
 
 
@@ -683,6 +802,67 @@ def _published(connection: Any) -> object:
     return storage.first(connection.execute(f"SELECT snapshot_id, cutoff_us FROM {ANCHOR}"))
 
 
+_PROVED_INDEX: ContextVar[tuple[Path, str] | None] = ContextVar("proved_market_index", default=None)
+
+
+@contextmanager
+def proved_selection_index(database: Path, digest: str) -> Iterator[None]:
+    """Carry a frozen index's proved raw digest through its binder's universe read.
+
+    The binder has confirmed the file at this name and holds its writer lease.
+    This scope only supplies the input to the existing content-fact lookup.
+    """
+    token = _PROVED_INDEX.set((database, digest))
+    try:
+        yield
+    finally:
+        _PROVED_INDEX.reset(token)
+
+
+def _selection_generation(connection: Any, database: Path) -> tuple[object, object]:
+    """Read an anchor with its index revision, which only a placement moves; for a workspace
+    placed before it had one, the writer's committed revision; or the frozen file's proved
+    identity."""
+    if full_proof():
+        return _published(connection), _legacy_generation(connection)
+    if INDEX_REVISION in dict(table_columns(connection, ANCHOR)):
+        row = storage.first(
+            connection.execute(f"SELECT snapshot_id, cutoff_us, {INDEX_REVISION} FROM {ANCHOR}")
+        )
+        anchor = None if row is None else tuple(row[:2])
+        if row is not None and row[2] is not None:
+            return anchor, ("index", row[2])
+    else:
+        anchor = _published(connection)
+    if "input_revision" in dict(table_columns(connection, "market_profile")):
+        (values,) = storage.first(
+            connection.execute(
+                "SELECT list(DISTINCT input_revision ORDER BY input_revision)"
+                " FROM market_profile WHERE input_revision IS NOT NULL"
+            )
+        )
+        if values:
+            return anchor, ("writer", tuple(values))
+    proved = _PROVED_INDEX.get()
+    digest = (
+        proved[1]
+        if proved is not None and proved[0] == database and file_trust()
+        else file_fact(database, "digest")
+    )
+    if digest is not None:
+        sealed = file_fact(database, CONTENT_FACT, _content=digest)
+        if sealed is not None:
+            return anchor, ("sealed", sealed)
+    return anchor, None
+
+
+def _legacy_generation(connection: Any) -> object:
+    """Prove an index that has no writer revision or recorded frozen seal."""
+    return storage.first(
+        connection.execute(f"SELECT count(*), sum(hash(v)::HUGEINT) FROM {VERSIONS} v")
+    )
+
+
 def writer_revision(database: WorkspaceDatabase, market_profile_id: str) -> tuple[str, ...] | None:
     """The last admitted change and the committed selection it is read with, without a body read."""
     with database.read_transaction(bind_relations=False) as connection:
@@ -710,75 +890,112 @@ _BODIES = {
 }
 
 
-def _require_held(connection: Any, relation: Callable[[str], str]) -> None:
+def _require_held(connection: Any, bodies: Mapping[str, pa.Table | str]) -> None:
     """Refuse a selection whose versions the attached catalog does not all hold, as for a
     workspace copied from another data root: each world table's versions against its bodies
-    `relation` names. Its recovery is to carry them from the root it was published on
+    `bodies` names. Its recovery is to carry them from the root it was published on
     (`world.carry_workspace` for a workspace, `world.carry_selection` for a research input)."""
-    found = " UNION ALL ".join(
-        f"SELECT '{table}' AS world_table, count(*) AS found FROM {relation(view)}"
-        for table, view in _BODIES.items()
-    )
+    counts = []
+    for table, view in _BODIES.items():
+        body = bodies[view]
+        count = body.num_rows if isinstance(body, pa.Table) else f"(SELECT count(*) FROM ({body}))"
+        counts.append(f"SELECT '{table}' AS world_table, {count} AS found")
     (short,) = storage.first(
         connection.execute(
             f"SELECT count(*) FROM (SELECT world_table, count(*) AS named FROM {VERSIONS} GROUP"
             " BY ALL)"
-            f" JOIN ({found}) USING (world_table) WHERE named <> found"
+            f" JOIN ({' UNION ALL '.join(counts)}) USING (world_table) WHERE named <> found"
         )
     )
     if short:
         raise ValueError("market_data_ops.catalog_selection_unavailable")
 
 
-def _read_of(root: Path, selected: object) -> dict[str, pa.Table] | None:
-    """This process's read of the selection `selected` from the catalog at `root`, whichever
-    workspace file or research input copy of one it was read for."""
-    read: dict[str, pa.Table] | None = _READ.get((str(root), selected))
-    return read
+def _read_of(root: Path, selected: object, reader: str | UUID) -> MarketProjection | None:
+    """Hold the process's proved read of this selection across equivalent workspace files for
+    `reader`."""
+    key = (str(root), selected)
+    with _READ_LOCK:
+        held = _READ.get(key)
+        if held is None:
+            return None
+        held[1].add(reader)
+        return held[0]
 
 
-def release_selection_reads() -> None:
-    """Release readback tables once the Host has no Tasks using the selection cache."""
-    _READ.clear()
+@contextmanager
+def held_for_the_call() -> Iterator[None]:
+    """Outside any Task, hold the Market selection this call reads for the call alone, released
+    at its end; inside a Task, its Task holds it."""
+    if market_projection_owner() is not None:
+        yield
+        return
+    reader = uuid4()
+    token = SELECTION_READER.set(reader)
+    try:
+        yield
+    finally:
+        try:
+            release_selection_reads(reader)
+        finally:
+            SELECTION_READER.reset(token)
 
 
-def _copy_selection(connection: Any, attached: bool, root: Path) -> bool:
-    """Fill the instance's copy of the selection: from this process's read of the same
-    selection (`_read_of`), else from the catalog, refused when the catalog lacks part of it.
-    False, with nothing written, when it must read a catalog the instance has not `attached`."""
-    # The anchor and every row of the version index (UUIDv7 versions): what the copy is of,
-    # whichever instance, file or catalog of this root read it.
-    selected = (
-        _published(connection),
-        storage.first(
-            connection.execute(f"SELECT count(*), sum(hash(v)::HUGEINT) FROM {VERSIONS} v")
-        ),
-    )
-    bodies = _read_of(root, selected)
-    if bodies is not None:
-        for name, body in bodies.items():
-            connection.register("selection_body", body)
-            try:
-                connection.execute(
-                    f"CREATE OR REPLACE TABLE {CACHE}.main.{name} AS SELECT * FROM selection_body"
-                )
-            finally:
-                connection.unregister("selection_body")
-        return True
-    if not attached:
-        return False
-    relations = version_relations(VERSIONS, "workspace_market")
-    for name, sql in relations.items():
-        connection.execute(
-            f"CREATE OR REPLACE TABLE {CACHE}.main.{name} AS"
-            f" SELECT * FROM ({sql}) ORDER BY listing_id"
+@contextmanager
+def held_for_the_connection(connection: Any) -> Iterator[None]:
+    """Outside any Task or call, the connection binding a Market selection holds it for its own
+    use, released at its close; inside either, that reader holds it."""
+    if market_projection_owner() is not None:
+        yield
+        return
+    reader = uuid4()
+    connection.at_close(partial(release_selection_reads, reader))
+    token = SELECTION_READER.set(reader)
+    try:
+        yield
+    finally:
+        SELECTION_READER.reset(token)
+
+
+def release_selection_reads(reader: str | UUID) -> None:
+    """Release `reader`'s holds, named as it was admitted (a Task's lease may end first); a
+    projection goes at its last holder's release."""
+    with _READ_LOCK:
+        for key, (_, holders) in list(_READ.items()):
+            holders.discard(reader)
+            if not holders:
+                del _READ[key]
+
+
+def _read_selection(
+    connection: Any, attached: bool, selected: tuple[object, object], *, root: Path
+) -> MarketProjection | None:
+    """Read the selected bodies once while any reader holds them: a Task, a call or a connection
+    (`held_for_the_connection`), never a read no one releases. A legacy index falls back to
+    proving its version rows."""
+    reader = market_projection_owner()
+    if reader is None:
+        raise ValueError("market_data_ops.selection_read_without_a_holder")
+    anchor, generation = selected
+    if generation is None:
+        generation = _legacy_generation(connection)
+    selected = (anchor, generation)
+    with _READ_LOCK:  # one read of a selection, whichever readers ask for it at once
+        bodies = _read_of(root, selected, reader)
+        if bodies is not None:
+            return bodies
+        if not attached:
+            return None
+        relations = version_relations(VERSIONS, "workspace_market")
+        bodies = MarketProjection(
+            {
+                name: connection.sql(f"SELECT * FROM ({sql}) ORDER BY listing_id").to_arrow_table()
+                for name, sql in relations.items()
+            }
         )
-    _require_held(connection, lambda view: f"{CACHE}.main.{view}")
-    _READ[(str(root), selected)] = {
-        name: connection.sql(f"SELECT * FROM {CACHE}.main.{name}").to_arrow_table()
-        for name in relations
-    }
-    return True
+        _require_held(connection, bodies)
+        _READ[str(root), selected] = bodies, {reader}
+        return bodies
 
 
 def write_back(
@@ -790,7 +1007,7 @@ def write_back(
     catalog does not hold the whole selection. The universe archive becomes local in that same
     transaction. Returns the rows written."""
     committed = version_relations(VERSIONS, "workspace_market")
-    _require_held(connection, lambda view: f"({committed[view]})")
+    _require_held(connection, committed)
     written = 0
     with storage.transaction(connection):
         for table, (view, key) in OVERLAYS.items():
@@ -845,7 +1062,7 @@ def bind_pending_reads(
     connection: Any, database: Path, root: Path, *, fresh: bool = False, live: bool = False
 ) -> None:
     """Read each key from the staged delta first, then the workspace's committed selection: the
-    instance's copy of it (`CACHE`), or the catalog's `live` rows, which a publishing transaction
+    instance's held projection, or the catalog's `live` rows, which a publishing transaction
     reads since it moves the selection. A `fresh` connection, just opened, has bound nothing."""
     if (
         not fresh
@@ -860,9 +1077,8 @@ def bind_pending_reads(
         return
     committed = version_relations(VERSIONS, "workspace_market")
 
-    def view(table: str, copied: bool) -> str:
-        body, key = OVERLAYS[table]
-        relation = f"{CACHE}.main.{body}" if copied else f"({committed[body]})"
+    def view(table: str, relation: str) -> str:
+        _, key = OVERLAYS[table]
         return (
             f"CREATE OR REPLACE TEMP VIEW {table} AS"
             f" {overlay(pending_table(database, table), relation, key)}"
@@ -871,20 +1087,31 @@ def bind_pending_reads(
     if live:  # a publishing transaction reads them at once, in place of any pending bind
         connection.bind_on_use({})
         connection.attach_market_catalog(root)
-        connection.execute(";".join(view(table, False) for table in OVERLAYS))
+        connection.execute(
+            ";".join(view(table, f"({committed[body]})") for table, (body, _) in OVERLAYS.items())
+        )
         return
-    held: list[bool] = []  # the selection is checked, and the copy refilled, once a view is read
+    held: list[Mapping[str, pa.Table] | None] = []
 
     def bound(table: str) -> None:
         if not held:  # a connection that reads no market row attaches no catalog
-            copied = connection.hold_market_selection(
-                CACHE, _published, partial(_copy_selection, root=root), root
-            )
-            if not copied:  # read live inside a transaction: refused as the copy's fill refuses
+            with held_for_the_connection(connection):
+                bodies = connection.hold_market_selection(
+                    partial(_selection_generation, database=database),
+                    partial(_read_selection, root=root),
+                    root,
+                )
+            if bodies is None:
                 connection.attach_market_catalog(root)
-                _require_held(connection, lambda body: f"({committed[body]})")
-            held.append(copied)
-        connection.execute(view(table, held[0]))
+                _require_held(connection, committed)
+            held.append(bodies)
+        body, _ = OVERLAYS[table]
+        if held[0] is None:
+            relation = f"({committed[body]})"
+        else:
+            relation = f"market_selection_{body}"
+            connection.register(relation, held[0][body])
+        connection.execute(view(table, relation))
 
     # Most opens read none of them: a view costs about half a millisecond to create.
     connection.bind_on_use({table: partial(bound, table) for table in OVERLAYS})

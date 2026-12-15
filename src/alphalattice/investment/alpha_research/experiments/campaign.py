@@ -51,6 +51,7 @@ from alphalattice.capabilities.alpha_modeling.contracts import (
     AlphaModelRecipeEnvelope,
     AlphaModelSearchDomainEnvelope,
 )
+from alphalattice.capabilities.domain_contracts.bounded_memo import stage_axis_digest, stage_digests
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
 from alphalattice.investment.alpha_research.scaling.catalog import CrossSectionalScaleCatalog
 from alphalattice.kernel.identity import BLAKE3_PATTERN
@@ -356,9 +357,10 @@ class AlphaTrialPlan(_Contract):
 
     @model_validator(mode="after")  # type: ignore[untyped-decorator]
     def validate_identity(self) -> Self:
+        """Check the admitted feature axis and the complete trial seal."""
         identity = self.model_dump(mode="json", exclude={"trial_hash"})
-        if self.ordered_feature_axis_hash != canonical_hash(
-            self.ordered_feature_ids
+        if self.ordered_feature_axis_hash != stage_axis_digest(
+            "alpha-campaign-feature", self.ordered_feature_ids
         ) or self.trial_hash != canonical_hash(identity):
             raise AlphaCampaignBoundaryError("ALPHA_DEVELOPMENT_TRIAL_IDENTITY_INVALID")
         return self
@@ -384,8 +386,9 @@ class AlphaConditionalMethodPlan(_Contract):
 
     @model_validator(mode="after")  # type: ignore[untyped-decorator]
     def validate_identity(self) -> Self:
-        if self.ordered_feature_axis_hash != canonical_hash(
-            self.ordered_feature_ids
+        """Check the ordered feature axis and the conditional plan seal."""
+        if self.ordered_feature_axis_hash != stage_axis_digest(
+            "alpha-campaign-feature", self.ordered_feature_ids
         ) or self.plan_hash != canonical_hash(self.model_dump(mode="json", exclude={"plan_hash"})):
             raise AlphaCampaignBoundaryError("ALPHA_CONDITIONAL_METHOD_PLAN_INVALID")
         return self
@@ -467,7 +470,8 @@ class AlphaDevelopmentProgram(_Contract):
             or method_counts != expected_counts
             or tuple(value.method_id for value in self.conditional_method_plans)
             != tuple(value for value in CONDITIONAL_MODEL_METHOD_IDS if value in selected)
-            or self.ordered_factor_axis_hash != canonical_hash(self.ordered_factor_ids)
+            or self.ordered_factor_axis_hash
+            != stage_axis_digest("alpha-campaign-feature", self.ordered_factor_ids)
             or len(
                 {
                     self.context_axis_method_id is None,
@@ -598,7 +602,9 @@ def _trial_plans(
                     trial_index=len(plans),
                     method_id="EQUAL_WEIGHT_RANK_COMPOSITE",
                     ordered_feature_ids=ordered_factor_ids,
-                    ordered_feature_axis_hash=canonical_hash(ordered_factor_ids),
+                    ordered_feature_axis_hash=stage_axis_digest(
+                        "alpha-campaign-feature", ordered_factor_ids
+                    ),
                     recipe=recipe,
                     search_domain=composite_domain,
                 )
@@ -659,7 +665,7 @@ def _trial_plans(
                 method_id=method,
                 feature_view=feature_view,
                 ordered_feature_ids=trial_axis,
-                ordered_feature_axis_hash=canonical_hash(trial_axis),
+                ordered_feature_axis_hash=stage_axis_digest("alpha-campaign-feature", trial_axis),
                 recipe=recipe,
                 search_domain=linear_domain,
             )
@@ -690,7 +696,9 @@ def _trial_plans(
                     method_id="LIGHTGBM",
                     feature_view=tree_view,
                     ordered_feature_ids=tree_axis,
-                    ordered_feature_axis_hash=canonical_hash(tree_axis),
+                    ordered_feature_axis_hash=stage_axis_digest(
+                        "alpha-campaign-feature", tree_axis
+                    ),
                     recipe=recipe,
                     search_domain=nonlinear_domain,
                 )
@@ -725,7 +733,9 @@ def _trial_plans(
                     method_id="LIGHTGBM_REGULARIZED",
                     feature_view=tree_view,
                     ordered_feature_ids=tree_axis,
-                    ordered_feature_axis_hash=canonical_hash(tree_axis),
+                    ordered_feature_axis_hash=stage_axis_digest(
+                        "alpha-campaign-feature", tree_axis
+                    ),
                     recipe=recipe,
                     search_domain=regularized_domain,
                 )
@@ -733,6 +743,7 @@ def _trial_plans(
     return tuple(plans)
 
 
+@stage_digests(use_current=True)
 def compile_alpha_development_program(
     *,
     request: AlphaDevelopmentRequest,
@@ -798,7 +809,9 @@ def compile_alpha_development_program(
             AlphaConditionalMethodPlan.create(
                 method_id="HIST_GRADIENT_BOOSTING",
                 ordered_feature_ids=ordered_factor_ids,
-                ordered_feature_axis_hash=canonical_hash(ordered_factor_ids),
+                ordered_feature_axis_hash=stage_axis_digest(
+                    "alpha-campaign-feature", ordered_factor_ids
+                ),
                 recipe=hgb_recipe,
                 search_domain=hgb_domain,
                 trigger_rule=("LIGHTGBM_MEAN_INNER_RANK_IC_GT_0_AND_NONNEGATIVE_SHARE_GE_0_60"),
@@ -812,7 +825,9 @@ def compile_alpha_development_program(
             AlphaConditionalMethodPlan.create(
                 method_id="HUBER_LINEAR",
                 ordered_feature_ids=ordered_factor_ids,
-                ordered_feature_axis_hash=canonical_hash(ordered_factor_ids),
+                ordered_feature_axis_hash=stage_axis_digest(
+                    "alpha-campaign-feature", ordered_factor_ids
+                ),
                 recipe=huber_recipe,
                 search_domain=huber_domain,
                 trigger_rule="RIDGE_MEAN_INNER_RESIDUAL_EXCESS_KURTOSIS_GT_3",
@@ -825,7 +840,7 @@ def compile_alpha_development_program(
         "feature_preprocessing_method_id": request.feature_preprocessing_method_id,
         "target_method_id": request.target_method_id,
         "ordered_factor_ids": ordered_factor_ids,
-        "ordered_factor_axis_hash": canonical_hash(ordered_factor_ids),
+        "ordered_factor_axis_hash": stage_axis_digest("alpha-campaign-feature", ordered_factor_ids),
         **(
             {
                 "context_axis_method_id": request.context_axis_method_id,

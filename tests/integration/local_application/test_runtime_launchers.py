@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import builtins
 import contextlib
+import contextvars
 import ctypes
 import json
 import os
@@ -11,6 +12,7 @@ import shutil
 import signal
 import subprocess
 import sys
+import sysconfig
 import threading
 import time
 from contextlib import redirect_stdout
@@ -33,8 +35,8 @@ from alphalattice.control.product_host.composition.research_workspace import (
     ResearchWorkspaceManifest,
     publish_research_workspace_manifest,
 )
-from alphalattice.control.product_host.composition.web_launcher import OPEN_THE_WORKBENCH
 from alphalattice.interface.local_application import client as local_client
+from alphalattice.interface.local_application.web import OPEN_THE_WORKBENCH
 from alphalattice.kernel.clock import ReplayClock
 from tests._support.process_starts import observe_starts
 
@@ -122,6 +124,60 @@ def test_product_probe_reopens_a_workspace_and_reads_saved_object_indexes(
     assert (workspace / "research-workspace.json").is_file()
 
 
+def _launched_lines(tmp_path, monkeypatch, capsys, environ, language):
+    """What an attached `--no-browser` serve line prints under `--lang`, until the step after its
+    ready lines is out: the CLI forwards the language, and the launcher's main, begun in English
+    as a new interpreter is, selects it with its own parser."""
+    from alphalattice.control.product_host.composition import web_launcher
+    from alphalattice.control.product_host.composition.local_web_session import (
+        LocalPortfolioWebSession,
+    )
+    from alphalattice.interface.local_application.cli import main
+
+    stepped = threading.Event()
+
+    class Input(StringIO):  # the stop arrives once the step is out
+        def __next__(self):
+            stepped.wait(30)
+            return super().__next__()
+
+    def shown(*text, **options):
+        builtins.print(*text, **options)
+        if text and "OPEN_THE_WORKBENCH" in str(text[0]):
+            stepped.set()
+
+    session = SimpleNamespace(
+        launch_url="http://127.0.0.1:12345/launch?key=k",
+        operations=None,
+        dispatcher=None,
+        stop_requested=bool,
+        seconds_to_trim=lambda: None,
+        start=lambda: "http://127.0.0.1:12345/",
+        stop=lambda **_: None,
+    )
+    monkeypatch.setattr(web_launcher, "print", shown, raising=False)
+    monkeypatch.setattr(LocalPortfolioWebSession, "from_workspace", lambda *_a, **_k: session)
+    monkeypatch.delenv(web_launcher.LAUNCH_KEY_VARIABLE, raising=False)
+    for name, value in environ.items():
+        monkeypatch.setenv(name, value)
+    monkeypatch.setattr(sys, "stdin", Input("stop\n"))
+    forwarded = []
+
+    def launcher(argv):
+        forwarded.append(argv)
+
+        def in_a_new_interpreter():
+            web_launcher.ANSWER_LANGUAGE.set("en")
+            return web_launcher.main(argv, native_threads_prepared=True)
+
+        return contextvars.copy_context().run(in_a_new_interpreter)
+
+    line = ["--lang", language, "--workspace", str(tmp_path), "serve", "--no-browser"]
+    assert contextvars.copy_context().run(main, [*line, "--stop-on-stdin"], serve=launcher) == 0
+    assert forwarded[0][-2:] == ["--lang", language]
+    return capsys.readouterr().out.splitlines()
+
+
 @pytest.mark.proves("composition.serve_offers_the_workbench_step_only_to_an_agent")
 @pytest.mark.parametrize(
     ("environ", "step"),
@@ -132,12 +188,24 @@ def test_product_probe_reopens_a_workspace_and_reads_saved_object_indexes(
         pytest.param({"CLAUDE_CODE_SESSION_ID": " "}, None, id="a blank session"),
     ],
 )
-def test_a_no_browser_launch_offers_the_workbench_step_only_to_an_agent(environ, step):
+def test_a_no_browser_launch_offers_the_workbench_step_only_to_an_agent(
+    environ, step, tmp_path, monkeypatch, capsys
+):
     """A person who runs `serve` reads the link and the stop line; an agent session reads its
-    next action, OPEN_THE_WORKBENCH, after them."""
+    next action, OPEN_THE_WORKBENCH, after them, in the language its launcher was given."""
     from alphalattice.control.product_host.composition.web_launcher import workbench_step
 
     assert workbench_step(environ) == step
+    if step is not None:  # a `--lang zh` serve line's launch prints the step in Chinese
+        words = runtime_json("config/registries/messages.json")["entries"]
+        words = words["host.open_the_workbench"]["words"]
+        # On Windows a Codex session's serve runs only as the MCP server's held start.
+        held = os.name == "nt" and "CODEX_THREAD_ID" in environ
+        launch = {**environ, "ALPHALATTICE_HOST_HELD": "1"} if held else environ
+        lines = _launched_lines(tmp_path, monkeypatch, capsys, launch, "zh")
+        assert words["zh-CN"] in lines and words["en"] not in lines
+    # the step names the launch link it follows, never a bare address or a page's link of its own
+    assert "://" not in (step or "") and (step is None or "`workbench link`" in step)
 
 
 _WATCHED_STDIN = """
@@ -242,6 +310,7 @@ def test_attached_launcher_stops_on_explicit_stdin_or_eof(
         assert shown == []
     else:
         assert shown[0].endswith(Session.launch_url) and shown[1].startswith("Loopback only.")
+        assert [w for line in shown for w in line.split() if "://" in w] == [Session.launch_url]
         assert OPEN_THE_WORKBENCH not in shown  # a person's terminal: the link and the stop line
 
 
@@ -361,7 +430,16 @@ retrieval_environment.interpreter_path = lambda: Path(sys.executable)
 raise SystemExit(entry.main(sys.argv[1:]))
 """.replace("__SELF_TEST_MODULE__", __spec__.name if __spec__ else __name__)
     sources = (str(root), str(root / "src"), str(Path(sys.prefix) / "Lib/site-packages"))
-    environment = dict(os.environ, PYTHONPATH=os.pathsep.join(sources))
+    # The bare interpreter stands in for a dependency-only retrieval environment: it reaches
+    # the dependencies through its user site, since the Host's import path is the
+    # installation's source alone and no inherited path reaches it.
+    userbase = tmp_path / "userbase"
+    user_site = Path(sysconfig.get_path("purelib", "nt_user", vars={"userbase": str(userbase)}))
+    user_site.mkdir(parents=True)
+    (user_site / "dependencies.pth").write_text(sources[2] + "\n", encoding="utf-8")
+    environment = dict(
+        os.environ, PYTHONPATH=os.pathsep.join(sources), PYTHONUSERBASE=str(userbase)
+    )
     arguments = ["--workspace", str(workspace), "serve", "--no-browser", "--stop-on-stdin"]
     output = (tmp_path / "host-output.log").open("w", encoding="utf-8")
     with spawn.InteractiveSession(timeout=120, stop_scope="tree") as process_owner:
@@ -836,12 +914,18 @@ def test_a_detached_host_outlives_the_turn_that_started_it(
         observe_starts(monkeypatch, lambda *a, **k: pytest.fail("output spawned"))
         data = BytesIO()
         args = SimpleNamespace(workspace=tmp_path, no_browser=True, no_resident=True, pid=1)
+        launch = "Portfolio Research workspace: http://127.0.0.1:1/launch?key=k#follow=latest"
         token = web_launcher.ANSWER_LANGUAGE.set("zh")
         try:
             with TextIOWrapper(data, encoding="cp1252") as stream, redirect_stdout(stream):
-                assert web_launcher._served(args, "http://127.0.0.1/", args, tmp_path / "h") == 0
+                assert web_launcher._served(args, launch, args, tmp_path / "h") == 0
                 expected = str(web_launcher.worded("host.idle")).format(seconds=900)
-                assert expected in data.getvalue().decode("utf-8")
+                printed = data.getvalue().decode("utf-8")
+                assert expected in printed
+            # the ready lines name one link, the launch link; STARTED names no bare address
+            lines = printed.splitlines()
+            assert lines[0].startswith("STARTED: a Host now serves ") and "://" not in lines[0]
+            assert [w for line in lines for w in line.split() if "://" in w] == [launch.split()[-1]]
         finally:
             web_launcher.ANSWER_LANGUAGE.reset(token)
         return
@@ -897,8 +981,11 @@ def test_a_detached_host_outlives_the_turn_that_started_it(
     assert "Portfolio Research workspace:" in out and "outlives it" in out
     words = runtime_json("config/registries/messages.json")["entries"]["host.idle"]["words"]
     assert words["zh-CN" if lang == "zh" else "en"].format(seconds=900) in out
-    started = out.splitlines()[0]  # plainly STARTED, with the workspace and the address
+    started = out.splitlines()[0]  # plainly STARTED, with the workspace
     assert started.startswith("STARTED") and str(workspace.resolve()) in started
+    # every link a launch prints is its launch link; the Host's bare address opens no session
+    printed = [word for line in out.splitlines() for word in line.split() if "://" in word]
+    assert printed and all("/launch?key=" in word for word in printed), out
     assert OPEN_THE_WORKBENCH not in out  # a person's serve: the agent's step stays in JSON
     key = out.split("key=", 1)[1].split("#", 1)[0]
     logs = list(temp.glob("alphalattice-host-*.log"))
@@ -907,10 +994,11 @@ def test_a_detached_host_outlives_the_turn_that_started_it(
     address = reader.connection.url
     query = {"operation": "OPERATION_LIST", "schema_operation": "HOST_STOP"}
     assert "HOST_STOP" in reader.request(query).get("operation_fields", {})
-    assert address in started
+    assert out.splitlines()[1].startswith("Portfolio Research workspace: " + address)
     second = json.loads(_end_turn_after(launch, root, temp))  # plainly ALREADY_SERVING
     assert second["status"] == "ALREADY_SERVING" and second["workspace"] in started
-    assert (second["address"], second["next_action"]) == (address, "USE_THE_SERVING_HOST")
+    assert second["next_action"] == "USE_THE_SERVING_HOST" and "address" not in second
+    assert second["next_commands"][0].endswith("workbench link")
     assert list(temp.glob("alphalattice-host-*.log")) == logs
     tree = psutil.Process(int(out.split("(process ", 1)[1].split(")", 1)[0]))
     tree = [tree, *tree.children(recursive=True)]
@@ -969,7 +1057,19 @@ class _Heard:
 @pytest.mark.proves("product_host.a_detached_launch_hears_its_host_on_its_ready_pipe")
 @pytest.mark.parametrize(
     "end",
-    ["byte", "exit", "silence", "lost", "late", "deadline", "observed", "held-same", "held-other"],
+    [
+        "byte",
+        "exit",
+        "silence",
+        "lost",
+        "late",
+        "deadline",
+        "observed",
+        "held-same",
+        "held-other",
+        "occupied-other",
+        "extension-path",
+    ],
 )
 def test_a_detached_launch_hears_its_host_on_the_ready_pipe(
     end, tmp_path, monkeypatch, capsys
@@ -980,8 +1080,31 @@ def test_a_detached_launch_hears_its_host_on_the_ready_pipe(
     # A served start also relays its Host's line saying it observes its memory budget, and why.
     from alphalattice.control.product_host.composition import web_launcher
 
-    if end in {"held-same", "held-other"}:
-        _assert_held_root_reply(tmp_path, monkeypatch, capsys, end == "held-same")
+    if end in {"held-same", "held-other", "occupied-other"}:
+        _assert_held_root_reply(tmp_path, monkeypatch, capsys, end)
+        return
+
+    if end == "extension-path":
+        path = "C:\\" + "fixture-private-directory\\" * 12 + "ducklake.duckdb_extension"
+        text = f'_duckdb.IOException: IO Error: Extension "{path}" could not be loaded'
+        log = tmp_path / "host.log"
+        log.write_text(text, encoding="utf-8")
+        child = _Heard(log, text)
+        child.returncode = 1
+        assert web_launcher._failed_start(tmp_path, child, text, log) is (
+            web_launcher.HostStartOutcome.REFUSED
+        )
+        answer = json.loads(capsys.readouterr().out)
+        assert (answer["failure_code"], answer["cause"], answer["next_action"]) == (
+            "local_web.detached_host_exited",
+            "EXTENSION_PATH_TOO_LONG",
+            "SET_SHORT_UV_TOOL_DIR_THEN_REINSTALL",
+        )
+        assert answer["host_log"] == str(log) and log.read_text(encoding="utf-8") == text
+        assert (
+            "UV_TOOL_DIR" in answer["detail"]
+            and "fixture-private-directory" not in answer["detail"]
+        )
         return
 
     reader, writer = os.pipe()
@@ -1061,27 +1184,34 @@ def test_a_detached_launch_hears_its_host_on_the_ready_pipe(
     assert elapsed < 10 and (end != "silence" or elapsed >= 0.6 - tick), elapsed
 
 
-def _assert_held_root_reply(tmp_path, monkeypatch, capsys, same_workspace):
-    """A held root names the authenticated Host even when it serves another workspace."""
+def _assert_held_root_reply(tmp_path, monkeypatch, capsys, end):
+    """A held root names the authenticated Host even when it serves another workspace, whichever
+    refusal the timing gives the losing start: the data-root lock's or the writer lease's."""
     from alphalattice.control.product_host.composition import web_launcher
 
+    same_workspace = end == "held-same"
     serving = tmp_path / "serving"
     requested = serving if same_workspace else tmp_path / "requested"
     address = "http://127.0.0.1:41871/"
     closed = []
 
-    def contact(workspace, _seconds, *, mode):
-        assert mode == "held"
+    def contact(workspace, _seconds, *, mode=None):
+        assert mode == ("held" if end.startswith("held") else None)
         return web_launcher.HostContact(
             "SERVING" if workspace == serving else "OCCUPIED",
             {"workspace": str(serving), "url": address},
             SimpleNamespace(close=lambda: closed.append(True)) if workspace == serving else None,
+            None if workspace == serving else "data_layer.host_running",
         )
 
     monkeypatch.setattr(web_launcher, "connect_current_host", contact)
     log = tmp_path / "host.log"
     refused = {"failure_code": "data_layer.host_running", "detail": "another Host holds this root"}
-    host = _Heard(log, json.dumps(refused), exit_code=2)
+    host = (
+        _Heard(log, json.dumps(refused), exit_code=2)
+        if end.startswith("held")
+        else _Heard(log, "workspace_runtime.writer_already_owned\n")
+    )
     host.wait()
     assert web_launcher._failed_start(requested, host, host.words, log) is (
         web_launcher.HostStartOutcome.REUSED
@@ -1089,7 +1219,12 @@ def _assert_held_root_reply(tmp_path, monkeypatch, capsys, same_workspace):
         else web_launcher.HostStartOutcome.REFUSED
     )
     answer = json.loads(capsys.readouterr().out)
-    assert answer.get("address") == address and answer["workspace"] == str(serving.resolve())
+    # the printed answer names no bare address; this workspace's reuse names its fresh-link command
+    assert "://" not in json.dumps(answer)
+    assert Path(answer["workspace"]).resolve() == serving.resolve()
+    assert [c.endswith("workbench link") for c in answer.get("next_commands", [])] == (
+        [True] if same_workspace else []
+    )
     assert answer["next_action"] == (
         "USE_THE_SERVING_HOST"
         if same_workspace
@@ -1177,6 +1312,10 @@ def test_a_detached_launch_refuses_what_it_cannot_serve(
     monkeypatch.setattr(
         retrieval_environment, "declared_environment", lambda: tmp_path / "retrieval-runtime"
     )
+    # Every Windows start reads its own token; this holder's Windows calls are fakes, so the
+    # token reads clean here unless a case says otherwise (the real reading is the spawn
+    # contract's).
+    monkeypatch.setattr(web_launcher.spawn, "sandboxed_token", lambda: False)
     monkeypatch.setenv("ALPHALATTICE_TERMINAL_PANEL_HOST", panel_host or "")
     for name in ("TEMP", "TMP", "TMPDIR"):
         monkeypatch.setenv(name, str(tmp_path))
@@ -1285,6 +1424,17 @@ def test_a_detached_launch_refuses_what_it_cannot_serve(
         saved = publish_research_workspace_manifest(relocating, workspace_manifest)
         original = saved.read_bytes()
         location = ["--workspace", str(relocating)]
+
+        # A root moved in among the workspaces, as the guide lays them out, is refused by name.
+        among = tmp_path / "workspaces" / "my-research"
+        listed = publish_research_workspace_manifest(among, workspace_manifest)
+        kept = listed.read_bytes()
+        with history.own_root(among.parent / ".alphalattice-data"):
+            assert entry.main(["--workspace", str(among), "schema", "show", "WORKSPACE_SHOW"]) == 2
+        refused = json.loads(capsys.readouterr().out)
+        assert refused["failure_code"] == "research_workspace.data_root_among_workspaces"
+        assert refused["recorded_data_root"] == str(gone)
+        assert listed.read_bytes() == kept
 
         with history.own_root(data):
             assert entry.main([*location, "serve", "--no-browser"]) == 2
@@ -1470,16 +1620,19 @@ def test_a_detached_launch_refuses_what_it_cannot_serve(
 
             from alphalattice.kernel.config import Change, override
 
+            implicit = []
+
             def implicit_launch(command, **settings):
-                diagnostics = StringIO()
+                implicit.append((command, settings.get("env") or {}))
+                printed, diagnostics = StringIO(), StringIO()
                 with (
                     override(Change("implicit-launch", settings.get("env") or {})),
-                    redirect_stdout(StringIO()),
+                    redirect_stdout(printed),
                     contextlib.redirect_stderr(diagnostics),
                 ):
-                    status = entry.main(command[3:])
+                    status = entry.main(command[command.index("-m") + 2 :])
                 return subprocess.CompletedProcess(
-                    command, status, stderr=diagnostics.getvalue().encode()
+                    command, status, printed.getvalue().encode(), diagnostics.getvalue().encode()
                 )
 
             with monkeypatch.context() as codex_start:
@@ -1491,25 +1644,133 @@ def test_a_detached_launch_refuses_what_it_cannot_serve(
                 address = ["--workspace", str(fresh)]
                 assert entry.main([*address, "serve", "--detach", "--no-browser"]) == 2
                 explicit = json.loads(capsys.readouterr().out)
+                assert explicit["failure_code"] == "local_web.host_start_in_agent_sandbox"
+                assert explicit["next_action"] == "SERVE_WITH_THE_MCP_TOOL"
+                # A workspace that records its root names no other.
+                assert explicit["mcp_tool"] == {
+                    "server": "alphalattice",
+                    "name": "serve_workspace",
+                    "arguments": {"workspace": str(fresh.resolve())},
+                }
+                assert explicit["data_root"] == str(selected.resolve())
+                assert "terminal_command" not in explicit
+                messages = runtime_json("config/registries/messages.json")["entries"]
+                assert explicit["detail"] == messages["host.start.codex_mcp"]["words"]["en"]
+                # An attached serve, and a request's implicit start, are refused alike.
+                assert entry.main([*address, "serve", "--no-browser"]) == 2
+                assert json.loads(capsys.readouterr().out) == explicit
                 request_line = [*address, "activity", "list"]
                 assert entry.main(request_line) == 2
                 assert json.loads(capsys.readouterr().out) == explicit
                 codex_start.setattr(sys, "argv", ["alphalattice", *request_line])
                 assert entry.main() == 2
                 assert json.loads(capsys.readouterr().out) == explicit
-                assert explicit["workspace"] == str(fresh.resolve())
-                assert explicit["data_root"] == str(selected.resolve())
-                assert "--detach" not in explicit["terminal_command"]
+                # The MCP server's start passes the gate and launches its Host held.
+                launches = []
 
+                def launch(command, *_args, held, env, **_settings):
+                    launches.append((held, command, env))
+                    raise PermissionError("local_web.detached_breakaway_denied")
+
+                from alphalattice.interface.local_application.thin_cli import serve_held
+
+                with monkeypatch.context() as held_start:
+                    held_start.setattr(web_launcher.spawn, "detached", launch)
+                    implicit.clear()
+                    serve_held(fresh, port=8123, resident=True)
+                    # A held start whose own process token reads as a sandbox's is refused
+                    # before any launch, whatever its caller set.
+                    held_start.setattr(web_launcher.spawn, "sandboxed_token", lambda: True)
+                    status, printed = serve_held(fresh)
+                ((held, command, environment),) = launches
+                # Both interpreters run isolated, on no inherited PYTHON* or data-root variable;
+                # the Host's import path is the installation's own source root alone.
+                source = Path(web_launcher.__file__).resolve().parents[4]
+                assert held and command[1:5] == ["-I", "-X", "faulthandler", "-c"]
+                assert f"sys.path.insert(0, {str(source)!r})" in command[5]
+                for started, given in (*implicit, (command, environment)):
+                    assert "-I" in started and "-P" not in started
+                    assert not [name for name in given if name.upper().startswith("PYTHON")]
+                assert all(DATA_ROOT_ENV not in given for _, given in implicit)
+                assert command[command.index("--port") + 1] == "8123" and "--resident" in command
+                assert json.loads(printed)["failure_code"] == explicit["failure_code"]
+                # A serving entry reads its own token too, whatever its launch key says.
+                with monkeypatch.context() as serving_entry:
+                    serving_entry.setattr(web_launcher.spawn, "sandboxed_token", lambda: True)
+                    # The Host's instance is drawn just before it serves.
+                    serving_entry.setattr(
+                        web_launcher.secrets,
+                        "token_hex",
+                        lambda *_a: pytest.fail("a sandbox's Host served"),
+                    )
+                    with override(Change("serving", {web_launcher.LAUNCH_KEY_VARIABLE: "key"})):
+                        assert web_launcher.main([*address, "--no-browser"]) == 2
                 assert (
-                    entry.main([*address, "serve", "--detach", "--no-browser", "--no-resident"])
-                    == 2
+                    json.loads(capsys.readouterr().out)["failure_code"]
+                    == (explicit["failure_code"])
                 )
-                no_resident = json.loads(capsys.readouterr().out)
-                assert no_resident["terminal_command"] == [
-                    *explicit["terminal_command"],
-                    "--no-resident",
-                ]
+                # The refusal keeps the launch's own settings for the retry, residency both ways.
+                for settings, named in (
+                    (["--no-resident", "--port", "8123"], {"port": 8123, "no_resident": True}),
+                    (["--resident"], {"resident": True}),
+                ):
+                    assert (
+                        entry.main([*address, "serve", "--detach", "--no-browser", *settings]) == 2
+                    )
+                    assert json.loads(capsys.readouterr().out)["mcp_tool"]["arguments"] == {
+                        "workspace": str(fresh.resolve()),
+                        **named,
+                    }
+                codex_start.chdir(tmp_path)
+                codex_start.delenv(DATA_ROOT_ENV, raising=False)
+                new_workspace = tmp_path / "workspaces" / "new"
+                with override(Change("codex-fixture", {DATA_ROOT_ENV: None})):
+                    assert (
+                        entry.main(
+                            ["--workspace", str(new_workspace), "serve", "--detach", "--no-browser"]
+                        )
+                        == 2
+                    )
+                fresh_start = json.loads(capsys.readouterr().out)
+                # The MCP server chooses a new workspace's root as the CLI does.
+                assert fresh_start["mcp_tool"]["arguments"] == {
+                    "workspace": str(new_workspace.resolve())
+                }
+                assert fresh_start["data_root"] == str(tmp_path.resolve() / "alphalattice-data")
+
+                from alphalattice.interface.local_application import cli, thin_cli
+
+                codex_start.setattr(
+                    thin_cli,
+                    "read_host_endpoint",
+                    lambda *_: {"url": "http://127.0.0.1:43210", "workspace": str(fresh.resolve())},
+                )
+                for winerror, status in ((10013, "REFUSED"), (10061, "ABSENT")):
+
+                    def connect(error=winerror):
+                        raise OSError(13, "private detail", None, error)
+
+                    closed = []
+                    exchange = SimpleNamespace(
+                        connect=connect, close=lambda calls=closed: calls.append(True)
+                    )
+                    codex_start.setattr(
+                        thin_cli, "loopback_connection", lambda *_, active=exchange: active
+                    )
+                    contact = thin_cli.connect_current_host(fresh, 1)
+                    assert contact.status == status and closed == [True]
+                    if status == "REFUSED":
+                        assert cli.refuse_host_contact(request_line, contact) == 2
+                        refused = json.loads(capsys.readouterr().out)
+                        assert refused["failure_code"] == "local_client.codex_loopback_denied"
+                        assert refused["next_action"] == "ASK_FOR_CODEX_NETWORK_ACCESS"
+                        messages = runtime_json("config/registries/messages.json")["entries"]
+                        assert (
+                            refused["detail"]
+                            == messages["host.contact.codex_loopback_denied"]["words"]["en"]
+                        )
+                        assert not refused.get("next_commands")
+                        assert "private detail" not in json.dumps(refused)
         assert not list(tmp_path.glob("alphalattice-host-*.log"))
     assert spawns.fault_handlers and all(value == "1" for value in spawns.fault_handlers)
     assert spawns.spawned and all(child.poll() is not None for child in spawns.spawned)

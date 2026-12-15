@@ -17,6 +17,7 @@ from alphalattice.capabilities.domain_contracts.project_layout import (
     WorkspaceDataRootRefusal,
     apply_data_root_option,
     hand_on_launch,
+    project_data_root,
     recorded_data_root,
     resolve_playpen_root,
     resolve_workspace_data_root,
@@ -144,12 +145,9 @@ def serve(arguments: list[str]) -> int:
         # The checkout shim's sys.path bootstrap does not reach a new interpreter.
         # Give that child the same checkout source, even when its environment has
         # dependencies installed without an editable package installation.
+        # Its import path is the installation's own source alone, never an inherited one.
         environment = process_config().child_environment()
-        source = str(root / "src")
-        inherited_path = environment.get("PYTHONPATH")
-        environment["PYTHONPATH"] = (
-            source + os.pathsep + inherited_path if inherited_path else source
-        )
+        environment["PYTHONPATH"] = str(root / "src")
         return attached_child(
             [
                 str(interpreter),
@@ -257,6 +255,19 @@ def _require_data_root_log_schema(root: Path) -> None:
 def _bind_workspace_data_root(workspace: Path, *, require_matching_override: bool) -> None:
     """Bind the same root for the caller, endpoint lookup and the Host it starts."""
     recorded = recorded_data_root(workspace)
+    environ = process_config().public
+    if recorded is None and os.name == "nt" and DATA_ROOT_ENV not in environ:
+        # The normal root read stays on the thin client path.
+        from alphalattice.interface.local_application.cli_contract import (  # lazy: fresh Codex
+            agent_session,
+        )
+
+        session = agent_session(environ)
+        if session is not None and session[0] == "codex":
+            local = project_data_root(workspace, Path.cwd())
+            if local is not None:
+                declare(Change("workspace-data-root", {DATA_ROOT_ENV: str(local)}), native=True)
+                return
     chosen, relocate = resolve_workspace_data_root(
         recorded, require_matching_override=require_matching_override
     )
@@ -389,7 +400,7 @@ def _run(argv: list[str] | None) -> int:
                             "install",
                             "--python",
                             sys.executable,
-                            "alphalattice[data,data-live,live-evidence,quant,semantic]==0.2.12",
+                            "alphalattice[data,data-live,live-evidence,quant,semantic]==0.2.13",
                         ]
                     ),
                     "interpreter": sys.executable

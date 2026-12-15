@@ -59,7 +59,10 @@ from alphalattice.control.product_host.maintenance import (
     MaintenanceWakeController,
 )
 from alphalattice.control.task_control.contracts import TaskLifecycle
-from alphalattice.control.workspace_runtime.database import open_workspace_database
+from alphalattice.control.workspace_runtime.database import (
+    WorkspaceConnection,
+    open_workspace_database,
+)
 from alphalattice.control.workspace_runtime.mutation_gate import WorkspaceMutationGate
 from alphalattice.control.workspace_runtime.writer_lease import WorkspaceWriterLease
 from alphalattice.foundation.feature_engine.catalog.contracts import (
@@ -117,7 +120,14 @@ from alphalattice.foundation.market_data_ops.storage.duckdb import (
     ProviderAdjustedSeriesRevision,
 )
 from alphalattice.kernel.clock import utc_now
-from alphalattice.kernel.execution import EVENTS, EventDeadline, Events, Timers, execution_port
+from alphalattice.kernel.execution import (
+    EVENTS,
+    EventDeadline,
+    Events,
+    ExecutionStopped,
+    Timers,
+    execution_port,
+)
 from tests._support.identity_fixtures import fixture_digest
 from tests._support.stepped_clocks import stepped_walls, writer_wall
 from tests.workspace_maintenance.acquisition_manifest import NOW, acquisition_manifest
@@ -273,8 +283,9 @@ def test_three_month_absence_is_incremental_but_historical_gap_needs_approval() 
     assert historical.windows == ()
 
 
-def test_action_audit_receipts_chain_rolling_windows_to_full_anchor() -> None:
-    """Control: Action audit receipts chain rolling windows to full anchor."""
+def test_action_audit_receipts_chain_rolling_windows_to_full_anchor(tmp_path: Path) -> None:
+    """Control: Action audit receipts chain rolling windows to full anchor, recorded together in
+    one transaction that a refused link leaves empty."""
     full = full_action_audit_anchor(observed_at=NOW)
     rolling = ActionAuditChainReceipt.create(
         listing_id=full.listing_id,
@@ -313,6 +324,40 @@ def test_action_audit_receipts_chain_rolling_windows_to_full_anchor() -> None:
             provider_receipt_hash=rolling.provider_receipt_hash,
             observed_at=rolling.observed_at,
         )
+    linked = {
+        name: getattr(rolling, name)
+        for name in vars(rolling)
+        if name not in {"receipt_hash", "previous_receipt_hash", "observed_at"}
+    }
+    after_rolling = ActionAuditChainReceipt.create(
+        **linked, previous_receipt_hash=rolling.receipt_hash, observed_at=NOW + timedelta(days=2)
+    )
+    registry = DuckDbWorkspaceMaintenanceRegistry(
+        tmp_path / "market-data.duckdb", gate=WorkspaceMutationGate()
+    )
+    with pytest.raises(ValueError, match="missing predecessor"):
+        registry.record_action_audits((full, after_rolling))
+    assert registry.latest_action_audit(full.listing_id, full.provider) is None
+    assert registry.record_action_audits((full, rolling)) == (True, True)
+    assert registry.latest_action_audit(full.listing_id, full.provider) == rolling
+    assert registry.action_audits((full.listing_id,), full.provider) == (rolling, full)
+    anchors = tuple(
+        ActionAuditChainReceipt.create(
+            **{
+                name: getattr(full, name)
+                for name in vars(full)
+                if name not in {"receipt_hash", "listing_id", "observed_at"}
+            },
+            listing_id=f"listing-{n:02d}",
+            observed_at=NOW,
+        )
+        for n in range(40)  # past the one-statement VALUES set: the Arrow-backed insert
+    )
+    assert registry.record_action_audits((*anchors, full)) == (True,) * 40 + (False,)
+    newest = registry.latest_action_audits(
+        (full.listing_id, *(anchor.listing_id for anchor in anchors)), full.provider
+    )
+    assert newest == {full.listing_id: rolling} | {a.listing_id: a for a in anchors}
 
 
 def test_an_action_audit_receipt_changed_in_place_is_refused_when_read(tmp_path: Path) -> None:
@@ -470,12 +515,19 @@ def test_registry_records_the_maintenance_scope_a_cycle_admitted_once(tmp_path: 
     ]
 
 
-def test_registry_reconciles_only_stale_orphaned_running_cycles(tmp_path: Path) -> None:
+def test_registry_reconciles_only_stale_orphaned_running_cycles(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     registry = DuckDbWorkspaceMaintenanceRegistry(
         tmp_path / "market-data.duckdb", gate=WorkspaceMutationGate()
     )
     request = _request()
     cycle = registry.admit(request, observed_at=NOW)
+    second = registry.admit(_request(cutoff=NOW - timedelta(days=1)), observed_at=NOW)
+    other = registry.admit(_request(profile="other-profile"), observed_at=NOW)
+    fresh = registry.admit(
+        _request(cutoff=NOW + timedelta(seconds=1)), observed_at=NOW + timedelta(seconds=15)
+    )
 
     assert (
         registry.reconcile_stale_running_cycles(
@@ -486,14 +538,31 @@ def test_registry_reconciles_only_stale_orphaned_running_cycles(tmp_path: Path) 
     )
     assert registry.cycle(cycle.cycle_id).status is MaintenanceStatus.RUNNING
 
-    assert registry.reconcile_stale_running_cycles(
-        request.market_profile_id,
-        observed_at=NOW + timedelta(seconds=31),
-    ) == (cycle.cycle_id,)
-    reconciled = registry.cycle(cycle.cycle_id)
-    assert reconciled.status is MaintenanceStatus.BLOCKED
-    assert reconciled.failure_code == "workspace_maintenance.worker_lost"
-    assert reconciled.updated_at == cycle.updated_at
+    statements: list[str] = []
+    execute = WorkspaceConnection.execute
+
+    def record(
+        connection: WorkspaceConnection, query: str, *args: object, **kwargs: object
+    ) -> WorkspaceConnection:
+        statements.append(" ".join(query.lower().split()))
+        return execute(connection, query, *args, **kwargs)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(WorkspaceConnection, "execute", record)
+        assert registry.reconcile_stale_running_cycles(
+            request.market_profile_id,
+            observed_at=NOW + timedelta(seconds=31),
+        ) == tuple(sorted((cycle.cycle_id, second.cycle_id)))
+    assert sum(sql.startswith("update workspace_maintenance_cycle") for sql in statements) == 1
+    assert sum(sql.startswith("insert into workspace_maintenance_event") for sql in statements) == 1
+    assert sum(sql.startswith("select ") and "max(" in sql for sql in statements) == 1
+    for prior in (cycle, second):
+        reconciled = registry.cycle(prior.cycle_id)
+        assert reconciled.status is MaintenanceStatus.BLOCKED
+        assert reconciled.failure_code == "workspace_maintenance.worker_lost"
+        assert reconciled.updated_at == prior.updated_at
+    assert registry.cycle(other.cycle_id) == other
+    assert registry.cycle(fresh.cycle_id) == fresh
 
 
 def test_early_resume_is_rejected_before_any_readiness_or_provider_work(
@@ -1245,7 +1314,7 @@ def test_partial_sector_result_quarantines_missing_listing_and_activates_safe_su
     monkeypatch.setattr(
         market_data,
         "bind_action_audit_receipts_to_manifest",
-        lambda *_args, **_kwargs: None,
+        lambda _source, target, **_kwargs: tuple(item.listing_id for item in target.listings),
     )
     mutation_gate = WorkspaceMutationGate()
     governance = FeatureInputGovernanceService(
@@ -1567,9 +1636,11 @@ def test_baseline_qualification_keeps_an_explicit_cutoff_and_refuses_future_sour
     assert "boundary" not in seen
 
 
+@pytest.mark.parametrize("stopped", [False, True], ids=["arrivals", "stop-between-arrivals"])
 def test_daily_transport_workers_fetch_only_and_main_thread_persists(
-    tmp_path: Path, monkeypatch
+    tmp_path: Path, monkeypatch, stopped: bool
 ) -> None:
+    """Apply arrivals together on the writer and preserve observed work on stop."""
     manifest, market_data, _, _ = _maintenance_workspace(
         tmp_path, eligible_listing_ids=("listing-aapl", "listing-msft")
     )
@@ -1632,15 +1703,15 @@ def test_daily_transport_workers_fetch_only_and_main_thread_persists(
     provider = ConcurrentFixtureProvider()
     main_thread = get_ident()
 
-    # Both fetches are complete when the run first waits, as a replay's whole chunk is, so the
-    # two listings apply as one batch, which reads each kind once for both listings.
-    def complete_chunk(futures):
+    def next_arrival(futures):
+        if stopped and len(futures) == 1:
+            raise ExecutionStopped("cancelled")
         done, pending = futures_wait(futures, timeout=10, return_when=ALL_COMPLETED)
         assert not pending
-        return done
+        return {next(iter(done))}
 
     pool = execution_port().process_threads("universe-refresh", workers=2)
-    monkeypatch.setattr(pool, "wait_next", complete_chunk)
+    monkeypatch.setattr(pool, "wait_next", next_arrival)
     reads: list[tuple[str, int]] = []
 
     def counted(name: str):
@@ -1666,6 +1737,16 @@ def test_daily_transport_workers_fetch_only_and_main_thread_persists(
         max_workers=2,
         mutation_gate=WorkspaceMutationGate(),
     )
+    if stopped:
+        with pytest.raises(ExecutionStopped, match="cancelled"):
+            runner.run(observed_at=NOW)
+        documents = market_data.current_universe_maintenance_listings(runner.maintenance_id)
+        assert sorted((row.state, row.attempt_count) for row in documents) == [
+            ("PENDING", 1),
+            ("UPDATED", 1),
+        ]
+        return
+
     outcome = runner.run(observed_at=NOW)
     assert outcome.status is CurrentUniverseMaintenanceStatus.COMPLETED
     # An overlap re-sent unchanged, as providers do daily, changes only the new session.

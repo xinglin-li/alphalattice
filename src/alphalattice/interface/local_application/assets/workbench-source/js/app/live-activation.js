@@ -132,7 +132,9 @@ const LiveActivation = (() => {
     const a = S.value, request = a?.next_requests?.[kind];
     if (!request || !Data.offers(request.operation) || S.busy) return;
     const activate = kind === 'activate';
-    S.pending = {kind, path: Data.route(request.operation), payload: activate ? {task_id: request.task_id} : {strategy_package_id: request.strategy_package_id}};
+    const operation = activate ? 'STRATEGY_ACTIVATE_RUN' : request.operation;
+    if (!Data.offers(operation)) return;
+    S.pending = {kind, path: Data.route(operation), payload: activate ? {task_id: request.task_id} : {strategy_package_id: request.strategy_package_id}};
     const facts = activate ? [[t('Strategy'), codeWords(S.pkg)], [t('Book'), html`<span class="mono">${short(request.task_id)}</span>`], [t('Its last session'), Data.sessions().at(-1) || ''], ...decisionRows(datesOf(a.strategy_dates)), ...(a.review_standing ? [[t('Review'), reviewOf(a.review_standing)]] : [])]
       : [[t('Strategy'), codeWords(S.pkg)], ...(a.book_task_id ? [[t('From the book'), html`<span class="mono">${short(a.book_task_id)}</span>`]] : []), ...(a.horizon ? [[t('Horizon'), a.horizon]] : [])];
     openDialog(t('Strategy · explicit confirmation'), t(activate ? 'Run this strategy forward from this book?' : 'Stop running this strategy forward?'),
@@ -143,12 +145,20 @@ const LiveActivation = (() => {
     const p = S.pending;
     if (!p || S.busy) return;
     S.pending = null; S.busy = true; S.refused = null; closeDialog(); render();
+    let follows = false;
     try {
       const b = await Data.post(p.path, p.payload);
-      if (b.status === 'ACTIVATED') bound(b);
+      if (p.kind === 'activate' && b.task_id) {
+        await LiveTasks.open(b.task_id, undefined, answer => {
+          if (answer.activation_result) bound(answer.activation_result);
+          void ensure(Data.subject(), true);
+          void Settings.rereadUpdate();
+        });
+        follows = true;
+      }
     } catch (e) { S.refused = {code: e.body?.failure_code || e.body?.refused || String(e.message).split(':')[0], detail: e.body?.detail || '',
       error_info: e.body?.error_info, next_action: e.body?.next_action, next_requests: e.body?.next_requests}; } // the owner's safe metadata and its next lawful actions
-    finally { S.busy = false; render(); void ensure(Data.subject(), true); void Settings.rereadUpdate(); }
+    finally { S.busy = false; render(); if (!follows) { void ensure(Data.subject(), true); void Settings.rereadUpdate(); } }
   }
   /* What the activation bound, as its answer says: the next decision session, the horizon, each component's models
    * (the fits it reuses), and that it fitted nothing. */

@@ -55,6 +55,10 @@ def test_an_areas_integration_share_may_only_fall():
     assert refused.startswith("Test pyramid risk for risk:") and "3/4 to 4/5" in refused
     assert pyramid(holders(integration__risk=4, unit__risk=2, integration__feature=3), before) == []
     assert pyramid(holders(integration__risk=3, unit__risk=1, integration__new=5), before) == []
+    raised = holders(integration__risk=4, unit__risk=1, integration__feature=2)
+    assert pyramid(raised, before, admitted={"risk": ((3, 4), (4, 5))}) == []  # the decided step
+    assert pyramid(raised, before, admitted={"risk": ((3, 4), (4, 6))})  # above its share: refused
+    assert pyramid(raised, before, admitted={"risk": ((2, 4), (4, 5))})  # a later change: ratchet
     # An area whose own package the unit layer bars whole is not held to a share it cannot lower;
     # an unbarred area with the same counts, or one barred only in part, still is.
     barred = holders(integration__host=4, e2e__host=1)

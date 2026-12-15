@@ -134,7 +134,7 @@ def test_each_ended_span_is_its_step_event(log):
 
 
 @pytest.mark.proves("data_layer.spans_are_step_events")
-def test_a_span_the_log_refuses_is_counted_never_raised(log):
+def test_a_span_the_log_refuses_is_counted_never_raised(log, monkeypatch):
     """A span whose name is no registered type, or that lacks a required attribute, is counted by
     its refusal code; the instrumented code goes on and nothing is written."""
     exporter = LogSpanExporter(log)
@@ -149,6 +149,51 @@ def test_a_span_the_log_refuses_is_counted_never_raised(log):
         "data_layer.event_attrs_missing": 1,
     }
     assert _steps(log) == []
+
+    from alphalattice.foundation.data_layer import history_runtime
+
+    def returned(call, *, kind="tool.call"):
+        return envelope(
+            kind, attrs={"tool": call}, phase="completed", started_us=T0, occurred_us=T0 + 1
+        )
+
+    one, malformed, refused, two = (
+        returned("one"),
+        returned("malformed"),
+        returned("refused", kind="made.up"),
+        returned("two"),
+    )
+    observed = []
+
+    class Mirror:
+        def log_row(self, row):
+            call = json.loads(row["attrs"])["tool"]
+            observed.append(("log", call))
+            if row is malformed:
+                raise ValueError("malformed returned span")
+            return dict(row) | {"attrs": json.dumps({"tool": f"scrubbed {call}"})}
+
+        def worker_rows(self, rows):
+            observed.append(("mirror batch", None))
+            observed.extend(("mirror", json.loads(row["attrs"])["tool"]) for row in rows)
+
+    monkeypatch.setitem(history_runtime._open, "exporter", exporter)
+    monkeypatch.setitem(history_runtime._open, "remote", Mirror())
+    history.traced([one, malformed, refused, two])
+    assert observed == [
+        ("mirror batch", None),
+        ("log", "one"),
+        ("mirror", "one"),
+        ("log", "malformed"),
+        ("log", "refused"),
+        ("log", "two"),
+        ("mirror", "two"),
+    ]
+    assert [json.loads(row["attrs"])["tool"] for row in _steps(log)] == [
+        "scrubbed one",
+        "scrubbed two",
+    ]
+    assert exporter.refused["data_layer.event_type_unregistered"] == 2
 
 
 TRACE, CLIENT_SPAN = "4bf92f3577b34da6a3ce929d0e0e4736", "00f067aa0ba902b7"

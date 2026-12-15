@@ -1,6 +1,6 @@
 # alphalattice.capabilities.knowledge.hybrid_contracts
 Date: 2026-09-26
 
-Strict native contracts for Workspace-owned local Hybrid v2 retrieval.
+The retrieval recipes and model packs an installed Evidence authority names.
 
 ::: alphalattice.capabilities.knowledge.hybrid_contracts

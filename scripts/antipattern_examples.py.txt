@@ -179,3 +179,111 @@ def opened(path, storage):
     # ok: duckdb-open-outside-the-storage-port
     ported = storage.connect(str(path), read_only=True)
     return direct, ported
+
+
+def held_locks(locks, os):
+    held = []
+    # ruleid: exclusive-create-lock
+    try:
+        for lock in locks:
+            with lock.open("x", encoding="utf-8", newline="\n") as stream:
+                stream.write(f"collection pid={os.getpid()}\n")
+            held.append(lock)
+    finally:
+        for lock in reversed(held):
+            lock.unlink()
+
+
+def node_sweep_lock(root, owner):
+    lock = root / ".node-sweep.lock"
+    # ruleid: exclusive-create-lock
+    with lock.open("x", encoding="utf-8") as stream:
+        stream.write(owner)
+    try:
+        yield
+    finally:
+        if lock.read_text(encoding="utf-8") == owner:
+            lock.unlink()
+
+
+def token_lock(path, os):
+    # ruleid: exclusive-create-lock
+    handle = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+    try:
+        yield handle
+    finally:
+        os.close(handle)
+        os.unlink(path)
+
+
+def linked_part(part, target, data, os):
+    # ok: exclusive-create-lock
+    with part.open("xb") as output:
+        output.write(data)
+    try:
+        os.link(part, target)
+    finally:
+        part.unlink()
+
+
+def builtin_lock(path, os):
+    # ruleid: exclusive-create-lock
+    with open(path, "x", encoding="utf-8") as stream:
+        stream.write("held")
+    try:
+        yield
+    finally:
+        os.remove(path)
+
+
+def token_path_unlink(path, os):
+    # ruleid: exclusive-create-lock
+    handle = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+    try:
+        yield handle
+    finally:
+        os.close(handle)
+        path.unlink()
+
+
+def logged_sentinel(lock, log):
+    # ruleid: exclusive-create-lock
+    with lock.open("x", encoding="utf-8") as stream:
+        stream.write("held")
+    try:
+        log(lock)
+    finally:
+        lock.unlink()
+
+
+def record_batch(records, staging):
+    made = []
+    # ok: exclusive-create-lock
+    try:
+        for record in records:
+            with record.open("x", encoding="utf-8") as stream:
+                stream.write("kept")
+            made.append(record)
+    finally:
+        for leftover in staging.iterdir():
+            leftover.unlink()
+
+
+def unrelated_cleanup(receipt, scratch):
+    # ok: exclusive-create-lock
+    with receipt.open("x", encoding="utf-8") as stream:  # a kept receipt; the finally removes scratch only
+        stream.write("kept")
+    try:
+        return receipt
+    finally:
+        scratch.unlink()
+
+
+def create_once(pending, record, lock_byte):
+    # ok: exclusive-create-lock
+    with pending.open("x", encoding="utf-8") as stream:  # a create-once record: never unlinked as a hold
+        stream.write(record)
+    # ok: exclusive-create-lock
+    with pending.with_suffix(".guard").open("ab") as handle:  # the repair: an OS lock on an opened file
+        lock_byte(handle)
+        return record

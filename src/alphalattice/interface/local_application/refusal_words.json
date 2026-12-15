@@ -50,7 +50,7 @@
   "next_action": "CHECK_WORKSPACE"
  },
  "upgrade.refused": {"detail": "The upgrade stopped before the Host could serve. Before the first start, create current data-root and workspace backups. On resume, use the recorded backup generations and repair the named family.", "next_action": "VERIFY_BACKUPS_AND_REPAIR_THE_NAMED_FAMILY"},
- "upgrade.in_progress": {"detail": "The Host is upgrading this machine's data to 0.2.8 and serves only the upgrade until it completes. Read the plan and its progress with alphalattice upgrade show (or on /api/upgrade), and acknowledge it with alphalattice upgrade acknowledge if it waits for you.", "next_action": "READ_THE_UPGRADE_PLAN"},
+ "upgrade.in_progress": {"message_id": "upgrade.in_progress", "detail": "upgrade.in_progress", "next_action": "READ_THE_UPGRADE_PLAN", "next_requests": {"upgrade": {"operation": "UPGRADE_OVERVIEW"}}},
  "upgrade.acknowledged": {"detail": "This upgrade plan is already acknowledged and running. Read its progress on /api/upgrade.", "next_action": "READ_THE_UPGRADE_PLAN"},
  "upgrade.plan_changed": {"detail": "The upgrade plan named is not the one shown now. Read /api/upgrade again and acknowledge the plan it shows.", "next_action": "READ_THE_UPGRADE_PLAN"},
  "upgrade.backup_space": {"detail": "Writing this upgrade's backups would leave less free space than the floor, so nothing was written. Free space where the plan names, then start the Host again.", "next_action": "FREE_SPACE_AND_START_AGAIN"},
@@ -107,6 +107,11 @@
   "message_id": "host.closing",
   "detail": "host.closing",
   "next_action": "SERVE_AGAIN_WHEN_WORK_NEEDS_IT"
+ },
+ "local_web.ingress_full": {
+  "message_id": "local_web.ingress_full",
+  "detail": "local_web.ingress_full",
+  "next_action": "RETRY_WHEN_THE_HOST_HAS_CAPACITY"
  },
  "person_confirmation.question_unknown": {
   "detail": "The question code is not registered. Read the offered question and relay its code with the person's words.",
@@ -208,6 +213,31 @@
  "actor_execution.specialist_text_empty": {
   "detail": "The specialist answer has no text. Write the bounded answer in the assigned file, then have the lead submit it.",
   "next_action": "WRITE_THE_ASSIGNED_ANSWER"
+ },
+ "agent_bundle.analyst_part_corrections_spent": {
+  "message_id": "agent_bundle.analyst_part_corrections_spent",
+  "detail": "This part's correction rounds are spent. No analysis was published; tell your lead.",
+  "next_action": "TELL_YOUR_LEAD"
+ },
+ "agent_bundle.analyst_part_not_held": {
+  "message_id": "agent_bundle.analyst_part_not_held",
+  "detail": "This Analyst part is no longer awaited, or its answer file changed after it was sent. Return to the review's current checkpoint and use its offered route.",
+  "next_action": "READ_THE_CHECKPOINT"
+ },
+ "agent_bundle.analyst_parts_invalid": {
+  "message_id": "agent_bundle.analyst_parts_invalid",
+  "detail": "The Analyst parts could not be filed as one answer within the review's bounds. No analysis was published; tell your lead which brief stopped.",
+  "next_action": "TELL_YOUR_LEAD"
+ },
+ "agent_bundle.analyst_prompt_too_large": {
+  "message_id": "agent_bundle.analyst_prompt_too_large",
+  "detail": "One issuer's brief exceeds the Analyst prompt limit. Nothing was offered; tell your lead which preparation stopped.",
+  "next_action": "TELL_YOUR_LEAD"
+ },
+ "agent_bundle.analyst_split_scope_changed": {
+  "message_id": "agent_bundle.analyst_split_scope_changed",
+  "detail": "The evidence packet contains an excerpt outside its issuer list. Nothing was offered; tell your lead which preparation stopped.",
+  "next_action": "TELL_YOUR_LEAD"
  },
  "agent_bundle.analyst_task_required": {
   "detail": "An Analyst's bundle is one prepared packet's, so it takes the preparation's `task_id` beside the book, and a coverage run's `evidence_unit_id`, as the preparation's `packet_<unit>` request writes them. Nothing was prepared.",
@@ -359,6 +389,11 @@
  "alternative_evidence.matter_selection_policy_retired": {
   "detail": "The packet was prepared under a matter selection this build retired.",
   "next_action": "PREVIEW_AND_PREPARE_AGAIN"
+ },
+ "alternative_evidence.briefed_reading_unfiled": {
+  "message_id": "alternative_evidence.briefed_reading_unfiled",
+  "detail": "This review carries findings of the book's Analysts that are not filed yet, so it cannot be read; nothing was read. The review's road files the book's answers first, then reads this review.",
+  "next_action": "RUN_THE_ROAD"
  },
  "alternative_evidence.minimum_entity_coverage_not_met": {
   "detail": "Too few of this unit's issuers hold a source document at its cutoff for the installed package's floor; its code names the coverage reached and needed. Under the recorded package, preparing again fails the same way: official SEC acquisition, the person's decision, reads every holding at one cutoff (`source_ways`), and under it preparing again retries what could not be fetched.",
@@ -724,6 +759,11 @@
  "portfolio_research.eligible_pool_short": {
   "detail": "On {subject} fewer listings are both tradable and scored than the book selects, so the run stopped before writing any of the book; draft it with fewer names per rebalance.",
   "next_action": "DRAFT_WITH_FEWER_NAMES"
+ },
+ "portfolio_research.risk_study_required": {
+  "message_id": "portfolio_research.risk_study_required.detail",
+  "detail": "An inverse-volatility rule (`iv1`, `iv2`) weighs each name by a Risk study's per-name volatility, and a `portfolio.policy` uses its covariance. In the book declaration you are editing, set `risk_task_id` to the Task ID of a completed Risk study on this research input, or choose `ew` with no policy.",
+  "next_action": "NAME_A_PUBLISHED_RISK_STUDY"
  },
  "portfolio_research.session_outside_report": {
   "detail": "The session named is not one of this study's book sessions, so no position was read; name one of the sessions its readback lists.",
@@ -1145,8 +1185,9 @@
   "next_action": "NAME_A_PUBLICATION_THE_TASK_LISTS"
  },
  "research_update.strategy_package_required": {
-  "detail": "This workspace holds research updates of more than one strategy, so its latest would be one of them by guess: read a strategy's own latest with --package <strategy-package-id> (`next_requests` offers each strategy's, and `strategy_package_ids` names them), or one update with --task.",
-  "next_action": "READ_ONE_STRATEGYS_LATEST_UPDATE"
+  "message_id": "research_update.strategy_package_required",
+  "detail": "More than one strategy runs forward or holds research updates here, so the one meant would be a guess: name it with --package <strategy-package-id> (`next_requests` offers each strategy's request, and `strategy_package_ids` names them), or read one update with --task.",
+  "next_action": "NAME_ONE_STRATEGY"
  },
  "research_update.task_of_another_strategy": {
   "detail": "Research update Task {subject} is another strategy's than the one --package names, so it is not read as that strategy's: read the Task without --package, or the strategy's own latest with --package alone.",
@@ -1173,6 +1214,21 @@
    "message_id": "research_workspace.data_root_redirected.detail",
    "detail": "Windows redirected this workspace's default data root into the sandbox package. Ask the person where to store their data, then repeat the same command with --data-root followed by the absolute folder they choose.",
    "next_action": "CHOOSE_AN_ABSOLUTE_DATA_ROOT"
+ },
+ "local_client.installation_inside_project": {
+  "message_id": "local_client.installation_inside_project.detail",
+  "detail": "The alphalattice installation at {installation} lies inside {project}, the folder the agent opened, so this server starts no Host: the agent's turns can write that code, and the Host would run it with your own token. Have the product installed outside the project, as the guide installs it; a developer starts a checkout's Host from their own terminal.",
+  "next_action": "INSTALL_THE_PRODUCT_OUTSIDE_THE_PROJECT"
+ },
+ "local_client.workspace_outside_project": {
+  "message_id": "local_client.workspace_outside_project.detail",
+  "detail": "The workspace named is not a folder inside {project}, the folder the agent opened, so this server starts no Host for it. Name a workspace inside that folder, such as workspaces/my-research.",
+  "next_action": "NAME_A_WORKSPACE_INSIDE_THE_OPENED_FOLDER"
+ },
+ "research_workspace.data_root_among_workspaces": {
+  "message_id": "research_workspace.data_root_among_workspaces.detail",
+  "detail": "The workspace's data root {root} was not moved: the root named would sit inside a research workspace or the folder that holds them, and a data root is kept apart from every workspace. Use {option} with an absolute folder outside both.",
+  "next_action": "NAME_A_DATA_ROOT_OUTSIDE_THE_WORKSPACES"
  },
  "research_workspace.data_root_missing": {
    "message_id": "research_workspace.data_root_missing.detail",
@@ -1384,6 +1440,11 @@
  "workspace_runtime.lock_path_invalid": {
   "detail": "The lock filename must end in .lock; retry with a name ending in .lock.",
   "next_action": "USE_A_LOCK_FILENAME"
+ },
+ "workspace_runtime.write_denied": {
+  "message_id": "workspace_runtime.write_denied.detail",
+  "detail": "The operating system refused a write this work makes, so the work stopped there; the block's cause names the refused operation and the whole path. Restore the Host's write access to that folder, then continue the same work from its readback.",
+  "next_action": "RESTORE_WRITE_ACCESS_THEN_CONTINUE"
  },
  "workspace_data_update.archive_failed": {
   "detail": "The last data update's backup could not be taken, neither while the Host was idle after it nor again when this update started; nothing was changed. Read `alphalattice backup list`, whose last automatic attempt names the cause, resolve it, then run this update again. What the last update published stands.",
@@ -1651,7 +1712,7 @@
   "next_action": "USE_THE_WORKSPACE_HOST_OR_CHECK_THE_NAMED_LOCAL_PATH"
  },
  "native_bridge.bound_in_workspace": {
-  "detail": "This Session is bound in the workspace's own folder, so name `--workspace` on each command; its Sessions row, usage and deliveries are recorded as usual.",
+  "detail": "This Session is bound in the workspace's own folder, so name `--workspace` on each command; its Sessions row and deliveries are recorded as usual, and its usage is read unless its bind turned usage reading off.",
   "next_action": "NAME_THE_WORKSPACE_ON_EACH_COMMAND"
  },
  "native_bridge.session_not_bound": {
@@ -1751,7 +1812,8 @@
   "next_action": "READ_THE_SOURCE_BOOK_OR_RESTORE_A_VERIFIED_BACKUP"
  },
  "native_bridge.existing_configuration_differs": {
-  "detail": "This host/Session already has another workspace or usage scope, or the existing configuration differs. For this Session's binding, run alphalattice session unbind here, then alphalattice --workspace <dir> session bind. For configuration, inspect native_research.py doctor and keep unrelated settings. A new Session binds independently.",
+  "message_id": "native_setup.binding_scope_conflict",
+  "detail": "This host and Session already have a binding. Run alphalattice session unbind here, then alphalattice --workspace <dir> session bind with the intended scope.",
   "next_action": "UNBIND_THEN_BIND_THIS_WORKSPACE"
  },
  "native_bridge.binding_ambiguous": {
@@ -1775,7 +1837,8 @@
   "next_action": "READ_LOCAL_READINESS_AND_NAME_THE_WORKSPACE"
  },
  "native_bridge.project_declaration_missing": {
-  "detail": "No configured AlphaLattice project declares this host for this Session: neither the agent project this command runs from nor a folder above the workspace. Run this answer's `commands` in order: this host's configure of your agent project (the checkout, or the folder the installed product configured), then `session bind` from it, naming your workspace, which may be kept anywhere. A workspace or data folder is never the agent project.",
+  "message_id": "native_bridge.project_declaration_missing",
+  "detail": "native_bridge.project_declaration_missing",
   "next_action": "CONFIGURE_THE_AGENT_PROJECT_THEN_BIND_FROM_IT"
  },
  "goal.assignment_closure_invalid": {

@@ -1,0 +1,34 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "product_host.conditional_decision_advancement",
+   "predecessor": "blake3:1be04ab271cb0b78560e82ab9cbb1b74835fad4a195fc6c0791d3f2def9c1ff2",
+   "successor": "blake3:fcef1035f8c5783f0af7258d8473d49f7252adcce844be6ce89962f50df912d1",
+   "change": "Reuse unchanged market evidence during workspace preparation",
+   "reason": "The action audit's raw-evidence digests are carried in the preparation Task's bounded memory memo and read by the Feature receipt rebind while the ordered payload references match; every digest and audit verdict is byte-identical. The four roles move only by the market repository's source. (carried across composition on b728364226beb9f91c0662f09db8bcf155af761a)"
+  },
+  {
+   "role": "product_host.research_feature_source_projection",
+   "predecessor": "blake3:0d6356659f07dd4da9082ee42ba96daa92f2f0c1fd05b55558383a8a82a3975b",
+   "successor": "blake3:cf1adcb98d0baf65219ae7592cebf20084632ab3a047bef42479fdaea2122c7f",
+   "change": "Reuse unchanged market evidence during workspace preparation",
+   "reason": "The action audit's raw-evidence digests are carried in the preparation Task's bounded memory memo and read by the Feature receipt rebind while the ordered payload references match; every digest and audit verdict is byte-identical. The four roles move only by the market repository's source. (carried across composition on b728364226beb9f91c0662f09db8bcf155af761a)"
+  },
+  {
+   "role": "product_host.strategy_calibration",
+   "predecessor": "blake3:dbae64fbac6d017d02e33616fdad029c4dbe24435441d83271d63d5b7ba535dc",
+   "successor": "blake3:3654f3defdc0f5f810913dd21dab4e8519d9320d2d11ccecabc24733c5c510c6",
+   "change": "Reuse unchanged market evidence during workspace preparation",
+   "reason": "The action audit's raw-evidence digests are carried in the preparation Task's bounded memory memo and read by the Feature receipt rebind while the ordered payload references match; every digest and audit verdict is byte-identical. The four roles move only by the market repository's source. (carried across composition on b728364226beb9f91c0662f09db8bcf155af761a)"
+  },
+  {
+   "role": "product_host.strategy_scoring",
+   "predecessor": "blake3:357ab5ab977d3bc5ca45902938a1f3499722df9c91dd8fded4db251c7f9ca2ad",
+   "successor": "blake3:a9db2bf8db0c9167a7b7f6aaf012623fe1bfdff00d5c4111f4f4c30cae20f54b",
+   "change": "Reuse unchanged market evidence during workspace preparation",
+   "reason": "The action audit's raw-evidence digests are carried in the preparation Task's bounded memory memo and read by the Feature receipt rebind while the ordered payload references match; every digest and audit verdict is byte-identical. The four roles move only by the market repository's source. (carried across composition on b728364226beb9f91c0662f09db8bcf155af761a)"
+  }
+ ]
+}

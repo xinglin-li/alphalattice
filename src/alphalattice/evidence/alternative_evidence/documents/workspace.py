@@ -148,16 +148,20 @@ class AlternativeEvidenceDocumentPublisher:
         path = resolve_confined(self.workspace.root, reference.content_object_path)
         if port is None or as_of is None or not path.is_file():
             return bool(path.is_file())
-        content = world_reads.workspace_body(path, reference, root=port.root)
-        return world_reads.known(port, content, as_of) is not False
+        world_reads.workspace_body(path, reference, root=port.root)
+        return world_reads.known(port, reference.content_digest, as_of) is not False
 
-    def require_known(self, content: bytes, *, as_of: datetime | None) -> None:
+    def require_known(
+        self, content: bytes, *, as_of: datetime | None, _proved_digest: str | None = None
+    ) -> None:
         """Refuse as missing a body world holds but did not know at `as_of`, however it is read:
         from this workspace's store, under another source's reference, or inline. Nothing when
         world does not serve the evidence reads, `as_of` is None, or world does not hold it."""
         port = None if as_of is None else world_reads.serving()
-        knew = None if port is None or as_of is None else world_reads.known(port, content, as_of)
-        if knew is False:
+        if port is None or as_of is None:
+            return
+        digest = blake3_digest(content) if _proved_digest is None else _proved_digest
+        if world_reads.known(port, digest, as_of) is False:
             raise ValueError("alternative_evidence.source_object_missing")
 
     def source_versions(
@@ -194,7 +198,7 @@ class AlternativeEvidenceDocumentPublisher:
         content = world_reads.workspace_body(
             path, reference, root=None if port is None else port.root
         )
-        self.require_known(content, as_of=as_of)
+        self.require_known(content, as_of=as_of, _proved_digest=reference.content_digest)
         try:
             return reference.resolve(content)
         except ValueError as error:

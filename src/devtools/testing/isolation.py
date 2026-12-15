@@ -5,6 +5,7 @@ own product processes take, so none reaches the person's folders."""
 from __future__ import annotations
 
 import os
+import shutil
 import sys
 from pathlib import Path
 
@@ -63,3 +64,41 @@ def owned_roots(base: Path, *, local: bool = False) -> dict[str, str]:
 
 
 _NAMES = ("data-root", "backup-root", "cache-root", "model-store")
+
+
+def fresh_tools(
+    out: Path, *, child_temp: Path | None = None
+) -> tuple[dict[str, str], dict[str, object]]:
+    """Give this run its own tool installation without changing the desktop's live tools."""
+    env = dict(os.environ)
+    directories = list(dict.fromkeys(env.get("PATH", "").split(os.pathsep)))
+    excluded = [p for p in directories if shutil.which("alphalattice", path=p)]
+    tool_dir, tool_bin = out / "uv-tools", out / "uv-bin"
+    cache, temporary = out / "uv-cache", child_temp or out / "child-temp"
+    for directory in (tool_dir, tool_bin, cache, temporary):
+        directory.mkdir(parents=True, exist_ok=True)
+    cli = shutil.which("claude")
+    excluded_paths = {Path(p) for p in excluded}
+    for executable in (cli, shutil.which("uv"), shutil.which("uvx")):
+        if executable and Path(executable).is_file() and Path(executable).parent in excluded_paths:
+            target = tool_bin / Path(executable).name
+            if not target.exists():
+                shutil.copy2(executable, target)
+    env.update(
+        UV_TOOL_DIR=str(tool_dir),
+        UV_TOOL_BIN_DIR=str(tool_bin),
+        UV_CACHE_DIR=str(cache),
+        TEMP=str(temporary),
+        TMP=str(temporary),
+        TMPDIR=str(temporary),
+        PATH=os.pathsep.join([str(tool_bin), *(p for p in directories if p not in excluded)]),
+        **owned_roots(out, local=True),  # never the person's data, backups, cache or models
+    )
+    return env, {
+        "excluded_path_entries": excluded,
+        "UV_TOOL_DIR": str(tool_dir),
+        "UV_TOOL_BIN_DIR": str(tool_bin),
+        "UV_CACHE_DIR": str(cache),
+        "TEMP": str(temporary),
+        "claude_source": cli,
+    }

@@ -24,11 +24,24 @@ import os
 from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass, field
+from datetime import datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final, cast
 
 from pydantic import ValidationError
 
+from alphalattice.control.product_host.composition.answer_turns import ANALYST_PART_ANSWERS
+from alphalattice.control.product_host.composition.evidence_review_application import (
+    CARRIED_LISTINGS,
+    ReviewOutcome,
+)
+from alphalattice.control.product_host.composition.evidence_review_bundles import (
+    STALE_BUNDLE_CODES,
+    EvidenceReviewBundles,
+    agent_bundle_refusal,
+    bundle_book,
+)
+from alphalattice.control.product_host.composition.plain_refusals import refused
 from alphalattice.control.product_host.composition.roads import (
     FILING,
     WAITING,
@@ -36,6 +49,7 @@ from alphalattice.control.product_host.composition.roads import (
     RoadStep,
     RoadWalk,
     folder_answer,
+    refused_at_start,
 )
 from alphalattice.interface.local_application.cli_contract import (
     REQUEST_PROVENANCE,
@@ -66,8 +80,19 @@ from alphalattice.interface.local_application.portfolio_research import (
     validate_request_document,
 )
 from alphalattice.interface.local_application.review_evidence import (
-    analyst_shares,
+    ASSEMBLED,
+    REVIEW_DETAIL,
+    analyst_bundle_actions,
+    review_assembled,
     review_prepared,
+)
+from alphalattice.protocols.actor_execution.answers import AnswerVerdict
+from alphalattice.protocols.actor_execution.bundles import (
+    ANALYST_NOTES_SEPARATOR,
+    ANALYST_PACK_ROOM,
+    AgentBundleRecord,
+    bundle_directory_key,
+    pack_analyst_briefs,
 )
 
 if TYPE_CHECKING:
@@ -93,6 +118,8 @@ class _HostChain(_Chain):
     """Each filed answer's submitting Session, by folder: a filing names its submitter alone."""
     requester: Mapping[str, str] = field(default_factory=dict)
     """The road's requester, by reference: every other request is issued as theirs."""
+    part_answers: Mapping[str, tuple[str, ...]] = field(default_factory=dict)
+    """Checked component answer references, by their combined filing's folder."""
 
     def send(self, step: str, document: dict[str, Any]) -> dict[str, Any]:
         """Issue one step's request as the road's approver; a document the Host's contract
@@ -124,9 +151,11 @@ class _HostChain(_Chain):
         Session that ran the road; every other request runs under the road's requester, as the
         requester's own request would (a bundle's prepare opens its thread for that Session and
         goal). A road no Session approved issues them as they are."""
+        parts = ()
         if FILING.get() and document.get("operation") == "AGENT_ANSWER_SUBMIT":
-            folder = os.path.normcase(os.path.abspath(str(document.get("bundle_directory"))))
+            folder = bundle_directory_key(str(document["bundle_directory"]))
             sent = self.submitters.get(folder) or {}
+            parts = self.part_answers.get(folder, ())
         else:
             sent = self.requester
         provenance = (
@@ -139,9 +168,11 @@ class _HostChain(_Chain):
             else None
         )
         token = REQUEST_PROVENANCE.set(provenance)
+        part_token = ANALYST_PART_ANSWERS.set(parts)
         try:
             yield
         finally:
+            ANALYST_PART_ANSWERS.reset(part_token)
             REQUEST_PROVENANCE.reset(token)
 
     def followed(self, step: str, body: dict[str, Any]) -> dict[str, Any] | None:
@@ -201,10 +232,12 @@ def _root(walk: RoadWalk) -> Path:
     return named if named.is_absolute() else walk.chain.client.workspace / named
 
 
-def _date_root(walk: RoadWalk) -> Path:
-    """A first use's collection for the date's positions, beside the book's."""
+def _date_root(walk: RoadWalk, *, again: bool = False) -> Path:
+    """A first use's collection for the date's positions, beside the book's; `again`, the one a
+    date briefed beside the book reads once its carry did not hold, so no bundle of the
+    second round is one the first round's Analysts answered."""
     root = _root(walk)
-    return root.parent / f"{root.name}-positions"
+    return root.parent / f"{root.name}-positions{'-again' if again else ''}"
 
 
 def _cro_root(walk: RoadWalk) -> Path:
@@ -223,7 +256,7 @@ def _received(walk: RoadWalk, folders: list[str]) -> dict[Path, dict[str, Any]] 
     own send. These exact answers are the ones the road files."""
     answers: dict[Path, dict[str, Any]] = {}
     for folder in folders:
-        digest = walk.inbox.get(os.path.normcase(os.path.abspath(folder)))
+        digest = walk.inbox.get(_inbox_key(folder))
         if digest is None or (now := folder_answer(folder)) is None or now[1] != digest:
             return None
         answers[Path(folder)] = now[0]
@@ -251,24 +284,157 @@ def _continued(
         FILING.reset(token)
 
 
+def _analyst_answers(
+    walk: RoadWalk, bundles: list[dict[str, Any]]
+) -> tuple[dict[Path, dict[str, Any]] | None, dict[str, Any] | None]:
+    """Read the inbox, stop on a terminal part, and combine only complete units."""
+    checked, failed = _checked_parts(walk, bundles)
+    if failed is not None:
+        return None, failed
+    return _combined(walk, bundles, checked)
+
+
+def _checked_parts(
+    walk: RoadWalk, bundles: list[dict[str, Any]]
+) -> tuple[dict[Path, tuple[AgentBundleRecord, str]], dict[str, Any] | None]:
+    """Each received part's bundle and settled answer record, read once; the refusal of a part
+    whose corrections are spent, or whose settled answer is not the one received."""
+    checked: dict[Path, tuple[AgentBundleRecord, str]] = {}
+    received = [
+        Path(b["bundle_directory"])
+        for b in bundles
+        if b.get("analyst_parent") and walk.inbox.get(bundle_directory_key(b["bundle_directory"]))
+    ]
+    if not received:
+        return checked, None
+    owner = EvidenceReviewBundles(walk.chain.operations.review)
+    for folder in received:
+        digest = walk.inbox.get(bundle_directory_key(str(folder)))
+        part = owner.agent_bundle(str(folder))
+        answer = None if part is None else owner.settled_analyst_part(part)
+        if part is None or answer is None or answer.answer_digest != digest:
+            return checked, refused("agent_bundle.analyst_parts_invalid")
+        if answer.verdict is AnswerVerdict.DONE:
+            return checked, refused("agent_bundle.analyst_part_corrections_spent")
+        checked[folder] = part, answer.record_hash
+    return checked, None
+
+
+def _combined(
+    walk: RoadWalk,
+    bundles: list[dict[str, Any]],
+    checked: Mapping[Path, tuple[AgentBundleRecord, str]],
+) -> tuple[dict[Path, dict[str, Any]] | None, dict[str, Any] | None]:
+    """These bundles' answers, read once, each multipart unit combined from its checked parts;
+    None until every one is the answer the road received."""
+    folders = [str(bundle["bundle_directory"]) for bundle in bundles]
+    partitions: dict[str, list[Path]] = {}
+    for bundle in bundles:
+        if parent := bundle.get("analyst_parent"):
+            partitions.setdefault(parent, []).append(Path(bundle["bundle_directory"]))
+    answers = _received(walk, folders)
+    if answers is None or not partitions:
+        return answers, None
+    owner = EvidenceReviewBundles(walk.chain.operations.review)
+    invalid = "agent_bundle.analyst_parts_invalid"
+    combined = {}
+    proofs = {}
+    for bundle in bundles:
+        folder = Path(bundle["bundle_directory"])
+        if parent := bundle.get("analyst_parent"):
+            combined.setdefault(Path(parent), {})
+        else:
+            combined[folder] = answers[folder]
+    for parent, part_folders in partitions.items():
+        held = owner.agent_bundle(parent)
+        if held is None or held.analyst_parts != tuple(
+            bundle_directory_key(str(folder)) for folder in part_folders
+        ):
+            return None, refused(invalid)
+        references, findings, notes = [], [], []
+        for folder in part_folders:
+            part, reference = checked[folder]
+            if part.submission != held.submission or not part.analyst_issuers:
+                return None, refused(invalid)
+            answer = answers[folder]
+            references.append(reference)
+            findings.extend(answer.get("findings") or ())
+            if note := str(answer.get("notes") or "").strip():
+                notes.append(note)
+        combined[Path(parent)] = {
+            "findings": findings,
+            **({"notes": ANALYST_NOTES_SEPARATOR.join(notes)} if notes else {}),
+        }
+        proofs[bundle_directory_key(parent)] = tuple(references)
+    walk.chain.part_answers = proofs
+    return combined, None
+
+
 def _analyses(walk: RoadWalk) -> dict[str, Any] | None:
     """Once each Analyst's answer is in, file them in order and follow them to the CRO's
     bundle; until then the road holds at the Analysts' briefs. A first use's book: filed only,
-    then the road goes on to the date's positions."""
+    each unit as its answers complete, then the road goes on to the date's positions."""
     bundles = walk.held.get("analyst_bundles") or []
-    folders = [str(bundle["bundle_directory"]) for bundle in bundles]
-    if _first_use(walk) and not folders:
-        return None
-    if not folders or (answers := _received(walk, folders)) is None:
-        return {"status": WAITING}
+    if not bundles:
+        return None if _first_use(walk) else {"status": WAITING}
     if _first_use(walk):
-        filed = _filed(walk, answers)
-        if filed is None:
-            return None
-        if filed.get("status") == "REVIEW_ANSWERS_NEED_CORRECTION":
-            filed["analyst_bundles"] = bundles
-        return filed
+        return _book_filed(walk, bundles)
+    answers, failed = _analyst_answers(walk, bundles)
+    if answers is None:
+        return failed if failed is not None else {"status": WAITING}
     return _continued_analyses(walk, _root(walk), bundles, answers)
+
+
+def _book_filed(walk: RoadWalk, bundles: list[dict[str, Any]]) -> dict[str, Any] | None:
+    """A first use's book answers filed unit by unit, each once all its parts are in and not as
+    this Host filed it already, so the walk at the last answer files that unit alone and the
+    date's preparation follows at once; None once every unit is filed. A part whose corrections
+    are spent stops the walk at once, its unit complete or not. A date briefed beside the book
+    (`date`) is filed by its own step; a correction keeps the whole pool and its preparation."""
+    pool, bundles = bundles, [bundle for bundle in bundles if not bundle.get("date")]
+    checked, failed = _checked_parts(walk, bundles)
+    if failed is not None:
+        return failed
+    units: dict[str, list[dict[str, Any]]] = {}
+    for bundle in bundles:
+        units.setdefault(bundle.get("analyst_parent") or bundle["bundle_directory"], []).append(
+            bundle
+        )
+    digests = {
+        key: walk.inbox.get(key)
+        for key in (_inbox_key(str(b["bundle_directory"])) for b in bundles)
+    }
+    complete = [unit for unit in units.values() if all(digests[_bundle_key(b)] for b in unit)]
+    fresh = [
+        b
+        for unit in complete
+        if any(walk.filed.get(_bundle_key(b)) != digests[_bundle_key(b)] for b in unit)
+        for b in unit
+    ]
+    if fresh:
+        answers, failed = _combined(walk, fresh, checked)
+        if answers is None:
+            return failed if failed is not None else {"status": WAITING}
+        filed = _filed(walk, answers)
+        if filed is not None:
+            if filed.get("status") == "REVIEW_ANSWERS_NEED_CORRECTION":
+                book = walk.held.get("book_listings")
+                early = walk.held.get("early_date_task")
+                packs = walk.held.get("analyst_packs")
+                filed |= {"analyst_bundles": pool, "book_listings": book, "early_date_task": early}
+                filed |= {"analyst_packs": packs}
+            return filed
+        walk.filed.update({_bundle_key(b): cast(str, digests[_bundle_key(b)]) for b in fresh})
+    return None if len(complete) == len(units) else {"status": WAITING}
+
+
+def _inbox_key(folder: str) -> str:
+    """One spelling of an answer folder, as the road's inbox keys it."""
+    return os.path.normcase(os.path.abspath(folder))
+
+
+def _bundle_key(bundle: Mapping[str, Any]) -> str:
+    return _inbox_key(str(bundle["bundle_directory"]))
 
 
 def _filed(walk: RoadWalk, answers: dict[Path, dict[str, Any]]) -> dict[str, Any] | None:
@@ -292,6 +458,7 @@ def _continued_analyses(
     final = _continued(walk, root, _cro_root(walk), answers)
     if final.get("status") == "REVIEW_ANSWERS_NEED_CORRECTION":  # held here for the resends
         final["analyst_bundles"] = bundles
+        final["analyst_packs"] = walk.held.get("analyst_packs")
     if "book" not in final and walk.held.get("book"):  # the publication reads its review
         final["book"] = dict(walk.held["book"])
     return final
@@ -364,6 +531,59 @@ def _published(walk: RoadWalk, folder: str, receipts: list[dict[str, Any]]) -> d
     }
 
 
+def _ended_folder_refusal(
+    host: Any, folder: str, refs: Mapping[str, Any], caller: OperationCaller
+) -> dict[str, Any] | None:
+    """An ended review still reads from its published CRO folder while its binding holds."""
+    publication = refs.get("publication")
+    if not publication:
+        return None
+    from alphalattice.oversight.chief_risk_officer.decision.book_evidence import (  # lazy: CRO
+        BookSelector,
+        PortfolioEvidenceReviewError,
+    )
+
+    named = bundle_directory_key(folder)
+    published = any(
+        bundle_directory_key(receipt["bundle_directory"]) == named
+        for receipt in refs.get("receipts", ())
+        if receipt.get("bundle_directory")
+    )
+    bundle = EvidenceReviewBundles(host.review).agent_bundle(folder)
+    if (bundle is None and not published) or (bundle is not None and bundle.role != "CRO"):
+        return None  # an Analyst or collection can still read the end
+    book = publication["subject"] if bundle is None else bundle_book(bundle.submission)
+    if published and bundle is not None:
+        request = validate_request_document(
+            {"operation": "EVIDENCE_CRO", **book}
+        ).to_operation_request()
+        submission = bundle.submission
+        read_at = submission.get("review_read_at")
+        try:
+            bound = host.review.bound_assessment(
+                BookSelector(**{name: getattr(request, name) for name in book}) if book else None,
+                dossier_hash=submission["review_dossier_hash"],
+                policy_hash=submission["review_policy_hash"],
+                schema_hash=submission["review_schema_hash"],
+                read_at=None if read_at is None else datetime.fromisoformat(read_at),
+            )
+        except PortfolioEvidenceReviewError as error:
+            if str(error) not in STALE_BUNDLE_CODES:
+                raise
+        else:
+            if not isinstance(bound, ReviewOutcome):
+                return None
+    from . import committee  # lazy: the stale bundle's way to its published committee
+
+    return committee.lead_way(
+        host,
+        book,
+        bundle is not None and committee.threaded(host.goals.store, bundle),
+        caller,
+        agent_bundle_refusal("agent_bundle.preparation_stale"),
+    )
+
+
 def _refused(error: LocalResearchClientError) -> dict[str, Any]:
     return {"status": "REFUSED", "failure_code": str(error).partition(":")[0], "detail": str(error)}
 
@@ -384,10 +604,13 @@ def _evidence(walk: RoadWalk) -> dict[str, Any] | None:
 
 def _published_positions(walk: RoadWalk) -> dict[str, Any] | None:
     """A date's update still running holds the road on its Task, so the review reads the
-    positions only once their publication is committed."""
+    positions only once their publication is committed. One refused at its start is held too:
+    its positions never come, and the road's owner answers that end (`Roads._failed`)."""
     update = _update(walk)
     status = walk.chain.send("update_task", {"operation": "STATUS", "task_id": str(update)})
-    if outcome_of(status) == "PENDING" and task_state(status) not in WAIT_EXITS:
+    if (
+        outcome_of(status) == "PENDING" and task_state(status) not in WAIT_EXITS
+    ) or refused_at_start(status):
         return {"status": WAITING, "waiting_task_id": str(update)}
     return None
 
@@ -442,18 +665,72 @@ def _preparation(walk: RoadWalk) -> dict[str, Any] | None:
 
 
 def _briefs(walk: RoadWalk) -> dict[str, Any] | None:
-    """The book's Analyst briefs; a first use's book with nothing to read goes on to the date."""
-    final = _prepared(walk, _root(walk))
-    if _first_use(walk) and final.get("next_action") == "READ_EVIDENCE":
+    """The book's Analyst briefs; a first use's book with nothing to read goes on to the date.
+    A first use's briefs keep the listings the book's preview names, which the date reads
+    (`_book_listings`), and brief the date's positions beside the book's when they are
+    published (`_early_date`): one pool of Analysts, the date's marked as the date's."""
+    if not _first_use(walk):
+        return _prepared(walk, _root(walk))
+    ready: ReviewPreparation = walk.state["ready"]
+    issuers = _issuer_listings(ready.preview).values()
+    listings = frozenset(one for held in issuers for one in held)
+    early = _early_date(walk, listings)
+    if early is not None and early.get("status") != "BOOK_REVIEW_READY":
+        return early  # the date's source choices can still change the pool
+    book = _prepared(walk, _root(walk), ask=False)
+    if book.get("status") not in ASSEMBLED:
+        return book
+    if not book["analyst_bundles"]:
+        return None  # nothing of the book's to read: on to the date
+    date = [] if early is None else [{**one, "date": True} for one in early["analyst_bundles"]]
+    pool = [*book["analyst_bundles"], *date]
+    reads = analyst_bundle_actions(walk.chain, pool, _root(walk))  # the one decision, whole pool
+    if "next_action" not in reads:
+        return reads
+    units = {key: value for key, value in book.items() if key != "next_requests"}
+    pooled = {"analyst_bundles": pool, "book_listings": sorted(listings)}
+    early_task = {} if early is None else {"early_date_task": early["prepared_task_id"]}
+    return {**units, **reads, "next_requests": book["next_requests"], **pooled, **early_task}
+
+
+def _early_date(walk: RoadWalk, listings: frozenset[str]) -> dict[str, Any] | None:
+    """A first use's date briefed at the book's briefs: its Evidence prepared counting what the
+    book's packets brief as read (`BRIEFED`), so its Analysts join the book's. The date's
+    bundles and its preparation. Until the update is handed over and published, or its Evidence
+    can prepare, the book has no final pool to offer. Without a book packet to carry, the
+    date prepares with its own sources. None when there is no date bundle to read."""
+    if not walk.inputs.get("update_task_id"):
+        return {"status": WAITING}
+    book_found, book_ready = walk.state["found"], walk.state["ready"]
+    walk.state["update"] = walk.late("update_task_id")
+    if (waiting := _published_positions(walk)) is not None:
+        return waiting
+    from alphalattice.evidence.alternative_evidence.runtime.reuse import (  # lazy: Evidence scope
+        BRIEFED,
+    )
+
+    briefed = walk.chain.operations.review.briefed_by(str(book_ready.prepared.get("task_id")))
+    token = BRIEFED.set(briefed)
+    try:
+        date = _date_read(walk, listings, ask=False)  # its reading is asked over the pool
+        prepared = walk.state["ready"].prepared.get("task_id")
+    finally:
+        BRIEFED.reset(token)
+        walk.state.update(found=book_found, ready=book_ready)
+    if date.get("status") == "EVIDENCE_PREPARED":
         return None
-    return final
+    if date.get("status") != "BOOK_REVIEW_READY":
+        return date
+    return {**date, "prepared_task_id": str(prepared)}
 
 
 def _date(walk: RoadWalk) -> dict[str, Any] | None:
     """A first use's date: once its positions are published, their Evidence, which carries an
     issuer's reads only where the book held its listings and read every filing it holds. The
     holdings left to read are briefed again, whole; with none, the CRO's bundle for the date's
-    book."""
+    book. A date briefed beside the book whose preparation is still the coverage names the
+    bundles that round answered, so its answers step files them; one whose carry did not hold
+    is briefed again in another collection (`_date_read`)."""
     if not _first_use(walk):
         return None
     if not walk.inputs.get("update_task_id"):  # its inbox waits: the Host hands it over
@@ -461,6 +738,22 @@ def _date(walk: RoadWalk) -> dict[str, Any] | None:
     walk.state["update"] = walk.late("update_task_id")  # taken: another one is refused now
     if (held := _published_positions(walk)) is not None:
         return held
+    listings = _book_listings(walk)
+    if isinstance(listings, dict):
+        return listings
+    # Briefed beside the book and still the coverage, its bundles are the ones the book's round
+    # answered: their answers are in, so its answers step files them at once (`next_mover`).
+    return _date_read(walk, listings, early=walk.held.get("early_date_task"))
+
+
+def _date_read(
+    walk: RoadWalk, listings: frozenset[str], *, early: str | None = None, ask: bool = True
+) -> dict[str, Any]:
+    """The date's positions read: their Evidence prepared under the book's listings
+    (`CARRIED_LISTINGS`), then the Analysts' bundles for what is left to read, or the CRO's
+    when nothing is. A date briefed beside the book (`early`, its preparation) is read in its
+    own collection when its preparation is still the coverage, else in another (`again`).
+    Briefed beside the book, its bundles are assembled with no reading choice (`ask`)."""
     package = walk.inputs["strategy_package_id"]
     found = review_subject(walk.chain, _arguments(walk), package)
     if isinstance(found, dict):
@@ -468,41 +761,44 @@ def _date(walk: RoadWalk) -> dict[str, Any] | None:
     if found.readback.get("strategy_package_id") != package:
         return _subject_refused("the update is another strategy's")
     walk.state["found"] = found
-    held = _book_listings(walk)
-    if isinstance(held, dict):
-        return held
-    from .evidence_review_application import CARRIED_LISTINGS  # lazy: the date's Evidence
-
-    token = CARRIED_LISTINGS.set(held)  # the Evidence owner reuses only what the book read whole
+    token = CARRIED_LISTINGS.set(listings)  # the Evidence owner reuses only what the book read
     try:
         if (stopped := _preparation(walk)) is not None:
             return stopped
-        final = _prepared(walk, _date_root(walk))
+        again = early is not None and walk.state["ready"].prepared.get("task_id") != early
+        root = _date_root(walk, again=again)
+        final = _prepared(walk, root, ask=ask)
     finally:
         CARRIED_LISTINGS.reset(token)
+    marked = {"date_again": True} if again else {}
     review = (final.get("next_requests") or {}).get("review")
     if final.get("next_action") != "READ_EVIDENCE" or not isinstance(review, dict):
-        return final
+        return {**final, **marked}
     try:
         evidence = walk.chain.send("evidence", review)
         read = review_read(
             walk.chain,
-            walk.inputs["strategy_package_id"],
+            package,
             evidence,
             [],
             roles=set(),
-            root=_date_root(walk),
+            root=root,
             folders=[],
             cro_root=_cro_root(walk),
         )
     except LocalResearchClientError as error:
         return _refused(error)
-    return {"positions": found.subject, **read}  # the CRO judges the date's book: its selector
+    # the CRO judges the date's book: its selector
+    return {"positions": found.subject, **read, **marked}
 
 
 def _book_listings(walk: RoadWalk) -> frozenset[str] | dict[str, Any]:
-    """The listings the activated book held, as its Evidence preview names them; the answer that
-    stops the walk when it cannot be read."""
+    """The listings the activated book held, as its Evidence preview names them: as the briefs
+    kept them, else read again (a book with nothing to brief goes on in the walk that read it, a
+    checkpoint kept before the briefs kept them); the answer that stops the walk when it cannot
+    be read."""
+    if (kept := walk.held.get("book_listings")) is not None:
+        return frozenset(kept)
     book = book_of(walk.chain, str(walk.inputs["book_task_id"]))
     if isinstance(book, dict):
         return book
@@ -525,17 +821,22 @@ def _date_analyses(walk: RoadWalk) -> dict[str, Any] | None:
     if walk.held.get("cro_bundle") and not walk.held.get("analyst_bundles"):
         return _publication(walk)
     bundles = walk.held.get("analyst_bundles") or []
-    folders = [str(bundle["bundle_directory"]) for bundle in bundles]
-    if not folders or (answers := _received(walk, folders)) is None:
+    if not bundles:
         return {"status": WAITING}
-    return _continued_analyses(walk, _date_root(walk), bundles, answers)
+    answers, failed = _analyst_answers(walk, bundles)
+    if answers is None:
+        return failed if failed is not None else {"status": WAITING}
+    root = _date_root(walk, again=bool(walk.held.get("date_again")))
+    return _continued_analyses(walk, root, bundles, answers)
 
 
-def _prepared(walk: RoadWalk, root: Path) -> dict[str, Any]:
+def _prepared(walk: RoadWalk, root: Path, *, ask: bool = True) -> dict[str, Any]:
+    """The prepared review's answer, with the person's reading choice for its bundles; without
+    it (`ask`), assembled for a pool whose one choice its caller asks."""
     found: ReviewSubject = walk.state["found"]
     ready: ReviewPreparation = walk.state["ready"]
     try:
-        return review_prepared(
+        return (review_prepared if ask else review_assembled)(
             walk.chain,
             root=root,
             readback=found.readback,
@@ -562,6 +863,7 @@ _KEPT: Final = (
     "task_id",
     "lifecycle",
     "next_requests",
+    "source_ways",
 )
 """What a checkpoint keeps of the review's own answer: its kind's words, the Task it names and
 the requests it offers next (a published review's committee or activation)."""
@@ -581,6 +883,15 @@ def _correction(correction: Mapping[str, Any]) -> dict[str, Any]:
         if correction.get(key) is not None
     }
     return {**kept, "problems": problems}
+
+
+def _analyst_packs(bundles: list[dict[str, Any]]) -> list[list[str]]:
+    """The Analyst briefs' folders in the fewest packs their sizes allow, one Analyst a pack
+    reading its briefs one after another; a brief whose size is unknown has a pack alone."""
+    sizes = [int(bundle.get("analyst_tokens") or ANALYST_PACK_ROOM) for bundle in bundles]
+    return [
+        [str(bundles[at]["bundle_directory"]) for at in pack] for pack in pack_analyst_briefs(sizes)
+    ]
 
 
 def _refs(final: Mapping[str, Any]) -> dict[str, Any]:
@@ -606,11 +917,17 @@ def _refs(final: Mapping[str, Any]) -> dict[str, Any]:
         }
     if bundles := final.get("analyst_bundles"):
         refs["analyst_bundles"] = [
-            {key: bundle.get(key) for key in ("unit", "bundle_directory", "answer_file")}
+            {
+                key: bundle[key]
+                for key in ("unit", "bundle_directory", "answer_file", "analyst_parent", "date")
+                if key in bundle
+            }
             for bundle in bundles
         ]
         refs["answer_folders"] = [str(b.get("bundle_directory")) for b in bundles]
-        refs["analyst_shares"] = analyst_shares(refs["answer_folders"])
+        refs["analyst_packs"] = final.get("analyst_packs") or _analyst_packs(bundles)
+        if parent := next((b["analyst_parent"] for b in bundles if b.get("analyst_parent")), None):
+            refs["analyst_collection"] = str(Path(parent).parent)
     if isinstance(cro := final.get("cro_bundle"), dict):
         refs["cro_bundle"] = {
             key: cro[key]
@@ -618,6 +935,11 @@ def _refs(final: Mapping[str, Any]) -> dict[str, Any]:
             if key in cro
         }
         refs["answer_folders"] = [str(cro.get("bundle_directory"))]
+    if (listings := final.get("book_listings")) is not None:
+        refs["book_listings"] = list(listings)
+    for key in ("early_date_task", "date_again"):  # a date briefed beside the book
+        if final.get(key):
+            refs[key] = final[key]
     if receipts := final.get("receipts"):
         refs["receipts"] = list(receipts)
     if corrections := final.get("corrections"):
@@ -627,6 +949,37 @@ def _refs(final: Mapping[str, Any]) -> dict[str, Any]:
     if isinstance(stop := final.get("evidence_review"), dict):
         refs["stopped_at"] = stop.get("stopped_at")
     return refs
+
+
+HOLDINGS_DETAIL: Final = (
+    "Show the person `holdings` with `ask_now`'s question: the positions under review, as the "
+    "product reads them (their count, the largest by weight and the exits). "
+    + REVIEW_DETAIL["ASK_THE_PERSON_ONCE"]
+)
+"""The ask's instruction where the positions under review are read beside it."""
+
+_ANOTHER_PUBLICATION: Final = "product_host.evidence_review_update_publication_mismatch"
+"""The update's readback names another publication than the one its question asks about."""
+
+
+def _asked(chain: _HostChain, checkpoint: Mapping[str, Any]) -> dict[str, Any]:
+    """The positions a date's review asks the person about, beside the question: the update's
+    own summary (its basis, count and largest holdings) and its exits, read now from the
+    update's readback; a book's review names no update and adds nothing. A read the owner
+    refuses is shown as refused, and so is a readback of another publication than the one the
+    question names (a stopped update's earlier one, or a later one it published since): only
+    the asked publication's positions stand beside its question."""
+    selector = (checkpoint.get("book") or {}).get("review_selector") or {}
+    update = selector.get("update_task_id")
+    if checkpoint.get("next_action") != "ASK_THE_PERSON_ONCE" or not update:
+        return {}
+    read = chain.send("holdings", {"operation": "RESEARCH_UPDATE_READBACK", "task_id": update})
+    if outcome_of(read) == "OK" and read.get("review_selector") != selector:
+        read = {"status": "REFUSED", "failure_code": _ANOTHER_PUBLICATION}
+    if outcome_of(read) != "OK":
+        return {"holdings": {key: read.get(key) for key in ("status", "failure_code")}}
+    exits = [row["name"] for row in read.get("exit_rows") or ()]
+    return {"holdings": {**read["summary"], "exits": exits}, "detail": HOLDINGS_DETAIL}
 
 
 EVIDENCE_REVIEW = RoadSpec(
@@ -662,7 +1015,18 @@ EVIDENCE_REVIEW = RoadSpec(
         RoadStep(
             "briefs",
             "judgement",
-            ("AGENT_BUNDLE_PREPARE", "ANALYST_READS"),
+            (
+                "AGENT_BUNDLE_PREPARE",
+                "ANALYST_READS",
+                # a first use's date briefed beside the book (`_early_date`)
+                "STATUS",
+                "RESEARCH_UPDATE_READBACK",
+                "EVIDENCE_PREVIEW",
+                "EVIDENCE_PREPARE",
+                "RESULTS",
+                "REPORT",
+                "EVIDENCE",
+            ),
             _briefs,
             after=("preparation",),
         ),
@@ -728,18 +1092,30 @@ EVIDENCE_REVIEW = RoadSpec(
         ),
     ),
     way_on={
+        "agent_bundle.analyst_part_corrections_spent": "STOP",
         "task_control.queue_full": "WAIT_FOR_A_PLACE",
         "agent_bundle.admission_busy": "WAIT_FOR_THE_GATE",
         "alternative_evidence.preparation_superseded": "WALK_AGAIN",
     },
     walk=_chain,
     refs=_refs,
+    asked=_asked,
+    ended_folder_refusal=_ended_folder_refusal,
     late={"cro_directory": "analyses", "evidence_install": "evidence"},
-    handed={"update_task_id": ("book_task_id", "date")},  # a first use's, from the Host alone
-    owed={  # an install blocked for want of network: the person's allowance, read for its way
-        "evidence_review.workspace_network_not_allowed": {
-            "network": {"operation": "NETWORK_ACCESS"}
-        }
+    # New briefs take the update. Saved version-3 briefs could still be waiting for its handoff.
+    handed={"update_task_id": ("book_task_id", "briefs", "date")},
+    selectors=(
+        "strategy_package_id",
+        "update_task_id",
+        "evidence_as_of",
+        "preparation_binding_hash",
+    ),
+    owed={
+        code: {"network": {"operation": "NETWORK_ACCESS"}}
+        for code in (
+            "evidence_review.workspace_network_not_allowed",
+            "evidence_review.explicit_sec_network_consent_required",
+        )
     },
 )
 """The review as a road: its preparation, the Analysts' answers, the CRO's and the publication."""

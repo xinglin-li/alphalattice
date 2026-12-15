@@ -180,22 +180,22 @@ def test_preparation_tasks_release_market_selection_tables(tmp_path, monkeypatch
         history_start,
     )
 
-    lines, first = getsourcelines(market_snapshots._copy_selection)
+    lines, first = getsourcelines(market_snapshots._read_selection)
     line = next(i for i, body in enumerate(lines, first) if ".to_arrow_table()" in body)
     allocation = f"src/alphalattice/foundation/market_data_ops/storage/market_snapshots.py:{line}"
     ending_tables = []
     release = market_snapshots.release_selection_reads
 
-    def observe_release() -> None:
+    def observe_release(reader: object) -> None:
         ending_tables.append(
             [
                 (name, ref(table))
-                for bodies in market_snapshots._READ.values()
+                for bodies, _ in market_snapshots._READ.values()
                 for name, table in bodies.items()
                 if table.num_rows
             ]
         )
-        release()
+        release(reader)
 
     def check_end(live, task_id: UUID, kind: str) -> None:
         record = live.session.task_control_registry.task(task_id)
@@ -207,7 +207,10 @@ def test_preparation_tasks_release_market_selection_tables(tmp_path, monkeypatch
         (tables,) = ending_tables
         assert tables, f"market_selection.task_allocation_unobserved: {kind} {allocation}"
         alive = [name for name, table in tables if table() is not None]
-        assert not alive, f"market_selection.task_arrow_table_retained: {kind} {allocation} {alive}"
+        assert not alive, (
+            f"market_selection.task_arrow_table_retained: {kind} {allocation} {alive}"
+            + _holders(tables)  # read only on failure: a passing check keeps no reference
+        )
         ending_tables.clear()
 
     monkeypatch.setattr(market_snapshots, "release_selection_reads", observe_release)
@@ -238,6 +241,99 @@ def test_preparation_tasks_release_market_selection_tables(tmp_path, monkeypatch
             check_end(live, UUID(str(sent["task_id"])), training.task_kind)
 
 
+def _holders(tables: list[tuple[str, Any]]) -> str:
+    """What keeps each table alive at a failed ending check, read only when the check fails.
+
+    A pyarrow Table, and a tuple or dict holding only such values, is not tracked by the
+    collector, so `gc.get_referrers` cannot see its holder. Each tracked object is searched
+    downward through those untracked containers, and each holder's referrers are followed up
+    to a module global, a frame or a class; one holder of several tables (a projection's
+    mapping) is named for each. Then the threads whose stacks hold a table, and whether each
+    table is still alive once the others die or 2 s pass, and after `gc.collect`. Each table
+    keeps its own lines, at most four, so a bound never hides one."""
+    import gc
+    import sys
+    import types
+    from threading import Event
+    from threading import enumerate as threads
+    from weakref import finalize
+
+    own = {id(frame) for frame in _stack(sys._getframe())}
+    # ids only: a strong reference here would keep a table alive through the later checks
+    targets = {id(ref()): f"#{i} {name}" for i, (name, ref) in enumerate(tables) if ref()}
+    found: dict[int, list[str]] = {target: [] for target in targets}
+
+    def inside(obj: object, depth: int) -> set[int]:
+        hits = set()
+        for inner in gc.get_referents(obj):
+            if id(inner) in targets:
+                hits.add(id(inner))
+            elif depth and type(inner) in (tuple, list, dict, set) and not gc.is_tracked(inner):
+                hits |= inside(inner, depth - 1)
+        return hits
+
+    def named(obj: object) -> str:
+        if isinstance(obj, types.FrameType):
+            return f"frame {obj.f_code.co_name} {obj.f_code.co_filename}:{obj.f_lineno}"
+        module = next((m for m, v in list(sys.modules.items()) if vars(v) is obj), None)
+        return f"module {module}" if module else type(obj).__qualname__
+
+    objects = gc.get_objects()  # read once; never a holder in a chain
+
+    def chain(obj: object) -> list[str]:
+        path, seen = [named(obj)], own | {id(obj), id(objects)}
+        for _ in range(6):
+            if path[-1].startswith(("module", "frame")):
+                break
+            up = [r for r in gc.get_referrers(obj) if id(r) not in seen]
+            seen.add(id(up))  # this search's own list, never a holder
+            if not up:
+                break
+            obj = next((r for r in up if named(r).startswith("module")), up[0])
+            seen.add(id(obj))
+            path.append(named(obj))
+        return path
+
+    for obj in objects:
+        hits = set() if id(obj) in own else {t for t in inside(obj, 4) if len(found[t]) < 4}
+        line = " <- ".join(chain(obj)) if hits else ""
+        for target in hits:
+            found[target].append(f"held by {line}")
+    objects.clear()  # it holds every tracked object: a cycle must be free to die below
+    obj = None
+
+    def stacks() -> None:  # its frames end with it, before either liveness reading
+        names = {thread.ident: thread.name for thread in threads()}
+        for ident, frame in sys._current_frames().items():
+            for f in _stack(frame):
+                for target in {id(v) for v in list(f.f_locals.values())} & found.keys():
+                    where = f"{f.f_code.co_name} {f.f_code.co_filename}:{f.f_lineno}"
+                    found[target].append(f"thread {names.get(ident)} frame {where}")
+
+    stacks()
+    dead, live = Event(), [ref for _, ref in tables if ref() is not None]
+    for ref in live:
+        if (table := ref()) is not None:
+            finalize(table, lambda: live.pop() if len(live) > 1 else dead.set())
+    table = None
+    dead.wait(2)  # the step itself: every table's death, bounded at 2 s
+    later = [name for name, ref in tables if ref() is not None]
+    gc.collect()
+    collected = [name for name, ref in tables if ref() is not None]
+    return (
+        "".join(f"\n{targets[t]}: {lines or ['no tracked holder']}" for t, lines in found.items())
+        + f"\nalive after up to 2 s: {later}\nalive after gc.collect: {collected}"
+    )
+
+
+def _stack(frame: Any) -> list[Any]:
+    frames = []
+    while frame is not None:
+        frames.append(frame)
+        frame = frame.f_back
+    return frames
+
+
 _KINDS = {"factor": "factor.screening-development", "risk": "risk.covariance-development"}
 _KINDS["alpha"] = "alpha.model-development"
 
@@ -252,7 +348,8 @@ _KINDS["alpha"] = "alpha.model-development"
         (("risk", "alpha"), True, ("CANCELLED", "SUCCEEDED"), None),
         (("risk", "alpha"), False, ("SUCCEEDED", "SUCCEEDED"), "os"),
         (("risk", "alpha"), False, ("SUCCEEDED", "SUCCEEDED"), 8_200_000_000),
-        (("risk", "alpha"), True, ("SUCCEEDED", "SUCCEEDED"), 6_900_000_000),
+        (("risk", "alpha"), False, ("SUCCEEDED", "SUCCEEDED"), 7_840_000_000),
+        (("risk", "alpha"), True, ("SUCCEEDED", "SUCCEEDED"), 5_500_000_000),
     ],
     ids=[
         "two-beside",
@@ -262,6 +359,7 @@ _KINDS["alpha"] = "alpha.model-development"
         "a-cancel",
         "memory",
         "memory-tree-full",
+        "memory-tree-unreserved-growth",
         "memory-tree-room",
     ],
 )
@@ -291,9 +389,16 @@ def test_the_host_runs_two_studies_at_once_within_the_budget(
     expected_fit_threads = {"risk-beside-alpha": 1, "alpha-after-alpha": 4}.get(case)
     if held == "os":
         monkeypatch.setattr(application_session, "resident_memory_pressure", lambda: True)
-    if isinstance(held, int):  # 8.2 GB held leaves no room in 10 GB; pc1's 6.9 GB leaves it
+    if isinstance(held, int):
+        # Each study reserves 2 GiB of the 10 GB tree: 8.2 GB held leaves none; r24's 7.84 GB
+        # left room for one join but not for both studies' growth; 5.5 GB leaves it for both.
         monkeypatch.setattr(application_session, "resident_memory_pressure", lambda: False)
-        monkeypatch.setattr(application_session, "tree_reading", lambda _: {"private_bytes": held})
+        reading = {"private_bytes": held, "kinds": {}, "unlabelled": [], "unread": []}
+        monkeypatch.setattr(application_session, "memory_reading", lambda: reading)
+        # These Tasks are studies to the Host's hooks (`study`), so they reserve a study's bytes;
+        # not raising keeps the case runnable on a source without reservations.
+        reserved = {_Study.command_kind: 2 * 1024**3}
+        monkeypatch.setattr(application_session, "TREE_RESERVATIONS", reserved, raising=False)
         monkeypatch.setattr(
             application_session.spawn,
             "tree_memory",
@@ -411,8 +516,8 @@ def test_the_host_runs_two_studies_at_once_within_the_budget(
         assert ("memory admits none beside them: available memory" in lines[1]["reason"]) == (
             case == "memory"
         )
-        assert ("the Host's tree holds 8200000000" in lines[1]["reason"]) == (
-            case == "memory-tree-full"
+        assert ("after a release, as the Host's tree may reach" in lines[1]["reason"]) == (
+            case.startswith("memory-tree")
         )
         return
     # Either task can observe the other after both have started; the barrier above
@@ -585,16 +690,26 @@ def test_studies_other_than_alpha_and_the_install_may_run_beside_others() -> Non
     assert Experiments.risk_returns(writer, risk.task_id, "another-input") is None
 
 
-_PRELOADED_INSIDE = """import json
+_PRELOADED_INSIDE = """import contextlib, json
 import numpy  # numpy's BLAS is loaded before any scope opens
 from alphalattice.capabilities.domain_contracts.environment import (
     numerical_thread_limit, numerical_thread_pools)
-def pools(): return sorted((p["internal_api"], p["num_threads"]) for p in numerical_thread_pools())
+from alphalattice.kernel.resources import numerical
+from alphalattice.kernel.resources.numerical import _scipy_blas
+loads, override = [], numerical.native_override
+@contextlib.contextmanager
+def watched(change):  # SciPy's load override: held under the scope lock, by one owner
+    loads.append(numerical._LIMITS_LOCK.locked())
+    with override(change):
+        yield
+numerical.native_override = watched
+def pools(): return sorted((p["internal_api"], _scipy_blas(p["filepath"]), p["num_threads"])
+                           for p in numerical_thread_pools())
 with numerical_thread_limit(2, preload_models=False):  # loads SciPy's BLAS, not OpenMP
     outer = pools()
     with numerical_thread_limit(3):  # its preload loads scikit-learn's OpenMP inside the scope
         inner = pools()
-print(json.dumps({"outer": outer, "inner": inner}))
+print(json.dumps({"outer": outer, "inner": inner, "after": pools(), "loads": loads}))
 """
 
 
@@ -606,6 +721,7 @@ print(json.dumps({"outer": outer, "inner": inner}))
         pytest.param("preloaded-inside", id="a-nested-scopes-preload-is-held"),
         pytest.param("blas-inside", id="a-blas-pool-loaded-inside-is-refused"),
         pytest.param("refused-at-close", id="a-discovery-refused-at-close-still-restores"),
+        pytest.param("no-pools", id="a-nested-scope-over-no-reported-pool-opens"),
     ],
 )
 def test_thread_limits_closing_out_of_order_never_leave_an_open_scope_unlimited(
@@ -618,17 +734,23 @@ def test_thread_limits_closing_out_of_order_never_leave_an_open_scope_unlimited(
     def counts() -> list[int]:
         return [pool["num_threads"] for pool in numerical_thread_pools()]
 
-    if case in {"blas-inside", "refused-at-close"}:  # a stubbed pool report through the owner
-        pools = [{"user_api": "blas", "filepath": "preloaded-blas"}]
+    if case in {"blas-inside", "refused-at-close", "no-pools"}:  # a stubbed pool report
+        pools = [] if case == "no-pools" else [{"user_api": "blas", "filepath": "preloaded-blas"}]
         limited: list[tuple[list[str], int]] = []
         restored: list[int] = []
 
-        class View:  # the owner's pool view: what it reports and what it limits
+        class View:  # the owner's pool view: what it reports, selects and limits
+            def __init__(self, held: list[dict] | None = None) -> None:
+                self.held = held
+
             def info(self) -> list[dict]:
-                return list(pools)
+                return list(pools if self.held is None else self.held)
+
+            def select(self, filepath: list[str]) -> View:
+                return View([pool for pool in self.info() if pool["filepath"] in filepath])
 
             def limit(self, limits: int) -> View:
-                limited.append((sorted(pool["filepath"] for pool in pools), limits))
+                limited.append((sorted(pool["filepath"] for pool in self.info()), limits))
                 return self
 
             def restore_original_limits(self) -> None:
@@ -641,6 +763,14 @@ def test_thread_limits_closing_out_of_order_never_leave_an_open_scope_unlimited(
 
         owner = "alphalattice.kernel.resources.numerical"
         monkeypatch.setattr(f"{owner}._thread_pool_controller", read)
+    if case == "no-pools":  # macOS's Accelerate: the outer scope holds nothing, the inner opens
+        with (
+            numerical_thread_limit(2, preload_models=False),
+            numerical_thread_limit(3, preload_models=False),
+        ):
+            pass
+        assert limited == []
+        return
     if case == "refused-at-close":  # the close's discovery refuses: its setting is still undone
         with pytest.raises(RuntimeError, match="unavailable"), numerical_thread_limit(1):
             pass
@@ -668,8 +798,16 @@ def test_thread_limits_closing_out_of_order_never_leave_an_open_scope_unlimited(
         )
         assert probe.returncode == 0, probe.stdout + probe.stderr
         read = json.loads(probe.stdout)
-        assert "openmp" not in dict(read["outer"]) and "openmp" in dict(read["inner"])
-        assert {threads for _, threads in read["inner"]} == {2}, read
+        assert read["loads"] == [True], read  # SciPy loaded once, under the scope lock
+        apis = {scope: {api for api, _, _ in read[scope]} for scope in ("outer", "inner")}
+        assert "openmp" not in apis["outer"] and "openmp" in apis["inner"]
+        # SciPy's own BLAS copy stays at one thread; every other pool holds the inner limit.
+        # Where SciPy links a BLAS threadpoolctl does not report (macOS's Accelerate) there is
+        # no copy to read, so its set is empty there and {1} wherever it is seen.
+        assert {threads for _, scipy, threads in read["inner"] if not scipy} == {2}, read
+        assert {threads for _, scipy, threads in read["inner"] if scipy} <= {1}, read
+        # ... and it loaded at one: the closed scopes restore it to its load width, still one.
+        assert {threads for _, scipy, threads in read["after"] if scipy} <= {1}, read
         return
 
     def fitted_once() -> None:  # a Host thread that ran one fit and stays alive
@@ -945,3 +1083,205 @@ def _crash_case(tmp_path: Path) -> None:
 )
 def test_execution_admits_tasks_in_their_lane_within_the_grant(tmp_path: Path, case) -> None:
     case(tmp_path)
+
+
+@pytest.mark.proves("execution.a_running_task_gives_way_to_the_dailys_task_at_its_work_boundary")
+@pytest.mark.parametrize(
+    "memory",
+    [
+        "admits",
+        "refuses at the boundary",
+        "budget unread when sent",
+        "budget unread at the boundary",
+        "reading unread when sent",
+        "reading unread at the boundary",
+    ],
+)
+def test_a_running_task_gives_its_cores_to_the_dailys_task_at_its_work_boundary(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, memory: str
+) -> None:
+    """requirement: a follower submits a Task through the Host and, while it holds the whole
+    grant, the Daily's Task: the Daily takes the cores when that Task's running stage ends,
+    not at its end, unless memory, or a Host tree budget or reading it cannot read, refuses."""
+    from alphalattice.control.product_host.composition import application_session
+
+    # Memory admits the Daily when it is sent; "refuses" turns it away at the holder's boundary.
+    pressure = iter([False] + [memory == "refuses at the boundary"] * 8)
+    monkeypatch.setattr(application_session, "resident_memory_pressure", lambda: next(pressure))
+    # An unread budget or reading from the start, or from when the Daily waits for its cores.
+    unread = [memory.endswith("when sent")]
+
+    def tree_memory(kind: str) -> SimpleNamespace:
+        if kind == "host" and unread[0] and memory.startswith("budget"):
+            raise ValueError("spawn.tree_memory_budget_invalid: host")
+        budget = 10_000_000_000 if kind == "host" and memory.startswith("reading") else None
+        return SimpleNamespace(budget_bytes=budget)
+
+    reading = {"private_bytes": 1, "kinds": {}, "unlabelled": [], "unread": []}
+    monkeypatch.setattr(application_session.spawn, "tree_memory", tree_memory)
+    monkeypatch.setattr(
+        application_session, "memory_reading", lambda: None if unread[0] else reading
+    )
+    monkeypatch.setattr(
+        application_session,
+        "lease_rank",
+        lambda task: "daily" if task.input.payload["salt"] == "daily" else "ordinary",
+    )
+    _places(tmp_path / "runtime", "2")
+    execution.CpuBudgetStore(tmp_path / "runtime").write(4, chosen_by="HUMAN", chosen_at=NOW)
+    evidence_runs, go, daily_waits = Event(), Event(), Event()
+    stages: list[str] = []
+    granted: dict[Any, int] = {}
+
+    class Stages(FixtureTaskAdapter):
+        def execute_stage(self, *, task, execution, work_item):
+            salt = task.input.payload["salt"]
+            stages.append(f"{salt}:{work_item.stage_id}")
+            if salt == "evidence" and work_item.stage_id == "resolve_inputs":
+                evidence_runs.set()
+                assert go.wait(60)
+            return super().execute_stage(task=task, execution=execution, work_item=work_item)
+
+    wait_for, grant = TASK_LEASES._turn.wait_for, TASK_LEASES._leases.grant
+
+    def waiting(predicate):
+        if any(waiter.rank == "daily" for waiter in TASK_LEASES._waiting):
+            unread[0] = unread[0] or memory.endswith("at the boundary")
+            daily_waits.set()
+        return wait_for(predicate)
+
+    def debit(holder, amount):  # the Evidence stages done when each grant is given
+        granted.setdefault(holder, sum(stage.startswith("evidence:") for stage in stages))
+        return grant(holder, amount)
+
+    monkeypatch.setattr(TASK_LEASES._turn, "wait_for", waiting)
+    monkeypatch.setattr(TASK_LEASES._leases, "grant", debit)
+    with WorkspaceApplicationSession.acquire(tmp_path) as session:
+        registry = session.task_control_registry
+        registry.overlapping = lambda task: task.input.payload["salt"] == "daily"
+        registry.beside = lambda first, second: True
+        dispatcher = LocalBackgroundDispatcher(
+            registry, version_moved_error=TaskTransitionRejected, workers=lambda: 2
+        )
+        registry.started = dispatcher.drive_waiting
+        try:
+            sent = [dispatcher.submit(_Study(session, "evidence", Stages())).task_id]
+            assert evidence_runs.wait(60)  # it holds the whole grant, alone
+            sent.append(dispatcher.submit(_Study(session, "daily", Stages())).task_id)
+            assert daily_waits.wait(60)  # the Daily waits for cores behind it
+            go.set()
+            dispatcher.drain_for_tests()
+            assert [registry.task(task_id).lifecycle.value for task_id in sent] == [
+                "SUCCEEDED",
+                "SUCCEEDED",
+            ]
+        finally:
+            go.set()
+            dispatcher.close()
+    assert granted[sent[1]] == (1 if memory == "admits" else 2)
+    assert sorted(stages) == sorted(
+        f"{salt}:{stage}"
+        for salt in ("evidence", "daily")
+        for stage in ("resolve_inputs", "publish_result")
+    )
+    assert TASK_LEASES.holders() == ()
+
+
+@pytest.mark.proves("execution.a_running_task_gives_way_to_the_dailys_task_at_its_work_boundary")
+def test_a_stop_while_a_task_waits_at_its_work_boundary_starts_no_further_stage(
+    tmp_path: Path,
+) -> None:
+    """requirement: the Host's stop that comes while a Task waits at its work boundary for its
+    cores is read after they are back, before any further stage starts; the stage it finished
+    is kept for recovery."""
+    from alphalattice.capabilities.domain_contracts.host_stop import host_stop_scope
+    from alphalattice.control.task_control.runner import TaskControlRunner
+
+    registry = DuckDbTaskControlRegistry(
+        resolve_task_control_database(tmp_path), gate=WorkspaceMutationGate()
+    )
+    envelope, goal, plan = task_contract(salt="parked-stop")
+    task = registry.admit(input_envelope=envelope, goal=goal, plan=plan, observed_at=NOW).record
+    stopping, boundaries = Event(), []
+
+    def boundary() -> None:  # the second boundary, between the stages, parks while the stop comes
+        boundaries.append(len(boundaries))
+        if len(boundaries) == 2:
+            stopping.set()
+
+    adapter = FixtureTaskAdapter()
+    runner = TaskControlRunner(
+        registry=registry,
+        adapters={adapter.task_kind: adapter},
+        runtime_path=str(tmp_path / "task-runtime.sqlite"),
+        clock=lambda: NOW,
+        heartbeat_seconds=0.01,
+        work_boundary=boundary,
+    )
+    try:
+        with host_stop_scope(stopping.is_set):
+            stopped = runner.run_next()
+    finally:
+        runner.close()
+    assert stopped is not None and stopped.lifecycle is TaskLifecycle.RECOVERY_REQUIRED
+    assert adapter.executed == ["resolve_inputs"] and boundaries == [0, 1]
+    assert registry.safe_projection(task.task_id).verified_stage_count == 1
+
+
+@pytest.mark.proves("execution.a_running_task_gives_way_to_the_dailys_task_at_its_work_boundary")
+def test_a_task_reaches_its_work_boundary_only_with_no_item_in_flight(tmp_path: Path) -> None:
+    """requirement: a Task running two items at once meets its work boundary only when neither
+    is in flight, so it never hands back cores a sibling item still uses."""
+    from alphalattice.control.task_control.contracts import ResearchPlan
+    from alphalattice.control.task_control.runner import TaskControlRunner
+    from tests.workspace_task_runner.task_control_support import work_item
+
+    registry = DuckDbTaskControlRegistry(
+        resolve_task_control_database(tmp_path), gate=WorkspaceMutationGate()
+    )
+    envelope, goal, plan = task_contract(salt="siblings")
+    plan = ResearchPlan.create(  # two independent items, run at once
+        goal_hash=goal.goal_hash,
+        workflow_definition_hash=plan.workflow_definition_hash,
+        verifier_catalog_hash=plan.verifier_catalog_hash,
+        work_items=(
+            plan.work_items[0],
+            work_item("publish_result", required=("screening_report",)),
+        ),
+    )
+    registry.admit(input_envelope=envelope, goal=goal, plan=plan, observed_at=NOW)
+    claimed, collected, at_boundary = [], [], []
+    both_started = Barrier(2, timeout=30)
+
+    class Siblings(FixtureTaskAdapter):
+        def concurrent_work_items(self, _task):
+            return 2
+
+        def execute_stage(self, *, task, execution, work_item):
+            both_started.wait()  # the two items are in flight together
+            return super().execute_stage(task=task, execution=execution, work_item=work_item)
+
+    heartbeat = registry.heartbeat
+
+    def collect(**kwargs):  # the runner's step records each item it collects with a heartbeat
+        collected.append(kwargs)
+        return heartbeat(**kwargs)
+
+    registry.heartbeat = collect
+    adapter = Siblings()
+    runner = TaskControlRunner(
+        registry=registry,
+        adapters={adapter.task_kind: adapter},
+        runtime_path=str(tmp_path / "task-runtime.sqlite"),
+        clock=lambda: NOW,
+        heartbeat_seconds=0.01,
+        width=2,
+        stage_gate=lambda _task: claimed.append(_task) and None,  # asked as each item is claimed
+        work_boundary=lambda: at_boundary.append(len(claimed) - len(collected)),
+    )
+    try:
+        done = runner.run_next()
+    finally:
+        runner.close()
+    assert done is not None and done.lifecycle is TaskLifecycle.SUCCEEDED
+    assert len(claimed) == 2 and at_boundary and at_boundary == [0] * len(at_boundary)

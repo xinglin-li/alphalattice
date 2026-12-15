@@ -21,6 +21,8 @@ own thread, so a filing cut short after its record is recovered on retry, never 
 SUBMISSION_DEADLINE: ContextVar[float | None] = ContextVar(
     "answer_submission_deadline", default=None
 )
+ANALYST_PART_ANSWERS: ContextVar[tuple[str, ...]] = ContextVar("analyst_part_answers", default=())
+"""The road's checked part records for the combined submission it is filing now."""
 
 
 class AnswerTurnBusy(Exception):

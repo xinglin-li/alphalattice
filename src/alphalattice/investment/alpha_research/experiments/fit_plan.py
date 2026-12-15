@@ -20,6 +20,7 @@ from alphalattice.capabilities.alpha_modeling.contracts import (
     BoundAlphaTrainingInput,
     alpha_model_array_content_hash,
 )
+from alphalattice.capabilities.domain_contracts.bounded_memo import stage_axis_digest, stage_digests
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
 from alphalattice.kernel.identity import BLAKE3_PATTERN
 
@@ -88,11 +89,13 @@ class AlphaModelFitPlan(_Contract):
 
     @model_validator(mode="after")  # type: ignore[untyped-decorator]
     def validate_identity(self) -> Self:
+        """Check the sealed fit identity and its exact training partitions."""
         if (
             self.ordered_feature_ids != tuple(dict.fromkeys(self.ordered_feature_ids))
             or self.outer_training_sessions != tuple(sorted(set(self.outer_training_sessions)))
             or self.outer_training_session_count != len(self.outer_training_sessions)
-            or self.outer_training_sessions_hash != canonical_hash(self.outer_training_sessions)
+            or self.outer_training_sessions_hash
+            != stage_axis_digest("alpha-fit-training", self.outer_training_sessions)
             or self.fit_plan_hash
             != canonical_hash(self.model_dump(mode="json", exclude={"fit_plan_hash"}))
         ):
@@ -201,6 +204,7 @@ def resolve_alpha_model_fit_protocol(
     return protocol
 
 
+@stage_digests(use_current=True)
 def build_alpha_model_fit_plan(
     *,
     fold: AlphaFoldArrays,
@@ -222,7 +226,12 @@ def build_alpha_model_fit_plan(
         or training_input.ordered_feature_ids != fold.ordered_factor_ids
         or domain.adapter_id != numerical_binding.adapter_id
         or fold.commitment.train_session_count != len(fold.training_sessions)
-        or fold.commitment.train_sessions_hash != canonical_hash(fold.training_sessions)
+        or fold.commitment.train_sessions_hash
+        != (
+            training_sessions_hash := stage_axis_digest(
+                "alpha-fit-training", fold.training_sessions
+            )
+        )
         or fold.training_input_binding.training_row_axis_hash
         != _row_axis_hash(fold.training_row_sessions, fold.training_listing_ids)
         or (
@@ -239,7 +248,7 @@ def build_alpha_model_fit_plan(
         "numerical_binding_hash": numerical_binding.numerical_binding_hash,
         "ordered_feature_ids": fold.ordered_factor_ids,
         "outer_training_sessions": fold.training_sessions,
-        "outer_training_sessions_hash": canonical_hash(fold.training_sessions),
+        "outer_training_sessions_hash": training_sessions_hash,
         "outer_training_session_count": len(fold.training_sessions),
     }
     if not nested_required:

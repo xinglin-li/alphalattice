@@ -1,0 +1,153 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "alpha_research.campaign_decision_policy",
+   "predecessor": "blake3:b3e38f81b76322e3d5259e51fe5b88ff4cacc0ac2c6b3b692bb7b9a2be317efe",
+   "successor": "blake3:56a28e3809c6a2c9663877589ef4fd6d6d53867d5e9083ace528990e64000170",
+   "change": "Strategy preparation reads panel coverage in one pass",
+   "reason": "Strategy preparation reads the factor panel's listing axis and calendar from one proved read instead of two; every stored result reads the same, and results recorded before the change stay current (carried across composition on bab1f06a76c74aa6fb819df800db8d8c697d3aa0)"
+  },
+  {
+   "role": "alpha_research.model_lifecycle_replay",
+   "predecessor": "blake3:62d92392249d2f3b2f58cb79ccd374fddcce8310a6cdf88f1c627882d9230e94",
+   "successor": "blake3:ee40ed84d3bccad5dceb984ee64d3d9bfae9dc4e1e71a8bb267891c873a5a255",
+   "change": "Strategy preparation reads panel coverage in one pass",
+   "reason": "Strategy preparation reads the factor panel's listing axis and calendar from one proved read instead of two; every stored result reads the same, and results recorded before the change stay current (carried across composition on bab1f06a76c74aa6fb819df800db8d8c697d3aa0)"
+  },
+  {
+   "role": "factor_research.review_decision_policy",
+   "predecessor": "blake3:12749bd6d9acf07191d65b198e227c0638aa8c2b6ddd6ea5fb7769ac8453e090",
+   "successor": "blake3:38490f5f5633041cbbd79c405395e8a120f966bc04f6b6cfd4a2a441f7669905",
+   "change": "Strategy preparation reads panel coverage in one pass",
+   "reason": "Strategy preparation reads the factor panel's listing axis and calendar from one proved read instead of two; every stored result reads the same, and results recorded before the change stay current (carried across composition on bab1f06a76c74aa6fb819df800db8d8c697d3aa0)"
+  },
+  {
+   "role": "portfolio_strategy_lab.public_path",
+   "predecessor": "blake3:b6879be76ef4261f59a2a0d751f1abb6618ac09cf50a2886c6114842cc65e782",
+   "successor": "blake3:d169aba8bdc1398b14d973d857d0b2884d0fc672d0be8cd6e87f3a6a75fd072d",
+   "change": "Strategy preparation reads panel coverage in one pass",
+   "reason": "Strategy preparation reads the factor panel's listing axis and calendar from one proved read instead of two; every stored result reads the same, and results recorded before the change stay current (carried across composition on bab1f06a76c74aa6fb819df800db8d8c697d3aa0)"
+  },
+  {
+   "role": "product_host.conditional_decision_advancement",
+   "predecessor": "blake3:93ef2e0ad420635511c923cd6601386d9b431d0641d92a3add2046e85d7cf6aa",
+   "successor": "blake3:2bb4bbe50bf5b5d703c36939653b41081cbd1e5e2627a98dacbf6c7ec3fee186",
+   "change": "Strategy preparation reads panel coverage in one pass",
+   "reason": "Strategy preparation reads the factor panel's listing axis and calendar from one proved read instead of two; every stored result reads the same, and results recorded before the change stay current (carried across composition on bab1f06a76c74aa6fb819df800db8d8c697d3aa0)"
+  },
+  {
+   "role": "product_host.portfolio_updates",
+   "predecessor": "blake3:e5db88039df9b091b7b8144a77c89c3d4ea8f27d94228b1b9c213cbc3164e330",
+   "successor": "blake3:1e9b1eb13f149d97ad5861a220288806578dda656b995eb366eb1ce054844bf8",
+   "change": "Strategy preparation reads panel coverage in one pass",
+   "reason": "Strategy preparation reads the factor panel's listing axis and calendar from one proved read instead of two; every stored result reads the same, and results recorded before the change stay current (carried across composition on bab1f06a76c74aa6fb819df800db8d8c697d3aa0)"
+  },
+  {
+   "role": "product_host.research_component_training_input",
+   "predecessor": "blake3:c2553d109faa75e382fec2373a3d42884362760c9b06ec01b8298e483c9dbf20",
+   "successor": "blake3:b51cedf4d5d0670e6d1912fb2f03d45b99fc5ea0e74f42f112ca7b6dd85bf10b",
+   "change": "Strategy preparation reads panel coverage in one pass",
+   "reason": "Strategy preparation reads the factor panel's listing axis and calendar from one proved read instead of two; every stored result reads the same, and results recorded before the change stay current (carried across composition on bab1f06a76c74aa6fb819df800db8d8c697d3aa0)"
+  },
+  {
+   "role": "product_host.research_feature_materialization",
+   "predecessor": "blake3:e1afefc8ccf5a5cb2f8734b34b653412458d7ef2d83dd2a3f6b69fbfc63be764",
+   "successor": "blake3:73cb4e142622977bab3522c15d3920486ac029cdd7dffbfcb7073f63608b0b8c",
+   "change": "Strategy preparation reads panel coverage in one pass",
+   "reason": "Strategy preparation reads the factor panel's listing axis and calendar from one proved read instead of two; every stored result reads the same, and results recorded before the change stay current (carried across composition on bab1f06a76c74aa6fb819df800db8d8c697d3aa0)"
+  },
+  {
+   "role": "product_host.research_feature_materialization.prepared",
+   "predecessor": "blake3:5c51f65d1b48a3e63f3d4edf66dcdb2ad9e8b24aee3135cfd17ee4e3311760ed",
+   "successor": "blake3:7d9af5eba20dd4c5bd9d7648c2a9303602b82671da587b7437d784ee9eb3d00f",
+   "change": "Strategy preparation reads panel coverage in one pass",
+   "reason": "Strategy preparation reads the factor panel's listing axis and calendar from one proved read instead of two; every stored result reads the same, and results recorded before the change stay current (carried across composition on bab1f06a76c74aa6fb819df800db8d8c697d3aa0)"
+  },
+  {
+   "role": "product_host.research_feature_source_projection",
+   "predecessor": "blake3:cfbf8dcd790c3a0184d8a3fe5875b3a362acab02a1dea17062f957a9735029e4",
+   "successor": "blake3:75134f1137367b5d0a00d2181dc78195e8762210573709ba610c8de61d3b9f3a",
+   "change": "Strategy preparation reads panel coverage in one pass",
+   "reason": "Strategy preparation reads the factor panel's listing axis and calendar from one proved read instead of two; every stored result reads the same, and results recorded before the change stay current (carried across composition on bab1f06a76c74aa6fb819df800db8d8c697d3aa0)"
+  },
+  {
+   "role": "product_host.research_input_materializer",
+   "predecessor": "blake3:b9eafb7e8347f9ce581f6c524a6eef677770b7dde448dbef30f4fbd044c88783",
+   "successor": "blake3:5c8dec388739eda9f0f93e50b9939695a26de1531668eceae21a75b03c9ba453",
+   "change": "Strategy preparation reads panel coverage in one pass",
+   "reason": "Strategy preparation reads the factor panel's listing axis and calendar from one proved read instead of two; every stored result reads the same, and results recorded before the change stay current (carried across composition on bab1f06a76c74aa6fb819df800db8d8c697d3aa0)"
+  },
+  {
+   "role": "product_host.research_strategy_preparation",
+   "predecessor": "blake3:fb33b3e67de57cd6d3862c41f63f0fecd3e7b1fc5e6bf59bda64510fd4e98513",
+   "successor": "blake3:0fcb5786b6c67c80f809428ec8fb33316150e0d25d7fee173cc44c39c151cb83",
+   "change": "Strategy preparation reads panel coverage in one pass",
+   "reason": "Strategy preparation reads the factor panel's listing axis and calendar from one proved read instead of two; every stored result reads the same, and results recorded before the change stay current (carried across composition on bab1f06a76c74aa6fb819df800db8d8c697d3aa0)"
+  },
+  {
+   "role": "product_host.strategy_calibration",
+   "predecessor": "blake3:68658e66b64492a8111796f1da8e78fa4607225ff93087bb790a96ba4746318f",
+   "successor": "blake3:64bf03dd8fdc7bb3b747c0888f924d5dceb797dd0dd99e86a9534b6997ba6107",
+   "change": "Strategy preparation reads panel coverage in one pass",
+   "reason": "Strategy preparation reads the factor panel's listing axis and calendar from one proved read instead of two; every stored result reads the same, and results recorded before the change stay current (carried across composition on bab1f06a76c74aa6fb819df800db8d8c697d3aa0)"
+  },
+  {
+   "role": "product_host.strategy_scoring",
+   "predecessor": "blake3:aa8ae2586ef7babdb2b341826f72ebce70bcdaf4d43fc9d98b64920a179fef41",
+   "successor": "blake3:6dd8634e921930cece897628e841672576cdde698726bff928d07b9a1cdc779c",
+   "change": "Strategy preparation reads panel coverage in one pass",
+   "reason": "Strategy preparation reads the factor panel's listing axis and calendar from one proved read instead of two; every stored result reads the same, and results recorded before the change stay current (carried across composition on bab1f06a76c74aa6fb819df800db8d8c697d3aa0)"
+  },
+  {
+   "role": "product_host.workspace_preparation",
+   "predecessor": "blake3:33d26a3699b4542a8a88507b55da0bdb0d3d0bef42f84628ab1bc8753b4a64d6",
+   "successor": "blake3:591672526f2a0655908bb86f0d32833e85945244a564f1f44f32e13ecb9a7c00",
+   "change": "Strategy preparation reads panel coverage in one pass",
+   "reason": "Strategy preparation reads the factor panel's listing axis and calendar from one proved read instead of two; every stored result reads the same, and results recorded before the change stay current (carried across composition on bab1f06a76c74aa6fb819df800db8d8c697d3aa0)"
+  },
+  {
+   "role": "research_experiment.alpha.model-development.implementation",
+   "predecessor": "blake3:fbfac3cbd01a3e38aa9948c57cc8112a9e35b4b8dd969285231cfc9db012cf23",
+   "successor": "blake3:2df7b59a022a8b5816eeca53550bd2c4fa6b1849650f8254ba204d636abf234a",
+   "change": "Strategy preparation reads panel coverage in one pass",
+   "reason": "Strategy preparation reads the factor panel's listing axis and calendar from one proved read instead of two; every stored result reads the same, and results recorded before the change stay current (carried across composition on bab1f06a76c74aa6fb819df800db8d8c697d3aa0)"
+  },
+  {
+   "role": "research_experiment.alpha.model-development.lifecycle.implementation",
+   "predecessor": "blake3:fbfac3cbd01a3e38aa9948c57cc8112a9e35b4b8dd969285231cfc9db012cf23",
+   "successor": "blake3:2df7b59a022a8b5816eeca53550bd2c4fa6b1849650f8254ba204d636abf234a",
+   "change": "Strategy preparation reads panel coverage in one pass",
+   "reason": "Strategy preparation reads the factor panel's listing axis and calendar from one proved read instead of two; every stored result reads the same, and results recorded before the change stay current (carried across composition on bab1f06a76c74aa6fb819df800db8d8c697d3aa0)"
+  },
+  {
+   "role": "research_experiment.alpha.qualification.implementation",
+   "predecessor": "blake3:f2bf237b263d78e349668aa7c3d4592f51b94a91c1950906325ec6fdb9fe5dfa",
+   "successor": "blake3:3a536e8cd9ad55cb049f41bf5ae171f860526d35fca929474a4fae17523f92ef",
+   "change": "Strategy preparation reads panel coverage in one pass",
+   "reason": "Strategy preparation reads the factor panel's listing axis and calendar from one proved read instead of two; every stored result reads the same, and results recorded before the change stay current (carried across composition on bab1f06a76c74aa6fb819df800db8d8c697d3aa0)"
+  },
+  {
+   "role": "research_experiment.factor.screening-development.implementation",
+   "predecessor": "blake3:76c994e6ecf1fa69aec335d52022c01631103bb11859fe020423169b2763096e",
+   "successor": "blake3:a0cb5793ea20ecfe0387b86533dd97896ef874b8ae58d415f8bd5605fb7ef5e7",
+   "change": "Strategy preparation reads panel coverage in one pass",
+   "reason": "Strategy preparation reads the factor panel's listing axis and calendar from one proved read instead of two; every stored result reads the same, and results recorded before the change stay current (carried across composition on bab1f06a76c74aa6fb819df800db8d8c697d3aa0)"
+  },
+  {
+   "role": "research_experiment.portfolio.policy-development.implementation",
+   "predecessor": "blake3:5ebab3c5bc8f0223c0921091459695a8aee1905e51c1895328fb8ce141d46ffd",
+   "successor": "blake3:663c5b3e90529b5f7616c7058ddcc4bfecd0f0354bf8fad7a4f00c99acc0f1b2",
+   "change": "Strategy preparation reads panel coverage in one pass",
+   "reason": "Strategy preparation reads the factor panel's listing axis and calendar from one proved read instead of two; every stored result reads the same, and results recorded before the change stay current (carried across composition on bab1f06a76c74aa6fb819df800db8d8c697d3aa0)"
+  },
+  {
+   "role": "research_experiment.risk.covariance-development.implementation",
+   "predecessor": "blake3:c6ecaf8d6932b4d47b1936c0c3fe8c07b7ea747a724516918fa2a710ff3123a6",
+   "successor": "blake3:9083f063fa1cdbbe83a5cefce7e5cfe6dff8d9bfbf241bc2e5eb0d8348a7988f",
+   "change": "Strategy preparation reads panel coverage in one pass",
+   "reason": "Strategy preparation reads the factor panel's listing axis and calendar from one proved read instead of two; every stored result reads the same, and results recorded before the change stay current (carried across composition on bab1f06a76c74aa6fb819df800db8d8c697d3aa0)"
+  }
+ ]
+}

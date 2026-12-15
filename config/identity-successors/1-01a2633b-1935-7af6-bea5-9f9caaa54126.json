@@ -1,0 +1,27 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "product_host.conditional_decision_advancement",
+   "predecessor": "blake3:6ca9dfe3a1262e6a6c4cb7410602f2edb66bc58efaf5e67e930f1a40e0a5d015",
+   "successor": "blake3:272e20154198533e7899666cd93805f2b6f17e1533b78fc2f9e25af6dac0bcbc",
+   "change": "Reuse verified workspace and Panel bodies during reads",
+   "reason": "Workspace and Panel bodies are proved once per native file and stamp and carried; results unchanged (carried across composition on 08a0c29d67b1c38ddba6d6d69141d6962aeecad4)"
+  },
+  {
+   "role": "product_host.portfolio_updates",
+   "predecessor": "blake3:1c1d1552c90c1524d5b064bc4d0c345bab0e9b3669172bb77d4f8cb5f5761c3a",
+   "successor": "blake3:864e168a15a9a28fe35199b32f07ff92144bcafed0690eacbb50cad18939d8f3",
+   "change": "Reuse verified workspace and Panel bodies during reads",
+   "reason": "Workspace and Panel bodies are proved once per native file and stamp and carried; results unchanged (carried across composition on 08a0c29d67b1c38ddba6d6d69141d6962aeecad4)"
+  },
+  {
+   "role": "product_host.strategy_calibration",
+   "predecessor": "blake3:097672060b828c9cc8b841580bde164ce84f2172b34d5b8dd0bb1606744c391d",
+   "successor": "blake3:1bf332e91b92dd9f5a3abc762449ab3d8aff3805095b1e1e35d0070c37fa8baf",
+   "change": "Reuse verified workspace and Panel bodies during reads",
+   "reason": "Workspace and Panel bodies are proved once per native file and stamp and carried; results unchanged (carried across composition on 08a0c29d67b1c38ddba6d6d69141d6962aeecad4)"
+  }
+ ]
+}

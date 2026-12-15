@@ -1,6 +1,6 @@
-# Bundle specialists use native ExecCommand only to read their exact listed files;
-# ApplyPatch is limited by the card to its nominated answer file. The writable sandbox
-# is needed for that patch; it does not authorize product CLI, shell writes or other paths.
+# Bundle specialists use ExecCommand for exact listed reads, the keyed submit, and
+# the exact caller binding recovery the refusal offers. ApplyPatch is limited to
+# the nominated answer file. Other CLI calls, shell writes and paths are outside the assignment.
 [agents.alphalattice_cro]
 description = "Challenge one AlphaLattice book against the Analyst's findings in a bundle the lead prepared; write the real major negatives to its answer file and submit it with the bundle's key, never a route or weights."
 config_file = "agents/alphalattice_cro.toml"
@@ -26,10 +26,15 @@ description = "Analyze exact Portfolio research results and legal construction a
 config_file = "agents/alphalattice_portfolio.toml"
 
 [agents.alphalattice_evidence_analyst]
-description = "Read the AlphaLattice evidence bundles of the share the lead gives you, one after another, and write each one's cited issuer findings to its answer file and submit it with the bundle's key; never a Portfolio judgment."
+description = "Read the AlphaLattice evidence bundles of the pack the lead gives you, one after another and each whole, and write each one's cited issuer findings to its answer file and submit it with the bundle's key; never a Portfolio judgment."
 config_file = "agents/alphalattice_evidence_analyst.toml"
 
 # The experience maintainer writes only the person's user layer, .alphalattice/user/.
 [agents.alphalattice_maintainer]
 description = "Keep the person's AlphaLattice user layer: record verified lessons and corrections, clean them within bounds and fold them into the local guide and card additions; never research, shipped files or authority."
 config_file = "agents/alphalattice_maintainer.toml"
+
+[mcp_servers.alphalattice]
+command = "alphalattice-mcp"
+enabled_tools = ["wait_task", "serve_workspace"]
+tool_timeout_sec = 540

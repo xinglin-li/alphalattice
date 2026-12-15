@@ -10,11 +10,14 @@ from collections import Counter
 from dataclasses import replace
 from datetime import date, timedelta
 from pathlib import Path
+from types import SimpleNamespace
+from typing import BinaryIO
 from uuid import uuid4
 
 import numpy as np
 import pytest
 
+from alphalattice.capabilities.domain_contracts.spans import collect, readout
 from alphalattice.control.product_host.composition import strategy_score_inputs
 from alphalattice.control.product_host.composition.strategy_score_inputs import (
     TRAINING_TARGET_METHOD_ID,
@@ -25,6 +28,7 @@ from alphalattice.control.product_host.composition.strategy_score_inputs import 
 )
 from alphalattice.control.task_control.child import child_calls, warm_child_workers
 from alphalattice.control.workspace_runtime import verified_facts
+from alphalattice.control.workspace_runtime.content_store import verified_array_read_scope
 from alphalattice.foundation.market_data_ops.sources.contracts import RawDailyBar
 from alphalattice.foundation.market_data_ops.sources.sanitization import SanitizedBatch
 from alphalattice.foundation.market_data_ops.storage.duckdb import MarketDataRepository
@@ -34,8 +38,13 @@ from alphalattice.investment.alpha_research.targets.component_training import (
 )
 from alphalattice.kernel import storage
 from alphalattice.kernel.execution import KeptWorkerAdmission, execution_port
-from alphalattice.kernel.identity import file_stamp
-from alphalattice.kernel.resources import ResourceAmounts, ResourceLease, use_resource_lease
+from alphalattice.kernel.identity import Stamp, file_stamp
+from alphalattice.kernel.resources import (
+    ResourceAmounts,
+    ResourceLease,
+    task_resource_lifetime,
+    use_resource_lease,
+)
 from tests._support.researcher_methodology_session_fixtures import (
     real_risk_workspace,
 )
@@ -96,24 +105,81 @@ def _same_source(left, right, publisher):
 
 @pytest.mark.parametrize("with_training", [True])
 def test_prepared_history_keeps_every_cutoff_array_and_observation_hash(
-    input_workspace, input_features, with_training
+    input_workspace, input_features, monkeypatch, with_training
 ):
     """Later captures censor mature outcomes and publish the identical earlier observations."""
     source_hash = workspace_score_source_identity(input_workspace)
-    training_ids = (
-        tuple(sorted(("gap", input_features[0].split("::")[1], "session_dollar_volume")))
-        if with_training
-        else ()
+    from alphalattice.control.product_host.research_authoring.model_training import (
+        frozen_training_factor_ids,
     )
-    prepared = prepare_workspace_component_inputs(
-        input_workspace,
-        through=DAYS[-1],
+    from alphalattice.investment.alpha_research.scores import model_renewal
+    from alphalattice.investment.alpha_research.scores.heterogeneous_product import (
+        INSTALLED_HETEROGENEOUS_ALPHA_STRATEGY,
+    )
+
+    training_ids = frozen_training_factor_ids() if with_training else ()
+    binding = dict(
         observed_at=OBSERVED_AT,
         expected_source_hash=source_hash,
         ordered_feature_ids=input_features,
         training_factor_ids=training_ids,
     )
+    with collect() as reuse:
+        with verified_array_read_scope():
+            left, left_training = read_workspace_component_inputs(
+                input_workspace, formation=DAYS[-1], **binding
+            )
+        with verified_array_read_scope():
+            right, right_training = read_workspace_component_inputs(
+                input_workspace, formation=DAYS[-1], **binding
+            )
+        with verified_array_read_scope():
+            prepared = prepare_workspace_component_inputs(
+                input_workspace, through=DAYS[-1], **binding
+            )
+    assert (
+        sum(
+            row["count"]
+            for row in readout(reuse)["spans"]
+            if row.get("detail") == "extension_formulas"
+        )
+        == 1
+    ), "two training reads and a cold capture compute the common extension once"
+
     publisher = AlphaCurrentArtifactStore(input_workspace / "artifacts")
+    _same_source(left, right, publisher)
+    if with_training:
+        assert left_training is not None and right_training is not None
+        preflight = model_renewal.preflight_panel_training_support
+        support_reads = []
+
+        def count_support(training):
+            support_reads.append(training.source_identity_hashes["workspace"])
+            return preflight(training)
+
+        monkeypatch.setattr(model_renewal, "preflight_panel_training_support", count_support)
+        with verified_array_read_scope():
+            support = model_renewal.resolve_panel_training_support(publisher.root, left_training)
+        with verified_array_read_scope():
+            kept_support = model_renewal.resolve_panel_training_support(
+                publisher.root, right_training
+            )
+        assert support_reads == [source_hash], "the second Task reuses only the common support"
+        assert support.training is left_training
+        assert kept_support.training is right_training
+        assert support.preflight == kept_support.preflight
+        np.testing.assert_array_equal(support.common_rows, kept_support.common_rows)
+        with pytest.raises(
+            model_renewal.AlphaLifecycleError,
+            match=r"alpha_research\.training_support_view_mismatch",
+        ):
+            model_renewal.publish_component_training_observations(
+                publisher,
+                component=INSTALLED_HETEROGENEOUS_ALPHA_STRATEGY.components[0],
+                source=right,
+                training=right_training,
+                resolved_support=support,
+            )
     hashes = []
     for day in DAYS:
         request = dict(
@@ -132,6 +198,13 @@ def test_prepared_history_keeps_every_cutoff_array_and_observation_hash(
             assert full_training is not None and prefix_training is not None
             assert np.isfinite(full_training.raw_formula_values[-50:]).any()
             assert np.isfinite(full_training.raw_simple_execution_returns[-50:]).any()
+            # One copy of the training lanes serves the named observations and the training
+            # view, read from a capture as read whole: a renewal day holds it once.
+            for inputs, training in ((full, full_training), (prefix, prefix_training)):
+                assert all(
+                    np.shares_memory(inputs.formula_values[name], training.raw_formula_values)
+                    for name in training_ids
+                )
             for name in (
                 "formation_sessions",
                 "holding_end_sessions",
@@ -288,6 +361,8 @@ def _training_status_after_writer(workspace, input_features, monkeypatch, *, mov
     seen = []
     reads = journal_scans = 0
     admission_scans = []
+    extension_reads = []
+    training_ids = tuple(sorted(("gap", input_features[0].split("::")[1], "session_dollar_volume")))
     whole_read = data_update.read_input_status
     fingerprint = MarketDataRepository.maintenance_revision_fingerprint
 
@@ -303,6 +378,8 @@ def _training_status_after_writer(workspace, input_features, monkeypatch, *, mov
 
     def read_component(*args, training_factor_ids, **kwargs):
         admission_scans.append(journal_scans)
+        if moves_revision:
+            kwargs["training_factor_ids"] = training_ids
         read_workspace_component_inputs(*args, **kwargs)
         assert kwargs["inputs"].writer_revision is not None
         assert journal_scans == admission_scans[-1]
@@ -317,13 +394,23 @@ def _training_status_after_writer(workspace, input_features, monkeypatch, *, mov
     monkeypatch.setattr(model_training, "read_workspace_component_inputs", read_component)
 
     def prepare():
-        model_training.prepare_component_training_inputs(
-            workspace=workspace,
-            input_binding_hash=bundle.binding_hash,
-            components=(component,),
-            observed_at=OBSERVED_AT,
-            lifecycle="LIGHT",
-        )
+        try:
+            with collect() as current, verified_array_read_scope():
+                model_training.prepare_component_training_inputs(
+                    workspace=workspace,
+                    input_binding_hash=bundle.binding_hash,
+                    components=(component,),
+                    observed_at=OBSERVED_AT,
+                    lifecycle="LIGHT",
+                )
+        finally:
+            extension_reads.append(
+                sum(
+                    row["count"]
+                    for row in readout(current)["spans"]
+                    if row.get("detail") == "extension_formulas"
+                )
+            )
 
     if moves_revision:
         for expected_scans in (1, 0):
@@ -332,6 +419,7 @@ def _training_status_after_writer(workspace, input_features, monkeypatch, *, mov
                 prepare()
             assert admission_scans[-1] - before_task == expected_scans
         assert seen[0] == seen[1]
+        assert extension_reads == [1, 0]
         market = MarketDataRepository(workspace)
         ready = market.readiness.load("us-current-index-research")
         manifest = market.load_universe_manifest(ready.active_manifest_id)
@@ -362,6 +450,8 @@ def _training_status_after_writer(workspace, input_features, monkeypatch, *, mov
         prepare()
     assert reads == 2
     assert len(set(seen)) == (2 if moves_revision else 1)
+    if moves_revision:
+        assert extension_reads == [1, 0, 1]
 
 
 @pytest.mark.proves("product_host.input_status_is_read_whole_once_per_stage")
@@ -391,6 +481,7 @@ def test_a_carried_input_status_is_read_whole_once_until_a_writer_moves_it(
     """requirement: a stage's capture and every later check that carry its input status read the
     status whole once; a writer that moves a recorded revision makes the next recheck read it
     whole, which answers or refuses by the same code as a whole read, before the capture is used."""
+    from alphalattice.control.product_host.composition import decision_advancement
     from alphalattice.control.product_host.composition.strategy_score_inputs import (
         read_workspace_component_inputs,
         workspace_input_status,
@@ -459,6 +550,36 @@ def test_a_carried_input_status_is_read_whole_once_until_a_writer_moves_it(
         assert (whole["read"], whole["hash"]) == (2, 2)
         return
     if written is None:
+        # A Task execution's holder reads it whole once and rechecks it on each later read.
+        with data_update.carrying_input_status(data_update.carried_input_statuses()):
+            carried = workspace_input_status(input_workspace)
+            assert workspace_input_status(input_workspace) is carried
+        assert (whole["read"], whole["hash"]) == (3, 2)
+        # An advancement execution carries it across its stages; its lifetime's end releases it.
+        stages = decision_advancement.DecisionAdvancementApplication
+        owner, seen = object.__new__(stages), []
+        owner._inputs = None
+        owner._plan_of, owner._cancel, owner._step = (lambda *_: None,) * 3
+        owner._evidence = lambda _: ()
+        owner._execute = lambda *_: seen.append(workspace_input_status(input_workspace))
+
+        def run(execution, stages_run, ended=None):
+            lease = ResourceLease(uuid4(), ResourceAmounts(cpu=4, workers=1))
+            with use_resource_lease(lease), task_resource_lifetime(strict=True):
+                for stage in stages_run:
+                    work = SimpleNamespace(stage_id=stage)
+                    ran = SimpleNamespace(execution_id=execution)
+                    stages.execute_stage(owner, task=None, execution=ran, work_item=work)
+                    assert owner._inputs is not None
+                if ended is not None:
+                    raise ended  # a verifier's exit ends the execution
+
+        with pytest.raises(RuntimeError, match="verifier"):
+            run(1, ("verify_request", "update_inputs"), RuntimeError("verifier"))
+        assert owner._inputs is None
+        run(2, ("verify_request",))
+        assert owner._inputs is None and seen[0] is seen[1] is not seen[2]
+        assert whole["hash"] == 4  # each execution's one whole read
         return
     market = MarketDataRepository(input_workspace)
     if written == "SPY":  # the reference's refresh, written before its Panel is rebuilt
@@ -812,8 +933,7 @@ def test_prepared_history_refuses_changed_source_without_a_revision_journal(inpu
 def test_repeat_source_proofs_in_a_process_hash_no_unchanged_store_file(
     input_workspace, monkeypatch
 ):
-    """regression: a process hashes a store file whole at its first proof and
-    again only once its size or mtime moves (an edit is then refused, as the test above holds)."""
+    """Capture, reuse and close share one settled proof for each named market file."""
     market = MarketDataRepository(input_workspace)
     files = [path for path in (market.path, Path(str(market.path) + ".wal")) if path.exists()]
     now = max(max(file_stamp(path)[-2:]) for path in files) + 10**10
@@ -821,12 +941,21 @@ def test_repeat_source_proofs_in_a_process_hash_no_unchanged_store_file(
     monkeypatch.setattr(verified_facts, "wall_time_ns", lambda: now)
     hashed: Counter[Path] = Counter()
     whole = strategy_score_inputs.verified_file_digest
+    observe = strategy_score_inputs.file_proof_observation
+    observations: dict[Path, list[BinaryIO | None]] = {}
 
-    def counted(path):  # type: ignore[no-untyped-def]
-        if path.exists() and verified_facts.file_fact(path, "digest") is None:
-            hashed[path] += 1
-        return whole(path)
+    def observed(path: Path, *, handle: BinaryIO | None = None) -> tuple[bool, Stamp | None, bool]:
+        observations.setdefault(path, []).append(handle)
+        return observe(path, handle=handle)
 
+    def counted(path: Path, *, handle: BinaryIO | None = None) -> str:
+        assert handle is not None and observations[path] == [handle], (
+            "the first native observation must use the digest handle"
+        )
+        hashed[path] += 1
+        return whole(path, handle=handle)
+
+    monkeypatch.setattr(strategy_score_inputs, "file_proof_observation", observed)
     monkeypatch.setattr(strategy_score_inputs, "verified_file_digest", counted)
     source_hash = workspace_score_source_identity(input_workspace)
     prepared = prepare_workspace_component_inputs(

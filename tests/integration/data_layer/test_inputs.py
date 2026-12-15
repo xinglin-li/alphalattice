@@ -17,7 +17,7 @@ import pytest
 
 from alphalattice.capabilities.data.errors import DataError
 from alphalattice.foundation.data_layer import governance, history, inputs, project
-from alphalattice.kernel.identity import blake3_filename, blake3_hex
+from alphalattice.kernel.identity import blake3_filename, blake3_hex, integrity_blake3_path
 from tests._support.history_fixtures import open_store_fixture
 from tests._support.identity_fixtures import fixture_digest
 
@@ -94,7 +94,7 @@ def test_a_binding_is_kept_once_held_by_its_workspace_and_read_back_as_its_folde
         view = inputs.view(root, log.read, binding_hash, "w")
         assert view == root / "views" / "w" / "research-inputs"
         assert _tree(view / blake3_filename(binding_hash)) == _tree(folder)
-    duckdb = inputs.file_digest(first / "market-data.duckdb")
+    duckdb = integrity_blake3_path(first / "market-data.duckdb")
     assert _holders(log, duckdb) == [("workspace", "w")]  # one body, held once
     bodies = [p for p in (root / "blobs").iterdir() if not p.name.startswith(".")]
     assert len(bodies) == 6  # four distinct files and two manifests
@@ -151,7 +151,7 @@ def test_a_second_workspace_binding_a_kept_input_holds_it_too(
         copy_workspace(tmp_path / "w2", copy)  # the readback's and the model sandbox's copy
         assert not (copy / "research-inputs" / ".door").exists()  # the source log's door stays
         assert history.carry_research_inputs(tmp_path / "w2", copy) == 1  # the carry brings it
-        carried = copy / inputs.CARRIED / blake3_hex(inputs.file_digest(own))
+        carried = copy / inputs.CARRIED / blake3_hex(integrity_blake3_path(own))
         assert carried.samefile(own)  # one file record still
         unknown = tmp_path / "unknown"  # a copy the log does not know, door and all
         shutil.copytree(tmp_path / "w2", unknown)
@@ -353,7 +353,7 @@ def test_a_carried_binding_brings_the_market_selection_it_names(
     copy = tmp_path / "copy"
     (index,) = (path for _relative, path in files if path.name == "market-data.duckdb")
     assert inputs.carry(log.read, root, source, copy) == 1
-    bodies = {blake3_hex(inputs.file_digest(path)) for _relative, path in files}
+    bodies = {blake3_hex(integrity_blake3_path(path)) for _relative, path in files}
     carried = {p.name for p in (copy / inputs.CARRIED).iterdir() if not p.name.startswith(".")}
     assert carried == {
         f"{blake3_filename(held)}.json",
@@ -401,7 +401,7 @@ def test_a_carried_binding_brings_the_market_selection_it_names(
         with duckdb.connect() as reader:
             reader.execute(f"ATTACH '{index.as_posix()}' AS sealed (READ_ONLY)")
             content = market_snapshots.content_hash(reader, "sealed", scratch=owned)
-        body = copy / inputs.CARRIED / blake3_hex(inputs.file_digest(index))
+        body = copy / inputs.CARRIED / blake3_hex(integrity_blake3_path(index))
         kept, record = body.read_bytes(), factor_inputs.record_file_fact
         listed = json.loads((copy / inputs.CARRIED / f"{blake3_filename(held)}.json").read_bytes())
         members = {
@@ -502,7 +502,7 @@ def test_a_copy_carries_its_workspace_bindings_onto_its_own_root(
         raise OSError(errno.ENOTSUP, "hard links are unavailable")
 
     copied = (
-        tampered / inputs.CARRIED / blake3_hex(inputs.file_digest(folder / "market-data.duckdb"))
+        tampered / inputs.CARRIED / blake3_hex(integrity_blake3_path(folder / "market-data.duckdb"))
     )
     copied.parent.mkdir(parents=True)
     copied.write_bytes(b"d")  # a direct copy left under its final digest by an older writer

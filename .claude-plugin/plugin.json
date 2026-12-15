@@ -1,12 +1,18 @@
 {
   "name": "alphalattice",
-  "version": "0.2.12",
+  "version": "0.2.13",
   "description": "Run AlphaLattice research with its local Host, shared skill and specialist roles.",
   "author": {
     "name": "AlphaLattice"
   },
   "homepage": "https://github.com/xinglin-li/alphalattice",
   "license": "Apache-2.0",
+  "mcpServers": {
+    "alphalattice": {
+      "command": "alphalattice-mcp",
+      "args": []
+    }
+  },
   "skills": [
     "./.agents/skills/alphalattice-research"
   ],

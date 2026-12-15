@@ -7,9 +7,11 @@ from dataclasses import replace
 from datetime import timedelta
 from itertools import pairwise
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
+from alphalattice.evidence.alternative_evidence.analysis import views
 from alphalattice.evidence.alternative_evidence.analysis.packet import (
     AlternativeEvidencePacket,
     span_aliases,
@@ -29,16 +31,22 @@ from alphalattice.oversight.chief_risk_officer.portfolio_evidence.contracts impo
     POSITION_EPSILON,
     ExposureBand,
 )
+from alphalattice.protocols.actor_execution import bundles as bundles_module
 from alphalattice.protocols.actor_execution.bundles import (
+    ANALYST_PROMPT_LIMIT,
+    ANALYST_PROMPT_RESERVE,
     BUNDLE_FILE_BYTES,
     BUNDLE_LINE_CHARACTERS,
     READING_RULE,
     AgentBundle,
     BundleBlock,
     BundleSection,
+    analyst_brief_tokens,
+    analyst_prompt_estimate,
     answer_read,
     compose_bundle,
     pack_sections,
+    split_analyst_bundle,
     wrap_text,
 )
 from alphalattice.protocols.actor_execution.projections import estimate_cl100k_proxy_tokens
@@ -59,6 +67,9 @@ HEX64 = re.compile(r"\b[0-9a-f]{64}\b")
 CODEX_TOOL_OUTPUT_BYTES = 40_000
 """What Codex hands the model of one tool call's output: 10,000 tokens at four bytes a token,
 the middle of the rest cut (measured 2026-09-27)."""
+CODEX_READ_ROOM = 4_000
+"""What a read's output holds besides the file: Codex's exec header and the shell's own lines
+(a PowerShell profile printed 650 bytes on every read in the 12-14 Luna real use)."""
 
 
 @pytest.mark.parametrize(
@@ -217,7 +228,7 @@ def _within_bounds(bundle: AgentBundle) -> list[str]:
         reads = ["".join(lines[start - 1 : end]) for start, end in bounds]
         assert table in reads[0]
     for read in reads:
-        assert len(read.encode("utf-8")) <= CODEX_TOOL_OUTPUT_BYTES
+        assert len(read.encode("utf-8")) <= CODEX_TOOL_OUTPUT_BYTES - CODEX_READ_ROOM
         assert estimate_cl100k_proxy_tokens(read) <= 10_000
         assert read.count("\n") <= 2_000
     return reads
@@ -374,6 +385,148 @@ def test_the_analyst_bundle_is_clean_packed_and_merges_near_identical_excerpts(
     for alias, span in span_aliases(dense, packet.request.ordered_entity_ids).items():
         (cited_read,) = [read for read in reads if f"#### {alias}\n" in read]
         assert span.excerpt.split()[-1] in cited_read
+    # One multibyte excerpt that a bare 40,000-byte read holds but a read beside its command's
+    # own lines does not: it is split across ranges, never left whole to come back cut (the 12-14
+    # Luna Analysts reread such ranges in 90-line slices), and the rule names the read's budget.
+    near = base.model_copy(
+        update={
+            "span_handle": "SPAN-NEAR-Lake",
+            "excerpt": "Excerpt Lake" + " réservoir" * 3_350 + " ends at Lake.",
+            "table_view": None,
+        }
+    )
+    single = render_analyst_bundle(replace(packet, spans=(near,)), task_procedure="Cite.")
+    assert 36_000 < len(near.excerpt.encode("utf-8")) < 40_000
+    reads = _within_bounds(single)
+    assert sum(read.count("réservoir") for read in reads) == 3_350
+    assert "ends at Lake." in reads[-1]
+    assert "`max_output_tokens` 10000" in single.text("README.md")
+
+    issuers = packet.request.ordered_entity_ids
+    parts = split_analyst_bundle(
+        issuers,
+        lambda scope, _part: render_analyst_bundle(packet, task_procedure="", issuers=scope),
+    )
+    assert tuple(scope for scope, _part in parts) == ((issuers[0],), (issuers[1],))
+    for scope, part in parts:
+        assert analyst_prompt_estimate(part) < ANALYST_PROMPT_LIMIT
+        material = "\n".join(_within_bounds(part)).partition("\n## Material\n")[2]
+        material_aliases = re.findall(r"^(?:#### |- )(S[0-9]+)(?:$| )", material, re.MULTILINE)
+        assert sorted(material_aliases) == sorted(
+            alias for alias, span in aliases.items() if span.entity_id in scope
+        )
+
+
+CONTROLS = (
+    "Disclosure controls and procedures were{} effective as of the end of the period "
+    "covered by this report, as management concluded."
+)
+
+
+@pytest.mark.proves("alternative_evidence.routine_excerpts_wait_in_more_md_listed_where_they_stand")
+def test_routine_excerpts_wait_in_more_md_listed_where_they_stand(tmp_path, monkeypatch):
+    """requirement: README carries each excerpt the review reads, every one inline while the
+    brief fits its limit; past it a routine one waits in more.md, listed where it stands by
+    alias, why and its lines there, which hold it whole."""
+    packet = _packet(tmp_path)
+    base = next(span for span in packet.spans if span.entity_id == "AAPL")
+    kinds = {  # handle: (excerpt, its matter item or typed reading, whether it waits)
+        "SPAN-S81-R01": ("Item 2.02 results: revenue rose 4 per cent in the quarter.", "2.02", 1),
+        "SPAN-S82-R01": ("Item 5.02: the chief financial officer resigned on May 2.", "5.02", 0),
+        "SPAN-S83-R01": ("Part II Item 2 states no unregistered sales of equity.", "NOT_FOUND", 1),
+        # A near-identical pair: routine and adverse readings of one statement stay together.
+        "SPAN-S85-R01": (CONTROLS.format(""), "EFFECTIVE", None),
+        "SPAN-S84-R01": (CONTROLS.format(" not"), "NOT_EFFECTIVE", None),
+        "SPAN-S86-R01": ("[Table of 4 rows not carried into the canonical text.]", None, 1),
+        "SPAN-S87-R01": ("Pursuant to the requirements of the Securities Exchange Act.", None, 1),
+        "SPAN-S88-R01": ("Item 9.01 Financial Statements and Exhibits", None, 0),  # never alone
+        "SPAN-S89-R01": ("A supplier halted shipments of the main component in June.", None, 0),
+        "SPAN-S90-R01": ("Item 2.06 Material Impairments. We expect a material charge.", None, 0),
+    }
+    older = {"SPAN-S84-R01": base.available_at - timedelta(days=30)}  # the adverse one, earlier
+    spans = tuple(
+        base.model_copy(
+            update={
+                "span_handle": handle,
+                "excerpt": " ".join([text] * 8) if waits else text,  # moving them saves room
+                "table_view": None,
+                "available_at": older.get(handle, base.available_at),
+            }
+        )
+        for handle, (text, _reading, waits) in kinds.items()
+    )
+    (pair,) = [group for group in excerpt_groups(spans, ("AAPL",)) if group.members]
+    # The routine reading represents the adverse one, which waits only if it would alone.
+    assert (pair.representative.span_handle, pair.members[0].span_handle) == (
+        "SPAN-S85-R01",
+        "SPAN-S84-R01",
+    )
+    window = SimpleNamespace(part=1, part_count=1)
+    matters = {
+        handle: (None, SimpleNamespace(family="CORPORATE_EVENT", title=f"Item {item}"), window)
+        for handle, (_text, item, _waits) in kinds.items()
+        if item in {"2.02", "5.02"}
+    }
+
+    def reading(value: str) -> tuple[SimpleNamespace, SimpleNamespace | None]:
+        observation = SimpleNamespace(family="DISCLOSURES", state=value, reason="read")
+        instance = SimpleNamespace(
+            subject="controls", action="CONCLUDED", period_text="", polarity=value
+        )
+        return observation, None if value == "NOT_FOUND" else instance
+
+    typed = {
+        handle: reading(value)
+        for handle, (_text, value, _waits) in kinds.items()
+        if value in {"NOT_FOUND", "NOT_EFFECTIVE", "EFFECTIVE"}
+    }
+    monkeypatch.setattr(views, "matter_views", lambda _receipt: matters)
+    monkeypatch.setattr(views, "typed_views", lambda _receipt: typed)
+
+    # A brief within its limit carries every excerpt inline: nothing is read on request.
+    inline = render_analyst_bundle(replace(packet, spans=spans), task_procedure="")
+    assert [name for name, _text in inline.files if name == "more.md"] == []
+    assert "waits in more.md" not in inline.text("README.md")
+    monkeypatch.setattr(views, "ANALYST_PROMPT_LIMIT", 0)  # past its limit, routine ones wait
+    bundle = render_analyst_bundle(replace(packet, spans=spans), task_procedure="")
+    # Each brief carries its renderer's measure: sizing and packing it again encode only the
+    # on-request file.
+    encoded: list[str] = []
+    count = bundles_module.estimate_cl100k_proxy_tokens
+    monkeypatch.setattr(
+        bundles_module,
+        "estimate_cl100k_proxy_tokens",
+        lambda text: encoded.append(text) or count(text),
+    )
+    assert analyst_prompt_estimate(inline) + analyst_brief_tokens(inline) > 0 and encoded == []
+    assert analyst_brief_tokens(bundle) > analyst_prompt_estimate(bundle) - ANALYST_PROMPT_RESERVE
+    assert encoded == [bundle.text("more.md")]
+    monkeypatch.setattr(bundles_module, "estimate_cl100k_proxy_tokens", count)
+
+    index, more = bundle.text("README.md"), bundle.text("more.md").splitlines()
+    aliases = {span.span_handle: alias for alias, span in span_aliases(spans, ("AAPL",)).items()}
+    for handle, (text, _reading, waits) in kinds.items():
+        alias = aliases[handle]
+        listed = re.search(rf"^- {alias} · waits in more\.md lines (\d+)-(\d+) · ", index, re.M)
+        if waits is None:  # the mixed pair stays in README: one whole, one by its difference
+            assert listed is None
+            assert f"#### {alias}\n" in index or f"\n- {alias} · " in index
+            continue
+        assert (listed is not None, f"#### {alias}\n" in index) == (bool(waits), not waits)
+        if listed:
+            held = more[int(listed[1]) - 1 : int(listed[2])]
+            assert held[0] == f"#### {alias}" and text in " ".join(held)
+    # more.md is read only on request, so it is no part of the brief's required read.
+    readme_only = replace(bundle, files=bundle.files[:1])
+    assert analyst_prompt_estimate(bundle) == analyst_prompt_estimate(readme_only)
+    # A routine excerpt too short for its stub to save room stays whole in README, the brief
+    # rendered as before: the required read never grows, so a brief that fit still fits.
+    table = next(span for span in spans if span.span_handle == "SPAN-S86-R01")
+    short = table.model_copy(update={"excerpt": kinds["SPAN-S86-R01"][0]})
+    alone = render_analyst_bundle(replace(packet, spans=(short,)), task_procedure="")
+    assert [name for name, _text in alone.files] == ["README.md"]
+    (only,) = span_aliases((short,), ("AAPL",))
+    assert f"#### {only}" in alone.text("README.md").splitlines()
 
 
 def test_the_review_header_keeps_positions_date_apart_from_evidence_clock(host_local_clock):

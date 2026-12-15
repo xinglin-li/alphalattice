@@ -23,10 +23,12 @@ and the plugin's own sources; the hook refuses any import once that finder is no
 Every other event passes: it stops a wrong plugin, not a hostile one. A refusal is recorded even
 when the plugin catches it, and the answer then names the first. The plugin starts only once the
 hook has heard the child's probe event, so a registration an earlier hook refused, loudly or
-silently, refuses the start. In a run its parent will cancel (`hold`), the child makes `STARTED`
-in its home once its hook has heard that probe, so its parent's started signal comes from this
-guarded interpreter and never from a launch bootstrap; it then runs the plugin and holds, alive,
-until the cancel ends its tree or its lease's timeout passes.
+silently, refuses the start. In a run its parent will cancel (`hold`), the child sends
+`STARTED_NOTICE` on its answer stream once its hook has heard that probe, so its parent's started
+signal comes from this guarded interpreter and never from a launch bootstrap; it then runs the
+plugin and holds, alive, reading its request stream until its parent closes it once its owner
+has answered that signal, the release, or until the cancel ends its tree or its lease's timeout
+ends it.
 
 A slice too large for its request comes as one Parquet file (`slice`), one row whose columns are
 the slice's parameters in their JSON shape (`plugin_staging.write_slice`). The child reads that
@@ -54,16 +56,16 @@ from collections.abc import Callable, Mapping, Sequence
 from types import ModuleType
 from typing import Any
 
-from alphalattice.kernel.telemetry import MemoryPeak, lifetime_peak_bytes
+from alphalattice.kernel.telemetry import lifetime_peak_bytes
 from alphalattice.protocols.plugin_contract import ExecutionContext
 
 HOME = ".plugin-home"
 """The folder in the staging folder that the child's working directory and home point into; its
 parent removes it before the staged files are checked."""
 
-STARTED = "started"
-"""The file a held child makes in its home once its hook has heard its probe: its started
-signal."""
+STARTED_NOTICE = '{"jsonrpc": "2.0", "method": "plugin.started"}'
+"""The JSON-RPC notification a held child sends on its answer stream, before its one response,
+once its hook has heard its probe: its started signal, read by its parent."""
 
 REDIRECTED = ("HOME", "USERPROFILE", "TMP", "TEMP", "TMPDIR", "XDG_CACHE_HOME")
 
@@ -669,8 +671,10 @@ def read_slice(path: str) -> dict[str, Any]:
     }
 
 
-def serve(params: Mapping[str, Any]) -> dict[str, int]:
-    """Confine, guard, load and run the plugin; its answer is staged as `output.json`."""
+def serve(params: Mapping[str, Any], started: Callable[[], None]) -> dict[str, int]:
+    """Confine, guard, load and run the plugin; its answer is staged as `output.json`. A held
+    run calls `started` before the plugin runs and, after it, holds until its parent closes
+    the request stream: the parent's release, or the tree's end."""
     staging = os.path.realpath(params["staging_dir"])
     lease = params["context"]["lease"]
     confine(staging, lease)
@@ -689,16 +693,14 @@ def serve(params: Mapping[str, Any]) -> dict[str, int]:
     sys.meta_path.insert(0, sources)
     hold = bool(params.get("hold"))
     if hold:
-        open(os.path.join(staging, HOME, STARTED), "x").close()  # a mark, no data
+        started()
     started = time.perf_counter()
-    sampled = MemoryPeak()  # its private bytes while the plugin runs, the one meter's quantity
     try:
         context = ExecutionContext.model_validate_json(
             json.dumps({**params["context"], "staging_dir": staging})
         )
         module, _, function = params["entry"].partition(":")
-        with sampled:
-            output = getattr(importlib.import_module(module), function)(given, context)
+        output = getattr(importlib.import_module(module), function)(given, context)
         if not guard.refusals:
             with open(os.path.join(staging, "output.json"), "x", encoding="utf-8") as answer:
                 json.dump(output, answer, sort_keys=True, allow_nan=False)
@@ -707,14 +709,21 @@ def serve(params: Mapping[str, Any]) -> dict[str, int]:
             raise Refused(
                 "task_control.plugin_failed", f"{type(error).__name__}: {error}"
             ) from error
-    if hold:  # alive, its plugin run, until its parent's cancel ends the tree
-        threading.Event().wait(lease["timeout_ms"] / 1000)
+    if hold:  # alive, its plugin run, until its parent releases it or its cancel ends the tree
+        sys.stdin.buffer.read()
     if guard.refusals:
         first = guard.refusals[0]
         raise Refused(first["code"], first["detail"], guard.refusals)
-    # Joined with its lifetime peak where its platform keeps one (Windows, macOS; not Linux).
-    peak = max(sampled.bytes, lifetime_peak_bytes() or 0)
-    return {"wall_ms": round((time.perf_counter() - started) * 1000), "peak_bytes": peak}
+    # Its peak memory is its tree's, which its parent's spawn owner reads: the child samples
+    # none. It reads once, at its end, the high-water mark its system keeps for it (Windows,
+    # macOS; Linux keeps none), which proves its lease where no native limit holds it.
+    wall_ms = round((time.perf_counter() - started) * 1000)
+    return {"wall_ms": wall_ms, "lifetime_peak_bytes": lifetime_peak_bytes()}
+
+
+def _notify(answer: Any) -> None:
+    """Send the held child's started notification on its answer stream at once."""
+    print(STARTED_NOTICE, file=answer, flush=True)
 
 
 def main() -> int:
@@ -726,7 +735,7 @@ def main() -> int:
     try:
         if request.get("jsonrpc") != "2.0" or request.get("method") != "plugin.run":
             raise Refused("task_control.plugin_child_unanswered", "not a plugin.run request")
-        response["result"] = serve(request["params"])
+        response["result"] = serve(request["params"], lambda: _notify(answer))
     except Refused as refusal:
         response["error"] = {
             "code": -32000,

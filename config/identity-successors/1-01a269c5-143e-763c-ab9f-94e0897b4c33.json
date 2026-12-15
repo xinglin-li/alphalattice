@@ -1,0 +1,83 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "alpha_research.model_lifecycle_replay",
+   "predecessor": "blake3:53cd1cd68d1a8ae81cba7849c417bd201dced91bb7c8d3d0a08ddb696322ae38",
+   "successor": "blake3:4932b5293fdadcf8b1b6d9671b3884e4691a9fb40e4f1163f6da3b969f8e8e7b",
+   "change": "Daily updates hold less memory when a model renews",
+   "reason": "A renewing component's training lanes are gathered once from its prepared capture and shared between its named observations and its training view; a seal step counts each held history's readers before its first preparation and releases the history with the captures over it when its last reader finishes, and reads each kept-history slot's marker and head once; every value and observation hash is unchanged, and the development replay reads ALL EQUAL against the prior source."
+  },
+  {
+   "role": "product_host.conditional_decision_advancement",
+   "predecessor": "blake3:c17e9343bdef3fe7e7d27b0731bf7770dd0c7c59e07b497a931369966e378631",
+   "successor": "blake3:0fee3d593510fd11f5d202429eb49f4e07caf99246eb2683f47f0b61f30b2102",
+   "change": "Daily updates hold less memory when a model renews",
+   "reason": "A renewing component's training lanes are gathered once from its prepared capture and shared between its named observations and its training view; a seal step counts each held history's readers before its first preparation and releases the history with the captures over it when its last reader finishes, and reads each kept-history slot's marker and head once; every value and observation hash is unchanged, and the development replay reads ALL EQUAL against the prior source."
+  },
+  {
+   "role": "product_host.portfolio_updates",
+   "predecessor": "blake3:6574a1b83fbd084087c0800cd0d904b025b127a106977e205f63036e01ad6054",
+   "successor": "blake3:d99f13c28f9987b27f8908491e98db3c706c592276c2a55fef765cb4dd6d4255",
+   "change": "Daily updates hold less memory when a model renews",
+   "reason": "A renewing component's training lanes are gathered once from its prepared capture and shared between its named observations and its training view; a seal step counts each held history's readers before its first preparation and releases the history with the captures over it when its last reader finishes, and reads each kept-history slot's marker and head once; every value and observation hash is unchanged, and the development replay reads ALL EQUAL against the prior source."
+  },
+  {
+   "role": "product_host.research_component_training_input",
+   "predecessor": "blake3:06aacdf5e73f69e658c7d88665af2902d406daeb137eaf24d115f8c071583aed",
+   "successor": "blake3:b22a9a297de26aefb0a12a28a81aae457d5dee1abaf536efb8f91ff16ce42ee5",
+   "change": "Daily updates hold less memory when a model renews",
+   "reason": "A renewing component's training lanes are gathered once from its prepared capture and shared between its named observations and its training view; a seal step counts each held history's readers before its first preparation and releases the history with the captures over it when its last reader finishes, and reads each kept-history slot's marker and head once; every value and observation hash is unchanged, and the development replay reads ALL EQUAL against the prior source."
+  },
+  {
+   "role": "product_host.research_feature_materialization.prepared",
+   "predecessor": "blake3:a50251a52a229a1b3308b106e98c2b4eaebcbad0b5689669bfcd37e04bff542e",
+   "successor": "blake3:f4599d0d251d9a2b6eded27dfb553010646a8b43cfbcd0fbea7a097521339139",
+   "change": "Daily updates hold less memory when a model renews",
+   "reason": "A renewing component's training lanes are gathered once from its prepared capture and shared between its named observations and its training view; a seal step counts each held history's readers before its first preparation and releases the history with the captures over it when its last reader finishes, and reads each kept-history slot's marker and head once; every value and observation hash is unchanged, and the development replay reads ALL EQUAL against the prior source."
+  },
+  {
+   "role": "product_host.research_strategy_preparation",
+   "predecessor": "blake3:736c33f5f2db5305747c354954d408f68eb21c06f8e7565012f5db0275081170",
+   "successor": "blake3:13d1cac2132cc8561238f7529e1548259cdab834fe3b12ac4782a3e8f12096ae",
+   "change": "Daily updates hold less memory when a model renews",
+   "reason": "A renewing component's training lanes are gathered once from its prepared capture and shared between its named observations and its training view; a seal step counts each held history's readers before its first preparation and releases the history with the captures over it when its last reader finishes, and reads each kept-history slot's marker and head once; every value and observation hash is unchanged, and the development replay reads ALL EQUAL against the prior source."
+  },
+  {
+   "role": "product_host.strategy_calibration",
+   "predecessor": "blake3:265976ecb8a9216d28ebd7423ba0df915af298b610e5e49d6077f26e6eec2275",
+   "successor": "blake3:8560fb41e4469ae566be9f6a1c646cc7bc13e2a9be5b5ded545b8e027112aee1",
+   "change": "Daily updates hold less memory when a model renews",
+   "reason": "A renewing component's training lanes are gathered once from its prepared capture and shared between its named observations and its training view; a seal step counts each held history's readers before its first preparation and releases the history with the captures over it when its last reader finishes, and reads each kept-history slot's marker and head once; every value and observation hash is unchanged, and the development replay reads ALL EQUAL against the prior source."
+  },
+  {
+   "role": "product_host.strategy_scoring",
+   "predecessor": "blake3:a6ffe8023301ef57e85c694153a2d763c71353728c776f97c61cf8e1e9dd9549",
+   "successor": "blake3:00fb8847e2606634fa6053916f7cc5cb96481855deb287cfe57056791f921039",
+   "change": "Daily updates hold less memory when a model renews",
+   "reason": "A renewing component's training lanes are gathered once from its prepared capture and shared between its named observations and its training view; a seal step counts each held history's readers before its first preparation and releases the history with the captures over it when its last reader finishes, and reads each kept-history slot's marker and head once; every value and observation hash is unchanged, and the development replay reads ALL EQUAL against the prior source."
+  },
+  {
+   "role": "research_experiment.alpha.model-development.implementation",
+   "predecessor": "blake3:06a2c4a0c0f4e8281e0fc1bfabf4e5b6cb4bc9651c7f6a6eb03c5e65fe095af5",
+   "successor": "blake3:5abadd0fd61e3fe2c311cf1f3af3361fd89acb9073f401b75ffade2219e7ef6a",
+   "change": "Daily updates hold less memory when a model renews",
+   "reason": "A renewing component's training lanes are gathered once from its prepared capture and shared between its named observations and its training view; a seal step counts each held history's readers before its first preparation and releases the history with the captures over it when its last reader finishes, and reads each kept-history slot's marker and head once; every value and observation hash is unchanged, and the development replay reads ALL EQUAL against the prior source."
+  },
+  {
+   "role": "research_experiment.alpha.model-development.lifecycle.implementation",
+   "predecessor": "blake3:06a2c4a0c0f4e8281e0fc1bfabf4e5b6cb4bc9651c7f6a6eb03c5e65fe095af5",
+   "successor": "blake3:5abadd0fd61e3fe2c311cf1f3af3361fd89acb9073f401b75ffade2219e7ef6a",
+   "change": "Daily updates hold less memory when a model renews",
+   "reason": "A renewing component's training lanes are gathered once from its prepared capture and shared between its named observations and its training view; a seal step counts each held history's readers before its first preparation and releases the history with the captures over it when its last reader finishes, and reads each kept-history slot's marker and head once; every value and observation hash is unchanged, and the development replay reads ALL EQUAL against the prior source."
+  },
+  {
+   "role": "research_experiment.alpha.qualification.implementation",
+   "predecessor": "blake3:b0e7f5e13071f25f3160c29c7497c06c087bfa1f0ce9e7ee1140054f738e9bc8",
+   "successor": "blake3:33ec1bd835b5f3b1a6dada449ee30a408c2fd0434bf6e1a43f72d19d0077d896",
+   "change": "Daily updates hold less memory when a model renews",
+   "reason": "A renewing component's training lanes are gathered once from its prepared capture and shared between its named observations and its training view; a seal step counts each held history's readers before its first preparation and releases the history with the captures over it when its last reader finishes, and reads each kept-history slot's marker and head once; every value and observation hash is unchanged, and the development replay reads ALL EQUAL against the prior source."
+  }
+ ]
+}

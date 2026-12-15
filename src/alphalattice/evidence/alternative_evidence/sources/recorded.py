@@ -18,6 +18,7 @@ from ..contracts import (
     AlternativeEvidenceClass,
     AlternativeEvidenceReadFiling,
     AlternativeEvidenceRequest,
+    BriefedBy,
     seal_contract,
 )
 from ..runtime.coverage import LogicalSourceCounts
@@ -157,17 +158,17 @@ class RecordedEvidenceSource:
         evidence_as_of: datetime,
         evidence_classes: frozenset[AlternativeEvidenceClass],
         policy_budget: int,
-        read_by: Callable[[str], dict[str, str]],
+        read_by: Callable[[str], dict[str, str | BriefedBy]],
         carry: bool = True,
     ) -> LogicalSourceCounts:
         """Each issuer's documents left to read at a cutoff.
 
         The library's cutoff-valid documents a current analysis did not read (`read_by`, revision
-        to publication). An issuer whose every document one read is carried, its readings named,
-        as live acquisition carries an issuer with no new filing; a library says nothing of
-        what was filed, so no issuer is named as filing nothing. Without `carry` -- the view of a
-        scope no run sealed -- nothing is passed over, so an analysis still finds its unit, as
-        live mode packs such a view from its plans.
+        to publication, or to the request briefing it). An issuer whose every document one read
+        is carried, its readings named, as live acquisition carries an issuer with no new filing;
+        a library says nothing of what was filed, so no issuer is named as filing nothing.
+        Without `carry` -- the view of a scope no run sealed -- nothing is passed over, so an
+        analysis still finds its unit, as live mode packs such a view from its plans.
         """
         counts: dict[str, int] = {}
         basis: dict[str, str] = {}
@@ -185,9 +186,7 @@ class RecordedEvidenceSource:
             )
             earlier = sorted({d.revision for d in documents if d.entity_id == entity} & {*readings})
             read_filings += [
-                AlternativeEvidenceReadFiling(
-                    entity_id=entity, accession=revision, publication_hash=readings[revision]
-                )
+                AlternativeEvidenceReadFiling.of(entity, revision, readings[revision])
                 for revision in earlier
             ]
             counts[entity] = len(selected)

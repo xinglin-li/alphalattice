@@ -24,7 +24,10 @@ from alphalattice.capabilities.quant.factor_contracts import FactorSpec
 from alphalattice.capabilities.quant.sector_history import reclassification_payload, sector_slices
 from alphalattice.control.workspace_runtime.artifacts import ArtifactResolver
 from alphalattice.control.workspace_runtime.content_store import staging_directory
-from alphalattice.control.workspace_runtime.verified_facts import verified_file_digest
+from alphalattice.control.workspace_runtime.verified_facts import (
+    record_sealed_file,
+    verified_file_digest,
+)
 from alphalattice.foundation.data_layer import arrays
 from alphalattice.foundation.feature_engine.catalog.research_values import ResearchFormulaValues
 from alphalattice.foundation.feature_engine.contracts import FeaturePanelBinding
@@ -62,6 +65,7 @@ from alphalattice.kernel.identity import (
     BLAKE3_PATTERN,
     blake3_filename,
     integrity_blake3,
+    seal_bytes,
     tagged_blake3,
 )
 
@@ -837,6 +841,11 @@ class DevelopmentFeatureOverlayService:
                         raise ValueError("FEATURE_OVERLAY_PREPARED_PUBLICATION_CONFLICT")
                     continue
                 staged = Path(temporary) / name
+                if name == "values.parquet":
+                    sealed = seal_bytes(staged, data, manifest.parquet_digest)
+                    replace_with_retry(staged, destination, delays=DURABLE_REPLACE_DELAYS)
+                    record_sealed_file(destination, sealed, published=True, durable=False)
+                    continue
                 staged.write_bytes(data)
                 replace_with_retry(staged, destination, delays=DURABLE_REPLACE_DELAYS)
         return load_development_feature_overlay_manifest(

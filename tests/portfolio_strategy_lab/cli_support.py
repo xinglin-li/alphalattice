@@ -32,12 +32,12 @@ def cli_environment() -> dict[str, str]:
     return dict(current().child_environment())
 
 
-def _cli(workspace: Path, *arguments: str) -> tuple[int, dict[str, Any], str]:
+def _cli(workspace: Path, *arguments: str, timeout: float = 120) -> tuple[int, dict[str, Any], str]:
     result = spawn.run(
         [sys.executable, str(SCRIPT), "--workspace", str(workspace), "--view", "full", *arguments],
         capture_output=True,
         text=True,
-        timeout=120,
+        timeout=timeout,
         env=cli_environment(),
     )
     return (result.returncode, json.loads(result.stdout.strip().splitlines()[-1]), result.stdout)
@@ -125,10 +125,11 @@ def _inprocess_cli(
 
 
 def strategy_readback_operations() -> set[str]:
-    """Read the declared operations whose plans name a strategy."""
+    """Read the declared operations whose plans name a strategy, or continue the one that
+    runs forward when none is named."""
     contract = PortfolioResearchOperationRequest.field_contract
     return {
         operation.replace("_PLAN", "_READBACK")
         for operation in get_args(PortfolioResearchOperation.__value__)
-        if operation.endswith("_PLAN") and "strategy_package_id" in contract(operation)[0]
+        if operation.endswith("_PLAN") and "strategy_package_id" in contract(operation)[1]
     }

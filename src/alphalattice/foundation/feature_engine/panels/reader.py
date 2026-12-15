@@ -5,15 +5,17 @@ from __future__ import annotations
 from collections.abc import Collection, Iterator
 from dataclasses import dataclass
 from datetime import date
-from typing import cast
+from typing import Any, cast
 
 import pyarrow as pa
+import pyarrow.compute as pc
 
 from alphalattice.capabilities.domain_contracts.bounded_memo import (
     BoundedMemo,
     open_stage_digests,
     open_task_digests,
 )
+from alphalattice.capabilities.domain_contracts.spans import spanned
 from alphalattice.control.workspace_runtime.artifacts import ArtifactResolver
 from alphalattice.control.workspace_runtime.verified_facts import full_proof
 from alphalattice.foundation.data_layer.panel_storage import (
@@ -22,7 +24,6 @@ from alphalattice.foundation.data_layer.panel_storage import (
     PanelPartRead,
     PanelValueProof,
     PublishedPanelChunk,
-    open_panel_manifest_part,
     open_panel_manifest_parts,
 )
 from alphalattice.foundation.feature_engine.contracts import canonical_hash, listing_set_digest
@@ -178,6 +179,21 @@ class FeaturePanelReader:
         """
         self.resolver = resolver
 
+    @staticmethod
+    def _unique_axis_values(column: pa.Array) -> list[Any]:
+        """Convert only the distinct axis values to the caller's set or tuple."""
+        return column.unique().to_pylist()
+
+    @staticmethod
+    def axis_positions(
+        batch: pa.RecordBatch, sessions: pa.Array, listings: pa.Array
+    ) -> tuple[pa.Array, pa.Array]:
+        """Locate cells on the consumer's axes, leaving keys outside either axis null."""
+        return (
+            pc.index_in(batch["session_date"], value_set=sessions),
+            pc.index_in(batch["listing_id"], value_set=listings),
+        )
+
     def batches(self, request: FeaturePanelReadRequest) -> Iterator[pa.RecordBatch]:
         """Yield verified rows for the requested factor and session selection.
 
@@ -223,6 +239,7 @@ class FeaturePanelReader:
                 raise ValueError(f"feature panel request contains unknown columns: {missing}")
             yield from part.batches(columns, read)
 
+    @spanned("read", "panel_calendar")
     def available_sessions(self, manifest_ref: str) -> tuple[date, ...]:
         """Read the immutable panel calendar without consulting mutable authority.
 
@@ -236,32 +253,66 @@ class FeaturePanelReader:
             ValueError: Admission, catalog, chunk integrity, or calendar coverage fails.
         """
         manifest = self.admitted_manifest(manifest_ref, consumer="Factor Research calendar")
+        request = self._history_request(manifest_ref, manifest)
+        observed: set[date] = set()
+        for batch in self.batches(request):
+            sessions = batch.column(batch.schema.get_field_index("session_date"))
+            observed.update(self._unique_axis_values(sessions))
+        return self._verified_calendar(observed, request)
+
+    def coverage_axes(self, manifest_ref: str) -> tuple[tuple[date, ...], tuple[str, ...]]:
+        """Read the admitted Panel's calendar and historical listings in one bounded pass."""
+        manifest = self.admitted_manifest(manifest_ref, consumer="Factor Research calendar")
+        request = self._history_request(manifest_ref, manifest)
+        self._validate_request_identity(manifest, request)
+        sessions: set[date] = set()
+        listings: set[str] = set()
+        for part in self._qualified_parts(manifest, request):
+            factor = request.factor_columns[0]
+            if factor not in part.schema.names:
+                raise ValueError(f"feature panel request contains unknown columns: {[factor]}")
+            for batch in part.batches(list(self._IDENTITY_COLUMNS)):
+                days, ids = batch.columns
+                # The calendar selects the manifest's range. The listing digest covers all
+                # identities in the selected chunks, as it does in listing_ids.
+                sessions.update(
+                    day
+                    for day in self._unique_axis_values(days)
+                    if day is not None and request.start_session <= day <= request.end_session
+                )
+                listings.update(self._unique_axis_values(ids))
+        return self._verified_calendar(sessions, request), self._verified_listing_ids(
+            listings, manifest
+        )
+
+    @staticmethod
+    def _history_request(manifest_ref: str, manifest: dict[str, object]) -> FeaturePanelReadRequest:
         summary = manifest.get("safe_summary")
         if not isinstance(summary, dict):
             raise ValueError("feature panel snapshot has no safe summary")
         factors = summary.get("factor_catalog_summary")
         if not isinstance(factors, dict) or not factors:
             raise ValueError("feature panel snapshot has no factor catalog")
-        start = date.fromisoformat(str(manifest["history_start"]))
-        end = date.fromisoformat(str(manifest["as_of_session"]))
-        request = FeaturePanelReadRequest(
+        return FeaturePanelReadRequest(
             manifest_ref=manifest_ref,
-            start_session=start,
-            end_session=end,
+            start_session=date.fromisoformat(str(manifest["history_start"])),
+            end_session=date.fromisoformat(str(manifest["as_of_session"])),
             factor_columns=(min(str(value) for value in factors),),
             batch_size=65_536,
             batch_readahead=0,
             fragment_readahead=0,
         )
-        observed: set[date] = set()
-        for batch in self.batches(request):
-            sessions = batch.column(batch.schema.get_field_index("session_date"))
-            observed.update(sessions.unique().to_pylist())
-        ordered = tuple(sorted(observed))
-        if not ordered or ordered[0] != start or ordered[-1] != end:
+
+    @staticmethod
+    def _verified_calendar(
+        sessions: set[date], request: FeaturePanelReadRequest
+    ) -> tuple[date, ...]:
+        ordered = tuple(sorted(sessions))
+        if not ordered or ordered[0] != request.start_session or ordered[-1] != request.end_session:
             raise ValueError("feature panel calendar does not cover its manifest range")
         return ordered
 
+    @spanned("read", "panel_listing_axis")
     def listing_ids(self, manifest_ref: str) -> tuple[str, ...]:
         """The verified historical coverage axis, including members that later left.
 
@@ -277,10 +328,14 @@ class FeaturePanelReader:
         observed: set[str] = set()
         for batch in self.identity_batches(manifest_ref, include_row_hash=False):
             observed.update(
-                batch.column(batch.schema.get_field_index("listing_id")).unique().to_pylist()
+                self._unique_axis_values(batch.column(batch.schema.get_field_index("listing_id")))
             )
-        result = tuple(sorted(observed))
         manifest = self.resolver.load_feature_panel_manifest(manifest_ref)
+        return self._verified_listing_ids(observed, manifest)
+
+    @staticmethod
+    def _verified_listing_ids(observed: set[str], manifest: dict[str, object]) -> tuple[str, ...]:
+        result = tuple(sorted(observed))
         if not result or listing_set_digest(result) != manifest.get("listing_set_hash"):
             raise ValueError("feature_panel.listing_axis_mismatch")
         return result
@@ -317,10 +372,10 @@ class FeaturePanelReader:
             raise ValueError("feature panel manifest has no chunk catalog")
         schema_hash = str(manifest.get("schema_hash", ""))
         observed: set[str] = set()
-        for item in raw_chunks:
-            if not isinstance(item, dict):
-                raise ValueError("feature panel chunk entry is invalid")
-            part = open_panel_manifest_part(self.resolver, item)
+        if not all(isinstance(item, dict) for item in raw_chunks):
+            raise ValueError("feature panel chunk entry is invalid")
+        parts = open_panel_manifest_parts(self.resolver, raw_chunks)
+        for item, part in zip(raw_chunks, parts, strict=True):
             if not part.body_committed:
                 _validate_manifest_chunk(part, manifest, item)
             if panel_schema_hash(part.schema) != schema_hash:
@@ -409,6 +464,7 @@ class FeaturePanelReader:
         for part in self._qualified_parts(manifest, request, chunk_hashes=chunk_hashes):
             yield from part.batches(columns)
 
+    @spanned("verify", "panel_chunk_content")
     def _qualified_parts(
         self,
         manifest: dict[str, object],

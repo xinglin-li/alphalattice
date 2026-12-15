@@ -368,6 +368,48 @@ class Decisions:
         request: dict[str, Any] | None = None if row is None else json.loads(row[0])
         return request
 
+    def pending_road_questions(
+        self,
+        key: str,
+        operation: str,
+        current: Callable[[str, dict[str, Any]], bool],
+        *,
+        bundles: int | None = None,
+        words: str | None = None,
+    ) -> list[tuple[str, dict[str, Any]]]:
+        """Up to two unanswered offers review roads queued under the goal and session `key`
+        names that their road still asks (`current`, given each id and request), each
+        `(its id, its request)`: a road's key is that key and its road. Given `bundles` and
+        `words`, only offers for that many bundles asked in those words (either tongue). Two
+        mean the offer cannot name one road."""
+        from sqlite3 import Error, connect  # lazy: a pending question read
+
+        if not self._has_database(operation):
+            return []
+        prefix = key[:-1] + ","  # the session's key, open for the road that follows it
+        found: list[tuple[str, dict[str, Any]]] = []
+        try:
+            with closing(
+                connect(self.path.resolve().as_uri() + "?mode=ro", uri=True)
+            ) as connection:
+                rows = connection.execute(
+                    "SELECT id, request FROM decision WHERE kind = 'question' AND operation = ? "
+                    "AND answer IS NULL AND consumed = 0 AND substr(external_key, 1, ?) = ? "
+                    "AND (? IS NULL OR json_extract(request, '$.analyst_reads_bundles') = ?) "
+                    "AND (? IS NULL OR ? IN (json_extract(request, '$.words'), "
+                    "json_extract(request, '$.words_zh')))",
+                    (operation, len(prefix), prefix, bundles, bundles, words, words),
+                )
+                for row in rows:
+                    request = json.loads(row[1])
+                    if current(str(row[0]), request):
+                        found.append((str(row[0]), request))
+                        if len(found) == 2:
+                            break
+        except (Error, OSError) as error:
+            raise DoorRefusal("door.decisions_unavailable", operation) from error
+        return found
+
     def question_by_id(
         self, question_id: str, operation: str, *, settled: bool
     ) -> tuple[str, dict[str, Any]] | None:

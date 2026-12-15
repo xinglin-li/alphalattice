@@ -7,8 +7,9 @@ only resolves their axes and delegates; it publishes no Foundation or book.
 
 from __future__ import annotations
 
+from collections import Counter
 from collections.abc import Callable, Iterator, Mapping
-from contextlib import closing
+from contextlib import ExitStack, closing, nullcontext
 from dataclasses import dataclass, replace
 from datetime import date, datetime
 from itertools import groupby
@@ -19,7 +20,9 @@ from typing import TYPE_CHECKING, Any, Final, NamedTuple
 import numpy as np
 from numpy.typing import NDArray
 
+from alphalattice.capabilities.alpha_modeling.contracts import alpha_model_array_content_hash
 from alphalattice.capabilities.data.calendar import CalendarSchedule, load_calendar_schedule
+from alphalattice.capabilities.domain_contracts.environment import file_trust
 from alphalattice.capabilities.domain_contracts.host_stop import checkpoint
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
 from alphalattice.capabilities.domain_contracts.spans import span
@@ -35,7 +38,12 @@ from alphalattice.control.product_host.maintenance.data_update import (
     installed_data_update_binding,
     read_input_status,
 )
-from alphalattice.control.workspace_runtime.verified_facts import verified_file_digest
+from alphalattice.control.workspace_runtime.content_store import verified_request_value
+from alphalattice.control.workspace_runtime.verified_facts import (
+    file_proof_observation,
+    full_proof,
+    verified_file_digest,
+)
 from alphalattice.foundation.causal_outcomes.execution.compile import (
     ExecutionOpens,
     _action_dividends,
@@ -95,6 +103,7 @@ from alphalattice.investment.alpha_research.publication.contracts import (
 )
 from alphalattice.investment.alpha_research.publication.workspace_history import (
     RebaseKeep,
+    WorkspaceObservationBacking,
     rebase_keep,
     rebased,
     same_history_bits,
@@ -103,13 +112,14 @@ from alphalattice.investment.alpha_research.targets.component_training import (
     compile_frozen_component_training_targets,
 )
 from alphalattice.investment.sector_research.inputs.surface import compile_sector_context_arrays
+from alphalattice.kernel import storage
 from alphalattice.kernel.execution import (
     CANCELLED,
     ExecutionStopped,
     KeptWorkerAdmission,
     execution_port,
 )
-from alphalattice.kernel.identity import blake3_from_hex
+from alphalattice.kernel.identity import Stamp, blake3_from_hex
 
 if TYPE_CHECKING:
     import pandas as pd
@@ -154,6 +164,13 @@ def _world_snapshot(market: MarketDataRepository) -> int | None:
         return int(latest)
 
 
+class _MarketSourceProof(NamedTuple):
+    """The native versions and exact bytes of a database and its optional WAL."""
+
+    versions: tuple[Stamp | None, Stamp | None]
+    digests: tuple[str, str | None]
+
+
 @dataclass(frozen=True)
 class PreparedWorkspaceComponentInputs:
     """One Task's independently held, verified raw and Feature observation history.
@@ -167,7 +184,7 @@ class PreparedWorkspaceComponentInputs:
     through: date
     observed_at: datetime
     source_hash: str
-    source_proof: tuple[tuple[str, str | None], ...]
+    source_proof: _MarketSourceProof
     formation_sessions: tuple[date, ...]
     ordered_listing_ids: tuple[str, ...]
     ohlcv: Mapping[str, FloatArray]
@@ -192,21 +209,70 @@ class PreparedWorkspaceComponentInputs:
     """The data rule's agreement those rows were kept within."""
 
 
-def _market_source_proof(market: MarketDataRepository) -> tuple[tuple[str, str | None], ...]:
-    # A revision journal is not a content proof. Include the WAL's presence and
-    # exact bytes: a live writable instance can commit without checkpointing.
-    # A file is hashed whole unless its verified fact still holds (any write
-    # moves its size or mtime).
-    proof = []
-    for path in (market.path, Path(str(market.path) + ".wal")):
+def _market_source_proof(
+    market: MarketDataRepository, held: _MarketSourceProof | None = None
+) -> _MarketSourceProof:
+    """Reuse a raw closure only while both names still hold its settled native versions."""
+    database = market.path
+    wal = database.with_suffix(f"{database.suffix}.wal")
+    trusting = file_trust() and not full_proof()
+    unsettled_database = unsettled_wal = None
+    if held is not None and trusting:
+        _, database_version, database_settled = file_proof_observation(database)
+        wal_present, wal_version, wal_settled = file_proof_observation(wal)
+        if (
+            database_settled
+            and (wal_settled if wal_present else held.digests[1] is None)
+            and (database_version, wal_version) == held.versions
+        ):
+            return held
+        unsettled_database = None if database_settled else database_version
+        unsettled_wal = None if wal_settled else wal_version
+
+    # Allow the database owner to release a handle before observing the pair that will be read.
+    with storage.outside(database, wal), ExitStack() as files:
+        database_body = files.enter_context(database.open("rb"))
         try:
-            digest = verified_file_digest(path)
+            wal_body = files.enter_context(wal.open("rb"))
         except FileNotFoundError:
-            if path == market.path:
-                raise
-            digest = None
-        proof.append((str(path.resolve()), digest))
-    return tuple(proof)
+            wal_body = None
+        database_before = file_proof_observation(database, handle=database_body)
+        wal_before = (
+            file_proof_observation(wal, handle=wal_body)
+            if wal_body is not None
+            else (False, None, False)
+        )
+        reproof = held is not None and trusting
+        # The same native version can settle while the storage owner releases its handle.
+        database_unsettled = database_before[1] is not None and (
+            not database_before[2] or database_before[1] == unsettled_database
+        )
+        with (
+            span("verify", "file_stamp_unsettled")
+            if reproof and database_unsettled
+            else nullcontext()
+        ):
+            database_digest: str = verified_file_digest(database, handle=database_body)
+        wal_digest: str | None = None
+        if wal_body is not None:
+            wal_unsettled = wal_before[1] is not None and (
+                not wal_before[2] or wal_before[1] == unsettled_wal
+            )
+            with (
+                span("verify", "file_stamp_unsettled")
+                if reproof and wal_unsettled
+                else nullcontext()
+            ):
+                wal_digest = verified_file_digest(wal, handle=wal_body)
+        if (
+            database_before[:2] != file_proof_observation(database)[:2]
+            or wal_before[:2] != file_proof_observation(wal)[:2]
+        ):
+            raise ValueError("strategy_score.source_revision_changed")
+    current = _MarketSourceProof((database_before[1], wal_before[1]), (database_digest, wal_digest))
+    if held is not None and current.digests != held.digests:
+        raise ValueError("strategy_score.source_revision_changed")
+    return held if held is not None and current == held else current
 
 
 def _immutable_arrays(
@@ -466,8 +532,11 @@ def prepare_workspace_component_inputs(
     )
     held = prepared_backings.get(key) if prepared_backings is not None else None
     if held is not None:
-        if _market_source_proof(MarketDataRepository(workspace)) != held.source_proof:
-            raise ValueError("strategy_score.source_revision_changed")
+        checked = _market_source_proof(MarketDataRepository(workspace), held.source_proof)
+        if checked is not held.source_proof:
+            held = replace(held, source_proof=checked)
+            assert prepared_backings is not None
+            prepared_backings[key] = held
         if history is not None and held.reused_history_hash is not None:
             return replace(held, reused_history_hash=history[0].head_hash)
         return held
@@ -498,6 +567,45 @@ def prepare_workspace_component_inputs(
     if prepared_backings is not None:
         prepared_backings[key] = prepared
     return prepared
+
+
+class StepBackings:
+    """What one seal step holds between its components' preparations: decoded histories by their
+    backing key, and captures (`prepare_workspace_component_inputs`), whose key ends with the
+    identity of the history each was made over. Each history's readers are counted by its key
+    before the first preparation, from each component's slot read
+    (`StrategyScoringApplication.history_frontier`), and the history goes with the captures over
+    it when its last reader finishes; a capture over none goes once no cold slot's component is
+    left to finish."""
+
+    def __init__(self, keys: Mapping[int, tuple[object, ...] | None]) -> None:
+        """Count each history key's readers: the components whose slot loads under it."""
+        self.decoded: WorkspaceObservationBacking = {}
+        self.prepared: dict[tuple[object, ...], PreparedWorkspaceComponentInputs] = {}
+        self._keys = dict(keys)
+        self._readers = Counter(self._keys.values())
+
+    def finished(self, index: int) -> None:
+        """A component's last requested day is done: release what no unfinished one reads."""
+        key = self._keys.pop(index)
+        self._readers[key] -= 1
+        if self._readers[key]:
+            return
+        del self._readers[key]
+        held = self.decoded.pop(key, None) if key is not None else None
+        over = None if held is None else id(held[0])
+        for capture in [
+            capture
+            for capture in self.prepared
+            if (capture[-1] is not None and capture[-1] == over)
+            or (capture[-1] is None and None not in self._readers)
+        ]:
+            del self.prepared[capture]
+
+    def clear(self) -> None:
+        """Release everything this step holds."""
+        self.decoded.clear()
+        self.prepared.clear()
 
 
 def workspace_score_source_identity(workspace: Path) -> str:
@@ -788,6 +896,79 @@ def _fill_listing_formulas(
             checkpoint()
             for name, value in values.items():
                 targets[name][:, part] = value.reshape(rows, len(part))
+
+
+def _extension_columns(
+    columns: dict[str, np.ndarray[Any, Any]],
+    specifications: tuple[FactorSpec, ...],
+    sessions: tuple[date, ...],
+    listings: tuple[str, ...],
+    *,
+    training: bool,
+    training_columns: Mapping[str, FloatArray],
+    restored: Mapping[str, FloatArray] | None,
+    rebuilt: list[str],
+) -> dict[str, FloatArray]:
+    shape = (len(sessions), len(listings))
+    admission = (
+        execution_port().kept_worker_admission()
+        if training
+        and restored is None
+        and len(listings) > 1
+        and PER_LISTING_EXTENSIONS.issuperset(
+            {"close_to_close", *(spec.factor_id for spec in specifications)}
+        )
+        else None
+    )
+    if admission is not None:
+        lanes = {
+            spec.factor_id: (
+                training_columns[spec.factor_id]
+                if spec.factor_id in training_columns
+                else np.empty(shape, dtype=np.float64)
+            )
+            for spec in specifications
+        }
+        _fill_listing_formulas(lanes, columns, specifications, sessions, listings, admission)
+        return lanes
+
+    import pandas as pd  # lazy: only the full extension kernels read a frame
+
+    columns["session_date"] = np.repeat(np.asarray(sessions, dtype=object), len(listings))
+    columns["listing_id"] = np.tile(np.asarray(listings, dtype=object), len(sessions))
+    values = {}
+    for specification in specifications:
+        name = specification.factor_id
+        frame = pd.DataFrame(
+            {
+                field: columns[field]
+                for field in ("session_date", "listing_id", *specification.required_fields)
+                if field in columns
+            }
+        )
+        lane = _rebuild_listings(
+            append_session_observation_values(
+                frame,
+                specification,
+                previous=(
+                    pd.Series(restored["formula::" + name].reshape(-1))
+                    if restored is not None
+                    else None
+                ),
+                compute=default_extension_kernel_registry().compute,
+            )
+            .to_numpy(dtype=np.float64)
+            .reshape(shape),
+            frame,
+            specification,
+            rebuilt,
+        )
+        training_column = training_columns.get(name)
+        if training_column is not None:
+            training_column[:] = lane
+            lane = training_column
+        values[name] = lane
+    return values
 
 
 def _kept_columns(columns: Mapping[str, FloatArray], kept: set[str]) -> Mapping[str, FloatArray]:
@@ -1136,9 +1317,7 @@ def _read_workspace_component_inputs(
             or formation > prepared.through
         ):
             raise ValueError("strategy_score.prepared_input_binding_invalid")
-        proof = _market_source_proof(market)
-        if proof != prepared.source_proof:
-            raise ValueError("strategy_score.source_revision_changed")
+        proof = _market_source_proof(market, prepared.source_proof)
     from ..research_authoring.feature_activations import (  # lazy: as its data update binds it
         workspace_feature_catalog,
     )
@@ -1267,8 +1446,11 @@ def _read_workspace_component_inputs(
                     try:
                         dividends = _action_dividends(actions[column], through=formation)
                     except ValueError as error:
-                        if proof is not None and _market_source_proof(market) != proof:
-                            raise ValueError("strategy_score.source_revision_changed") from error
+                        if proof is not None:
+                            try:
+                                _market_source_proof(market, proof)
+                            except ValueError as changed:
+                                raise changed from error
                         raise
 
                     start = 0 if column in restated else first_moving_point
@@ -1409,12 +1591,32 @@ def _read_workspace_component_inputs(
                 training_factor_ids=training_factor_ids,
                 inputs=inputs,
             )
-            if _market_source_proof(market) != proof:
-                raise ValueError("strategy_score.source_revision_changed")
+            _market_source_proof(market, proof)
             return result
         if prepared is not None:
             selected = (*stored, *(name for name in formula_ids if name in extension))
-            formula_values = {name: bounded(prepared.formula_values[name]) for name in selected}
+            if training_factor_ids and not capture and set(training_factor_ids) <= set(selected):
+                # The training view and the named observations share one copy of the training
+                # lanes, as the full reader's do: each borrowed column set is taken into its lane
+                # once, never selected and then stacked again.
+                training_lanes = np.empty((len(training_factor_ids), *shape), dtype=np.float64)
+                for lane, name in zip(training_lanes, training_factor_ids, strict=True):
+                    held = prepared.formula_values[name][: len(sessions)]
+                    if isinstance(columns, slice):
+                        lane[...] = held[:, columns]
+                    else:
+                        # The capture's own positions, checked against its listings above: "clip"
+                        # gathers into the lane directly, where "raise" would buffer `out`.
+                        np.take(held, columns, axis=1, out=lane, mode="clip")
+            lanes = (
+                {}
+                if training_lanes is None
+                else dict(zip(training_factor_ids, training_lanes, strict=True))
+            )
+            formula_values = {
+                name: lanes[name] if name in lanes else bounded(prepared.formula_values[name])
+                for name in selected
+            }
         else:
             training_columns: dict[str, FloatArray] = {}
             if training_factor_ids and not capture:
@@ -1453,74 +1655,71 @@ def _read_workspace_component_inputs(
                 "close_raw": ohlcv["close"].reshape(-1),
                 "volume_raw": ohlcv["volume"].reshape(-1),
             }
-            with span("features", "extension_formulas"):
-                specifications = tuple(extension[name] for name in formula_ids if name in extension)
-                cold_training = training_factor_ids and restored is None and len(listings) > 1
-                admission = (
-                    execution_port().kept_worker_admission()
-                    if specifications
-                    and cold_training
+            specifications = tuple(extension[name] for name in formula_ids if name in extension)
+            if specifications:
+                filled_training_lanes = False
+
+                def compute_extensions() -> dict[str, FloatArray]:
+                    with span("features", "extension_formulas"):
+                        return _extension_columns(
+                            frame_columns,
+                            specifications,
+                            sessions,
+                            listings,
+                            training=bool(training_factor_ids),
+                            training_columns=training_columns,
+                            restored=restored,
+                            rebuilt=rebuilt,
+                        )
+
+                def freeze_extensions() -> tuple[tuple[str, FloatArray], ...]:
+                    nonlocal filled_training_lanes
+                    values = compute_extensions()
+                    filled_training_lanes = True
+                    return tuple(_immutable_arrays(values, {}, "").items())
+
+                if (
+                    training_factor_ids
+                    and restored is None
                     and PER_LISTING_EXTENSIONS.issuperset(selected_extensions)
-                    else None
-                )
-                if admission is not None:
-                    lanes = {
-                        spec.factor_id: (
-                            training_columns[spec.factor_id]
-                            if spec.factor_id in training_columns
-                            else np.empty(shape, dtype=np.float64)
-                        )
-                        for spec in specifications
-                    }
-                    _fill_listing_formulas(
-                        lanes, frame_columns, specifications, sessions, listings, admission
+                ):
+                    # Bind the actual numerical inputs, including a change not described by
+                    # the source revision. A restored prefix keeps its own checked path.
+                    fields = sorted(
+                        {
+                            field
+                            for spec in specifications
+                            for field in spec.required_fields
+                            if field in frame_columns
+                        }
                     )
-                    formula_values.update(lanes)
-                elif specifications:
-                    frame_columns["session_date"] = np.repeat(
-                        np.asarray(sessions, dtype=object), len(listings)
+                    extension_columns = verified_request_value(
+                        (
+                            "workspace-extension-columns",
+                            workspace.resolve(),
+                            catalog.binding.catalog_hash,
+                            expected_source_hash,
+                            formation,
+                            sessions,
+                            listings,
+                            tuple(spec.factor_id for spec in specifications),
+                            tuple(
+                                (field, alpha_model_array_content_hash(frame_columns[field]))
+                                for field in fields
+                            ),
+                        ),
+                        freeze_extensions,
+                        nbytes=lambda values: sum(value.nbytes for _, value in values),
                     )
-                    frame_columns["listing_id"] = np.tile(
-                        np.asarray(listings, dtype=object), len(sessions)
-                    )
-                    for name in formula_ids:
-                        specification = extension.get(name)
-                        if specification is None:
-                            continue
-                        frame = pd.DataFrame(
-                            {
-                                field: frame_columns[field]
-                                for field in (
-                                    "session_date",
-                                    "listing_id",
-                                    *specification.required_fields,
-                                )
-                                if field in frame_columns
-                            }
-                        )
-                        values = _rebuild_listings(
-                            append_session_observation_values(
-                                frame,
-                                specification,
-                                previous=(
-                                    pd.Series(restored["formula::" + name].reshape(-1))
-                                    if restored is not None
-                                    else None
-                                ),
-                                compute=default_extension_kernel_registry().compute,
-                            )
-                            .to_numpy(dtype=np.float64)
-                            .reshape(shape),
-                            frame,
-                            specification,
-                            rebuilt,
-                        )
-                        del frame
-                        training_column = training_columns.get(name)
-                        if training_column is not None:
+                else:
+                    extension_columns = tuple(compute_extensions().items())
+                for name, values in extension_columns:
+                    training_column = training_columns.get(name)
+                    if training_column is not None:
+                        if not filled_training_lanes and values is not training_column:
                             training_column[:] = values
-                            values = training_column
-                        formula_values[name] = values
+                        values = training_column
+                    formula_values[name] = values
             del frame_columns
     # The Sector each session reads, the store's history over these names.
     if sector_history is None or set(listings) - set(sector_history):
@@ -1557,9 +1756,12 @@ def _read_workspace_component_inputs(
             **proof_parts,
         )
         # The same bytes as at the identity check above carry the same identity and world.
-        if _market_source_proof(market) != proof:
-            raise ValueError("strategy_score.source_revision_changed")
-        return None, None, held_history
+        checked = _market_source_proof(market, proof)
+        return (
+            None,
+            None,
+            (held_history if checked is proof else replace(held_history, source_proof=checked)),
+        )
     raw_log = np.log1p(raw_simple)
     holdings = tuple(
         by_formation[session].holding_end_session if session in by_formation else None
@@ -1714,6 +1916,6 @@ def _read_workspace_component_inputs(
                 reference_eligible[:size] if reference_eligible is not None else None
             ),
         )
-    if proof is not None and _market_source_proof(market) != proof:
-        raise ValueError("strategy_score.source_revision_changed")
+    if proof is not None:
+        _market_source_proof(market, proof)
     return source, training, prepared

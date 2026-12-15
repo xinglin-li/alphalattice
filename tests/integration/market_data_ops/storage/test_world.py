@@ -8,6 +8,7 @@ import shutil
 import sqlite3
 from collections.abc import Callable, Iterator, Sequence
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing
 from dataclasses import replace
 from datetime import UTC, date, datetime, timedelta
 from importlib.metadata import version
@@ -30,6 +31,7 @@ from alphalattice.control.workspace_runtime.database import (
     WorkspaceConnection,
     release_workspace_database,
 )
+from alphalattice.control.workspace_runtime.verified_facts import full_content_proof
 from alphalattice.foundation.data_layer import history
 from alphalattice.foundation.data_layer.chain import digest as text_digest
 from alphalattice.foundation.data_layer.store import KNOWN
@@ -148,6 +150,178 @@ def workspace(tmp_path: Path) -> Iterator[tuple[MarketDataRepository, UniverseMa
         yield store, manifest, tmp_path / "workspace" / "market-data.duckdb"
     finally:
         history.release_history()
+
+
+@pytest.mark.proves("market_data_ops.manifest_retirement_batches_exact_receipts")
+def test_manifest_retirement_keeps_legacy_headers_and_caps_its_statements(
+    workspace: tuple[MarketDataRepository, UniverseManifest, Path],
+) -> None:
+    store, initial, database = workspace
+    world.admit(database, "w1")
+    ready = [
+        replace(initial, manifest_id=f"registered-{index}", revision_sha256=canonical_hash(index))
+        for index in range(3)
+    ]
+    for manifest in ready:
+        world.admit_universe_manifest(manifest, "w1")
+    calls: list[str] = []
+    catalog_reads: list[str] = []
+    opened = history.opened_log()
+    assert opened is not None
+    with opened[0].reading() as definitions, store.database.transaction() as connection:
+        for manifest in ready:
+            row = world.manifest_values(manifest)
+            connection.execute(
+                "INSERT INTO universe_manifest VALUES (" + ", ".join(["?"] * len(row)) + ")", row
+            )
+        connection.execute(
+            "UPDATE universe_manifest SET membership_sha256 = NULL WHERE manifest_id = ?",
+            [initial.manifest_id],
+        )
+
+        class Statements:
+            def execute(self, sql, params=()):
+                calls.append(sql)
+                return connection.execute(sql, params)
+
+        definitions.set_trace_callback(catalog_reads.append)
+        try:
+            world._retire_manifest_stage(Statements(), "w1", [initial, *ready])
+        finally:
+            definitions.set_trace_callback(None)
+        assert len(calls) == 5, calls
+        assert sum("JOIN definition_version" in sql for sql in catalog_reads) == 1, catalog_reads
+        assert connection.execute("SELECT manifest_id FROM universe_manifest").fetchall() == [
+            (initial.manifest_id,)
+        ]
+        receipts = connection.execute(
+            "SELECT * FROM universe_manifest_selection ORDER BY manifest_id"
+        ).fetchall()
+        assert [key for key, _ in receipts] == [item.manifest_id for item in ready]
+        sequences = [sequence for _, sequence in receipts]
+        assert sequences == sorted(set(sequences))
+
+
+@pytest.mark.proves("market_data_ops.selection_reuse_reads_the_committed_epoch")
+def test_selection_read_uses_the_writer_revision_without_visiting_version_rows(
+    tmp_path: Path,
+) -> None:
+    """Equivalent readers share one Arrow projection without visiting version or journal rows.
+    The key stays across a journaled write, which leaves the placed bodies equal, and moves with
+    each placement's index revision."""
+    root = tmp_path / "data"
+    statements = []
+
+    def generation(connection, path):
+        connection.execute(
+            f"CREATE TABLE {market_snapshots.ANCHOR} (snapshot_id BIGINT, cutoff_us BIGINT)"
+        )
+        connection.execute(f"INSERT INTO {market_snapshots.ANCHOR} VALUES (7, 1000)")
+        connection.execute("CREATE TABLE market_profile (input_revision VARCHAR)")
+        connection.execute("INSERT INTO market_profile VALUES ('committed-a')")
+
+        class Reader:
+            def execute(self, statement, *args):
+                statements.append(statement)
+                return connection.execute(statement, *args)
+
+        reader = Reader()
+        return reader, market_snapshots._selection_generation(reader, path)
+
+    writer_path = tmp_path / "writer.db"
+    copy_path = tmp_path / "copy.db"
+    with (
+        closing(storage.connect(str(writer_path))) as writer,
+        closing(storage.connect(str(copy_path))) as copy,
+    ):
+        _, selected = generation(writer, writer_path)
+        bodies = {"committed_raw_bars": pa.table({"listing_id": ["L"], "close": [101.0]})}
+        market_snapshots._READ[(str(root), selected)] = bodies, {"writer"}
+        try:
+            reader, copied = generation(copy, copy_path)
+            assert copied == selected
+            with market_snapshots.held_for_the_call():
+                assert market_snapshots._read_selection(reader, False, copied, root=root) is bodies
+        finally:
+            market_snapshots.release_selection_reads("writer")
+            assert (str(root), selected) not in market_snapshots._READ
+
+    assert not any(
+        market_snapshots.VERSIONS in sql or "market_delta" in sql for sql in statements
+    ), statements
+
+    placed_path = tmp_path / "placed.db"
+    with closing(storage.connect(str(placed_path))) as placed:
+        market_snapshots.install(placed)
+        placed.execute("CREATE TABLE listing (listing_id VARCHAR)")
+        placed.execute("CREATE TABLE market_profile (input_revision VARCHAR)")
+        placed.execute("INSERT INTO market_profile VALUES ('written-a')")
+
+        anchor_reads: list[str] = []
+
+        class Counted:
+            def execute(self, statement: str, *args: object) -> Any:
+                if f"FROM {market_snapshots.ANCHOR}" in statement:
+                    anchor_reads.append(statement)
+                return placed.execute(statement, *args)
+
+        def key() -> tuple[object, object]:
+            anchor_reads.clear()
+            return market_snapshots._selection_generation(Counted(), placed_path)
+
+        def place() -> None:
+            market_snapshots.place_versions(placed, placed_path, {}, {}, str, 7, 1000)
+
+        place()
+        held = key()
+        assert held[0] == (7, 1000) and held[1][0] == "index"
+        assert len(anchor_reads) == 1  # the anchor and its index revision in one read
+        placed.execute(
+            "UPDATE market_profile SET input_revision = 'written-b'"
+        )  # a journaled write
+        assert key() == held
+        place()
+        assert key()[0] == held[0] and key() != held
+        index = market_snapshots.INDEX_REVISION
+        placed.execute(f"ALTER TABLE {market_snapshots.ANCHOR} DROP COLUMN {index}")
+        assert key() == ((7, 1000), ("writer", ("written-b",)))  # an index placed before it
+
+
+@pytest.mark.proves("market_data_ops.maintenance_reuse_stops_at_a_writer_change")
+def test_maintenance_read_reuses_only_its_unchanged_writer_generation(
+    workspace: tuple[MarketDataRepository, UniverseManifest, Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    store, manifest, _ = workspace
+    checked = []
+    watermark = MarketDataRepository.execution_source_watermark
+
+    def journal(repository, *args, **kwargs):
+        checked.append(repository.path)
+        return watermark(repository, *args, **kwargs)
+
+    monkeypatch.setattr(MarketDataRepository, "execution_source_watermark", journal)
+    first = store.maintenance_revision_fingerprint(manifest)
+    assert MarketDataRepository(store.workspace).maintenance_revision_fingerprint(manifest) == first
+    assert checked == [store.path]
+    bars(store, manifest, DAYS[-1:], 104.0, 1)
+    assert store.maintenance_revision_fingerprint(manifest) != first
+    assert checked == [store.path, store.path]
+    recorded = market_snapshots.recorded_source_counts
+    reads = []
+
+    def counted(connection, database, listing_ids, through, **kwargs):
+        reads.append(through)
+        return recorded(connection, database, listing_ids, through, **kwargs)
+
+    monkeypatch.setattr(market_snapshots, "recorded_source_counts", counted)
+    source = store.execution_source_watermark(manifest, through=DAYS[-1])
+    again = MarketDataRepository(store.workspace)
+    assert again.execution_source_watermark(manifest, through=DAYS[-1]) == source
+    assert reads == [DAYS[-1]]  # one read of the revision journals at one writer generation
+    bars(store, manifest, DAYS[-1:], 105.0, 1)  # corrections append bar revisions
+    corrected = store.execution_source_watermark(manifest, through=DAYS[-1])
+    assert reads == [DAYS[-1], DAYS[-1]]
+    assert corrected["bar_revision_count"] > source["bar_revision_count"]
 
 
 def _market_reference_reuses_one_manifest(
@@ -370,11 +544,36 @@ def _universe_records_follow_their_rows(
         decided_at=datetime(2026, 7, 30, 16, tzinfo=UTC),
         event_hash="",
     )
+    statements: list[str] = []
+    identity = world.universe_lineage("w1", profile)
+    with port.log.reading() as log:
+        log.set_trace_callback(statements.append)
+    try:
+        with writer.writing():
+            writer.append_membership_events((reentry,))
+    finally:
+        with port.log.reading() as log:
+            log.set_trace_callback(None)
+    # the append and the publication's admission each read the journal once; retiring the
+    # stage reads none of it
+    journal_reads = [
+        sql
+        for sql in statements
+        if sql.startswith(
+            "SELECT type, occurred_us, attrs FROM event WHERE subject_kind = 'universe'"
+        )
+    ]
+    assert len(journal_reads) == 2 and all(str(identity) in sql for sql in journal_reads)
     with writer.writing():
-        writer.append_membership_events((reentry,))
         assert writer.membership_events(profile) == (*event, reentry)
         assert store.universe_bootstrap(profile) == record
     assert world.membership_events(profile, workspace_id="w1") == (*event, reentry)
+    # one profile's pending sequence 2 and another's pending sequence 1 read only their own
+    # events: this profile's settled sequence 1 is not read for the other's pending 1
+    lineages = {profile: world.universe_lineage("w1", profile), "other": "no-such-lineage"}
+    elsewhere = replace(event[0], market_profile_id="other", event_hash="")
+    pending = {profile: (reentry,), "other": (elsewhere,)}
+    assert set(world._settled_membership(lineages, pending)) == {(profile, 2)}
     with store._connect(read_only=True) as connection:
         assert connection.execute("SELECT count(*) FROM universe_membership_event").fetchone() == (
             0,
@@ -1470,7 +1669,9 @@ def test_world_serves_every_read_outside_a_writing_stage_which_reads_its_buffer(
 
 @pytest.mark.proves("market_data_ops.a_moved_selection_is_carried_to_its_new_root")
 def test_a_selection_copied_to_another_root_reads_there_once_carried(
-    workspace: tuple[MarketDataRepository, UniverseManifest, Path], tmp_path: Path
+    workspace: tuple[MarketDataRepository, UniverseManifest, Path],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A sealed selection and a published workspace copied to another data root refuse their
     market reads until carried, then read there as they read on their own root; a transaction
@@ -1490,14 +1691,23 @@ def test_a_selection_copied_to_another_root_reads_there_once_carried(
                 connection, store.path, sealed.path, omit=frozenset(), scratch=None
             )
         assert not sealed.path.exists()  # refused before anything is attached or written
-        market_snapshots.write_selection_index(
-            connection,
-            store.path,
-            sealed.path,
-            omit=frozenset(),
-            scratch=tmp_path,
-            archive=world.universe_archive_tables(store.path, connection),
-        )
+
+        def source_rows(handle: WorkspaceConnection, statement: str, **kwargs: Any) -> Any:
+            if handle is connection:
+                normalized = statement.replace('"', "").lower()
+                assert not ("frozen_selection.main." in normalized and "order by all" in normalized)
+            return handle.query(statement, **kwargs)
+
+        with monkeypatch.context() as writing:
+            writing.setattr(WorkspaceConnection, "sql", source_rows, raising=False)
+            *_, digest = market_snapshots.write_selection_index(
+                connection,
+                store.path,
+                sealed.path,
+                omit=frozenset(),
+                scratch=tmp_path,
+                archive=world.universe_archive_tables(store.path, connection),
+            )
 
     def reads(market: MarketDataRepository) -> dict[str, list[tuple[object, ...]]]:
         with market._connect(read_only=True) as connection:
@@ -1508,6 +1718,8 @@ def test_a_selection_copied_to_another_root_reads_there_once_carried(
 
     there, published = reads(sealed), reads(store)
     with sealed._connect(read_only=True) as connection:
+        (catalog,) = storage.first(connection.execute("SELECT current_database()"))
+        assert market_snapshots.content_hash(connection, catalog, scratch=tmp_path) == digest
         named = connection.execute(
             f"SELECT world_table, version_id FROM {market_snapshots.VERSIONS} ORDER BY ALL"
         ).fetchall()
@@ -1527,7 +1739,36 @@ def test_a_selection_copied_to_another_root_reads_there_once_carried(
     with copied.database.read_transaction() as connection:
         assert connection.execute("SELECT count(*) FROM market_profile").fetchone() is not None
     assert world.carry_selection(tmp_path / "data", sealed.path) == len(named)
-    assert reads(sealed) == there
+    statements: list[str] = []
+    hold = WorkspaceConnection.hold_market_selection
+
+    class ObservedCatalog:
+        def __init__(self, connection):
+            self.connection = connection
+
+        def execute(self, query, *args, **kwargs):
+            statements.append(query)
+            return self.connection.execute(query, *args, **kwargs)
+
+        def sql(self, query, **kwargs):
+            statements.append(query)
+            return self.connection.sql(query, **kwargs)
+
+    def observed_hold(connection, selection, build, root):
+        def observed_build(raw, attached, selected):
+            return build(ObservedCatalog(raw), attached, selected)
+
+        return hold(connection, selection, observed_build, root)
+
+    with monkeypatch.context() as cold:
+        cold.setattr(WorkspaceConnection, "hold_market_selection", observed_hold)
+        assert reads(sealed) == there
+    # its connection held the selection while it read, and its close released it
+    assert not [key for key in market_snapshots._READ if key[0] == str(tmp_path / "data")]
+    # Raw bars and adjusted closes have one projection each from the same catalog table.
+    for table, projections in (("raw_bar", 2), ("corporate_action", 1), ("provider_symbol", 1)):
+        join = f"JOIN workspace_market.world.{table} "
+        assert sum(query.count(join) for query in statements) == projections, table
     held_ids = sorted(
         (table, version)
         for table in ("raw_bar", "corporate_action", "provider_symbol")
@@ -1823,7 +2064,11 @@ def _a_publish_takes_its_exact_keys_each_known_at_its_own_time(
             schedule.setattr(WorkspaceConnection, "execute", interleaved)
             return counts(*args, **kwargs)
 
-    with store.database.retain(read_only=False), monkeypatch.context() as schedule:
+    with (
+        store.database.retain(read_only=False),
+        monkeypatch.context() as schedule,
+        full_content_proof(),  # read the journals again, not the watermark held at its writer
+    ):
         schedule.setattr(market_snapshots, "recorded_source_counts", publish_between_reads)
         crossed = store.execution_source_watermark(manifest, through=DAYS[-1])
     assert published and crossed == unsealed, "publication must not return an empty watermark"

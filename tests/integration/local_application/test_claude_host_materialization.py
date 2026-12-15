@@ -39,6 +39,11 @@ def test_each_role_card_becomes_one_subagent_with_its_sandbox_tools(materialize)
         "alphalattice_portfolio",
         "alphalattice_risk",
     }
+    # The plugin's own MCP server, launched as installed, for a client that approves its tools.
+    plugin = json.loads((ROOT / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8"))
+    assert plugin["mcpServers"] == {"alphalattice": {"command": "alphalattice-mcp", "args": []}}
+    scripts = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
+    assert "alphalattice-mcp" in scripts["project"]["scripts"]
     agent_directory = ROOT / ".claude" / "agents"
     assert {path.stem for path in agent_directory.glob("alphalattice_*.md")} == set(cards)
     assert {
@@ -66,11 +71,13 @@ def test_each_role_card_becomes_one_subagent_with_its_sandbox_tools(materialize)
         }
         if name == "alphalattice_cro":  # it also sits on the committee: that route's commands
             routed |= {f"Bash(alphalattice committee {verb}:*)" for verb in ("submit", "wait")}
+        # No card offers an MCP tool: a background subagent cannot ask for its approval, so
+        # its call is refused, and a member that stops there misses the committee's window.
         assert tools == (routed if evidence else stage)
         if evidence:
             assert "RESEND_THE_SAME_KEYED_SUBMISSION" in body
             assert "failure code" in body and "lead" in body
-        assert (fields["model"], fields["effort"]) == ("haiku", "high")
+        assert (fields["model"], fields["effort"]) == ("haiku", "medium")
         assert body.strip().endswith(card["developer_instructions"].strip())
         role_file = f"`.alphalattice/user/cards/{name}.md`"
         method = body.rpartition("# Local method")[2]
@@ -136,6 +143,7 @@ def test_each_card_carries_its_capability_and_graph(materialize):
         assert list(sections) == heads
         block = sections[middle]
         assert block == materialize.command_block(card.stem), card.name
+        assert "MCP" not in block, card.name  # each route goes through its Bash command
         assert "\nGraph (" in block, card.name
         if bundle:
             assert "ExecCommand" in block and "optional role card" in block
@@ -232,6 +240,11 @@ def test_every_shipped_guide_reads_the_persons_user_layer():
     assert "@.alphalattice/user/guide.md" in claude
     first = (ROOT / "AGENTS.md").read_text(encoding="utf-8").split("\n\n")[1]  # its first step
     assert ".alphalattice/user/memory/MEMORY.md" in first and "Get-Content" in first
+    # Read once a session, kept; a checkpoint opens only its new role's instructions, and a
+    # print has room to arrive whole, so nothing already read is read again.
+    once = " ".join(first.split())
+    assert "Once" in once.partition(":**")[0] and "every session" not in once
+    assert "`max_output_tokens` 8000" in once
     for skill in (ROOT / ".agents" / "skills").iterdir():
         text = (skill / "SKILL.md").read_text(encoding="utf-8")
         assert f"`.alphalattice/user/skills/{skill.name}.md`" in text

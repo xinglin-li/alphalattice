@@ -1,16 +1,21 @@
 # Work with research agents
-Last checked: 2026-11-29 against 0.2.12
+Last checked: 2026-11-29 against 0.2.13
 
 Claude Code or Codex leads your research; AlphaLattice calculates, validates and
 records it. The installing agent continues in the same session, and a session
 binds itself when it first works on the workspace. The [agent guide](../../AGENTS.md)
 owns setup, delegation and person decisions. Its
 [Research Skill](../../.agents/skills/alphalattice-research/SKILL.md) owns research
-procedures. On Claude Code desktop, the agent can start the Host in the app's Terminal
-panel, and on Codex it can use an available agent-driven Terminal panel. If
-there is no such panel, the agent gives the person the exact offered terminal
-command to run once. That startup act is separate from
-research and network decisions; see [Getting started](getting-started.md).
+procedures. On Claude Code desktop, the agent can start the Host in the app's
+Terminal panel. Without a panel, it gives the person the exact offered terminal
+command. On Windows Codex, a command the agent runs cannot start the Host: the
+agent calls the alphalattice MCP tool `serve_workspace`, which starts it outside
+the turn's sandbox. If Codex lists no such tool, the agent tells the person that Codex
+loads that server only in a trusted project, and stops.
+With network access already approved, startup and binding need no person step.
+The first authenticated research request binds the Codex session. If Codex denies
+the local Host connection, the agent asks once for network approval. See
+[Getting started](getting-started.md).
 
 ## Specialists and evidence
 
@@ -40,8 +45,8 @@ work. The Host checks the submission's shape and bindings: declared criteria,
 deliverable references, Task states and open problems. It does not judge an
 interpretation's truth. Follow the goal's **Timeline**, **Conversation** and **Results**.
 
-A Codex Task's registered wake is kept by the Host; Claude Code provides
-background completion notices.
+A Codex Task's registered wake is kept by the Host; on Claude Code the agent waits in
+the foreground, one bounded call at a time.
 
 **Team** and **Conversation** show recorded requests, prepared bundles, accepted
 answers, decision notes and observed usage. An Evidence Analyst or CRO submits

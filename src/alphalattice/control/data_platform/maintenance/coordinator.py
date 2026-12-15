@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import gc
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from contextlib import ExitStack
 from dataclasses import asdict, dataclass, field
 from datetime import UTC, date, datetime, timedelta
@@ -310,6 +310,10 @@ class WorkspaceMaintenanceRecords(Protocol):
         """Appends an action audit to its listing's chain."""
         ...
 
+    def record_action_audits(self, receipts: Sequence[ActionAuditChainReceipt]) -> tuple[bool, ...]:
+        """Appends action audits to their chains in one transaction."""
+        ...
+
     def record_data_remediation_failure(self, receipt: DataRemediationFailureReceipt) -> bool:
         """Persists a terminal Agent failure without recording an effect."""
         ...
@@ -383,7 +387,11 @@ class WorkspaceMaintenanceCoordinator:
         default=None, init=False, repr=False
     )
     _cycle_id: str | None = field(default=None, init=False, repr=False)
-    _verified: tuple[str, ...] = field(default=(), init=False, repr=False)
+    # The last action-audit binding: its write point and what it bound, by listing. Its update's
+    # journal, not the cycle, bounds what it vouches for, so a new cycle keeps it.
+    _verified: tuple[world_reads.MarketSourceWritePoint | None, tuple[tuple[str, str], ...]] = (
+        field(default=(None, ()), init=False, repr=False)
+    )
     clock: Callable[[], datetime] | None = None
 
     def __post_init__(self) -> None:
@@ -443,7 +451,7 @@ class WorkspaceMaintenanceCoordinator:
         maintenance_work_budget: int | None,
     ) -> WorkspaceMaintenanceOutcome:
         cycle = self.registry.admit(request, observed_at=now)
-        self._cycle_id, self._verified = cycle.cycle_id, ()
+        self._cycle_id = cycle.cycle_id
         # A cycle stopped inside quality governance (awaiting a decision, in review, refused
         # binding the derived child's evidence, or cancelled) resumes governance when run again;
         # else it would read an older admission as clearance and drop the decision.
@@ -1811,13 +1819,8 @@ class WorkspaceMaintenanceCoordinator:
             observed_at=observed_at,
         )
         try:
-            self.mutation_gate.run(
-                self.market_data.bind_action_audit_receipts_to_manifest,
-                parent,
-                reduced,
-                requested_as_of=request.target_market_session,
-                now=observed_at,
-                verified=frozenset(self._verified),
+            self._bind_action_audit(
+                parent, reduced, requested_as_of=request.target_market_session, now=observed_at
             )
         except ValueError:
             # No reusable receipt for a member: the exclusion is not applied and a later run
@@ -1986,7 +1989,7 @@ class WorkspaceMaintenanceCoordinator:
             missing_ids,
             provider=self.provider.name,
         )
-        seeded_count = 0
+        seeds: list[ActionAuditChainReceipt] = []
         for listing_id in missing_ids:
             provider_receipt = provider_receipts.get(listing_id)
             if provider_receipt is None:
@@ -2012,9 +2015,10 @@ class WorkspaceMaintenanceCoordinator:
                     else provider_receipt.observed_at
                 ),
             )
-            if self.registry.record_action_audit(receipt):
-                seeded_count += 1
+            seeds.append(receipt)
             receipts[listing_id] = receipt
+        # The seeds are recorded together, in one transaction, each as it would be alone.
+        seeded_count = sum(self.registry.record_action_audits(seeds))
         publish_progress(
             2,
             current_item="mapping revisions",
@@ -2153,9 +2157,14 @@ class WorkspaceMaintenanceCoordinator:
             kept(documents, self.manifest.listings)
         changes: list[ListingMarketDataChange] = []
         receipts: list[str] = []
+        # Every listing's newest audit in one read, and the new links in one write after.
+        latest = self.registry.latest_action_audits(
+            tuple(str(item["listing_id"]) for item in documents), self.provider.name
+        )
+        appended: list[ActionAuditChainReceipt] = []
         for item in documents:
             listing_id = str(item["listing_id"])
-            previous = self.registry.latest_action_audit(listing_id, self.provider.name)
+            previous = latest.get(listing_id)
             scope = ActionAuditScope(str(item["audit_scope"]).casefold())
             history_start = date.fromisoformat(str(item["history_start"]))
             history_end = date.fromisoformat(str(item["history_end"]))
@@ -2194,7 +2203,8 @@ class WorkspaceMaintenanceCoordinator:
                     provider_receipt_hash=str(item["provider_receipt_hash"]),
                     observed_at=observed_at,
                 )
-                self.registry.record_action_audit(chain)
+                appended.append(chain)
+                latest[listing_id] = chain
             receipts.append(chain.receipt_hash)
             changes.append(
                 ListingMarketDataChange(
@@ -2218,6 +2228,7 @@ class WorkspaceMaintenanceCoordinator:
                     source_receipt_hashes=(chain.receipt_hash,),
                 )
             )
+        self.registry.record_action_audits(appended)
         return MarketDataChangeSet(
             listing_changes=tuple(
                 item
@@ -3346,12 +3357,8 @@ class WorkspaceMaintenanceCoordinator:
             # Registers the governed child for the evidence readers, without activating it. The
             # receipts it binds were verified now: the cycle's Sector exclusion takes them as such.
             self.mutation_gate.run(self.market_data.bootstrap, target_manifest)
-            self._verified = self.mutation_gate.run(
-                self.market_data.bind_action_audit_receipts_to_manifest,
-                source_manifest,
-                target_manifest,
-                requested_as_of=requested_as_of,
-                now=observed_at,
+            self._bind_action_audit(
+                source_manifest, target_manifest, requested_as_of=requested_as_of, now=observed_at
             )
             # Through the activation coordinator, so the ledger holds a sector
             # map for the revision this rebinding activates; the coordinator
@@ -3362,6 +3369,38 @@ class WorkspaceMaintenanceCoordinator:
         except ValueError:
             return False
         return sector_binding is not None
+
+    def _bind_action_audit(
+        self,
+        source: UniverseManifest,
+        target: UniverseManifest,
+        *,
+        requested_as_of: date,
+        now: datetime,
+    ) -> None:
+        """Bind `source`'s action-audit receipts to `target` through the mutation gate. A receipt
+        the last binding bound is taken as verified while no market write has changed its
+        listing since that binding began, as its open update's journal proves
+        (`MarketSourceWritePoint`); every other receipt, and every one after an unproved interval,
+        verifies against current bytes."""
+        point = world_reads.MarketSourceWritePoint.capture(
+            self.market_data.database, target.profile.market_profile_id
+        )
+        held, bound = self._verified
+        changed = None if held is None else held.changes_in(self.market_data.database)
+        verified = frozenset(
+            receipt for listing, receipt in bound if changed is not None and listing not in changed
+        )
+        receipts = self.mutation_gate.run(
+            self.market_data.bind_action_audit_receipts_to_manifest,
+            source,
+            target,
+            requested_as_of=requested_as_of,
+            now=now,
+            verified=verified,
+        )
+        listings = (item.listing_id for item in target.listings)
+        self._verified = (point, tuple(zip(listings, receipts, strict=True)))
 
     def _history_start(self) -> date:
         active_panel = self.panel_state.active_feature_panel(

@@ -688,7 +688,8 @@ def manifest_fields_hash(manifest: ResearchWorkspaceManifest, fields: Iterable[s
     if not names or set(names) - set(type(manifest).model_fields):
         raise ResearchWorkspaceError("research_workspace.manifest_field_unknown")
     values = manifest.model_dump(mode="json")
-    return str(canonical_hash({name: values[name] for name in names}))
+    # A field the manifest leaves out while absent (`exclude_if`) is named as absent.
+    return str(canonical_hash({name: values.get(name) for name in names}))
 
 
 def initialize_research_workspace(workspace: Path) -> None:
@@ -717,7 +718,12 @@ def initialize_research_workspace(workspace: Path) -> None:
 def relocate_workspace_data_root(
     workspace: Path, *, admit: Callable[[Path], None]
 ) -> tuple[str | None, str | None]:
-    """Recheck the binding under the existing workspace lease and publish a relocation."""
+    """Recheck the binding under the existing workspace lease and publish a relocation.
+
+    A root moved into a research workspace, or into the `workspaces` folder that holds this one
+    as the guide lays workspaces out, is refused by name before anything moves: a data root is
+    kept apart from every workspace.
+    """
     from alphalattice.control.workspace_runtime.mutation_gate import (  # lazy: relocation writes
         WorkspaceMutationGate,
     )
@@ -729,6 +735,14 @@ def relocate_workspace_data_root(
         chosen, relocate = resolve_workspace_data_root(current.data_root)
         if not relocate:
             return current
+        holder = workspace.resolve().parent
+        if (holder.name == "workspaces" and chosen.is_relative_to(holder)) or any(
+            (folder / RESEARCH_WORKSPACE_MANIFEST_NAME).is_file()
+            for folder in (chosen, *chosen.parents)
+        ):
+            raise WorkspaceDataRootRefusal(
+                "research_workspace.data_root_among_workspaces", current.data_root
+            )
         admit(chosen)
         return cast(
             ResearchWorkspaceManifest, current.model_copy(update={"data_root": str(chosen)})

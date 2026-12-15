@@ -14,6 +14,7 @@ from datetime import date, datetime
 from pathlib import Path
 
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
+from alphalattice.capabilities.domain_contracts.sealing import task_payload_digest
 from alphalattice.control.data_platform.maintenance.contracts import (
     RemovedMemberTail,
     WorkspaceDataChange,
@@ -597,7 +598,7 @@ class WorkspaceDataChanges:
             )
             self.index.commit(
                 _VALUATION_RECEIPTS,
-                canonical_hash([plan.content_hash, manifest.revision_sha256]),
+                task_payload_digest([plan.content_hash, manifest.revision_sha256]),
                 receipt,
             )
             receipts.append(receipt.content_hash)
@@ -622,7 +623,8 @@ class WorkspaceDataChanges:
         market = MarketDataRepository(self.root)
         for manifest in self.valuation_scopes(plan):
             value = self.index.open(
-                _VALUATION_RECEIPTS, canonical_hash([plan.content_hash, manifest.revision_sha256])
+                _VALUATION_RECEIPTS,
+                task_payload_digest([plan.content_hash, manifest.revision_sha256]),
             )
             runner = self._quote_runner(plan, manifest, provider)
             rows = market.current_universe_maintenance_listings(runner.maintenance_id)

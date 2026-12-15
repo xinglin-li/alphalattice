@@ -20,6 +20,9 @@ const Data = {
   holdings:()=>raw.holdings, series:()=>raw.series, metrics:()=>({}), performanceMode:()=>mode,
   rollingPerformance:()=>null, forwardPerformance:()=>raw.forward_performance,
   portfolioReading:()=>false, portfolioSession:()=>app.session,
+  // the one positions reader, as its owner answers for a book no daily update runs forward
+  bookPositions:()=>null,
+  positionsState:(selector,date,standing)=>({date,selector,review:{REVIEWED:'reviewed',NOT_REVIEWED:'not_reviewed'}[standing?.status]||''}),
 };
 let mode='historical', headDetails, headStanding;const statTiles=[];
 const html = (parts,...values) => parts.reduce((out,part,index)=>out+part+(index<values.length?String(values[index] ?? ''):''),'');
@@ -58,6 +61,7 @@ const c = {
   METRIC_STATS:undefined,
   standingPanel:()=>'',
   stackSlot:(id,content)=>`<div id="${id}">${content}</div>`,
+  positionsName:(p)=>p?.date?t('Positions for {date}',{date:p.date}):'', positionsReview:(p)=>p?.review?`positions_${p.review}:`:'',
   Inspect:{observationDock:()=>'',window:()=>[0,0],presetsFor:()=>[],setWindow:()=>{}},
   chartHead:()=>'<div class="chart-headline"></div>', chart:()=>'<svg></svg>',
 };
@@ -107,8 +111,21 @@ assert.match(markup,/Holdings1/,'Forward badge uses the owner holding count');
 raw.forward_holdings.date_risk={risk_status:'EVALUATED',risk_as_of:'2024-08-16',sessions_before_the_positions:1,covered_weight:0.8,volatility_per_session:0.01,volatility_annualized:0.16,systematic_share:0.6,specific_share:0.4,top_contributors:[{alias:'H1',name:'Alpha',weight:0.025,share:0.21}]};
 raw.forward_holdings.review_standing={status:'REVIEWED'};
 markup=render();
-assert.equal(headStanding,'REVIEWED:REVIEWED');delete raw.forward_holdings.review_standing;
+assert.equal(headStanding,'positions_reviewed:');delete raw.forward_holdings.review_standing;
 assert.ok(markup.includes(t('Positions for {date}',{date:raw.forward_holdings.entry_session})));
+// the forward tab names the publication whose holdings it shows: a book answer read on an earlier day never outranks it
+Data.bookPositions=()=>({date:'2024-08-13',selector:{update_publication_hash:'day-one'},review:'reviewed'});
+raw.forward_holdings.review_selector={update_publication_hash:'day-two'};raw.forward_holdings.review_standing={status:'NOT_REVIEWED'};
+markup=render();
+assert.ok(markup.includes(t('Positions for {date}',{date:raw.forward_holdings.entry_session}))&&!markup.includes('2024-08-13'),'the head names the forward publication, not the earlier book answer');
+assert.equal(headStanding,'positions_not_reviewed:','the head says the forward publication\'s own standing');
+Data.bookPositions=()=>null;delete raw.forward_holdings.review_selector;delete raw.forward_holdings.review_standing;
+// a direct open of the historical tab: the book read's held standing goes to the book's positions, which keep it where it names the delivery
+const held={status:'NOT_REVIEWED',book_selector:{update_publication_hash:'delivered'}};let given;
+Data.bookPositions=(_book,standing)=>{given=standing;return {date:'2024-08-20',selector:{update_publication_hash:'delivered'},review:{NOT_REVIEWED:'not_reviewed'}[standing?.status]||''};};
+raw.forward_holdings.review_standing=held;mode='historical';markup=render();
+assert.equal(given,held,'the historical tab passes the standing its book read holds');assert.equal(headStanding,'positions_not_reviewed:','the historical head says that standing');
+Data.bookPositions=()=>null;delete raw.forward_holdings.review_standing;mode='forward';markup=render();
 assert.deepEqual(Object.fromEntries(statTiles.map(x=>[x.key,x.value])),{volatility_per_session:'1%',volatility_annualized:'16%',systematic_share:'60%',specific_share:'40%',covered_weight:'80%',sessions_before_the_positions:'1'});
 for(const value of ['2024-08-16','H1','Alpha','80%','21%'])assert.ok(markup.includes(value),value);
 raw.forward_holdings.date_risk={risk_status:'NOT_EVALUATED',reason:'risk_research.installed_risk_surface_absent',covered_weight:0.5};
@@ -196,8 +213,8 @@ function performanceReader(source,locale,theme,width) {
   let selectedMode='forward';
   const view={...c,app:{...app},PAGES:{},ACTIONS:{},ON_INPUT:{},ON_CHANGE:{},
     innerWidth:width,window:{ALPHA_PRODUCT:true},document:{documentElement:{lang:'en'},body:{dataset:{theme}}},
-    raw:(markup)=>markup,railTools:()=>'',Inspect:{...c.Inspect,hasFacts:()=>false},
-    CODE_WORDS:{},STATES:{},stageWord:()=>null,LABELS:ownerLabels,
+    raw:(markup)=>markup,isBlank:(markup)=>!String(markup ?? '').trim(),railTools:()=>'',Inspect:{...c.Inspect,hasFacts:()=>false},
+    CODE_WORDS:{},STATES:{},stageWord:()=>null,catalogWord:()=>'',LABELS:ownerLabels,
     LiveViews:{...c.LiveViews},
     Data:{...Data,raw:()=>owner,subject:()=>owner.subject,forwardPerformance:()=>owner.forward_performance,
       performanceMode:()=>selectedMode,series:()=>selectedMode==='forward' ? owner.forward_performance?.available===true ? owner.forward_performance.series || [] : [] : historicalRows},
@@ -207,6 +224,8 @@ function performanceReader(source,locale,theme,width) {
   vm.runInContext(fs.readFileSync(path.join(appDir,'i18n.js'),'utf8'),view,{filename:'i18n.js'});
   vm.runInContext(componentsSource.slice(emptyFrom,emptyTo)+componentsSource.slice(wordsFrom,wordsTo)+codedSource+componentsSource.slice(headFrom,headTo),view,{filename:'components-performance-readers.js'});
   vm.runInContext(viewsSource.slice(strategyFactsFrom,strategyFactsTo)+'\nglobalThis.strategyFacts=studyFacts;',view,{filename:'shared-study-naming.js'});
+  // a result entry's reference is itself typed (`result:blake3:<hex>`): its row reads the hex handle, never `blake3`
+  {const hex='ab'.repeat(32),{short}=library(appDir);view.shortRef=(v)=>short(v,8);view.REFERENCE_WORDS={};assert.equal(view.strategyFacts(null,{entry_id:'result:blake3:'+hex}).ref,hex.slice(0,8),'a typed result reference reads its hex handle');delete view.shortRef;delete view.REFERENCE_WORDS;}
   view.LiveViews.studyFacts=view.strategyFacts;
   vm.runInContext('globalThis.translate=t;globalThis.chooseLocale=I18N.set;',view);
   view.chooseLocale(locale);

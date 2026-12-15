@@ -474,7 +474,7 @@ def _check_committed_compatibility_part(tmp_path, monkeypatch, *, case: str) -> 
 
     from alphalattice.control.workspace_runtime.artifacts import artifact_metadata_hash
     from alphalattice.control.workspace_runtime.verified_facts import verified_file_digest
-    from alphalattice.foundation.data_layer import history
+    from alphalattice.foundation.data_layer import history, panel_storage
     from alphalattice.foundation.data_layer.panel_catalog import PART_KIND, PanelFileSeal
     from alphalattice.foundation.data_layer.panel_storage import (
         PublishedPanelChunk,
@@ -521,7 +521,20 @@ def _check_committed_compatibility_part(tmp_path, monkeypatch, *, case: str) -> 
                     )
                 ],
             )
-            _commit_compatibility_part(first, part)
+            manifest = _commit_compatibility_part(first, part)
+            if case == "damaged":
+                checks = []
+                digest_file = panel_storage.verified_file_digest
+
+                def checked(path, **kwargs):
+                    if path.suffix == ".json":
+                        checks.append(path)
+                    return digest_file(path, **kwargs)
+
+                with monkeypatch.context() as observation:
+                    observation.setattr(panel_storage, "verified_file_digest", checked)
+                    assert _commit_compatibility_part(first, part) == manifest
+                assert not checks
         else:
             part = first.publish_feature_panel_chunk(
                 table=rows, content_hash=digest, metadata=metadata
@@ -537,6 +550,35 @@ def _check_committed_compatibility_part(tmp_path, monkeypatch, *, case: str) -> 
                 return
             _commit_compatibility_part(first, part)
         if case == "damaged":
+            from alphalattice.capabilities.domain_contracts.spans import collect
+
+            descriptor = {
+                "uri": part.uri,
+                "chunk_hash": digest,
+                "metadata_hash": part.metadata_hash,
+            }
+            opened = open_panel_manifest_part(first, descriptor)
+            with collect() as timing, opened.value_reader() as (_, read):
+                selected = read(["session_date"])
+                assert read(["session_date"]) is selected
+                all_values = read(None)
+                assert all_values is not selected and all_values.equals(sealed)
+            decodes = [
+                row["count"]
+                for row in timing.rows()
+                if row["detail"] == "panel_compatibility_parquet_decode"
+            ]
+            assert sum(decodes) == 2
+
+            from weakref import ref
+
+            with opened.digest_reader() as (_, read):
+                projection = read(["session_date"])
+                assert projection.equals(sealed.select(["session_date"]))
+                held = ref(projection)
+                del projection
+                assert held() is None
+
             replacement = sealed.set_column(0, "session_date", pa.array([date(2026, 1, 6)]))
             pq.write_table(replacement, first_path)
             with pytest.raises(ValueError, match=r"^feature_panel\.chunk_commitment_conflict$"):
@@ -610,9 +652,12 @@ def _check_an_admitted_feature_input(tmp_path, monkeypatch) -> None:
         artifact_metadata_hash,
     )
     from alphalattice.control.workspace_runtime.verified_facts import verified_file_digest
-    from alphalattice.foundation.data_layer import history
+    from alphalattice.foundation.data_layer import arrays, history
     from alphalattice.foundation.data_layer.panel_catalog import FEATURE_INPUT_KIND, PanelFileSeal
-    from alphalattice.foundation.data_layer.panel_storage import admit_workspace_panel_files
+    from alphalattice.foundation.data_layer.panel_storage import (
+        admit_workspace_panel_files,
+        publish_feature_input_file,
+    )
 
     root, workspace = tmp_path / "data", tmp_path / "workspace"
     workspace.mkdir()
@@ -627,8 +672,18 @@ def _check_an_admitted_feature_input(tmp_path, monkeypatch) -> None:
         }
         rows = pa.table({"close": [1.0]}).replace_schema_metadata(attributes)
         path = resolver._feature_input_path(digest)
-        path.parent.mkdir(parents=True)
-        pq.write_table(rows, path)
+        sealed = []
+        write = arrays.write_sealed_file
+
+        def recorded(target, body):
+            physical = write(target, body)
+            sealed.append((target, physical))
+            return physical
+
+        with monkeypatch.context() as observation:
+            observation.setattr(arrays, "write_sealed_file", recorded)
+            publish_feature_input_file(path, rows)
+        assert sealed == [(path, verified_file_digest(path))]
         admit_workspace_panel_files(
             workspace,
             lambda: [
@@ -867,7 +922,7 @@ def _check_a_catalog_part_requires_its_exact_hold(tmp_path, monkeypatch) -> None
         feature_panel_manifest_identity,
     )
     from alphalattice.control.workspace_runtime.verified_facts import full_content_proof
-    from alphalattice.foundation.data_layer import governance, history
+    from alphalattice.foundation.data_layer import governance, history, history_runtime
     from alphalattice.foundation.data_layer.panel_catalog import (
         BODY_ROWS,
         PART_ROWS,
@@ -879,6 +934,7 @@ def _check_a_catalog_part_requires_its_exact_hold(tmp_path, monkeypatch) -> None
         bind_panel_input,
         open_panel_manifest_part,
         open_panel_manifest_parts,
+        open_panel_part,
         panel_storage_facts,
     )
     from alphalattice.kernel.identity import blake3_filename, file_facts
@@ -940,6 +996,13 @@ def _check_a_catalog_part_requires_its_exact_hold(tmp_path, monkeypatch) -> None
             ValueError, match=f"feature_panel.chunk_unserved: {binding.artifact_id}"
         ):
             open_panel_manifest_part(PanelArtifactResolver(tmp_path / "other" / "artifacts"), chunk)
+        # A part this address opened before is admitted again, never served on its descriptor.
+        claim = {k: v for k, v in original.items() if k != "chunk_hash"} | {"storage": binding}
+        other = PanelArtifactResolver(tmp_path / "other" / "artifacts")
+        with pytest.raises(
+            ValueError, match=f"feature_panel.chunk_unserved: {binding.artifact_id}"
+        ):
+            open_panel_part(other, content_hash=digest, held=part, **claim)
 
         measured = panel_storage_facts(resolver, [chunk])
         assert panel_storage_facts(resolver, [chunk, chunk]) == measured
@@ -1108,6 +1171,39 @@ def _check_a_catalog_part_requires_its_exact_hold(tmp_path, monkeypatch) -> None
         assert open_panel_manifest_part(view, chunk).rows(["listing_id"]).to_pylist() == [
             {"listing_id": listing} for listing in ("a", "a", "b")
         ]
+        # Under the binding, several parts open together on one held catalog session, each
+        # matched to the binding's proof as a single open is.
+        sessions = []
+        session = history_runtime.catalog_session
+
+        def counted_session(*args, **kwargs):
+            sessions.append(args)
+            return session(*args, **kwargs)
+
+        with monkeypatch.context() as counting:
+            counting.setattr(history_runtime, "catalog_session", counted_session)
+            batched = open_panel_manifest_parts(view, [chunk, chunk, chunk])
+        assert len(sessions) == 1
+        assert {part.rows(["listing_id"])["listing_id"].to_pylist()[2] for part in batched} == {"b"}
+        altered = [
+            (content, meta, _hash("another body"), held) for content, meta, _, held in proofs
+        ]
+        other = tmp_path / "altered.json"
+        other.write_text(
+            json.dumps({"panel_source_workspace_id": holder, "panel_parts": altered}),
+            encoding="utf-8",
+        )
+        altered_hash = _hash("altered worker input")
+        altered_directory = blake3_filename(altered_hash)
+        history.keep_research_input(altered_hash, [(f"{altered_directory}/manifest.json", other)])
+        altered_view = PanelArtifactResolver(
+            history.research_input_root(altered_hash, worker)
+            / altered_directory
+            / "source"
+            / "artifacts"
+        )
+        with pytest.raises(ValueError, match=f"chunk_commitment_conflict: input part {digest}"):
+            open_panel_manifest_parts(altered_view, [chunk, chunk])
         with pytest.raises(ValueError, match=r"feature_panel\.chunk_unserved"):
             open_panel_manifest_part(resolver, chunk)
         store.lake.execute(

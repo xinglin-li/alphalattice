@@ -28,6 +28,7 @@ from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, Final, Literal, NamedTuple
 from uuid import UUID
 
+from alphalattice.capabilities.domain_contracts.environment import package_versions
 from alphalattice.capabilities.domain_contracts.project_layout import (
     REFUSAL_WORDS_RESOURCE,
     resolve_playpen_root,
@@ -231,12 +232,14 @@ declares, never authority and never identity (LAWS ID6, OP13); a session bound t
 not. The Host records them beside what the request did, so a result outlives its session
 and a goal holds what was done for it."""
 
+ANALYST_DISPATCH_HEADER: Final = "X-Alphalattice-Analyst-Dispatch"
+
 TRACE_VARIABLES: Final = {"TRACEPARENT": "traceparent", "BAGGAGE": "baggage"}  # W3C, as text
 
 AGENT_HOST_WAITS: Final = {
-    "claude-code": "on Claude Code, run this command with the Bash tool's run_in_background and "
-    "act on its completion notice before reading output or checking its Task. Save the output and "
-    "use head or tail only on the saved file after completion",
+    "claude-code": "on Claude Code, run this command in the foreground with --max-wait 540 and "
+    "the Bash call's timeout at 600000, and act on its printed answer, which leads with its step; "
+    "an answer at its cap offers the same command again. Never save, cut or parse the answer",
     "codex": "on Codex with no active goal, register the wake with --notify codex-queue (activity "
     "wait --task, or an agent verb) and end your turn; the Host's queued line wakes you. Under an "
     "active goal (get_goal), keep this one call and read its output again at each yield: the "
@@ -299,6 +302,7 @@ class RequestProvenance:
     goal_id: str | None = None
     delegation: str | None = None
     relayed: bool = False
+    analyst_dispatch: bool = False
 
     def subject(self) -> dict[str, str]:
         """The references an activity row records for this request."""
@@ -334,7 +338,12 @@ def request_provenance(headers: Mapping[str, str]) -> RequestProvenance | None:
             goal = str(UUID(goal))
         except ValueError as error:
             raise ValueError("local_web.goal_header_invalid") from error
-    return RequestProvenance(vendor=vendor, session=session, goal_id=goal)
+    return RequestProvenance(
+        vendor=vendor,
+        session=session,
+        goal_id=goal,
+        analyst_dispatch=headers.get(ANALYST_DISPATCH_HEADER) == "1",
+    )
 
 
 REQUEST_PROVENANCE: ContextVar[RequestProvenance | None] = ContextVar(
@@ -375,6 +384,10 @@ WORKSPACE_FROM: ContextVar[Literal["OPTION", "BINDING", "BUNDLE"]] = ContextVar(
 )
 """How this command's workspace was chosen, which every answer's `context` names: named
 by `--workspace`, or the session's binding."""
+
+WORKBENCH_LINK_PATH: Final = "/api/client/workbench/link"
+WORKBENCH_OFFER: ContextVar[dict[str, Any] | None] = ContextVar("cli_workbench_offer", default=None)
+"""The Host's transient Workbench offer for this CLI invocation. None means no CLI is running."""
 
 SESSION_LAUNCHES: ContextVar[int | None] = ContextVar("alphalattice_session_launches", default=None)
 """How many CLI launches this agent session has made, this one included: set by
@@ -449,6 +462,9 @@ _PENDING_DISPOSITIONS: Final = frozenset(
 _PENDING_STATES: Final = frozenset(
     {"QUEUED", "RUNNING", "DEFERRED", "REVIEW_PENDING", "CANCEL_REQUESTED", "RECOVERY_REQUIRED"}
 )
+CONTROL_OPERATIONS: Final = frozenset({"CANCEL", "GOAL_ABANDON", "HOST_STOP", "ROAD_CANCEL"})
+"""The operations that stop or cancel work: no ingress capacity holds one behind other work. The
+thin CLI forwards none of them, so each reaches the Host under its own name."""
 _REFUSED_STATES: Final = frozenset({"BLOCKED", "CANCELLED"})
 STOPPED_STATES: Final = _REFUSED_STATES | {"RECOVERY_REQUIRED"}
 """A Task that moves only on a request: its answer offers that way on, never a wait or a wake."""
@@ -523,6 +539,9 @@ def refusal_words(
     }
     if found.get("message_id"):
         words["detail"] = worded(found["message_id"])
+        if "{version}" in str(words["detail"]):  # the installed release, from its one owner
+            ((_, version),) = package_versions(("alphalattice",))
+            words["detail"] = str(words["detail"]).replace("{version}", version)
     if "next_requests" in found:
         words["next_requests"] = {
             name: dict(request) for name, request in found["next_requests"].items()
@@ -600,6 +619,7 @@ NETWORK_WORK: Final = frozenset(
         "RECOVER",
         "RESEARCH_UPDATE_RUN",
         "STRATEGY_ACTIVATE",
+        "STRATEGY_ACTIVATE_RUN",
         "WORKSPACE_PREPARE_CONFIRM",
     }
 )
@@ -1215,6 +1235,14 @@ _CLIENT_REFUSALS: Final[tuple[tuple[str, ClientRefusal], ...]] = (
             "REFUSED",
             "RETRY_AFTER_THE_HOST_RELEASES_THE_ROOT",
             "host.contact.handover_pending",
+        ),
+    ),
+    (
+        "local_client.codex_loopback_denied",
+        ClientRefusal(
+            "REFUSED",
+            "ASK_FOR_CODEX_NETWORK_ACCESS",
+            "host.contact.codex_loopback_denied",
         ),
     ),
     (
@@ -1932,7 +1960,6 @@ def terminal_serve_command(
     *,
     port: int = 0,
     new_research: bool = False,
-    foreground: bool = False,
 ) -> list[str]:
     """The same documented serve action for configure and a Host's terminal refusal."""
     prefix = command_prefix()
@@ -1952,7 +1979,7 @@ def terminal_serve_command(
         "--port",
         str(port),
         "--no-browser",
-        *([] if foreground else ["--detach"]),
+        "--detach",
         *(["--new-research"] if new_research else []),
     ]
 
@@ -2090,6 +2117,10 @@ def envelope(
         The answer with status, failure, next requests, and timing beside data.
     """
     owner = body or {}
+    if detail is None and operation == "GOAL_SUBMIT" and owner.get("status") == "INCOMPLETE":
+        detail = next(
+            (item["detail"] for item in owner.get("missing", ()) if "detail" in item), None
+        )
     if (
         operation == "AGENT_ANSWER_SUBMIT"
         and not refused(owner)
@@ -2120,25 +2151,62 @@ def envelope(
         present=worded,
         project_error=error_projection,
         notices=deprecation_notices,
-        extra=extra,
+        extra=extra | ({"workbench": offer} if (offer := WORKBENCH_OFFER.get()) else {}),
     )
+
+
+STEP_FIELDS: Final = (
+    "status",
+    "next_action",
+    "detail",
+    "failure_code",
+    "configuration_field",
+    "configuration_file",
+    "waiting_on",
+    "wait_status",
+    "next_commands",
+    "next_templates",
+    "pm_key",
+)
+"""An answer's step, which every printed answer leads with: where it stands, the next move and
+its exact commands, whom a wait waits on, and the key a role's next command needs."""
 
 
 def answer_json(
     answer: Mapping[str, Any], *, default: Callable[[object], Any] | None = None
 ) -> str:
-    """Keep all envelope metadata ahead of data without changing keys or values."""
-    leading = ("status", "next_action", "task_id", "operation", "outcome", "output_file")
+    """Serialize the command's displayed answer as JSON."""
+    return json.dumps(display_answer(answer, default=default), default=default)
+
+
+def display_answer(
+    answer: Mapping[str, Any], *, default: Callable[[object], Any] | None = None
+) -> dict[str, Any]:
+    """Place the answer's step first, then its envelope metadata, then data, without changing
+    keys or values: an agent that reads only the head of the line still has its next move.
+    The step fields the owner keeps in `data` (a PM's key, a wait's status) lead `data`, and a
+    compact display's own `data`, where they live."""
+    leading = (*STEP_FIELDS, "task_id", "operation", "outcome", "workbench", "output_file")
     fields = {**{name: answer[name] for name in leading if name in answer}, **answer}
     if "data" in fields:
-        fields["data"] = fields.pop("data")
+        data = _step_first(fields.pop("data"))
+        if isinstance(data, dict) and "data" in data:
+            data["data"] = _step_first(data["data"])
+        fields["data"] = data
     if READ_VIEW.get()[0] == "full" and "surface_version" not in fields:
         fields.update(deprecation_notices(fields.get("operation"), fields, {}))
     if READ_VIEW.get()[0] == "summary":
         render = READ_VIEW.get()[2]
         assert render is not None
         fields = render(fields, default=default)
-    return json.dumps(fields, default=default)
+    return fields
+
+
+def _step_first(part: Any) -> Any:
+    """A mapping with its step fields first, its keys and values unchanged; anything else as is."""
+    if not isinstance(part, dict):
+        return part
+    return {**{name: part[name] for name in STEP_FIELDS if name in part}, **part}
 
 
 @functools.cache

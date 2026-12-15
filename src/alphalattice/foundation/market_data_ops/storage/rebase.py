@@ -12,9 +12,10 @@ from __future__ import annotations
 
 import math
 from collections.abc import Collection, Iterable, Mapping, Sequence
-from dataclasses import asdict, dataclass, replace
+from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime
-from typing import Any
+from itertools import chain
+from typing import Any, Final
 
 import numpy as np
 import numpy.typing as npt
@@ -36,6 +37,8 @@ HALF = 0.5
 """A share count is rounded half away from zero, as the provider rounds it: floor(x + HALF)."""
 RAW_REBASES = "raw_rebases"
 """The rebases a refresh kept, as its change document and the Goal disclose them."""
+_REBASE_VALUES_MAX_ROWS: Final = 32
+"""Use one parameterized VALUES statement through the measured small-set bound."""
 
 
 _RECEIPT = (
@@ -269,7 +272,19 @@ def apply(
 
 def record(connection: Any, rebases: Iterable[RawBarRebase], ingestion_id: str) -> None:
     """Keep each rebase, once by its receipt, with the ingestion that wrote it."""
-    rows = [[item.receipt_hash, *asdict(item).values(), ingestion_id] for item in rebases]
+    _record_rows(connection, ((item, ingestion_id) for item in rebases))
+
+
+def _record_rows(connection: Any, rebases: Iterable[tuple[RawBarRebase, str]]) -> None:
+    rows: dict[str, tuple[Any, ...]] = {}
+    for rebase, ingestion_id in rebases:
+        receipt = rebase.receipt_hash
+        if receipt not in rows:
+            rows[receipt] = (
+                receipt,
+                *(getattr(rebase, name) for name in _RECEIPT),
+                ingestion_id,
+            )
     if not rows:
         return
     connection.execute(
@@ -283,11 +298,52 @@ def record(connection: Any, rebases: Iterable[RawBarRebase], ingestion_id: str) 
         )
         """
     )
-    connection.executemany(
-        "INSERT INTO raw_bar_rebase VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
-        " ON CONFLICT DO NOTHING",
-        rows,
+    if len(rows) <= _REBASE_VALUES_MAX_ROWS:
+        values = ", ".join(["(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"] * len(rows))
+        connection.execute(
+            f"INSERT INTO raw_bar_rebase VALUES {values} ON CONFLICT DO NOTHING",
+            list(chain.from_iterable(rows.values())),
+        ).complete()
+        return
+    names = ("receipt_hash", *_RECEIPT, "ingestion_id")
+    types = (
+        pa.string(),
+        pa.string(),
+        pa.string(),
+        pa.date32(),
+        pa.date32(),
+        pa.date32(),
+        pa.float64(),
+        pa.float64(),
+        pa.float64(),
+        pa.timestamp("us"),
+        pa.string(),
     )
+    columns = dict(zip(names, zip(*rows.values(), strict=True), strict=True))
+    observed = columns.pop("observed_at")
+    naive = [value if value.utcoffset() is None else None for value in observed]
+    aware = [value if local is None else None for value, local in zip(observed, naive, strict=True)]
+    batch = pa.table(
+        {
+            **{
+                name: pa.array(columns[name], type=kind)
+                for name, kind in zip(names, types, strict=True)
+                if name != "observed_at"
+            },
+            "observed_at": pa.array(naive, type=pa.timestamp("us")),
+            "observed_with_zone": pa.array(aware, type=pa.timestamp("us", tz="UTC")),
+        }
+    )
+    connection.register("raw_bar_rebase_rows", batch)
+    try:
+        payload = ", ".join(name for name in columns if name != "ingestion_id")
+        connection.execute(
+            f"INSERT INTO raw_bar_rebase SELECT {payload},"
+            " coalesce(observed_at, CAST(observed_with_zone AS TIMESTAMP)), ingestion_id"
+            " FROM raw_bar_rebase_rows ON CONFLICT DO NOTHING"
+        ).complete()
+    finally:
+        connection.unregister("raw_bar_rebase_rows")
 
 
 def unrebased(
@@ -299,14 +355,16 @@ def unrebased(
     items: list[int] = []
     starts: list[date] = []
     ends: list[date] = []
+    receipts = []
     for item, rebases, ingestion_id in writes:
-        record(connection, rebases, ingestion_id)
         for rebase in rebases:
+            receipts.append((rebase, ingestion_id))
             items.append(item)
             starts.append(rebase.first_session)
             ends.append(rebase.last_session)
     if not items:
         return changed, []
+    _record_rows(connection, receipts)
     return (
         f"""
         SELECT changed.* FROM ({changed}) AS changed

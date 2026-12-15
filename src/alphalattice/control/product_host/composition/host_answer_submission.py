@@ -12,6 +12,7 @@ from pydantic import ValidationError
 
 from alphalattice.control.product_host.composition import committee
 from alphalattice.control.product_host.composition.answer_turns import (
+    ANALYST_PART_ANSWERS,
     ANSWER_FILING,
     CURRENT_OPERATION,
     SUBMISSION_DEADLINE,
@@ -28,6 +29,7 @@ from alphalattice.control.product_host.composition.committee_answer import (
 from alphalattice.control.product_host.composition.evidence_review_application import (
     ANSWER_CATEGORY,
     ReviewOutcome,
+    _answer_correction,
     agent_answer_result,
 )
 from alphalattice.control.product_host.composition.evidence_review_bundles import (
@@ -43,18 +45,27 @@ from alphalattice.control.product_host.composition.plain_refusals import (
     STALE_PACKET,
     stale_packet_refusal,
 )
-from alphalattice.control.product_host.composition.roads import FILING, declared_sender
+from alphalattice.control.product_host.composition.roads import (
+    FILING,
+    declared_sender,
+    folder_answer,
+)
 from alphalattice.control.workspace_runtime.mutation_gate import GateBusy, current_deadline
+from alphalattice.evidence.alternative_evidence.analysis.packet import span_aliases
+from alphalattice.evidence.alternative_evidence.analysis.submissions import screen_analyst_answer
 from alphalattice.interface.local_application.cli_contract import worded
 from alphalattice.interface.local_application.failure_codes import bind_request_failure
 from alphalattice.interface.local_application.portfolio_research import (
+    PortfolioResearchOperationRequest,
     validate_request_document,
 )
 from alphalattice.oversight.chief_risk_officer.decision.book_evidence import (
+    BookSelector,
     PortfolioEvidenceReviewError,
 )
 from alphalattice.protocols.actor_execution.answers import (
     AgentAnswerRecord,
+    AnswerVerdict,
     answer_digest,
     answer_view,
 )
@@ -66,7 +77,12 @@ def answer_deadline() -> float:
     return monotonic() + float(SUBMISSION_WAIT_SECONDS)
 
 
-def submit_agent_answer(self: Any, request: Any, caller: Any) -> dict[str, object]:
+def submit_agent_answer(
+    self: Any,
+    request: Any,
+    caller: Any,
+    selector_of: Callable[[PortfolioResearchOperationRequest], BookSelector | None],
+) -> dict[str, object]:
     """Authenticate a bundle, serialize its retry and return its first filed result."""
     # The request's own deadline, set where it entered the Host, bounds this answer too.
     started = current_deadline() or monotonic() + SUBMISSION_WAIT_SECONDS
@@ -80,7 +96,13 @@ def submit_agent_answer(self: Any, request: Any, caller: Any) -> dict[str, objec
         if bundle is None:
             missing: dict[str, object] = agent_bundle_refusal("agent_bundle.not_prepared")
             return missing
-        if (received := _road_received(self, request, bundle)) is not None:
+        if bundle.analyst_parts:
+            if not FILING.get() or len(ANALYST_PART_ANSWERS.get()) != len(bundle.analyst_parts):
+                return agent_bundle_refusal("agent_bundle.analyst_parts_invalid", role=bundle.role)
+        elif (
+            not bundle.analyst_issuers
+            and (received := _road_received(self, request, bundle)) is not None
+        ):
             return received
         binding = {"role": "bundle-submit", "bundle_reference": bundle.record_hash}
         turn = (
@@ -149,6 +171,11 @@ def submit_agent_answer(self: Any, request: Any, caller: Any) -> dict[str, objec
                     )
                     retained = replayed
                     return retained
+            if bundle.analyst_issuers:
+                return _submit_analyst_part(
+                    self, request, bundle, answer, read, agent_run, store, who, thread, selector_of
+                )
+            if request.committee_key is not None and isinstance(thread, committee.Floor):
                 recovered = _cut_short(self, request, caller, bundle, answer, store, who, thread)
                 if recovered is not None:
                     return recovered
@@ -174,6 +201,92 @@ def submit_agent_answer(self: Any, request: Any, caller: Any) -> dict[str, objec
         }
     finally:
         SUBMISSION_DEADLINE.reset(scope)
+
+
+def _submit_analyst_part(
+    self: Any,
+    request: Any,
+    bundle: Any,
+    answer: Any,
+    read: Any,
+    agent_run: Any,
+    store: Any,
+    who: Any,
+    thread: Any,
+    selector_of: Callable[[PortfolioResearchOperationRequest], BookSelector | None],
+) -> dict[str, object]:
+    """Check a member's scoped answer and receive it without publishing unit analysis."""
+    folder = str(request.bundle_directory)
+    digest = answer_digest(answer)
+    held = self.roads.holding(folder)
+    unavailable = "agent_bundle.analyst_part_not_held"
+    record = EvidenceReviewBundles(self.review).settled_analyst_part(bundle)
+    if record is not None and record.answer_digest != digest:
+        return agent_bundle_refusal(unavailable, role=bundle.role)
+
+    if record is None:
+        if held is None or (current := folder_answer(folder)) is None or current[1] != digest:
+            return agent_bundle_refusal(unavailable, role=bundle.role)
+        bound = validate_request_document(
+            {**bundle.submission, ANSWER_FIELDS[bundle.role]: answer}
+        ).to_operation_request()
+        selector = selector_of(bound)
+        assert selector is not None and bound.task_id is not None
+        packet, context, *_ = self.review._book_packet(
+            selector, task_id=bound.task_id, unit_id=bound.evidence_unit_id
+        )
+        if context["analysis_context_hash"] != bound.analysis_context_hash:
+            return agent_bundle_refusal("agent_bundle.preparation_stale", role=bundle.role)
+        limits = bundle.analyst_limits
+        assert limits is not None
+        screened = screen_analyst_answer(
+            answer,
+            entity_ids=bundle.analyst_issuers,
+            aliases=span_aliases(packet.spans, packet.request.ordered_entity_ids),
+            limits=limits,
+        )
+        record = self.review._next_answer(
+            bundle.record_hash, answer, screened, read_files=read, agent_run=agent_run
+        )
+        self.review._file_answer(record)
+        if record.verdict is AnswerVerdict.CORRECT:
+            corrected = agent_answer_result(
+                bundle.role, _answer_correction("alternative_evidence.answer_problems", record)
+            )
+            committee.answered(
+                store,
+                thread,
+                who,
+                corrected,
+                self.dispatcher.clock(),
+                self._file_floor,
+                correction_reference=record.record_hash,
+            )
+            return corrected
+
+    if held is not None:
+        sender = declared_sender()
+        if record.agent_run is not None:
+            sender.update(
+                agent_vendor=record.agent_run.host, agent_session=record.agent_run.session_id
+            )
+        if not self.roads.receive(*held, folder, digest, sender):
+            return agent_bundle_refusal(unavailable, role=bundle.role)
+    if record.verdict is AnswerVerdict.DONE:
+        return {
+            **agent_bundle_refusal("agent_bundle.analyst_part_corrections_spent", role=bundle.role),
+            "bundle_reference": bundle.record_hash,
+        }
+    result = agent_answer_result(
+        bundle.role, {"disposition": "ADMITTED", "answer": answer_view(record)}
+    )
+    result["bundle_reference"] = bundle.record_hash
+    result["message"] = (
+        "The review received this part. It will file the analysis after every part is checked. "
+        "Return your receipt to your lead."
+    )
+    committee.answered(store, thread, who, result, self.dispatcher.clock(), self._file_floor)
+    return result
 
 
 def _road_takes_accepted(
@@ -319,6 +432,8 @@ def _perform_answer(
                 "agent_bundle.seal_bound_exceeded", role=bundle.role, bounds=over
             )
         except PortfolioEvidenceReviewError as error:
+            if str(error) == "agent_bundle.analyst_parts_invalid":
+                return agent_bundle_refusal(str(error), role=bundle.role)
             return bundle_refused(self, error, bundle, thread, request, caller)
         except ValueError as error:
             # A packet whose authority an install replaced is refused by what moved.

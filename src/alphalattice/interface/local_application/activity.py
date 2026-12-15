@@ -132,6 +132,7 @@ OBSERVED_OPERATIONS: frozenset[str] = OBSERVED_READ_OPERATIONS | frozenset(
         "FEATURE_ACTIVATE",
         "FEATURE_DEACTIVATE",
         "STRATEGY_ACTIVATE",
+        "STRATEGY_ACTIVATE_RUN",
         "STRATEGY_DEACTIVATE",
         "WORKSPACE_PREPARE_CONFIRM",
         "WORKSPACE_PREPARE_PLAN",
@@ -456,6 +457,8 @@ class OperationSpan:
     request_fields: list[str]
     started: float
     confirmation: PersonConfirmation | None = None
+    spans: list[dict[str, Any]] | None = None
+    """Where the operation's own thread spent its time (`spans.collect`), its return's."""
 
 
 class OperationObserver(Protocol):

@@ -19,9 +19,10 @@ from collections.abc import Callable, Mapping, Sequence
 from contextlib import suppress
 from dataclasses import asdict, dataclass, field, replace
 from datetime import datetime, timedelta
+from functools import partial
 from pathlib import Path
 from time import monotonic
-from typing import TYPE_CHECKING, Any, Final
+from typing import TYPE_CHECKING, Any, Final, cast
 from uuid import UUID
 
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
@@ -54,16 +55,18 @@ from alphalattice.control.product_host.composition.committee_materials import (
 from alphalattice.control.product_host.composition.committee_words import (
     ALIAS_RULE,
     BELOW_FINDING,
-    COMMAND,
     COMPLETE_DATE,
     COMPLETE_FIRST_USE,
+    COMPLETE_HERE,
     COMPLETE_HOW,
-    DAILY_ASK,
-    DAILY_ASK_HOW,
+    DAILY_OFF,
+    DAILY_VIEW,
     DAILY_WORDS,
     GIVE_VERDICT,
     LEAD_PUBLISHED,
+    LEAD_REVIEWED,
     MEMBER_COMMANDS,
+    MESSAGE_TEMPLATE_RULES,
     NO_NUMBER,
     NO_PM_STANCE,
     NO_SUGGESTION,
@@ -97,19 +100,20 @@ from alphalattice.interface.local_application.cli_contract import (
     join,
     schema_request,
     shell,
+    worded,
 )
 from alphalattice.interface.local_application.failure_codes import public_failure
 from alphalattice.interface.local_application.native_bridge import SUBJECT_VALUE_CHARACTERS
 from alphalattice.interface.local_application.portfolio_research import (
     PortfolioResearchOperationRequest,
 )
-from alphalattice.interface.local_application.questions import person_question
+from alphalattice.interface.local_application.request_offers import bundle_command
 from alphalattice.investment.portfolio_strategy_lab.application.advancement_task import (
     ADVANCEMENT_TASK_KIND,
 )
 from alphalattice.kernel.execution import EVENTS, EventDeadline
 from alphalattice.kernel.identity import blake3_digest, identity_blake3, integrity_hmac_sha256
-from alphalattice.protocols.actor_execution.bundles import bundle_slot, moment_text
+from alphalattice.protocols.actor_execution.bundles import BundleRoute, bundle_slot, moment_text
 
 if TYPE_CHECKING:
     from alphalattice.interface.local_application.portfolio_request_fields.goals import (
@@ -375,15 +379,24 @@ def offer(host: Any, review: dict[str, Any], book: Any, caller: str) -> dict[str
         review["next_action"] = "REPORT_THE_COMMITTEE"
         review["next_requests"]["committee_report"] = delivery(floor)
     else:
-        convenes = floor is not None or _convenes_daily(host, str(task))
+        # A floor on this publication convenes it; else the person's setting, read once; else the
+        # first use's own date. The person's daily no offers no committee: an offer the lead
+        # relays invites a yes to something else to convene it. It convenes when the person asks.
+        setting = None if floor is not None else committee_daily(host.workspace_session.workspace)
+        convenes = (
+            floor is not None
+            or bool(setting)
+            or _first_use_update(host.goals, str(task)) is not None
+        )
         review["next_action"] = "CONVENE_THE_COMMITTEE" if convenes else "GIVE_THE_PM_VIEW"
-        review["next_requests"]["committee"] = {
-            "operation": "COMMITTEE_OPEN",
-            "update_task_id": task,
-        }
+        declined = not convenes and setting is False
+        if not declined:
+            review["next_requests"]["committee"] = {
+                "operation": "COMMITTEE_OPEN",
+                "update_task_id": task,
+            }
         if not convenes:  # the PM's view ends the date's road
-            optional = "The committee is optional."
-            review["detail"] = f"{review.get('detail', '')} {optional}".strip()
+            review["detail"] = f"{review.get('detail', '')} {DAILY_VIEW[declined]}".strip()
             return _complete(
                 _date_goal(host.goals),
                 review,
@@ -431,7 +444,11 @@ def daily_answer(workspace: Path) -> dict[str, object]:
     return {
         "status": "COMMITTEE_DAILY",
         "committee_daily": standing,
-        "detail": DAILY_WORDS[standing],
+        **(
+            {"message_id": DAILY_OFF, "detail": worded(DAILY_OFF)}
+            if standing == "OFF"
+            else {"detail": DAILY_WORDS[standing]}
+        ),
         "next_requests": {
             "set": {"operation": "COMMITTEE_DAILY_SET", "committee_daily_enabled": not enabled}
         },
@@ -468,44 +485,16 @@ def _first_use_update(goals: Any, task: str) -> Any:
     return first if ran else None
 
 
-def _convenes_daily(host: Any, task: str) -> bool:
-    """A published review convenes its committee on the first use's date or the person's yes."""
-    if committee_daily(host.workspace_session.workspace):
-        return True
-    return _first_use_update(host.goals, task) is not None
-
-
-def daily_asked(
-    workspace: Path, goals: Any, task: str, answer: dict[str, object]
+def delivery_completed(
+    goals: Any, task: str, answer: dict[str, object], caller: str
 ) -> dict[str, object]:
-    """The first use's report answer, asking the daily question once while it stands unanswered.
-
-    Args:
-        workspace: The workspace root.
-        goals: The Host's goals (its first use and their store).
-        task: The reported update's Task.
-        answer: The report's answer.
-
-    Returns:
-        The answer, with `ask_now` (the question and its relay) on the first use's own date
-        while it stands unanswered; otherwise its goal's completion, the road's end.
-    """
+    """Offer the current Goal's completion beside a dated delivery."""
+    shown = partial(_completion, goals, caller)
+    dated = _date_goal(goals)
+    if dated is not None:
+        return _complete(dated, answer, "COMPLETE_THE_GOAL", COMPLETE_DATE, shown)
     first = _first_use_update(goals, task)
-    if first is None:
-        return _complete(_date_goal(goals), answer, "COMPLETE_THE_GOAL", COMPLETE_DATE)
-    # The question waits for the person; the goal's completion never waits for it.
-    done = _complete(first, answer, "COMPLETE_THE_FIRST_USE_GOAL", COMPLETE_FIRST_USE)
-    if committee_daily(workspace) is not None:
-        return done
-    relay = (
-        f'{COMMAND} committee daily --enabled true --person-said "<their words>" '
-        "--question-code committee.daily"  # the Host takes the registered words: none retyped
-    )
-    return done | {
-        "next_action": done.get("next_action") or "ASK_THE_PERSON_ONCE",
-        "ask_now": [DAILY_ASK_HOW, DAILY_ASK, relay],
-        "person_questions": [person_question("committee.daily")],
-    }
+    return _complete(first, answer, "COMPLETE_THE_FIRST_USE_GOAL", COMPLETE_FIRST_USE, shown)
 
 
 def _set_daily(
@@ -524,16 +513,33 @@ def _set_daily(
     return set_daily(workspace, enabled=request.committee_daily_enabled, relayed_by=by)
 
 
-def _complete(goal: Any, answer: dict[str, Any], action: str, words: str) -> dict[str, Any]:
-    """An open goal's completion, offered where its road ends, with the read that writes it."""
+def _complete(
+    goal: Any,
+    answer: dict[str, Any],
+    action: str,
+    words: str,
+    shown: Callable[[Any], dict[str, Any]] | None = None,
+) -> dict[str, Any]:
+    """An open goal's completion, offered where its road ends, with the read that writes it;
+    given the goal's own read (`shown`), the completion it offers, whole."""
     if goal is None or goal.state != "OPEN" or answer.get("status") == "REFUSED":
         return answer
     read = {"operation": "GOAL_SHOW", "goal_id": str(goal.goal_id)}
+    offered = {**answer.get("next_requests", {}), "goal": read}
+    how = COMPLETE_HOW
+    if shown is not None and (complete := shown(goal)["next_requests"].get("complete")):
+        offered["complete"], how = complete, COMPLETE_HERE
     return answer | {
         "next_action": action,
-        "detail": f"{answer.get('detail', '')} {words} {COMPLETE_HOW}".strip(),
-        "next_requests": {**answer.get("next_requests", {}), "goal": read},
+        "detail": f"{answer.get('detail', '')} {words} {how}".strip(),
+        "next_requests": offered,
     }
+
+
+def _completion(goals: Any, caller: str, goal: Any) -> dict[str, Any]:
+    """The goal's own read for its caller, which offers its completion while it stands open."""
+    show = PortfolioResearchOperationRequest(operation="GOAL_SHOW", goal_id=goal.goal_id)
+    return cast(dict[str, Any], goals.operate(show, caller))
 
 
 def _first_use(store: GoalStore) -> Any:
@@ -543,7 +549,7 @@ def _first_use(store: GoalStore) -> Any:
 
 
 def _date_goal(goals: Any) -> Any:
-    """The Session's goal a date's road counts toward; the first use's ends at its daily ask."""
+    """The Session's Goal a date's road counts toward, except for the first use."""
     with suppress(ValueError):
         goal = goals.attributed_goal(REQUEST_PROVENANCE.get())
         return None if goal is None or goal.declaration.kind == "FIRST_USE" else goal
@@ -603,11 +609,13 @@ def lead_way(
     except Exception:  # another book or an unreadable store: the typed refusal stands
         return answered
     review = published(host, standing, selector, caller)
-    if not review["next_requests"]:
+    if "next_action" not in review:  # no published review to go on from
         return answered
-    words: dict[str, Any] = {
-        key: LEAD_PUBLISHED for key in ("message", "detail") if key in answered
-    }
+    # The committee is named only where the review offers it; the person's daily no gives the
+    # PM's view in the review's own words, even with no request to attach.
+    offered = {"committee", "committee_report"} & review["next_requests"].keys()
+    said = LEAD_PUBLISHED if offered else f"{LEAD_REVIEWED} {review.get('detail', '')}".strip()
+    words: dict[str, Any] = {key: said for key in ("message", "detail") if key in answered}
     return {
         **answered,
         **words,
@@ -800,12 +808,30 @@ def operate(
                 now,
                 provenance=provenance,
             )
-            with suppress(ValueError, OSError):
-                file_floor()
             accepted: dict[str, object] = {"status": "COMMITTEE_MESSAGE_ACCEPTED"}
             accepted |= {"message_id": number}
-            if role != "PM" and request.committee_message.kind == "PASS":
-                accepted |= {"next_action": "YOUR_TURN_IS_IN", "detail": TURN_IN}
+            if role != "PM":
+                with suppress(ValueError, OSError):
+                    file_floor()
+                if request.committee_message.kind == "PASS":
+                    accepted |= {"next_action": "YOUR_TURN_IS_IN", "detail": TURN_IN}
+                return accepted
+            # The PM's next move is its keyed read's step, which files the floor once: its
+            # wait, a ruling, the verdict or, once closed, the report, with what the floor
+            # addresses to it and the cursor past those messages, so no read follows its own.
+            read = operate(
+                store,
+                replace(request, operation="COMMITTEE_READ", committee_message=None),
+                now,
+                provenance=provenance,
+                dated=dated,
+                file_floor=file_floor,
+            )
+            moves = ("next_action", "detail", "waiting_on", "next_requests", "for_you", "seen")
+            accepted |= {key: read[key] for key in moves if read.get(key) is not None}
+            if addressed := cast(list[str], read.get("for_you")):
+                messages = cast(list[dict[str, Any]], read["messages"])
+                accepted["messages"] = [m for m in messages if m["id"] in addressed]
             return accepted
         if request.operation == "COMMITTEE_OPEN":
             publication = dated()
@@ -946,7 +972,8 @@ def _pm_step(floor: Floor, member: dict[str, Any], now: datetime) -> dict[str, A
     sent = member | {"update_task_id": floor.opened["update_task_id"]}
     owed = sorted(_owed_challenges(floor, "PM"), key=lambda alias: int(alias[1:]))
     offers = _rulings(owed, sent)
-    if settled(floor, now):
+    verdict = settled(floor, now)
+    if verdict:
         offers |= {
             f"verdict:{outcome}": {
                 "operation": "COMMITTEE_SUBMIT",
@@ -958,7 +985,8 @@ def _pm_step(floor: Floor, member: dict[str, Any], now: datetime) -> dict[str, A
     elif not owed:
         return {}
     step = ("RULE_THE_CHALLENGES", RULE_OWED) if owed else ("GIVE_THE_VERDICT", GIVE_VERDICT)
-    return {"next_action": step[0], "detail": step[1], "next_requests": offers}
+    detail = f"{step[1]} {MESSAGE_TEMPLATE_RULES}" if verdict else step[1]
+    return {"next_action": step[0], "detail": detail, "next_requests": offers}
 
 
 def _rulings(owed: Sequence[str], member: dict[str, Any]) -> dict[str, dict[str, Any]]:
@@ -1015,7 +1043,11 @@ def _opened(floor: Floor, session: tuple[str, str], task: str, now: datetime) ->
     return {
         "status": "COMMITTEE_OPEN",
         "stage": floor.stage(now),
-        **({"pm_key": floor.key("PM"), "pm_route": pm_route(floor)} if mine else {}),
+        **(
+            {"pm_key": floor.key("PM"), "pm_route": pm_route(floor), **pm_citations(floor)}
+            if mine
+            else {}
+        ),
         **{k: v for k, v in step.items() if k != "next_requests"},
         # Once no member's stance can arrive, the PM's own step is its next move, without them.
         "next_requests": {
@@ -1060,7 +1092,7 @@ def submit(
         fits = target is not None and answers in {"ANY", target["kind"], target.get("outcome")}
         ruled = _ruled(floor, message)
         spoken = sum(m["kind"] not in {"STANCE", "PASS"} for m in mine)
-        named = (*message.targets, *message.positions, *ALIAS.findall(message.text))
+        named = _aliases_named(message)
         agenda_points = _agenda_points(floor, role, message)
         typed = any(c.isnumeric() for c in ALIAS.sub("", message.text))
         for rule, broken in (
@@ -1080,7 +1112,7 @@ def submit(
             # A stance or reply keeps its author's prose, including figures.
             ("NUMBER", message.kind not in {"PERSON_ANSWER", "STANCE", "REPLY"} and typed),
             ("FACTS", _unsourced(floor, role, message)),
-            ("AGENDA", _outside_agenda(message, named, agenda_points)),
+            ("AGENDA", bool(_off_agenda(message, named, agenda_points))),
         ):
             if broken:
                 raise ValueError(f"committee.message_refused:{rule}")
@@ -1112,16 +1144,23 @@ def _turn_refused(mine: Sequence[dict[str, Any]], message: CommitteeMessage) -> 
     )
 
 
-def _outside_agenda(
+def _aliases_named(message: CommitteeMessage) -> tuple[str, ...]:
+    """Every alias a message names: its targets, its positions' keys and its text's."""
+    return (*message.targets, *message.positions, *ALIAS.findall(message.text))
+
+
+def _off_agenda(
     message: CommitteeMessage, named: Sequence[str], points: set[str] | None
-) -> bool:
-    """No message names an unraised point, and a stance judges only agenda or raised points,
-    beside any holding it objects to or supports by its own alias (a suggestion's source)."""
+) -> list[str]:
+    """The points a message names off the agenda, in alias order: no message names an unraised
+    point, and a stance judges only agenda or raised points, beside any holding it objects to or
+    supports by its own alias (a suggestion's source)."""
+    if points is None:
+        return []
     judged = {a for a in message.positions if not a.startswith("H")}
-    return points is not None and (
-        any(a.startswith("T") and a not in points for a in named)
-        or (message.kind == "STANCE" and not judged <= points)
-    )
+    off = {a for a in named if a.startswith("T") and a not in points}
+    off |= judged - points if message.kind == "STANCE" else set()
+    return sorted(off, key=lambda a: (a[0], int(a[1:] or 0) if a[1:].isdigit() else 0, a))
 
 
 def _agenda_points(floor: Floor, role: str | None, message: CommitteeMessage) -> set[str] | None:
@@ -1406,15 +1445,28 @@ def misshapen(message: CommitteeMessage) -> bool:
 
 
 def _rule_words(
-    floor: Floor | None, message: CommitteeMessage | None, rule: str, corrected: bool
+    floor: Floor | None,
+    message: CommitteeMessage | None,
+    rule: str,
+    corrected: bool,
+    role: str | None = None,
 ) -> dict[str, Any]:
-    """The rule's words name its figures, agenda size and any text the author must revise."""
+    """The rule's words name its figures, the points named off the agenda and any text the
+    author must revise."""
     size = len(getattr(floor, "opened", {}).get("agenda", {}).get("aliases", ()))
-    subject = str(size) if rule == "AGENDA" else ", ".join(_typed(floor, message)[0])
+    off = (
+        _off_agenda(message, _aliases_named(message), _agenda_points(floor, role, message))
+        if rule == "AGENDA" and floor is not None and message is not None
+        else []
+    )
+    subject = ", ".join(off) if rule == "AGENDA" else ", ".join(_typed(floor, message)[0])
     words: dict[str, Any] = {"detail": RULE_WORDS[rule].replace("{subject}", subject), "rule": rule}
     if rule == "AGENDA":
         bounded = agenda_view(floor)["agenda"] if floor else {"aliases": [], "raised": []}
-        words |= {"agenda_size": size, "agenda_points": [*bounded["aliases"], *bounded["raised"]]}
+        points = [*bounded["aliases"], *bounded["raised"]]  # named in the words: no floor read
+        words |= {"agenda_size": size, "agenda_points": points}
+        words["detail"] = words["detail"].replace("{points}", ", ".join(points))
+        words["off_agenda"] = off
         if not corrected:
             words["author_revision_fields"] = ["committee_message.text"]
     if rule in {"NUMBER", "TARGET"} and floor is not None:  # what may be named, by alias
@@ -1443,7 +1495,7 @@ def _corrected(
     floor_read = {"floor": {"operation": "COMMITTEE_READ", **member}}
     message, floor = request.committee_message, floor_of(store, str(request.update_task_id))
     owed = _owed(floor, request, member, rule, now)
-    words = _rule_words(floor, message, rule, "corrected" in owed)
+    words = _rule_words(floor, message, rule, "corrected" in owed, request.committee_role)
     words |= _may_send(floor, rule, request.committee_role, now)
     lead = {"MEMBER": "START_THE_MEMBER", "CLOSED": "EXPORT_THE_REPORT"}.get(
         rule, "SEND_THE_CORRECTED_MESSAGE" if "corrected" in owed else "READ_THE_FLOOR"
@@ -2109,14 +2161,31 @@ def bundle_parts(
     directory: str | None = None,
     *,
     workspace: Path,
-) -> tuple[list[str] | None, tuple[str, ...] | None]:
-    """A role's view of a date's positions and its route: the open floor's, or its review's."""
+    held: bool = False,
+) -> tuple[list[str] | None, tuple[str | BundleRoute, ...] | None]:
+    """A role's view and route, with the earlier spelling for a held bundle."""
+    previous: dict[str, str] = {}
+    quoting = shell() if held else None
+
+    def render(parts: list[str]) -> str:
+        current = bundle_command(parts)
+        if quoting is not None and (old := join(parts, quoting)) != current:
+            previous[f"`{current}"] = f"`{old}"
+        return current
+
     if dated is None:
-        return None, review_route(store, role, directory, workspace=workspace)
-    floor = floor_of(store, str(dated[0]["task_id"]))
-    return role_lines(role, *dated, floor, now), route(
-        role, floor, now, directory, workspace=workspace
-    )
+        view = None
+        lines = review_route(store, role, directory, workspace=workspace, render=render)
+    else:
+        floor = floor_of(store, str(dated[0]["task_id"]))
+        view = role_lines(role, *dated, floor, now)
+        lines = route(role, floor, now, directory, workspace=workspace, render=render)
+    if lines is None:
+        return view, None
+    earlier = list(lines)
+    for current, old in previous.items():
+        earlier = [line.replace(current, old) for line in earlier]
+    return view, (BundleRoute(lines, tuple(earlier) if held else None),)
 
 
 def route(
@@ -2126,6 +2195,7 @@ def route(
     directory: str | None = None,
     *,
     workspace: Path,
+    render: Callable[[list[str]], str] = bundle_command,
 ) -> tuple[str, ...] | None:
     """The member's keyed route on an open floor, with the bundle path as supplied."""
     if floor is None or role not in ROLES[1:] or floor.stage(now) == "CLOSED":
@@ -2133,15 +2203,13 @@ def route(
     task, key = floor.opened["update_task_id"], floor.key(role)
     args = ("--update", task, "--role", role, "--key", key)
     options = ("--goal", str(floor.goal_id))
-    quoting = shell()
     submit = [*entry(workspace, options, action=tuple(MEMBER_COMMANDS[0].split())), *args, "--file"]
     if directory:
-        send = join([*submit, (Path(directory) / "message.yaml").as_posix()], quoting)
+        send = render([*submit, (Path(directory) / "message.yaml").as_posix()])
     else:
-        send = f"{join(submit, quoting)} <message.yaml>"
-    wait = join(
+        send = f"{render(submit)} <message.yaml>"
+    wait = render(
         [*entry(workspace, options, action=tuple(MEMBER_COMMANDS[1].split())), *args, "--seen"],
-        quoting,
     )
     point = "agenda" if "agenda" in floor.opened else "tension"
     return (
@@ -2162,6 +2230,27 @@ def route(
     )
 
 
+def pm_citations(floor: Floor) -> dict[str, list[dict[str, str]]]:
+    """What the PM's own messages cite, by alias: each fact's words, and each point's with the
+    holdings it targets, written with their names and weights (`render`), so its stance needs
+    no member's bundle."""
+    held = floor.opened["holdings"]
+    return {
+        "facts": [
+            {"alias": f["alias"], "text": render(f["text"], held)}
+            for f in floor.opened.get("facts", ())
+        ],
+        "points": [
+            {
+                "alias": p["alias"],
+                "text": render(p["text"], held),
+                "target_text": render(", ".join(p["targets"]), held),
+            }
+            for p in floor.opened["tension_points"]
+        ],
+    }
+
+
 def pm_route(floor: Floor) -> tuple[str, ...]:
     """The PM's own keyed route, returned with its key: nothing is read from source."""
     task, key = floor.opened["update_task_id"], floor.key("PM")
@@ -2179,12 +2268,12 @@ def pm_route(floor: Floor) -> tuple[str, ...]:
         "every member has spoken or passed its turn and no challenge stands unruled, or once the "
         "discussion window has passed: give the VERDICT then, your discussion record: "
         f"{VERDICT_RULE} End your reply to the person with the report's last line: {NO_NUMBER}",
-        f"Write each message as a YAML file (kind, text, positions, targets, reply_to; "
-        f"`{launch} schema show COMMITTEE_SUBMIT` shows every field) and send it with {send}. "
-        f"{ALIAS_RULE} Follow what is addressed to you with "
-        f"`{launch} committee wait --update {task} "
-        f"--role PM --key {key} --seen <seen>`; read the whole floor with "
-        f"`{launch} committee show --update {task}`.",
+        "Write each message as a YAML file from the template your last answer offers (kind, "
+        f"text, positions, targets, reply_to) and send it with {send}; its answer names your "
+        f"next step. {ALIAS_RULE} Follow what is addressed to you with one bounded wait in the "
+        f"foreground, `{launch} committee wait --update {task} --role PM --key {key} "
+        "--seen <seen> --max-wait 540`: it prints what is addressed to you with your next step, "
+        "so no schema or whole-floor read is needed.",
     )
 
 
@@ -2194,7 +2283,12 @@ def thread_id(reference: str) -> str:
 
 
 def review_route(
-    store: GoalStore, role: str, directory: str | None, *, workspace: Path
+    store: GoalStore,
+    role: str,
+    directory: str | None,
+    *,
+    workspace: Path,
+    render: Callable[[list[str]], str] = bundle_command,
 ) -> tuple[str, ...] | None:
     """A review bundle's submit, with its member's key when the bundle is issued on a goal."""
     goal = getattr(REQUEST_PROVENANCE.get(), "goal_id", None)
@@ -2220,7 +2314,7 @@ def review_route(
         )
     return (
         "## Your route",
-        f"You submit your own answer: `{join(submit, shell())}`.{reminder}",
+        f"You submit your own answer: `{render(submit)}`.{reminder}",
         "Its answer is the Host's verdict. CORRECT names the items to fix: fix or remove only "
         "those in the same answer file and run the same command again. ACCEPTED or DONE ends "
         "your work whatever the command's exit code, which follows the review's Task: return its "

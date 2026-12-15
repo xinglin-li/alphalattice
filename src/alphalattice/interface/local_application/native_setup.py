@@ -1,4 +1,7 @@
-"""Configure, bind and inspect a project's native Session for research; no hooks."""
+"""Configure, bind and inspect a project's native Session for research.
+
+Setup removes retired product hooks. The Host reads Session observations after binding.
+"""
 
 from __future__ import annotations
 
@@ -84,6 +87,7 @@ from alphalattice.interface.local_application.native_bridge import (
     attachment_preflight,
     autobind_root,
     binding_notice,
+    codex_preflight,
     codex_queue_readiness,
     command_readiness,
     declares_product,
@@ -94,6 +98,7 @@ from alphalattice.interface.local_application.native_bridge import (
 from alphalattice.interface.local_application.native_usage import codex_thread_spawn
 from alphalattice.interface.local_application.questions import person_question
 from alphalattice.interface.local_application.read_views import emit_owner
+from alphalattice.interface.local_application.request_offers import bundle_command
 from alphalattice.interface.local_application.retrieval_environment import (
     setup_environment,
 )
@@ -107,6 +112,45 @@ PRODUCT_HOOK_EVENTS = ("SubagentStart", "SubagentStop")
 RESOURCE_ROOT = resolve_playpen_root(Path(__file__))
 INSTALLED = not (RESOURCE_ROOT / "pyproject.toml").is_file()
 ROOT = Path.cwd() if INSTALLED else RESOURCE_ROOT
+
+
+class _ConfigurationDiffers(NativeBridgeError):
+    """A configuration conflict with code-owned field and project-relative file names."""
+
+    code = "native_bridge.existing_configuration_differs"
+
+    def __init__(self, field: str, file: str | None = None, *, profile: str | None = None) -> None:
+        super().__init__(self.code)
+        self.field, self.file, self.profile = field, file, profile
+
+    def answer(self) -> dict[str, str]:
+        if self.file is None:
+            words = refusal_words(str(self))
+            words.update(
+                configuration_field=self.field,
+                detail=f"This Session's {self.field} differs. {words['detail']}",
+            )
+            return words
+        if self.profile is not None:
+            return {
+                "configuration_field": self.field,
+                "configuration_file": self.file,
+                "detail": (
+                    f"The managed profile [agents.{self.profile}] differs in {self.file}. "
+                    "Save a copy of that profile and remove only its table, keeping the rest "
+                    "of the file in place, then run configure again."
+                ),
+                "next_action": "REMOVE_THE_CONFLICTING_PROFILE_THEN_CONFIGURE",
+            }
+        return {
+            "configuration_field": self.field,
+            "configuration_file": self.file,
+            "detail": (
+                f"The project's {self.field} differs in {self.file}. Move that file aside to "
+                "keep its contents, then run configure again."
+            ),
+            "next_action": "MOVE_THE_CONFLICTING_FILE_ASIDE_THEN_CONFIGURE",
+        }
 
 
 def _installed_leg() -> dict[str, Any]:
@@ -938,17 +982,23 @@ def _guidance_renderer(
     host: str,
     *,
     ordinary: Callable[[bytes, str], bytes] | None = None,
+    launch: tuple[str, ...] | None = None,
 ) -> Callable[[bytes, str], bytes]:
     """Use the bundle launch for its exact actions in Claude role permissions."""
     render = ordinary if ordinary is not None else _installed_command_renderer(prefix, host)
-    bundle = bundle_tool_command(prefix) if host == "claude-code" else prefix
-    if bundle == prefix:
+    if host != "claude-code":
         return render
-    installed = re.escape(join(list(prefix), "posix").encode("utf-8"))
-    action = re.compile(
-        rb"(?<=Bash\()" + installed + rb"(?= (?:bundle submit|committee (?:submit|wait)):\*)"
+    installed = join(list(prefix), "posix").encode("utf-8")
+    launcher = bundle_command(launch if launch is not None else bundle_tool_command(prefix)).encode(
+        "utf-8"
     )
-    launcher = join(list(bundle), "posix").encode("utf-8")
+    if launcher == installed:
+        return render
+    action = re.compile(
+        rb"(?<=Bash\()"
+        + re.escape(installed)
+        + rb"(?= (?:bundle submit|committee (?:submit|wait)):\*)"
+    )
 
     def render_role(data: bytes, relative: str) -> bytes:
         data = render(data, relative)
@@ -1033,6 +1083,7 @@ def _guidance_document(
     host: str,
     render: Callable[[bytes, str], bytes],
     ordinary: Callable[[bytes, str], bytes],
+    installed: Callable[[bytes, str], bytes],
 ) -> tuple[Path, bytes, bytes | None]:
     """Plan one guidance write after checking its project path and existing owner bytes."""
     path = ROOT / relative
@@ -1051,10 +1102,16 @@ def _guidance_document(
         and not (
             host == "claude-code"
             and relative.startswith(".claude/agents/")
-            and previous == ordinary(original, relative)
+            and (
+                previous == ordinary(original, relative)
+                or previous == installed(original, relative)
+            )
         )
     ):
-        raise NativeBridgeError("native_bridge.existing_configuration_differs")
+        field = (
+            "roles" if relative.startswith((".claude/agents/", ".codex/agents/")) else "guidance"
+        )
+        raise _ConfigurationDiffers(field, relative)
     return path, data, previous
 
 
@@ -1069,6 +1126,7 @@ def _install_declarations(host: str) -> None:
         return
     ordinary = _installed_command_renderer(prefix, host)
     render = _guidance_renderer(prefix, host, ordinary=ordinary)
+    installed = _guidance_renderer(prefix, host, ordinary=ordinary, launch=prefix)
     manifest = json.loads(
         (RESOURCE_ROOT / "config/release/runtime-resources.json").read_text(encoding="utf-8")
     )
@@ -1087,7 +1145,7 @@ def _install_declarations(host: str) -> None:
     inputs.append(declaration)
     documents: dict[Path, tuple[bytes, bytes | None]] = {}
     for relative in sorted(set(inputs)):
-        path, data, previous = _guidance_document(relative, host, render, ordinary)
+        path, data, previous = _guidance_document(relative, host, render, ordinary, installed)
         documents[path] = data, previous
     for path, (data, previous) in documents.items():
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -1099,25 +1157,38 @@ def _install_declarations(host: str) -> None:
 
 
 def _merge_installed_declaration(source: bytes, existing: bytes, host: str) -> bytes:
-    """Admit product roles without replacing unrelated configuration or existing hooks."""
+    """Admit product roles and MCP without replacing unrelated configuration."""
     if host == "claude-code":
         if not isinstance(json.loads(existing), dict):
             raise NativeBridgeError("native_bridge.configuration_path_invalid")
         return existing
-    expected = tomllib.loads(source.decode()).get("agents", {})
-    current = tomllib.loads(existing.decode()).get("agents", {})
-    if not isinstance(current, dict):
-        raise NativeBridgeError("native_bridge.configuration_path_invalid")
-    for name, profile in expected.items():
-        if name in current and current[name] != profile:
-            raise NativeBridgeError("native_bridge.existing_configuration_differs")
-    additions = []
-    for section in re.split(r"(?=^\[agents\.)", source.decode(), flags=re.MULTILINE):
-        if section.startswith("[agents."):
-            name = section.split("]", 1)[0].removeprefix("[agents.")
-            if name not in current:
-                additions.append(section)
-    return existing if not additions else existing + b"\n" + "".join(additions).encode()
+    shipped, existing_text = source.decode(), existing.decode()
+    expected = tomllib.loads(shipped)
+    existing_config = tomllib.loads(existing_text)
+    roles: list[str] = []
+    servers: list[str] = []
+    for section in re.split(r"(?=^\[(?:agents|mcp_servers)\.)", shipped, flags=re.MULTILINE):
+        if not section.startswith(("[agents.", "[mcp_servers.")):
+            continue
+        family, name = section[1:].split("]", 1)[0].split(".", 1)
+        declared = existing_config.get(family, {})
+        if not isinstance(declared, dict):
+            raise NativeBridgeError("native_bridge.configuration_path_invalid")
+        if name in declared:
+            if family == "agents" and declared[name] != expected[family][name]:
+                raise _ConfigurationDiffers("roles", ".codex/config.toml", profile=name)
+            continue
+        (roles if family == "agents" else servers).append(section)
+    updated = existing + b"\n" + "".join(roles).encode() if roles else existing
+    if not servers:
+        return updated
+    with_server = updated + b"\n" + "".join(servers).encode()
+    try:
+        tomllib.loads(with_server.decode())
+    except tomllib.TOMLDecodeError:
+        # An inline TOML table cannot acquire a child table outside its own declaration.
+        return updated
+    return with_server
 
 
 def strip_product_hooks(project: Path, host: str) -> int:
@@ -1317,14 +1388,16 @@ def bind_session(
     if existing is None:
         document["observation_started_at"] = utc_now().isoformat()
     else:
-        if (
-            existing.session_id != session_id
-            or existing.workspace.resolve() != workspace.resolve()
-            or existing.host != host
-            or existing.roles != tuple(document["roles"])
-            or existing.usage != ("OFF" if usage == "off" else "READ")
-        ):
-            raise NativeBridgeError("native_bridge.existing_configuration_differs")
+        differences = (
+            ("session", existing.session_id, session_id),
+            ("workspace", existing.workspace.resolve(), workspace.resolve()),
+            ("host", existing.host, host),
+            ("roles", existing.roles, tuple(document["roles"])),
+            ("usage", existing.usage, "OFF" if usage == "off" else "READ"),
+        )
+        for field, bound, requested in differences:
+            if bound != requested:
+                raise _ConfigurationDiffers(field)
         if existing.observation_started_at is not None:
             document["observation_started_at"] = existing.observation_started_at.isoformat()
     NativeResearchBinding.from_document(document)
@@ -1362,12 +1435,16 @@ def bind_session(
                     if str(slot_error) != "native_bridge.existing_configuration_differs":
                         raise
                 winner = NativeResearchBinding.read(project, session=selected)
-            if winner is None or (
-                winner.workspace.resolve() != workspace.resolve()
-                or winner.roles != tuple(document["roles"])
-                or winner.usage != ("OFF" if usage == "off" else "READ")
-            ):
+            if winner is None:
                 raise
+            winner_differences = (
+                ("workspace", winner.workspace.resolve(), workspace.resolve()),
+                ("roles", winner.roles, tuple(document["roles"])),
+                ("usage", winner.usage, "OFF" if usage == "off" else "READ"),
+            )
+            for field, bound, requested in winner_differences:
+                if bound != requested:
+                    raise _ConfigurationDiffers(field) from error
     binding = NativeResearchBinding.read(project, session=selected)
     preflight = attachment_preflight(project, binding)
     return {
@@ -1517,6 +1594,26 @@ def bound_in_workspace(
     project = project or workspace
     if not _sandboxed_binding(error, project):
         return files_unavailable(error, project=project, workspace=workspace)
+    return workspace_binding(workspace, request, project=project)
+
+
+def workspace_binding(
+    workspace: Path, request: NativeSessionBindRequest, *, project: Path | None = None
+) -> dict[str, Any]:
+    """Keep the requesting Session's explicit bind, with its usage choice, in the workspace's own
+    folder: where its sandbox denies the project's binding (`bound_in_workspace`), or where a
+    Codex Session's project declares nothing, since its sandbox protects `.codex`. The binding
+    its first research request would make is then this one, never one with usage reading on.
+
+    Args:
+        workspace: The served workspace.
+        request: The bind request, whose provenance names its host and Session.
+        project: The admitted project a refused write named, if one.
+
+    Returns:
+        The workspace binding with its `session_binding` notice, or the refusal.
+    """
+    project = project or workspace
     session = REQUEST_PROVENANCE.get()
     assert session is not None and session.vendor is not None and session.session is not None
     host, roles, root = session.vendor, tuple(_roles(session.vendor)), autobind_root(workspace)
@@ -1531,7 +1628,10 @@ def bound_in_workspace(
         )
     except NativeBridgeError as refused:
         code = str(refused)
-        return {"status": "REFUSED", "failure_code": code, **refusal_words(code)}
+        words = (
+            refused.answer() if isinstance(refused, _ConfigurationDiffers) else refusal_words(code)
+        )
+        return {"status": "REFUSED", "failure_code": code, **words}
     except OSError as refused:
         return files_unavailable(refused, project=project, workspace=workspace)
     _BINDING_MEMO[(host, session.session, workspace.resolve())] = True
@@ -1671,6 +1771,19 @@ def unbind_session(
     }
 
 
+def _project_declaration_field(data: bytes, document: dict[str, Any]) -> str:
+    """Identify a changed field from a bounded copy of a declaration."""
+    if len(data) <= 4096:
+        with suppress(ValueError):
+            actual = json.loads(data)
+            if isinstance(actual, dict):
+                return next(
+                    (field for field in ("host", "schema") if actual.get(field) != document[field]),
+                    "declaration",
+                )
+    return "declaration"
+
+
 def _create_or_match(
     name: str,
     document: dict[str, Any],
@@ -1696,8 +1809,11 @@ def _create_or_match(
             stream.write(data)
     except FileExistsError:
         with path.open("rb") as stream:
-            existing = stream.read(len(data) + 1)
+            existing = stream.read(4097 if name == PROJECT_DECLARATION_NAME else len(data) + 1)
         if existing != data:
+            if name == PROJECT_DECLARATION_NAME:
+                field = _project_declaration_field(existing, document)
+                raise _ConfigurationDiffers(field, f"{directory}/{name}") from None
             raise NativeBridgeError("native_bridge.existing_configuration_differs") from None
 
 
@@ -1907,6 +2023,8 @@ def main() -> int:
                 binding.host if binding is not None else session[0] if session else "codex"
             )
             preflight = attachment_preflight(ROOT, binding, host)
+            if binding is None and session is not None and session[0] == "codex":
+                preflight = codex_preflight(preflight)
             result = {
                 **preflight,
                 "session_bound": binding is not None,
@@ -1923,6 +2041,10 @@ def main() -> int:
             result = {**setup_failure(error), "next_commands": doctor_command}
     except NativeBridgeError as error:
         result = {**setup_failure(error), "reason": str(error), "next_commands": doctor_command}
+        if isinstance(error, _ConfigurationDiffers):
+            result.update(error.answer())
+            if error.file is not None:
+                result["next_commands"] = {"configure": list(args.command_line), **doctor_command}
     except OSError as error:
         # Its files are the checkout's host directories and the workspace's; one it cannot read
         # or write is said with its way on, never a bare code, and the check its words

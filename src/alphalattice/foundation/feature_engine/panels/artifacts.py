@@ -510,6 +510,7 @@ class PanelCompositionSession:
         self._reused_years: list[int] = []
         self._base_axes: dict[str, tuple[date, ...]] = {}
         self._identity_tables: dict[str, pa.Table] = {}
+        self._parts: dict[tuple[str, str, str, PanelStorageBinding | None], PanelPart] = {}
         self._spans: dict[Span, tuple[date, ...]] | None = None
 
     def members(self, session: date) -> tuple[str, ...]:
@@ -1047,13 +1048,18 @@ class PanelCompositionSession:
         return result
 
     def _open_chunk(self, chunk: PreparedPanelChunk) -> PanelPart:
-        return open_panel_part(
+        """The chunk's admitted part: each open passes the live admission, and the session keeps
+        the descriptor it read; each read still proves the body."""
+        key = (chunk.uri, chunk.chunk_hash, chunk.metadata_hash, chunk.storage)
+        part = self._parts[key] = open_panel_part(
             self.owner.resolver,
             uri=chunk.uri,
             content_hash=chunk.chunk_hash,
             metadata_hash=chunk.metadata_hash,
             storage=chunk.storage,
+            held=self._parts.get(key),
         )
+        return part
 
     def _load_base_table(self, chunk: PreparedPanelChunk) -> pa.Table:
         return self._open_chunk(chunk).rows().replace_schema_metadata(None)

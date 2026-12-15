@@ -829,7 +829,7 @@
       "consumers": [
         "cli:committee daily"
       ],
-      "description": "Sets, on the person's relayed answer, whether each daily update's published review convenes the committee; off, the PM gives its view and the committee is offered.",
+      "description": "Sets, on the person's relayed answer, whether each daily update's published review convenes the committee; off, the PM gives its view and the committee convenes for a date only when the person asks.",
       "implementations": [
         "alphalattice.control.product_host.composition.portfolio_research_operations:route_committee"
       ],
@@ -4523,7 +4523,7 @@
       "consumers": [
         "cli:research-update plan"
       ],
-      "description": "Plans a research update bringing data, scores, calibration and the book to the latest completed session, or to the close before --date, the trade date whose positions it yields.",
+      "description": "Plans a research update bringing data, scores, calibration and the book to the latest completed session, or to the close before --date, the trade date whose positions it yields, for the one strategy that runs forward unless --package names one of several.",
       "implementations": [
         "alphalattice.control.product_host.composition.portfolio_operations:route"
       ],
@@ -4540,9 +4540,7 @@
             "strategy_package_id"
           ],
           "model": "alphalattice.interface.local_application.portfolio_research.PortfolioResearchRequestDocument",
-          "required": [
-            "strategy_package_id"
-          ]
+          "required": []
         }
       },
       "stability": "userspace"
@@ -4957,7 +4955,7 @@
       "kind": "operation",
       "owner": "alphalattice.control.product_host.composition.portfolio_research_operations",
       "schema": {
-        "answer": "alphalattice.interface.local_application.answers.StrategyActivateAnswer",
+        "answer": "alphalattice.interface.local_application.answers.StrategyActivateForms",
         "request": {
           "allowed": [
             "bundle_directory",
@@ -4971,6 +4969,34 @@
         }
       },
       "stability": "userspace"
+    },
+    "operation:STRATEGY_ACTIVATE_RUN": {
+      "conformance_suite": [],
+      "consumers": [
+        "client:first-use prepare",
+        "workbench:live-activation"
+      ],
+      "description": "Queues the strategy activation and returns the Task that owns it.",
+      "implementations": [
+        "alphalattice.control.product_host.composition.portfolio_research_operations:route_host"
+      ],
+      "kind": "operation",
+      "owner": "alphalattice.control.product_host.composition.portfolio_research_operations",
+      "schema": {
+        "answer": "alphalattice.interface.local_application.answers.StrategyActivateRunAnswer",
+        "request": {
+          "allowed": [
+            "bundle_directory",
+            "person_confirmation",
+            "task_id"
+          ],
+          "model": "alphalattice.interface.local_application.portfolio_research.PortfolioResearchRequestDocument",
+          "required": [
+            "task_id"
+          ]
+        }
+      },
+      "stability": "internal"
     },
     "operation:STRATEGY_CALIBRATION_PLAN": {
       "conformance_suite": [],
@@ -5665,6 +5691,7 @@
         "feature_engine",
         "local_application",
         "market_data_ops",
+        "observation_runtime",
         "portfolio_strategy_lab",
         "product_host",
         "task_control",

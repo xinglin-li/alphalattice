@@ -17,9 +17,10 @@ verified by its owner; this answers only which authority the recorded value name
 
 from __future__ import annotations
 
+import atexit
 import json
 from dataclasses import dataclass
-from functools import cache, lru_cache
+from functools import lru_cache
 from pathlib import Path
 
 from alphalattice.capabilities.domain_contracts.project_layout import resolve_playpen_root
@@ -39,6 +40,9 @@ def _audit_digest(value: str) -> str | None:
     if len(value) == 64 and all(character in "0123456789abcdef" for character in value):
         return "historical"
     return None
+
+
+atexit.register(_audit_digest.cache_clear)
 
 
 class IdentitySuccessorError(ValueError):
@@ -108,7 +112,7 @@ class _SuccessorLedger:
     origins: dict[tuple[str, str], str]
 
 
-@cache
+@lru_cache(maxsize=4)
 def _ledger(root: Path | None) -> _SuccessorLedger:
     """Read and index the frozen ledger first, then sets in filename and row order.
 
@@ -168,6 +172,9 @@ def _ledger(root: Path | None) -> _SuccessorLedger:
         back=back,
         origins=origins,
     )
+
+
+atexit.register(_ledger.cache_clear)
 
 
 def recorded_moves(root: Path | None = None) -> tuple[IdentityMove, ...]:

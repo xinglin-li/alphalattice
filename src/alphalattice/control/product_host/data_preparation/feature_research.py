@@ -157,10 +157,11 @@ def _contract(payload: dict[str, Any]) -> tuple[TaskInputEnvelope, ResearchGoal,
             "no global catalog or Factor/Alpha admission."
         ),
     )
+    workflow_hash = canonical_hash(stages)
     workflow = ResearchPlan.create(
         goal_hash=goal.goal_hash,
-        workflow_definition_hash=canonical_hash(stages),
-        verifier_catalog_hash=canonical_hash(stages),
+        workflow_definition_hash=workflow_hash,
+        verifier_catalog_hash=workflow_hash,
         work_items=(
             WorkItemDefinition.create(
                 stage_id=STAGE,

@@ -1,0 +1,83 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "alpha_research.model_lifecycle_replay",
+   "predecessor": "blake3:ee40ed84d3bccad5dceb984ee64d3d9bfae9dc4e1e71a8bb267891c873a5a255",
+   "successor": "blake3:3f57c12cc6e5b0a57160486eb0c968b6a8243b1fa24f71ca55fcc2e4b080eaa9",
+   "change": "Verify imported model bytes when file trust is disabled",
+   "reason": "Research proves each unchanged model and its fit record once per task instead of several times; every stored result reads the same, a changed file is still proved again, an imported model's saved bytes are still checked with file trust off, and results recorded before the change stay current (carried across composition on 1d98776d373b2fc135711441d87a47b6011a2648)"
+  },
+  {
+   "role": "product_host.conditional_decision_advancement",
+   "predecessor": "blake3:2bb4bbe50bf5b5d703c36939653b41081cbd1e5e2627a98dacbf6c7ec3fee186",
+   "successor": "blake3:d67db9e3f456bc900c55e9c30203038aede73c651b2e2f0b77d8be2360310712",
+   "change": "Verify imported model bytes when file trust is disabled",
+   "reason": "Research proves each unchanged model and its fit record once per task instead of several times; every stored result reads the same, a changed file is still proved again, an imported model's saved bytes are still checked with file trust off, and results recorded before the change stay current (carried across composition on 1d98776d373b2fc135711441d87a47b6011a2648)"
+  },
+  {
+   "role": "product_host.research_component_training_input",
+   "predecessor": "blake3:b51cedf4d5d0670e6d1912fb2f03d45b99fc5ea0e74f42f112ca7b6dd85bf10b",
+   "successor": "blake3:ac0faa671fec188e9b0ff3259de21c71e6076e45b8ef36d0f185263944849d1f",
+   "change": "Verify imported model bytes when file trust is disabled",
+   "reason": "Research proves each unchanged model and its fit record once per task instead of several times; every stored result reads the same, a changed file is still proved again, an imported model's saved bytes are still checked with file trust off, and results recorded before the change stay current (carried across composition on 1d98776d373b2fc135711441d87a47b6011a2648)"
+  },
+  {
+   "role": "product_host.research_feature_materialization.prepared",
+   "predecessor": "blake3:7d9af5eba20dd4c5bd9d7648c2a9303602b82671da587b7437d784ee9eb3d00f",
+   "successor": "blake3:92523e5224607d0572d9b276bc092ba8d0fa512fb6b6446e022494780e0927bb",
+   "change": "Verify imported model bytes when file trust is disabled",
+   "reason": "Research proves each unchanged model and its fit record once per task instead of several times; every stored result reads the same, a changed file is still proved again, an imported model's saved bytes are still checked with file trust off, and results recorded before the change stay current (carried across composition on 1d98776d373b2fc135711441d87a47b6011a2648)"
+  },
+  {
+   "role": "product_host.research_strategy_preparation",
+   "predecessor": "blake3:0fcb5786b6c67c80f809428ec8fb33316150e0d25d7fee173cc44c39c151cb83",
+   "successor": "blake3:6a7e9fe1e2b582d4d9b47360797c5cde223fcdc86853e0a67b5498eebebed8cd",
+   "change": "Verify imported model bytes when file trust is disabled",
+   "reason": "Research proves each unchanged model and its fit record once per task instead of several times; every stored result reads the same, a changed file is still proved again, an imported model's saved bytes are still checked with file trust off, and results recorded before the change stay current (carried across composition on 1d98776d373b2fc135711441d87a47b6011a2648)"
+  },
+  {
+   "role": "product_host.strategy_calibration",
+   "predecessor": "blake3:64bf03dd8fdc7bb3b747c0888f924d5dceb797dd0dd99e86a9534b6997ba6107",
+   "successor": "blake3:bdf377cc0a1b68b850657ff9fac1fab1a9595129afc7b8bafc9c040970831269",
+   "change": "Verify imported model bytes when file trust is disabled",
+   "reason": "Research proves each unchanged model and its fit record once per task instead of several times; every stored result reads the same, a changed file is still proved again, an imported model's saved bytes are still checked with file trust off, and results recorded before the change stay current (carried across composition on 1d98776d373b2fc135711441d87a47b6011a2648)"
+  },
+  {
+   "role": "product_host.strategy_scoring",
+   "predecessor": "blake3:6dd8634e921930cece897628e841672576cdde698726bff928d07b9a1cdc779c",
+   "successor": "blake3:cc80e9e82953f9daa550d133355c6f7ed34a7e97bdb6ac124f9074797ad29cf1",
+   "change": "Verify imported model bytes when file trust is disabled",
+   "reason": "Research proves each unchanged model and its fit record once per task instead of several times; every stored result reads the same, a changed file is still proved again, an imported model's saved bytes are still checked with file trust off, and results recorded before the change stay current (carried across composition on 1d98776d373b2fc135711441d87a47b6011a2648)"
+  },
+  {
+   "role": "research_experiment.alpha.model-development.implementation",
+   "predecessor": "blake3:2df7b59a022a8b5816eeca53550bd2c4fa6b1849650f8254ba204d636abf234a",
+   "successor": "blake3:6933b30f23fb0fdaa4dbd74256a081a216e2d3f64e3c672ff04f0febff3850d7",
+   "change": "Verify imported model bytes when file trust is disabled",
+   "reason": "Research proves each unchanged model and its fit record once per task instead of several times; every stored result reads the same, a changed file is still proved again, an imported model's saved bytes are still checked with file trust off, and results recorded before the change stay current (carried across composition on 1d98776d373b2fc135711441d87a47b6011a2648)"
+  },
+  {
+   "role": "research_experiment.alpha.model-development.lifecycle.implementation",
+   "predecessor": "blake3:2df7b59a022a8b5816eeca53550bd2c4fa6b1849650f8254ba204d636abf234a",
+   "successor": "blake3:6933b30f23fb0fdaa4dbd74256a081a216e2d3f64e3c672ff04f0febff3850d7",
+   "change": "Verify imported model bytes when file trust is disabled",
+   "reason": "Research proves each unchanged model and its fit record once per task instead of several times; every stored result reads the same, a changed file is still proved again, an imported model's saved bytes are still checked with file trust off, and results recorded before the change stay current (carried across composition on 1d98776d373b2fc135711441d87a47b6011a2648)"
+  },
+  {
+   "role": "research_experiment.alpha.qualification.implementation",
+   "predecessor": "blake3:3a536e8cd9ad55cb049f41bf5ae171f860526d35fca929474a4fae17523f92ef",
+   "successor": "blake3:ceff0e1d72e7d2a623ff4f5e1e3f10f4c8d8df48b1d7ffbc14dbd6b4071b7018",
+   "change": "Verify imported model bytes when file trust is disabled",
+   "reason": "Research proves each unchanged model and its fit record once per task instead of several times; every stored result reads the same, a changed file is still proved again, an imported model's saved bytes are still checked with file trust off, and results recorded before the change stay current (carried across composition on 1d98776d373b2fc135711441d87a47b6011a2648)"
+  },
+  {
+   "role": "research_experiment.portfolio.policy-development.implementation",
+   "predecessor": "blake3:663c5b3e90529b5f7616c7058ddcc4bfecd0f0354bf8fad7a4f00c99acc0f1b2",
+   "successor": "blake3:f64f2c0e021f5ecd0956a4c01a740a6fdeda300319d1cfeb400798d2f83cc481",
+   "change": "Verify imported model bytes when file trust is disabled",
+   "reason": "Research proves each unchanged model and its fit record once per task instead of several times; every stored result reads the same, a changed file is still proved again, an imported model's saved bytes are still checked with file trust off, and results recorded before the change stay current (carried across composition on 1d98776d373b2fc135711441d87a47b6011a2648)"
+  }
+ ]
+}

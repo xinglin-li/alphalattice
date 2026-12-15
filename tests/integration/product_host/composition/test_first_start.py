@@ -15,6 +15,7 @@ from typing import Any, Never
 
 import pytest
 
+from alphalattice.capabilities.domain_contracts.environment import package_versions
 from alphalattice.control.data_platform.maintenance.contracts import (
     MaintenanceTrigger,
     WorkspaceMaintenanceRequest,
@@ -168,6 +169,7 @@ def _upgrades_on_one_plan(
         refused = json.loads(body)
         assert (status, refused["failure_code"]) == (503, "upgrade.in_progress")
         client_refusal = LocalResearchClient(first).request({"operation": "TASKS"})
+        ((_, installed),) = package_versions(("alphalattice",))
         assert client_refusal["status"] == "REFUSED"
         for reply in (refused, client_refusal):
             assert reply["failure_code"] == "upgrade.in_progress"
@@ -211,6 +213,9 @@ def _upgrades_on_one_plan(
         ]
         code, task_list = _cli(capsys, first, "task", "list")
         assert code != 0 and task_list["failure_code"] == "upgrade.in_progress"
+        # The Workbench's refusal says the installed release and the page that holds the plan.
+        assert installed in refused["detail"] and "Upgrade page" in refused["detail"]
+        assert "/api/" not in refused["detail"] and "alphalattice upgrade" not in refused["detail"]
         assert task_list["upgrade"] == plan
         assert log.read("SELECT count(*) FROM event")[0][0] == events
 

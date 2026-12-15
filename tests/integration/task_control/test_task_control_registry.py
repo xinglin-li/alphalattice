@@ -36,6 +36,7 @@ from alphalattice.control.task_control.contracts import (
     TaskRecord,
     TaskSafeProjection,
     TaskStageReceipt,
+    TaskStartRefused,
     WorkItemLifecycle,
     WorkItemState,
     failure_code_from,
@@ -65,6 +66,7 @@ from alphalattice.control.task_control.runner import (
     task_last_seen,
 )
 from alphalattice.control.workspace_runtime.mutation_gate import WorkspaceMutationGate
+from alphalattice.control.workspace_runtime.verified_facts import VerifiedRun
 from alphalattice.foundation.data_layer import history
 from alphalattice.interface.local_application.dispatcher import (
     CANCEL_REAIM_LIMIT,
@@ -178,10 +180,11 @@ def _rows(connection, table: str) -> list[tuple[object, ...]]:
     return sorted((tuple(row) for row in connection.execute(f"SELECT * FROM {table}")), key=repr)
 
 
+@pytest.mark.parametrize("damaged", ("queue-head", "execution"))
 def test_projection_collection_keeps_queue_head_failure_out_of_requested_task_refusal(
-    tmp_path: Path,
+    tmp_path: Path, damaged: str
 ) -> None:
-    """A broken queued head is an authority error, not the requested cache miss."""
+    """Rebuild a page as one read and preserve queue and Task refusal ownership."""
     now = datetime(2026, 8, 5, 14, tzinfo=UTC)
     set_tasks_waiting(tmp_path, 2, now)
     registry = DuckDbTaskControlRegistry(
@@ -201,6 +204,52 @@ def test_projection_collection_keeps_queue_head_failure_out_of_requested_task_re
         plan=peer_plan,
         observed_at=now + timedelta(seconds=1),
     ).record
+    task_ids = [peer.task_id, head.task_id]
+    with history.held().unit() as connection:
+        connection.execute(
+            "DELETE FROM workspace_task_projection WHERE task_id IN (?, ?)",
+            [str(task_id) for task_id in task_ids],
+        )
+    statements: list[str] = []
+    with history.held().reading() as connection:
+        connection.set_trace_callback(statements.append)
+        try:
+            rebuilt = registry.projection_collection(task_ids)
+        finally:
+            connection.set_trace_callback(None)
+    assert [projection.task_id for projection in rebuilt.projections] == sorted(task_ids)
+    assert rebuilt.refused_task_ids == ()
+    selects = [
+        " ".join(sql.upper().split())
+        for sql in statements
+        if sql.lstrip().upper().startswith("SELECT")
+    ]
+    assert sum("FROM WORKSPACE_TASK_WORK_ITEM" in sql for sql in selects) == 1
+    assert sum("FROM WORKSPACE_TASK_STAGE_RECEIPT" in sql for sql in selects) == 1
+
+    if damaged == "execution":
+        assert (
+            registry.start_next(
+                compatibility=compatibility(head_plan), worker_instance_id=uuid4(), observed_at=now
+            )
+            is not None
+        )
+        with history.held().unit() as connection:  # Plant damage beyond the normal writer.
+            connection.execute("DROP TRIGGER event_text_no_update")
+            connection.execute(
+                "UPDATE event_text SET text = '{}' WHERE seq IN ("
+                "SELECT seq FROM event WHERE type = 'execution.started' AND subject_id = ?)",
+                [str(head.task_id)],
+            )
+            connection.execute(
+                "DELETE FROM workspace_task_projection WHERE task_id IN (?, ?)",
+                [str(task_id) for task_id in task_ids],
+            )
+        rebuilt = registry.projection_collection(task_ids)
+        assert tuple(projection.task_id for projection in rebuilt.projections) == (peer.task_id,)
+        assert rebuilt.refused_task_ids == (head.task_id,)
+        return
+
     with history.held().unit() as connection:  # a damaged row, written past its events
         connection.execute(
             "UPDATE task SET record_json = '{}' WHERE task_id = ?",
@@ -644,15 +693,40 @@ def test_the_queue_keeps_the_operators_places_and_a_recovery_holds_no_running_pl
         )
     assert registry.queued_task() == registry.task(admitted[1].task_id)  # the queue's head
 
-    # The next writer keeps the cause that stopped its predecessor.
+    # The next writer keeps the cause that stopped its predecessor, and the ended tree's budget,
+    # peak and holders in the Task's recovery event.
     failure_code = "spawn.tree_memory_limit"
+    ended = {
+        "ended_kind": "host",
+        "ended_budget_bytes": 10_000_000_000,
+        "ended_peak_bytes": 10_040_659_968,
+        "ended_members": [
+            {
+                "pid": 101420,
+                "name": "python.exe",
+                "commit_bytes": 1_947_000_000,
+                "resident_bytes": 437_000_000,
+            }
+        ],
+    }
     (interrupted,) = registry.reconcile_after_writer_acquisition(
-        observed_at=now + timedelta(seconds=5), interrupted_by=failure_code
+        observed_at=now + timedelta(seconds=5), interrupted_by=failure_code, ended_tree=ended
     )
     assert (interrupted.lifecycle, interrupted.failure_code) == (
         TaskLifecycle.RECOVERY_REQUIRED,
         failure_code,
     )
+    (details,) = registry._read(
+        lambda connection: connection.execute(
+            "SELECT details_json FROM workspace_task_event WHERE task_id = ? AND kind = ?",
+            [str(interrupted.task_id), "task.recovery_required"],
+        ).fetchone()
+    )
+    assert json.loads(details) == {
+        "failure_code": failure_code,
+        "boundary": "WRITER_ACQUIRED",
+        **ended,
+    }
     second = registry.start_next(
         compatibility=compatibility(contracts[1][2]),
         worker_instance_id=uuid4(),
@@ -767,7 +841,26 @@ def test_registry_enforces_one_active_one_queued_and_safe_cancel(tmp_path: Path)
     )
     admitted = replace(14)
     assert not admitted.duplicate_active and admitted.record.task_id != owed.task_id
-    assert registry.task(owed.task_id).lifecycle is TaskLifecycle.CANCELLED
+    terminal = registry.task(owed.task_id)
+    assert terminal.lifecycle is TaskLifecycle.CANCELLED
+    assert terminal.latest_execution_id is not None
+    with history.held().unit() as connection:
+        connection.execute(
+            "DELETE FROM workspace_task_projection WHERE task_id = ?", [str(terminal.task_id)]
+        )
+    with history.held().reading() as connection:
+        statements: list[str] = []
+        connection.set_trace_callback(statements.append)
+        try:
+            assert (
+                registry.reconcile_after_writer_acquisition(observed_at=now + timedelta(seconds=15))
+                == ()
+            )
+        finally:
+            connection.set_trace_callback(None)
+    reads = [sql for sql in statements if "FROM workspace_task_execution e" in sql]
+    assert len(reads) == 1  # Only the terminal Task's projection needs its execution.
+    assert registry.safe_projection(terminal.task_id).task_record_hash == terminal.record_hash
 
 
 def test_status_and_cancel_stay_responsive_without_unfencing_admission(tmp_path):
@@ -1535,22 +1628,25 @@ def test_runner_checkpoints_stages_and_recovers_from_verified_prefix(
 class _RaisingAdapter(_FixtureTaskAdapter):
     """A stage that raises the fixture's error on every attempt."""
 
-    def __init__(self, error_type: type[Exception], detail: str) -> None:
+    def __init__(self, error_type: type[Exception], *arguments: object) -> None:
         super().__init__()
         self.error_type = error_type
-        self.detail = detail
+        self.arguments = arguments
 
     def execute_stage(self, *, task, execution, work_item):
         del task, execution
         self.executed.append(work_item.stage_id)
-        raise self.error_type(self.detail)
+        raise self.error_type(*self.arguments)
 
 
-@pytest.mark.parametrize("allocation_refused", [False, True], ids=["unnamed", "arrow-allocation"])
+@pytest.mark.parametrize(
+    "kind", ["unnamed", "arrow-allocation", "write-denied"], ids=lambda kind: kind
+)
 def test_a_stage_raising_on_every_attempt_is_blocked_with_its_type_not_resumed_again(
-    tmp_path: Path, allocation_refused: bool
+    tmp_path: Path, kind: str
 ) -> None:
-    """A named allocation refusal blocks immediately. An unnamed raise retains its retry bound."""
+    """A named allocation refusal blocks immediately. An unnamed raise retains its retry bound;
+    a write the operating system refused blocks by its code, naming the refused path whole."""
 
     from pyarrow import ArrowMemoryError
 
@@ -1562,13 +1658,18 @@ def test_a_stage_raising_on_every_attempt_is_blocked_with_its_type_not_resumed_a
     )
     envelope, goal, plan = task_contract(salt="raising")
     task = registry.admit(input_envelope=envelope, goal=goal, plan=plan, observed_at=now).record
-    error_type = ArrowMemoryError if allocation_refused else KeyError
-    detail = (
-        "the allocator refused the request"
-        if allocation_refused
-        else ("a database error the owner does not classify")
-    )
-    adapter = _RaisingAdapter(error_type, detail)
+    allocation_refused = kind == "arrow-allocation"
+    # A refused replacement names its source and target, together past the detail's bound.
+    denied = tuple(tmp_path.joinpath(*["a-long-workspace-folder"] * 8, name) for name in "ab")
+    error_type, arguments = {
+        "unnamed": (KeyError, ("a database error the owner does not classify",)),
+        "arrow-allocation": (ArrowMemoryError, ("the allocator refused the request",)),
+        "write-denied": (
+            PermissionError,
+            (13, "Access is denied", str(denied[0]), None, str(denied[1])),
+        ),
+    }[kind]
+    adapter = _RaisingAdapter(error_type, *arguments)
     runner = TaskControlRunner(
         registry=registry,
         adapters={adapter.task_kind: adapter},
@@ -1583,20 +1684,23 @@ def test_a_stage_raising_on_every_attempt_is_blocked_with_its_type_not_resumed_a
             except MemoryError as error:
                 raise AssertionError("the allocation refusal escaped the Task runner") from error
         else:
-            with pytest.raises(KeyError):
+            with pytest.raises(error_type):
                 runner.run_next()
             for _ in range(REPEATED_STAGE_RAISES - 2):
                 assert registry.task(task.task_id).lifecycle is TaskLifecycle.RECOVERY_REQUIRED
-                with pytest.raises(KeyError):
+                with pytest.raises(error_type):
                     runner.recover(task.task_id)
             stopped = runner.recover(task.task_id)
     finally:
         runner.close()
     assert stopped is not None and stopped.lifecycle is TaskLifecycle.BLOCKED
-    assert stopped.failure_code == (
-        "execution.memory_allocation_refused"
-        if allocation_refused
-        else "TASK_STAGE_RAISED:KeyError"
+    assert (
+        stopped.failure_code
+        == {
+            "unnamed": "TASK_STAGE_RAISED:KeyError",
+            "arrow-allocation": "execution.memory_allocation_refused",
+            "write-denied": "workspace_runtime.write_denied",
+        }[kind]
     )
     assert adapter.executed == ["resolve_inputs"] * (
         1 if allocation_refused else REPEATED_STAGE_RAISES
@@ -1609,8 +1713,14 @@ def test_a_stage_raising_on_every_attempt_is_blocked_with_its_type_not_resumed_a
     ]
     assert item.failure_cause is not None
     assert item.failure_cause.exception_type == error_type.__name__
-    if not allocation_refused:
-        assert detail in item.failure_cause.detail
+    if kind == "unnamed":
+        assert arguments[0] in item.failure_cause.detail
+    if kind == "write-denied":
+        assert item.failure_cause.paths == tuple(map(str, denied))
+        assert sum(map(len, item.failure_cause.paths)) > 400
+        detail = item.failure_cause.detail
+        assert len(detail) == 400 and detail.endswith(str(denied[1]))
+        assert detail.partition(": ")[0].endswith("_RaisingAdapter.execute_stage")
     assert item.failure_cause.step is not None
     file, _, line = item.failure_cause.step.rpartition(":")
     assert file == Path(__file__).name and line.isdecimal()
@@ -1859,6 +1969,32 @@ def test_a_held_recovery_reads_as_queued_and_a_stopped_admission_never_as_runnin
             dispatcher.close()
 
 
+class _SessionCommand:
+    """One Task admitted and run through the session, as its owner's request does."""
+
+    command_kind = "factor_research"
+
+    def __init__(self, session, salt, adapter, now, finished=None) -> None:
+        self.session, self.salt, self.adapter, self.now = session, salt, adapter, now
+        self.finished = [] if finished is None else finished
+
+    def admit(self) -> CommandAdmission:
+        envelope, goal, plan = task_contract(salt=self.salt)
+        registry = self.session.task_control_registry
+        task = registry.admit(
+            input_envelope=envelope, goal=goal, plan=plan, observed_at=self.now
+        ).record
+        return CommandAdmission(task.task_id, task.lifecycle.value)
+
+    def execute(self, task_id, *, expected_task_hash=None):
+        task = self.session.task_control_registry.task(task_id)
+        ended = self.session.execute_admitted(
+            task, self.adapter, lambda: self.now, expected_task_hash
+        )
+        if ended is not None and ended.lifecycle is TaskLifecycle.SUCCEEDED:
+            self.finished.append(self.salt)
+
+
 @pytest.mark.parametrize("frees", ["RESUMED", "CANCELLED"])
 def test_tasks_admitted_behind_a_deferral_start_once_it_frees_in_admission_order(
     tmp_path: Path, frees: str
@@ -1871,27 +2007,10 @@ def test_tasks_admitted_behind_a_deferral_start_once_it_frees_in_admission_order
         registry = session.task_control_registry
         finished: list[str] = []
 
-        class Command:
-            command_kind = "factor_research"
+        def command(salt: str, adapter: _FixtureTaskAdapter) -> _SessionCommand:
+            return _SessionCommand(session, salt, adapter, now, finished)
 
-            def __init__(self, salt: str, adapter: _FixtureTaskAdapter) -> None:
-                self.salt, self.adapter = salt, adapter
-
-            def admit(self) -> CommandAdmission:
-                envelope, goal, plan = task_contract(salt=self.salt)
-                task = registry.admit(
-                    input_envelope=envelope, goal=goal, plan=plan, observed_at=now
-                ).record
-                return CommandAdmission(task.task_id, task.lifecycle.value)
-
-            def execute(self, task_id, *, expected_task_hash=None):
-                ended = session.execute_admitted(
-                    registry.task(task_id), self.adapter, lambda: now, expected_task_hash
-                )
-                if ended is not None and ended.lifecycle is TaskLifecycle.SUCCEEDED:
-                    finished.append(self.salt)
-
-        deferring = Command("deferred", _FixtureTaskAdapter(defer_once=True))
+        deferring = command("deferred", _FixtureTaskAdapter(defer_once=True))
 
         def recovery_commands():
             assert registry.tasks(), "recovery commands opened without a Task to own"
@@ -1904,7 +2023,7 @@ def test_tasks_admitted_behind_a_deferral_start_once_it_frees_in_admission_order
             dispatcher.drain_for_tests()
             assert registry.task(held).lifecycle is TaskLifecycle.DEFERRED
             behind = {
-                salt: dispatcher.submit(Command(salt, _FixtureTaskAdapter())).task_id
+                salt: dispatcher.submit(command(salt, _FixtureTaskAdapter())).task_id
                 for salt in ("second", "third")
             }
             dispatcher.drain_for_tests()
@@ -1930,6 +2049,48 @@ def test_tasks_admitted_behind_a_deferral_start_once_it_frees_in_admission_order
                 assert registry.task(task_id).lifecycle is TaskLifecycle.SUCCEEDED
                 assert dispatcher.failure(task_id) is None
                 assert not dispatcher.command_running(task_id)
+        finally:
+            dispatcher.close()
+
+
+@pytest.mark.proves("task_control.a_start_refused_for_good_ends_its_task")
+def test_a_start_refused_for_good_ends_its_task_and_the_next_one_starts(tmp_path: Path) -> None:
+    """A start refused for good ends its queued Task BLOCKED, and the one behind it runs."""
+    now = datetime.now(UTC)
+    set_tasks_waiting(tmp_path, 2, now)
+    with WorkspaceApplicationSession.acquire(tmp_path) as session:
+        registry = session.task_control_registry
+
+        class Refusing(_FixtureTaskAdapter):
+            def compatibility(self, task):
+                raise TaskStartRefused("research_update.binding_changed")
+
+        dispatcher = LocalBackgroundDispatcher(registry, version_moved_error=TaskTransitionRejected)
+        sent = lambda salt, adapter: dispatcher.submit(_SessionCommand(session, salt, adapter, now))
+        try:
+            refused, behind = (
+                sent(*each).task_id
+                for each in [("refused", Refusing()), ("behind", _FixtureTaskAdapter())]
+            )
+            dispatcher.drain_for_tests()
+            task = registry.task(refused)
+            ended = (task.lifecycle, task.failure_code, task.started_at, task.latest_execution_id)
+            assert ended == (
+                TaskLifecycle.BLOCKED,
+                "research_update.binding_changed",
+                None,
+                None,
+            ), task
+            assert dispatcher.failure(refused) is None and not dispatcher.command_running(refused)
+            done = registry.task(behind)
+            assert done.lifecycle is TaskLifecycle.SUCCEEDED
+            later = {
+                "expected_task_hash": done.record_hash,
+                "failure_code": "x",
+                "observed_at": now,
+            }
+            with pytest.raises(TaskTransitionRejected, match="start_refused_task_not_queued"):
+                registry.refuse_start(task_id=behind, **later)  # a Task no longer queued stays
         finally:
             dispatcher.close()
 
@@ -2561,6 +2722,7 @@ def test_every_registered_task_kind_retains_a_child_start_stop_and_can_recover(
         runtime_path=runtime,
         processor="test",
         scratch_epoch=str(uuid4()),
+        verified_run=VerifiedRun(),
     )
     session.task_resources = partial(WorkspaceApplicationSession.task_resources, session)
 

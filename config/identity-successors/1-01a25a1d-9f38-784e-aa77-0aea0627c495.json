@@ -1,0 +1,20 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "alternative_evidence.acquisition_binding",
+   "predecessor": "blake3:02cbca47334aaec71fe962a334e1207399e8ad169411f4514f56691ab69abdf5",
+   "successor": "blake3:1618f26067694ed55d2d29f74ff9f4aa5d84fbc8be5ace3e6b9f04eb8fa3dc6f",
+   "change": "Evidence reads each SEC filing once and keeps a paged filing's body",
+   "reason": "Evidence now reads each SEC filing once and keeps the whole body of filings laid out page by page, so votes and other items past the cover page reach their review; a filing whose body cannot be read is refused by name"
+  },
+  {
+   "role": "alternative_evidence.canonicalization_binding",
+   "predecessor": "blake3:32544f8dab81628af72bd71ac471011b8d07a3bf83e29f9fd9751f29764a449a",
+   "successor": "blake3:2d4c16820acf614b196f27a4f09c387ebdae1bc3c6c366ab341ef77ae981aaf1",
+   "change": "Evidence reads each SEC filing once and keeps a paged filing's body",
+   "reason": "Evidence now reads each SEC filing once and keeps the whole body of filings laid out page by page, so votes and other items past the cover page reach their review; a filing whose body cannot be read is refused by name"
+  }
+ ]
+}

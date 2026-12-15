@@ -13,6 +13,7 @@ import pytest
 
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
 from alphalattice.foundation.data_layer import history, history_alpha_arrays
+from alphalattice.investment.alpha_research.publication import workspace_history
 from alphalattice.investment.alpha_research.publication.artifacts import (
     AlphaCurrentArtifactReadbackError,
     AlphaCurrentArtifactStore,
@@ -137,6 +138,43 @@ def test_cold_history_roundtrips_exact_float_bits_as_independently_immutable_col
     assert shared is first
     assert shared["open"].tobytes() == expected_bits
     assert reopened.load_workspace_observation_history(canonical_hash("slot"))[1] is not shared
+
+    # A step over several saved slots reads each slot's marker once: its read before the first
+    # preparation, which the slot's load takes and checks, reading the current head no more.
+    markers, heads = [], []
+    owner = workspace_history._WorkspaceObservationHistoryStore
+    for name, sink in (("_marker", markers), ("_head", heads)):
+        real = getattr(owner, name)
+        monkeypatch.setattr(
+            owner,
+            name,
+            lambda self, value, real=real, sink=sink: sink.append(value) or real(self, value),
+        )
+    slots = (canonical_hash("slot"), canonical_hash("other"))
+    reads = {slot: reopened.workspace_observation_history_frontier(slot) for slot in slots}
+    framed = {}
+    loaded = {
+        slot: reopened.load_workspace_observation_history(
+            slot, backing=framed, frontier=reads[slot]
+        )
+        for slot in slots
+    }
+    assert markers == list(slots)
+    assert heads.count(head.head_hash) == 1 and heads.count(changed.head_hash) == 1
+    assert loaded[slots[0]][0] == head and loaded[slots[1]][0] == changed
+    assert loaded[slots[0]][1]["open"].tobytes() == expected_bits
+    assert set(framed) == {reads[slot].key for slot in slots}
+    monkeypatch.undo()
+    cold = reopened.workspace_observation_history_frontier(canonical_hash("cold"))
+    assert cold.key is None
+    assert (
+        reopened.load_workspace_observation_history(canonical_hash("cold"), frontier=cold) is None
+    )
+    with pytest.raises(AlphaCurrentArtifactReadbackError):
+        reopened.load_workspace_observation_history(
+            canonical_hash("slot"),
+            frontier=reopened.workspace_observation_history_frontier(canonical_hash("other")),
+        )
 
 
 def test_stable_complete_segments_append_and_exact_current_is_idempotent(tmp_path):

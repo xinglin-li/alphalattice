@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from bisect import bisect_left
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, time, timedelta
@@ -15,7 +16,8 @@ import pyarrow.compute as pc
 
 from alphalattice.capabilities.data.calendar import materialize_calendar_schedule
 from alphalattice.capabilities.domain_contracts.bounded_memo import stage_digest
-from alphalattice.capabilities.domain_contracts.identity import canonical_hash
+from alphalattice.capabilities.domain_contracts.identity import canonical_hash, canonical_json
+from alphalattice.capabilities.domain_contracts.spans import span, spanned
 from alphalattice.control.workspace_runtime.content_store import ContentAddressedStore
 from alphalattice.foundation.data_layer import history
 from alphalattice.foundation.data_layer.upgrade import Family, UpgradeRunner
@@ -40,7 +42,7 @@ from .compile import (
     ListingExecutionSchedule,
     _action_dividends,
     _schema,
-    derive_causal_execution_row,
+    derive_execution_cross_section,
     derive_observed_execution_rows,
 )
 from .contracts import (
@@ -66,7 +68,6 @@ from .methods import (
     build_installed_execution_outcome_method_catalog,
     build_installed_execution_outcome_publication_policy_catalog,
     build_one_session_recipe,
-    period_dividend_for_point,
     resolve_final_schedule_point,
     resolve_schedule_points,
     verify_execution_outcome_method_seal_marker,
@@ -321,6 +322,39 @@ class PreparedLocalQASnapshotRows:
         prepared._retain(value, artifact_root=artifact_root, capacity=capacity)
         return prepared
 
+    @classmethod
+    def from_source(
+        cls,
+        read: Callable[[str], LocalQAMarketSnapshot],
+        content_hash: str,
+        *,
+        artifact_root: Path | None = None,
+        capacity: Callable[[int], None] | None = None,
+    ) -> Self:
+        """Prepare from the source owner's own verifying reader, without a second JSON pass.
+
+        The reader rebuilds the record from its stored JSON and checks its identity, as
+        `from_artifact`'s store does, so its immutable values are retained as they are read.
+
+        Args:
+            read: The source owner's identity-checking reader of captured market records.
+            content_hash: Exact captured market identity.
+            artifact_root: Optional existing artifact root for immutable QA preparation.
+            capacity: Existing storage owner's admission callback for durable writes.
+
+        Returns:
+            Preparation retaining the source owner's independently validated immutable values.
+
+        Raises:
+            ValueError: The reader returned another record, or durable output lacks capacity.
+        """
+        value = read(content_hash)
+        if not isinstance(value, LocalQAMarketSnapshot) or value.content_hash != content_hash:
+            raise ValueError("causal_outcomes.qa_market_snapshot_invalid")
+        prepared = object.__new__(cls)
+        prepared._retain(value, artifact_root=artifact_root, capacity=capacity)
+        return prepared
+
     def _retain(
         self,
         value: LocalQAMarketSnapshot,
@@ -375,25 +409,56 @@ def _local_qa_points_hash(points: tuple[CausalExecutionSchedulePoint, ...]) -> s
     return cast(str, canonical_hash(tuple(value.model_dump(mode="json") for value in points)))
 
 
-def _local_qa_source_prefix_hash(
+def local_qa_source_prefix_hashes(
     *,
-    through: date,
+    cutoffs: tuple[date, ...],
     listing_ids: tuple[str, ...],
     schedule: tuple[CausalExecutionSchedulePoint, ...],
     observations: tuple[CapturedMarketBar, ...],
     actions: tuple[CorporateActionEvent, ...],
     recipe_hash: str,
-) -> str:
-    """Commit actual independently verified bounded values, excluding source revisions."""
+) -> tuple[str, ...]:
+    """Commit actual independently verified bounded values, excluding source revisions, at each
+    ascending cutoff.
+
+    Each is the canonical hash of its `LocalQAOutcomePreparationSourcePrefix`. The widest prefix
+    is validated and its bars encoded once: bars are ordered by session, so a narrower prefix's
+    bars are the widest's leading run, its other fields the widest's bounded by its cutoff, and
+    its canonical text is joined from the same pieces (`canonical_json`).
+    """
+    widest = cutoffs[-1]
     prefix = LocalQAOutcomePreparationSourcePrefix(
-        through=through,
+        through=widest,
         listing_ids=listing_ids,
         recipe_hash=recipe_hash,
-        schedule=tuple(value for value in schedule if value.formation_session <= through),
-        bars=tuple(value for value in observations if value.session_date <= through),
-        actions=tuple(value for value in actions if value.effective_date <= through),
+        schedule=tuple(value for value in schedule if value.formation_session <= widest),
+        bars=tuple(value for value in observations if value.session_date <= widest),
+        actions=tuple(value for value in actions if value.effective_date <= widest),
     )
-    return cast(str, canonical_hash(prefix.model_dump(mode="json")))
+    payload = prefix.model_dump(mode="json")
+    bars = payload.pop("bars")
+    pieces: list[str] = []
+    hashes = []
+    start = 0
+    for cutoff in cutoffs:
+        bound = cutoff.isoformat()
+        stop = start
+        while stop < len(bars) and bars[stop]["session_date"] <= bound:
+            stop += 1
+        if stop > start:
+            pieces.append(canonical_json(bars[start:stop])[1:-1])
+        start = stop
+        fields = {
+            **payload,
+            "through": bound,
+            "schedule": [v for v in payload["schedule"] if v["formation_session"] <= bound],
+            "actions": [v for v in payload["actions"] if v["effective_date"] <= bound],
+        }
+        texts = {name: canonical_json(value) for name, value in fields.items()}
+        texts["bars"] = "[" + ",".join(pieces) + "]"
+        text = "{" + ",".join(canonical_json(k) + ":" + texts[k] for k in sorted(texts)) + "}"
+        hashes.append(canonical_hash(text, already_encoded=True))
+    return tuple(hashes)
 
 
 def _axis_digest(axis: tuple[object, ...]) -> str:
@@ -432,6 +497,23 @@ def _local_qa_snapshot_rows(
     completed = None
     completed_count = 0
     durable_previous: LocalQAOutcomePreparationHead | None = None
+    prefix_hashes: dict[date, str] = {}
+
+    def prefix_proof(cutoff: date) -> str:
+        # The kept head's cutoff is hashed with this read's, their bars encoded once.
+        if cutoff not in prefix_hashes:
+            cutoffs = tuple(sorted({cutoff, through}))
+            hashes = local_qa_source_prefix_hashes(
+                cutoffs=cutoffs,
+                listing_ids=listing_ids,
+                schedule=schedule,
+                observations=observations,
+                actions=actions,
+                recipe_hash=method.recipe_hash,
+            )
+            prefix_hashes.update(zip(cutoffs, hashes, strict=True))
+        return prefix_hashes[cutoff]
+
     previous = None if prepared is None else prepared._completed
     if (
         previous is not None
@@ -462,15 +544,7 @@ def _local_qa_snapshot_rows(
                 and len(points) >= head.matured_point_count
                 and _local_qa_points_hash(points[: head.matured_point_count])
                 == head.matured_points_hash
-                and _local_qa_source_prefix_hash(
-                    through=head.through,
-                    listing_ids=listing_ids,
-                    schedule=schedule,
-                    observations=observations,
-                    actions=actions,
-                    recipe_hash=method.recipe_hash,
-                )
-                == head.source_prefix_hash
+                and prefix_proof(head.through) == head.source_prefix_hash
             ):
                 durable_previous = head
                 completed = retained_table
@@ -526,14 +600,7 @@ def _local_qa_snapshot_rows(
                 "requested_axis_hash": _axis_digest(sessions),
                 "matured_point_count": len(points),
                 "matured_points_hash": _local_qa_points_hash(points),
-                "source_prefix_hash": _local_qa_source_prefix_hash(
-                    through=through,
-                    listing_ids=listing_ids,
-                    schedule=schedule,
-                    observations=observations,
-                    actions=actions,
-                    recipe_hash=method.recipe_hash,
-                ),
+                "source_prefix_hash": prefix_proof(through),
                 "through": through,
             },
         )
@@ -582,6 +649,7 @@ def local_qa_snapshot_rows(
     )
 
 
+@spanned("read", "execution_rows")
 def read_local_qa_execution_rows(
     *,
     store: MarketDataRepository,
@@ -1350,36 +1418,27 @@ class CausalExecutionOutcomePolicyHoldoutReader(CausalExecutionOutcomeDevelopmen
         listings = tuple(sorted(current.listings, key=lambda value: value.listing_id))
         recipe = build_one_session_recipe()
         axis = (point.formation_session, point.entry_session, point.holding_end_session)
-        rows: list[dict[str, object]] = []
+        windows = ExecutionDividendWindows(recipe=recipe, ordered_sessions=axis, points=(point,))
         ids = tuple(listing.listing_id for listing in listings)
         bars_by_listing = self.market_store.raw_bar_tables(
             dict.fromkeys(ids, point.entry_session), through=point.holding_end_session
         )
         actions_by_listing = self.market_store.actions_by_listing(ids)
-        for listing in listings:
-            by_session = ExecutionOpens(bars_by_listing[listing.listing_id])
-            dividends = _action_dividends(
-                actions_by_listing[listing.listing_id], through=point.holding_end_session
+        sources = (
+            (
+                listing.listing_id,
+                listing.symbol,
+                bars_by_listing[listing.listing_id],
+                _action_dividends(
+                    actions_by_listing[listing.listing_id], through=point.holding_end_session
+                ),
             )
-            rows.append(
-                derive_causal_execution_row(
-                    listing_id=listing.listing_id,
-                    symbol=listing.symbol,
-                    point=point,
-                    entry_bar=by_session.get(point.entry_session),
-                    holding_bar=by_session.get(point.holding_end_session),
-                    period_dividend_split_adjusted=period_dividend_for_point(
-                        recipe=recipe,
-                        dividends=dividends,
-                        ordered_sessions=axis,
-                        point=point,
-                    ),
-                )
-            )
-        return self.artifacts.publish_chunk(
-            split="SEALED_HOLDOUT",
-            table=pa.Table.from_pylist(rows, schema=_schema()),
+            for listing in listings
         )
+        table = derive_execution_cross_section(
+            ListingExecutionSchedule((point,)), windows, sources, listing_count=len(listings)
+        )
+        return self.artifacts.publish_chunk(split="SEALED_HOLDOUT", table=table)
 
     def _verified_table(self, chunk: CausalExecutionOutcomeChunk) -> pa.Table:
         cached = self._verified_tables.get(chunk.content_hash)
@@ -1390,13 +1449,13 @@ class CausalExecutionOutcomePolicyHoldoutReader(CausalExecutionOutcomeDevelopmen
             .combine_chunks()
             .sort_by([("formation_session", "ascending"), ("listing_id", "ascending")])
         )
-        rows = table.to_pylist()
+        formations = table["formation_session"]
         if (
             table.num_rows != chunk.row_count
-            or not rows
-            or min(row["formation_session"] for row in rows) != chunk.first_formation_session
-            or max(row["formation_session"] for row in rows) != chunk.last_formation_session
-            or not rows_intact(rows)
+            or not table.num_rows
+            or formations[0].as_py() != chunk.first_formation_session
+            or formations[-1].as_py() != chunk.last_formation_session
+            or not rows_intact(table)
             or chunk_identity(table) != chunk.content_hash
         ):
             raise ValueError("policy holdout execution outcome chunk is tampered")
@@ -1427,36 +1486,42 @@ class CausalExecutionOutcomePolicyHoldoutReader(CausalExecutionOutcomeDevelopmen
         manifest = CausalExecutionOutcomeManifest.model_validate(
             self.artifacts.load_json(category="manifests", uri=manifest_ref)
         )
-        requested = set(sessions)
-        chunks = tuple(
-            chunk
-            for chunk in self._authorized_chunks(manifest)
-            if chunk.first_formation_session <= sessions[-1]
-            and chunk.last_formation_session >= sessions[0]
-        )
-        tables = [self._verified_table(chunk) for chunk in chunks]
+        in_range = False
+        tables = []
+        wanted = pa.array(sessions, type=pa.date32())
+        for chunk in self._authorized_chunks(manifest):
+            if (
+                chunk.first_formation_session > sessions[-1]
+                or chunk.last_formation_session < sessions[0]
+            ):
+                continue
+            in_range = True
+            start = bisect_left(sessions, chunk.first_formation_session)
+            if start == len(sessions) or sessions[start] > chunk.last_formation_session:
+                continue
+            table = selected = None
+            with span("read", "policy_holdout_filter_input"):
+                table = self._verified_table(chunk)
+                selected = table.filter(pc.is_in(table["formation_session"], value_set=wanted))
+            tables.append(selected)
         if not tables:
+            if in_range:
+                raise ValueError("policy holdout execution outcome request exceeds authority")
             return pa.table({})
-        table = pa.concat_tables(tables)
-        filtered = table.filter(
-            pc.is_in(
-                table["formation_session"],
-                value_set=pa.array(sessions, type=pa.date32()),
-            )
-        )
-        observed = set(filtered["formation_session"].to_pylist())
-        sealed = {
-            value
-            for value in observed
-            if not any(
-                chunk.first_formation_session <= value <= chunk.last_formation_session
-                for chunk in manifest.development_chunks
-            )
-        }
+        filtered = pa.concat_tables(tables)
+        observed = pc.unique(filtered["formation_session"])
+        allowed = set(self.formation_sessions)
         if (
-            observed != requested
+            len(observed) != len(sessions)
             or filtered.num_rows != len(sessions) * len(manifest.listing_ids)
-            or not sealed.issubset(set(self.formation_sessions))
+            or any(
+                session not in allowed
+                and not any(
+                    chunk.first_formation_session <= session <= chunk.last_formation_session
+                    for chunk in manifest.development_chunks
+                )
+                for session in sessions
+            )
         ):
             raise ValueError("policy holdout execution outcome request exceeds authority")
         return filtered
@@ -1473,18 +1538,20 @@ class CausalExecutionOutcomePolicyHoldoutReader(CausalExecutionOutcomeDevelopmen
         manifest = CausalExecutionOutcomeManifest.model_validate(
             self.artifacts.load_json(category="manifests", uri=manifest_ref)
         )
-        tables = [
-            self.artifacts.read_chunk(chunk, columns=["formation_session", "holding_end_session"])
-            for chunk in self._authorized_chunks(manifest)
-        ]
-        table = pa.concat_tables(tables)
-        eligible = table.filter(
-            pc.less_equal(
-                table["holding_end_session"],
-                pa.scalar(holding_end_through, type=pa.date32()),
-            )
-        )
-        return tuple(sorted(set(eligible["formation_session"].to_pylist())))
+        admitted = pa.scalar(holding_end_through, type=pa.date32())
+        formations = []
+        for chunk in self._authorized_chunks(manifest):
+            table = selected = None
+            with span("read", "policy_holdout_filter_input"):
+                table = self.artifacts.read_chunk(
+                    chunk, columns=["formation_session", "holding_end_session"]
+                )
+                selected = table.filter(pc.less_equal(table["holding_end_session"], admitted))
+            formations.append(pc.unique(selected["formation_session"]))
+        unique = pc.unique(pa.concat_arrays(formations))
+        with span("materialize", "policy_holdout_python_sessions"):
+            sessions = tuple(pc.take(unique, pc.sort_indices(unique)).to_pylist())
+        return sessions
 
     def read_sealed_holdout(self, _manifest_ref: str) -> pa.Table:
         """Refuse generic sealed-holdout reads without a specific release."""

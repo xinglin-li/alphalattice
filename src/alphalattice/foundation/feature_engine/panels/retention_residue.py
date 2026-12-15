@@ -384,6 +384,7 @@ class PanelRetentionResidueOwner:
         rows = connection.execute(
             "SELECT snapshot_hash, manifest_uri, lifecycle FROM feature_panel_snapshot_manifest"
         ).fetchall()
+        states = []
         for snapshot_hash, manifest_uri, lifecycle in rows:
             snapshot = str(snapshot_hash)
             availability, eviction_plan_hash = self._classify_snapshot(
@@ -393,14 +394,29 @@ class PanelRetentionResidueOwner:
             )
             if str(lifecycle) == "ACTIVE" and availability != "AVAILABLE":
                 raise ValueError("storage.eviction_readback_failed")
+            states.append([availability, eviction_plan_hash, snapshot])
+        if states:  # every caller holds one transaction, so a refusal above writes none
+            staged = list(zip(*states, strict=True))
+            connection.register(
+                "snapshot_state_stage",
+                pa.table(
+                    {
+                        "physical_availability": pa.array(staged[0], pa.string()),
+                        "eviction_plan_hash": pa.array(staged[1], pa.string()),
+                        "snapshot_hash": pa.array(staged[2], pa.string()),
+                    }
+                ),
+            )
             connection.execute(
                 """
                 UPDATE feature_panel_snapshot_manifest
-                SET physical_availability = ?, eviction_plan_hash = ?
-                WHERE snapshot_hash = ?
-                """,
-                [availability, eviction_plan_hash, snapshot],
+                SET physical_availability = s.physical_availability,
+                    eviction_plan_hash = s.eviction_plan_hash
+                FROM snapshot_state_stage s
+                WHERE feature_panel_snapshot_manifest.snapshot_hash = s.snapshot_hash
+                """
             )
+            connection.unregister("snapshot_state_stage")
 
     def _classify_snapshot(
         self,

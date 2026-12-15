@@ -33,7 +33,7 @@ a null slot.
 from __future__ import annotations
 
 import struct
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from itertools import accumulate, pairwise
 from json.encoder import encode_basestring_ascii
 from typing import Literal
@@ -43,8 +43,14 @@ import numpy.typing as npt
 import pyarrow as pa
 import pyarrow.compute as pc
 
+from alphalattice.capabilities.domain_contracts.bounded_memo import (
+    StageBlake3,
+    stage_blake3_digest,
+    stage_blake3_slice_digests,
+    stage_canonical_digest,
+)
+from alphalattice.capabilities.domain_contracts.spans import span
 from alphalattice.kernel.identity import (
-    Blake3Digest,
     canonical_hash,
     canonical_json,
     change_xxh3_128_hex,
@@ -221,13 +227,14 @@ def utf8_value_hashes(column: pa.Array | pa.ChunkedArray) -> list[str | None]:
         bounds = memoryview(positions).cast(offset_type)[first : last + 1].tolist()
         data = memoryview(body if body is not None else b"")
         if validity is None or chunk.null_count == 0:
-            digests.extend(tagged_identity_blake3_values(data[a:b] for a, b in pairwise(bounds)))
+            digests.extend(stage_blake3_slice_digests(data, list(pairwise(bounds))))
             continue
         mask = memoryview(validity).cast("B")
         kept = [bool(mask[i >> 3] & (1 << (i & 7))) for i in range(first, last)]
+        # Only valid slots are hashed, as one batch; a null slot's bytes are never read.
         hashed = iter(
-            tagged_identity_blake3_values(
-                data[bounds[i] : bounds[i + 1]] for i, valid in enumerate(kept) if valid
+            stage_blake3_slice_digests(
+                data, [(bounds[i], bounds[i + 1]) for i, valid in enumerate(kept) if valid]
             )
         )
         digests.extend(next(hashed) if valid else None for valid in kept)
@@ -389,9 +396,8 @@ def canonical_hash_with_values(
     chunked = _chunked(column)
     encoded = _values_json(chunked)
     if encoded is None:
-        general: str = canonical_hash({**payload, key: chunked.to_pylist()})
-        return general
-    return tagged_blake3(identity_blake3(_document(payload, key, encoded)))
+        return stage_canonical_digest({**payload, key: chunked.to_pylist()})
+    return stage_blake3_digest(_document(payload, key, encoded))
 
 
 def canonical_row_hashes(table: pa.Table) -> list[str]:
@@ -403,8 +409,14 @@ def canonical_row_hashes(table: pa.Table) -> list[str]:
     """
     rows = _row_objects(table)
     if rows is None:
-        return [canonical_hash(row) for row in table.to_pylist()]
-    return tagged_identity_blake3_values(text.encode("ascii") for text in rows.to_pylist())
+        with span("materialize", "canonical_python_rows"):
+            materialized = table.to_pylist()
+        return [canonical_hash(row) for row in materialized]
+    _, offsets, body = rows.buffers()
+    assert rows.null_count == 0 and offsets is not None
+    bounds = memoryview(offsets).cast("i")[rows.offset : rows.offset + len(rows) + 1]
+    data = memoryview(body if body is not None else b"")
+    return tagged_identity_blake3_values(data[start:end] for start, end in pairwise(bounds))
 
 
 def canonical_value_group_items(column: pa.ChunkedArray, lengths: Sequence[int]) -> pa.Array:
@@ -435,7 +447,9 @@ def arrow_ipc_table_change_hash(table: pa.Table) -> str:
     return change_xxh3_128_hex(memoryview(_ipc_table_buffer(table)))
 
 
-def arrow_table_content_hash(table: pa.Table) -> str:
+def arrow_table_content_hash(
+    table: pa.Table | pa.RecordBatchReader, *, row_count: int | None = None
+) -> str:
     """A table's logical content: each field's name, type and nullability, then each column's
     validity and its valid values in row order, never a buffer's bytes as they lie.
 
@@ -443,21 +457,40 @@ def arrow_table_content_hash(table: pa.Table) -> str:
     null slot, which an exporter need not clear. Fixed-width values hash their little-endian
     bytes with every null slot zeroed, booleans one byte each, text and binary their lengths and
     bytes, and a dictionary its decoded values; a nested type is refused by name.
+    A reader hashes those same values batch by batch with its claimed row count.
     """
-    digest = identity_blake3(b"ArrowTableContentV1\0")
-    digest.update(struct.pack("<Q", len(table)))
-    for field, column in zip(table.schema, table.columns, strict=True):
+    if isinstance(table, pa.Table):
+        batches: Iterable[pa.Table | pa.RecordBatch] = (table,)
+        row_count = len(table)
+    else:
+        batches = table
+        if row_count is None:
+            raise ValueError("Arrow stream content requires its claimed row count")
+    schema = table.schema
+    columns = [(StageBlake3(), StageBlake3(), StageBlake3()) for _ in schema]
+    seen = 0
+    for batch in batches:
+        if batch.schema != schema:
+            raise ValueError("Arrow batch schema differs from its content claim")
+        seen += len(batch)
+        for column, states in zip(batch.columns, columns, strict=True):
+            chunks = column.chunks if isinstance(column, pa.ChunkedArray) else (column,)
+            for chunk in chunks:
+                _column_content(chunk, *states)
+    if seen != row_count:
+        raise ValueError("Arrow batches do not cover the claimed row count")
+    digest = StageBlake3()
+    digest.update(b"ArrowTableContentV1\0")
+    digest.update(struct.pack("<Q", row_count))
+    for field, states in zip(schema, columns, strict=True):
         digest.update(canonical_json([field.name, str(field.type), field.nullable]).encode())
-        valid, lengths, values = identity_blake3(), identity_blake3(), identity_blake3()
-        for chunk in column.chunks:
-            _column_content(chunk, valid, lengths, values)
-        for part in (valid, lengths, values):
+        for part in states:
             digest.update(part.digest())
-    return tagged_blake3(digest)
+    return digest.tagged_digest()
 
 
 def _column_content(
-    chunk: pa.Array, valid: Blake3Digest, lengths: Blake3Digest, values: Blake3Digest
+    chunk: pa.Array, valid: StageBlake3, lengths: StageBlake3, values: StageBlake3
 ) -> None:
     """Add one chunk's validity, value lengths and valid values to the column's three streams."""
     if pa.types.is_dictionary(chunk.type):

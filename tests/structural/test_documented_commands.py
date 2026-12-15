@@ -12,6 +12,7 @@ from packaging.version import Version
 
 from devtools.architecture.operation_registry import (
     agent_surface,
+    correction_told,
     incomplete_offers,
     named_commands,
     surface_problems,
@@ -77,6 +78,106 @@ def test_the_userspace_ratchet_allows_only_an_additive_request_union(case: str, 
     frozen = {"release": "0.2.0", "entries": {key: {"required": False, "schema": original}}}
     live = {key: {"required": case == "required", "schema": expanded}}
     assert bool(surface_problems(frozen, live)) == (case != "added")
+
+
+@pytest.mark.proves("architecture.an_operation_may_stop_requiring_a_field")
+@pytest.mark.parametrize(
+    ("key", "required", "allowed", "accepted"),
+    [
+        ("operation:PLAN", [], ["a", "b"], True),
+        ("operation:PLAN", ["a", "b"], ["a", "b"], False),
+        ("operation:PLAN", [], ["a"], False),
+        ("answer:PLAN", [], ["a", "b"], False),
+    ],
+    ids=("made-optional", "made-required", "no-longer-admitted", "not-a-request"),
+)
+def test_an_operation_may_stop_requiring_a_field(key, required, allowed, accepted) -> None:
+    """Every request an old caller sends stays admitted; nothing else in the contract moves."""
+    frozen = {"release": "0.2.0", "entries": {key: {"allowed": ["a", "b"], "required": ["a"]}}}
+    live = {key: {"allowed": allowed, "required": required}}
+    assert (not surface_problems(frozen, live)) == accepted
+
+
+_TEXT = {"required": True, "schema": {"type": "string"}}
+_BOOK = {"required": False, "schema": {"type": "object", "default": None}}
+_NULLABLE = {"type": "null"}
+
+
+@pytest.mark.proves("architecture.surface_corrections_only_add_null")
+@pytest.mark.parametrize(
+    ("key", "before", "after", "accepted"),
+    [
+        (
+            "answer:A.text",
+            _TEXT,
+            {"required": True, "schema": {"anyOf": [{"type": "string"}, _NULLABLE]}},
+            True,
+        ),
+        (
+            "answer:A.book",
+            _BOOK,
+            {
+                "required": False,
+                "schema": {"anyOf": [{"type": "object"}, _NULLABLE], "default": None},
+            },
+            True,
+        ),
+        (
+            "answer:A.text",
+            {"required": True, "schema": {"anyOf": [{"type": "string"}, _NULLABLE]}},
+            _TEXT,
+            False,
+        ),
+        (
+            "answer:A.text",
+            _TEXT,
+            {"required": True, "schema": {"anyOf": [{"type": "integer"}, _NULLABLE]}},
+            False,
+        ),
+        (
+            "request:Request.text",
+            _TEXT,
+            {"required": True, "schema": {"anyOf": [{"type": "string"}, _NULLABLE]}},
+            False,
+        ),
+        (
+            "answer:A.text",
+            {"required": True, "schema": {"anyOf": [{"type": "string"}, _NULLABLE]}},
+            None,
+            False,
+        ),
+    ],
+    ids=[
+        "text-gains-null",
+        "object-gains-null",
+        "removes-null",
+        "changes-kind",
+        "request-field",
+        "field-disappears",
+    ],
+)
+def test_a_correction_only_adds_null_to_a_frozen_answer_fields_kind(key, before, after, accepted):
+    """A recorded correction lets an answer field's kind gain null, and nothing else."""
+    row = {"from": before, "to": after, "release": "0.2.13", "reason": "Null on the wire."}
+    manifest = {"release": "0.2.12", "entries": {key: before}, "corrections": {key: row}}
+    live = {} if after is None else {key: after}  # a field the live surface no longer holds
+    problems = surface_problems(manifest, live, previous=json.loads(json.dumps(manifest)))
+    assert (problems == []) is accepted, problems
+
+
+@pytest.mark.proves("architecture.surface_corrections_only_add_null")
+@pytest.mark.parametrize(
+    ("heading", "told"),
+    [("## 0.2.13 (unreleased)", True), ("## 0.2.13", True), ("## 0.2.14 (unreleased)", False)],
+    ids=["pending", "cut", "another-release"],
+)
+def test_a_correction_is_told_in_its_own_releases_notes(heading, told):
+    """A correction stands under Corrected in its release's section, pending or cut."""
+    row = {"release": "0.2.13", "reason": "Null on the wire."}
+    line = "- `answer:A.text` may be null. Null on the wire."
+    notes = f"# Notes\n\n{heading}\n\n### Corrected\n\n{line}\n\n## 0.2.12\n\nEarlier.\n"
+    assert correction_told(notes, "answer:A.text", row) is told
+    assert not correction_told(notes.replace("Null on the wire.", "Other."), "answer:A.text", row)
 
 
 @pytest.mark.proves("local_application.request_digest_transition_has_exact_scope")
@@ -166,6 +267,8 @@ def test_the_frozen_surface_and_release_retirements_match_the_owners() -> None:
     entries = agent_surface(root)
     assert entries["view:full"] == {"const": "full"}
     assert entries["view:summary"] == {"const": "summary"}
+    assert entries["answer:STRATEGY_ACTIVATE.book_task_id"] == _TEXT
+    assert entries["answer:STRATEGY_ACTIVATE/StrategyActivateRunAnswer.task_id"] == _TEXT
     assert "command:committee show" in entries and "option:committee show/--update" in entries
     assert "law:product/PR1" in entries and "law:workbench/PR1" in entries
     assert "message:RULES/STANCE" in entries and "exchange:CORRECTION" in entries
@@ -445,7 +548,24 @@ def test_every_documented_command_line_parses(
     operating = (
         repository / ".agents/skills/alphalattice-research/references/operating.md"
     ).read_text(encoding="utf-8")
+    for text in (guide, operating):
+        words = " ".join(text.split())
+        assert "Skip `uv tool install`, `uv tool dir` and doctor there." in words
+        assert (
+            "prefix before `--workspace` from `STARTED`'s printed `host stop` "
+            "or `ALREADY_SERVING`'s `workbench link` in `next_commands`"
+        ) in words
+        assert "Replace only `alphalattice`" in words
+    assert "For a manually installed wheel" in operating
+    assert "For shell starts outside the Windows Codex release path" in operating
+    assert "For the next completion, call `wait_agent` once" in handoff
+    assert "`timeout_ms: 3600000` (use the advertised maximum if lower)" in handoff
+    assert "Never call `list_agents` between waits." in handoff
     assert "if it is not listed, open a fresh session" in operating.lower()
+    assert "`wait_task`" in operating and "`deadline_seconds` to 540" in operating
+    assert '`chars: ""` and `yield_time_ms: 300000`' in operating
+    assert "workspace-local binding" in operating and "local_client.workspace_unbound" in operating
+    assert "--workspace <workspace> activity wait --task <task-id>" in operating
     assert (repository / ".claude/skills/alphalattice-research/references/operating.md").read_text(
         encoding="utf-8"
     ) == operating

@@ -83,3 +83,31 @@ def test_the_smoke_launches_its_wheel_on_the_python_that_wheel_declares(
         "req.txt",
         "over.txt",
     )
+
+
+@pytest.mark.proves("local_application.the_install_smoke_launches_its_build_on_its_python")
+def test_a_release_folder_twin_is_not_read_as_the_published_launcher(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The guide's downloaded-folder form, its files named `./`, is no second launcher."""
+    launch = "alphalattice --workspace ./alphalattice-workspace serve --no-browser"
+    files = ("--from", "{}a.whl", "--with-requirements", "{}r.txt", "--overrides", "{}o.txt")
+    published, folder = (
+        " ".join(["uvx --isolated --python 3.14", *files, launch]).format(where, where, where)
+        for where in ("https://x/", "./")
+    )
+    guide = tmp_path / "docs/public-source/install.md"
+    guide.parent.mkdir(parents=True)
+    guide.write_text(
+        "".join(
+            f"```{shell}\n{line}\n```\n\n"
+            for line in (published, folder)
+            for shell in ("powershell", "bash")
+        ),
+        encoding="utf-8",
+    )
+    for name in ("README.md", "README.zh-CN.md"):
+        (tmp_path / name).write_text(f"```powershell\n{published}\n```\n", "utf-8")
+    monkeypatch.setattr(install_smoke, "ROOT", tmp_path)
+    argv, _ = install_smoke.documented_launcher()
+    assert argv[argv.index("--from") + 1] == "https://x/a.whl"

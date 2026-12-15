@@ -896,10 +896,61 @@ const Data = (() => {
     return exact ? followed : (home.navigation && navigationCurrent(home.navigation) ? home.goal : null) || (followed?.question ? followed : null) || workspace?.research_context?.goals?.current_goal || null;
   };
   const selectorKey = selector => JSON.stringify(Object.entries(selector || {}).sort(([a], [b]) => a.localeCompare(b)));
+  /* A strategy's latest delivered positions: the newer of its daily update's own, once it
+   * succeeded, and the newest final delivery History records for the same strategy -- so a running
+   * update never hides the positions already delivered, and an automation answer read on an
+   * earlier day never outranks a later delivery History holds. */
+  function deliveredPositions(row) {
+    const u = row?.latest_update;
+    const own = u && (u.lifecycle || u.status) === 'SUCCEEDED' && u.review_selector ? {...row, ...u} : null;
+    const r = row?.strategy_package_id ? histories.find((h) => h.kind === 'CONTINUOUS_UPDATE' && h.status === 'SUCCEEDED' && h.final_delivery === true && h.book && h.strategy_package_id === row.strategy_package_id) : null;
+    const recorded = r ? {...row, task_id: r.task_id, review_selector: r.book, positions_session: r.positions_session} : null;
+    return own && recorded ? (String(recorded.positions_session) > String(own.positions_session) ? recorded : own) : own || recorded;
+  }
+  /* One book's positions and their review, as every page states them (Home, Portfolio, Evidence,
+   * Goals; ST1): the positions an update published, named by their entry session, and their
+   * review -- published when the owner's standing or a CRO review History records names this
+   * exact publication, in review while a CRO review Task admitted for it moves, not reviewed only
+   * where the owner's standing says so; anything else leaves the slot empty. */
+  const REVIEW_TASK = 'chief_risk_officer.portfolio_review';
+  /* A moving CRO review Task admitted for this publication, by the subjects Task Control's recovery
+   * view names (held by LiveTasks, the reader of that view): its id, `null` while a moving review's
+   * subjects are unread or unreadable (the state is then unknown), else ''. */
+  function reviewingTask(hash) {
+    let unknown = false;
+    for (const v of activeTasks) {
+      if (v.task_kind !== REVIEW_TASK || !stateMoving(v.lifecycle)) continue;
+      const named = typeof LiveTasks === 'undefined' ? undefined : LiveTasks.subjectsOf?.(v.task_id);
+      if (named === undefined) unknown = true;
+      else if (named.some((s) => s.update_publication_hash === hash)) return v.task_id;
+    }
+    return unknown ? null : '';
+  }
+  // the owner's standing counts only where it names this exact publication
+  function positionsState(selector, date, standing = null) {
+    const hash = selector?.update_publication_hash;
+    if (!hash && !date) return null;
+    const basis = selector?.position_basis || '';
+    const owned = hash ? (standing?.book_selector?.update_publication_hash === hash ? standing : null) : standing;
+    const recorded = owned?.status === 'REVIEWED' ? {at: owned.published_at, publication: owned.review_publication_hash}
+      : hash ? histories.filter((r) => r.kind === 'CRO_REVIEW' && r.review_publication_hash && r.book?.update_publication_hash === hash).map((r) => ({at: r.recorded_at, publication: r.review_publication_hash}))[0] : null;
+    if (recorded) return {date, selector: selector || null, basis, review: 'reviewed', at: String(recorded.at || '').slice(0, 10), publication: recorded.publication || ''};
+    const task = hash ? reviewingTask(hash) : '';
+    if (task) return {date, selector, basis, review: 'in_review', task};
+    return {date, selector: selector || null, basis, review: task === null ? '' : {NOT_REVIEWED: 'not_reviewed', UNREADABLE: 'unreadable'}[owned?.status] || ''};
+  }
+  /* A book's latest delivered positions with their state, for a page that names the book but reads
+   * no publication of its own (Portfolio's historical tab): the daily update's answer the Home reads,
+   * against History's later deliveries; a standing counts only for the publication it names. */
+  function bookPositions(bookTaskId, standing = null) {
+    const row = typeof Settings === 'undefined' ? null : (Settings.dailyUpdate().value?.runs_forward || []).find((r) => r.book_task_id === bookTaskId);
+    const delivered = deliveredPositions(row);
+    return delivered ? {...positionsState(delivered.review_selector, delivered.positions_session, standing || home.value?.review_standing), book_task_id: bookTaskId} : null; // Home's read of the update, where it names this publication
+  }
   function observeHome(automation) {
     if (app.page !== 'overview') return;
     const goal = currentGoal(), date = goal?.target_date || goal?.declaration?.target_date;
-    const delivered = (automation?.runs_forward || []).filter(row => row.latest_update).map(row => ({...row, ...row.latest_update})).filter(row => (row.lifecycle || row.status) === 'SUCCEEDED' && row.review_selector).sort((a, b) => String(b.positions_session).localeCompare(String(a.positions_session)));
+    const delivered = (automation?.runs_forward || []).map(deliveredPositions).filter(Boolean).sort((a, b) => String(b.positions_session).localeCompare(String(a.positions_session)));
     const selection = delivered.find(row => row.positions_session === date) || delivered[0];
     const navigation = navigationIntent(), key = JSON.stringify([selection?.task_id, selectorKey(selection?.review_selector), navigation, homeVersion]);
     if (home.key === key) return;
@@ -923,7 +974,7 @@ const Data = (() => {
   };
   return {
     read: pageRead, readShared: read, visitPage, leavePage, post, route, offers, posts, navigationIntent, navigationCurrent, beginNavigation, uniqueRows, readDocument:pageDocument, postDocument:(path,payload)=>request(path,payload),
-    currentGoal, homeOutcome, observeHome, setTasks, mergeTasks, followTasks, setInputs, entryPage, connect, runsOf, kindName, groupByDay, openEntry, openPortfolio, installedResult, refreshHistory, refreshStanding, compare, exportComparison, exportStudy,
+    currentGoal, homeOutcome, observeHome, positionsState, bookPositions, setTasks, mergeTasks, followTasks, setInputs, entryPage, connect, runsOf, kindName, groupByDay, openEntry, openPortfolio, installedResult, refreshHistory, refreshStanding, compare, exportComparison, exportStudy,
     riskLinks: (task) => (task && riskLinks.task === task ? riskLinks.links : null), riskLinkRefusals: (task) => (task && riskLinks.task === task ? riskLinks.refusals || [] : []), get riskLinksError() { return riskLinks.error; },
     discoverRiskLinks: async (task) => { if (await discoverRiskLinks(task)) refresh(); },
     refreshRiskLinks: async (task) => { await discoverRiskLinks(task, true); refresh(); },
@@ -934,6 +985,7 @@ const Data = (() => {
     // Reloading a book repeats the same open: book, shown date, page and comparison member.
     load, reload: () => workspaceStatus === 'error' ? connect() : opened ? openPortfolio(opened.task, source?.subject?.task_id === opened.task ? source.subject.session : opened.session, app.page, app.compareOther || null, null, opened.performanceMode || 'historical') : (loader ? load(loader) : undefined),
     workspace: () => workspace?.workspace_id || '',
+    workspaceName: () => workspace?.workspace_name || workspace?.workspace_id || '', // its folder, as a person named it
     /* the objects the viewer opened last (the router keeps their keys), then the newest
      * recorded ones — the Home's third group and the command menu's Recent. Local, not a record. */
     recent: (n = 8) => { const opened = readPreference('objects.recent'), ids = Array.isArray(opened) ? opened.map((k) => String(k).split(':').slice(1).join(':')) : []; const rows = historyRows(); const first = ids.map((id) => rows.find((r) => r.task_id === id || r.id.endsWith(':' + id))).filter(Boolean); return groupTaskSuccessors([...new Set([...first, ...rows])]).slice(0, n); },

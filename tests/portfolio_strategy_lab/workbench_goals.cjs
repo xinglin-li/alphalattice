@@ -107,7 +107,7 @@ const c={URLSearchParams,app:{page:'goal'},render(){},closeDialog(){},openDialog
       rank:0,open:true}),
   countText:(n,one,many)=>String(n)+' '+(n===1?one:many).replace('{n} ',''),
   emptyState:(s,way='')=>`<p class="section-empty">${s}</p>${way}`,when:(v)=>String(v||''),
-  whenText:(v)=>String(v||'—'),codeWords:(v)=>String(v??'—'),
+  whenText:(v)=>String(v||'—'),codeWords:(v)=>String(v??'—'),goalWords:(g,d=g)=>({title:d?.title??'',objective:d?.objective??''}),
   picker:()=>'',count:(n)=>String(n),json:(v)=>JSON.stringify(v,null,2),
   LiveViews:{savedObjectLink:()=>''},LiveStudy:{},LiveResearch:{},
   PAGES:{},LiveActivity:{state:()=>({epoch:'fixture'}),retained:()=>[]},

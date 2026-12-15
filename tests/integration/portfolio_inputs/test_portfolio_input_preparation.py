@@ -14,6 +14,7 @@ import pyarrow.parquet as pq
 import pytest
 from pyarrow import compute as pc
 
+from alphalattice.capabilities.data.errors import DataError
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
 from alphalattice.capabilities.portfolio_inputs.tradability.contracts import (
     HistoricalDecisionTradabilitySurface,
@@ -425,7 +426,18 @@ def test_a_built_surface_states_every_row_as_the_cell_rule_states_it(
     with pytest.raises(surface.TradabilityBuildCancelled):
         builder.build(market_inputs=inputs, should_cancel=lambda: next(cancellation))
     assert set(tmp_path.rglob("*.parquet")) == parquet_before
-    published = builder.build(market_inputs=inputs)
+    published = builder.build(market_inputs=inputs, carry_matrices=True)
+    stored = read_tradability_matrices(
+        store=builder.artifacts,
+        decision=published.decision,
+        execution=published.execution,
+        sessions=formations,
+        listings=listings,
+    )
+    assert published.matrices is not None
+    for carried, recalled in zip(published.matrices, stored, strict=True):
+        np.testing.assert_array_equal(carried, recalled)
+        assert carried.flags.writeable is False
     positions = {session: index for index, session in enumerate(sessions)}
     bar_map = {(bar.session_date, bar.listing_id): bar for bar in bars}
     compared = 0
@@ -469,6 +481,17 @@ def test_a_built_surface_states_every_row_as_the_cell_rule_states_it(
     assert statuses[("B", formations[0])] == "ADV20_HISTORY_INCOMPLETE"
     assert statuses[("C", sessions[23])] == "FORMATION_MARKET_DATA_UNAVAILABLE"
     assert published.execution.execution_status_counts.get("NO_OFFICIAL_OPEN") == 1
+
+    log, _workspace = history.opened_log()
+    ((artifact_id,),) = log.read(
+        "SELECT artifact_id FROM artifact WHERE content_digest = ?",
+        (published.decision.chunks[0].content_hash,),
+    )
+    history.store().lake.execute(
+        "DELETE FROM lake.results.tradability_decision WHERE artifact_id = ?", (artifact_id,)
+    ).complete()
+    with pytest.raises(DataError, match="the tradability_decision body is not in the catalog"):
+        builder.build(market_inputs=inputs, carry_matrices=True)
 
 
 @pytest.mark.usefixtures("recording_history")  # the chunks are admitted to its catalog

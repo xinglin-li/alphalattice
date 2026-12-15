@@ -11,6 +11,7 @@ from __future__ import annotations
 from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
+from zlib import compress
 
 import pytest
 
@@ -217,7 +218,26 @@ def test_a_table_view_is_delivered_through_the_verified_session_read(
         try:
             inspected = session.inspect_documents()
             (document,) = (item for item in inspected if item.entity_id == "AAPL")
-            assert session.original_available(document.document_id)
+            (reference,) = (item for item in source_set.documents if item.entity_id == "AAPL")
+            path = runtime.documents.workspace.root / reference.content_object_path
+            raw = path.read_bytes()
+            assert raw == html
+            path.write_bytes(verified_facts.SOURCE_OBJECT_ZLIB + compress(raw))
+            digests = []
+            digest = verified_facts.integrity_blake3
+
+            def count_original_admission(content):
+                if content == html:
+                    digests.append(content)
+                return digest(content)
+
+            try:
+                with verified_facts.full_content_proof(), monkeypatch.context() as proof:
+                    proof.setattr(verified_facts, "integrity_blake3", count_original_admission)
+                    assert session.original_available(document.document_id)
+                assert digests == [html]
+            finally:
+                path.write_bytes(raw)
             placeholders = session.table_placeholders(document.document_id)
             assert len(placeholders) == 1
             first, second = session.issue_table_views(
@@ -320,7 +340,7 @@ def test_a_table_view_is_delivered_through_the_verified_session_read(
                     reference=canonical,
                     original=original,
                 )
-            # Interleave three held originals in one read after the first proof is evicted.
+            # The session keeps each proved original once it has admitted it.
             middle = []
             for index, item in enumerate(
                 (item for item in inspected if item.entity_id == "MSFT"), 2
@@ -345,7 +365,7 @@ def test_a_table_view_is_delivered_through_the_verified_session_read(
                 proof.setattr(verified_facts, "integrity_blake3", count_original)
                 pages = session.read_table_views(span_handles=handles)
             assert tuple(page.span_handle for page in pages) == handles
-            assert tuple(hashes.values()) == (1, 1, 1)
+            assert tuple(hashes.values()) == (0, 0, 0)
         finally:
             session.close()
         # A tampered original: the view refuses by name, nothing is rendered.

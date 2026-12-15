@@ -10,6 +10,7 @@ import subprocess
 import sys
 import time
 import traceback
+from contextlib import suppress
 from dataclasses import dataclass
 from pathlib import Path
 from xml.etree import ElementTree as ET
@@ -468,7 +469,7 @@ def run_shard(args, junit, diagnostics, budget):
                 )
                 # an orphan its tests leave is reaped as it ends, never a zombie a wait outlasts
                 keep(child.pid)
-                while child.poll() is None:
+                while child.returncode is None and (now := waits.clock()) < cutoff:
                     watch.read(diagnostics)
                     now = waits.clock()
                     phase = watch.expired(now, cutoff=cutoff, alive=_process_alive)
@@ -476,9 +477,13 @@ def run_shard(args, junit, diagnostics, budget):
                         cause = "deadline" if now >= cutoff else "timeout"
                         reason = f"public shard {cause}: {phase}"
                         break
-                    waits.spaced(now, cutoff)
-                if reason is None:
-                    code = child.returncode
+                    next_read = min(now + waits.READ_SPACING_SECONDS, cutoff)
+                    with suppress(subprocess.TimeoutExpired):
+                        code = child.wait(timeout=max(0, next_read - waits.clock()))
+                if child.returncode is None and reason is None:
+                    watch.read(diagnostics)
+                    phase = watch.expired(now, cutoff=cutoff, alive=_process_alive)
+                    reason = f"public shard deadline: {phase}"
         except spawn.TreeNotStopped as error:
             reason = f"{reason or 'public shard process exit'}: {error}"
         except (OSError, ValueError) as error:

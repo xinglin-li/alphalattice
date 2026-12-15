@@ -65,9 +65,6 @@ def test_a_controls_template_is_saved_as_its_declaration(tmp_path, monkeypatch, 
             body = next(answers)
             return (body, json.dumps(body).encode("utf-8"))
 
-        def selected_url(self, *_args):
-            return None
-
     monkeypatch.setattr(client, "LocalResearchClient", Host)
 
     def controls(declaration):
@@ -119,9 +116,6 @@ def test_an_operation_command_starts_from_a_saved_answer(tmp_path, monkeypatch, 
         def exchange(self, document):
             sent.append(document)
             return ({"status": "ADMITTED", "task_id": str(uuid4())}, b"{}")
-
-        def selected_url(self, document, body):
-            return ""
 
     monkeypatch.setattr(client, "LocalResearchClient", lambda *args, **kwargs: LocalClient())
     plan = tmp_path / "plan.json"
@@ -177,6 +171,8 @@ def test_workspace_context_is_opt_in_and_one_unreadable_section_stays_explicit(l
     before = len(live.session.task_control_registry.tasks())
     client = LocalResearchClient(live.workspace)
     assert "research_context" not in client.request()
+    # The page names the workspace by the folder a person chose, beside its id.
+    assert client.request()["workspace_name"] == live.workspace.name
     context = client.request(include_context=True)["research_context"]
     assert context["inputs"] == {
         "status": "REFUSED",
@@ -387,7 +383,7 @@ def _assert_serve_root_ownership(tmp_path, launcher, client, environment):
     assert declined.returncode == 2, declined.stderr
     answer = json.loads(declined.stdout)
     assert answer["failure_code"] == "data_layer.host_running"
-    assert answer["address"] == client.connection.url
+    assert "address" not in answer and "://" not in declined.stdout  # its descriptor holds it
     assert answer["next_action"] == "USE_THE_SERVING_HOST_OR_NAME_A_FRESH_DATA_ROOT"
 
 
@@ -407,12 +403,6 @@ def test_failed_output_keeps_compact_feedback_and_the_completed_operation(
         def exchange(self, document):
             calls.append(document)
             return (payload, json.dumps(payload).encode())
-
-        def selected_url(self, document, body):
-            return None
-
-        def navigation(self, document, body):
-            return None
 
     def refuse_output(*args, **kwargs):
         raise client.LocalResearchClientError("local_client.output_write_refused")
@@ -479,12 +469,6 @@ def test_a_wait_that_loses_its_host_keeps_the_admission_in_the_output(
 
         def request(self, document, **_options):
             raise client.LocalResearchClientError("local_client.connection_lost_task_may_still_run")
-
-        def selected_url(self, document, body):
-            return None
-
-        def navigation(self, document, body):
-            return None
 
     monkeypatch.setattr(client, "LocalResearchClient", lambda *args, **kwargs: LocalClient())
     receipt = tmp_path / "run.json"
@@ -832,6 +816,67 @@ def test_a_compact_answer_is_one_read_and_names_each_part_it_left_out() -> None:
     assert shown["local_web_url"] == linked["local_web_url"]
     assert shown["navigation"] == linked["navigation"]
     assert shown["activation"] == linked["activation"]
+    # What the next move reads shows whole past each cut of the display, in the compact and the
+    # summary view alike (`step_payload`): a road's checkpoint, the PM's route, the owner's
+    # digest and the floor's citable facts.
+    from alphalattice.interface.local_application.cli_contract import READ_VIEW
+    from alphalattice.interface.local_application.read_views import summary_display
+
+    bundles = [{"unit": f"u{i:02d}", "bundle_directory": "d" * 300} for i in range(12)]
+    payload = {
+        "checkpoint": {"next_action": "DISPATCH_ANALYSTS", "analyst_bundles": bundles},
+        "pm_route": ["Send your stance.", "r" * 1_200],
+        "summary": {"positions_count": 63, "committee_verdict": {"notes": "n" * 1_500}},
+        "facts": [{"alias": f"S{i}", "text": "f" * 150} for i in range(40)],
+    }
+    stepped = {**body, **payload}
+    reading = READ_VIEW.set(("summary", (), summary_display))
+    try:
+        summarized = summary_display({"data": stepped})
+    finally:
+        READ_VIEW.reset(reading)
+    compact = compact_display(stepped)
+    assert len(json.dumps(compact)) <= COMPACT_ANSWER_BYTES
+    for view in (compact, summarized):
+        assert {key: view["data"].get(key) for key in payload} == payload
+    # ...within the room its caller gives (an MCP answer's or what a CLI envelope leaves).
+    assert len(json.dumps(compact_display(stepped, budget=7 * 1024))) <= 7 * 1024
+    # A step part too large whole shows its next requests and proof, its evidence named by path
+    # for its full answer: a completed Goal's report, a book's activation, a road's checkpoint and
+    # its packs; a settled floor's verdict reads the debate.
+    proof = {"status": "COMPLETE", "export_hash": "blake3:e", "open_choices": []}
+    report = {**proof, "html": "h" * 60_000, "record": {"tasks": [1], "conversation": "c" * 40_000}}
+    activation = {"next_requests": {"activate": {"task_id": "t"}}, "dates": "d" * 40_000}
+    checkpoint = {"next_action": "DISPATCH_ANALYSTS", "analyst_packs": [["a"]]}
+    folders = {"analyst_bundles": [{"bundle_directory": "b" * 300}] * 120}
+    debate = [{"id": f"M{i}", "role": "CRO", "text": "s" * 3_500} for i in range(1, 5)]
+    for answer in (
+        {"report": report},
+        {"activation": activation},
+        {"checkpoint": {**checkpoint, **folders}},
+        {  # the sizes of a measured settled floor: its holdings, facts and tensions beside it
+            **{"settled": True, "for_you": [], "messages": debate, "holdings": "h" * 25_000},
+            **{"facts": ["f" * 6_700], "tension_points": ["t" * 3_600]},
+        },
+    ):
+        reading = READ_VIEW.set(("summary", (), summary_display))
+        try:
+            printed = summary_display({"data": answer})
+        finally:
+            READ_VIEW.reset(reading)
+        shown = printed["data"]
+        assert len(json.dumps(printed)) <= 29_000
+        if "report" in answer:
+            assert {k: shown["report"][k] for k in proof} == proof
+            assert shown["report"]["record"]["tasks"] == [1]
+            assert {"report.html", "report.record.conversation"} <= set(printed["omitted_sections"])
+        if "activation" in answer:
+            assert shown["activation"]["next_requests"] == activation["next_requests"]
+        if "checkpoint" in answer:
+            assert {k: shown["checkpoint"][k] for k in checkpoint} == checkpoint
+            assert "checkpoint.analyst_bundles" in printed["omitted_sections"]
+        if "messages" in answer:
+            assert shown["messages"] == debate
     refusal = {"refused": True, "failure_code": "x.y", "allowed": [f"OP_{i}" for i in range(20)]}
     assert compact_display(refusal, whole=True)["data"] == refusal
     # Registered refusal metadata too large whole keeps its head and whole leading field paths in

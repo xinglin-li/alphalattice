@@ -53,7 +53,7 @@ advances this runner under the workspace writer lease. That adapter is
 [`run_current_universe_onboarding.py`](../../scripts/run_current_universe_onboarding.py):
 
 ```powershell
-uv run --extra data --extra data-live python playpen/scripts/run_current_universe_onboarding.py `
+uv run --extra data --extra data-live python scripts/run_current_universe_onboarding.py `
   --live-data --refresh-universe --work-budget 10
 ```
 
@@ -61,8 +61,7 @@ uv run --extra data --extra data-live python playpen/scripts/run_current_univers
 advance until the provider defers or all candidate listing units are terminal.
 A later restart omits `--refresh-universe`; it
 loads the hash-validated candidate manifest from DuckDB and resumes exactly the
-same acquisition scope. It must not be silently invoked by a normal Front Desk
-conversation. A default desktop launch resolves a weekend or holiday to the
+same acquisition scope. It must not be silently invoked by an ordinary agent request. A default desktop launch resolves a weekend or holiday to the
 latest common XNAS/XNYS session; an explicit non-session `--as-of` is rejected.
 
 Once onboarding is complete, routine workspace maintenance does **not** repeat
@@ -72,7 +71,7 @@ raw overlap, full action audit when the receipt is no longer valid, and no
 FeatureInputSnapshot publication:
 
 ```powershell
-uv run --extra data --extra data-live python playpen/scripts/run_current_universe_onboarding.py `
+uv run --extra data --extra data-live python scripts/run_current_universe_onboarding.py `
   --live-data --maintain-universe --work-budget 10
 ```
 
@@ -82,25 +81,12 @@ the original qualification evidence untouched. Provider/API failures are
 explicit per-listing states; they are not reclassified as history-quality
 membership changes.
 
-After completion, the pre-Factor terminal can opt into the frozen
-quality-filtered manifest. Its workspace-readiness gate runs before the Front
-Desk is built: first launch asks for explicit host consent rather than silently
-starting a full download; after seven days it deterministically checks the
-candidate membership source. A changed source pauses new research until an
-approved delta onboarding completes. It replaces only the Front Desk's US
-eligibility projection: users may request any subset, but never a symbol
-outside the workspace-maintained research universe.
-
-```powershell
-uv run --extra application --extra data --extra data-live python `
-  playpen/scripts/run_pre_factor_research.py `
-  --full-universe `
-  --market-profile playpen/config/market-profiles/us-current-index-research.yaml `
-  --data-workspace playpen/experiments/current-universe-onboarding/workspace `
-  --live-data --interactive
-```
+After completion, the workspace-readiness gate (see
+[workspace readiness](../workspace_readiness/README.md)) admits research over the
+frozen quality-filtered manifest: an agent may request any subset, but never a
+symbol outside the workspace-maintained research universe.
 
 DuckDB retains the candidate manifest, quality summaries, final revision, and
-raw/action authority. The Front Desk receives only the final symbol tuple; it
+raw/action authority. An agent receives only the final symbol tuple; it
 never receives a database path, raw observations, provider evidence, or an
 onboarding transcript.

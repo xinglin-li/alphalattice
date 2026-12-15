@@ -61,7 +61,7 @@ def session_work_declaration(operation: str, vendor: str) -> dict[str, object]:
     command = GRAMMAR[operation]
     name = "Claude Code" if vendor == "claude-code" else "Codex"
     return {
-        "title": f"Session work: {command.noun} {command.verb}",
+        "title": f"{SESSION_WORK_TITLE}{command.noun} {command.verb}",
         "objective": (
             f"The work this {name} session began with `{command.noun} {command.verb}`: "
             f"{command.purpose}"
@@ -76,6 +76,26 @@ def session_work_declaration(operation: str, vendor: str) -> dict[str, object]:
             }
         ],
     }
+
+
+SESSION_WORK_TITLE = "Session work: "
+
+
+def session_work_operation(declaration: GoalDeclaration) -> str | None:
+    """The operation whose automatic declaration this exactly is, for its display; None for
+    any other. The record keeps its declaration as written: a page says it in the operation's
+    own words, never its command."""
+    command = declaration.title.removeprefix(SESSION_WORK_TITLE)
+    if command == declaration.title:
+        return None
+    for operation, grammar in GRAMMAR.items():
+        if f"{grammar.noun} {grammar.verb}" != command:
+            continue
+        for vendor in ("codex", "claude-code"):
+            automatic = session_work_declaration(operation, vendor)
+            if declaration == GoalDeclaration.model_validate(automatic):
+                return operation
+    return None
 
 
 def _deliverables(goal: Goal) -> list[dict[str, object]] | None:
@@ -109,6 +129,7 @@ def _metadata(value: Goal) -> dict[str, object]:
         "goal_hash": value.goal_hash,
         "title": value.declaration.title,
         "objective": value.declaration.objective,
+        "session_work": session_work_operation(value.declaration),
         "target_date": value.declaration.model_dump(mode="json", include={"target_date"}).get(
             "target_date"
         ),

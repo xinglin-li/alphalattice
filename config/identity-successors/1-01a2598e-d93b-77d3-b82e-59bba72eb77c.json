@@ -1,0 +1,153 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "alpha_research.campaign_decision_policy",
+   "predecessor": "blake3:1cb10191cab863b40b5e8ff65b2692c5b8a1db82b738dab2052c90956bf2e32c",
+   "successor": "blake3:f94c9769e54e88f72ea439b53fd998ffa4d7d3c26d2679a9dbe54cba43bfe8fa",
+   "change": "A strategy build opens a bound panel's parts in one batch",
+   "reason": "The strategy build opens each bound panel input in one batch instead of one open per part; every stored result is unchanged"
+  },
+  {
+   "role": "alpha_research.model_lifecycle_replay",
+   "predecessor": "blake3:3e7f88d56a943964d601f1f94acc6232dbc6c2db42cad7c2bab1841b33c581e9",
+   "successor": "blake3:86bf8f9f76c10b3a1e45aa143b732aad9e794d7554fce8b2c9a5c26918e36426",
+   "change": "A strategy build opens a bound panel's parts in one batch",
+   "reason": "The strategy build opens each bound panel input in one batch instead of one open per part; every stored result is unchanged"
+  },
+  {
+   "role": "factor_research.review_decision_policy",
+   "predecessor": "blake3:c020e82923928357de3fd798159fd69fed8c49702855d0dc6522aa91f61b9e4c",
+   "successor": "blake3:8ee60211e463efaf036a631065e6052e0ffd40dea80eb34bcf1e1bd79eb3788a",
+   "change": "A strategy build opens a bound panel's parts in one batch",
+   "reason": "The strategy build opens each bound panel input in one batch instead of one open per part; every stored result is unchanged"
+  },
+  {
+   "role": "portfolio_strategy_lab.public_path",
+   "predecessor": "blake3:560c5cee369edcc78cc702799f5aee94b31d64f9243a5b9b825349ae59b76591",
+   "successor": "blake3:5243be92194d4e88a53c2892c4aee7637f3e88e7cf9c59a8009f70218f27cb00",
+   "change": "A strategy build opens a bound panel's parts in one batch",
+   "reason": "The strategy build opens each bound panel input in one batch instead of one open per part; every stored result is unchanged"
+  },
+  {
+   "role": "product_host.conditional_decision_advancement",
+   "predecessor": "blake3:f090de3d6a436a20b90c3827b8e16e073ea41f3d77bfe561d88ba771666522e9",
+   "successor": "blake3:1be04ab271cb0b78560e82ab9cbb1b74835fad4a195fc6c0791d3f2def9c1ff2",
+   "change": "A strategy build opens a bound panel's parts in one batch",
+   "reason": "The strategy build opens each bound panel input in one batch instead of one open per part; every stored result is unchanged"
+  },
+  {
+   "role": "product_host.portfolio_updates",
+   "predecessor": "blake3:6ca97b5a632c1314686598a75a962bdaaf2ce6da279997dac37761c3d848bdeb",
+   "successor": "blake3:012bed51f0c5f1580768464911fe910deb9c7add137ec9d4eb7e911fbea3fcf8",
+   "change": "A strategy build opens a bound panel's parts in one batch",
+   "reason": "The strategy build opens each bound panel input in one batch instead of one open per part; every stored result is unchanged"
+  },
+  {
+   "role": "product_host.research_component_training_input",
+   "predecessor": "blake3:a4b76188298e78da8d20f2da676758aeb9980de04a87c0f316a7056bcf9a3e22",
+   "successor": "blake3:4885fd2904c4f0d843b5643c07eba410622f625434da0c40061cd95f0500a18f",
+   "change": "A strategy build opens a bound panel's parts in one batch",
+   "reason": "The strategy build opens each bound panel input in one batch instead of one open per part; every stored result is unchanged"
+  },
+  {
+   "role": "product_host.research_feature_materialization",
+   "predecessor": "blake3:cd5b33efc6c2f9893d6abb3eca94d6fd75761b8f684ec7004b4de663b096df68",
+   "successor": "blake3:266cde7ed0ddbc843c706dc86728ca227a532c33411f29c0ca3346fe9b05941e",
+   "change": "A strategy build opens a bound panel's parts in one batch",
+   "reason": "The strategy build opens each bound panel input in one batch instead of one open per part; every stored result is unchanged"
+  },
+  {
+   "role": "product_host.research_feature_materialization.prepared",
+   "predecessor": "blake3:138594e3d745fc05655a4b39883e864e6eb3930a936079526c08a23ef318bd14",
+   "successor": "blake3:00b212abe5778b10d1467c1078601c5c4c9b4b4581f929b80cb71bf002078286",
+   "change": "A strategy build opens a bound panel's parts in one batch",
+   "reason": "The strategy build opens each bound panel input in one batch instead of one open per part; every stored result is unchanged"
+  },
+  {
+   "role": "product_host.research_feature_source_projection",
+   "predecessor": "blake3:0282dba49de3de0b03796abf632d95f77354f56363f95109996a3ddee79dcc54",
+   "successor": "blake3:0d6356659f07dd4da9082ee42ba96daa92f2f0c1fd05b55558383a8a82a3975b",
+   "change": "A strategy build opens a bound panel's parts in one batch",
+   "reason": "The strategy build opens each bound panel input in one batch instead of one open per part; every stored result is unchanged"
+  },
+  {
+   "role": "product_host.research_input_materializer",
+   "predecessor": "blake3:1d1c9af5945fdc2db90b98cdfc96814efe09272d88ce3ac4d5733ff4657c9323",
+   "successor": "blake3:ee43b77f85b02642a04fb8530d6b505fb6990da54be123111a5e98d2a2b7a14b",
+   "change": "A strategy build opens a bound panel's parts in one batch",
+   "reason": "The strategy build opens each bound panel input in one batch instead of one open per part; every stored result is unchanged"
+  },
+  {
+   "role": "product_host.research_strategy_preparation",
+   "predecessor": "blake3:194917d9b2796e327f8c4a40a085e4efd40e78f73ef2c2bc1c8f13dbd21a02be",
+   "successor": "blake3:01c9623dfcee4821dd3aa3e06b3ab9cafa83f6f98a60f6d79a579cd70cc4d7ac",
+   "change": "A strategy build opens a bound panel's parts in one batch",
+   "reason": "The strategy build opens each bound panel input in one batch instead of one open per part; every stored result is unchanged"
+  },
+  {
+   "role": "product_host.strategy_calibration",
+   "predecessor": "blake3:0682e4db7642dea8475b46271da17f703d32ebdd80e4ea8b04f82f2ad2d5b379",
+   "successor": "blake3:dbae64fbac6d017d02e33616fdad029c4dbe24435441d83271d63d5b7ba535dc",
+   "change": "A strategy build opens a bound panel's parts in one batch",
+   "reason": "The strategy build opens each bound panel input in one batch instead of one open per part; every stored result is unchanged"
+  },
+  {
+   "role": "product_host.strategy_scoring",
+   "predecessor": "blake3:95f35e535e45df0d6fefda8e4554102946b634b260995c5eb67998919e18f1c1",
+   "successor": "blake3:357ab5ab977d3bc5ca45902938a1f3499722df9c91dd8fded4db251c7f9ca2ad",
+   "change": "A strategy build opens a bound panel's parts in one batch",
+   "reason": "The strategy build opens each bound panel input in one batch instead of one open per part; every stored result is unchanged"
+  },
+  {
+   "role": "product_host.workspace_preparation",
+   "predecessor": "blake3:f96b32766900c86c2748680a699c94f5392839e91fb9d89362894a5f8ef12d0a",
+   "successor": "blake3:164dd25203f8549f62e180d8e96531aa2ea96822a7b4deeb9d2676b2ca4064f9",
+   "change": "A strategy build opens a bound panel's parts in one batch",
+   "reason": "The strategy build opens each bound panel input in one batch instead of one open per part; every stored result is unchanged"
+  },
+  {
+   "role": "research_experiment.alpha.model-development.implementation",
+   "predecessor": "blake3:c671c57605b88935e80c7e0de2dadcc1fc885ca95ac52411fbe50cb360ad0411",
+   "successor": "blake3:f32689e83826b6e0eeb47be3a2872132631832cc1f60f0e3bb3db7ae479d061f",
+   "change": "A strategy build opens a bound panel's parts in one batch",
+   "reason": "The strategy build opens each bound panel input in one batch instead of one open per part; every stored result is unchanged"
+  },
+  {
+   "role": "research_experiment.alpha.model-development.lifecycle.implementation",
+   "predecessor": "blake3:c671c57605b88935e80c7e0de2dadcc1fc885ca95ac52411fbe50cb360ad0411",
+   "successor": "blake3:f32689e83826b6e0eeb47be3a2872132631832cc1f60f0e3bb3db7ae479d061f",
+   "change": "A strategy build opens a bound panel's parts in one batch",
+   "reason": "The strategy build opens each bound panel input in one batch instead of one open per part; every stored result is unchanged"
+  },
+  {
+   "role": "research_experiment.alpha.qualification.implementation",
+   "predecessor": "blake3:2d8485029dd69f62890d6350958e13d0cb95b6a682abd3d31fdaa3475f5ff914",
+   "successor": "blake3:db81e8c5614169c7861874ad9e1c23a2931a74c69dde4d2fd1cbbc5167a72839",
+   "change": "A strategy build opens a bound panel's parts in one batch",
+   "reason": "The strategy build opens each bound panel input in one batch instead of one open per part; every stored result is unchanged"
+  },
+  {
+   "role": "research_experiment.factor.screening-development.implementation",
+   "predecessor": "blake3:e24b79f8ba918c0e3417db8a776f189b2295cce6b4e66c72daca483835181d88",
+   "successor": "blake3:4720f82f1f90a393f52ad23614214a8e9bc2012c0250750ad77bc0d452ad392d",
+   "change": "A strategy build opens a bound panel's parts in one batch",
+   "reason": "The strategy build opens each bound panel input in one batch instead of one open per part; every stored result is unchanged"
+  },
+  {
+   "role": "research_experiment.portfolio.policy-development.implementation",
+   "predecessor": "blake3:0e821ecb632ef95863ea39719dee72ea9936abf94424c771c5062a8fb0723024",
+   "successor": "blake3:71cc3878b40df57e390d7cc16bf6a0b046dc59109b57d28be24c7188141c683c",
+   "change": "A strategy build opens a bound panel's parts in one batch",
+   "reason": "The strategy build opens each bound panel input in one batch instead of one open per part; every stored result is unchanged"
+  },
+  {
+   "role": "research_experiment.risk.covariance-development.implementation",
+   "predecessor": "blake3:6b7e12f33e1ab09f52df29ab15f1dce54ab81d12db6f293930e6c91d799960a2",
+   "successor": "blake3:e01ecf5a043fafb393437396ce60b5f3b4ecdff6c1d5d427d8d1cb5cc8605f6e",
+   "change": "A strategy build opens a bound panel's parts in one batch",
+   "reason": "The strategy build opens each bound panel input in one batch instead of one open per part; every stored result is unchanged"
+  }
+ ]
+}

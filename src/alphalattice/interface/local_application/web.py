@@ -71,9 +71,11 @@ from alphalattice.interface.local_application.call_span import (
 from alphalattice.interface.local_application.cli_contract import (
     BINDING_NOTICE,
     CLIENT_HEADER,
+    CONTROL_OPERATIONS,
     INSTANCE_HEADER,
     MAXIMUM_REQUEST_BODY_BYTES,
     REQUEST_PROVENANCE,
+    WORKBENCH_LINK_PATH,
     WORKSPACE_HEADER,
     RequestProvenance,
     command_table,
@@ -89,6 +91,7 @@ from alphalattice.interface.local_application.failure_codes import (
     owner_failure_code,
     public_failure,
 )
+from alphalattice.interface.local_application.message_catalog import catalog_words
 from alphalattice.kernel.config import consume_secret
 from alphalattice.kernel.door import (
     CLI_OPERATION,
@@ -114,6 +117,13 @@ BROWSER_REFUSED_PORTS: Final = frozenset(
 port-0 bind, as the staged gate met at 1720, and the Workbench would not open."""
 BROWSER_SAFE_REBINDS: Final = 16
 """How many refused ports one bind holds while it asks for another, before it keeps one."""
+INGRESS_CAPACITY: Final = 32
+"""Routed requests one Host runs at once: a browser's six connections, three Analysts and the
+lead each in a long wait, with room to spare. Work past it is refused, never queued."""
+CONNECTION_SLOTS: Final = 2 * INGRESS_CAPACITY
+"""Connections the Host serves at once, each on its own thread until it ends or its handler's
+idle timeout closes it: one past them is answered busy and closed, so connections cannot grow
+its threads without bound."""
 SESSION_COOKIE = "alphalattice_local_session"
 """Cookie-name prefix; browsers share cookies across ports on one loopback host."""
 SESSION_HEADER = "X-Alphalattice-Session"
@@ -121,14 +131,7 @@ LAUNCH_PATH = "/launch"
 """The one route that issues the session cookie, with the Host's launch key."""
 REOPEN_FROM_LAUNCH_URL = "REOPEN_FROM_LAUNCH_URL"
 """The way on from a refused session: open the launch URL the Host printed."""
-OPEN_THE_WORKBENCH = (
-    "Next action OPEN_THE_WORKBENCH: open the Workbench's launch link once, visibly, in your "
-    "coding app's built-in browser, never a separate system browser: in Claude Code's desktop "
-    "app, load its browser pane's tools and open it with `preview_start` (url), which shows the "
-    "person a card in the chat, never `navigate` or a background tab; in Codex, its built-in "
-    "browser. Then tell the person in one line that the Workbench is open there, with the link. "
-    "Only a host with no built-in browser (a terminal CLI) gives the person the link alone."
-)
+OPEN_THE_WORKBENCH: Final = catalog_words()["host.open_the_workbench"]["en"]
 """The step after a launch with `--no-browser`, and in each agent Session's first answer
 (`workbench`): the person watches the Workbench."""
 
@@ -196,6 +199,8 @@ class Route:
     """Whether a client's call opens a step span; a call's own end opens none."""
     workspace_admission: bool = True
     """Whether the transport admits this route before calling its handler."""
+    control: bool = False
+    """A stop, cancel or a call's end: never held behind the ingress capacity."""
 
     def admits_read(self, operation: object, declared_reads: Collection[str]) -> bool:
         """Recognize a registered read or the bounded carrier at its authenticated door."""
@@ -327,7 +332,9 @@ class LocalWebApplication:
     cookie_name: str = field(default=SESSION_COOKIE, init=False, repr=False)
     routes: dict[tuple[str, str], Route] = field(
         default_factory=lambda: {
-            ("POST", CALL_PATH): Route("POST", CALL_PATH, ended, external_client=True, traced=False)
+            ("POST", CALL_PATH): Route(
+                "POST", CALL_PATH, ended, external_client=True, traced=False, control=True
+            )
         }
     )
     """Each method and path's handler; a CLI call's end is the Host's own, before any other."""
@@ -344,6 +351,10 @@ class LocalWebApplication:
     wake_delivery: Callable[[str], dict[str, object] | None] | None = field(
         default=None, repr=False
     )
+    ingress: threading.BoundedSemaphore = field(
+        default_factory=lambda: threading.BoundedSemaphore(INGRESS_CAPACITY), init=False, repr=False
+    )
+    """The routed requests running at once; a stop or cancel takes no place in it."""
     withheld: Callable[[], dict[str, object]] | None = field(default=None, repr=False)
     """While set, every path with no route or asset is refused with this refusal, not as
     unknown: a Host that serves only its upgrade's routes says why, with its progress."""
@@ -359,6 +370,7 @@ class LocalWebApplication:
         otlp: tuple[str, str] | None = None,
         traced: bool = True,
         workspace_admission: bool = True,
+        control: bool = False,
     ) -> Callable[
         [Callable[[Mapping[str, list[str]], dict[str, Any]], object]],
         Callable[[Mapping[str, list[str]], dict[str, Any]], object],
@@ -375,6 +387,7 @@ class LocalWebApplication:
             otlp: Native signal and the Host's catalog workspace id, separate from its header key.
             traced: Whether a client's call opens a step span (a call's own end does not).
             workspace_admission: Whether the transport handles workspace admission for the route.
+            control: Whether the route stops or cancels work, never held behind the capacity.
 
         Returns:
             A decorator that records the handler without changing it.
@@ -393,6 +406,7 @@ class LocalWebApplication:
                 otlp=otlp,
                 traced=traced,
                 workspace_admission=workspace_admission,
+                control=control,
             )
             return handler
 
@@ -605,6 +619,27 @@ class LocalWebApplication:
             launch=True,
         )
 
+    def workbench_link(self, _query: Mapping[str, list[str]], _payload: dict[str, Any]) -> object:
+        """Answer an authenticated local client with one fresh Workbench offer."""
+        with self._offers:
+            return {"status": "WORKBENCH_LINK", "workbench": self._mint_workbench_offer()}
+
+    def _mint_workbench_offer(self, closing: Mapping[str, Any] | None = None) -> dict[str, Any]:
+        """Mint the link under the offer lock and bind any sealed Goal's address."""
+        host = next(host for host in self.allowed_hosts if host.startswith(LOOPBACK_HOST))
+        key = secrets.token_urlsafe(32)
+        self.offer_keys.add(key)
+        url = f"http://{host}{LAUNCH_PATH}?key={key}"
+        offer = {
+            "next_action": "OPEN_THE_WORKBENCH",
+            "launch_url": url,
+            "words": OPEN_THE_WORKBENCH,
+        }
+        if closing is not None:
+            offer["launch_url"] += "#" + urlencode({"follow": "goal:" + str(closing["goal_id"])})
+            offer["goal_hash"] = closing["goal_hash"]
+        return offer
+
     def _offer_workbench(
         self, answer: object, provenance: RequestProvenance | None, *, operation: str | None = None
     ) -> object:
@@ -628,18 +663,7 @@ class LocalWebApplication:
             if session in self.offered and not closing:
                 return answer
             self.offered.add((str(session[0]), str(session[1])))
-            key = secrets.token_urlsafe(32)
-            self.offer_keys.add(key)
-        url = f"http://{loopback[0]}{LAUNCH_PATH}?key={key}"
-        if closing:
-            url += "#" + urlencode({"follow": "goal:" + str(answer["goal_id"])})
-        offer = {
-            "next_action": "OPEN_THE_WORKBENCH",
-            "launch_url": url,
-            "words": OPEN_THE_WORKBENCH,
-        }
-        if closing:
-            offer["goal_hash"] = answer["goal_hash"]
+            offer = self._mint_workbench_offer(answer if closing else None)
         return {**answer, "workbench": offer}
 
     def _spent_offer(self, key: str) -> bool:
@@ -697,6 +721,26 @@ class LocalWebApplication:
             if not isinstance(decoded, dict):
                 return self._refuse(HTTPStatus.BAD_REQUEST, "local_web.body_not_an_object")
             payload = decoded
+        operation = payload.get("operation")
+        # Work past the capacity is refused, never queued, so no handler waits on another and a
+        # stop or cancel, which takes no place, is never behind it.
+        control = route.control or (
+            route.path == OPERATIONS_PATH
+            and isinstance(operation, str)
+            and operation in CONTROL_OPERATIONS
+        )
+        held = not control
+        if held and not self.ingress.acquire(blocking=False):
+            return self._refuse(HTTPStatus.SERVICE_UNAVAILABLE, "local_web.ingress_full")
+        try:
+            return self._dispatch_route(admitted, route, payload, operation)
+        finally:
+            if held:
+                self.ingress.release()
+
+    def _dispatch_route(
+        self, admitted: AdmittedRequest, route: Route, payload: dict[str, Any], operation: Any
+    ) -> LocalWebResponse:
         scope = REQUEST_PROVENANCE.set(admitted.provenance)
         called = REQUEST_CALL.set(admitted.call)
         notice = BINDING_NOTICE.set(None)
@@ -714,7 +758,6 @@ class LocalWebApplication:
             ):
                 wake_fields["wake_delivery"] = delivery
             action = partial(route.handler, admitted.query, payload)
-            operation = payload.get("operation")
             writes = route.mutates and not route.admits_read(operation, command_table()["reads"])
             if self.admission is not None and route.workspace_admission:
                 action = partial(self.admission, action, writes)
@@ -722,9 +765,13 @@ class LocalWebApplication:
                 record(admitted.call, admitted.provenance)
             traced = route.traced and not route.otlp and (route.external_client or writes)
             with _step(route, operation, admitted, traced=traced):
-                answer = self._offer_workbench(
-                    with_binding_notice(action()), admitted.provenance, operation=operation
-                )
+                answer = with_binding_notice(action())
+                if not route.otlp and route.path not in {
+                    CALL_PATH,
+                    WORKBENCH_LINK_PATH,
+                    "/api/client/session/event",
+                }:
+                    answer = self._offer_workbench(answer, admitted.provenance, operation=operation)
         except LocalWebError as error:
             return self._refuse(
                 HTTPStatus.BAD_REQUEST,
@@ -1168,12 +1215,18 @@ class _Server(ThreadingHTTPServer):
     """
 
     def __init__(self, address: tuple[str, int], application: LocalWebApplication) -> None:
-        from socket import socketpair  # lazy: only the listener owns the wake socket
+        from socket import SOMAXCONN, socketpair  # lazy: only the listener owns these
 
+        # The listen backlog: the system's bound, not socketserver's 5. A connection past the
+        # slots is answered busy at once, so the queue holds a burst only until the accept loop
+        # reaches it; at 5, Linux drops a burst's handshakes and its clients retry them seconds
+        # later.
+        self.request_queue_size = SOMAXCONN
         self.application = application
         self.stopping = threading.Event()
         self._handlers: list[threading.Thread] = []
         self._handler_lock = threading.Lock()
+        self._slots = 0  # connections holding a thread, at most CONNECTION_SLOTS
         self._stop_reader, self._stop_writer = socketpair()
         try:
             super().__init__(address, _Handler)
@@ -1210,20 +1263,59 @@ class _Server(ThreadingHTTPServer):
         `server_close`. Tracking them here instead means shutdown can say
         *whether* the threads finished, which is the fact a caller holding a
         workspace lease has to act on.
+
+        A connection takes one of `CONNECTION_SLOTS` before its thread starts and
+        gives it back as the thread ends; one past them is answered 503
+        `local_web.ingress_full` without waiting on its socket, and closed.
         """
         with self._handler_lock:
             if self.stopping.is_set():
                 self.shutdown_request(cast("socket", request))
                 return
-            thread = threading.Thread(
-                target=self.process_request_thread,
-                args=(request, client_address),
-                name="local-web-request",
-                daemon=False,
-            )
-            self._handlers = [value for value in self._handlers if value.is_alive()]
-            self._handlers.append(thread)
-        thread.start()
+            held = self._slots < CONNECTION_SLOTS
+            if held:
+                self._slots += 1
+                thread = threading.Thread(
+                    target=self._serve_in_slot,
+                    args=(request, client_address),
+                    name="local-web-request",
+                    daemon=False,
+                )
+                self._handlers = [value for value in self._handlers if value.is_alive()]
+                self._handlers.append(thread)
+        if not held:
+            self._refuse_past_slots(cast("socket", request))
+            return
+        try:
+            thread.start()
+        except BaseException:  # no thread will give the slot back: give it back here
+            with self._handler_lock:
+                self._slots -= 1
+                self._handlers.remove(thread)
+            raise
+
+    def _serve_in_slot(self, request: Any, client_address: Any) -> None:
+        try:
+            self.process_request_thread(request, client_address)
+        finally:
+            with self._handler_lock:
+                self._slots -= 1
+
+    def _refuse_past_slots(self, request: socket) -> None:
+        """Answer 503 `local_web.ingress_full` as far as the socket takes it now, and close."""
+        refused = self.application._refuse(HTTPStatus.SERVICE_UNAVAILABLE, "local_web.ingress_full")
+        head = (
+            f"HTTP/1.1 {refused.status.value} {refused.status.phrase}\r\n"
+            f"Content-Type: {refused.content_type}\r\n"
+            f"Content-Length: {len(refused.body)}\r\n"
+            "Cache-Control: no-store\r\n"
+            "X-Content-Type-Options: nosniff\r\n"
+            "Connection: close\r\n\r\n"
+        )
+        with suppress(OSError):
+            request.setblocking(False)
+            request.send(head.encode("latin-1") + refused.body)
+        self.shutdown_request(request)
 
     def live_request_threads(self) -> tuple[threading.Thread, ...]:
         with self._handler_lock:

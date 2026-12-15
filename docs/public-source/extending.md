@@ -1,5 +1,5 @@
 # Change and extend the workspace
-Last checked: 2026-11-29 against 0.2.12
+Last checked: 2026-11-29 against 0.2.13
 
 Ask your agent to fix a runtime defect or propose a strategy, Alpha model or Feature. The editable checkout is your workspace to change. Explain the intended behavior and inspect the resulting contract, research evidence and eligibility before deciding on activation. The [research-agent guide](../../AGENTS.md#change-the-checkout) owns code recovery and the [person's decisions](../../AGENTS.md#what-only-a-person-decides).
 
@@ -43,4 +43,5 @@ Read the model's contract and sandbox through `model list`. `model check <model-
 
 Model activation is the person's decision, made on **Models** or by answering the agent's one-line question; the agent relays their words through `model activate` with `person_confirmation`. Activation requires a passed contract and sandbox for the same declaration and numerical binding. A changed model inherits no old pass. Deactivation removes catalog admission; saved studies keep their exact readback. Model activation and family qualification are distinct: neither a check, sandbox nor favorable research result establishes future performance.
 
-An activated agent model can be qualified with its question's family. Its current refit seals the state projected by its adapter, bound to that adapter, its numerical binding and projection; it does not reuse an installed family's state. For kinds other than `LINEAR` and `TREE`, stability uses training error and the current scores' mean, spread and coverage against development folds. An agent-projected tree is refused as `ALPHA_CURRENT_REFIT_AGENT_TREE_UNSUPPORTED` because the tree diagnostics read the installed family.
+See [Choose the research question](research-flows.md#choose-the-research-question)
+for family qualification and current-refit rules.

@@ -105,9 +105,6 @@ class _Host:
     def exchange(self, document: dict[str, Any]) -> tuple[dict[str, Any], None]:
         return self.request(document), None
 
-    def selected_url(self, *_args: Any) -> None:
-        return None
-
 
 @pytest.mark.parametrize(
     "kind",

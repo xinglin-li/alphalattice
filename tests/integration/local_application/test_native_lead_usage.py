@@ -194,9 +194,6 @@ def lead_scene(request, tmp_path, monkeypatch, recording_history):
                 answer = scene.answer
             return answer, json.dumps(answer).encode()
 
-        def selected_url(self, *_args):
-            return None
-
     monkeypatch.setattr(client, "LocalResearchClient", Host)
     monkeypatch.chdir(nested)
     try:

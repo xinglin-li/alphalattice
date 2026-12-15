@@ -16,7 +16,6 @@ from shutil import copytree
 from threading import Event, Timer
 from types import SimpleNamespace
 from typing import Any, Literal
-from urllib.parse import parse_qs, urlsplit
 from uuid import UUID, uuid4, uuid5
 
 import pytest
@@ -1831,9 +1830,15 @@ def test_goal_task_fact_rejects_a_naive_update_time():
         )
 
 
-def test_an_unmet_objective_completes_but_an_answer_that_contradicts_it_does_not(goal_app):
+@pytest.mark.parametrize("resolution", ["corrected_outcome", "unmet_criterion"])
+def test_an_unmet_objective_completes_but_an_answer_that_contradicts_it_does_not(
+    goal_app, resolution: str
+):
     """requirement (OP13): complete is the record's, not the objective's; NOT_ACHIEVED seals,
     and ACHIEVED beside a criterion NOT_MET, or NOT_ASSESSED without a reason, is missing."""
+
+    from alphalattice.interface.local_application.cli_contract import answer_json, envelope
+    from alphalattice.interface.local_application.client import compact_display
 
     app, opened, _calls, _body, _tasks = goal_app
     _attach(app, opened)
@@ -1852,11 +1857,43 @@ def test_an_unmet_objective_completes_but_an_answer_that_contradicts_it_does_not
     assert [m["code"] for m in contradicted["missing"]] == ["goal.outcome_contradicts_criteria"]
     # regression (the fresh-folder run): PARTLY_ACHIEVED beside its only criterion MET was sealed;
     # the outcome is the criteria's, so the answer offers the same submission with it corrected.
-    partly = _submission(outcome="PARTLY_ACHIEVED")
+    evidence = ["positions", "review"]
+    partly = _submission(
+        outcome="PARTLY_ACHIEVED",
+        criteria=[{"criterion_id": "folds", "answer": "MET", "evidence": evidence}],
+        deliverables=[{"deliverable_id": "evidence", "references": evidence}],
+        references=[
+            _reference(
+                "positions",
+                "Dated positions",
+                "PORTFOLIO",
+                operation="RESEARCH_UPDATE_READBACK",
+                task_id=str(UUID(int=2)),
+            ),
+            _reference(
+                "review",
+                "Dated review",
+                "EVIDENCE_CRO",
+                operation="EVIDENCE_CRO_EXPORT",
+                result_hash=fixture_digest("book"),
+                review_publication_hash=fixture_digest("review"),
+            ),
+        ],
+    )
     understated = submit(**partly)
-    assert understated["missing"] == [
-        {"code": "goal.outcome_contradicts_criteria", "outcome": "ACHIEVED"}
-    ]
+    assert understated["status"] == "INCOMPLETE", understated
+    (missing,) = understated["missing"]
+    assert (missing["code"], missing["outcome"]) == (
+        "goal.outcome_contradicts_criteria",
+        "ACHIEVED",
+    )
+    shown = compact_display(understated, budget=1400)["data"]
+    assert shown.get("missing") == understated["missing"], shown
+    answer = envelope(operation="GOAL_SUBMIT", outcome="OK", body=understated, elapsed_seconds=0)
+    answer["next_commands"] = {"complete": "alphalattice " + "x" * 5000}
+    headline = answer_json(answer)[:5000]
+    assert "ACHIEVED" in headline and "NOT_MET" in headline, headline[:300]
+    assert missing["detail"] == answer["detail"]
     corrected = understated["next_requests"]["resubmit"]["goal_submission"]
     assert corrected == {**partly, "outcome": "ACHIEVED"}
     unreasoned = submit(
@@ -1864,12 +1901,18 @@ def test_an_unmet_objective_completes_but_an_answer_that_contradicts_it_does_not
         criteria=[{"criterion_id": "folds", "answer": "NOT_ASSESSED"}],
     )
     assert [m["code"] for m in unreasoned["missing"]] == ["goal.criterion_reason_required"]
-    sealed = submit(
-        outcome="NOT_ACHIEVED",
-        summary="Costs erase the signal.",
-        criteria=[{"criterion_id": "folds", "answer": "NOT_MET", "evidence": ["alpha"]}],
-    )
-    assert sealed["status"] == "COMPLETE" and sealed["outcome"] == "NOT_ACHIEVED"
+    if resolution == "corrected_outcome":
+        unresolved = submit(**{**corrected, "references": partly["references"][:1]})
+        assert unresolved["status"] == "INCOMPLETE"
+        assert {"code": "goal.reference_absent", "reference_id": "review"} in unresolved["missing"]
+    else:
+        corrected = _submission(
+            outcome="NOT_ACHIEVED",
+            summary="Costs erase the signal.",
+            criteria=[{"criterion_id": "folds", "answer": "NOT_MET", "evidence": ["alpha"]}],
+        )
+    sealed = submit(**corrected)
+    assert (sealed["status"], sealed["outcome"]) == ("COMPLETE", corrected["outcome"])
 
 
 def _cli(live: Any, *arguments: str) -> tuple[int, dict[str, Any]]:
@@ -2047,7 +2090,6 @@ def test_only_a_sealing_answer_offers_experience_with_sendable_owner_reads(live)
 def test_the_case_page_routes_answer_from_goals_and_never_admit_a_task(live):
     """The research case page continues to work over goals."""
 
-    from alphalattice.interface.local_application.client import LocalResearchClient
     from tests.portfolio_strategy_lab.host_requests import _json, _request
 
     tasks = tuple(live.operations.workspace_session.task_control_registry.tasks())
@@ -2081,14 +2123,7 @@ def test_the_case_page_routes_answer_from_goals_and_never_admit_a_task(live):
     goal = live.operations.execute(Request(operation="GOAL_SHOW", goal_hash=saved["case_hash"]))
     assert goal["goal"]["declaration"]["kind"] == "RESEARCH"
     assert tuple(live.operations.workspace_session.task_control_registry.tasks()) == tasks
-    client = object.__new__(LocalResearchClient)
-    client.connection = SimpleNamespace(url=live.url)
-    client.goal = None
-    url = client.selected_url({"operation": "GOAL_SHOW", "goal_hash": saved["case_hash"]}, goal)
-    assert parse_qs(urlsplit(url).fragment)["goal"] == [goal["goal_id"]]
-    assert parse_qs(urlsplit(url).fragment)["follow"] == ["goal:" + goal["goal"]["goal_id"]]
-    assert parse_qs(urlsplit(client.selected_url({}, {})).fragment)["follow"] == ["latest"]
-    assert client.navigation({"operation": "GOAL_SHOW"}, goal)["kind"] == "goal"
+    assert goal["goal_id"] == goal["goal"]["goal_id"]
 
 
 def test_an_open_goal_offers_its_completion_to_fill(goal_app, tmp_path):
@@ -2267,6 +2302,13 @@ def test_home_question_uses_the_dated_binding_and_excludes_session_work(goal_app
     assert latest["goals"][0]["goal_id"] == automatic["goal_id"]
     assert latest["current_goal"]["goal_id"] == authored["goal_id"]
     assert latest["current_goal"]["question"] == "Another question?"
+    # A page says an automatic goal in its operation's words; its record keeps the declaration.
+    listed = app.operate(Request(operation="GOAL_LIST", history_limit=10), "HUMAN")["goals"]
+    work = {row["goal_id"]: row["session_work"] for row in listed}
+    assert (work[automatic["goal_id"]], work[authored["goal_id"]]) == ("COMMITTEE_SUBMIT", None)
+    read = app.operate(Request(operation="GOAL_NARRATIVE", goal_id=auto_goal.goal_id), "HUMAN")
+    assert read["goal"]["session_work"] == "COMMITTEE_SUBMIT"
+    assert read["goal"]["declaration"]["title"] == "Session work: committee submit"
     assert (
         app.operate(Request(operation="GOAL_NARRATIVE", goal_id=auto_goal.goal_id), "HUMAN")[
             "record"
@@ -2509,6 +2551,15 @@ def test_dated_goal_lookup_shares_records_and_bounds_rule_disclosure(goal_app):
 def test_one_bound_offer_selects_the_inline_refs_and_reuses_recovery_reads(goal_app, repair):
     """A ready offer binds references and revision; recovery reuses this request's owner read."""
     app, _, calls, body, tasks = goal_app
+    declaration = {
+        **DECLARATION,
+        "kind": "FIRST_USE",
+        "research": None,
+        "deliverables": [],
+    }
+    opened = app.operate(Request(operation="GOAL_OPEN", goal_declaration=declaration), "HUMAN")
+    goal_id = UUID(opened["goal_id"])
+    caller = "EXTERNAL_AUTOMATION"
     task = UUID(int=17)
     tasks[task] = ("portfolio_public_watermark_advancement", "SUCCEEDED", None)
     body.update(
@@ -2520,8 +2571,42 @@ def test_one_bound_offer_selects_the_inline_refs_and_reuses_recovery_reads(goal_
         },
         review_standing={"status": "REVIEWED", "review_publication_hash": fixture_digest("c")},
     )
+    delivery = {
+        "operation": "EXPERIMENT_DELIVERY_EXPORT",
+        **body["review_selector"],
+        "review_publication_hash": fixture_digest("c"),
+    }
+    app.store.committee(str(task), goal_id)
+    app.store.attribute(
+        goal_id,
+        {
+            "committee_open": {
+                "update_task_id": str(task),
+                "selector": body["review_selector"],
+                "review": {"review_publication_hash": delivery["review_publication_hash"]},
+                "closes_at": NOW.isoformat(),
+            }
+        },
+    )
+    exported = {"selection": delivery, "export_hash": fixture_digest("f")}
+    owner_read = app.read
+
+    def read(request, caller):
+        answer = owner_read(request, caller)
+        if request.operation == "RESEARCH_UPDATE_READBACK":
+            answer["status"] = "PROPOSAL_PUBLISHED"
+            answer["next_requests"] = {} if caller == "HUMAN" else {"committee_report": delivery}
+        if request.operation == "EXPERIMENT_DELIVERY_EXPORT":
+            assert request.update_task_id == task
+            assert request.update_publication_hash == delivery["update_publication_hash"]
+            assert request.position_basis == delivery["position_basis"]
+            assert request.review_publication_hash == delivery["review_publication_hash"]
+            return exported
+        return answer
+
+    app.read = read
     app.attribute(
-        app.store.head(UUID(int=1)),
+        app.store.head(goal_id),
         Request(operation="RESEARCH_UPDATE_RUN", update_plan_hash=fixture_digest("d")),
         {"status": "ADMITTED", "task_id": str(task)},
         SESSION,
@@ -2530,11 +2615,11 @@ def test_one_bound_offer_selects_the_inline_refs_and_reuses_recovery_reads(goal_
     def send(document):
         return app.operate(
             PortfolioResearchRequestDocument.model_validate(document).to_operation_request(),
-            "HUMAN",
+            caller,
         )
 
-    show = Request(operation="GOAL_SHOW", goal_id=UUID(int=1))
-    offered = app.operate(show, "HUMAN")["next_requests"]
+    show = Request(operation="GOAL_SHOW", goal_id=goal_id)
+    offered = app.operate(show, caller)["next_requests"]
     assert "complete" in offered
     request = offered["complete"]
     assert {v["stage"] for v in request["goal_submission"]["references"]} == {
@@ -2548,13 +2633,13 @@ def test_one_bound_offer_selects_the_inline_refs_and_reuses_recovery_reads(goal_
         send(
             {
                 "operation": "GOAL_ATTACH",
-                "goal_id": str(UUID(int=1)),
+                "goal_id": str(goal_id),
                 "goal_reference": request["goal_submission"]["references"][0],
                 "change_reason": "Fixture",
             }
         )
-        request = app.operate(show, "HUMAN")["next_requests"]["complete"]
-    assert request["goal_hash"] == app.store.head(UUID(int=1)).goal_hash
+        request = app.operate(show, caller)["next_requests"]["complete"]
+    assert request["goal_hash"] == app.store.head(goal_id).goal_hash
     submission = request["goal_submission"]
     submission.update(outcome="NOT_ACHIEVED", summary="Fixture")
     submission["criteria"][0].update(answer="NOT_ASSESSED", note="Fixture")
@@ -2566,10 +2651,22 @@ def test_one_bound_offer_selects_the_inline_refs_and_reuses_recovery_reads(goal_
         assert missing["status"] == "INCOMPLETE" and len(calls) == 1
         request = missing["next_requests"]["complete"]
         assert request["goal_hash"] == missing["goal_hash"]
+    else:
+        refs = submission["references"]
+        refs.append({**refs[0], "reference_id": "also-positions"})
     calls.clear()
     answer = send(request)
     assert answer["status"] == "COMPLETE" and answer["outcome"] == "NOT_ACHIEVED"
-    assert len(calls) == 2 and app.store.head(UUID(int=1)).state == "COMPLETE"
+    assert answer["report"]["portfolio_deliveries"] == [exported]
+    if not repair:
+        assert "also-positions" in {
+            row["reference"]["reference_id"] for row in answer["report"]["references"]
+        }
+    assert len(calls) == 3 and app.store.head(goal_id).state == "COMPLETE"
+    calls.clear()
+    report = app.operate(Request(**answer["next_requests"]["export"]), "HUMAN")
+    assert report["portfolio_deliveries"] == [exported]
+    assert calls.count(("EXPERIMENT_DELIVERY_EXPORT", "HUMAN")) == 1
 
 
 # A new goal's id is a Host UUIDv7; a goal opened before the declaration index is found again.

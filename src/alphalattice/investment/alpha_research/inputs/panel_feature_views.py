@@ -15,7 +15,7 @@ identity, because each recipe binds only its own role selections.
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date
 from types import MappingProxyType
 from typing import Final, Literal, Self, cast
@@ -24,6 +24,7 @@ import numpy as np
 import numpy.typing as npt
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from alphalattice.capabilities.domain_contracts.bounded_memo import stage_axis_digest
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
 from alphalattice.capabilities.domain_contracts.sealing import (
     scoped_model_digest,
@@ -963,6 +964,9 @@ class PanelFeatureSourceArrays:
     market_context_values: FloatArray
     source_identity_hashes: MappingProxyType[str, str]
     reference_eligible: BoolArray | None = None
+    listing_axis_hash: str = field(init=False)
+    sector_axis_hash: str = field(init=False)
+    market_axis_hash: str = field(init=False)
 
     def __post_init__(self) -> None:
         """Require canonical source axes, causal holding-end clocks and non-writeable tensors.
@@ -997,6 +1001,21 @@ class PanelFeatureSourceArrays:
             or any(not is_blake3(value) for value in self.source_identity_hashes.values())
         ):
             raise PanelFeatureBoundaryError("alpha_research.panel_feature_source_axis_invalid")
+        object.__setattr__(
+            self,
+            "listing_axis_hash",
+            stage_axis_digest("panel-native-listing", self.ordered_listing_ids),
+        )
+        object.__setattr__(
+            self,
+            "sector_axis_hash",
+            stage_axis_digest("panel-native-sector", self.ordered_sector_ids),
+        )
+        object.__setattr__(
+            self,
+            "market_axis_hash",
+            stage_axis_digest("panel-native-market", ("MARKET",)),
+        )
         if any(
             holding_end <= formation
             for formation, holding_end in zip(

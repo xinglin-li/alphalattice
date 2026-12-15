@@ -1,0 +1,20 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "product_host.conditional_decision_advancement",
+   "predecessor": "blake3:b515a0a90256b86827f650487045697529dfc4528b015db47cb7bc4bdce3d7d8",
+   "successor": "blake3:b78f821c74527ba4f1b8a65a4c3ff7fbe015f8024e42d6d4df55857544bb9063",
+   "change": "A refusal's wording reads the running strategies only for the not-running refusal",
+   "reason": "A refusal's wording changed: update_refusal reads the running strategies only for the not-running refusal and projects each failure once. No number-deciding code changed; plans, updates and their positions are unchanged."
+  },
+  {
+   "role": "product_host.portfolio_updates",
+   "predecessor": "blake3:ceb7fcd803880ea0b0b2123f262483a6e5cce6ed13cd074778b6a21ae3700c69",
+   "successor": "blake3:5490b639d9d9ff94c606ffcd0963bcba4de372335b3553f317ae6d9cceb7a06e",
+   "change": "A refusal's wording reads the running strategies only for the not-running refusal",
+   "reason": "A refusal's wording changed: update_refusal reads the running strategies only for the not-running refusal and projects each failure once. No number-deciding code changed; plans, updates and their positions are unchanged."
+  }
+ ]
+}

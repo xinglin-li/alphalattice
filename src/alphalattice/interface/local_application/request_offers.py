@@ -4,11 +4,15 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shlex
 from collections import Counter
+from collections.abc import Sequence
+from pathlib import Path
 from typing import Any
 
 from alphalattice.interface.local_application.cli_invocation import environment
+from alphalattice.interface.local_application.thin_cli import WORKSPACE_OPTION
 
 _ITEM_IDENTIFIERS = (
     "entry_id",
@@ -108,6 +112,64 @@ def join(parts: list[str], quoting: str) -> str:
     if parts and os.name == "nt":
         parts = [str(parts[0]).replace("\\", "/"), *parts[1:]]
     return " ".join(shlex.quote(str(part)) for part in parts)
+
+
+_BUNDLE_PATH_FLAGS = frozenset(
+    {
+        WORKSPACE_OPTION,
+        "--dir",
+        "--file",
+        "--with-requirements",
+        "--overrides",
+        "--constraints",
+        "--build-constraints",
+        "-b",
+        "-c",
+    }
+)
+
+
+def _bundle_word(value: str) -> str:
+    if shlex.quote(value) == value and _powershell(value) == value:
+        return value
+    # Keep the root outside the quotes so PowerShell invokes a spaced executable
+    # directly. Both shells concatenate the quoted and unquoted parts.
+    drive, rest = os.path.splitdrive(value) if os.name == "nt" else ("", value)
+    if value.startswith("//"):
+        root = "//"
+    elif rest.startswith("/"):
+        root = drive + "/"
+    else:
+        root = ""
+    # PowerShell treats curly apostrophes as delimiters too. An isolated
+    # double-quoted fragment preserves each apostrophe in both shells.
+    escaped = re.sub(r"['\u2018-\u201b]", lambda quote: f"""'"{quote[0]}"'""", value[len(root) :])
+    return f"{root}'{escaped}'"
+
+
+def bundle_command(parts: Sequence[str], *, cwd: Path | None = None) -> str:
+    """Render a subagent route for Bash and PowerShell, independent of the caller's folder."""
+    base = Path.cwd() if cwd is None else cwd
+    words: list[str] = []
+    path_flag = ""
+    for index, part in enumerate(parts):
+        flag, equals, operand = part.partition("=") if part.startswith("-") else ("", "", part)
+        kind = path_flag or flag
+        path_value = operand and "://" not in operand and operand != "-"
+        path_source = operand.startswith(".") or any(mark in operand for mark in ("/", "\\"))
+        if path_value and (
+            kind in _BUNDLE_PATH_FLAGS
+            or (kind == "--from" and (path_source or operand.endswith((".whl", ".zip", ".tar.gz"))))
+            or (index == 0 and path_source)
+        ):
+            operand = Path(os.path.abspath(base / operand)).as_posix()
+        words.append(f"{flag}={_bundle_word(operand)}" if equals else _bundle_word(operand or part))
+        path_flag = (
+            flag
+            if not equals and not path_flag and (flag in _BUNDLE_PATH_FLAGS or flag == "--from")
+            else ""
+        )
+    return " ".join(words)
 
 
 def shell() -> str:

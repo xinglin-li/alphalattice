@@ -1,4 +1,8 @@
-"""One-session Factor Research target projected from causal execution outcomes."""
+"""Factor Research targets projected from causal execution outcomes.
+
+The default builder uses one session. The method-bound builder takes its
+horizon and execution timing from the resolved method binding.
+"""
 
 from __future__ import annotations
 
