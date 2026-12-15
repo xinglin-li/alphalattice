@@ -105,12 +105,12 @@ research intent.
   ```bash
   brew install libomp
   ```
-- **Time:** In the 0.2.11 release run on one Windows desktop, first use on the
+- **Time:** In 0.2.13's release-candidate runs on one Windows desktop, first use on the
   full universe (about 520 listings), online, reached the committee's report in
-  **40.7 minutes** with Claude Code (Claude Haiku) while other work kept 5 to 7
-  processors busy; AlphaLattice's own share was 28.1 minutes. 0.2.10's run with
-  Codex (GPT-6 Luna) took **78.1 minutes**. These are single runs, not guarantees.
-- **Disk and memory:** In that run the Host's processes peaked at **5.17 GB**,
+  **33.5 minutes** with Claude Code (Claude Haiku), AlphaLattice's own share 22.5 minutes,
+  and in **64.8 minutes** with Codex (GPT-6 Luna). The next-day Daily took **10.1 minutes**
+  with Claude Code. These are single runs, not guarantees.
+- **Disk and memory:** In 0.2.11's release run the Host's processes peaked at **5.17 GB**,
   within its **10 GB** budget. After first use the data root held **8.0 GB** and
   the workspace **1.25 GB**; the installed tool and its package cache took
   **1.4 to 2.2 GB**. Allow headroom for the operating system and coding app. The
