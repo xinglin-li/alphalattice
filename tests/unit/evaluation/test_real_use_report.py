@@ -237,6 +237,7 @@ def test_the_journey_requires_product_transitions_and_names_a_host_change(
     options = dict(records=records, daily=daily) if records else {}
     result = report(transcript=transcript, tasks=tasks, report_turn=1, samples=samples, **options)
     assert result["minutes_to_report"] == (None if missing else 0.8)
+    assert result["completed_review"] == (None if missing else _SELECTION)
     words = readme(result)
     assert result["first_missing_transition"] == missing
     if missing:

@@ -574,11 +574,11 @@ _REVIEW_SUBJECT = ("update_task_id", "update_publication_hash", "review_publicat
 
 def journey_completion(
     rows: Sequence[dict[str, Any]] | None, start: float, stop: float, *, daily: bool
-) -> tuple[str | None, float | None]:
+) -> tuple[str | None, float | None, tuple[str, ...] | None]:
     """Read a dated review and its own terminal transition in ledger order; a day whose journey
     no one log holds (None) is incomplete by that, not by a review it could not read."""
     if rows is None:
-        return "one journey ledger admitted", None
+        return "one journey ledger admitted", None, None
     published: dict[tuple[str, str], tuple[str, ...]] = {}
     convened: set[tuple[str, str, str]] = set()
     reviewed_goals: dict[tuple[str, str], tuple[str, ...]] = {}
@@ -609,7 +609,7 @@ def journey_completion(
         elif reviewed_goals.get(key) != published[key]:
             continue
         elif daily and (operation, status) == ("GOAL_SUBMIT", "COMPLETE"):
-            return None, at
+            return None, at, published[key]
         elif (operation, status) == ("COMMITTEE_OPEN", "COMMITTEE_OPEN"):
             if selection[0] == published[key][0]:
                 convened.add((workspace, goal, selection[0]))
@@ -621,18 +621,18 @@ def journey_completion(
             and subject.get("export_hash")
             and row.get("closed_committee") is True
         ):
-            return None, at
+            return None, at, selection
     if not published:
         if reviews - roads:
-            return "review published outside a road", None
-        return "dated Evidence and CRO review published", None
+            return "review published outside a road", None, None
+        return "dated Evidence and CRO review published", None, None
     if not reviewed_goals:
-        return "dated review completion read", None
+        return "dated review completion read", None, None
     if daily:
-        return "Daily goal closed", None
+        return "Daily goal closed", None, None
     if not convened:
-        return "committee convened", None
-    return "committee report delivered", None
+        return "committee convened", None, None
+    return "committee report delivered", None, None
 
 
 def host_changes(
@@ -945,7 +945,7 @@ def report(
         if samples is not None
         else []
     )
-    missing, completed_at = journey_completion(records, start, stop, daily=daily)
+    missing, completed_at, selection = journey_completion(records, start, stop, daily=daily)
     minutes = None
     if completed_at is not None:
         report_end = max((e for e in ends if begun < e < after and e <= stop), default=0)
@@ -964,6 +964,9 @@ def report(
         "span": {"start": stages["start"], "end": stages["end"], "turns": turns},
         "journey_status": "COMPLETE" if missing is None else "INCOMPLETE",
         "first_missing_transition": missing,
+        "completed_review": (
+            dict(zip(_REVIEW_SUBJECT, selection, strict=True)) if selection else None
+        ),
         "minutes_to_report": minutes,
         "wall_minutes": round(stages["wall_s"] / 60, 1),
         "alphalattice_minutes": round((quad["host_only"] + quad["host_and_agent"]) / 60, 1),

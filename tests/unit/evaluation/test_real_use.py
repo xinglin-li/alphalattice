@@ -502,7 +502,10 @@ def test_a_day_reads_its_published_review_from_the_one_ledger_its_run_holds(
     reading = report.journey_completion(files["records"], stamp / 1e6, stamp / 1e6 + 60, daily=True)
 
     assert files["tasks"] == stage / "tasks.tsv"
-    assert reading == (missing, None if missing else (stamp + len(events)) / 1e6)
+    end = (stamp + len(events)) / 1e6
+    assert reading == (
+        (missing, None, None) if missing else (None, end, ("dated", "positions", "review"))
+    )
     assert read == ([] if data_root.startswith("..") else [data])
 
 
