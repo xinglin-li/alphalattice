@@ -2494,10 +2494,10 @@ class GoalApplication:
         """Select the verified update's closed floor without asking for an interactive offer."""
         from . import committee  # lazy: dated delivery needs the committee owner
 
-        readback = scope.read(
+        answer = scope.read(
             document=source, request=reference_request(source), reader=self.read, caller=caller
         )
-        selector = readback.get("review_selector")
+        selector = answer.get("review_selector")
         if not selector:
             return None
         floor = committee.published_floor(
