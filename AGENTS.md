@@ -125,30 +125,30 @@ request, repair the fields, and replan with the same research choices.
 
 ## Open the workspace
 
-Run the active installation's doctor at first use and on a missing-dependency refusal.
-From a checkout after `uv sync --locked --all-extras`, run
+In a Codex release folder, say in your first reply the server installed at session start.
+Skip `uv tool install`, `uv tool dir` and doctor there. On Windows, call `serve_workspace` with the workspace.
+Take the prefix before `--workspace` from `STARTED`'s printed `host stop` or `ALREADY_SERVING`'s
+`workbench link` in `next_commands`. Replace only `alphalattice` in your command.
+Elsewhere, run doctor at first use or on a dependency refusal. After checkout sync
+(`uv sync --locked --all-extras`), run
 `uv run python -m alphalattice.interface.local_application.native_setup doctor`.
-With a persistent wheel, run that module with the tool Python under `uv tool dir`.
+For a persistent wheel, use its Python under `uv tool dir`.
 
-From the pinned Claude Code launch folder, keep the launch's data-root setting and
-`uvx` options, and replace `alphalattice` through `--no-browser` with this command.
+In the pinned Claude Code launch folder, keep its data root and `uvx` options.
+Replace `alphalattice` through `--no-browser` as follows.
 
 ```text
 python -m alphalattice.interface.local_application.native_setup --project . doctor --host claude-code
 ```
 
-Fill missing `host_readiness` items by `who_decides`. Disclose locked installs and repairs,
-asking nothing; use `--offline` only if the person asks for no network. On Codex in a release
-folder, say in your first reply that its server installed them at session start. Ask once
-before an outside-lock install. For a failed (locked) DuckLake or SQLite scanner load,
-follow the refusal: `uv sync --locked --extra data` in a checkout, the same
-launch with `--reinstall` after `uvx`, or `uv tool install --reinstall` for the same wheel.
+Outside Codex release folders, fill doctor's `host_readiness` by `who_decides`. Disclose locked installs
+and repairs. Use `--offline` only if asked for no network. Ask once before installing outside the lock.
+For a locked DuckLake or SQLite scanner refusal, use `uv sync --locked --extra data` in a checkout,
+`--reinstall` after `uvx` in its launch, or `uv tool install --reinstall` for a manual wheel.
 
-After installing, continue here: read the guide and research Skill by the paths
-in `configure`'s `continue_here`, and tell the person its `disclosure` in one line
-([setup](.agents/skills/alphalattice-research/references/operating.md)).
-Before each specialist, check the host's subagent tool. If the tool lists the role
-(for example, `alphalattice_alpha`), start that shipped role with its assignment.
+After installing, read the guide and Skill in `configure`'s `continue_here`.
+Give its one-line `disclosure`.
+Check the subagent tool before each specialist. If the tool lists the role, start it with its assignment.
 On Codex, pass `fork_turns="none"` to `spawn_agent`.
 If the tool does not list the role or it cannot start, stop at the checkpoint without
 filing its answer. On Claude Code, if the tool does not list the role, open a fresh session
@@ -160,21 +160,21 @@ Claude Code startup and network permission are separate. Declare a Terminal pane
 
 On Claude Code desktop, use `run_in_terminal`; after a refused detach, follow
 `terminal_routes`. Only without a Terminal panel route should Claude Code offer the
-command for the person's terminal. On Windows Codex, a turn's serve is refused before launch:
-call the alphalattice MCP tool `serve_workspace` with its `mcp_tool` arguments, which starts
-the Host outside the turn's sandbox, then retry. Without that tool, tell the person and stop.
+command for the person's terminal. In other Windows Codex folders, use a serve refusal's
+`mcp_tool` arguments with `serve_workspace` to start outside the turn sandbox, then retry.
+If the tool is absent, tell the person and stop.
 
 Use a new workspace for new research. Read or restore a store this release refuses in its
 original release.
 
-Create each workspace inside the folder the person opened, as `workspaces/<name>`, never
-outside it. From that folder, run:
+Create each workspace inside the folder the person opened, as `workspaces/<name>`.
+For shell starts outside the Windows Codex release path, run there:
 
 ```powershell
 alphalattice --workspace "workspaces/my-research" serve --no-browser --detach
 ```
 
-Use `--detach` on Claude Code and Codex. A background Bash task can time out and
+Keep `--detach` for CLI starts. A background Bash task can time out and
 kill serve and its Tasks; never use it for a long-lived Host. STARTED needs a ready,
 authenticated Host proved outside its parent Job. A readiness timeout can leave
 the named process starting: follow the offered log or stop recovery before retrying.
@@ -244,12 +244,12 @@ shells (absolute uv launcher off PATH) and the retrieval environment. Codex can
 start and bind in an untrusted project. Check its live tool for each required role
 when that role's work is offered. Never edit the person's Codex settings.
 
-For `local_client.first_use_setup_missing`, read this installation's refusal
-(checkout, uvx or wheel). Run each `missing` item's `commands` and disclose them;
-ask a person's item once in one line. Use the offered locked retrieval setup:
-checkout retrieval lock or packaged runtime requirements. Relay `disclosure` in one
-line even with an empty cache. Anything outside the lock needs the person's
-permission. Run the same command again.
+Read `local_client.first_use_setup_missing` for this installation (checkout, uvx or
+wheel). In a Codex release folder, report missing setup without installing. Elsewhere,
+run and disclose each `missing` item's `commands`. Ask a person's item once in one
+line. Use the offered locked retrieval setup (checkout lock or wheel requirements).
+Give `disclosure` in one line even with an empty cache. Ask for permission outside
+the lock, then rerun the same command.
 
 It then opens the workspace's one `FIRST_USE` goal, prepares the data under the
 goal's delegation and follows each Task. The goal is this session's; the same sentence and

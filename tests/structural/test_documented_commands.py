@@ -548,6 +548,19 @@ def test_every_documented_command_line_parses(
     operating = (
         repository / ".agents/skills/alphalattice-research/references/operating.md"
     ).read_text(encoding="utf-8")
+    for text in (guide, operating):
+        words = " ".join(text.split())
+        assert "Skip `uv tool install`, `uv tool dir` and doctor there." in words
+        assert (
+            "prefix before `--workspace` from `STARTED`'s printed `host stop` "
+            "or `ALREADY_SERVING`'s `workbench link` in `next_commands`"
+        ) in words
+        assert "Replace only `alphalattice`" in words
+    assert "For a manually installed wheel" in operating
+    assert "For shell starts outside the Windows Codex release path" in operating
+    assert "For the next completion, call `wait_agent` once" in handoff
+    assert "`timeout_ms: 3600000` (use the advertised maximum if lower)" in handoff
+    assert "Never call `list_agents` between waits." in handoff
     assert "if it is not listed, open a fresh session" in operating.lower()
     assert "`wait_task`" in operating and "`deadline_seconds` to 540" in operating
     assert '`chars: ""` and `yield_time_ms: 300000`' in operating
