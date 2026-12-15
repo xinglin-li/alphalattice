@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import secrets
+import threading
 from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass, field
 from datetime import date, datetime
@@ -24,6 +25,7 @@ from uuid import UUID
 from pydantic import TypeAdapter, ValidationError
 
 from alphalattice.capabilities.data.errors import DataError
+from alphalattice.capabilities.domain_contracts import spawn
 from alphalattice.capabilities.domain_contracts.host_stop import HOST_STOP_SECONDS
 from alphalattice.capabilities.domain_contracts.project_layout import resolve_playpen_root
 from alphalattice.control.observation_runtime.telemetry.process_metrics import BUSY_SAMPLER
@@ -439,6 +441,15 @@ def _projected(candidate: object) -> FrozenCandidateProjection:
 
 class LocalWebSessionError(RuntimeError):
     """A local session could not be started or stopped without leaving state."""
+
+
+class HostStopExpired(LocalWebSessionError):
+    """A stop past its bound: the work it names still runs, and the lease stays held."""
+
+
+STOP_END_SECONDS = 1.0
+"""Of a stop's allowance, at most half, what a stop past its bound keeps for its end: naming what
+still runs and ending the child tree, so the process's exit lands within the same bound."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -1556,13 +1567,34 @@ class LocalPortfolioWebSession:
         if deadline is None:
             allowance = HOST_STOP_SECONDS if timeout is None else min(timeout, HOST_STOP_SECONDS)
             deadline = monotonic() + max(0.0, allowance)
+        settled = deadline - min(STOP_END_SECONDS, max(0.0, deadline - monotonic()) / 2)
         if (
             self.dispatcher is not None
-            and self.dispatcher._begin_drain(timeout=max(0.0, deadline - monotonic())) is None
-        ):
-            raise LocalWebSessionError("local_web_session.writer_still_live")
-        if not self._teardown(deadline=deadline):
-            raise LocalWebSessionError("local_web_session.writer_still_live")
+            and self.dispatcher._begin_drain(timeout=max(0.0, settled - monotonic())) is None
+        ) or not self._teardown(deadline=settled):
+            raise HostStopExpired(self._end_what_still_runs(deadline))
+
+    def _end_what_still_runs(self, deadline: float) -> str:
+        """A stop past its bound: end the Host's child tree and name what still runs.
+
+        The Tasks, their worker threads and the child processes are named, and the processes are
+        ended, so none outlives the stop. The lease stays held while the threads run: they end
+        with this process, which its serving owner ends (`served_process`).
+        """
+        tasks = None if self.dispatcher is None else self.dispatcher.finishing(timeout=0)
+        threads = sorted(
+            thread.name
+            for thread in threading.enumerate()
+            if thread.is_alive() and not thread.daemon and thread is not threading.main_thread()
+        )
+        try:
+            ended = f"ended child processes {spawn.end_served_children(deadline=deadline)}"
+        except child_process.TreeNotStopped as error:
+            ended = f"child processes not proved ended: {error}"
+        return (
+            "local_web_session.writer_still_live: "
+            f"tasks {'unread' if tasks is None else tasks}; threads {threads}; {ended}"
+        )
 
     def _teardown(self, *, deadline: float) -> bool:
         """Join work and requests before releasing the lease. True when complete."""

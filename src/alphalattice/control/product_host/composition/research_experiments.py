@@ -532,10 +532,11 @@ class ResearchExperimentApplication:
         self._attempt_evidence: dict[UUID, ResearchExecutionEvidence] = {}
         # The Risk writer's sealed source reference, held only for a live numerical attempt.
         self._risk_returns: dict[UUID, tuple[str, Path, str]] = {}
-        # Each Task's plan as its own contract checked it, keyed by that contract (`_of`).
+        # Each Task's plan as its own contract checked it, keyed by that contract (`_of`). It
+        # lives with this Host owner, whichever Task's scope first composed it.
         self._task_plans: BoundedMemo[
             tuple[UUID, str, str, str], tuple[ExperimentPlan, ActorSubmissionBinding]
-        ] = BoundedMemo(capacity=task_plan_capacity)
+        ] = BoundedMemo(capacity=task_plan_capacity, owner_lifetime=True)
         self._ledger: dict[tuple[UUID, bool], _VerifiedStudy] = {}
         self._ledger_lock = Lock()
         # Each study role's installed implementation, asked once: the code this Host serves.

@@ -783,11 +783,15 @@ class LocalWebApplication:
             # Refusal identity belongs to the owner, not to ValueError's inheritance.
             code = owner_failure_code(error)
             if code is not None:
+                # An owner that names what it refused for (a resource left open) says so; its
+                # prose, which can hold paths, stays in the Host's log.
+                named = getattr(error, "resource", None)
+                resource = {"resource": named} if isinstance(named, str) else {}
                 return self._refuse(
                     HTTPStatus.BAD_REQUEST,
                     code,
                     door=error if isinstance(error, DoorRefusal) else None,
-                    fields=wake_fields,
+                    fields={**resource, **wake_fields},
                 )
             if isinstance(error, (ValueError, KeyError)):
                 code = public_failure(error, "local_application.request_refused")

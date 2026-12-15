@@ -302,6 +302,14 @@ def stop_tree(pid: int) -> None:
     child_process.stop_tree(pid, processes=psutil)
 
 
+def end_served_children(*, deadline: float) -> list[int]:
+    """End the serving Host's child tree by a deadline through the tree's owner, children first,
+    and name the processes it held: what a stop past its bound leaves no longer outlives it.
+    Empty when this process serves no Host tree (an in-process session owns no processes), and
+    refused by name when its census fails or a member survives its kill."""
+    return child_process.end_current_tree(deadline=deadline)
+
+
 def stop_pool(pool: Any, *, deadline: float | None = None) -> None:
     """Stop the trees of a process pool whose caller owns its shutdown."""
     child_process.stop_pool(pool, processes=psutil, deadline=deadline)

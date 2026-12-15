@@ -61,7 +61,8 @@ including Hosts started on demand. Set it to `0` to use idle shutdown, or pass
 when the Host starts. These choices apply when a new Host starts. Use
 `alphalattice host stop` to stop a running Host. While the Host stops, its
 reply names the Tasks that are still settling. If its shutdown deadline expires,
-the Host retains its workspace lease until the live work can be settled.
+the Host names the Tasks and processes still running, ends its child processes and
+then itself; those Tasks resume at the next Host from their last safe point.
 
 A start-capable command reuses the Host already serving this workspace on the
 current build. If a previous build's Host refuses to stop, the command reports

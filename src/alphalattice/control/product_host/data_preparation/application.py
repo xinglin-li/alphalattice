@@ -17,6 +17,7 @@ from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, ValidationErro
 
 from alphalattice.capabilities.causal_inputs.availability import information_available_at
 from alphalattice.capabilities.data.universe import FROZEN_UNIVERSE_SOURCES
+from alphalattice.capabilities.domain_contracts import host_stop
 from alphalattice.capabilities.domain_contracts.domain.errors import (
     AlphaLatticeError,
     WorkspaceConflictError,
@@ -2042,6 +2043,8 @@ class WorkspacePreparationApplication:
                 return True
 
             while outcome is None or outcome.status is CurrentUniverseOnboardingStatus.RUNNING:
+                # A Host's stop ends the stage here, after its applied downloads, for resumption.
+                host_stop.checkpoint()
                 if cancelled():
                     return StageExecutionResult(StageDisposition.CANCELLED)
                 self._capacity(task)

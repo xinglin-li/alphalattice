@@ -123,13 +123,24 @@ class TreeMemory:
         """The tree's members as its owner reads them: each one's commit and resident bytes,
         largest commit first. A breach records them, so an ended tree names its holders: the
         budget counts commit, which can run far past what the members hold resident."""
+        self.end_members: Callable[[float], list[int]] | None = None
+        """End the tree's members but its root by a deadline, as its owner counts them, and name
+        them (`end_current_tree`)."""
+        self.close_by: float | None = None
+        """A stop past its bound's deadline (`end_current_tree`): the serving scope's close then
+        waits only for what it leaves, so the process's end lands within the same bound."""
 
     def __getstate__(self) -> dict[str, object]:
         """The copy a spawned observer receives (the Linux Host's): its budget and policy, never
         the serving process's admission lock, live reader or reservations, which stay here."""
         state = dict(self.__dict__)
         del state["_reserve_lock"]
-        return state | {"read_bytes": None, "members": None, "_reserved_bytes": 0}
+        return state | {
+            "read_bytes": None,
+            "members": None,
+            "end_members": None,
+            "_reserved_bytes": 0,
+        }
 
     def __setstate__(self, state: dict[str, object]) -> None:
         """Rebuild a received copy with its own admission lock."""
@@ -733,6 +744,42 @@ def _reap_time(deadline: float | None) -> float:
     return REAP_TIMEOUT if deadline is None else max(0.0, deadline - time.monotonic())
 
 
+def _closing_time(seconds: float, close_by: float | None) -> float:
+    """A serving scope's wait at its close: its own bound, or what a stop's deadline leaves."""
+    return seconds if close_by is None else max(0.0, min(seconds, close_by - time.monotonic()))
+
+
+def _end_members(processes: ProcessObservations, members: list[Any], deadline: float) -> list[int]:
+    """Kill counted members, deepest first, and confirm each ended by the deadline."""
+    for member in reversed(members):
+        with suppress(processes.NoSuchProcess):
+            member.kill()
+    _, alive = processes.wait_procs(members, timeout=_reap_time(deadline))
+    if alive:
+        raise TreeNotStopped(f"spawn.tree_not_stopped: {[member.pid for member in alive]}")
+    return sorted(member.pid for member in members)
+
+
+def _end_children(
+    processes: ProcessObservations, root: int, deadline: float, *, own: int | None = None
+) -> list[int]:
+    """A tree's work descendants by one census, ended (`_end_members`); a census refused is
+    named. `own`, the serving process's own observer, and what it started are no work: they
+    retire by their own path once the serving process ends."""
+    refused: type[Exception] = getattr(processes, "Error", processes.NoSuchProcess)
+    try:
+        members = processes.Process(root).children(recursive=True)
+    except (refused, OSError) as error:
+        raise TreeNotStopped(
+            f"spawn.tree_not_stopped: census of {root} refused: {type(error).__name__}"
+        ) from error
+    kept = {own}
+    if own is not None:
+        with suppress(refused, OSError):  # an observer already gone started nothing still kept
+            kept.update(member.pid for member in processes.Process(own).children(recursive=True))
+    return _end_members(processes, [m for m in members if m.pid not in kept], deadline)
+
+
 def open_kept_process(
     context: BaseContext,
     *,
@@ -1054,6 +1101,22 @@ class _PosixMemoryWatch:
         finally:
             self._lock.release()
 
+    def end_members(self, deadline: float) -> list[int]:
+        """End the observed Host's members but itself, lineage included, by one census."""
+        if not self._lock.acquire(timeout=_reap_time(deadline)):
+            raise TreeNotStopped(f"spawn.tree_not_stopped: owner for {self.pid} is still busy")
+        try:
+            try:
+                self._sample_owned()
+            except (self.processes.NoSuchProcess, OSError) as error:
+                raise TreeNotStopped(
+                    f"spawn.tree_not_stopped: census of {self.pid} refused: {type(error).__name__}"
+                ) from error
+            members = [member for member in self._members if member.pid != self.pid]
+        finally:
+            self._lock.release()
+        return _end_members(self.processes, members, deadline)
+
     def _stop_pool_child(self, deadline: float | None) -> None:
         if isinstance(self._pool_child, GuardedWorker):
             self._pool_child.stop(deadline=deadline)
@@ -1096,7 +1159,11 @@ class _PosixMemoryWatch:
         self._ending.set()
         if (wake := self._wake) is not None:
             attempt(lambda: os.write(wake[1], b"1"), "memory watch signal")
-        attempt(lambda: self._thread.join(timeout=REAP_TIMEOUT + 1.0), "memory watch thread")
+        close_by = None if self.memory is None else self.memory.close_by
+        attempt(
+            lambda: self._thread.join(timeout=_closing_time(REAP_TIMEOUT + 1.0, close_by)),
+            "memory watch thread",
+        )
         if self._thread.is_alive():
             raise failure or TreeNotStopped("spawn.tree_not_stopped: memory watch unconfirmed")
 
@@ -1281,6 +1348,7 @@ def current_tree(processes: ProcessObservations, memory: TreeMemory) -> Iterator
     label(os.getpid(), memory.kind)
     _HELD.append(memory)
     memory.members = partial(tree_members, processes, os.getpid())
+    memory.end_members = partial(_end_children, processes, os.getpid())
     try:
         if sys.platform == "win32":
             job = ChildJob(memory=memory)
@@ -1305,7 +1373,18 @@ def current_tree(processes: ProcessObservations, memory: TreeMemory) -> Iterator
     finally:
         memory.read_bytes = None
         memory.members = None
+        memory.end_members = None
         _HELD.remove(memory)
+
+
+def end_current_tree(*, deadline: float) -> list[int]:
+    """End the serving process's child tree through its owner by a deadline, and name what it
+    held; the serving process stays, for its owner to end next. Empty when this process serves
+    no tree, and refused by name when the census fails or a member outlives the deadline."""
+    if not _HELD or (end := _HELD[-1].end_members) is None:
+        return []
+    _HELD[-1].close_by = deadline  # the scope's close then spends only what this deadline leaves
+    return end(deadline)
 
 
 @contextmanager
@@ -1325,6 +1404,7 @@ def _observed_host(processes: ProcessObservations, memory: TreeMemory) -> Iterat
         yield
         return
     memory.read_bytes = watch._sample
+    memory.end_members = watch.end_members
     try:
         yield
     finally:
@@ -1392,14 +1472,21 @@ def _supervised_linux_host(processes: ProcessObservations, memory: TreeMemory) -
                     answer = owner.recv_bytes()
             if answer == b"ready":
                 memory.read_bytes = linux_memory_bytes
+                memory.end_members = partial(
+                    _end_children, processes, os.getpid(), own=observer.pid
+                )
                 try:
                     yield
                 finally:
                     with suppress(BrokenPipeError, ConnectionResetError):
                         owner.send_bytes(b"done")
                     owner.close()
-                    observer.join(timeout=2 * REAP_TIMEOUT)
+                    observer.join(timeout=_closing_time(2 * REAP_TIMEOUT, memory.close_by))
                     if observer.is_alive():
+                        if memory.close_by is not None:  # told done; this process's end departs it
+                            raise TreeNotStopped(
+                                "spawn.tree_not_stopped: Host observer still retiring by its path"
+                            )
                         observer.kill()
                         observer.join(timeout=REAP_TIMEOUT)
                         raise TreeNotStopped("spawn.tree_not_stopped: Host observer did not retire")

@@ -121,7 +121,7 @@ class TaskSupervisor:
         self._lock = Lock()
         # The passes share one digest holder: a slot is keyed by its exact payload, so a Task
         # record a later pass reads unchanged is not hashed again.
-        self._digests: StageDigests = BoundedMemo()
+        self._digests: StageDigests = BoundedMemo(owner_lifetime=True)  # the supervisor's own
 
     # ------------------------------------------------------------------ the thread
 

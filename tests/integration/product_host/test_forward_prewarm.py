@@ -224,7 +224,9 @@ def test_host_stop_spends_one_allowance_across_its_owners(
     session.web = SimpleNamespace(stop=request_stop)
     with pytest.raises(LocalWebSessionError, match=r"local_web_session\.writer_still_live"):
         session.stop(timeout=timeout)
-    assert spent == [allowance, allowance - 1.0]
+    # the stop keeps part of its one allowance for its end past the bound (STOP_END_SECONDS)
+    reserve = min(local_web_session.STOP_END_SECONDS, allowance / 2)
+    assert spent == [allowance - reserve, allowance - reserve - 1.0]
 
 
 @pytest.mark.proves("product_host.a_host_stop_leaves_a_held_history_reading")

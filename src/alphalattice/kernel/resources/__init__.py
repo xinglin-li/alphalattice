@@ -9,6 +9,7 @@ import sys
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
+from pathlib import Path
 from threading import Lock, RLock
 from uuid import UUID
 
@@ -172,6 +173,12 @@ class ResourceLeftOpen(RuntimeError):
 
     failure_class = "host.resource_left_open"
 
+    def __init__(self, message: str, *, resource: str | None = None) -> None:
+        """`resource` names what was left open or reached, with no path: its kind, the file
+        and line that opened it, and its Task, for an answer to name."""
+        super().__init__(message)
+        self.resource = resource
+
 
 class _TaskResources:
     def __init__(
@@ -211,10 +218,16 @@ class TaskResource:
         file, line = self._opener
         return f"{self._kind} at {file}:{line}, task {self._scope.lease.holder}"
 
+    @property
+    def named(self) -> str:
+        """The resource as an answer names it: `_detail` with its opener's file name only."""
+        file, line = self._opener
+        return f"{self._kind} at {Path(file).name}:{line}, task {self._scope.lease.holder}"
+
     def check_owner(self) -> None:
         """Refuse use once the resource or its Task has finished."""
         if self._scope is not _TASK_RESOURCES.get() or self._scope.ended or self._close is None:
-            raise ResourceLeftOpen(f"host.resource_left_open: {self._detail}")
+            raise ResourceLeftOpen(f"host.resource_left_open: {self._detail}", resource=self.named)
 
     def release(self) -> None:
         """Discharge the entry after its owner closes or returns the resource."""
@@ -268,7 +281,7 @@ def register_task_resource(
             scope.open[resource] = None
             return resource
     resource.close()
-    raise ResourceLeftOpen(f"host.resource_left_open: {resource._detail}")
+    raise ResourceLeftOpen(f"host.resource_left_open: {resource._detail}", resource=resource.named)
 
 
 def check_task_resources() -> None:
@@ -288,22 +301,25 @@ def _finish_task_resources(*, preparing: bool, succeeded: bool) -> None:
     with scope.lock:
         scope.ended = True
         resources = tuple(reversed(scope.open))
-    failures = []
+    failures, named = [], []
     unproved = False
     for resource in resources:
         if preparing and resource._transfer_after_receipt:
             continue
         if resource._settle_on_success is None:
             failures.append(resource._detail)
+            named.append(resource.named)
         try:
             resource._finish(succeeded=succeeded or preparing)
         except Exception as error:
             unproved = True
             failures.append(f"cleanup failed for {resource._detail}: {type(error).__name__}")
+            if resource.named not in named:
+                named.append(resource.named)
     if failures:
         detail = "host.resource_left_open: " + ", ".join(failures)
         if scope.strict or (preparing and unproved):
-            raise ResourceLeftOpen(detail)
+            raise ResourceLeftOpen(detail, resource=", ".join(named) or None)
         _LOG.warning("%s", detail)
 
 

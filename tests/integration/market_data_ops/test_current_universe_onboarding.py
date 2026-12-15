@@ -14,6 +14,7 @@ import pytest
 from scripts.run_current_universe_onboarding import _latest_common_us_session
 
 from alphalattice.capabilities.data.calendar import materialize_calendar_schedule
+from alphalattice.capabilities.domain_contracts.host_stop import host_stop_scope
 from alphalattice.foundation.data_layer import history
 from alphalattice.foundation.market_data_ops.runtime import universe_onboarding as onboarding_module
 from alphalattice.foundation.market_data_ops.runtime.universe_maintenance import (
@@ -1609,7 +1610,16 @@ def test_resumed_quality_audit_holds_no_writable_connection(
 @pytest.mark.proves("market_data_ops.history_download_refills_under_the_provider_limit")
 @pytest.mark.parametrize(
     "form",
-    ["slow", "during-apply", "checkpoint", "audit-limit", "limit", "late-limit", "listing-failed"],
+    [
+        "slow",
+        "during-apply",
+        "checkpoint",
+        "audit-limit",
+        "limit",
+        "late-limit",
+        "listing-failed",
+        "host-stop",
+    ],
 )
 def test_history_download_streams_with_a_bounded_provider_width(
     tmp_path, session_dates, form, monkeypatch
@@ -1622,6 +1632,30 @@ def test_history_download_streams_with_a_bounded_provider_width(
     refilled = threading.Event()
     refill_observed = []
     audit_symbols = []
+    called: list[str] = []
+    stopping = threading.Event()  # the Host's stop, heard while its first download runs
+    first_download = threading.Lock()
+    arrivals = threading.Condition()
+    arrived = 0  # downloads that reached their boundary or the provider
+
+    def arrive() -> None:
+        nonlocal arrived
+        with arrivals:
+            arrived += 1
+            arrivals.notify_all()
+
+    def host_stopping() -> bool:
+        # The stop comes only once the fill has handed a ticker to each of the six workers, so
+        # every ticker but the first meets it at its download boundary.
+        if (
+            form != "host-stop"
+            or threading.current_thread() is threading.main_thread()
+            or first_download.acquire(blocking=False)
+        ):
+            return stopping.is_set()
+        arrive()
+        return stopping.wait(timeout=4.0)
+
     elapsed = 0.0
     late_seconds = 420.0
     limited = form in {"limit", "late-limit"}
@@ -1639,6 +1673,13 @@ def test_history_download_streams_with_a_bounded_provider_width(
         def fetch_hydration(self, **kwargs):
             nonlocal elapsed
             symbol = kwargs["provider_symbol"]
+            called.append(symbol)
+            if form == "host-stop":
+                arrive()
+                if len(called) == 1:
+                    with arrivals:
+                        arrivals.wait_for(lambda: arrived >= 6, timeout=4.0)
+                    stopping.set()
             if form in {"during-apply", "checkpoint", "audit-limit"} and symbol not in symbols[:2]:
                 assert applying.wait(timeout=4.0)
                 if symbol == symbols[3 if form == "checkpoint" else 4]:
@@ -1684,10 +1725,23 @@ def test_history_download_streams_with_a_bounded_provider_width(
         hydration_workers=3 if form in {"during-apply", "checkpoint", "audit-limit"} else 6,
         timing_sink=observe_apply if form in {"during-apply", "checkpoint"} else None,
     )
-    outcome = onboarding.run(
-        observed_at=OBSERVED_AT, checkpoint=(lambda: False) if form == "checkpoint" else None
-    )
-    if form == "checkpoint":
+    with host_stop_scope(host_stopping):
+        outcome = onboarding.run(
+            observed_at=OBSERVED_AT, checkpoint=(lambda: False) if form == "checkpoint" else None
+        )
+    if form == "host-stop":
+        # Six workers took tickers in one fill; only the download running when the stop came
+        # settles and is applied, the rest stay pending, and the next run fetches only those.
+        (fetched,) = called
+        assert outcome.status is CurrentUniverseOnboardingStatus.RUNNING
+        states = store.current_universe_onboarding_listings(onboarding.onboarding_id)
+        assert {item.symbol for item in states if item.state == "PENDING"} == set(symbols) - {
+            fetched
+        }
+        resumed = onboarding.run(observed_at=OBSERVED_AT)
+        assert resumed.status is CurrentUniverseOnboardingStatus.COMPLETED, resumed
+        assert sorted(called) == list(symbols)
+    elif form == "checkpoint":
         assert refill_observed == [True]
         assert outcome.status is CurrentUniverseOnboardingStatus.RUNNING
         assert outcome.feature_ready == 2

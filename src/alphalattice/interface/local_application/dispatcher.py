@@ -453,10 +453,15 @@ class LocalBackgroundDispatcher:
         finally:
             self._lock.release()
 
-    def finishing(self) -> list[str]:
-        """Name the commands still executing while this Host stops."""
-        with self._lock:
+    def finishing(self, *, timeout: float = -1.0) -> list[str] | None:
+        """Name the commands still executing while this Host stops; None when the dispatcher is
+        busy past `timeout` (a stop past its bound reads them without waiting on it)."""
+        if not self._lock.acquire(timeout=timeout):
+            return None
+        try:
             return sorted(str(task_id) for task_id in self._executing)
+        finally:
+            self._lock.release()
 
     def _foreground_idle(self, *, suspended: bool = False) -> bool:
         return not (

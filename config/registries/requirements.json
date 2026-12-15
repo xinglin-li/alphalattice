@@ -2552,6 +2552,12 @@
       "layer": "integration",
       "seconds": 10
     },
+    "execution.a_stop_past_its_bound_ends_work_and_closes_by_its_deadline": {
+      "description": "A stop past its bound ends the serving tree's work members but its own observer, and the serving scope's close then waits only within the same deadline.",
+      "owner": "alphalattice.kernel.execution",
+      "layer": "unit",
+      "seconds": 1
+    },
     "execution.a_wait_ends_on_its_owners_event": {
       "description": "If a wait polled its owner's state, a follow would answer late, and a Host asleep past a due time could run a job more than once.",
       "lower_layer": "The follow, the process's one timer and a maintenance worker are threads that meet on real events and a real deadline, which no single function holds.",
@@ -4342,6 +4348,13 @@
       "seconds": 5,
       "lower_layer": "It opens a real floor in a goal's ledger and files a stance from another thread, which needs the goal store's files and its events together."
     },
+    "product_host.a_host_owner_outlives_the_task_that_composed_it": {
+      "description": "A Host owner a Task composed still serves requests after that Task ends, and a Task's own resource reached after it is refused naming the resource without its path.",
+      "owner": "alphalattice.control.product_host",
+      "layer": "integration",
+      "seconds": 5,
+      "lower_layer": "The holder composes the real experiments owner, with its preview stores on disk, inside a Task's resource scope."
+    },
     "product_host.a_host_start_queues_no_forward_portfolio_read": {
       "description": "If the forward Portfolio prewarm queued a read at the Host's start, that read would compete with the agent's first answer; its first read follows a completed eligible update, of the latest authoritative active book only.",
       "owner": "alphalattice.control.product_host",
@@ -4355,6 +4368,13 @@
       "layer": "integration",
       "seconds": 5,
       "lower_layer": "The holder stops a composed Host over a real held history and its reader process."
+    },
+    "product_host.a_host_stop_leaves_no_work_running": {
+      "description": "A Host's stop leaves no Task thread or child process running past its bound, and a stop past its bound names what runs and ends the served process.",
+      "owner": "alphalattice.control.product_host",
+      "layer": "integration",
+      "seconds": 30,
+      "lower_layer": "The holders stop a composed Host with its dispatcher, web service and threads, and one serves a real Host process whose stop must end it."
     },
     "product_host.a_hosts_own_process_hands_its_heap_to_its_exit": {
       "description": "An owned Host raises its POSIX soft open-file limit within its hard limit and OS cap before serving and freezes its heap at exit, while an embedded caller keeps both.",
