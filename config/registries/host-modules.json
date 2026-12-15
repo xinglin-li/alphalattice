@@ -36,6 +36,8 @@
     "src/alphalattice/control/product_host/composition/goals.py": "COMPOSITION",
     "src/alphalattice/control/product_host/composition/host_answer_submission.py": {"kind": "COMPOSITION", "description": "Coordinates keyed agent submissions, admission outcomes and observation timing."},
     "src/alphalattice/control/product_host/composition/local_web_connection.py": "COMPOSITION",
+    "src/alphalattice/control/product_host/composition/local_web_beside.py": {"kind": "COMPOSITION", "description": "Decides which Tasks the local Web session may run at once, by their writes and thread scopes."},
+    "src/alphalattice/control/product_host/composition/local_web_recovery.py": {"kind": "COMPOSITION", "description": "Names the command that recovers each owed Task kind, constructing only that kind's command on first use."},
     "src/alphalattice/control/product_host/composition/local_web_session.py": "COMPOSITION",
     "src/alphalattice/control/product_host/composition/mcp_entry.py": {"kind": "COMPOSITION", "description": "Reserves protocol stdout before loading the MCP workspace server."},
     "src/alphalattice/control/product_host/composition/model_sandbox.py": "COMPOSITION",

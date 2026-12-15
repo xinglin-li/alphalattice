@@ -73,7 +73,7 @@
     "src/alphalattice/control/product_host/composition/goal_check.py::type-ignore[import-untyped]": 1,
     "src/alphalattice/control/product_host/composition/goals.py::type-ignore[import-untyped]": 1,
     "src/alphalattice/control/product_host/composition/local_web_session.py::type-ignore[arg-type]": 1,
-    "src/alphalattice/control/product_host/composition/local_web_session.py::type-ignore[attr-defined]": 11,
+    "src/alphalattice/control/product_host/composition/local_web_session.py::type-ignore[attr-defined]": 1,
     "src/alphalattice/control/product_host/composition/local_web_session.py::type-ignore[no-untyped-def]": 2,
     "src/alphalattice/control/product_host/composition/model_sandbox.py::type-ignore[import-untyped]": 1,
     "src/alphalattice/control/product_host/composition/portfolio_finalization.py::type-ignore[no-untyped-def]": 1,

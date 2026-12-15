@@ -592,6 +592,12 @@
       "seconds": 5,
       "lower_layer": "Only the real Import Linter graph can resolve relative ports and external packages and prove that the generated contracts refuse them."
     },
+    "architecture.local_web_session_definitions_only_shrink": {
+      "description": "The local Web session's module-scope bindings, imports included, only shrink, and each name moved to a sibling module stays an import there, never rebound.",
+      "owner": "devtools.architecture",
+      "layer": "contract",
+      "seconds": 1
+    },
     "architecture.repository_root_is_its_tracked_public_set": {
       "description": "The repository root is judged by the files git tracks at HEAD: its required public files, nothing unexpected, and never a checkout's ignored or untracked local files.",
       "owner": "devtools.architecture",
