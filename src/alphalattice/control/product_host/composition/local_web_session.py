@@ -2375,10 +2375,9 @@ def _maintenance_routes(web: LocalWebApplication, operations: PortfolioResearchO
 
     @web.route(*_HANDLED_ROUTE["RESEARCH_UPDATE_PLAN"], mutates=True)
     def _research_update_plan(_query: Mapping[str, list[str]], payload: dict[str, Any]) -> object:
-        if (
-            "strategy_package_id" not in payload
-            or set(payload) - {"strategy_package_id", "observed_through"}
-            or any(not isinstance(v, str) for v in payload.values())
+        # Unnamed, the plan continues the one strategy that runs forward.
+        if set(payload) - {"strategy_package_id", "observed_through"} or any(
+            not isinstance(v, str) for v in payload.values()
         ):
             raise LocalWebError("research_update.plan_fields_invalid")
         return operations.execute(
