@@ -15,8 +15,6 @@ subject, by the same families.
 from __future__ import annotations
 
 import json
-import os
-import shutil
 from collections.abc import Callable, Mapping
 from contextlib import ExitStack
 from dataclasses import dataclass, replace
@@ -31,23 +29,16 @@ from types import SimpleNamespace
 from typing import Any, Final, Literal
 
 from alphalattice.capabilities.data.errors import DataError
-from alphalattice.capabilities.domain_contracts.identity import canonical_hash
+from alphalattice.control.product_host.composition import first_start_plan as _planning
+from alphalattice.control.product_host.composition import first_start_trust as _trust
 from alphalattice.control.product_host.composition.application_session import (
     verify_upgrade_backups,
 )
-from alphalattice.control.product_host.composition.research_workspace import (
-    RESEARCH_WORKSPACE_MANIFEST_NAME,
-    named_workspace_id,
-)
-from alphalattice.control.product_host.storage.backup import (
-    WorkspaceBackupError,
-    WorkspaceBackups,
-    default_backup_root,
-)
+from alphalattice.control.product_host.composition.research_workspace import named_workspace_id
+from alphalattice.control.product_host.storage.backup import WorkspaceBackups, default_backup_root
 from alphalattice.control.workspace_runtime.content_store import ContentAddressedStoreError
-from alphalattice.control.workspace_runtime.storage.capacity import FREE_FLOOR_BYTES
 from alphalattice.control.workspace_runtime.writer_lease import WorkspaceWriterLease
-from alphalattice.foundation.data_layer.backup import backup_data_root, verify_data_root
+from alphalattice.foundation.data_layer.backup import backup_data_root
 from alphalattice.foundation.data_layer.log import HostLog, uuid7
 from alphalattice.foundation.data_layer.upgrade import (
     CLEAN,
@@ -61,7 +52,7 @@ from alphalattice.foundation.data_layer.upgrade import (
     workspace_plan_prefix,
 )
 from alphalattice.kernel.clock import utc_now
-from alphalattice.kernel.identity import FileDigestTrust, Stamp
+from alphalattice.kernel.identity import FileDigestTrust
 
 UNHELD: Final = ("data_layer.outcome_missing",)
 """The refusal that says only that the catalog holds no body for a chunk: no profile for its
@@ -195,28 +186,13 @@ DECLARATIONS: Final = " ".join(path.name for path in _DECLARATION_FILES)
 """The installed declarations in order. Changed declarations need new trust decisions."""
 
 
-def _examined(workspace: Path) -> list[object]:
-    """Use the workspace ID and the folder identity for restores and manifest-less opens."""
-    folder = workspace.stat()
-    return [named_workspace_id(workspace), folder.st_dev, folder.st_ino]
-
-
-def _shared_content(path: Path, stamp: Stamp) -> str:
-    """A hard link can change the file's change clock without touching its bytes."""
-    with path.open("rb") as stream:
-        digest = FileDigestTrust.fresh_digest(path, handle=stream)
-        if FileDigestTrust.stamp(path, handle=stream) != stamp:
-            raise OSError(f"Upgrade input changed while being read: {path}")
-    return digest
-
-
 def _input_stamps(
     workspace: Path,
     owners: Mapping[str, _Registration | Family],
     previous: Mapping[str, InputStamp],
 ) -> dict[str, InputStamp]:
     """Inventory the declared files once, using the last digest for unchanged shared files."""
-    examined = _examined(workspace)
+    examined = _trust._examined(workspace)
     found: dict[str, InputStamp] = {
         name: {
             "basis": [
@@ -255,181 +231,12 @@ def _input_stamps(
                 ):
                     content = prior["content"]
                 if content is None:
-                    content = _shared_content(path, stamp)
+                    content = _trust._shared_content(path, stamp)
             found[name]["files"][key] = {"linked": linked, "metadata": metadata, "content": content}
     return found
 
 
-def _same_inputs(previous: InputStamp | None, current: InputStamp) -> bool:
-    if previous is None or previous["basis"] != current["basis"]:
-        return False
-    older, files = previous["files"], current["files"]
-    if older.keys() != files.keys():
-        return False
-    for path, stamp in files.items():
-        prior = older[path]
-        if prior == stamp:
-            continue
-        if (
-            stamp["content"] is None
-            or prior["content"] != stamp["content"]
-            or prior["linked"] != stamp["linked"]
-            or prior["metadata"][:-1] != stamp["metadata"][:-1]
-        ):
-            return False
-    return True
-
-
 State = Literal["PENDING", "RUNNING", "FAILED", "COMPLETED"]
-
-
-def candidates(workspace: Path) -> tuple[Path, ...]:
-    """The started workspace and its project's `workspaces/*`, whose old data a plan may name."""
-    started = workspace.resolve()
-    found = {started}
-    if started.parent.name == "workspaces":
-        found |= {
-            path.resolve()
-            for path in started.parent.iterdir()
-            if path.is_dir()
-            and not path.is_symlink()
-            and (path / RESEARCH_WORKSPACE_MANIFEST_NAME).is_file()
-        }
-    return tuple(sorted(found))
-
-
-@dataclass(frozen=True)
-class Plan:
-    """One upgrade run to acknowledge: its subject, workspaces, families and backups."""
-
-    subject: str
-    workspaces: tuple[Path, ...]
-    families: tuple[str, ...]
-    backups: tuple[dict[str, Any], ...]
-    refusal: str | None = None
-    recorded: bool = False
-
-    @property
-    def plan_hash(self) -> str:
-        """What the person acknowledges, and what a resumed start shows again: the run, its
-        workspaces and families, and the repository of each backup it keeps. The generation a
-        backup gets once written, and the estimates, are left out of it."""
-        kept = [{k: b.get(k) for k in ("kind", "workspace", "repository")} for b in self.backups]
-        return str(
-            canonical_hash(
-                {
-                    "subject": self.subject,
-                    "workspaces": [str(path) for path in self.workspaces],
-                    "families": list(self.families),
-                    "backups": kept,
-                }
-            )
-        )
-
-
-def _refuse(error: OSError) -> None:
-    raise error  # an unreadable directory refuses by name; it never reads as empty
-
-
-def _bytes(folder: Path) -> int:
-    return sum(
-        os.stat(os.path.join(top, name)).st_size
-        for top, _folders, files in os.walk(folder, onerror=_refuse)
-        for name in files
-    )
-
-
-def _free(path: Path) -> int:
-    while not path.exists():
-        path = path.parent
-    return shutil.disk_usage(path).free
-
-
-def _machine_backup(root: Path, written: int) -> dict[str, Any]:
-    """The data root's latest generation if it holds the current head, else a new one's place."""
-    repository = default_backup_root("machine")
-    generations = repository / "generations"
-    named = os.listdir(generations) if generations.is_dir() else []  # a partial is .<name>
-    latest = max(
-        (generations / n for n in named if not n.startswith(".") and (generations / n).is_dir()),
-        key=lambda p: p.stat().st_mtime,
-        default=None,
-    )
-    if latest is not None:
-        try:
-            verify_data_root(latest, source=root)
-            return {"kind": "machine", "repository": str(repository), "generation": str(latest)}
-        except DataError:
-            pass
-    estimate = _bytes(root)
-    return {
-        "kind": "machine",
-        "repository": str(repository),
-        "generation": None,
-        "bytes": estimate,
-        "free_after": _free(repository) - written - estimate,
-    }
-
-
-def _workspace_backup(workspace: Path, written: int) -> dict[str, Any]:
-    """The workspace's latest generation if it holds the workspace now, else a new one's place."""
-    backups = WorkspaceBackups(workspace, workspace_id=str(named_workspace_id(workspace)))
-    row = {"kind": "workspace", "workspace": str(workspace), "repository": str(backups.root)}
-    try:
-        return row | {"generation": backups.verify(current=True).generation_hash}
-    except WorkspaceBackupError:
-        estimate = _bytes(workspace)
-        return row | {
-            "generation": None,
-            "bytes": estimate,
-            "free_after": _free(backups.root) - written - estimate,
-        }
-
-
-def plan(
-    subject: str, workspaces: tuple[Path, ...], families: tuple[Family, ...], root: Path
-) -> Plan:
-    """A new run's plan; it refuses, before any write, a backup that would cross the free floor.
-
-    Each estimate counts the bytes the plan's earlier backups write, as if on one volume."""
-    backups: list[dict[str, Any]] = [_machine_backup(root, 0)]
-    for workspace in workspaces:
-        backups.append(_workspace_backup(workspace, sum(b.get("bytes", 0) for b in backups)))
-    short = [
-        b["repository"] for b in backups if b.get("free_after", FREE_FLOOR_BYTES) < FREE_FLOOR_BYTES
-    ]
-    refusal = (
-        "Writing this upgrade's backups would leave less than "
-        f"{FREE_FLOOR_BYTES >> 20} MiB free at {', '.join(short)}; free space there and "
-        "start the Host again."
-        if short
-        else None
-    )
-    names = tuple(family.name for family in families)
-    return Plan(subject, workspaces, names, tuple(backups), refusal)
-
-
-def recorded(subject: str, started: dict[str, Any]) -> Plan:
-    """A started run's plan, as its `started` progress recorded it."""
-    rows, machine = started["backups"]["workspaces"], started["backups"]["machine"]["generation"]
-    backups = (
-        {
-            "kind": "machine",
-            "repository": str(Path(machine).parent.parent),  # <repository>/generations/<id>
-            "generation": machine,
-        },
-        *(
-            {
-                "kind": "workspace",
-                "workspace": r["workspace"],
-                "repository": r["root"],
-                "generation": r["generation"],
-            }
-            for r in rows
-        ),
-    )
-    workspaces = tuple(Path(r["workspace"]) for r in rows)
-    return Plan(subject, workspaces, tuple(started["families"]), backups, recorded=True)
 
 
 class FirstStart:
@@ -439,7 +246,7 @@ class FirstStart:
         """Read what the started workspace's Host owes: a recorded run, a new plan, or none."""
         self.root, self.log, self.workspace = root.resolve(), log, workspace.resolve()
         self.failure: str | None = None
-        self._candidates = candidates(self.workspace)
+        self._candidates = _planning.candidates(self.workspace)
         self._records, self._trusted = start_records(
             log,
             self.workspace,
@@ -491,13 +298,13 @@ class FirstStart:
             settled_inputs=self._settled_inputs if not startup else None,
         )
 
-    def _new_plan(self, subject: str, workspaces: tuple[Path, ...]) -> Plan:
+    def _new_plan(self, subject: str, workspaces: tuple[Path, ...]) -> _planning.Plan:
         families = tuple(
             family
             for family in self.families
             if family.deferred is None or not any(map(family.deferred, workspaces))
         )
-        return plan(subject, workspaces, families, self.root)
+        return _planning.plan(subject, workspaces, families, self.root)
 
     def _completion_inputs(
         self, family: Family, workspaces: tuple[Path, ...]
@@ -536,7 +343,7 @@ class FirstStart:
                     continue
                 if family.deferred is not None and family.deferred(workspace):
                     continue
-                if not _same_inputs(prior, stamp) and family.holds(workspace):
+                if not _trust._same_inputs(prior, stamp) and family.holds(workspace):
                     raise DataError(
                         f"Upgrade family {family.name} needs work after the recorded verification; "
                         "restore the verified inputs before resuming.",
@@ -545,11 +352,11 @@ class FirstStart:
                 settled.setdefault(folder, {})[family.name] = stamp
         return settled
 
-    def _due(self) -> Plan | None:
+    def _due(self) -> _planning.Plan | None:
         machine = self._runner(TARGET, (), startup=True)
         started = machine.started
         if started is not None and not machine.complete:
-            return recorded(TARGET, started)
+            return _planning.recorded(TARGET, started)
         if machine.complete:
             for subject in self._records:
                 if subject == TARGET:
@@ -564,7 +371,7 @@ class FirstStart:
                         for row in pending["backups"]["workspaces"]
                     )
                 ):
-                    return recorded(subject, pending)
+                    return _planning.recorded(subject, pending)
 
         holding: dict[Path, list[Family]] = {}
         initial: set[Path] = set()
@@ -583,7 +390,7 @@ class FirstStart:
                 prior = previous.get(name)
                 if prior == stamp:
                     continue
-                if _same_inputs(prior, stamp):
+                if _trust._same_inputs(prior, stamp):
                     checked.setdefault(workspace, {})[name] = stamp
                     continue
                 family = self._family(name)
@@ -602,7 +409,7 @@ class FirstStart:
             subject = f"{workspace_plan_prefix(self.workspace)}{uuid7()}"
             if self.workspace in initial:
                 return self._new_plan(subject, (self.workspace,))
-            return plan(subject, (self.workspace,), families, self.root)
+            return _planning.plan(subject, (self.workspace,), families, self.root)
         if checked:
             recorder = self._runner(CLEAN, (), startup=True)
             for workspace, stamps in checked.items():

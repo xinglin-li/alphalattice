@@ -548,6 +548,12 @@
       "layer": "integration",
       "seconds": 15
     },
+    "architecture.first_start_public_names_only_shrink": {
+      "description": "First-start composition can retire public bindings, and a name moved to a new owner cannot reappear on the original module.",
+      "owner": "devtools.architecture",
+      "layer": "contract",
+      "seconds": 1
+    },
     "architecture.impact_graph_selection": {
       "description": "The verification selector finds real consumer and deleted-source tests and dispatches them without repeating structural checks.",
       "owner": "devtools.architecture",
