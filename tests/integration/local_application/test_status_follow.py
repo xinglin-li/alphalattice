@@ -2296,7 +2296,8 @@ class _FirstUseHost:
                 forwards = self.forwards or [{"flow": "RUN_FORWARD", **self.forward}]
                 return {"intents": [*forwards, inputs]}
             case "WORKSPACE_PREPARE_PLAN" if self.prepared:
-                return {"status": "ALREADY_PREPARED", "inputs": [{"input_id": "in-1"}]}
+                prepared = {"inputs": [{"input_id": "in-1"}], "published_binding_hash": "b"}
+                return {"status": "ALREADY_PREPARED", **prepared}
             case "WORKSPACE_PREPARE_PLAN":
                 recovery = {k: v for k, v in document.items() if k.startswith("recovery_")}
                 confirm = {"operation": "WORKSPACE_PREPARE_CONFIRM", "preparation_plan_hash": "p"}
@@ -2328,9 +2329,8 @@ def _first_use(
         objective="Positions for Monday.",
         target_date=named,
         max_wait=None,
-        notify=None,
         output=None,
-        **fields,
+        **{"notify": None, **fields},
     )
     if offered is not None:
         words = shlex.split(offered)
@@ -2441,10 +2441,17 @@ class _RoadHost(_FirstUseHost):
         self.evidence_stops: list[dict[str, Any]] = []
         """The Evidence preview's stops before it is ready, each answered once."""
         self.consent: dict[str, Any] = {"status": "CONSENT_SET"}
+        self.build_stop: dict[str, Any] | None = None  # the strategy's preparation refuses so
 
     def request(self, document: dict[str, Any], timeout: float | None = None) -> dict[str, Any]:
         task = {"status": "ADMITTED", "lifecycle": "QUEUED"}
         match document["operation"]:
+            case "RESEARCH_STRATEGY_PREPARE" if self.build_stop is not None:
+                answer = self.build_stop
+            case "ACTIVITY_LIST":  # a Codex queue the Host can wake
+                answer = {"observer": {"codex_queue": {"present": True}}}
+            case "WAKE_REGISTER":
+                answer = {"status": "WAKE_REGISTERED", "task_id": document["task_id"], "wake": "w"}
             case "EVIDENCE_PREVIEW" if self.evidence_stops:
                 answer = self.evidence_stops.pop(0)
             case "EVIDENCE_INSTALL":
@@ -2559,6 +2566,7 @@ def test_one_first_use_call_carries_the_road_to_the_reviews_preparation(
     tmp_path: Path,
     setup_done: dict[str, str],
     capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """requirement (one agent wait): one first-use call opens the dated goal, asks the person's
     questions once as it opens, and carries the road to the review road the Host started on the
@@ -2586,6 +2594,7 @@ def test_one_first_use_call_carries_the_road_to_the_reviews_preparation(
     activated = next(d for d in host.sent if d["operation"] == "STRATEGY_ACTIVATE_RUN")
     assert activated["bundle_directory"] == named
     assert (answer["status"], answer["road_id"]) == ("JUDGEMENT", "r-1")
+    assert answer["published_binding_hash"] == "b"  # the prepared data's version stays read
     assert answer["first_use"]["road"] and answer["first_use"]["date"]
     codes = [q["code"] for q in answer["first_use"]["person_questions"]]
     assert codes == ["network.daily_updates", "review.analyst_reads", "committee.daily"]
@@ -2676,6 +2685,38 @@ def test_one_first_use_call_carries_the_road_to_the_reviews_preparation(
     held = _first_use(host, bundle_root=tmp_path / "analysts-6")
     assert held["first_use"]["stopped_at"] == "activate"
     assert not any(d["operation"] == "ROAD_RUN" for d in host.sent)
+    # Data too thin for its strategy stops the build: the first use stands at its prepared data,
+    # its version the preparation's, naming that stop, whose own offers are its next steps.
+    host = _RoadHost(tmp_path / "workspace-9")
+    code = "model_training.complete_model_history_unavailable"
+    replan = {"replan": {"operation": "MODEL_TRAINING_INPUT_PLAN"}}
+    host.build_stop = {"status": "REFUSED", "failure_code": code, "next_requests": replan}
+    thin = _first_use(host, bundle_root=tmp_path / "analysts-9")
+    assert (thin["status"], thin["next_requests"]) == ("ALREADY_PREPARED", replan), thin
+    assert thin["published_binding_hash"] == "b" and "failure_code" not in thin, thin
+    assert thin["first_use"]["stopped_at"] == "strategy", thin["first_use"]
+    assert thin["first_use"]["stop"] == {"failure_code": code}
+    # A build still running under a Codex wake answers that wake, its Task and receipt kept.
+    monkeypatch.setenv("CODEX_THREAD_ID", "thread-1")
+    host = _RoadHost(tmp_path / "workspace-10")
+    opened = host.request
+
+    def prepared_once_opened(document: dict[str, Any], timeout: float | None = None) -> Any:
+        answer = opened(document, timeout)  # its data stands by the time the call reads it
+        host.prepared = host.prepared or document["operation"] == "GOAL_OPEN"
+        return answer
+
+    monkeypatch.setattr(host, "request", prepared_once_opened)
+    waked = _first_use(
+        host, bundle_root=tmp_path / "analysts-10", notify="codex-queue", command="first-use"
+    )
+    assert (waked["status"], waked["task_id"], waked["wake"]) == (
+        "WAKE_REGISTERED",
+        "t-strategy",
+        "w",
+    )
+    assert "stop" not in waked["first_use"], waked["first_use"]
+    monkeypatch.delenv("CODEX_THREAD_ID")
     # The review holds for the opening's reading choice and keeps its exact resume handle.
     host = _RoadHost(tmp_path / "workspace-7")
     host.asks_analysts = True

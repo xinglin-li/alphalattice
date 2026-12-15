@@ -3900,6 +3900,17 @@ def _held_first_use_analyst(answer: dict[str, Any]) -> None:
     )
 
 
+_INPUT_SUPPORT_STOPS: Final = frozenset(
+    {
+        "model_training.complete_model_history_unavailable",
+        "portfolio_research.benchmark_support_absent",
+        "research_experiment.insufficient_listing_support",
+    }
+)
+"""A strategy build's refusals on its prepared input's own support, which no step of the road
+widens: a first use whose build stops on one stands at its prepared data."""
+
+
 def _first_use_steps(client: LocalResearchClient, args: argparse.Namespace) -> dict[str, Any]:
     """Run first use."""
     from alphalattice.interface.local_application.goals import (  # lazy: first-use orchestration
@@ -4015,9 +4026,32 @@ def _first_use_steps(client: LocalResearchClient, args: argparse.Namespace) -> d
                 if i is not chosen[0] and i.get("strategy_package_id")
             ]
             ended = _forward(chain, args, chosen[0], Path(root).resolve(), others)
-            if ended is not None:
+            code = str((ended or {}).get("failure_code") or "").split(":", 1)[0]
+            if (
+                ended is not None
+                and outcome_of(ended) == "REFUSED"
+                and code in _INPUT_SUPPORT_STOPS
+                and not (ended.get(chain.name) or {}).get("strategy_package_id")
+            ):
+                # Its build stopped on the input's support: the first use stands at its prepared
+                # data, naming that stop, whose own offers are its next steps.
+                stop = {key: ended[key] for key in ("failure_code", "detail") if ended.get(key)}
+                answer[chain.name] |= {
+                    **(ended.get(chain.name) or {}),
+                    "stopped_at": "strategy",
+                    "stop": stop,
+                }
+                offered = ("next_action", "next_requests")
+                return {**answer, **{key: ended[key] for key in offered if key in ended}}
+            elif ended is not None:
+                prepared = {  # the prepared data's own version and rule disclosure stay read
+                    key: answer[key]
+                    for key in ("published_binding_hash", "data_decisions_by_rule")
+                    if answer.get(key) is not None and ended.get(key) is None
+                }
                 answer = {
                     **ended,
+                    **prepared,
                     chain.name: {**answer[chain.name], **ended.get(chain.name, {})},
                 }
                 if (
