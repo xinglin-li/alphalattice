@@ -2458,6 +2458,13 @@
       "layer": "unit",
       "seconds": 1
     },
+    "evaluation.quality_score_keeps_provenance_for_each_measure": {
+      "description": "The ledger quality score keeps each retained filing's and read reply's provenance for every quality measure and refuses a missing observation by name.",
+      "owner": "devtools.evaluation",
+      "layer": "integration",
+      "seconds": 5,
+      "lower_layer": "The quality score reads the product through a spawned child process and imports subprocess, and the unit layer refuses a module that imports subprocess."
+    },
     "evaluation.release_gates_run_as_one_inspect_task": {
       "description": "The native release gates run as one Inspect AI task over each host's one prepared leg, with every gate's verdict and the scenario person's questions in its log.",
       "owner": "devtools.evaluation",

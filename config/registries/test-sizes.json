@@ -2372,9 +2372,14 @@
       "admitted": "2026-12-08: a Medium node moved to the nightly at its measured size keeps the Medium 300 s hang guard it had, so no kill bound rises."
     },
     {
+      "budget": "pyramid:agent_eval",
+      "value": "295/335 -> 271/306",
+      "admitted": "2026-12-15: admitted, agent_eval's integration share moving 295/335 -> 271/306: retired code's tests removed, and one unchanged test moved by the layout rule."
+    },
+    {
       "budget": "pyramid:evaluation",
-      "value": "31/105 -> 33/108",
-      "admitted": "2026-12-10: admitted, evaluation's integration share rising 31/105 -> 33/108 for the real-use storage audit's two tests, whose footprint reader loads SQLite and DuckDB, with no evaluation integration test able to move down."
+      "value": "32/121 -> 33/122",
+      "admitted": "2026-12-15: admitted, evaluation's integration share moving 32/121 -> 33/122: retired code's tests removed, and one unchanged test moved by the layout rule."
     },
     {
       "budget": "pyramid:data_layer",
