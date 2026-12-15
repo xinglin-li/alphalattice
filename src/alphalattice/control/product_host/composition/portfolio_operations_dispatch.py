@@ -606,9 +606,7 @@ class PortfolioOperationsDispatch(_PortfolioOperationsCore):
                 goal_store=self.goals.store,
                 floor=floor,
             )
-            return committee.daily_asked(
-                self.workspace_session.workspace, self.goals, task, exported, caller
-            )
+            return committee.delivery_completed(self.goals, task, exported, caller)
         return export_research_delivery(
             request=request,
             experiments=self.experiments,

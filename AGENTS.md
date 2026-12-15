@@ -263,15 +263,13 @@ about 18:00 ET, in their time too; it finishes itself). Everything before the up
 it once then (`held_until` on the activation's answer), and your goal wait
 wakes when it ends. They correct the date with one note. `first_use.road` is the whole first use, one
 command per step, each answer names its next action, and `first_use.setup` names
-anything this session's setup still lacks, with its way on. Follow `ask_now`'s
-returned words: disclose its delegated steps in one line, then ask the person its
-questions in its words; ask nothing else. On each yes, run each command it offers once,
-their words verbatim in place of `<their words>`: a `network set` under the delegation
-never answers that question. On each step whose answer carries `network_use`, read its
-`words` to the person in one line, as returned. Under a relayed yes, its `yes` (and
-`network show`'s `set_by`) names the person's words, the question, when and what it covers:
-the daily yes stands until they say stop; name it when asked, and ask again only to
-change it.
+anything this session's setup still lacks, with its way on. Tell the person the
+delegated steps in `before_first_use`. Send the returned `ask_now` prompts for daily
+network access, Analyst reading and the daily committee in one native question call.
+Use each answer's own offered relay, including no, with the person's exact words.
+At `RELAY_FIRST_USE_ANSWERS`, use that opening ask and resume with the offered command.
+On each step whose answer carries `network_use`, say its `words` in one line. A relayed
+daily network yes stands until the person tells you to stop.
 
 The road: data, the strategy's models and Risk, its whole-support book (the
 numerical check), activation with the date's update in the same act, then Evidence:
@@ -294,10 +292,7 @@ setting up Evidence with recent SEC filings within the default budget and the
 retrieval model download at the size its setup states. Tell
 the person each act in one line; they stop the book by telling you, or on
 **Portfolio**. Accepted submission, abandonment or expiry ends the delegation and
-closes the network it opened. The `FIRST_USE` declaration is never revised. So
-ask once at the start, in `ask_now`'s words, whether daily updates may keep the
-network on; their yes is theirs until they say stop (relay `network set --enabled
-false`, which also stops SEC acquisition).
+closes the network it opened. The `FIRST_USE` declaration is never revised.
 
 `strategy build` runs the research strategy's required whole-support Alpha and
 Risk studies and installs it, reusing completed studies, and offers one package's
@@ -424,13 +419,9 @@ about each item it hands them in one line, and relay their words as a
 PERSON_ANSWER. Then export the report: run the `report` command that your verdict's answer,
 or your keyed read of the closed floor, prints.
 
-The first use's report asks the person once (`ask_now`), in its words, whether each
-daily update also convenes the committee, and its next action, COMPLETE_THE_FIRST_USE_GOAL,
-offers the goal's completion beside the question: ask it, then complete the goal at once, as the
-goals procedure says, sending each attach it offers. Never wait for their answer: it may come
-at any later time, and until it does the setting stays off. Relay it when it comes with the
-command offered; one sentence from them changes it later (`committee daily --enabled
-true|false`, relayed).
+The first use's opening includes the daily committee choice. Complete its goal
+from the report's COMPLETE_THE_FIRST_USE_GOAL offer, sending each attach it gives.
+The person can change the setting later with `committee daily --enabled true|false`.
 
 ## Run an installed strategy forward
 

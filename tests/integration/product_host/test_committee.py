@@ -1754,11 +1754,13 @@ _CALLER = "EXTERNAL_AUTOMATION"
 
 
 @pytest.mark.proves("product_host.a_roads_end_offers_its_goals_completion_whole")
+@pytest.mark.parametrize("enabled", [False, True])
 def test_the_daily_committee_is_the_persons_and_the_first_use_asks_it_once(
-    tmp_path: Path, readback: dict[str, Any]
+    tmp_path: Path, readback: dict[str, Any], enabled: bool
 ) -> None:
-    """requirement (COMMITTEE-DAILY-SETTING): the first use's report asks the one question until
-    it is answered; only the person's relayed answer sets it, recorded with its relay."""
+    """The first use asks at opening. Daily readback keeps the choice the person relayed."""
+    from alphalattice.control.product_host.composition.committee_words import DAILY_ASK
+
     store, now = _floor(tmp_path, readback)
     first = store.head(UUID(int=7))
     complete = {"operation": "GOAL_SUBMIT", "goal_id": str(first.goal_id), "goal_submission": {}}
@@ -1771,22 +1773,20 @@ def test_the_daily_committee_is_the_persons_and_the_first_use_asks_it_once(
     goals = SimpleNamespace(
         store=store, first_use=lambda: first, attributed_goal=lambda _: None, operate=operate
     )
-    assert committee.daily_asked(tmp_path, goals, TASK, {}, _CALLER) == {}  # not its date
+    assert committee.delivery_completed(goals, TASK, {}, _CALLER) == {}  # not its date
     store.attribute(first.goal_id, {"operation": "RESEARCH_UPDATE_RUN", "task_id": TASK})
-    asked = committee.daily_asked(tmp_path, goals, TASK, {"status": "EXPORTED"}, _CALLER)
-    assert committee.DAILY_ASK in asked["ask_now"]
-    assert asked.get("person_questions", [{}])[0].get("code") == "committee.daily"
-    assert "--question-code committee.daily" in asked["ask_now"][-1]
+    asked = committee.delivery_completed(goals, TASK, {"status": "EXPORTED"}, _CALLER)
+    assert "ask_now" not in asked and "person_questions" not in asked
     from alphalattice.interface.local_application.goals import relayed_decision
     from alphalattice.interface.local_application.portfolio_research import (
         PersonConfirmation,
         decision_hash,
     )
 
-    choice = {"operation": "COMMITTEE_DAILY_SET", "committee_daily_enabled": True}
+    choice = {"operation": "COMMITTEE_DAILY_SET", "committee_daily_enabled": enabled}
     confirmation = PersonConfirmation(
-        question=committee.DAILY_ASK,
-        words="Yes.",
+        question=DAILY_ASK,
+        words="Yes, every day." if enabled else "No, just the PM's view.",
         question_code="committee.daily",
         decision_hash=decision_hash(choice),
     )
@@ -1809,7 +1809,7 @@ def test_the_daily_committee_is_the_persons_and_the_first_use_asks_it_once(
     from alphalattice.interface.local_application.questions import relayed_question
 
     assert relayed_question("COMMITTEE_DAILY_SET", "committee.daily", None) == (
-        committee.DAILY_ASK,
+        DAILY_ASK,
         "committee.daily",
     )
     # regression (fresh-folder acceptance): a lead held the goal open for this answer; the
@@ -1823,8 +1823,7 @@ def test_the_daily_committee_is_the_persons_and_the_first_use_asks_it_once(
     )
     assert shown == [("GOAL_SHOW", str(UUID(int=7)), _CALLER)]
     goals.operate = lambda *_: {"next_requests": {"show": {}}}  # a goal that offers none
-    assert "committee daily --enabled true" in asked["ask_now"][-1]
-    request = Request(operation="COMMITTEE_DAILY_SET", committee_daily_enabled=True)
+    request = Request(operation="COMMITTEE_DAILY_SET", committee_daily_enabled=enabled)
 
     def setting(caller: str) -> dict[str, object]:
         relay = RequestProvenance(vendor="claude-code", session="s-1", relayed=True)
@@ -1848,20 +1847,39 @@ def test_the_daily_committee_is_the_persons_and_the_first_use_asks_it_once(
         store, lambda: now[0], lambda *_: {}, lambda _: now[0], {}.get, workspace=tmp_path
     )
     opened = Request(operation="GOAL_OPEN", goal_declaration=declared, change_reason="Said")
-    goal_id = app.operate(opened, "EXTERNAL_AUTOMATION")["goal_id"]
+    opening = app.operate(opened, "EXTERNAL_AUTOMATION")
+    goal_id = opening["goal_id"]
+    assert [q["words"] for q in opening["person_questions"] if q["code"] == "committee.daily"] == [
+        DAILY_ASK
+    ]
     answered = setting("HUMAN")
-    assert answered["committee_daily"] == "ON"
+    assert answered["committee_daily"] == ("ON" if enabled else "OFF")
     assert answered["next_action"] == "COMPLETE_THE_FIRST_USE_GOAL"
     assert answered["next_requests"]["goal"] == {
         "operation": "GOAL_SHOW",
         "goal_id": str(goal_id),
     }
     record = json.loads((tmp_path / committee.DAILY_PATH).read_text("utf-8"))
-    assert record["relayed_by"] == "claude-code:s-1"
-    answered = committee.daily_asked(tmp_path, goals, TASK, {"status": "EXPORTED"}, _CALLER)
+    assert (record["version"], record["enabled"], record["relayed_by"]) == (
+        1,
+        enabled,
+        "claude-code:s-1",
+    )
+    assert not any(
+        q["code"] == "committee.daily"
+        for q in app.operate(opened, "EXTERNAL_AUTOMATION").get("person_questions", [])
+    )
+    answered = committee.delivery_completed(goals, TASK, {"status": "EXPORTED"}, _CALLER)
     assert answered["next_action"] == "COMPLETE_THE_FIRST_USE_GOAL"  # asked, so the road ends
     assert answered["next_requests"] == {"goal": read}, answered  # none offered: its read
     assert committee.COMPLETE_HOW in answered["detail"], answered["detail"]
+    goals.attributed_goal = lambda _: SimpleNamespace(
+        goal_id=UUID(int=8), state="OPEN", declaration=SimpleNamespace(kind="RESEARCH")
+    )
+    for task in (TASK, "the-next-dates-task"):
+        later = committee.delivery_completed(goals, task, {"status": "EXPORTED"}, _CALLER)
+        assert later["next_action"] == "COMPLETE_THE_GOAL"
+        assert "ask_now" not in later and "person_questions" not in later
     # The review's Analyst reads are the same kind of standing answer: more than one bundle
     # asks the coded question until a relayed answer covers that many.
     from alphalattice.control.product_host.composition import evidence_review_bundles as reads
@@ -1891,6 +1909,8 @@ def test_the_daily_committee_is_the_persons_and_the_first_use_asks_it_once(
     kept = reads.set_analyst_reads(tmp_path, mode="IN_SESSION", bundles=14, relayed_by="c:s-1")
     assert (kept["analyst_reads"], kept["answered_for"]) == ("IN_SESSION", 14)
     assert "ask_now" not in reads.analyst_reads_answer(tmp_path, 14, bundle_bytes=140_000)
+    too_large = reads.analyst_reads_answer(tmp_path, 14, bundle_bytes=301_000)
+    assert set(too_large["person_questions"][0]["choices"]) == {"SUBAGENTS"}
     again = reads.analyst_reads_answer(tmp_path, 15, bundle_bytes=150_000)
     assert again["analyst_reads"] == "IN_SESSION" and "--bundles 15 " in again["ask_now"][-1]
     (tmp_path / reads.ANALYST_READS_PATH).write_text('{"mode": "SUBAGENTS"}', "utf-8")
@@ -1988,7 +2008,7 @@ def test_a_silent_member_reads_not_addressed_when_the_time_boxes_end(
         attributed_goal=lambda _: store.head(UUID(int=7)),
         operate=lambda *_: {"next_requests": {}},
     )
-    reported = committee.daily_asked(tmp_path, goals, TASK, {"status": "EXPORTED"}, _CALLER)
+    reported = committee.delivery_completed(goals, TASK, {"status": "EXPORTED"}, _CALLER)
     assert (
         reported["next_action"] == "COMPLETE_THE_GOAL" and reported["next_requests"]["goal"] == read
     )
@@ -2528,7 +2548,7 @@ def test_a_dates_delivery_carries_the_closed_floor_as_its_commentary(
         setattr(app, name, partial(getattr(host, name), app))
     names = (publication.get("publication_hash"), publication["content_hash"])
     assert names[0] == request.update_publication_hash and names[1] != names[0]
-    with patch.object(committee, "daily_asked", lambda _w, _g, _t, answer, _c: answer):
+    with patch.object(committee, "delivery_completed", lambda _g, _t, answer, _c: answer):
         exports = [
             host._delivery_export(app, replace(request, update_publication_hash=name), "HUMAN")
             for name in names

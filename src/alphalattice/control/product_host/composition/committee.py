@@ -55,13 +55,10 @@ from alphalattice.control.product_host.composition.committee_materials import (
 from alphalattice.control.product_host.composition.committee_words import (
     ALIAS_RULE,
     BELOW_FINDING,
-    COMMAND,
     COMPLETE_DATE,
     COMPLETE_FIRST_USE,
     COMPLETE_HERE,
     COMPLETE_HOW,
-    DAILY_ASK,
-    DAILY_ASK_HOW,
     DAILY_OFF,
     DAILY_VIEW,
     DAILY_WORDS,
@@ -110,7 +107,6 @@ from alphalattice.interface.local_application.native_bridge import SUBJECT_VALUE
 from alphalattice.interface.local_application.portfolio_research import (
     PortfolioResearchOperationRequest,
 )
-from alphalattice.interface.local_application.questions import person_question
 from alphalattice.interface.local_application.request_offers import bundle_command
 from alphalattice.investment.portfolio_strategy_lab.application.advancement_task import (
     ADVANCEMENT_TASK_KIND,
@@ -489,40 +485,16 @@ def _first_use_update(goals: Any, task: str) -> Any:
     return first if ran else None
 
 
-def daily_asked(
-    workspace: Path, goals: Any, task: str, answer: dict[str, object], caller: str
+def delivery_completed(
+    goals: Any, task: str, answer: dict[str, object], caller: str
 ) -> dict[str, object]:
-    """The first use's report answer, asking the daily question once while it stands unanswered.
-
-    Args:
-        workspace: The workspace root.
-        goals: The Host's goals (its first use and their store).
-        task: The reported update's Task.
-        answer: The report's answer.
-        caller: The report's caller, who reads its goal's completion.
-
-    Returns:
-        The answer, with `ask_now` (the question and its relay) on the first use's own date
-        while it stands unanswered; otherwise its goal's completion, the road's end, offered
-        whole as the goal's own read gives it.
-    """
+    """Offer the current Goal's completion beside a dated delivery."""
     shown = partial(_completion, goals, caller)
+    dated = _date_goal(goals)
+    if dated is not None:
+        return _complete(dated, answer, "COMPLETE_THE_GOAL", COMPLETE_DATE, shown)
     first = _first_use_update(goals, task)
-    if first is None:
-        return _complete(_date_goal(goals), answer, "COMPLETE_THE_GOAL", COMPLETE_DATE, shown)
-    # The question waits for the person; the goal's completion never waits for it.
-    done = _complete(first, answer, "COMPLETE_THE_FIRST_USE_GOAL", COMPLETE_FIRST_USE, shown)
-    if committee_daily(workspace) is not None:
-        return done
-    relay = (
-        f'{COMMAND} committee daily --enabled true --person-said "<their words>" '
-        "--question-code committee.daily"  # the Host takes the registered words: none retyped
-    )
-    return done | {
-        "next_action": done.get("next_action") or "ASK_THE_PERSON_ONCE",
-        "ask_now": [DAILY_ASK_HOW, DAILY_ASK, relay],
-        "person_questions": [person_question("committee.daily")],
-    }
+    return _complete(first, answer, "COMPLETE_THE_FIRST_USE_GOAL", COMPLETE_FIRST_USE, shown)
 
 
 def _set_daily(
@@ -577,7 +549,7 @@ def _first_use(store: GoalStore) -> Any:
 
 
 def _date_goal(goals: Any) -> Any:
-    """The Session's goal a date's road counts toward; the first use's ends at its daily ask."""
+    """The Session's Goal a date's road counts toward, except for the first use."""
     with suppress(ValueError):
         goal = goals.attributed_goal(REQUEST_PROVENANCE.get())
         return None if goal is None or goal.declaration.kind == "FIRST_USE" else goal

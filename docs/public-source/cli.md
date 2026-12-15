@@ -315,11 +315,23 @@ alphalattice research-update plan --package <package> --date <date> --output "<w
 
 `alphalattice network show` reads the effective control. `alphalattice network set --enabled true` and `alphalattice network set --enabled false` change it under the person's decision or a valid first-use delegation. A person's setting wins over a delegation; the operator's offline switch and a research run's offline hold win over either.
 
-For the one daily-network question, the agent relays the person's yes through `network set --enabled true` and `evidence-consent set --per-issuer 3`, using `--person-said` and `--asked` for their words and the question, and `--question-code network.daily_updates` for its code. This authorizes the stated daily updates and default SEC budget until the person says stop. `alphalattice evidence-consent show` reads the source budget; `alphalattice evidence-consent set --per-issuer 10` changes it with the required authority. Omitted `--documents` and `--bytes` retain the current total bounds; a wider budget needs the person's decision. See [network consent and revocation](privacy.md#workspace-network-and-consent).
+The first-use opening puts daily network access, who reads the Analyst bundles, and
+the daily committee choice in one `ask_now` list. Make one native question call with a
+`questions` list built from each entry's `prompt` or `prompt_zh` for the person's language.
+Keep each question's `kind` and `relay` with the lead. Use that relay with the person's
+exact words for yes, no, or their chosen reading method. For daily network access, yes uses
+`network set --enabled true` and `evidence-consent set --per-issuer 3`. No uses
+`network set --enabled false`. Both pass `--person-said` and
+`--question-code network.daily_updates`. The in-session Analyst option states
+the combined bundle size it can admit. An answered question drops out of the
+opening, and the review uses the recorded reading choice within its limits. `alphalattice evidence-consent show` reads the source budget; `alphalattice evidence-consent set --per-issuer 10` changes it with the required authority. Omitted `--documents` and `--bytes` retain the current total bounds; a wider budget needs the person's decision. See [network consent and revocation](privacy.md#workspace-network-and-consent).
 
 ## The daily committee
 
-The first use's report asks the person once whether each daily update also convenes the investment committee. The agent relays their answer with `alphalattice committee daily --enabled true` or `alphalattice committee daily --enabled false`, using `--person-said` and `--asked`. Unanswered, the setting is off. A published Daily review with the setting off offers `COMPLETE_THE_GOAL` when the Session has an open goal. Follow the offered goal read and include the portfolio manager's view in the final message. With no open goal, `GIVE_THE_PM_VIEW` delivers that view directly. While the setting is unanswered, that answer also offers the date's committee as optional. Once the person sets it off, no committee is offered: it convenes for a date only when the person asks for it (`alphalattice committee open --update <task>`). `alphalattice workspace show` reads the setting as `committee_daily`.
+The first-use opening includes the daily committee question. Its two relays use
+`alphalattice committee daily --enabled true` or `alphalattice committee daily --enabled false`,
+with `--person-said` and `--question-code committee.daily`. The report offers the
+Goal's completion. Unanswered, the setting is off. A published Daily review with the setting off offers `COMPLETE_THE_GOAL` when the Session has an open goal. Follow the offered goal read and include the portfolio manager's view in the final message. With no open goal, `GIVE_THE_PM_VIEW` delivers that view directly. While the setting is unanswered, that answer also offers the date's committee as optional. Once the person sets it off, no committee is offered: it convenes for a date only when the person asks for it (`alphalattice committee open --update <task>`). `alphalattice workspace show` reads the setting as `committee_daily`.
 
 ## Installed capabilities
 
@@ -337,7 +349,14 @@ Once a road has ended, `review continue` in its bundle directory reads the
 terminal result. If the road published a review, the command reads that exact
 review and gives its next steps.
 
-A first use asks the person's Analyst reading choice as it opens, beside its network question, for up to 512 bundles; its review asks again only if the choice is still unanswered once its bundles are ready. When a review still needs the person's Analyst reading choice, it gives the total bundle size and expected minutes in `ask_now` (code `review.analyst_reads`). In-session reading is offered for up to 300,000 bytes. Above that limit the review offers subagents only. Use the offered `alphalattice analyst-reads set` command with the chosen `--mode`, the shown `--bundles` count and question (`--asked`), `--question-code review.analyst_reads`, and the person's exact words in `--person-said`. Keep the offered `--question-id` when answering a road's question. When a summary reply accepts subagent consent for a review road, it gives the Analyst packs, their bundle list and the native invocation. Start the Analysts from that reply. If the dispatch list exceeds the summary bound, use `alphalattice answer show --file "<workspace>/output/<session>/answer.json" --section checkpoint.analyst_packs`. Replace the quoted example path with the actual path in `full_answer.file`. For in-session reading or a full reply, follow the road?s offered `road run` command or use `review continue` in the bundle directory. While the choice is pending, the road gives the same question and relay command. The answer also stands for later reviews up to that bundle count when the chosen method is offered. `alphalattice analyst-reads show` reads the standing setting.
+The first-use batch includes the Analyst reading choice for up to 512 bundles.
+A review that reaches `RELAY_FIRST_USE_ANSWERS` waits for the opening's answer.
+In-session reading fits up to 300,000 combined bytes. If the person chose it and
+their first-use review exceeds that size, give them the reason for the stop and
+keep their choice. A standalone review that needs a reading decision gives the
+bundle size and estimated minutes in `ask_now` (code `review.analyst_reads`).
+Above 300,000 bytes, such a review offers subagents.
+Use the offered `alphalattice analyst-reads set` command with the chosen `--mode`, the shown `--bundles` count and question (`--asked`), `--question-code review.analyst_reads`, and the person's exact words in `--person-said`. Keep the offered `--question-id` when answering a road's question. When a summary reply accepts subagent consent for a review road, it gives the Analyst packs, their bundle list and the native invocation. Start the Analysts from that reply. If the dispatch list exceeds the summary bound, use `alphalattice answer show --file "<workspace>/output/<session>/answer.json" --section checkpoint.analyst_packs`. Replace the quoted example path with the actual path in `full_answer.file`. For in-session reading or a full reply, follow the road?s offered `road run` command or use `review continue` in the bundle directory. While a standalone choice is pending, the road keeps its question and relay command. The answer also stands for later reviews up to that bundle count when the chosen method is offered. `alphalattice analyst-reads show` reads the standing setting.
 
 ## Waits, document limits and units
 

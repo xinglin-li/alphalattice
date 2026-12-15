@@ -3883,6 +3883,23 @@ _NOT_RECORDED: Final = (
 """What a first use of a prepared workspace says of its sentence."""
 
 
+def _held_first_use_analyst(answer: dict[str, Any]) -> None:
+    """Present the opening's standing relay as the one answer owed at this checkpoint."""
+    for part in (answer, answer.get("checkpoint") or {}):
+        for key in ("ask_now", "person_questions", "next_action", "detail"):
+            part.pop(key, None)
+        requests = part.get("next_requests") or {}
+        if (requests.get("relay") or {}).get("operation") == "ANALYST_READS_SET":
+            part["next_requests"] = {
+                key: request for key, request in requests.items() if key != "relay"
+            }
+    answer["next_action"] = "RELAY_FIRST_USE_ANSWERS"
+    answer["detail"] = (
+        "The review is waiting for the Analyst reading choice in first_use.ask_now. "
+        "Use the opening's relay for the person's answer, then run the offered command."
+    )
+
+
 def _first_use_steps(client: LocalResearchClient, args: argparse.Namespace) -> dict[str, Any]:
     """Run first use."""
     from alphalattice.interface.local_application.goals import (  # lazy: first-use orchestration
@@ -3920,7 +3937,8 @@ def _first_use_steps(client: LocalResearchClient, args: argparse.Namespace) -> d
         return {**refused, chain.name: {"steps": chain.steps}}
     asks: dict[str, Any] = {}
     session = agent_session(cli_invocation.environment())
-    roles = _CODEX_FIRST_USE_ROLES if session is not None and session[0] == "codex" else {}
+    vendor = session[0] if session is not None else "codex"
+    roles = _CODEX_FIRST_USE_ROLES if vendor == "codex" and session is not None else {}
 
     def read_opening(opened: dict[str, Any]) -> None:
         """Carry the Host's binding notice and expose an opened Goal's network question."""
@@ -3936,6 +3954,7 @@ def _first_use_steps(client: LocalResearchClient, args: argparse.Namespace) -> d
                 _FIRST_USE_ROAD,
                 chain.person_questions,
                 roles=roles,
+                vendor=vendor,
             )
         )
         _write_progress(
@@ -3943,6 +3962,7 @@ def _first_use_steps(client: LocalResearchClient, args: argparse.Namespace) -> d
                 "flow": chain.name,
                 "step": "ask_now",
                 "ask_now": asks["ask_now"],
+                "before_first_use": asks["before_first_use"],
                 "person_questions": asks["person_questions"],
             }
         )
@@ -3957,6 +3977,7 @@ def _first_use_steps(client: LocalResearchClient, args: argparse.Namespace) -> d
             _FIRST_USE_ROAD,
             chain.person_questions,
             roles=roles,
+            vendor=vendor,
         )
     road = asks["road"]
 
@@ -3999,12 +4020,15 @@ def _first_use_steps(client: LocalResearchClient, args: argparse.Namespace) -> d
                     **ended,
                     chain.name: {**answer[chain.name], **ended.get(chain.name, {})},
                 }
-                relay = offered_requests(ended).get("relay") or {}
-                if relay.get("operation") == "ANALYST_READS_SET":  # the review's own words ask it
-                    kept = [
-                        q for q in chain.person_questions if q.get("code") != ANALYST_READS_QUESTION
-                    ]
-                    answer[chain.name] |= first_use_asks(prefix, _FIRST_USE_ROAD, kept, roles=roles)
+                if (
+                    ended.get("status") == "PERSON_DECISION"
+                    and any(q["code"] == ANALYST_READS_QUESTION for q in chain.person_questions)
+                    and (offered_requests(ended).get("relay") or {}).get("operation")
+                    == "ANALYST_READS_SET"
+                ):
+                    _held_first_use_analyst(answer)
+                    if (run := answer["next_requests"].get("run")) is not None:
+                        answer["next_command"] = command(run, prefix=tuple(prefix))
                 if "next_command" in answer:
                     answer["next_command_launch"] = FIRST_USE_LAUNCH
                 return answer

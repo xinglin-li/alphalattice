@@ -1383,8 +1383,9 @@ def _sub_agents_answer(service: Any, held: dict[str, Any]) -> None:
 
 
 @pytest.mark.proves("product_host.a_lead_drives_a_review_in_three_road_runs")
+@pytest.mark.parametrize("opening", [False, True])
 def test_a_literal_follower_drives_a_first_day_review_to_its_publication(
-    host: Any, monkeypatch: pytest.MonkeyPatch
+    host: Any, monkeypatch: pytest.MonkeyPatch, opening: bool
 ) -> None:
     """A lead that only sends each answer's next requests, its readers answering keyed, reaches
     the published review with no resend and no checkpoint answered twice."""
@@ -1399,13 +1400,18 @@ def test_a_literal_follower_drives_a_first_day_review_to_its_publication(
     declaration = {
         "title": "Review",
         "objective": "The book's Evidence, reviewed.",
-        "kind": "RESEARCH",
+        "kind": "FIRST_USE" if opening else "RESEARCH",
         "criteria": [{"criterion_id": "review", "text": "The review is published."}],
     }
     token = REQUEST_PROVENANCE.set(RequestProvenance("codex", "lead-thread"))
     try:
         goal = _execute(service, "GOAL_OPEN", goal_declaration=declaration, change_reason="Review")
         assert goal["status"] == "GOAL_SAVED", goal
+        standing = next(
+            (q for q in goal.get("person_questions", []) if q["code"] == "review.analyst_reads"),
+            None,
+        )
+        assert bool(standing) is opening
         road = {**_inputs(service, "follower-analysts"), "wait_seconds": 20}
         answer = _sent(service, "ROAD_RUN", road)  # the approval `strategy-book review` sends
         seen: list[tuple[Any, ...]] = []
@@ -1423,6 +1429,9 @@ def test_a_literal_follower_drives_a_first_day_review_to_its_publication(
                 assert request["operation"] != "AGENT_ANSWER_SUBMIT", ("a resend", answer)
                 if (said := fields.get("person_confirmation")) is not None:  # the relay's template
                     fields["analyst_reads_mode"] = fields["analyst_reads_mode"] or "SUBAGENTS"
+                    if standing is not None:
+                        fields["analyst_reads_bundles"] = standing["analyst_reads_bundles"]
+                        said = {"question_code": standing["code"], "question": standing["words"]}
                     line = {**request, **fields}
                     del line["person_confirmation"]
                     words = "Use sub-agents."  # the person's own, as the CLI binds them

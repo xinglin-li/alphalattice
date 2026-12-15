@@ -789,10 +789,13 @@ class Roads:
                 )
                 question = settled[1] if settled is not None else {}
                 if (choice := question.get("choice")) is not None:
-                    decision = {
-                        "question_id": question_id,
-                        "analyst_reads": [choice, question["analyst_reads_bundles"]],
-                    }
+                    reading = (choice, question["analyst_reads_bundles"])
+                elif goal_id := state.requester.get("goal_id"):
+                    reading = self.operations.goals.first_use_analyst_reading(UUID(goal_id))
+                else:
+                    reading = None
+                if reading is not None:
+                    decision = {"question_id": question_id, "analyst_reads": list(reading)}
                     requester = state.requester
                 elif decision is not None:  # only the person's relayed answer decides it
                     assert state.checkpoint is not None

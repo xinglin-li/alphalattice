@@ -51,7 +51,6 @@ from alphalattice.interface.local_application.cli_contract import (
     command,
     outcome_of,
 )
-from alphalattice.interface.local_application.goals import FIRST_USE_ANALYST_ASK
 from alphalattice.interface.local_application.portfolio_research import (
     LocalApplicationError,
     PortfolioResearchOperationRequest,
@@ -2391,9 +2390,9 @@ def test_first_use_offers_delegated_network_before_daily_consent(tmp_path, setup
     at = steps.index("network")
     assert steps[at - 1 : at + 2] == ["plan", "network", "plan"], steps
     assert answer["first_use"]["person_questions"][0]["code"] == "network.daily_updates"
-    notice = answer["first_use"]["ask_now"][1]
-    assert "without waiting" in notice.lower()
-    assert {"Analyst", "dated", "bundles"} <= set(notice.split())
+    notice = answer["first_use"]["before_first_use"][1]
+    assert "one question tool call" in notice.lower()
+    assert "dated update" in notice
 
 
 @pytest.mark.parametrize(
@@ -2507,8 +2506,30 @@ class _RoadHost(_FirstUseHost):
                 if self.asks_analysts:
                     asked = {"question": "This review has 1 Analyst bundle.", "question_id": "q"}
                     relay = {"operation": "ANALYST_READS_SET", "person_confirmation": asked}
-                    answer = {"status": "PERSON_DECISION", "road_id": "r-1"}
-                    answer["next_requests"] = {"relay": relay}
+                    checkpoint = {
+                        "status": "PERSON_DECISION",
+                        "next_action": "ASK_THE_PERSON_ONCE",
+                        "detail": "Ask about these bundles.",
+                        "person_questions": [{"code": "review.analyst_reads", **asked}],
+                        "ask_now": [asked["question"]],
+                        "next_requests": {"relay": relay},
+                    }
+                    answer = {
+                        "status": "PERSON_DECISION",
+                        "road_id": "r-1",
+                        "checkpoint_seq": 3,
+                        "next_action": checkpoint["next_action"],
+                        "detail": checkpoint["detail"],
+                        "checkpoint": checkpoint,
+                        "next_requests": {
+                            "relay": relay,
+                            "run": {
+                                "operation": "ROAD_RUN",
+                                "road_id": "r-1",
+                                "road_checkpoint": 3,
+                            },
+                        },
+                    }
             case "RESEARCH_UPDATE_READBACK" | "ANALYST_READS" | "AGENT_BUNDLE_PREPARE":
                 answer = self.review.request(document, timeout)
             case operation if operation.startswith("EVIDENCE_"):
@@ -2567,7 +2588,7 @@ def test_one_first_use_call_carries_the_road_to_the_reviews_preparation(
     assert (answer["status"], answer["road_id"]) == ("JUDGEMENT", "r-1")
     assert answer["first_use"]["road"] and answer["first_use"]["date"]
     codes = [q["code"] for q in answer["first_use"]["person_questions"]]
-    assert codes == ["network.daily_updates", "review.analyst_reads"]
+    assert codes == ["network.daily_updates", "review.analyst_reads", "committee.daily"]
     book = {"operation": "RUN", "spec": {"strategy_package_id": "pkg-2"}}
     assert answer["first_use"]["other_packages"] == [{"strategy_package_id": "pkg-2", "book": book}]
     said = [json.loads(line) for line in capsys.readouterr().err.splitlines()]
@@ -2655,22 +2676,38 @@ def test_one_first_use_call_carries_the_road_to_the_reviews_preparation(
     held = _first_use(host, bundle_root=tmp_path / "analysts-6")
     assert held["first_use"]["stopped_at"] == "activate"
     assert not any(d["operation"] == "ROAD_RUN" for d in host.sent)
-    # Still unanswered at the review, the Analyst question is the review's own, asked once: the
-    # opening's words and relay are left out beside it, and its network question stays.
+    # The review holds for the opening's reading choice and keeps its exact resume handle.
     host = _RoadHost(tmp_path / "workspace-7")
     host.asks_analysts = True
     asked = _first_use(host, bundle_root=tmp_path / "analysts-7")
-    assert asked["status"] == "PERSON_DECISION", asked
-    assert asked["next_requests"]["relay"]["operation"] == "ANALYST_READS_SET"
-    assert [q["code"] for q in asked["first_use"]["person_questions"]] == ["network.daily_updates"]
-    said = asked["first_use"]["ask_now"]
-    assert "workbench link" in said[0] and len(said) > 1, said
-    assert not [line for line in said if "analyst-reads" in line or _WHO_READS in line]
+    assert (asked["status"], asked["next_action"]) == ("PERSON_DECISION", "RELAY_FIRST_USE_ANSWERS")
+    checkpoint = asked["checkpoint"]
+    assert not {"ask_now", "person_questions", "next_action", "detail"} & checkpoint.keys()
+    assert "relay" not in checkpoint["next_requests"] and "relay" not in asked["next_requests"]
+    command_words = shlex.split(asked["next_command"])
+    resume = command_parser().parse_args(command_words[command_words.index("road") :])
+    assert (resume.road_id, int(resume.road_checkpoint)) == (
+        asked["road_id"],
+        asked["checkpoint_seq"],
+    )
+    items = asked["first_use"]["ask_now"]
+    assert "512" in items[1]["relay"][0][0]
+    assert "--question-id" not in items[1]["relay"][0][0]
+    assert [item["kind"] for item in items] == [
+        "network.daily_updates",
+        "review.analyst_reads",
+        "committee.daily",
+    ]
+    assert "workbench link" in asked["first_use"]["before_first_use"][0]
     # An unconfirmed data issue stops the call there, with the coded question in both languages.
     stopped = _first_use(_FirstUseHost(tmp_path / "workspace-4"))
     questions = stopped["first_use"].get("person_questions", [])
-    assert [q["code"] for q in questions] == ["network.daily_updates", "review.analyst_reads"]
-    assert questions[0]["words"] in stopped["first_use"]["ask_now"]
+    assert [q["code"] for q in questions] == [
+        "network.daily_updates",
+        "review.analyst_reads",
+        "committee.daily",
+    ]
+    assert questions[0]["words"] == stopped["first_use"]["ask_now"][0]["prompt"]["title"]
     assert questions[0]["words_zh"] and questions[0]["words_zh"] != questions[0]["words"]
     assert stopped["first_use"]["stopped_at"] == "issues"
     assert "confirm:c1:retain" in stopped["next_requests"]
@@ -2681,7 +2718,6 @@ def test_one_first_use_call_carries_the_road_to_the_reviews_preparation(
 
 _PAST_ITS_BOOK = {"flow": "RUN_FORWARD", "strategy_package_id": "pkg", "status": "ACTIVE"}
 _NO_BOOK = {"flow": "RUN_FORWARD", "status": "NO_BOOK_YET"}
-_WHO_READS = FIRST_USE_ANALYST_ASK
 _JUDGED = ("status", "JUDGEMENT")
 _ROAD_CASES: dict[str, tuple[Any, ...]] = {
     # (installed intents, prepared before the goal or its bound goal, standing reading answer,
@@ -2712,7 +2748,7 @@ _ROAD_CASES: dict[str, tuple[Any, ...]] = {
     ),
     "subagents-answered-for-every-bundle": ([], False, ("SUBAGENTS", 512), _JUDGED, []),
     "answered-for-fewer": ([], False, ("SUBAGENTS", 511), _JUDGED, ["review.analyst_reads"]),
-    "answered-in-session": ([], False, ("IN_SESSION", 512), _JUDGED, ["review.analyst_reads"]),
+    "answered-in-session": ([], False, ("IN_SESSION", 512), _JUDGED, []),
 }
 """With data prepared under the first use's own goal and one intent forward, the call goes on
 through the review in its own folder; the after-preparation note, several intents and a book
@@ -2754,11 +2790,13 @@ def _take_the_road(
         assert answer["first_use"]["strategy_package_ids"] == ["pkg"], case
     codes = [q["code"] for q in answer["first_use"].get("person_questions", [])]
     if asked is not None:  # a first use after preparation opens no goal: nothing is asked
-        assert codes == (["network.daily_updates", *asked] if codes else asked), (case, codes)
+        assert codes == (
+            ["network.daily_updates", *asked, "committee.daily"] if codes else asked
+        ), (case, codes)
     said = answer["first_use"]["ask_now"]
-    relays = [line for line in said if "analyst-reads set" in line]
-    assert (_WHO_READS in said) is bool(relays) is ("review.analyst_reads" in codes), case
-    assert all("--bundles 512" in line for line in relays), (case, relays)
+    analyst = [item for item in said if item["kind"] == "review.analyst_reads"]
+    assert bool(analyst) is ("review.analyst_reads" in codes), case
+    assert all("512" in option[0] for item in analyst for option in item["relay"])
 
 
 @pytest.mark.proves("local_application.delegated_preparation_takes_offered_evidence_steps")
@@ -2850,7 +2888,7 @@ def test_a_first_use_answer_lays_out_the_whole_first_use_and_what_it_did_not_rec
         later = _first_use(host)
         assert later["next_action"] == action, later
         assert words in later["next_command"] and "PKG" in later["next_command"]
-    watch, asked = answer["first_use"]["ask_now"][:2]
+    watch, asked = answer["first_use"]["before_first_use"]
     assert "workbench link" in watch and "http://" not in watch
     assert "default budget" in asked and "retrieval model" in asked
     assert "SEC_USER_AGENT" not in asked

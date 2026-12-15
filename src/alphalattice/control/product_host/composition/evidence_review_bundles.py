@@ -42,9 +42,13 @@ from alphalattice.interface.local_application.cli_contract import (
     shell,
 )
 from alphalattice.interface.local_application.dispatcher import LocalBackgroundDispatcher
+from alphalattice.interface.local_application.goals import FIRST_USE_ANALYST_BUNDLES
 from alphalattice.interface.local_application.questions import (
     ANALYST_READS_QUESTION,
     person_question,
+)
+from alphalattice.interface.local_application.questions import (
+    ANALYST_SESSION_BYTES as ANALYST_SESSION_BYTES,
 )
 from alphalattice.kernel.identity import BLAKE3_TAG, is_blake3
 from alphalattice.oversight.chief_risk_officer.decision.book_evidence import (
@@ -804,8 +808,6 @@ ANALYST_READS_PATH: Final = Path("runtime") / "review-analyst-reads.json"
 """The person's standing answer how the lead reads a review's Analyst bundles, and the count of
 bundles it was answered for; none means never answered, and nothing stands in for it."""
 ANALYST_READS_MODES: Final = ("SUBAGENTS", "IN_SESSION")
-ANALYST_SESSION_BYTES: Final = 300_000
-"""Conservative fit from the observed 1.27 MB review taking about four session windows."""
 ANALYST_READS_WORDS: Final = {
     "SUBAGENTS": "Each pack of whole bundles goes to a fresh Analyst in its shipped role, with "
     "at most three active at once.",
@@ -955,6 +957,22 @@ def analyst_reads_answer(
         not require_choice and bundles == 1 and (fits or bundle_bytes is None)
     ):
         return answer
+    if kept == ("IN_SESSION", FIRST_USE_ANALYST_BUNDLES) and bundles <= FIRST_USE_ANALYST_BUNDLES:
+        # The opening offers a standing choice for the whole review, with this size limit.
+        # A sized offer for fewer bundles only stands while its method remains available.
+        return {
+            "status": "REFUSED",
+            "failure_code": "agent_bundle.analyst_prompt_too_large",
+            "next_action": "REPORT_ANALYST_READING_LIMIT",
+            "next_requests": {"reading": {"operation": "ANALYST_READS"}},
+            "detail": (
+                "These Analyst bundles exceed the "
+                f"{ANALYST_SESSION_BYTES:,}-byte in-session limit. "
+                "Read the saved choice and tell the person why the review stopped. "
+                "Leave the prepared bundles for them. If they request a smaller review, "
+                "start that review with the same reading choice."
+            ),
+        }
     provenance = REQUEST_PROVENANCE.get()
     if step and not (provenance and provenance.goal_id and provenance.session):
         return refused("person_confirmation.session_required")

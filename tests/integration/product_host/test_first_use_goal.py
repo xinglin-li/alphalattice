@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import json
 import os
-import shlex
 import sqlite3
 import sys
 import time
@@ -146,6 +145,7 @@ def _network(live: Any) -> bool:
 def test_a_reopened_first_use_only_asks_while_the_daily_answer_is_missing(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    from alphalattice.control.product_host.composition.committee import set_daily
     from alphalattice.control.workspace_runtime.network_access import set_network_access
     from alphalattice.interface.local_application.goals import first_use_asks
 
@@ -161,7 +161,7 @@ def test_a_reopened_first_use_only_asks_while_the_daily_answer_is_missing(
     request = Request(operation="GOAL_OPEN", goal_declaration=FIRST_USE)
     opened = app.operate(request, "HUMAN")
     retry = app.operate(request, "HUMAN")
-    codes = ["network.daily_updates", "review.analyst_reads"]
+    codes = ["network.daily_updates", "review.analyst_reads", "committee.daily"]
     assert [q["code"] for q in opened["person_questions"]] == codes
     asked = opened["person_questions"][1]  # the standing scope its relay records, both languages
     assert (
@@ -174,7 +174,9 @@ def test_a_reopened_first_use_only_asks_while_the_daily_answer_is_missing(
     set_network_access(tmp_path, enabled=True, relayed=("agent", "Yes", DAILY_NETWORK_ASK), now=now)
     answered = app.operate(request, "HUMAN")
     assert [q["code"] for q in answered["person_questions"]] == codes[1:]
-    set_analyst_reads(tmp_path, mode="SUBAGENTS", bundles=512, relayed_by=None)
+    set_analyst_reads(tmp_path, mode="IN_SESSION", bundles=512, relayed_by=None)
+    assert [q["code"] for q in app.operate(request, "HUMAN")["person_questions"]] == codes[2:]
+    set_daily(tmp_path, enabled=False, relayed_by=None)
     answered = app.operate(request, "HUMAN")
     assert answered["status"] == "REUSED_EXACT" and not answered.get("person_questions")
     # Another goal's opening, and its reuse, neither ask who reads nor read the standing answer.
@@ -182,8 +184,9 @@ def test_a_reopened_first_use_only_asks_while_the_daily_answer_is_missing(
     research = Request(operation="GOAL_OPEN", goal_declaration={**FIRST_USE, "kind": "RESEARCH"})
     for _ in range(2):
         assert not app.operate(research, "HUMAN").get("person_questions")
-    notices = first_use_asks(["alphalattice"], [], [])["ask_now"]
-    assert DAILY_NETWORK_ASK not in notices
+    batch = first_use_asks(["alphalattice"], [], [])
+    assert batch["ask_now"] == []
+    notices = batch["before_first_use"]
     assert any("default budget" in text and "retrieval model" in text for text in notices)
     assert all("delegation" not in text for text in notices)
 
@@ -224,6 +227,7 @@ def test_a_first_use_goal_lets_its_agent_take_the_first_steps_and_ends_with_them
         "network.daily_updates",
         "network.workspace_access",
         "review.analyst_reads",
+        "committee.daily",
     }
     code, set_ = command("network", "set", "--enabled", "true")
     assert code == 0 and set_["status"] == "NETWORK_ACCESS", set_
@@ -560,8 +564,13 @@ def test_the_persons_own_record_wins_over_a_first_uses_delegation(
     assert _cli(live, "evidence-consent", "show")[1]["consent"]["actor"] == "REVOKED"
 
 
+@pytest.mark.parametrize("network_yes", [True, False])
 def test_the_daily_yes_relayed_as_offered_outlives_the_first_use(
-    live: Any, monkeypatch: pytest.MonkeyPatch, setup_done: dict[str, str], tmp_path: Path
+    live: Any,
+    monkeypatch: pytest.MonkeyPatch,
+    setup_done: dict[str, str],
+    tmp_path: Path,
+    network_yes: bool,
 ) -> None:
     """Follow the first use's network, source and Analyst relays: its review then asks nothing."""
     monkeypatch.chdir(live.workspace.parent)  # isolate the Host's project discovery from dogfood
@@ -571,21 +580,47 @@ def test_the_daily_yes_relayed_as_offered_outlives_the_first_use(
     )
     first = answer["data"]
     assert answer["workbench"]["launch_url"].startswith(live.url.rstrip("/") + "/launch?key=")
-    codes = [q["code"] for q in first["first_use"]["person_questions"]]
-    assert codes == ["network.daily_updates", "review.analyst_reads"]
-    watch, _said, _asked, network_on, consent, _who, analysts = first["first_use"]["ask_now"]
-    assert "workbench link" in watch and "http://" not in watch
-    code, delegated = _cli(live, *shlex.split(network_on)[1:-6])
-    assert code == 0 and "daily_question" in delegated, delegated
-    for offered, operation in zip(
-        (network_on, consent), ("NETWORK_ACCESS_SET", "EVIDENCE_CONSENT_SET"), strict=True
+    from alphalattice.interface.local_application.goals import first_use_asks
+
+    body = first["first_use"]
+    asked = body["person_questions"]
+    codes = ["network.daily_updates", "review.analyst_reads", "committee.daily"]
+    assert [q["code"] for q in asked] == codes
+    codex = first_use_asks(["alphalattice"], [], asked, vendor="codex")
+    for batch, fields, question_field in (
+        (codex["ask_now"], {"title", "options"}, "title"),
+        (body["ask_now"], {"header", "question", "multiSelect", "options"}, "question"),
     ):
-        line = shlex.split(offered.replace("<their words>", "Yes, keep it on."))[1:]
-        assert _cli(live, *line)[0] == 0, line  # the offered line names its code itself
-        row = _json(live, "/api/activity")["items"][-1]
-        assert row["payload"]["operation"] == operation
-        question = row["person_questions"][0]
-        assert (question["code"], question["state"]) == ("network.daily_updates", "ANSWERED")
+        assert [item["kind"] for item in batch] == codes
+        assert [item["prompt"][question_field] for item in batch] == [q["words"] for q in asked]
+        assert [item["prompt_zh"][question_field] for item in batch] == [
+            q["words_zh"] for q in asked
+        ]
+        assert all(set(item["prompt"]) == fields and len(item["relay"]) == 2 for item in batch)
+    watch = body["before_first_use"][0]
+    network, analysts, committee = body["ask_now"]
+    for prompt in ("prompt", "prompt_zh"):
+        assert "300,000" in analysts[prompt]["options"][1]["label"]
+        assert "300,000" in codex["ask_now"][1][prompt]["options"][1]
+    network_on, _consent = network["relay"][0]
+    assert "workbench link" in watch and "http://" not in watch
+    code, delegated = _cli(live, *network_on[1:-6])
+    assert code == 0 and "daily_question" in delegated, delegated
+    network_words = "Yes, keep it on." if network_yes else "No, keep daily network off."
+    committee_words = "No, just the PM's view." if network_yes else "Yes, convene it."
+    for item, enabled, said in (
+        (network, network_yes, network_words),
+        (committee, not network_yes, committee_words),
+    ):
+        for offered in item["relay"][not enabled]:
+            line = [said if arg == "<their words>" else arg for arg in offered[1:]]
+            code, read = _cli(live, *line)
+            assert code == 0, (line, read)
+            row = _json(live, "/api/activity")["items"][-1]
+            question = row["person_questions"][0]
+            assert (question["code"], question["state"]) == (item["kind"], "ANSWERED")
+    standing = _cli(live, "workspace", "show")[1]["committee_daily"]
+    assert standing["committee_daily"] == ("OFF" if network_yes else "ON")
     # These are the briefing totals after the source decision, at the review's request boundary.
     request = tmp_path / "final-bundles.json"
     request.write_text(
@@ -599,18 +634,33 @@ def test_the_daily_yes_relayed_as_offered_outlives_the_first_use(
         encoding="utf-8",
     )
     review = ("request", "--file", str(request))
-    relay = analysts.replace("<SUBAGENTS or IN_SESSION>", "SUBAGENTS")
-    relay = relay.replace("<their words>", "Yes, use subagents.")
-    code, accepted = _cli(live, *shlex.split(relay)[1:])  # the opening's own relay, as offered
-    assert code == 0 and (accepted["analyst_reads"], accepted["answered_for"]) == ("SUBAGENTS", 512)
+    mode = "SUBAGENTS" if network_yes else "IN_SESSION"
+    words = "Yes, use subagents." if network_yes else "Read these here."
+    relay = [
+        words if arg == "<their words>" else arg for arg in analysts["relay"][not network_yes][0]
+    ]
+    code, accepted = _cli(live, *relay[1:])  # the opening's own relay, as offered
+    assert code == 0 and (accepted["analyst_reads"], accepted["answered_for"]) == (mode, 512)
     code, offered = _cli(live, *review)
-    assert code == 0 and offered["analyst_reads"] == "SUBAGENTS", offered
-    assert "person_questions" not in offered
+    if mode == "IN_SESSION":
+        assert (code, offered["next_action"]) == (2, "REPORT_ANALYST_READING_LIMIT"), offered
+        assert "300,000-byte" in offered["detail"]
+        assert offered["next_requests"]["reading"] == {"operation": "ANALYST_READS"}
+        assert _cli(live, "analyst-reads", "show")[1]["analyst_reads"] == mode
+    else:
+        assert code == 0 and offered["analyst_reads"] == mode, offered
+    assert "person_questions" not in offered and "ask_now" not in offered
     goal = live.operations.goals.first_use()
     assert _cli(live, "goal", "abandon", str(goal.goal_id), "--reason", "Done")[0] == 0
     day_two = network_access(live.workspace, environment={}, now=live.clock() + timedelta(days=1))
-    assert day_two.allowed and day_two.persons
-    assert _cli(live, "evidence-consent", "show")[1]["consent"]["actor"] == "HUMAN"
+    assert day_two.allowed is network_yes and day_two.persons
+    assert day_two.set_by["words"] == network_words
+    relays = [
+        e["relayed"] for e in live.operations.goals.store.attributed(goal.goal_id) if "relayed" in e
+    ]
+    assert any(r["words"] == committee_words and r["question"] == asked[2]["words"] for r in relays)
+    if network_yes:
+        assert _cli(live, "evidence-consent", "show")[1]["consent"]["actor"] == "HUMAN"
 
 
 def test_a_persons_yes_relayed_whole_completes_their_decision_once(

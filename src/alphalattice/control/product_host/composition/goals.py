@@ -1627,15 +1627,7 @@ class GoalApplication:
                 if prior.revision == 1 and prior.declaration == declaration:
                     answer = {"status": "REUSED_EXACT", **self._identity_of(prior)}
                     bound = {**answer, **self._bind(prior, session)}
-                    answered = declaration.kind == "FIRST_USE" and first_use_answered(
-                        self.workspace, self.clock
-                    )
-                    return opened_goal(
-                        bound,
-                        request.goal_declaration,
-                        daily_answered=answered,
-                        analysts_answered=self._analysts_answered(declaration),
-                    )
+                    return self._opening_questions(bound, request.goal_declaration)
                 raise ValueError("goal.already_open_revise_it")
             if (dated := undated(self.workspace, declaration, self.clock())) is not None:
                 return dict(dated)
@@ -1666,19 +1658,38 @@ class GoalApplication:
                 else {}
             ),
         }
-        analysts = self._analysts_answered(declaration)
-        return opened_goal(result, request.goal_declaration, analysts_answered=analysts)
+        return self._opening_questions(result, request.goal_declaration)
 
-    def _analysts_answered(self, declaration: GoalDeclaration) -> bool:
-        """The person's standing answer on who reads covers a first use's review: subagents,
-        offered at any size, for as many bundles as one run prepares. In-session reading, which
-        a large review does not offer, or fewer bundles leave the opening's question asked."""
-        if declaration.kind != "FIRST_USE":  # only a first use asks, so only it reads
-            return False
-        from .evidence_review_bundles import analyst_reads  # lazy: a first use's open
+    def _opening_questions(
+        self, answer: dict[str, Any], declaration: Mapping[str, Any] | None
+    ) -> dict[str, Any]:
+        """Read each opening choice from its standing owner."""
+        if (declaration or {}).get("kind") != "FIRST_USE":
+            return answer
+        from .committee import committee_daily  # lazy: a first use's open
 
-        kept = None if self.workspace is None else analyst_reads(self.workspace)
-        return kept is not None and kept[0] == "SUBAGENTS" and kept[1] >= FIRST_USE_ANALYST_BUNDLES
+        kept = self._standing_analyst_reading()
+        return opened_goal(
+            answer,
+            declaration,
+            daily_answered=first_use_answered(self.workspace, self.clock),
+            analysts_answered=kept is not None and kept[1] >= FIRST_USE_ANALYST_BUNDLES,
+            committee_answered=committee_daily(self.workspace) is not None,
+        )
+
+    def first_use_analyst_reading(self, goal_id: UUID) -> tuple[str, int] | None:
+        """A held first-use road can use the answer to the opening's full-scope question."""
+        goal = self.store.head(goal_id)
+        if goal is None or goal.declaration.kind != "FIRST_USE":
+            return None
+        kept = self._standing_analyst_reading()
+        return kept if kept is not None and kept[1] == FIRST_USE_ANALYST_BUNDLES else None
+
+    def _standing_analyst_reading(self) -> tuple[str, int] | None:
+        """The Analyst setting owner reads the person's recorded choice."""
+        from .evidence_review_bundles import analyst_reads  # lazy: the first-use reading choice
+
+        return analyst_reads(self.workspace)
 
     def _bind(self, goal: Goal, session: GoalSession | None) -> dict[str, Any]:
         if session is None:
