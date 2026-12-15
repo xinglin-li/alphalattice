@@ -61,14 +61,14 @@ def _assert_factor_manifest_digest(monkeypatch):
     from alphalattice.capabilities.domain_contracts.bounded_memo import stage_digests
     from alphalattice.control.product_host.research_authoring import factor_inputs
 
-    original = factor_inputs.canonical_hash
+    original = factor_inputs.stage_canonical_digest
     seen = []
 
     def counted(payload):
         seen.append(payload["panel_snapshot_hash"])
         return original(payload)
 
-    monkeypatch.setattr(factor_inputs, "canonical_hash", counted)
+    monkeypatch.setattr(factor_inputs, "stage_canonical_digest", counted)
     with stage_digests():
         bundle = FactorInputBundle.create(
             panel_snapshot_hash=fixture_digest("input panel"),

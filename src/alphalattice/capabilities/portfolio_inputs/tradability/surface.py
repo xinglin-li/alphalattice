@@ -21,6 +21,7 @@ from alphalattice.capabilities.domain_contracts.arrow_identity import (
     canonical_row_hashes,
     utf8_value_hashes,
 )
+from alphalattice.capabilities.domain_contracts.sealing import scoped_payload_digest
 from alphalattice.capabilities.domain_contracts.spans import span, spanned
 from alphalattice.control.observation_runtime.telemetry.progress import WorkProgressUpdate
 from alphalattice.control.workspace_runtime.artifacts import (
@@ -466,7 +467,10 @@ class TradabilityArtifactStore:
         self._require_hash(content_hash)
         identity = dict(payload)
         identity.pop(identity_field)
-        if canonical_hash(identity) != content_hash:
+        if (
+            scoped_payload_digest(identity, identity_field, content_hash, digest=canonical_hash)
+            != content_hash
+        ):
             raise TradabilitySurfaceError("data_tradability.json_identity_invalid")
         content = canonical_json(payload).encode("utf-8")
         target = self._path(category, content_hash, "json")

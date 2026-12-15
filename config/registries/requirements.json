@@ -9,6 +9,12 @@
       "layer": "unit",
       "seconds": 1
     },
+    "alpha_modeling.a_keys_arrays_are_hashed_once_per_distinct_content": {
+      "description": "A key's arrays are hashed once per distinct content, and every array keeps the hash it would have alone.",
+      "owner": "alphalattice.capabilities.alpha_modeling",
+      "layer": "unit",
+      "seconds": 1
+    },
     "alpha_modeling.every_declared_model_keeps_the_adapter_contract": {
       "description": "Every Alpha model the entry points declare loads to an adapter with a BLAKE3 numerical binding that a catalog installs.",
       "owner": "alphalattice.capabilities.alpha_modeling",
@@ -5119,6 +5125,12 @@
       "layer": "integration",
       "seconds": 10,
       "lower_layer": "It needs a real kept worker process and the bell shared with it across processes, which no in-process unit holds."
+    },
+    "task_control.a_task_contract_is_hashed_once_per_execution": {
+      "description": "A Task's contract sealed by its runner and validated in one of its stages is hashed once, in the execution's holder both share.",
+      "owner": "alphalattice.control.task_control",
+      "layer": "unit",
+      "seconds": 1
     },
     "task_control.a_task_phase_proves_inside_its_runs_proofs": {
       "description": "If a Task phase opened the verification center's scope apart from the run it was given, the run's Tasks would share no proof and each phase would prove its bodies again.",

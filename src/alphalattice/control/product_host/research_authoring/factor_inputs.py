@@ -20,7 +20,10 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from alphalattice.capabilities.data.errors import DataError
-from alphalattice.capabilities.domain_contracts.bounded_memo import stage_digest
+from alphalattice.capabilities.domain_contracts.bounded_memo import (
+    stage_canonical_digest,
+    stage_digest,
+)
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
 from alphalattice.capabilities.domain_contracts.persistence import replace_with_retry
 from alphalattice.capabilities.domain_contracts.spans import spanned
@@ -38,7 +41,10 @@ from alphalattice.control.product_host.storage.retention import require_availabl
 from alphalattice.control.task_control.scratch import own_task_scratch, task_scratch_directory
 from alphalattice.control.task_control.upgrade import RETIRED_DIRECTORY, set_aside
 from alphalattice.control.workspace_runtime.artifacts import ArtifactResolver
-from alphalattice.control.workspace_runtime.content_store import staging_directory
+from alphalattice.control.workspace_runtime.content_store import (
+    staging_directory,
+    verified_source_value,
+)
 from alphalattice.control.workspace_runtime.database import open_workspace_database
 from alphalattice.control.workspace_runtime.mutation_gate import WorkspaceMutationGate
 from alphalattice.control.workspace_runtime.verified_facts import (
@@ -434,7 +440,7 @@ class FactorInputBundle(BaseModel):  # type: ignore[misc]
             payload["files"] = [
                 item for item in payload["files"] if item[0] != "market-data.duckdb"
             ]
-        return str(canonical_hash(payload))
+        return str(stage_canonical_digest(payload))
 
     @model_validator(mode="after")  # type: ignore[untyped-decorator]
     def validate_identity(self) -> Self:
@@ -537,13 +543,27 @@ def read_factor_bundle(
     inputs = _inputs_root(workspace, binding_hash)
     root = confined(inputs, blake3_filename(binding_hash))
     manifest = confined(root, "manifest.json")
+
+    def _manifest() -> tuple[bytes, FactorInputBundle]:
+        # The bytes the bundle is validated from are the bytes handed back for the input door's
+        # check: one read, under the verification center's observation of the manifest.
+        document = manifest.read_bytes()
+        return document, FactorInputBundle.model_validate_json(document)
+
+    # Read and validated once per content through the verification center's record
+    # (FileDigestTrust.identity): a later read of the same manifest takes the kept pair, a
+    # replaced file is read again, and full proof reads the current bytes (EV2).
     try:
-        manifest_bytes = manifest.read_bytes()
+        manifest_bytes, bundle = verified_source_value(
+            ("factor-bundle-manifest-v2", binding_hash),
+            (manifest,),
+            _manifest,
+            nbytes=lambda held: len(held[0]),
+        )
     except FileNotFoundError as error:
         raise FileNotFoundError(
             error.errno, error.strerror, str(_reported_path(manifest))
         ) from error
-    bundle = FactorInputBundle.model_validate_json(manifest_bytes)
     if bundle.binding_hash != binding_hash:
         raise AuthoringError("research_experiment.input_manifest_identity_mismatch")
     selection = bundle.market_selection
@@ -571,8 +591,19 @@ def read_factor_bundle(
                 require_available_input(workspace, _released_name(inputs, database))
                 raise AuthoringError("research_experiment.input_database_unavailable")
         targets = {name: confined(source, name) for name, _expected in bundle.files}
-        _verify_sealed_files(bundle, targets, database)
-    return cast(FactorInputBundle, bundle)
+        # The bundle's sealed bytes are proved once per content through the verification
+        # center's file-fact record: a later read, in any process, answers from it while every
+        # source keeps its stamp; a replaced or changed source, or full proof, proves them again
+        # (EV2). The key holds every seal the proof compares against, each member's and the
+        # pooled database's, not the logical binding alone: a v3 binding omits the engine
+        # file's seal.
+        verified_source_value(
+            ("factor-bundle-sealed-files-v2", bundle.files, bundle.database_snapshot_hash),
+            (*targets.values(), *((database,) if database is not None else ())),
+            lambda: _verify_sealed_files(bundle, targets, database),
+            nbytes=0,
+        )
+    return bundle
 
 
 def _verify_sealed_files(

@@ -52,6 +52,7 @@ from alphalattice.control.product_host.research_authoring.factor_inputs import (
 )
 from alphalattice.control.task_control.queue import write_queue_setting
 from alphalattice.control.task_control.registry import TaskQueueFull
+from alphalattice.control.workspace_runtime.content_store import full_content_proof
 from alphalattice.foundation.data_layer import create_data_root
 from alphalattice.foundation.data_layer.log import COMMIT_TIMER, HostLog
 from alphalattice.foundation.data_layer.upgrade import Family, UpgradeRunner
@@ -3008,7 +3009,9 @@ def test_binding_refuses_a_corrupt_copy_a_changed_source_and_a_tampered_kept_bod
     changed["safe_summary"] = {}
     kept.write_text(json.dumps(changed), encoding="utf-8")
     try:
-        with pytest.raises(AuthoringError, match="input_file_tampered"):
+        # A body rewritten in place keeps its file's identity: the verification center's full
+        # proof reads its current bytes and refuses them (FileDigestTrust.identity, EV2).
+        with full_content_proof(), pytest.raises(AuthoringError, match="input_file_tampered"):
             read_factor_bundle(workspace, binding.binding_hash)
         other = tmp_path / "other"
         other.mkdir()
@@ -3017,6 +3020,18 @@ def test_binding_refuses_a_corrupt_copy_a_changed_source_and_a_tampered_kept_bod
             bind_factor_inputs(**{**bind, "workspace": other})
     finally:
         kept.write_bytes(poisoned)
+    assert read_factor_bundle(workspace, binding.binding_hash) == enhanced
+    # A body replaced by another file is a new identity: the next ordinary read proves it again
+    # and refuses it.
+    replacement = kept.with_name(kept.name + ".replacement")
+    replacement.write_text(json.dumps(changed), encoding="utf-8")
+    os.replace(replacement, kept)
+    try:
+        with pytest.raises(AuthoringError, match="input_file_tampered"):
+            read_factor_bundle(workspace, binding.binding_hash)
+    finally:
+        replacement.write_bytes(poisoned)
+        os.replace(replacement, kept)
     assert read_factor_bundle(workspace, binding.binding_hash) == enhanced
 
 
@@ -3324,7 +3339,22 @@ def test_a_capacity_block_reopens_the_same_study_only_after_capacity_is_restored
         )
         saved = held.read_bytes()
         try:
+            # Rewritten in place, the input keeps its file's identity: the verification center's
+            # full proof reads its current bytes and refuses them (FileDigestTrust.identity, EV2).
             held.write_bytes(b"{}")
+            with (
+                full_content_proof(),
+                pytest.raises(AuthoringError, match="input_file_tampered"),
+            ):
+                read_factor_bundle(inputs, controls["input_binding_hash"])
+        finally:
+            held.write_bytes(saved)
+        # Replaced by another file, the input is a new identity: the recovery's ordinary read
+        # proves it again and refuses it.
+        replacement = held.with_name(held.name + ".replacement")
+        try:
+            replacement.write_bytes(b"{}")
+            os.replace(replacement, held)
             changed = _json(live, "/api/recover", method="POST", payload=recover)
             assert changed["disposition"] == "REFUSED", changed
             assert "input_file_tampered" in changed["failure_code"], changed
@@ -3332,7 +3362,8 @@ def test_a_capacity_block_reopens_the_same_study_only_after_capacity_is_restored
             assert still["task_record_hash"] == view["task_record_hash"]
             assert still["stages"] == view["stages"]
         finally:
-            held.write_bytes(saved)
+            replacement.write_bytes(saved)
+            os.replace(replacement, held)
         resumed = _json(live, "/api/recover", method="POST", payload=recover)
         assert resumed["resumed_task_ids"] == [task], resumed
         live.dispatcher.drain_for_tests()

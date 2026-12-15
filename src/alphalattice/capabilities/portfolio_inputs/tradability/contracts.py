@@ -13,7 +13,10 @@ from alphalattice.capabilities.causal_inputs.contracts import (
     CausalInputAuthority,
 )
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
-from alphalattice.capabilities.domain_contracts.sealing import seal_model_from_dump
+from alphalattice.capabilities.domain_contracts.sealing import (
+    scoped_model_digest,
+    seal_model_from_dump,
+)
 from alphalattice.kernel.identity import BLAKE3_PATTERN
 
 Hash = str
@@ -515,7 +518,8 @@ def _validate_common_surface(
 
 
 def _validate_hash(model: BaseModel, field: str) -> None:
-    if getattr(model, field) != canonical_hash(model.model_dump(mode="json", exclude={field})):
+    # Its seal's slot answers the same canonical payload in the stage, with no second hash.
+    if getattr(model, field) != scoped_model_digest(model, field, digest=canonical_hash):
         raise ValueError(f"data_tradability.{model.__class__.__name__}_identity_invalid")
 
 

@@ -164,10 +164,6 @@ def alpha_feature_catalog_binding_hash(
     )
 
 
-def _array_hash(value: npt.NDArray[np.generic]) -> str:
-    return alpha_model_array_content_hash(value)
-
-
 def _row_axis_hash(sessions: Sequence[date], listings: Sequence[str]) -> str:
     if len(sessions) != len(listings):
         raise AlphaTrainingInputAuthorityError("ROW_AXIS_AUTHORITY_MISMATCH")
@@ -281,10 +277,10 @@ def build_alpha_training_input_binding(
         ordered_feature_ids=ordered_feature_ids,
         feature_context_hash=feature_context_hash,
     )
-    training_feature_values_hash = _array_hash(training_features)
-    prediction_feature_values_hash = _array_hash(prediction_features)
-    training_target_values_hash = _array_hash(training_targets)
-    prediction_target_values_hash = _array_hash(prediction_targets)
+    training_feature_values_hash = alpha_model_array_content_hash(training_features)
+    prediction_feature_values_hash = alpha_model_array_content_hash(prediction_features)
+    training_target_values_hash = alpha_model_array_content_hash(training_targets)
+    prediction_target_values_hash = alpha_model_array_content_hash(prediction_targets)
     target_value_hash = canonical_hash((training_target_values_hash, prediction_target_values_hash))
     values = {
         "scope": scope,
@@ -308,8 +304,8 @@ def build_alpha_training_input_binding(
             row_provenance=(training_outcome_row_hashes, prediction_outcome_row_hashes),
             value_hash=canonical_hash(
                 (
-                    _array_hash(training_economic_returns),
-                    _array_hash(prediction_economic_returns),
+                    alpha_model_array_content_hash(training_economic_returns),
+                    alpha_model_array_content_hash(prediction_economic_returns),
                 )
             ),
         ),
@@ -331,8 +327,8 @@ def build_alpha_training_input_binding(
         "ordered_feature_ids": ordered_feature_ids,
         "training_row_axis_hash": training_axis_hash,
         "prediction_row_axis_hash": prediction_axis_hash,
-        "training_mask_hash": _array_hash(training_mask),
-        "prediction_mask_hash": _array_hash(prediction_mask),
+        "training_mask_hash": alpha_model_array_content_hash(training_mask),
+        "prediction_mask_hash": alpha_model_array_content_hash(prediction_mask),
         "training_cutoff": training_cutoff,
         "outcome_maturity_session": outcome_maturity_session,
         "prediction_anchor": prediction_anchor,
@@ -451,15 +447,17 @@ def bind_alpha_model_inputs(
         raise AlphaTrainingInputAuthorityError("TARGET_AUTHORITY_MISMATCH")
     if binding.ordered_feature_ids != ordered_feature_ids:
         raise AlphaTrainingInputAuthorityError("FEATURE_AXIS_AUTHORITY_MISMATCH")
-    if binding.training_feature_values_hash != _array_hash(
+    if binding.training_feature_values_hash != alpha_model_array_content_hash(
         training_features
-    ) or binding.prediction_feature_values_hash != _array_hash(prediction_features):
+    ) or binding.prediction_feature_values_hash != alpha_model_array_content_hash(
+        prediction_features
+    ):
         raise AlphaTrainingInputAuthorityError("FEATURE_AXIS_AUTHORITY_MISMATCH")
-    if binding.training_target_values_hash != _array_hash(training_targets):
+    if binding.training_target_values_hash != alpha_model_array_content_hash(training_targets):
         raise AlphaTrainingInputAuthorityError("TARGET_AUTHORITY_MISMATCH")
-    if binding.training_mask_hash != _array_hash(
+    if binding.training_mask_hash != alpha_model_array_content_hash(
         training_mask
-    ) or binding.prediction_mask_hash != _array_hash(prediction_mask):
+    ) or binding.prediction_mask_hash != alpha_model_array_content_hash(prediction_mask):
         raise AlphaTrainingInputAuthorityError("ROW_AXIS_AUTHORITY_MISMATCH")
     admitted_training = np.asarray(training_features[training_mask], dtype=np.float64)
     admitted_targets = np.asarray(training_targets[training_mask], dtype=np.float64)

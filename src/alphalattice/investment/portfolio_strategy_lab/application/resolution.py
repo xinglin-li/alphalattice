@@ -16,6 +16,7 @@ from typing import Any, Final, Protocol
 import numpy as np
 import numpy.typing as npt
 
+from alphalattice.capabilities.domain_contracts.bounded_memo import stage_canonical_digest
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
 from alphalattice.capabilities.domain_contracts.identity_successors import recorded_origin
 from alphalattice.capabilities.domain_contracts.source_identity import (
@@ -220,16 +221,16 @@ class ResolvedPortfolioAuthorities:
     def authorities_hash(self) -> str:
         """One identity over every authority a RUN must resolve to the same values."""
         return str(
-            canonical_hash(
+            stage_canonical_digest(
                 {
                     "coverage_hash": self.coverage.coverage_hash,
-                    "candidate_sessions_hash": canonical_hash(
+                    "candidate_sessions_hash": stage_canonical_digest(
                         tuple(value.isoformat() for value in self.candidate_sessions)
                     ),
                     "candidate_session_count": len(self.candidate_sessions),
                     "candidate_first": self.candidate_sessions[0].isoformat(),
                     "candidate_last": self.candidate_sessions[-1].isoformat(),
-                    "ordered_listing_ids_hash": canonical_hash(self.ordered_listing_ids),
+                    "ordered_listing_ids_hash": stage_canonical_digest(self.ordered_listing_ids),
                     "eligible_count": self.eligible_count,
                     "strategy_package_hash": self.strategy_package_hash,
                     "score_source_mode": self.score_source_mode,
@@ -429,8 +430,10 @@ class PortfolioResearchCompiler:
             tradability_decision_hash=authorities.tradability_decision_hash,
             execution_outcome_manifest_hash=authorities.execution_outcome_manifest_hash,
             public_path_source_hash=authorities.public_path_source_hash,
-            formation_sessions_hash=canonical_hash(tuple(value.isoformat() for value in sessions)),
-            ordered_listing_ids_hash=canonical_hash(listings),
+            formation_sessions_hash=stage_canonical_digest(
+                tuple(value.isoformat() for value in sessions)
+            ),
+            ordered_listing_ids_hash=stage_canonical_digest(listings),
             formation_start=sessions[0],
             formation_end=sessions[-1],
             formation_count=len(sessions),

@@ -49,7 +49,7 @@ from uuid import uuid4
 
 import duckdb
 
-from alphalattice.capabilities.domain_contracts.bounded_memo import BoundedMemo
+from alphalattice.capabilities.domain_contracts.bounded_memo import FULL_PROOF, BoundedMemo
 from alphalattice.capabilities.domain_contracts.domain.errors import (
     WorkspaceConflictError,
     WorkspaceSecurityError,
@@ -100,9 +100,7 @@ _SCRUB_STARTED = '"scrub-start-v1"'
 _SCRUB_CHECKED = '"scrub-checked-v1"'
 _SCRUB_DISCARDED = '"scrub-discard-v1"'
 _CONTENT_KIND = "\x00content-v2:"
-_FULL_PROOF: ContextVar[BoundedMemo[tuple[object, ...], object] | None] = ContextVar(
-    "content_store_full_proof", default=None
-)
+_FULL_PROOF = FULL_PROOF
 """Open inside ``full_content_proof()``: what a proof has shown, shared by its reads."""
 _FILE_OBSERVATIONS: ContextVar[BoundedMemo[str, Stamp] | None] = ContextVar(
     "verified_file_observations", default=None

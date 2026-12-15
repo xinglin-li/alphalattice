@@ -15,6 +15,7 @@ import numpy.typing as npt
 import pyarrow as pa
 import yaml  # type: ignore[import-untyped]
 
+from alphalattice.capabilities.domain_contracts.bounded_memo import stage_canonical_digest
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
 from alphalattice.capabilities.domain_contracts.project_layout import resolve_playpen_root
 from alphalattice.capabilities.portfolio_backtesting.clocks import EveryFormationClock
@@ -734,10 +735,10 @@ def prepare_portfolio_market_inputs(
     if local_qa is not None and (
         local_qa.binding.input_binding_hash != source.input_binding_hash
         or local_qa.binding.formation_sessions != sessions
-        or local_qa.binding.listing_axis_hash != canonical_hash(listings)
+        or local_qa.binding.listing_axis_hash != stage_canonical_digest(listings)
         or local_qa.binding.method_recipe_hash != seal.method_bound.recipe_hash
         or local_qa.binding.source_rows_hash
-        != canonical_hash(local_qa.rows["row_hash"].to_pylist())
+        != stage_canonical_digest(local_qa.rows["row_hash"].to_pylist())
     ):
         raise AuthoringError("portfolio_research.local_qa_outcome_binding_mismatch")
     panel_resolver = ArtifactResolver(artifact_root)

@@ -19,6 +19,7 @@ from typing import Final, Literal, Self
 import numpy as np
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from alphalattice.capabilities.domain_contracts.bounded_memo import stage_canonical_digest
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
 from alphalattice.capabilities.domain_contracts.sealing import (
     scoped_model_digest,
@@ -826,7 +827,7 @@ class PortfolioExecutionLedger(_Contract):
         for name in LEDGER_LEGACY_OPTIONAL_FIELDS:
             if getattr(self, name) is None:
                 identity.pop(name)
-        if self.ledger_hash != canonical_hash(identity):
+        if self.ledger_hash != stage_canonical_digest(identity):
             raise PortfolioApplicationError("portfolio_application.ledger_identity_invalid")
         return self
 
@@ -899,7 +900,7 @@ class PortfolioEconomicLedger(_Contract):
             )
         if estimated and not np.isfinite(self.benchmark_beta):
             raise PortfolioApplicationError("portfolio_application.economic_values_invalid")
-        if self.economic_ledger_hash != canonical_hash(
+        if self.economic_ledger_hash != stage_canonical_digest(
             self.model_dump(mode="json", exclude={"economic_ledger_hash"})
         ):
             raise PortfolioApplicationError("portfolio_application.economic_identity_invalid")
@@ -1016,7 +1017,7 @@ class PortfolioSupportCoverage(_Contract):
         identity = cls.model_construct(**values, coverage_hash="0" * 64).model_dump(
             mode="json", exclude={"coverage_hash"}
         )
-        return cls(**identity, coverage_hash=canonical_hash(identity))
+        return cls(**identity, coverage_hash=stage_canonical_digest(identity))
 
     @model_validator(mode="after")  # type: ignore[untyped-decorator]
     def validate_identity(self) -> Self:
@@ -1044,7 +1045,7 @@ class PortfolioSupportCoverage(_Contract):
             raise PortfolioApplicationError(
                 "portfolio_application.common_watermark_not_the_owner_intersection"
             )
-        if self.coverage_hash != canonical_hash(
+        if self.coverage_hash != stage_canonical_digest(
             self.model_dump(mode="json", exclude={"coverage_hash"})
         ):
             raise PortfolioApplicationError("portfolio_application.coverage_identity_invalid")
@@ -1304,7 +1305,7 @@ class PortfolioBenchmarkComparison(_Contract):
         identity = cls.model_construct(**values, comparison_hash="0" * 64).model_dump(
             mode="json", exclude={"comparison_hash"}
         )
-        return cls(**identity, comparison_hash=canonical_hash(identity))
+        return cls(**identity, comparison_hash=stage_canonical_digest(identity))
 
     @model_validator(mode="after")  # type: ignore[untyped-decorator]
     def validate_identity(self) -> Self:
@@ -1327,7 +1328,7 @@ class PortfolioBenchmarkComparison(_Contract):
             raise PortfolioApplicationError("portfolio_application.benchmark_axis_invalid")
         if not all(np.isfinite(value) for value in self.primary_simple_returns):
             raise PortfolioApplicationError("portfolio_application.benchmark_values_invalid")
-        if self.comparison_hash != canonical_hash(
+        if self.comparison_hash != stage_canonical_digest(
             self.model_dump(mode="json", exclude={"comparison_hash"})
         ):
             raise PortfolioApplicationError("portfolio_application.benchmark_identity_invalid")
@@ -1828,7 +1829,7 @@ class PortfolioPlanPreview(BaseModel):  # type: ignore[misc]
         identity = cls.model_construct(**values, preview_hash="0" * 64).model_dump(
             mode="json", exclude={"preview_hash"}
         )
-        return cls(**identity, preview_hash=canonical_hash(identity))
+        return cls(**identity, preview_hash=stage_canonical_digest(identity))
 
     @model_validator(mode="after")  # type: ignore[untyped-decorator]
     def validate_identity(self) -> Self:
@@ -1884,7 +1885,7 @@ class PortfolioPlanPreview(BaseModel):  # type: ignore[misc]
                 raise ValueError("portfolio_application.plan_ledger_after_watermark")
             if count > self.coverage.common_session_count:
                 raise ValueError("portfolio_application.plan_ledger_exceeds_watermark")
-        if self.preview_hash != canonical_hash(
+        if self.preview_hash != stage_canonical_digest(
             self.model_dump(mode="json", exclude={"preview_hash"})
         ):
             raise ValueError("portfolio_application.plan_preview_identity_invalid")

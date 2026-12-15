@@ -36,6 +36,7 @@ from typing import Literal, Self
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from alphalattice.capabilities.domain_contracts.bounded_memo import stage_canonical_digest
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
 from alphalattice.capabilities.domain_contracts.sealing import seal_model_from_dump
 from alphalattice.kernel.identity import BLAKE3_PATTERN
@@ -118,7 +119,7 @@ def ordered_session_axis_hash(sessions: tuple[date, ...]) -> str:
     if any(later <= earlier for earlier, later in pairwise(sessions)):
         raise AdvancementError("portfolio_advancement.session_axis_not_strictly_increasing")
     return str(
-        canonical_hash(
+        stage_canonical_digest(
             {
                 "kind": "OrderedSessionAxis",
                 "sessions": [value.isoformat() for value in sessions],
@@ -131,7 +132,7 @@ def ordered_listing_axis_hash(listings: tuple[str, ...]) -> str:
     """Content identity of an exact ordered listing axis, order included."""
     if len(set(listings)) != len(listings):
         raise AdvancementError("portfolio_advancement.listing_axis_duplicated")
-    return str(canonical_hash({"kind": "OrderedListingAxis", "listings": list(listings)}))
+    return str(stage_canonical_digest({"kind": "OrderedListingAxis", "listings": list(listings)}))
 
 
 class LaneCoverage(_Contract):

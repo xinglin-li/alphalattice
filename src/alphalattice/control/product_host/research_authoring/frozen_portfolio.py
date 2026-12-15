@@ -12,6 +12,7 @@ import numpy as np
 import numpy.typing as npt
 from pydantic import BaseModel, ConfigDict, Field
 
+from alphalattice.capabilities.domain_contracts.bounded_memo import stage_canonical_digest
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
 from alphalattice.capabilities.domain_contracts.spans import spanned
 from alphalattice.capabilities.quant.sector_history import SectorHistory
@@ -368,12 +369,12 @@ def prepare_frozen_portfolio_authority(
     qa = LocalQAOutcomeBinding.create(
         input_binding_hash=request.input_binding_hash,
         method_recipe_hash=build_one_session_recipe().recipe_hash,
-        source_rows_hash=canonical_hash(qa_rows["row_hash"].to_pylist()),
+        source_rows_hash=stage_canonical_digest(qa_rows["row_hash"].to_pylist()),
         returns_hash=tagged_blake3(
             identity_blake3(np.ascontiguousarray(qa_returns, dtype="<f8").tobytes())
         ),
         formation_sessions=sessions,
-        listing_axis_hash=canonical_hash(listings),
+        listing_axis_hash=stage_canonical_digest(listings),
         through=bundle.sessions[-1],
     )
     positions = {day: i for i, day in enumerate(primary.formation_sessions)}

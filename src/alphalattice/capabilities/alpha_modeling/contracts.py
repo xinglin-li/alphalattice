@@ -11,7 +11,10 @@ import numpy.typing as npt
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
-from alphalattice.capabilities.domain_contracts.sealing import scoped_model_digest
+from alphalattice.capabilities.domain_contracts.sealing import (
+    scoped_model_digest,
+    seal_payload_digest,
+)
 from alphalattice.kernel.identity import BLAKE3_PATTERN, integrity_blake3, is_blake3, tagged_blake3
 
 type FloatArray = npt.NDArray[np.float64]
@@ -34,6 +37,47 @@ def alpha_model_array_content_hash(value: npt.NDArray[np.generic]) -> str:
     digest.update(repr(contiguous.shape).encode("ascii"))
     digest.update(memoryview(contiguous).cast("B"))
     return tagged_blake3(digest)
+
+
+def _same_content(left: npt.NDArray[np.generic], right: npt.NDArray[np.generic]) -> bool:
+    """Whether two arrays hold the same dtype, shape and value bytes, copying neither.
+
+    The values compare as unsigned integers of their item size, a view whatever the strides, so
+    a NaN equals its own bit pattern and 0.0 differs from -0.0, as the bytes do. Only the
+    comparison's own result is allocated, and it is freed when this returns."""
+    if left.dtype.str != right.dtype.str or left.shape != right.shape:
+        return False
+    try:  # NumPy names an unsigned integer for every numeric item size it views as bits
+        bits = None if left.dtype.kind in "OV" else np.dtype(f"u{left.dtype.itemsize}")
+    except TypeError:
+        bits = None
+    if bits is not None:
+        return bool(np.array_equal(left.view(bits), right.view(bits)))
+    return bool(  # another item size: one comparison's scratch copies, freed on return
+        memoryview(np.ascontiguousarray(left)).cast("B")
+        == memoryview(np.ascontiguousarray(right)).cast("B")
+    )
+
+
+def alpha_model_array_content_hashes(
+    values: tuple[npt.NDArray[np.generic], ...],
+) -> tuple[str, ...]:
+    """Each array's `alpha_model_array_content_hash`, computed once per distinct content.
+
+    Arrays of one key can hold equal bytes (a column that repeats another): a later one takes the
+    earlier one's hash after a byte comparison, which reads no more than the hash would. The
+    caller's arrays are kept as given, never copied: each digest's contiguous scratch is freed
+    when its hash returns, as the single hash's is.
+    """
+    held: list[tuple[npt.NDArray[np.generic], str]] = []
+    hashes = []
+    for value in values:
+        found = next((digest for earlier, digest in held if _same_content(earlier, value)), None)
+        if found is None:
+            found = alpha_model_array_content_hash(value)
+            held.append((value, found))
+        hashes.append(found)
+    return tuple(hashes)
 
 
 class _Contract(BaseModel):  # type: ignore[misc]
@@ -568,13 +612,16 @@ class AlphaEstimatorContent(_Contract):
         Raises:
             ValueError: A declared field or canonical contract invariant is invalid.
         """
-        values = {
+        values: dict[str, object] = {
             "adapter_id": adapter_id,
             "content_format_id": content_format_id,
             "ordered_feature_ids": ordered_feature_ids,
             "payload": dict(payload),
         }
-        return cls(**values, content_hash=canonical_hash(values))
+        # Sealed in the slot its validator proves from: the stage hashes the content once.
+        # The caller's values are kept as given; the identity is their canonical digest.
+        identity = seal_payload_digest("content_hash", values, digest=canonical_hash)
+        return cls(**values, content_hash=identity)
 
     @model_validator(mode="after")  # type: ignore[untyped-decorator]
     def validate_identity(self) -> Self:

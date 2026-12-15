@@ -1,0 +1,125 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "alpha_research.campaign_decision_policy",
+   "predecessor": "blake3:03334fa52077ab34c9f8c79f3faf6923fae4687a02146b86b20f0d10af6673d4",
+   "successor": "blake3:e47350e84a01d065698f3ffa40f84240b5b785314e23389d365187a9382dab26",
+   "change": "Each established result is now verified once through the verification center",
+   "reason": "The development replay reads ALL EQUAL over 47,380 records, 11 families and the keyed file seals"
+  },
+  {
+   "role": "alpha_research.model_lifecycle_replay",
+   "predecessor": "blake3:fa7d9ab49470aa4e68af43a8532ecdd9fd0bcaead0f5de7deed2936f4f843aa5",
+   "successor": "blake3:b749b6b8289a525d886e083d45b2281e9295b2e379cde6babbd99ad24abf6bd6",
+   "change": "Each established result is now verified once through the verification center",
+   "reason": "The development replay reads ALL EQUAL over 47,380 records, 11 families and the keyed file seals"
+  },
+  {
+   "role": "alpha_research.return_unit_capability",
+   "predecessor": "blake3:007f8d6c813d82e7e4e693e092c272bb80b18fac3cf98c927f9fe9f0731eb349",
+   "successor": "blake3:ccc1f87b586e514226777a92636b814f69a226e22b09a18b07f561f911301a47",
+   "change": "Each established result is now verified once through the verification center",
+   "reason": "The development replay reads ALL EQUAL over 47,380 records, 11 families and the keyed file seals"
+  },
+  {
+   "role": "portfolio_strategy_lab.public_path",
+   "predecessor": "blake3:a524ce54361ac384cfbc143716b060a006bc3213696d6dd7db1c9c0e5d2f56ad",
+   "successor": "blake3:c2b7523fcc286d3efa70c5a6fa5b9ff5ecc5ca7b75f6591d60948b1bb9e7f343",
+   "change": "Each established result is now verified once through the verification center",
+   "reason": "The development replay reads ALL EQUAL over 47,380 records, 11 families and the keyed file seals"
+  },
+  {
+   "role": "product_host.conditional_decision_advancement",
+   "predecessor": "blake3:b78f821c74527ba4f1b8a65a4c3ff7fbe015f8024e42d6d4df55857544bb9063",
+   "successor": "blake3:8506f0eeff68164bc2101199316501c5d9b7ac558a7c103dc2299988df286b4b",
+   "change": "Each established result is now verified once through the verification center",
+   "reason": "The development replay reads ALL EQUAL over 47,380 records, 11 families and the keyed file seals"
+  },
+  {
+   "role": "product_host.portfolio_updates",
+   "predecessor": "blake3:5490b639d9d9ff94c606ffcd0963bcba4de372335b3553f317ae6d9cceb7a06e",
+   "successor": "blake3:b17a3c6ee6816843daca3fa5f489bd08d3e1f906d11b2bafba7c78491e81e793",
+   "change": "Each established result is now verified once through the verification center",
+   "reason": "The development replay reads ALL EQUAL over 47,380 records, 11 families and the keyed file seals"
+  },
+  {
+   "role": "product_host.research_component_training_input",
+   "predecessor": "blake3:29dbdd3212c15f06c0d4998e73d1a6926802abf3ba10a8160113f15d82e7104f",
+   "successor": "blake3:6105dddad499eb5a2b60c2755d672646e12dcadd3bf8c44270d9e0552b1f2ce4",
+   "change": "Each established result is now verified once through the verification center",
+   "reason": "The development replay reads ALL EQUAL over 47,380 records, 11 families and the keyed file seals"
+  },
+  {
+   "role": "product_host.research_feature_materialization.prepared",
+   "predecessor": "blake3:add916c7abfc315d33928117a041011465146f0258c30cea20c39c96ae760aca",
+   "successor": "blake3:e074d86d34f7f3e171a2e365cec84381cbccbfd98d01a4baefe678f66fb43bc5",
+   "change": "Each established result is now verified once through the verification center",
+   "reason": "The development replay reads ALL EQUAL over 47,380 records, 11 families and the keyed file seals"
+  },
+  {
+   "role": "product_host.research_input_materializer",
+   "predecessor": "blake3:750730033a67c359018d2c0c87e41f72f20f05c3d503f154bbbe0a696fa9c120",
+   "successor": "blake3:bbb45f2b8645d6a91805ca44d761c28740eff33f346799e4cc64fc786221b63f",
+   "change": "Each established result is now verified once through the verification center",
+   "reason": "The development replay reads ALL EQUAL over 47,380 records, 11 families and the keyed file seals"
+  },
+  {
+   "role": "product_host.research_strategy_preparation",
+   "predecessor": "blake3:20bb9df9f93041f1dc248df1286f9e03fdd7a79829c9fa3a01fe0039b74cc4f1",
+   "successor": "blake3:15b4d4d7658ac870c750e05dc12b466c92f1980e1610b3361d0e369f440c1bb7",
+   "change": "Each established result is now verified once through the verification center",
+   "reason": "The development replay reads ALL EQUAL over 47,380 records, 11 families and the keyed file seals"
+  },
+  {
+   "role": "product_host.strategy_calibration",
+   "predecessor": "blake3:daac777f6c3d416608082ff23b97a224a94cdd788e2624776c2f2090cf8e5a28",
+   "successor": "blake3:d422e6d8af6216a89c587f453e338fb62ca8d82737f6c709d20120ec7eaa1736",
+   "change": "Each established result is now verified once through the verification center",
+   "reason": "The development replay reads ALL EQUAL over 47,380 records, 11 families and the keyed file seals"
+  },
+  {
+   "role": "product_host.strategy_scoring",
+   "predecessor": "blake3:6cc26b4241e5bf10c3c9e10a057fc4aa650b875337362c824ed8a8b0a8bb4085",
+   "successor": "blake3:015142d00c9d2a6853a6c3073826aae89f307993b69f12881f53c728bcae2fea",
+   "change": "Each established result is now verified once through the verification center",
+   "reason": "The development replay reads ALL EQUAL over 47,380 records, 11 families and the keyed file seals"
+  },
+  {
+   "role": "product_host.workspace_preparation",
+   "predecessor": "blake3:029c4e0b844f977ee74af8048c1218581c9bf038c44a72a8209acd19b26a2249",
+   "successor": "blake3:39658b5e187cfc502dfabaf2f093a74d0d4b47cc9d91183aa818f797773fc28d",
+   "change": "Each established result is now verified once through the verification center",
+   "reason": "The development replay reads ALL EQUAL over 47,380 records, 11 families and the keyed file seals"
+  },
+  {
+   "role": "research_experiment.alpha.model-development.implementation",
+   "predecessor": "blake3:c72b8df616a2c9125b0c9ecbe3331fbf7c1340ea6edeb0d9698faa1bbb0afc05",
+   "successor": "blake3:cb7cd92274e4c45dbbcb21467bcde3f5983332a68efadd1afaa96fe7d4974a74",
+   "change": "Each established result is now verified once through the verification center",
+   "reason": "The development replay reads ALL EQUAL over 47,380 records, 11 families and the keyed file seals"
+  },
+  {
+   "role": "research_experiment.alpha.model-development.lifecycle.implementation",
+   "predecessor": "blake3:c72b8df616a2c9125b0c9ecbe3331fbf7c1340ea6edeb0d9698faa1bbb0afc05",
+   "successor": "blake3:cb7cd92274e4c45dbbcb21467bcde3f5983332a68efadd1afaa96fe7d4974a74",
+   "change": "Each established result is now verified once through the verification center",
+   "reason": "The development replay reads ALL EQUAL over 47,380 records, 11 families and the keyed file seals"
+  },
+  {
+   "role": "research_experiment.alpha.qualification.implementation",
+   "predecessor": "blake3:c9cc4050bc6227370efb6e12d93f49716ca0d872aa808c2de94bd66c3c48ee87",
+   "successor": "blake3:d6ddbab5ab599ff0a51c2a52af679ee8afdab84a9cb5ae8baa4a0508cd26bec6",
+   "change": "Each established result is now verified once through the verification center",
+   "reason": "The development replay reads ALL EQUAL over 47,380 records, 11 families and the keyed file seals"
+  },
+  {
+   "role": "research_experiment.portfolio.policy-development.implementation",
+   "predecessor": "blake3:562120d700e2804292fb859c026462be834ca2d4e72579bc2f54b826a9de8684",
+   "successor": "blake3:56dc3724eb34d4c5f39a47d983afc8e144e471b6a3a425076fb6e250e1c663b3",
+   "change": "Each established result is now verified once through the verification center",
+   "reason": "The development replay reads ALL EQUAL over 47,380 records, 11 families and the keyed file seals"
+  }
+ ]
+}
