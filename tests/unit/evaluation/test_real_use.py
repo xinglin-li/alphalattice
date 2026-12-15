@@ -86,6 +86,11 @@ def test_the_folder_holds_the_release_files_and_the_named_wheel_without_local_se
         "args": ["--from", (folder / wheel.name).as_uri(), "alphalattice-mcp"],
     }
     assert json.loads((source / manifest).read_bytes()) == installed
+    pinned: list[tuple[Path, ...]] = []  # the release folder's Codex server, bound to its files
+    made = real.make_folder(
+        tmp_path / "pinned", source, wheel, SETTINGS, None, lambda *given: pinned.append(given)
+    )
+    assert pinned == [(made, made / wheel.name)]
     with pytest.raises(ValueError, match="journey_exists"):
         real.make_folder(tmp_path / "journey", source, wheel, SETTINGS)
     with pytest.raises(ValueError, match="wheel_file_missing"):

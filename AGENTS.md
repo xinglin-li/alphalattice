@@ -130,20 +130,19 @@ From a checkout after `uv sync --locked --all-extras`, run
 `uv run python -m alphalattice.interface.local_application.native_setup doctor`.
 With a persistent wheel, run that module with the tool Python under `uv tool dir`.
 
-From the pinned Claude Code launch folder, keep the launch command's data-root
-setting and `uvx` options. Replace the command from `alphalattice` through
-`--no-browser` with this one, which uses the pinned wheel's Python.
+From the pinned Claude Code launch folder, keep the launch's data-root setting and
+`uvx` options, and replace `alphalattice` through `--no-browser` with this command.
 
 ```text
 python -m alphalattice.interface.local_application.native_setup --project . doctor --host claude-code
 ```
 
-Fill missing `host_readiness` items by `who_decides`. Disclose locked repairs;
-relay one question before an outside-lock install. DuckLake and SQLite scanner
-binaries come from locked dependencies. For a failed DuckLake or SQLite
-scanner load, follow the refusal: `uv sync --locked --extra data` in a checkout,
-the same launch with `--reinstall` after `uvx`, or `uv tool install --reinstall`
-for the same wheel with its locked requirements.
+Fill missing `host_readiness` items by `who_decides`. Disclose locked installs and repairs,
+asking nothing; use `--offline` only if the person asks for no network. On Codex in a release
+folder, say in your first reply that its server installed them at session start. Ask once
+before an outside-lock install. For a failed (locked) DuckLake or SQLite scanner load,
+follow the refusal: `uv sync --locked --extra data` in a checkout, the same
+launch with `--reinstall` after `uvx`, or `uv tool install --reinstall` for the same wheel.
 
 After installing, continue here: read the guide and research Skill by the paths
 in `configure`'s `continue_here`, and tell the person its `disclosure` in one line

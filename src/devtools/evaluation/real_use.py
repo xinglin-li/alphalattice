@@ -122,10 +122,12 @@ def make_folder(
     wheel: Path,
     settings: Mapping[str, Any],
     pin_plugin: Callable[[Path, Path], None] | None = None,
+    release_assets: Callable[[Path, Path], None] | None = None,
 ) -> Path:
     """The person's new folder under `journey`: the release files from `source`, the named wheel
     and its runtime files, and a plugin candidate beside it, as an install caches it outside the
-    project. A journey that exists, or a release file the source lacks, is refused by name."""
+    project; `release_assets` writes the release folder a person downloads. A journey that
+    exists, or a release file the source lacks, is refused by name."""
     if journey.exists():
         raise ValueError(f"real_use.journey_exists: {journey}; start a new run")
     folder, plugin = journey / "alphalattice-release", journey / "plugin-candidate"
@@ -147,6 +149,8 @@ def make_folder(
         shutil.copy2(given, folder / given.name)
     if pin_plugin is not None:
         pin_plugin(plugin, folder / wheel.name)
+    if release_assets is not None:
+        release_assets(folder, folder / wheel.name)
     return folder
 
 

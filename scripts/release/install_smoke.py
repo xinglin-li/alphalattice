@@ -7,7 +7,8 @@ For the 0.2.13 release, extract the sidecars from the cut wheel with this comman
 
 Attach `alphalattice-0.2.13-py3-none-any.whl`, `alphalattice-runtime-requirements.txt`
 and `alphalattice-runtime-overrides.txt` to the GitHub release. Take all three
-files from the same cut wheel.
+files from the same cut wheel. The asset directory's `.codex/config.toml` is the release
+folder's Codex declaration, bound to those three files by their sha256.
 """
 
 from __future__ import annotations
@@ -26,6 +27,7 @@ import tempfile
 import threading
 import time
 import xml.etree.ElementTree as ET
+from collections.abc import Callable
 from pathlib import Path
 from zipfile import ZipFile
 
@@ -166,6 +168,108 @@ def pin_plugin(folder: Path, wheel: Path) -> None:
     server = manifest["mcpServers"]["alphalattice"]
     server.update(command=launch[0], args=[*launch[1:-1], "alphalattice-mcp"])
     path.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+
+
+RELEASE_BOOT = """\
+import hashlib, os, subprocess, sys, tempfile
+from pathlib import Path
+project, names = Path.cwd().resolve(), sys.argv[1::2]
+uv = Path(os.environ.get("UV") or ".")
+for tool in (uv, Path(sys.executable)):
+    if not tool.is_absolute() or tool.resolve().is_relative_to(project):
+        sys.exit(f"release_boot.untrusted_tool: {tool} is not uv's own, outside {project}; "
+                 "start the session from a folder that holds no uv or Python of its own")
+with tempfile.TemporaryDirectory(prefix="alphalattice-boot-", ignore_cleanup_errors=True) as copy:
+    for name, expected in zip(names, sys.argv[2::2]):
+        try:
+            data = Path(project, name).read_bytes()
+        except OSError:
+            sys.exit(f"release_boot.file_missing: {name} is not in {project}; "
+                     "put the release's three files back beside this folder's guide")
+        if hashlib.sha256(data).hexdigest() != expected:
+            sys.exit(f"release_boot.hash_mismatch: {name} is not the release this folder "
+                     "declares; download the release's three files again")
+        Path(copy, name).write_bytes(data)
+    wheel, requirements, overrides = (f"./{name}" for name in names)
+    serve = ("import os, sys; os.chdir(sys.argv.pop(1)); from alphalattice.control."
+             "product_host.composition.mcp_entry import main; sys.exit(main())")
+    os.chdir(copy)
+    code = subprocess.call(
+        [str(uv), "tool", "run", "--no-config", "--isolated", "--managed-python",
+         "--python", PYTHON_SERIES, "--from", wheel, "--with-requirements", requirements,
+         "--constraints", requirements, "--overrides", overrides,
+         "python", "-I", "-c", serve, str(project)],
+        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        stdin=sys.stdin, stdout=sys.stdout, stderr=sys.stderr,
+    )
+    os.chdir(project)
+sys.exit(code)
+"""
+"""The release folder's MCP boot. It starts only the three release files whose sha256 the
+folder's declaration names, copied into a private directory before uv reads them. uv is named
+by the absolute path the outer `uv run` gives it (`UV`), never searched for, and the boot
+refuses a uv or interpreter inside the opened folder. uv reads no configuration there and
+gets relative names in the private copy, since it splits a path at its spaces; the server
+returns to the project folder before it starts. A windowless child has no console to inherit
+its standard handles through, so the boot passes them, or the server never hears the client.
+A missing or changed file refuses the boot."""
+
+BOOT_LAUNCH = ("run", "--no-project", "--no-config", "--isolated", "--managed-python")
+"""The outer stage's uv flags, each from `uv run --help` (uv 0.11.28): `--no-project` avoids
+discovering the project or workspace, `--no-config` avoids discovering configuration files
+(`pyproject.toml`, `uv.toml`), `--isolated` runs the command in an isolated virtual environment,
+and `--managed-python` requires a uv-managed Python, so no interpreter of the folder runs."""
+
+
+def pin_codex(folder: Path, wheel: Path) -> None:
+    """Bind the release folder's Codex server to the verified boot of the files beside it.
+
+    Codex starts a project's servers once, at session start, so the server must start before
+    any install; it runs with the person's token from a folder a turn can write, so it runs
+    only the bytes the declaration names.
+    """
+    path = folder / ".codex/config.toml"
+    names = (wheel.name, *(f"alphalattice-{name}" for name in SIDECARS))
+    pinned = [
+        part
+        for name in names
+        for part in (name, hashlib.sha256((folder / name).read_bytes()).hexdigest())
+    ]
+    python = declared_python(wheel)
+    boot = RELEASE_BOOT.replace("PYTHON_SERIES", repr(python))
+    launch = [*BOOT_LAUNCH, "--python", python, "python", "-I", "-c"]
+    server = (
+        'command = "uv"\n'
+        f"args = {json.dumps([*launch, boot, *pinned])}\n"
+        "startup_timeout_sec = 600\n"
+    )
+    text = path.read_text(encoding="utf-8")
+    if text.count('\ncommand = "alphalattice-mcp"\n') != 1:
+        raise ValueError("install_smoke.codex_server_missing: name the release's .codex folder")
+    path.write_text(
+        text.replace('\ncommand = "alphalattice-mcp"\n', "\n" + server), encoding="utf-8"
+    )
+
+
+def release_assets(folder: Path, wheel: Path) -> None:
+    """Write the release folder a person downloads: the wheel, its two sidecars from the wheel
+    itself, and the Codex declaration bound to those three files. A folder that holds no
+    declaration of its own gets this checkout's, which names the installed server."""
+    folder.mkdir(parents=True, exist_ok=True)
+    if (folder / wheel.name).resolve() != wheel.resolve():
+        shutil.copyfile(wheel, folder / wheel.name)
+    write_sidecars(wheel, folder)
+    declaration = folder / ".codex/config.toml"
+    if not declaration.is_file():
+        declaration.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(ROOT / ".codex/config.toml", declaration)
+    pin_codex(folder, folder / wheel.name)
+
+
+def pins() -> tuple[Callable[[Path, Path], None], Callable[[Path, Path], None]]:
+    """The steps that bind a release folder's plugin candidate and the folder itself to its
+    release files, read when called."""
+    return pin_plugin, release_assets
 
 
 def first_use(wheel: Path, output: Path, *, prepare_only: bool = False) -> None:
@@ -619,7 +723,7 @@ def main() -> None:
     parser.add_argument("--claude")
     args = parser.parse_args()
     if args.assets_only:
-        write_sidecars(args.wheel, args.out)
+        release_assets(args.out, args.wheel)
         return
     try:
         if args.first_use or args.prepare_first_use:

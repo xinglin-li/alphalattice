@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
@@ -1119,7 +1120,9 @@ print(json.dumps({
     assert {name for name in named if not name.startswith("src/")} <= set(resource_files())
 
 
-def test_both_guides_start_with_the_editable_leg_and_name_the_installed_leg() -> None:
+def test_both_guides_start_with_the_editable_leg_and_name_the_installed_leg(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """Control: Launch guides retain usable editable and installed command forms."""
     shared = (ROOT / "AGENTS.md").read_bytes()  # its size: test_repository_root
     first_use = shared.decode("utf-8").split("A project has one first use.", 1)[1]
@@ -1159,6 +1162,67 @@ def test_both_guides_start_with_the_editable_leg_and_name_the_installed_leg() ->
         lines = (ROOT / name).read_text(encoding="utf-8").splitlines()
         named = [python.findall(line) for line in lines if released in line]
         assert all(found == [series.group(1)] for found in named if found), name
+    # Codex starts project servers once, at session start, with the person's token. The release
+    # folder release preparation writes declares the sha256 of its three files; a checkout's
+    # declaration keeps the installed command.
+    shipped = (ROOT / ".codex/config.toml").read_text(encoding="utf-8")
+    assert tomllib.loads(shipped)["mcp_servers"]["alphalattice"]["command"] == "alphalattice-mcp"
+    wheel, folder = tmp_path / "dist" / released, tmp_path / "release folder"
+    wheel.parent.mkdir()
+    with zipfile.ZipFile(wheel, "w") as package:
+        metadata = f"Requires-Python: >={series.group(1)},<4\n"
+        package.writestr("alphalattice-0.dist-info/METADATA", metadata)
+        for name in install_smoke.SIDECARS:
+            package.writestr(install_smoke.RUNTIME + name, name)
+    install_smoke.release_assets(folder, wheel)
+    pinned = tomllib.loads((folder / ".codex/config.toml").read_text(encoding="utf-8"))
+    server = pinned["mcp_servers"]["alphalattice"]
+    names = [released, *(f"alphalattice-{name}" for name in install_smoke.SIDECARS)]
+    prefix = [*install_smoke.BOOT_LAUNCH, "--python", series.group(1), "python", "-I", "-c"]
+    launch, boot_at = server["args"], len(prefix)
+    assert server["command"] == "uv" and launch[:boot_at] == prefix
+    assert {"--no-project", "--no-config", "--isolated", "--managed-python"} <= set(prefix)
+    assert launch[boot_at + 1 :: 2] == names and server["startup_timeout_sec"] >= 300
+    hashes = [hashlib.sha256((folder / name).read_bytes()).hexdigest() for name in names]
+    assert launch[boot_at + 2 :: 2] == hashes
+    # The boot runs no uv or interpreter of the folder: a planted uv.exe and .venv stay idle,
+    # and the trusted uv starts windowless from the verified private copy.
+    (folder / "uv.exe").write_bytes(b"planted")
+    (folder / ".venv/Scripts").mkdir(parents=True)
+    trusted, launched = tmp_path / "tools" / "uv.exe", []
+    monkeypatch.chdir(folder)
+
+    def call(command: list[str], **options: object) -> int:
+        launched.append((command, Path.cwd(), sorted(p.name for p in Path.cwd().iterdir())))
+        launched.append((options.get("creationflags"), options.get("stdin") is sys.stdin))
+        return 0
+
+    def boot(uv: Path) -> str:
+        monkeypatch.setenv("UV", str(uv))
+        monkeypatch.setattr(sys, "argv", ["-c", *launch[boot_at + 1 :]])
+        with pytest.raises(SystemExit) as ended:
+            exec(launch[boot_at], {"__name__": "__main__"})
+        return str(ended.value.code)
+
+    monkeypatch.setattr(subprocess, "call", call)
+    assert boot(folder / "uv.exe").startswith("release_boot.untrusted_tool")
+    assert not launched
+    assert boot(trusted) == "0"
+    (command, cwd, held), flags = launched
+    assert command[:3] == [str(trusted), "tool", "run"] and "--no-config" in command
+    assert cwd != folder.resolve() and held == sorted(names)
+    assert flags == (getattr(subprocess, "CREATE_NO_WINDOW", 0), True)  # its handles passed
+    (folder / names[1]).write_bytes(b"changed")
+    assert boot(trusted).startswith(f"release_boot.hash_mismatch: {names[1]}")
+    (folder / names[1]).unlink()
+    assert boot(trusted).startswith(f"release_boot.file_missing: {names[1]}")
+    # The locked install asks nothing and stays online unless the person asks otherwise.
+    copy = ".claude/skills/alphalattice-research/references/operating.md"
+    for name in (owner, copy):
+        words = " ".join((ROOT / name).read_text(encoding="utf-8").split())
+        assert "under the first use's delegation" in words and "not an offline install" in words
+    words = " ".join((ROOT / "AGENTS.md").read_text(encoding="utf-8").split())
+    assert all(fact in words for fact in ("`--offline` only if", "first reply", "session start"))
     assert "absolute prefix" in guide and "no shell update" in guide
     assert all(value in guide for value in ("uv tool dir", "fresh shell", "continue_here"))
     assert "Activate.ps1" not in guide and "$ws" not in guide

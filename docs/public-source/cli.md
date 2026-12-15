@@ -123,7 +123,11 @@ reuses the Host of a workspace inside the folder Codex opened and returns the
 launch line. Codex runs its MCP servers outside a turn's sandbox and each command
 a turn runs inside it, so a Codex session's own `serve` is refused before launch
 and names this tool and its arguments. The server chooses the data root as the
-CLI does, and a Host it starts ends with the Codex session. If Codex lists no
+CLI does, and a Host it starts ends with the Codex session. A release folder's
+declaration names the sha256 of its wheel and two runtime files: the server starts with
+the session, before any install, only from verified copies of those files, and its first
+start downloads their locked set. A changed or missing file refuses the start. If Codex
+lists no
 `serve_workspace`, it has not loaded the server, which it does only in a trusted
 project: tell the person so, and stop.
 
