@@ -340,6 +340,9 @@ const op=(operation,phase,subject,extra={},itemExtra={})=>item('ProductOperation
   A.absorbPage(page('CONTINUED',[oldMember,usageOnly,usage5('usage-child','CLAUDE_CODE_SESSION_FILE'),usage5('unknown','ACTOR_DECLARED'),bound(refitCase)]));hash.value='#page=team&team='+S5;c.app.page='team';TM.refresh();TM.section();await new Promise(r=>setImmediate(r));let sum=TM.summary();html=TM.section();
   assert.equal(sum.question.title,narratives[H1].title);assert.ok(html.includes('data-question="case-verified"')&&html.includes(narratives[H1].question));assert.equal(TM.runs([TM.scene().sessions.find(s=>s.id===S5)])[0].name,narratives[H1].question);assert.equal(sum.question.goalId,G1);assert.equal(sum.participants,1);
   assert.deepEqual(narrativeReads,[H1]);assert.ok(TM.recordOf(S5).includes(oldMember.payload.summary));
+  // A language switch rewords the verified goal at the next draw, with no new read (goalWords holds the page's language).
+  {const was=c.goalWords;c.goalWords=(g,d=g)=>({title:'zh:'+d.title,objective:'zh:'+d.objective});const said=TM.summary().question;c.goalWords=was;
+   assert.equal(said.title,'zh:'+narratives[H1].title);assert.equal(said.text,'zh:'+narratives[H1].question);assert.deepEqual(narrativeReads,[H1]);}
   const native5=TM.scene(false,true).sessions.find(s=>s.id===S5);assert.equal(TM.runs([{...native5,goalScope:G2}])[0].question,'');
   assert.deepEqual([...native5.participants.keys()],[S5],'a thread begun elsewhere is one line');assert.equal(native5.others.count,2);
   assert.equal(TM.runs([native5])[0].participants,1);assert.equal(native5.goals.size,1);

@@ -294,7 +294,7 @@ const LiveTeam = (() => {
       // Verify the stored revision here; its references are re-verified on opening.
       const body=await Data.read('/api/goals/narrative?'+new URLSearchParams(target.byId ? {goal_id:target.ref} : {goal_hash:target.ref})), hash=body.goal_hash;
       if(!HASH.test(hash || '') || body.goal?.goal_hash!==hash || !UUID.test(body.goal?.goal_id || '') || (target.byId ? body.goal.goal_id!==target.ref : hash!==target.ref))return keep('discovered','Goal',t('The owner answered for another goal.'),{open:null});
-      return keep('verified','Goal',t('Goal revision verified; its evidence is re-verified on opening; a note is not scientific approval.'),{open:['goal-open',hash],reference:'case:'+hash,question:goalWords(body.goal, body.goal.declaration).objective || '',title:goalWords(body.goal, body.goal.declaration).title || '',goalId:body.goal.goal_id,revision:body.goal.revision});
+      return keep('verified','Goal',t('Goal revision verified; its evidence is re-verified on opening; a note is not scientific approval.'),{open:['goal-open',hash],reference:'case:'+hash,goal:body.goal,goalId:body.goal.goal_id,revision:body.goal.revision});
     }
     if (target.kind === 'result') {
       const report = await Data.read('/api/report?' + new URLSearchParams({result_hash: target.ref}));
@@ -521,6 +521,8 @@ const LiveTeam = (() => {
   }
   const kindWords = (e) => acceptedAnswer(e) ? t('Accepted answer') : e.kind === 'message' ? t((e.messageKind ? MESSAGE_KINDS[e.messageKind] : ['Message kind not declared'])[0]) : t('Host input');
   /* A Session's one name: a member's part, else its scoped or latest Goal's question by the owner read. */
+  /* A verified goal's title and objective, worded at each draw (goalWords) so a language switch reads in the new language. */
+  const goalSaid = (outcome) => goalWords(outcome.goal, outcome.goal.declaration);
   const titleOf = (q, s, all) => TeamMembers.memberTitle(s, all, ROLE_SAME) || (q.kind === 'none' ? t('No research question is declared') : q.text || q.title || t('Untitled session'));
   function referencesOf(entries) {
     const groups = new Map();
@@ -547,13 +549,13 @@ const LiveTeam = (() => {
     const base = {related, declared: declared.map((e) => e.reference), groups, lead: Boolean(lead), scope};
     if (candidate) {
       const outcome = S.resolved.get(candidate.reference) || null;
-      if (outcome?.level === 'verified') return {...base, kind: 'case-verified', text: outcome.question, title: outcome.title || '', ref: candidate.reference, goalId: outcome.goalId, choice: groups.length > 1};
+      if (outcome?.level === 'verified') return {...base, kind: 'case-verified', text: goalSaid(outcome).objective || '', title: goalSaid(outcome).title || '', ref: candidate.reference, goalId: outcome.goalId, choice: groups.length > 1};
       return {...base, kind: 'case-declared', text: assignments.length ? assignments[0].text : t('Goal {ref}', {ref: shortHash(candidate.reference.slice(5))}), ref: candidate.reference, resolved: Boolean(outcome), choice: groups.length > 1};
     }
     const heldGoal = scope && [...S.resolved].find(([ref, outcome]) => ref.startsWith('case:') && outcome.level === 'verified' && outcome.goalId === scope);
     if (heldGoal) {
       const [ref, outcome] = heldGoal;
-      return {...base, kind: 'case-verified', text: outcome.question, title: outcome.title || '', ref: outcome.reference || ref, goalId: outcome.goalId, viaDelivery: !s.goalScope, choice: false};
+      return {...base, kind: 'case-verified', text: goalSaid(outcome).objective || '', title: goalSaid(outcome).title || '', ref: outcome.reference || ref, goalId: outcome.goalId, viaDelivery: !s.goalScope, choice: false};
     }
     if (groups.length > 1) return {...base, kind: 'choice', text: declared.every(e => S.resolved.get(e.reference)?.goalId) ? t('{n} goals declared by Main PM', {n: groups.length}) : t('Choose a Goal reference'), count: groups.length};
     if (assignments.length) return {...base, kind: 'assignment', text: assignments[0].text, count: assignments.length};
@@ -711,7 +713,8 @@ const LiveTeam = (() => {
       const ref = e.qualified.ref, owner = S.resolved.get(e.reference);
       const objected = stated.some((x) => x.messageKind === 'objection' && x.qualified?.ref === ref), verified = S.resolved.get(e.reference)?.level === 'verified';
       const word = [objected ? t('objected') : '', verified ? t('verified by its owner') : ''].filter(Boolean).join(' · ');
-      return btn(html`${owner?.title ? html`<span class="owner-text">${owner.title}</span>` : referenceKind(e.qualified)} <span class="mono">${short(String(ref).split(':').at(-1), SHORT.id)}</span>${owner?.revision ? html` · ${t('revision {n}', {n: owner.revision})}` : ''}${word ? html` <span class="muted">· ${word}</span>` : ''}`, 'team-reveal', e.id, 'text-btn team-reference');
+      const named = owner?.goal ? goalSaid(owner).title : '';
+      return btn(html`${named ? html`<span class="owner-text">${named}</span>` : referenceKind(e.qualified)} <span class="mono">${short(String(ref).split(':').at(-1), SHORT.id)}</span>${owner?.revision ? html` · ${t('revision {n}', {n: owner.revision})}` : ''}${word ? html` <span class="muted">· ${word}</span>` : ''}`, 'team-reveal', e.id, 'text-btn team-reference');
     }));
     const goals = [...s.goals].map((id) => link(html`<span class="mono">${short(id, SHORT.id)}</span>`, 'goal', 'text-btn', {goal: id}));
     // the models and tokens are the Participants folder's, by member and model, the session's totals at its foot
