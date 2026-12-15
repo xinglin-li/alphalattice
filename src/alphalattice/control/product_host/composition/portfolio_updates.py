@@ -218,10 +218,22 @@ def _task_contract(
     return envelope, goal, workflow
 
 
-def update_refusal(error: Exception, fallback: str, **context: object) -> dict[str, object]:
-    """Word an update refusal, retaining complete changed split subjects beside bounded words."""
+def update_refusal(
+    error: Exception,
+    fallback: str,
+    *,
+    running: Callable[[], tuple[str, ...]] | None = None,
+    **context: object,
+) -> dict[str, object]:
+    """Word an update refusal, retaining complete changed split subjects beside bounded words.
+
+    The failure is projected once; `running` is read only for the not-running refusal, whose
+    words name the strategies that do run forward."""
     failure = located_failure(error, fallback)
-    body = failure | refused(str(failure["failure_code"]), **context)
+    code = str(failure["failure_code"])
+    if running is not None and code == "portfolio_update.not_installed":
+        context["running"] = running()
+    body = failure | refused(code, **context)
     if isinstance(error, SplitBasisRevision):
         body["data"] = {
             "split_basis_changes": [

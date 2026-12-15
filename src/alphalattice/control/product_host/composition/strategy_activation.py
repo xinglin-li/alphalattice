@@ -1596,6 +1596,19 @@ class StrategyActivation:
             "horizon": checkpoint.epoch_end.isoformat(),
         }
 
+    def running(self) -> tuple[str, ...]:
+        """The strategies that run forward, by id: each the activation record binds whose
+        package is installed as bound (`_state`'s `ACTIVE`), read from the bindings alone."""
+        packages = self.packages()
+        return tuple(
+            sorted(
+                v.strategy_package_id
+                for v in self.manifest().decision_updates or ()
+                if (p := packages.get(v.strategy_package_id)) is not None
+                and p.package_hash == v.strategy_package_hash
+            )
+        )
+
     def summary(self, package_id: str) -> dict[str, object]:
         """Read activation metadata and dates without opening its book's full review.
 

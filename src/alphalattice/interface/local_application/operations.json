@@ -2252,9 +2252,7 @@
     "recovery_task_id",
     "strategy_package_id"
    ],
-   "required": [
-    "strategy_package_id"
-   ]
+   "required": []
   },
   "RESEARCH_UPDATE_READBACK": {
    "allowed": [
@@ -3371,7 +3369,7 @@
   "RESEARCH_STRATEGY_READBACK": "Shows a strategy preparation Task, what it prepared and what is still missing.",
   "RESEARCH_UPDATE_AUTOMATION_CONFIGURE": "Turns the daily research update on or off for named packages.",
   "RESEARCH_UPDATE_AUTOMATION_READBACK": "Shows whether the daily research update is on, its packages and next due time.",
-  "RESEARCH_UPDATE_PLAN": "Plans a research update bringing data, scores, calibration and the book to the latest completed session, or to the close before --date, the trade date whose positions it yields.",
+  "RESEARCH_UPDATE_PLAN": "Plans a research update bringing data, scores, calibration and the book to the latest completed session, or to the close before --date, the trade date whose positions it yields, for the one strategy that runs forward unless --package names one of several.",
   "RESEARCH_UPDATE_READBACK": "Shows a research update Task, or a strategy's latest, with the book it published.",
   "RESEARCH_UPDATE_RUN": "Runs a planned research update as one Task, or reuses the identical completed one.",
   "RESULTS": "Lists result metadata, for one Task when selected; opens no reports.",

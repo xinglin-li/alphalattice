@@ -1185,8 +1185,9 @@
   "next_action": "NAME_A_PUBLICATION_THE_TASK_LISTS"
  },
  "research_update.strategy_package_required": {
-  "detail": "This workspace holds research updates of more than one strategy, so its latest would be one of them by guess: read a strategy's own latest with --package <strategy-package-id> (`next_requests` offers each strategy's, and `strategy_package_ids` names them), or one update with --task.",
-  "next_action": "READ_ONE_STRATEGYS_LATEST_UPDATE"
+  "message_id": "research_update.strategy_package_required",
+  "detail": "More than one strategy runs forward or holds research updates here, so the one meant would be a guess: name it with --package <strategy-package-id> (`next_requests` offers each strategy's request, and `strategy_package_ids` names them), or read one update with --task.",
+  "next_action": "NAME_ONE_STRATEGY"
  },
  "research_update.task_of_another_strategy": {
   "detail": "Research update Task {subject} is another strategy's than the one --package names, so it is not read as that strategy's: read the Task without --package, or the strategy's own latest with --package alone.",

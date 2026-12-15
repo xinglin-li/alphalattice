@@ -10505,6 +10505,12 @@
     "meaning": "Each installed strategy package: its id, hash, score source modes, and whether its research update is configured. Each entry carries strategy_dates from the same owner as controls and activation, including the cutoff sources and forward book first decided session, first actionable session, in-sample replay range and model renewals."
    },
    {
+    "name": "runs_forward",
+    "kind": "array",
+    "required": true,
+    "meaning": "Each strategy that runs forward, as its activation binds it: its `strategy_package_id` and `status` `ACTIVE`; the daily update continues it, and `research-update plan` with no --package plans it while it is the only one."
+   },
+   {
     "name": "caller",
     "kind": "string",
     "required": true,

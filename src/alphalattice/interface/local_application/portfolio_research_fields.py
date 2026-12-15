@@ -387,8 +387,9 @@ requirements = {
         frozenset({"automation_enabled", "automation_package_ids"}),
         frozenset({"automation_enabled", "automation_package_ids"}),
     ),
+    # Unnamed, the update continues the one strategy that runs forward.
     "RESEARCH_UPDATE_PLAN": (
-        frozenset({"strategy_package_id"}),
+        frozenset(),
         frozenset({"strategy_package_id", "observed_through", "positions_date"}),
     ),
     "RESEARCH_UPDATE_RUN": (

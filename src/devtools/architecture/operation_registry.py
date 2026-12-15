@@ -236,6 +236,18 @@ def _additive_request_union(key: str, before: dict[str, Any], after: Any) -> boo
     )
 
 
+def _relaxed_operation(key: str, before: Any, after: Any) -> bool:
+    """An operation that stops requiring a field still admits every old caller's request."""
+    return (
+        key.startswith("operation:")
+        and isinstance(before, dict)
+        and isinstance(after, dict)
+        and before.keys() == after.keys() == {"allowed", "required"}
+        and _compatible(before["allowed"], after["allowed"], "allowed")
+        and set(after["required"]) <= set(before["required"])
+    )
+
+
 def _tag_digest_schema(value: Any) -> Any:
     if isinstance(value, dict):
         return {
@@ -389,7 +401,11 @@ def surface_problems(
         if key in active or key in retirements or key in corrected:
             continue
         observed = live.get(key)
-        if not (_compatible(value, observed) or _additive_request_union(key, value, observed)):
+        if not (
+            _compatible(value, observed)
+            or _additive_request_union(key, value, observed)
+            or _relaxed_operation(key, value, observed)
+        ):
             out.append(f"{prefix} {key}: interface changed; restore or declare Deprecated")
     return out
 

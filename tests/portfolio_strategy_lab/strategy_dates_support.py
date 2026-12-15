@@ -94,7 +94,8 @@ def date_host(
     """The real Host and CLI on valid sealed metadata, with both installed frozen packages.
 
     Numerical payloads are deliberately absent: reading dates must need neither arrays nor fits.
-    The active checkpoint reuses the decision tests' synthetic numerical authority.
+    The active checkpoint reuses the decision tests' synthetic numerical authority; `active`
+    activates both packages, or those it names.
     """
     workspace.mkdir()
     axis = (date(2026, 6, 29), date(2026, 6, 30))
@@ -269,6 +270,8 @@ def date_host(
     decisions = []
     if active:
         for package, recipe in zip(packages, FROZEN_RESEARCH_BOOK_RECIPES, strict=True):
+            if active is not True and package.strategy_id not in active:
+                continue
             numerical = build_numerical(
                 installed_package=package,
                 book_recipe=recipe,

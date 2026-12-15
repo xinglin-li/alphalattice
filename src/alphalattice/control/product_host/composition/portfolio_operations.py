@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import date
 from typing import TYPE_CHECKING, cast
 
@@ -103,6 +104,19 @@ def execute(
                 if operations.research_updates is None:
                     raise ValueError("research_update.not_installed")
                 if request.operation == "RESEARCH_UPDATE_PLAN":
+                    if request.strategy_package_id is None:
+                        # Unnamed, the update continues the one strategy that runs forward.
+                        running = operations._running()
+                        if len(running) > 1:
+                            return refused(
+                                "research_update.strategy_package_required", running=running
+                            )
+                        if not running:  # each installed strategy's activation offer
+                            return refused(
+                                "portfolio_update.not_installed",
+                                installed_packages=tuple(operations._packages),
+                            )
+                        request = replace(request, strategy_package_id=running[0])
                     plan, now = operations.research_updates.plan, operations.dispatcher.clock()
                     return dated_plan(plan, request, now)
                 if request.operation == "RESEARCH_UPDATE_READBACK":
@@ -140,6 +154,7 @@ def execute(
                     "research_update.refused",
                     installed_packages=tuple(operations._packages),
                     strategy_package_id=request.strategy_package_id,
+                    running=operations._running,
                 )
                 if (
                     body["failure_code"] == "portfolio_update.not_installed"

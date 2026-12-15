@@ -99,6 +99,10 @@
     "factor_research.prediction_horizon_label": {"owner":"alphalattice.control.product_host","kind":"MESSAGE","arguments":[],"words":{"en":"Prediction horizon (sessions)","zh-CN":"预测周期（交易时段数）"}},
     "factor_research.prediction_horizon_invalid": {"owner":"alphalattice.control.product_host","kind":"MESSAGE","arguments":[],"words":{"en":"Set `factor.prediction_horizon_sessions` to the integer `1`, `5`, or `21`. Use `study controls` to write a declaration.","zh-CN":"请将 `factor.prediction_horizon_sessions` 设为整数 `1`、`5` 或 `21`。使用 `study controls` 生成研究声明。"}},
     "factor_research.prediction_horizon_invalid_draft": {"owner":"alphalattice.control.product_host","kind":"MESSAGE","arguments":[],"words":{"en":"Set `factor.prediction_horizon_sessions` to the integer `1`, `5`, or `21`. Use `study draft` to revise the declaration and plan again.","zh-CN":"请将 `factor.prediction_horizon_sessions` 设为整数 `1`、`5` 或 `21`。使用 `study draft` 修改研究声明，再据此制定计划。"}},
+    "portfolio_update.nothing_runs_forward": {
+      "owner": "alphalattice.control.product_host.composition", "kind": "MESSAGE", "arguments": [],
+      "words": {"en": "No strategy runs forward here, so no update continues one. Read an installed strategy's controls for its activation offer: under the first use's delegation you activate it; otherwise introduce the strategy and ask the person in one line.", "zh-CN": "这里没有策略在前瞻运行，因此没有更新可以延续。请读取一个已安装策略的控制项，查看其激活选项：在首次使用的委托下由你激活；否则先介绍该策略，再用一句话询问用户。"}
+    },
     "portfolio_update.position_rows": {
       "owner": "alphalattice.interface.local_application",
       "kind": "MESSAGE",
@@ -537,6 +541,10 @@
     "research_update.stage_missing": {
       "owner": "alphalattice.control.product_host.composition", "kind": "MESSAGE", "arguments": ["subject"],
       "words": {"en": "The update has not reached the {subject} stage. Wait for its Task, then read again.", "zh-CN": "更新尚未到达 {subject} 阶段。请等待该任务完成后再读取。"}
+    },
+    "research_update.strategy_package_required": {
+      "owner": "alphalattice.control.product_host.composition", "kind": "MESSAGE", "arguments": [],
+      "words": {"en": "More than one strategy runs forward or holds research updates here, so the one meant would be a guess: name it with --package <strategy-package-id> (`next_requests` offers each strategy's request, and `strategy_package_ids` names them), or read one update with --task.", "zh-CN": "这里有不止一个策略在前瞻运行或保有研究更新，因此所指的是哪一个只能靠猜测：请用 --package <strategy-package-id> 指明（`next_requests` 提供每个策略的请求，`strategy_package_ids` 列出它们），或用 --task 读取某一次更新。"}
     },
     "research_update.workspace_transition_required": {
       "owner": "alphalattice.control.product_host.composition", "kind": "MESSAGE", "arguments": [],

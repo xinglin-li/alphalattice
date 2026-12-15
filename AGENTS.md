@@ -435,7 +435,7 @@ true|false`, relayed).
 ## Run an installed strategy forward
 
 A new session runs forward in the workspace its project binding names, never a new one. On
-every fresh session read `strategy-book controls --package <package>` for
+every fresh session read `strategy-book controls --package <package>` (`runs_forward`) for
 `activation`, its book and horizon before a forward plan, and show the person
 the offer's `review_holdings`: the book's last sealed holdings, not next positions.
 Before activating, read `strategy_dates.information_cutoff` and the conditional
@@ -451,7 +451,7 @@ the date's Risk and the CRO's review. Use the findings to suggest changes for th
 person to decide. Offer a committee only if the answer or the person asks
 (`committee open --update <task>`). Complete a goal that the committee's report
 offers as you would the first use's. For a date the
-person names, plan `research-update plan --package <package> --date <date>`: as
+person names, plan `research-update plan --date <date>`: as
 in the first use, the date is the trade date its positions are entered on, decided
 at the close before it, and the plan's `positions_for` names that date. With no
 date it plans the latest settled close (about two hours after the close), whose

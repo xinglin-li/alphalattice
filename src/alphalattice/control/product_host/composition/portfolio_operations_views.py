@@ -159,6 +159,7 @@ class PortfolioOperationsViews(_PortfolioOperationsCore):
                 "capacity": {"active": 1, "queued": 1},
                 "strategy": None,
                 "installed_strategies": [],
+                "runs_forward": [],
             }
         assert self.service is not None
         package = (
@@ -199,7 +200,15 @@ class PortfolioOperationsViews(_PortfolioOperationsCore):
                 }
                 for value in sorted(self._packages.values(), key=lambda item: item.strategy_id)
             ],
+            # What a Daily continues, small enough for any bounded read to keep whole.
+            "runs_forward": [
+                {"strategy_package_id": v, "status": "ACTIVE"} for v in self._running()
+            ],
         }
+
+    def _running(self) -> tuple[str, ...]:
+        """The strategies the activation record runs forward; none without activations."""
+        return () if self.activations is None else self.activations.running()
 
     def _update_configured(self, package_id: str) -> bool:
         if self.workspace_manifest.data_update is None or not all(

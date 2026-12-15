@@ -4523,7 +4523,7 @@
       "consumers": [
         "cli:research-update plan"
       ],
-      "description": "Plans a research update bringing data, scores, calibration and the book to the latest completed session, or to the close before --date, the trade date whose positions it yields.",
+      "description": "Plans a research update bringing data, scores, calibration and the book to the latest completed session, or to the close before --date, the trade date whose positions it yields, for the one strategy that runs forward unless --package names one of several.",
       "implementations": [
         "alphalattice.control.product_host.composition.portfolio_operations:route"
       ],
@@ -4540,9 +4540,7 @@
             "strategy_package_id"
           ],
           "model": "alphalattice.interface.local_application.portfolio_research.PortfolioResearchRequestDocument",
-          "required": [
-            "strategy_package_id"
-          ]
+          "required": []
         }
       },
       "stability": "userspace"

@@ -125,10 +125,11 @@ def _inprocess_cli(
 
 
 def strategy_readback_operations() -> set[str]:
-    """Read the declared operations whose plans name a strategy."""
+    """Read the declared operations whose plans name a strategy, or continue the one that
+    runs forward when none is named."""
     contract = PortfolioResearchOperationRequest.field_contract
     return {
         operation.replace("_PLAN", "_READBACK")
         for operation in get_args(PortfolioResearchOperation.__value__)
-        if operation.endswith("_PLAN") and "strategy_package_id" in contract(operation)[0]
+        if operation.endswith("_PLAN") and "strategy_package_id" in contract(operation)[1]
     }

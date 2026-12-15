@@ -930,7 +930,7 @@ GRAMMAR: Final[dict[str, Command]] = {
         "plan",
         "Plans a research update bringing data, scores, calibration and the book to the latest "
         "completed session, or to the close before --date, the trade date whose positions it "
-        "yields.",
+        "yields, for the one strategy that runs forward unless --package names one of several.",
     ),
     "RESEARCH_UPDATE_READBACK": Command(
         "research-update",

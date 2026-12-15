@@ -75,6 +75,9 @@ CLASSIFIED: dict[str, str] = {
         "and rechecked by the worker, its offer and REPORT standing"
     ),
     "control/product_host/composition/strategy_activation.py::StrategyActivation._state": WORKSPACE,
+    "control/product_host/composition/strategy_activation.py::StrategyActivation.running": (
+        WORKSPACE
+    ),
     "control/product_host/composition/strategy_activation.py::StrategyActivation.dates": (
         WORKSPACE + "; select a sealed model set's fit dates against its training admission's "
         "component recipe, not an admission or reuse of numbers; both records are from that "

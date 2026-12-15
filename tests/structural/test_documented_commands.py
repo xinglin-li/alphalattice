@@ -80,6 +80,24 @@ def test_the_userspace_ratchet_allows_only_an_additive_request_union(case: str, 
     assert bool(surface_problems(frozen, live)) == (case != "added")
 
 
+@pytest.mark.proves("architecture.an_operation_may_stop_requiring_a_field")
+@pytest.mark.parametrize(
+    ("key", "required", "allowed", "accepted"),
+    [
+        ("operation:PLAN", [], ["a", "b"], True),
+        ("operation:PLAN", ["a", "b"], ["a", "b"], False),
+        ("operation:PLAN", [], ["a"], False),
+        ("answer:PLAN", [], ["a", "b"], False),
+    ],
+    ids=("made-optional", "made-required", "no-longer-admitted", "not-a-request"),
+)
+def test_an_operation_may_stop_requiring_a_field(key, required, allowed, accepted) -> None:
+    """Every request an old caller sends stays admitted; nothing else in the contract moves."""
+    frozen = {"release": "0.2.0", "entries": {key: {"allowed": ["a", "b"], "required": ["a"]}}}
+    live = {key: {"allowed": allowed, "required": required}}
+    assert (not surface_problems(frozen, live)) == accepted
+
+
 _TEXT = {"required": True, "schema": {"type": "string"}}
 _BOOK = {"required": False, "schema": {"type": "object", "default": None}}
 _NULLABLE = {"type": "null"}

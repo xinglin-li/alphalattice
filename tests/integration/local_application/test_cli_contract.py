@@ -411,6 +411,8 @@ def test_every_answer_is_one_envelope_and_exits_by_its_outcome(
             "RESEARCH_UPDATE_PLAN",
         )
         for missing in (False, True)
+        # Unnamed, a plan continues the strategy that runs forward: no selector is missing.
+        if not (op == "RESEARCH_UPDATE_PLAN" and missing)
     ]
     + [("COMMITTEE_SUBMIT", False), ("STATUS", False)],
     ids=lambda value: value if isinstance(value, str) else ("missing" if value else "invalid"),
