@@ -2485,6 +2485,32 @@ class GoalApplication:
             "No current/scientific approval or retention pin.",
         }
 
+    def _committee_delivery(
+        self,
+        source: dict[str, Any],
+        caller: str,
+        scope: GoalReferenceReadScope,
+    ) -> dict[str, Any] | None:
+        """Select the verified update's closed floor without asking for an interactive offer."""
+        from . import committee  # lazy: dated delivery needs the committee owner
+
+        readback = scope.read(
+            document=source, request=reference_request(source), reader=self.read, caller=caller
+        )
+        selector = readback.get("review_selector")
+        if not selector:
+            return None
+        floor = committee.published_floor(
+            self.store, selector["update_task_id"], selector["update_publication_hash"]
+        )
+        if (
+            floor is not None
+            and floor.opened["selector"] == selector
+            and floor.stage(self.clock()) == "CLOSED"
+        ):
+            return committee.delivery(floor)
+        return None
+
     def export(
         self,
         goal: Goal,
@@ -2498,17 +2524,32 @@ class GoalApplication:
 
         scope = scope or GoalReferenceReadScope()
         deliveries = []
+        seals: set[str] = set()
         delivery_gaps = []
+        dated_sources: list[dict[str, Any]] = []
         for row in body["references"]:
+            if row["state"] != "VERIFIED_READBACK":
+                continue
             delivery = row["next_requests"].get("delivery")
-            if row["state"] == "VERIFIED_READBACK" and delivery:
+            source = row["reference"]["request"]
+            if not delivery and source["operation"] == "RESEARCH_UPDATE_READBACK":
+                if source in dated_sources:
+                    continue
+                dated_sources.append(source)
+                delivery = self._committee_delivery(source, caller, scope)
+            if delivery:
                 delivery = dict(delivery)
                 # A single exact selected link may join this book's export. Merely
                 # citing an unrelated Risk study or review never associates it.
-                for operation, source_field, target_field in (
-                    ("EVIDENCE_CRO_EXPORT", "review_publication_hash", "review_publication_hash"),
-                    ("EXPERIMENT_RISK_EXPORT", "risk_report_hash", "risk_report_hash"),
-                ):
+                selections = (
+                    (
+                        ("EVIDENCE_CRO_EXPORT", "review_publication_hash"),
+                        ("EXPERIMENT_RISK_EXPORT", "risk_report_hash"),
+                    )
+                    if "task_id" in delivery
+                    else ()
+                )
+                for operation, field in selections:
                     matches = []
                     for ref in goal.references:
                         q = ref.request
@@ -2523,27 +2564,30 @@ class GoalApplication:
                             )
                         else:
                             same = q.get("task_id") == delivery["task_id"]
-                        if same and q.get(source_field):
-                            matches.append(q[source_field])
+                        if same and q.get(field):
+                            matches.append(q[field])
                     if len(set(matches)) == 1:
-                        delivery[target_field] = matches[0]
+                        delivery[field] = matches[0]
                     elif matches:
                         delivery_gaps.append(
                             {
                                 "task_id": delivery["task_id"],
-                                "field": target_field,
+                                "field": field,
                                 "status": "EXPLICIT_SELECTION_REQUIRED",
                             }
                         )
                 delivery_request = validate_request_document(delivery).to_operation_request()
-                deliveries.append(
-                    scope.read(
-                        document=delivery,
-                        request=delivery_request,
-                        reader=self.read,
-                        caller=caller,
-                    )
+                exported = scope.read(
+                    document=delivery,
+                    request=delivery_request,
+                    reader=self.read,
+                    caller=caller,
                 )
+                if seal := exported.get("export_hash"):
+                    if seal in seals:
+                        continue
+                    seals.add(seal)
+                deliveries.append(exported)
         snapshot = {
             **body,
             "status": "GOAL_EXPORTED",

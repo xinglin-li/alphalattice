@@ -2551,6 +2551,15 @@ def test_dated_goal_lookup_shares_records_and_bounds_rule_disclosure(goal_app):
 def test_one_bound_offer_selects_the_inline_refs_and_reuses_recovery_reads(goal_app, repair):
     """A ready offer binds references and revision; recovery reuses this request's owner read."""
     app, _, calls, body, tasks = goal_app
+    declaration = {
+        **DECLARATION,
+        "kind": "FIRST_USE",
+        "research": None,
+        "deliverables": [],
+    }
+    opened = app.operate(Request(operation="GOAL_OPEN", goal_declaration=declaration), "HUMAN")
+    goal_id = UUID(opened["goal_id"])
+    caller = "EXTERNAL_AUTOMATION"
     task = UUID(int=17)
     tasks[task] = ("portfolio_public_watermark_advancement", "SUCCEEDED", None)
     body.update(
@@ -2562,8 +2571,42 @@ def test_one_bound_offer_selects_the_inline_refs_and_reuses_recovery_reads(goal_
         },
         review_standing={"status": "REVIEWED", "review_publication_hash": fixture_digest("c")},
     )
+    delivery = {
+        "operation": "EXPERIMENT_DELIVERY_EXPORT",
+        **body["review_selector"],
+        "review_publication_hash": fixture_digest("c"),
+    }
+    app.store.committee(str(task), goal_id)
+    app.store.attribute(
+        goal_id,
+        {
+            "committee_open": {
+                "update_task_id": str(task),
+                "selector": body["review_selector"],
+                "review": {"review_publication_hash": delivery["review_publication_hash"]},
+                "closes_at": NOW.isoformat(),
+            }
+        },
+    )
+    exported = {"selection": delivery, "export_hash": fixture_digest("f")}
+    owner_read = app.read
+
+    def read(request, caller):
+        answer = owner_read(request, caller)
+        if request.operation == "RESEARCH_UPDATE_READBACK":
+            answer["status"] = "PROPOSAL_PUBLISHED"
+            answer["next_requests"] = {} if caller == "HUMAN" else {"committee_report": delivery}
+        if request.operation == "EXPERIMENT_DELIVERY_EXPORT":
+            assert request.update_task_id == task
+            assert request.update_publication_hash == delivery["update_publication_hash"]
+            assert request.position_basis == delivery["position_basis"]
+            assert request.review_publication_hash == delivery["review_publication_hash"]
+            return exported
+        return answer
+
+    app.read = read
     app.attribute(
-        app.store.head(UUID(int=1)),
+        app.store.head(goal_id),
         Request(operation="RESEARCH_UPDATE_RUN", update_plan_hash=fixture_digest("d")),
         {"status": "ADMITTED", "task_id": str(task)},
         SESSION,
@@ -2572,11 +2615,11 @@ def test_one_bound_offer_selects_the_inline_refs_and_reuses_recovery_reads(goal_
     def send(document):
         return app.operate(
             PortfolioResearchRequestDocument.model_validate(document).to_operation_request(),
-            "HUMAN",
+            caller,
         )
 
-    show = Request(operation="GOAL_SHOW", goal_id=UUID(int=1))
-    offered = app.operate(show, "HUMAN")["next_requests"]
+    show = Request(operation="GOAL_SHOW", goal_id=goal_id)
+    offered = app.operate(show, caller)["next_requests"]
     assert "complete" in offered
     request = offered["complete"]
     assert {v["stage"] for v in request["goal_submission"]["references"]} == {
@@ -2590,13 +2633,13 @@ def test_one_bound_offer_selects_the_inline_refs_and_reuses_recovery_reads(goal_
         send(
             {
                 "operation": "GOAL_ATTACH",
-                "goal_id": str(UUID(int=1)),
+                "goal_id": str(goal_id),
                 "goal_reference": request["goal_submission"]["references"][0],
                 "change_reason": "Fixture",
             }
         )
-        request = app.operate(show, "HUMAN")["next_requests"]["complete"]
-    assert request["goal_hash"] == app.store.head(UUID(int=1)).goal_hash
+        request = app.operate(show, caller)["next_requests"]["complete"]
+    assert request["goal_hash"] == app.store.head(goal_id).goal_hash
     submission = request["goal_submission"]
     submission.update(outcome="NOT_ACHIEVED", summary="Fixture")
     submission["criteria"][0].update(answer="NOT_ASSESSED", note="Fixture")
@@ -2608,10 +2651,22 @@ def test_one_bound_offer_selects_the_inline_refs_and_reuses_recovery_reads(goal_
         assert missing["status"] == "INCOMPLETE" and len(calls) == 1
         request = missing["next_requests"]["complete"]
         assert request["goal_hash"] == missing["goal_hash"]
+    else:
+        refs = submission["references"]
+        refs.append({**refs[0], "reference_id": "also-positions"})
     calls.clear()
     answer = send(request)
     assert answer["status"] == "COMPLETE" and answer["outcome"] == "NOT_ACHIEVED"
-    assert len(calls) == 2 and app.store.head(UUID(int=1)).state == "COMPLETE"
+    assert answer["report"]["portfolio_deliveries"] == [exported]
+    if not repair:
+        assert "also-positions" in {
+            row["reference"]["reference_id"] for row in answer["report"]["references"]
+        }
+    assert len(calls) == 3 and app.store.head(goal_id).state == "COMPLETE"
+    calls.clear()
+    report = app.operate(Request(**answer["next_requests"]["export"]), "HUMAN")
+    assert report["portfolio_deliveries"] == [exported]
+    assert calls.count(("EXPERIMENT_DELIVERY_EXPORT", "HUMAN")) == 1
 
 
 # A new goal's id is a Host UUIDv7; a goal opened before the declaration index is found again.
