@@ -22,6 +22,33 @@ These runs used release-candidate builds of 0.2.13, online, in a new folder, wit
 AlphaLattice 0.2.13 opens a 0.2.12 or 0.2.11 data root and research workspace in place.
 See [Upgrading](upgrading.md#upgrade-from-0212) for the steps.
 
+### What changed for you
+
+**First use and the Daily do less waiting and less repeated work.**
+- First use asks its setup questions together, remembers each answer, and goes on to the review in one command, so the agent waits on you once.
+- Every answer carries its next step, so the agent never reads a result twice, and each command's answer fits what an agent reads inline.
+- Evidence is packed into fewer Analyst bundles with the excerpts inline. Analysts read routine filing excerpts only when they need them, an oversized brief is split and its answers combined, and the Analysts' consent is asked once, after the bundles are final.
+- Evidence no longer rereads unchanged filings on a first use's date, and verified Risk and Evidence digests are reused within each task.
+- The Daily no longer rereads all held market prices after each write, records each listing audit in one read and one write, and runs on the processors a background task gives back. Strategy builds stop re-checking the same feature data at every step, and market data updates write each batch in fewer database statements.
+- The first answer no longer waits behind background start-up loads.
+
+**Codex with GPT-6 Luna, end to end.** One command now runs first use and the next Daily on Codex. Codex starts the Host from its MCP server outside the turn, binds with approved network access, waits for Tasks and review checkpoints in fewer calls, reads Analyst bundles whole, and loads the whole agent guide beside your own AGENTS.md. Bundle and committee commands run in both Bash and PowerShell.
+
+**Less memory.** The Host frees parsed source trees when idle and decodes market observations per request. Research tasks running together share one copy of market data, numerical workers reserve only the memory they use, and a research study waits for memory instead of stopping the Host. The run's peak resident memory fell from 5.03 GB to 4.71 GB.
+
+**The Workbench.**
+- `alphalattice workbench link` gives you a fresh link, and your agent gets one when the Host is already running.
+- Pages agree on a book's positions date and review state.
+- Pages show words instead of raw markup, bare codes or hash fragments, name upgrades, goals and workspaces in your words, and list every choice in full.
+
+**Steadier research.**
+- A first use with no fitting strategy stops at its prepared data and says so.
+- The daily update continues whichever strategy you activated, and the Workbench can plan it without naming a strategy.
+- A daily update no longer offers the committee after you turn it off.
+- The committee gives the PM every fact it cites by alias.
+- Reopening a completed review refuses a stale CRO folder.
+- The monthly refit writes its outputs durably.
+
 ### Corrected
 
 - `answer:COMMITTEE_READ.discussion_closes_at` is a string or null, and `answer:COMMITTEE_READ.verdict` an object or null: their non-null declarations were never true on the wire: the Host sends null before the stances are revealed and before a verdict.
