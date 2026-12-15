@@ -33,7 +33,7 @@ from tests.portfolio_strategy_lab.held_friday_provider import (
     prepare_friday_parent,
     prepare_friday_sector,
 )
-from tests.portfolio_strategy_lab.host_requests import _json
+from tests.portfolio_strategy_lab.host_requests import _activation_result, _json
 from tests.workspace_maintenance.local_data_provider import (
     recording_provider,
 )
@@ -272,9 +272,7 @@ def test_a_held_friday_runs_offline_on_saturday_and_a_missing_monday_names_its_n
         # A person's activation is fixture setup, through its human route;
         # the agent CLI must never claim that consent on the person's behalf.
         end_preparation_goal(live)
-        activated = _json(
-            live, "/api/strategy/activate", method="POST", payload={"task_id": book}, timeout=300.0
-        )
+        activated = _activation_result(live, book)
         assert activated["status"] == "ACTIVATED", activated
         # Activation admits Friday's update in the same act; Friday's data is final, so it runs.
         first = activated["update"]

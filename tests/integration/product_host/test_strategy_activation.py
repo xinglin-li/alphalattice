@@ -56,13 +56,17 @@ from tests.portfolio_strategy_lab.activated_copy import (
     end_preparation_goal,
     forward_copy,
     lifecycle_settled,
-    with_lifecycle,
 )
 from tests.portfolio_strategy_lab.activation_review_support import (
     activation_cli,
     publish_activation_review,
 )
-from tests.portfolio_strategy_lab.host_requests import _json, _request
+from tests.portfolio_strategy_lab.host_requests import (
+    _activation_result,
+    _json,
+    _request,
+    with_lifecycle,
+)
 from tests.workspace_maintenance.local_data_provider import HeldDataProvider
 
 HELD_DATA_CLOCK = datetime(2026, 9, 11, tzinfo=UTC)
@@ -286,13 +290,7 @@ def test_a_reviewed_research_book_runs_forward_when_a_person_activates_it(
             # Activation proves each observation part once, in its admission's check; the grant
             # binds the ids the observations' snapshot names.
             counted.setattr(AlphaCurrentArtifactStore, "load_frozen_observations", decoded_all)
-            activated = _json(
-                live,
-                "/api/strategy/activate",
-                method="POST",
-                payload={"task_id": book},
-                timeout=300.0,
-            )
+            activated = _activation_result(live, book)
         assert activated["status"] == "ACTIVATED", activated
         assert set(activated["stage_seconds"]) == {"book", "models", "seed", "checkpoint", "bind"}
         assert activated["review_standing"] == review_standing
@@ -820,7 +818,10 @@ def test_a_selected_portfolio_book_runs_in_daily_and_refuses_missing_risk(
 
         with monkeypatch.context() as counting:
             counting.setattr(ContentAddressedStore, "load_model", counted)
-            activated = request({"operation": "STRATEGY_ACTIVATE", "task_id": book["task_id"]})
+            activated = _activation_result(
+                live,
+                lambda _: request({"operation": "STRATEGY_ACTIVATE", "task_id": book["task_id"]}),
+            )
             assert activated["status"] == "ACTIVATED", activated
             first_update = activated["update"]
             assert first_update["plan"]["status"] == "PLANNED", first_update
@@ -2034,12 +2035,7 @@ def test_activation_over_the_real_storage_cap_is_a_worded_http_refusal(
 
         with monkeypatch.context() as failed:
             failed.setattr(activation, "activate", allocation_refused)
-            response = _json(
-                live,
-                "/api/strategy/activate",
-                method="POST",
-                payload={"task_id": str(book.task_id)},
-            )
+            response = _activation_result(live, str(book.task_id))
         assert response["status"] == "REFUSED"
         assert response["failure_code"] == "execution.memory_allocation_refused"
         with sparse_capacity_ballast(live.workspace, cap_bytes=cap) as ballast:
@@ -2098,12 +2094,7 @@ def test_activation_over_the_real_storage_cap_is_a_worded_http_refusal(
             )
             failed.setattr(research_workspace, "read_research_workspace_manifest", read_manifest)
             failed.setattr(activation, "dates", allocation_refused)
-            response = _json(
-                live,
-                "/api/strategy/activate",
-                method="POST",
-                payload={"task_id": str(book.task_id)},
-            )
+            response = _activation_result(live, str(book.task_id))
         assert not manifest_readback_due
         published = read_research_workspace_manifest(live.workspace)
         assert published.decision_updates

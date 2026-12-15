@@ -876,10 +876,11 @@ def test_a_delegated_activation_runs_forward_without_the_history_review(
     )
     scope = REQUEST_PROVENANCE.set(provenance)
     try:
-        admitted = operations._execute_observed(request, caller="EXTERNAL_AUTOMATION")
+        answer = _activation_result(
+            live, lambda _: operations._execute_observed(request, caller="EXTERNAL_AUTOMATION")
+        )
     finally:
         REQUEST_PROVENANCE.reset(scope)
-    answer = _activation_result(live, admitted)
     assert answer["status"] == "ACTIVATED" and answer["update"] == {"run": {"task_id": "u"}}
     assert observed == [provenance]
     code = "strategy_activation.research_strategy_required"
@@ -892,14 +893,15 @@ def test_a_delegated_activation_runs_forward_without_the_history_review(
         RequestProvenance(goal_id=str(UUID(int=7)), delegation=f"first-use-goal:{UUID(int=7)}")
     )
     try:
-        delegated = operations._execute_observed(request, caller="EXTERNAL_AUTOMATION")
+        delegated = _activation_result(
+            live, lambda _: operations._execute_observed(request, caller="EXTERNAL_AUTOMATION")
+        )
     finally:
         REQUEST_PROVENANCE.reset(scope)
-    delegated = _activation_result(live, delegated)
     assert delegated["status"] == "REFUSED" and delegated["failure_code"] == code
     decisions = operations.goals.store.decisions.path
     assert not decisions.exists()
-    direct = _activation_result(live, operations.execute(request, caller="HUMAN"))
+    direct = _activation_result(live, lambda _: operations.execute(request, caller="HUMAN"))
     assert direct["status"] == "REFUSED" and direct["failure_code"] == code
     assert observed == [provenance]
     with closing(sqlite3.connect(decisions)) as ledger:

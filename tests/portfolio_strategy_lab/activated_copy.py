@@ -20,13 +20,13 @@ from alphalattice.capabilities.domain_contracts.waits import wait_until
 from alphalattice.control.product_host.composition.local_web_session import (
     LocalPortfolioWebSession,
 )
-from alphalattice.control.task_control.registry import DuckDbTaskControlRegistry
 from alphalattice.foundation.market_data_ops.sources.providers import MarketDataProvider
 from alphalattice.interface.local_application.cli import main
 from alphalattice.interface.local_application.portfolio_research import (
     PortfolioResearchOperationRequest,
 )
 from devtools.evaluation.golden_workspaces import remove_tree
+from tests.portfolio_strategy_lab.host_requests import _activation_result
 from tests.portfolio_strategy_lab.local_web_support import _json
 
 PACKAGE = "RETURN_G6_MU_ONLY"
@@ -99,13 +99,7 @@ def forward_copy(
         offered = live.operations.execute(
             PortfolioResearchOperationRequest(operation="CONTROLS", strategy_package_id=PACKAGE)
         )["activation"]
-        activated = _json(
-            live,
-            "/api/strategy/activate",
-            method="POST",
-            payload={"task_id": offered["next_requests"]["activate"]["task_id"]},
-            timeout=300.0,
-        )
+        activated = _activation_result(live, offered["next_requests"]["activate"]["task_id"])
         assert activated["status"] == "ACTIVATED", activated
 
         def cli(*argv: str) -> tuple[int, dict]:
@@ -129,14 +123,6 @@ def forward_copy(
 
 def no_membership_source(**_kwargs: object) -> object:
     raise ConnectionError("an offline test reads no membership source")
-
-
-def with_lifecycle(answer: dict, registry: DuckDbTaskControlRegistry, task: str | None) -> str:
-    """A wait's answer whole, as text, beside its Task's lifecycle as Task Control holds it at
-    the same instant: the lifecycle the answer read, its wait event and incident, so
-    a Task read as running after it ended is told from an incident's wake."""
-    held = None if task is None else registry.task(UUID(task)).lifecycle.value
-    return json.dumps({"registry_lifecycle": held, "answer": answer}, indent=1, default=str)
 
 
 def lifecycle_settled(

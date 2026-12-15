@@ -32,12 +32,12 @@ def cli_environment() -> dict[str, str]:
     return dict(current().child_environment())
 
 
-def _cli(workspace: Path, *arguments: str) -> tuple[int, dict[str, Any], str]:
+def _cli(workspace: Path, *arguments: str, timeout: float = 120) -> tuple[int, dict[str, Any], str]:
     result = spawn.run(
         [sys.executable, str(SCRIPT), "--workspace", str(workspace), "--view", "full", *arguments],
         capture_output=True,
         text=True,
-        timeout=120,
+        timeout=timeout,
         env=cli_environment(),
     )
     return (result.returncode, json.loads(result.stdout.strip().splitlines()[-1]), result.stdout)

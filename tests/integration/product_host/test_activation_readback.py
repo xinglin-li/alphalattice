@@ -258,6 +258,7 @@ def test_every_activation_surface_reads_the_exact_books_published_review(
             blocked.setattr(activations, "activate", held)
             blocked.setattr(strategy_activation_task, "first_update", held_handoff)
             try:
+                deadline = monotonic() + 300.0
                 try:
                     admitted = _json(
                         live, route, method="POST", payload={"task_id": task_id}, timeout=3.0
@@ -270,7 +271,9 @@ def test_every_activation_surface_reads_the_exact_books_published_review(
                     live, route, method="POST", payload={"task_id": task_id}, timeout=3.0
                 )
                 assert joined["status"] == "JOINED" and joined["task_id"] == admitted["task_id"]
-                follower = callers.submit(_activation_result, live, admitted)
+                follower = callers.submit(
+                    _activation_result, live, lambda _: admitted, deadline=deadline
+                )
                 status = fresh.request({"operation": "STATUS", "task_id": task_id}, timeout=3)
                 assert status["lifecycle"] == "SUCCEEDED"
                 exit_code, followed, _stdout = _cli(
@@ -350,8 +353,20 @@ def test_every_activation_surface_reads_the_exact_books_published_review(
             payload={"strategy_package_id": PACKAGE},
         )
         assert stopped["status"] == "DEACTIVATED"
-        legacy = _json(live, "/api/strategy/activate", method="POST", payload={"task_id": task_id})
-        assert "task_id" not in legacy and "activation_result" not in legacy
+
+        def reactivate(timeout: float) -> dict:
+            first = _json(
+                live,
+                "/api/strategy/activate",
+                method="POST",
+                payload={"task_id": task_id},
+                timeout=timeout,
+            )
+            if "status" not in first.get("next_requests", {}):
+                assert "task_id" not in first and "activation_result" not in first, first
+            return first
+
+        legacy = _activation_result(live, reactivate)
         for key in (
             "status",
             "book_task_id",
@@ -418,7 +433,7 @@ def test_an_absent_or_inactive_book_keeps_its_selected_way_on(live):
 
 
 @pytest.mark.proves("product_host.a_legacy_activation_refuses_or_hands_off_and_joins_at_stop")
-@pytest.mark.parametrize("terminal", ["refused", "ended", "in-flight"])
+@pytest.mark.parametrize("terminal", ["refused", "ended", "in-flight", "zero-route-wait"])
 def test_activation_follow_and_stop_leave_no_writer(tmp_path, monkeypatch, terminal):
     """An activation's request and worker each leave their own part of the Host's stop."""
     from alphalattice.control.workspace_runtime.mutation_gate import request_deadline
@@ -460,22 +475,29 @@ def test_activation_follow_and_stop_leave_no_writer(tmp_path, monkeypatch, termi
 
             monkeypatch.setattr(book.activation, "read_review", held_review)
             monkeypatch.setattr(book.activation, "read_experiment", read_model_study)
+
+        def admit(timeout: float) -> dict:
+            if terminal not in {"in-flight", "zero-route-wait"}:
+                return _json(live, route, method="POST", payload=request, timeout=timeout)
+            assert live.operations is not None
+            wait = 0.2 if terminal == "in-flight" else 0.0
+            with request_deadline(monotonic() + wait):
+                first = live.operations.execute(
+                    PortfolioResearchOperationRequest("STRATEGY_ACTIVATE", task_id=book.task_id)
+                )
+            assert first["status"] == "ADMITTED", first
+            assert first["next_requests"] == {
+                "status": {"operation": "STATUS", "task_id": first["task_id"]}
+            }
+            return first
+
         try:
             if terminal == "in-flight":
-                assert live.operations is not None
-                with request_deadline(monotonic() + 0.2):
-                    first = live.operations.execute(
-                        PortfolioResearchOperationRequest("STRATEGY_ACTIVATE", task_id=book.task_id)
-                    )
+                admit(0.2)
                 assert entered.wait(5)
-                assert first["status"] == "ADMITTED"
-                assert first["next_requests"] == {
-                    "status": {"operation": "STATUS", "task_id": first["task_id"]}
-                }
             else:
-                first = _json(live, route, method="POST", payload=request)
-                result = _activation_result(live, first)
-                assert result["status"] == "ACTIVATED"
+                result = _activation_result(live, admit)
+                assert result["status"] == "ACTIVATED", result
                 if terminal == "refused":
                     before = dispatcher.admissions
                     again = _json(live, route, method="POST", payload=request)
