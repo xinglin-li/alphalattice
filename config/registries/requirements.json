@@ -2267,6 +2267,12 @@
       "layer": "unit",
       "seconds": 1
     },
+    "evaluation.a_seeded_leg_writes_the_manifest_its_grader_reads": {
+      "description": "A seeded native leg needs its scenario's review sentence and ends by writing the run manifest the quality grader reads, with the reviewed update's book.",
+      "owner": "devtools.evaluation",
+      "layer": "unit",
+      "seconds": 1
+    },
     "evaluation.a_seeding_target_is_a_runs_qa_copy": {
       "description": "Binding and serving take only the run's active QA copy, under the run's release guard, with the product roots its run pinned.",
       "owner": "devtools.evaluation",
