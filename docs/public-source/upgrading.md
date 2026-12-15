@@ -114,9 +114,10 @@ cover installation requirements and setup repairs.
    For an isolated wheel, keep that release's `uvx` prefix, including its wheel,
    runtime requirements and overrides. Replace `serve` and its options with `host stop`.
 
-   The Host stops Tasks at safe points and retains completed work for resumption.
-   Task status remains readable while it stops. Wait until it has released the
-   workspace before replacing the installation.
+   The Host gives Tasks time to reach a safe point and keeps completed work.
+   Task status remains readable while it stops. See [what happens when the
+   shutdown window runs out](cli.md#background-host-residency) and wait until
+   the Host has released the workspace before replacing the installation.
 
 ## Source checkout
 
