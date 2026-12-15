@@ -51,6 +51,7 @@ from alphalattice.interface.local_application.cli_contract import (
     command,
     outcome_of,
 )
+from alphalattice.interface.local_application.goals import FIRST_USE_ANALYST_ASK
 from alphalattice.interface.local_application.portfolio_research import (
     LocalApplicationError,
     PortfolioResearchOperationRequest,
@@ -2355,6 +2356,7 @@ def test_first_use_offers_delegated_network_before_daily_consent(tmp_path, setup
     from alphalattice.control.workspace_runtime.network_access import NetworkAccess
 
     host = _FirstUseHost(tmp_path / "workspace")
+    host.forward = {"strategy_package_id": "pkg", "status": "ACTIVE"}  # its road ends here
     request = host.request
     sent, allowed = [], []
 
@@ -2415,6 +2417,7 @@ def test_a_first_use_resumes_its_stopped_preparation_only_once_every_decision_is
     decision is confirmed, and otherwise stops at the issues."""
     host = _FirstUseHost(tmp_path / "workspace", stopped=stopped)
     host.resumes = resumes
+    host.forward = {"strategy_package_id": "pkg", "status": "ACTIVE"}  # its road ends here
     answer = _first_use(host)
 
     confirms = [d for d in host.sent if d["operation"] == "WORKSPACE_PREPARE_CONFIRM"]
@@ -2564,7 +2567,7 @@ def test_one_first_use_call_carries_the_road_to_the_reviews_preparation(
     assert (answer["status"], answer["road_id"]) == ("JUDGEMENT", "r-1")
     assert answer["first_use"]["road"] and answer["first_use"]["date"]
     codes = [q["code"] for q in answer["first_use"]["person_questions"]]
-    assert codes == ["network.daily_updates"]
+    assert codes == ["network.daily_updates", "review.analyst_reads"]
     book = {"operation": "RUN", "spec": {"strategy_package_id": "pkg-2"}}
     assert answer["first_use"]["other_packages"] == [{"strategy_package_id": "pkg-2", "book": book}]
     said = [json.loads(line) for line in capsys.readouterr().err.splitlines()]
@@ -2622,25 +2625,11 @@ def test_one_first_use_call_carries_the_road_to_the_reviews_preparation(
         _first_use(fresh, bundle_root=tmp_path / "analysts-8")
     assert not any(d["operation"] == "RUN" for d in fresh.sent)
 
-    # Without --dir the first use ends at its prepared data and offers the one command that takes
-    # the rest of the road, itself naming its own review folder; sent as offered, it reaches the
-    # review. A held update still joins the road on the book while the update waits for data.
+    # Without --dir the same call reaches the review in the first use's own folder (the replay
+    # below). A held update still joins the road on the book while the update waits for data.
     host = _RoadHost(tmp_path / "workspace-2")
-    stopped = _first_use(host)
-    own = host.workspace / client_module.FIRST_USE_REVIEW
-    assert stopped["next_action"] == "RUN_THE_FIRST_USE_ROAD"
-    offered = stopped["next_command"]
-    assert "first-use prepare" in offered and "--dir" in offered and str(own.resolve()) in offered
-    assert not any(d["operation"] == "RESEARCH_STRATEGY_CONTROLS" for d in host.sent)
-    road = _first_use(host, offered=offered)
+    road = _first_use(host)
     assert (road["status"], road["road_id"]) == ("JUDGEMENT", "r-1"), road
-    # Separate research the person asked for stays separate in the command offered.
-    separate = _first_use(_RoadHost(tmp_path / "workspace-2s"), new_research=True)
-    assert (
-        command_parser()
-        .parse_args((words := shlex.split(separate["next_command"]))[words.index("first-use") :])
-        .new_research
-    )
     declaration = host.sent[0]["goal_declaration"]
     assert declaration["objective"] == "Positions for Monday."
     assert declaration["target_date"] == "2026-10-12"
@@ -2666,7 +2655,8 @@ def test_one_first_use_call_carries_the_road_to_the_reviews_preparation(
     held = _first_use(host, bundle_root=tmp_path / "analysts-6")
     assert held["first_use"]["stopped_at"] == "activate"
     assert not any(d["operation"] == "ROAD_RUN" for d in host.sent)
-    # The review exposes the Analyst relay while the first-use opening retains the network question.
+    # Still unanswered at the review, the Analyst question is the review's own, asked once: the
+    # opening's words and relay are left out beside it, and its network question stays.
     host = _RoadHost(tmp_path / "workspace-7")
     host.asks_analysts = True
     asked = _first_use(host, bundle_root=tmp_path / "analysts-7")
@@ -2675,15 +2665,100 @@ def test_one_first_use_call_carries_the_road_to_the_reviews_preparation(
     assert [q["code"] for q in asked["first_use"]["person_questions"]] == ["network.daily_updates"]
     said = asked["first_use"]["ask_now"]
     assert "workbench link" in said[0] and len(said) > 1, said
-    assert not [line for line in said if "analyst-reads" in line or "Analyst subagent" in line]
+    assert not [line for line in said if "analyst-reads" in line or _WHO_READS in line]
     # An unconfirmed data issue stops the call there, with the coded question in both languages.
     stopped = _first_use(_FirstUseHost(tmp_path / "workspace-4"))
     questions = stopped["first_use"].get("person_questions", [])
-    assert [q["code"] for q in questions] == ["network.daily_updates"]
+    assert [q["code"] for q in questions] == ["network.daily_updates", "review.analyst_reads"]
     assert questions[0]["words"] in stopped["first_use"]["ask_now"]
     assert questions[0]["words_zh"] and questions[0]["words_zh"] != questions[0]["words"]
     assert stopped["first_use"]["stopped_at"] == "issues"
     assert "confirm:c1:retain" in stopped["next_requests"]
+    # Without --dir, each case of the one call and of the opening's Analyst question.
+    for case, row in _ROAD_CASES.items():
+        _take_the_road(tmp_path / case, case, *row)
+
+
+_PAST_ITS_BOOK = {"flow": "RUN_FORWARD", "strategy_package_id": "pkg", "status": "ACTIVE"}
+_NO_BOOK = {"flow": "RUN_FORWARD", "status": "NO_BOOK_YET"}
+_WHO_READS = FIRST_USE_ANALYST_ASK
+_JUDGED = ("status", "JUDGEMENT")
+_ROAD_CASES: dict[str, tuple[Any, ...]] = {
+    # (installed intents, prepared before the goal or its bound goal, standing reading answer,
+    # where the call ends, the opening's questions beside the network one)
+    "goes-on-in-its-own-folder": ([], False, None, _JUDGED, ["review.analyst_reads"]),
+    "after-preparation": ([], True, None, ("next_action", "BUILD_THE_STRATEGY"), []),
+    "after-preparation-in-a-bound-goal": ([], "g", None, ("next_action", "BUILD_THE_STRATEGY"), []),
+    "several-intents": (
+        [{**_NO_BOOK, "strategy_package_id": p} for p in ("pkg", "pkg-2")],
+        False,
+        None,
+        ("next_action", "RUN_THE_BOOK"),
+        ["review.analyst_reads"],
+    ),
+    "past-its-book": (
+        [_PAST_ITS_BOOK],
+        False,
+        None,
+        ("next_action", "READ_THE_STRATEGY_BOOK_CONTROLS"),
+        None,
+    ),
+    "past-its-book-after-an-unbooked-one": (  # the intent it takes decides, not the first listed
+        [{**_NO_BOOK, "strategy_package_id": "pkg-2"}, _PAST_ITS_BOOK],
+        False,
+        None,
+        ("next_action", "READ_THE_STRATEGY_BOOK_CONTROLS"),
+        None,
+    ),
+    "subagents-answered-for-every-bundle": ([], False, ("SUBAGENTS", 512), _JUDGED, []),
+    "answered-for-fewer": ([], False, ("SUBAGENTS", 511), _JUDGED, ["review.analyst_reads"]),
+    "answered-in-session": ([], False, ("IN_SESSION", 512), _JUDGED, ["review.analyst_reads"]),
+}
+"""With data prepared under the first use's own goal and one intent forward, the call goes on
+through the review in its own folder; the after-preparation note, several intents and a book
+already run keep their answers. The opening asks who reads the review's Analyst bundles beside
+its network question, unless subagents stand for every bundle one run prepares."""
+
+
+def _take_the_road(
+    workspace: Path,
+    case: str,
+    forwards: list[dict[str, Any]],
+    prepared: bool | str,
+    reads: tuple[str, int] | None,
+    ends: tuple[str, str],
+    asked: list[str] | None,
+) -> None:
+    """One `_ROAD_CASES` row, replayed through a first use with no folder named."""
+    host = _RoadHost(workspace)
+    host.forwards, host.prepared = forwards, bool(prepared)
+    if isinstance(prepared, str):  # a session already bound to a goal: only the note stops it
+        host.goal = prepared
+    if reads is not None:
+        set_analyst_reads(host.workspace, mode=reads[0], bundles=reads[1], relayed_by=None)
+    answer = _first_use(host)
+
+    assert answer.get(ends[0]) == ends[1], (case, answer)
+    if ends[1] == "READ_THE_STRATEGY_BOOK_CONTROLS":  # the book of the intent it would take
+        assert answer["next_command"].endswith("--package pkg"), (case, answer["next_command"])
+    sent = {d["operation"] for d in host.sent}
+    assert ("STRATEGY_ACTIVATE_RUN" in sent) is (ends == _JUDGED), (case, sent)
+    if ends == _JUDGED:
+        activated = next(d for d in host.sent if d["operation"] == "STRATEGY_ACTIVATE_RUN")
+        own = host.workspace / client_module.FIRST_USE_REVIEW
+        assert activated["bundle_directory"] == str(own.resolve()), case
+        # Its answer names its package and the Tasks its road admitted, for a reader to go on.
+        took = {e["step"]: e.get("task_id") for e in answer["first_use"]["steps"]}
+        assert (took["book"], took["dated_update"]) == ("t-book", "u"), (case, took)
+        assert answer["first_use"]["strategy_package_id"] == "pkg", case
+        assert answer["first_use"]["strategy_package_ids"] == ["pkg"], case
+    codes = [q["code"] for q in answer["first_use"].get("person_questions", [])]
+    if asked is not None:  # a first use after preparation opens no goal: nothing is asked
+        assert codes == (["network.daily_updates", *asked] if codes else asked), (case, codes)
+    said = answer["first_use"]["ask_now"]
+    relays = [line for line in said if "analyst-reads set" in line]
+    assert (_WHO_READS in said) is bool(relays) is ("review.analyst_reads" in codes), case
+    assert all("--bundles 512" in line for line in relays), (case, relays)
 
 
 @pytest.mark.proves("local_application.delegated_preparation_takes_offered_evidence_steps")

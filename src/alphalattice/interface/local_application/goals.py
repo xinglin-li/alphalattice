@@ -39,6 +39,7 @@ from alphalattice.interface.local_application.portfolio_research import (
     decision_hash,
 )
 from alphalattice.interface.local_application.questions import (
+    ANALYST_READS_QUESTION,
     person_question,
     relayed_question,
 )
@@ -106,6 +107,29 @@ DAILY_NETWORK_RELAY: Final = tuple(
 """The same two requests as the commands that relay the person's yes, verbatim but its words.
 Each names its question's code, so the Host records the answer as that question's."""
 
+FIRST_USE_ANALYST_BUNDLES: Final = 512
+"""The Analyst bundles a first use's answer on who reads covers: as many as one Evidence run
+prepares (`RUN_UNIT_LIMIT`), so its review never stops to ask again for a larger set."""
+_ANALYST_ASK: Final = catalog_words()["first_use.analyst_reads_ask"]
+FIRST_USE_ANALYST_ASK: Final = _ANALYST_ASK["en"].format(bundles=FIRST_USE_ANALYST_BUNDLES)
+"""Who reads the review's Analyst bundles, with the standing scope the relay records."""
+FIRST_USE_ANALYST_RELAY: Final = (
+    *("analyst-reads", "set", "--mode", "<SUBAGENTS or IN_SESSION>"),
+    *("--bundles", str(FIRST_USE_ANALYST_BUNDLES), "--person-said", "<their words>"),
+    *("--asked", FIRST_USE_ANALYST_ASK, "--question-code", ANALYST_READS_QUESTION),
+)
+"""The existing route that relays the person's choice and words on who reads."""
+
+
+def first_use_analyst_question() -> dict[str, Any]:
+    """Who reads the review's Analyst bundles, asked as a first use opens beside its network
+    question, for every bundle its review can hand out."""
+    return person_question(ANALYST_READS_QUESTION) | {
+        "analyst_reads_bundles": FIRST_USE_ANALYST_BUNDLES,
+        "words": FIRST_USE_ANALYST_ASK,
+        "words_zh": _ANALYST_ASK["zh-CN"].format(bundles=FIRST_USE_ANALYST_BUNDLES),
+    }
+
 
 NOT_A_PERSON: Final = re.compile(
     r"\bno (?:person|human) is (?:here|present)\b|\b(?:person|human) is (?:not present|absent)\b"
@@ -145,14 +169,15 @@ def opened_goal(
     declaration: Mapping[str, Any] | None,
     *,
     daily_answered: bool = False,
+    analysts_answered: bool = False,
 ) -> dict[str, Any]:
-    """Project the unanswered daily question; the review offers its own reading choice."""
-    if (
-        not daily_answered
-        and answer.get("goal_id")
-        and (declaration or {}).get("kind") == "FIRST_USE"
-    ):
-        answer["person_questions"] = [person_question("network.daily_updates")]
+    """Project the first-use questions the person has not answered: the daily network, and who
+    reads its review's Analyst bundles; the review asks again only what stays unanswered."""
+    if answer.get("goal_id") and (declaration or {}).get("kind") == "FIRST_USE":
+        asked = [] if daily_answered else [person_question("network.daily_updates")]
+        asked += [] if analysts_answered else [first_use_analyst_question()]
+        if asked:
+            answer["person_questions"] = asked
     return answer
 
 
@@ -191,14 +216,17 @@ def first_use_asks(
     watch = WATCH_IN_WORKBENCH.format(command=join([*prefix, "workbench", "link"], selected_shell))
     questions = list(questions)
     codes = {question.get("code") for question in questions}
-    relays = (
-        [
-            *FIRST_USE_ASK_NOW,
-            *(join([*prefix, *words], selected_shell) for words in DAILY_NETWORK_RELAY),
-        ]
-        if "network.daily_updates" in codes
-        else []
-    )
+    daily = "network.daily_updates" in codes
+    relays = [
+        *([FIRST_USE_ASK_NOW[0]] if daily or ANALYST_READS_QUESTION in codes else []),
+        *([DAILY_NETWORK_ASK] if daily else []),
+        *(join([*prefix, *words], selected_shell) for words in DAILY_NETWORK_RELAY if daily),
+        *(
+            [FIRST_USE_ANALYST_ASK, join([*prefix, *FIRST_USE_ANALYST_RELAY], selected_shell)]
+            if ANALYST_READS_QUESTION in codes
+            else []
+        ),
+    ]
     return {
         "road": [
             {

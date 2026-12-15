@@ -2855,9 +2855,8 @@ class _Chain:
             }
         )
         body = self.client.request(document, timeout=_flow_allowance(self.deadline, document))
-        self.steps.append(
-            {"step": step, "sent": document.get("operation"), "outcome": outcome_of(body)}
-        )
+        sent = {"step": step, "sent": document.get("operation"), "outcome": outcome_of(body)}
+        self.steps.append(sent | ({"task_id": body["task_id"]} if body.get("task_id") else {}))
         return body
 
     def stop(self, step: str, body: dict[str, Any]) -> dict[str, Any]:
@@ -3891,6 +3890,9 @@ def _first_use_steps(client: LocalResearchClient, args: argparse.Namespace) -> d
         first_use_asks,
         target_sessions,
     )
+    from alphalattice.interface.local_application.questions import (  # lazy: first use
+        ANALYST_READS_QUESTION,
+    )
 
     chain = _chain(client, args, "first_use")
     try:
@@ -3973,10 +3975,19 @@ def _first_use_steps(client: LocalResearchClient, args: argparse.Namespace) -> d
         chosen = [i for i in forwards if package in (None, i.get("strategy_package_id"))]
         if package is None and len(chosen) > 1:  # a rerun's road: the one package past its book
             chosen = [i for i in chosen if i.get("status") != "NO_BOOK_YET"]
-        if root is not None and note is None and client.goal and len(chosen) == 1:
-            # Named the review's folder, the goal delegates the road: it goes on to the review
-            # the Host starts on the date's update, its bundles in that folder. Without it, a
-            # first use ends at its prepared data.
+        # The goal delegates the road: it goes on to the review the Host starts on the date's
+        # update, its bundles in the folder named, else the first use's own; past its book, the
+        # one intent it would take stops at that book's controls.
+        road_on = note is None and len(chosen) == 1
+        forward: dict[str, Any] = chosen[0] if road_on else (forwards or [{}])[0]
+        package = forward.get("strategy_package_id")
+        booked = bool(package) and forward.get("status") != "NO_BOOK_YET"
+        if root is None and road_on and not booked:
+            root = client.workspace / FIRST_USE_REVIEW
+            args = argparse.Namespace(**{**vars(args), "bundle_root": root})
+            if chain.wake is not None:  # a Codex wake's rerun names that folder too
+                chain.wake = (chain.wake[0], join([*prefix, *_rerun(args)], shell()))
+        if root is not None and road_on:
             others = [
                 str(i["strategy_package_id"])
                 for i in forwards
@@ -3988,23 +3999,19 @@ def _first_use_steps(client: LocalResearchClient, args: argparse.Namespace) -> d
                     **ended,
                     chain.name: {**answer[chain.name], **ended.get(chain.name, {})},
                 }
+                relay = offered_requests(ended).get("relay") or {}
+                if relay.get("operation") == "ANALYST_READS_SET":  # the review's own words ask it
+                    kept = [
+                        q for q in chain.person_questions if q.get("code") != ANALYST_READS_QUESTION
+                    ]
+                    answer[chain.name] |= first_use_asks(prefix, _FIRST_USE_ROAD, kept, roles=roles)
                 if "next_command" in answer:
                     answer["next_command_launch"] = FIRST_USE_LAUNCH
                 return answer
-        forward: dict[str, Any] = forwards[0] if forwards else {}
-        package = forward.get("strategy_package_id")
-        if package and forward.get("status") != "NO_BOOK_YET":
-            controls = join([*prefix, "strategy-book", "controls", "--package", package], shell())
+        if booked:
+            words = [*prefix, "strategy-book", "controls", "--package", str(package)]
+            controls = join(words, shell())
             answer.update(next_action="READ_THE_STRATEGY_BOOK_CONTROLS", next_command=controls)
-        elif root is None and note is None and client.goal and len(chosen) == 1:
-            # One send takes the rest of the road: this first use again, naming its own review
-            # folder, which the Host's review of the activated book uses too.
-            folder = client.workspace / FIRST_USE_REVIEW
-            again = argparse.Namespace(
-                **{**vars(args), "command": "first-use", "bundle_root": folder}
-            )
-            command = join([*prefix, *_rerun(again)], shell())
-            answer.update(next_action="RUN_THE_FIRST_USE_ROAD", next_command=command)
         else:
             answer["next_action"] = "RUN_THE_BOOK" if package else "BUILD_THE_STRATEGY"
             answer["next_command"] = road[2 if package else 1]["command"].replace(
@@ -4120,21 +4127,25 @@ def _forward(
     """
     package = forward.get("strategy_package_id")
     status = forward.get("status") or (forward.get("activation") or {}).get("status")
+    installed: dict[str, Any] = {}
     if package is None:
         built = _built(chain, [])
         packages = [str(p) for p in built.get("strategy_package_ids") or []]
         if built.get("status") != "STRATEGY_INSTALLED" or not packages:
             return built  # the build's own stop
         (package, others), status = _first_use(built), "NO_BOOK_YET"
+        installed = {"strategy_package_ids": packages}  # as the build's own answer names them
     if getattr(args, "strategy_package_id", None) != package:
         args = argparse.Namespace(**{**vars(args), "strategy_package_id": package})
         if chain.wake is not None:  # a Codex wake's rerun goes on with this package
             chain.wake = (chain.wake[0], join([*_entry_of(chain.client), *_rerun(args)], shell()))
     later = [_later(p, {}) for p in others]
     ended = _booked(chain, args, package, status, root)
-    if ended is None or not later:
-        return ended
-    return {**ended, chain.name: {**(ended.get(chain.name) or {}), "other_packages": later}}
+    if ended is None:
+        return None
+    named = {"strategy_package_id": package, **installed}  # the package its road goes on with
+    named |= {"other_packages": later} if later else {}
+    return {**ended, chain.name: {**(ended.get(chain.name) or {}), **named}}
 
 
 def _activated_review(
@@ -4202,11 +4213,14 @@ def _booked(
                 return ended
             assert chain.followed_answer is not None
             activated = chain.followed_answer["activation_result"]
+        run = (activated.get("update") or {}).get("run") or {}
+        if run.get("task_id"):  # the date's update the activation admitted, named for its reader
+            dated = {"step": "dated_update", "sent": "STRATEGY_ACTIVATE_RUN", "outcome": "OK"}
+            chain.steps.append(dated | {"task_id": str(run["task_id"])})
         if outcome_of(activated) != "REFUSED" and (
             review := chain.offered(activated, "review")
         ):  # the Host's road on the activated book: its briefs come before the update ends
             return road_run(chain.client, review, chain.deadline, wake_thread=wake)
-        run = (activated.get("update") or {}).get("run") or {}
         if outcome_of(activated) == "REFUSED" or not run.get("task_id"):
             return chain.stop("activate", activated)  # refused, or its date's update held
         update = str(run["task_id"])

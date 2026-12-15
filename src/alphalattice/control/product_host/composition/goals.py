@@ -77,6 +77,7 @@ from alphalattice.interface.local_application.failure_codes import (
     public_failure,
 )
 from alphalattice.interface.local_application.goals import (
+    FIRST_USE_ANALYST_BUNDLES,
     FIRST_USE_HOURS,
     Goal,
     GoalAcceptedAnswerContext,
@@ -1633,6 +1634,7 @@ class GoalApplication:
                         bound,
                         request.goal_declaration,
                         daily_answered=answered,
+                        analysts_answered=self._analysts_answered(declaration),
                     )
                 raise ValueError("goal.already_open_revise_it")
             if (dated := undated(self.workspace, declaration, self.clock())) is not None:
@@ -1664,7 +1666,19 @@ class GoalApplication:
                 else {}
             ),
         }
-        return opened_goal(result, request.goal_declaration)
+        analysts = self._analysts_answered(declaration)
+        return opened_goal(result, request.goal_declaration, analysts_answered=analysts)
+
+    def _analysts_answered(self, declaration: GoalDeclaration) -> bool:
+        """The person's standing answer on who reads covers a first use's review: subagents,
+        offered at any size, for as many bundles as one run prepares. In-session reading, which
+        a large review does not offer, or fewer bundles leave the opening's question asked."""
+        if declaration.kind != "FIRST_USE":  # only a first use asks, so only it reads
+            return False
+        from .evidence_review_bundles import analyst_reads  # lazy: a first use's open
+
+        kept = None if self.workspace is None else analyst_reads(self.workspace)
+        return kept is not None and kept[0] == "SUBAGENTS" and kept[1] >= FIRST_USE_ANALYST_BUNDLES
 
     def _bind(self, goal: Goal, session: GoalSession | None) -> dict[str, Any]:
         if session is None:
