@@ -367,7 +367,8 @@ def adjusted_stage(
     observed_at: datetime,
 ) -> pa.Table:
     """These adjusted closes of the listing as columns to write, in session order; each row's
-    payload hash is the engine's (``adjusted_close_observation_sql``)."""
+    payload hash is the engine's (``adjusted_close_observation_wire``, which ``sql_row_hashes``
+    hashes)."""
     return pa.table(
         {
             "listing_id": pa.repeat(listing_id, len(history)),

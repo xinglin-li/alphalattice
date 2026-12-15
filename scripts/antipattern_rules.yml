@@ -620,6 +620,28 @@ rules:
       exclude:
         - "/src/alphalattice/control/workspace_runtime/reader_threads.py"
     pattern: duckdb.connect(...)
+  - id: sql-row-hash-udf
+    message: >-
+      A string naming the alphalattice_blake3 SQL function lets a statement have DuckDB's threads
+      call Python, which waits on the interpreter lock for every batch. Build the row hash's wire
+      in SQL under a column name and hash it through
+      alphalattice.control.workspace_runtime.reader_threads.sql_row_hashes, which hashes the column
+      once on the calling thread, its digests equal byte for byte.
+    severity: ERROR
+    languages: [python]
+    paths:
+      include:
+        - "/src/alphalattice/"
+      exclude:
+        - "/src/alphalattice/control/workspace_runtime/reader_threads.py"  # the registration
+    # It reads no SQL: any string literal or f-string naming the function, in any case, is refused,
+    # so every quoting, comment and spacing a call can take is too. A name built by concatenating
+    # parts is outside its scope.
+    patterns:
+      - pattern-either:
+          - pattern-inside: '"..."'
+          - pattern-inside: f"..."
+      - pattern-regex: (?i)alphalattice_blake3
   - id: exclusive-create-lock
     message: >-
       An exclusive-create file held as a lock (open(..., "x") or os.open with O_EXCL, then the same

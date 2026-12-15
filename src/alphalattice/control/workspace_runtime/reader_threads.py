@@ -119,6 +119,45 @@ def _identity_batch(values: Any) -> Any:
     return pa.array(utf8_value_hashes(values), type=pa.string())
 
 
+SQL_ROW_HASH_SLICE_ROWS = 65_536
+"""Rows whose digests are built at a time from a fetched wire column: the digest scratch (offsets,
+byte ranges and digest text) is bounded by a slice, never the whole column."""
+
+
+def sql_row_hashes(
+    connection: duckdb.DuckDBPyConnection,
+    sql: str,
+    params: list[object] | None = None,
+    *,
+    hashed: tuple[str, ...],
+) -> Any:
+    """The one owner of SQL row hashing: ``sql`` builds each row hash's wire in SQL, under the
+    column names ``hashed``; this thread fetches the statement's Arrow result in one parallel
+    statement and replaces each wire column, in place and under its name, by its digests
+    (`_identity_batch`, the digest `alphalattice_blake3` gives), built a slice of
+    `SQL_ROW_HASH_SLICE_ROWS` at a time so their scratch is bounded. DuckDB's threads call no
+    Python, so the hashing takes the interpreter lock on this thread, never per DuckDB batch."""
+    import pyarrow as pa  # lazy: only a hashing statement needs Arrow.
+
+    relation = connection.sql(sql, params=params) if params else connection.sql(sql)
+    table = relation.to_arrow_table()
+    for name in hashed:
+        index = table.schema.get_field_index(name)
+        wire = table.column(index)
+        if not (pa.types.is_string(wire.type) or pa.types.is_large_string(wire.type)):
+            wire = wire.cast(pa.string())  # a view or dictionary form of the same UTF-8 bytes
+        digests = pa.chunked_array(
+            [
+                _identity_batch(wire.slice(start, SQL_ROW_HASH_SLICE_ROWS))
+                for start in range(0, len(wire), SQL_ROW_HASH_SLICE_ROWS)
+            ],
+            type=pa.string(),
+        )
+        del wire  # the next hashed column's slices are not built beside this one's wire
+        table = table.set_column(index, name, digests)
+    return table
+
+
 def _register_blake3_sql(connection: duckdb.DuckDBPyConnection) -> None:
     from duckdb.sqltypes import VARCHAR  # lazy: the driver has just opened DuckDB.
 
@@ -128,7 +167,9 @@ def _register_blake3_sql(connection: duckdb.DuckDBPyConnection) -> None:
 
 
 def install_blake3_sql(connection: duckdb.DuckDBPyConnection) -> None:
-    """Install the digest on an already open instance whose queries or views use it. A
+    """Install the digest on an already open instance for the one view that calls it in SQL, a
+    layered catalog's runtime view (current_storage._runtime_view); every other SQL row hash goes
+    through `sql_row_hashes` (the `sql-row-hash-udf` rule refuses a new SQL call). A
     connection whose owner installs it on every instance at its open says so
     (`BLAKE3_SQL_INSTALLED`), and no catalog is asked: the catalog scan costs tens of
     milliseconds once an instance has loaded extensions. A new instance takes the registration

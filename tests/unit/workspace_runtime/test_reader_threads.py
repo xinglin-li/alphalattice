@@ -72,3 +72,44 @@ def test_arrow_takes_the_startup_ceiling_else_the_share_never_wider_than_it_load
 ) -> None:
     """Arrow's width is the startup's ceiling, else the share, else every core, never wider."""
     assert reader_threads.arrow_pool_width(loaded, ceiling, share, 32) == width
+
+
+class _Statement:
+    """A connection whose one statement returns ``table`` as DuckDB's Arrow result would."""
+
+    def __init__(self, table: pa.Table) -> None:
+        self.table, self.asked = table, []
+
+    def sql(self, sql: str, params: list[object] | None = None) -> "_Statement":
+        self.asked.append((sql, params))
+        return self
+
+    def to_arrow_table(self) -> pa.Table:
+        return self.table
+
+
+@pytest.mark.proves("workspace_runtime.sql_row_hashes_match_the_sql_digest")
+def test_the_sql_row_hash_owner_hashes_each_wire_in_place_once(monkeypatch) -> None:
+    """Each named wire column becomes the SQL function's digests (its own `_identity_batch`),
+    null for null, in its place and under its name, one bounded slice at a time across the
+    column's chunks; every other column is left as it was."""
+    monkeypatch.setattr(reader_threads, "SQL_ROW_HASH_SLICE_ROWS", 2)  # 5 rows: three slices
+    wire = pa.chunked_array(
+        [pa.array(["a|1", None, "株"], pa.large_string()), pa.array(["", "z"], pa.large_string())]
+    )
+    table = pa.table(
+        {"i": [0, 1, 2, 3, 4], "w": wire, "j": pa.array(['{"k":1}'] * 5), "tail": [9] * 5}
+    )
+    connection = _Statement(table)
+    hashed = reader_threads.sql_row_hashes(
+        cast(Any, connection), "SELECT ...", ["p"], hashed=("w", "j")
+    )
+    assert connection.asked == [("SELECT ...", ["p"])]
+    assert hashed.column_names == ["i", "w", "j", "tail"]
+    assert hashed.column("w").equals(pa.chunked_array([reader_threads._identity_batch(wire)]))
+    assert hashed.column("j").equals(
+        pa.chunked_array([reader_threads._identity_batch(table.column("j"))])
+    )
+    assert hashed.column("w").null_count == 1
+    assert [len(chunk) for chunk in hashed.column("w").chunks] == [2, 2, 1]
+    assert hashed.select(["i", "tail"]).equals(table.select(["i", "tail"]))

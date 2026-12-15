@@ -5932,6 +5932,12 @@
       "seconds": 5,
       "lower_layer": "It counts decodes and reads across nested owners on real files through the process memory, beyond one function's reach."
     },
+    "workspace_runtime.sql_row_hashes_match_the_sql_digest": {
+      "description": "A SQL row hash built as a wire and hashed once on the calling thread gives the SQL digest function's values byte for byte, nulls kept, each column in its place.",
+      "owner": "alphalattice.control.workspace_runtime",
+      "layer": "unit",
+      "seconds": 1
+    },
     "workspace_runtime.tagged_artifact_paths_are_portable": {
       "description": "A tagged artifact ID round-trips through its portable filename, and the content store refuses any path component containing a colon before writing.",
       "owner": "alphalattice.control.workspace_runtime",
