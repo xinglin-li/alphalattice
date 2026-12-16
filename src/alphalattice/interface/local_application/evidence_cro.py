@@ -14,7 +14,7 @@ model of its own (AG2).
 from __future__ import annotations
 
 import html
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any, Literal, Protocol
@@ -114,6 +114,31 @@ class EvidenceCroBook:
     update_subject: dict[str, object] | None = None
     experiment_subject: dict[str, object] | None = None
     committee_context: dict[str, object] | None = None
+    largest_holdings: list[dict[str, object]] = field(default_factory=list)
+    """The reviewed book's largest holdings, by exact ending weight, at most LARGEST_HOLDINGS:
+    each listing, its ticker and that weight; the rest are the book's to read."""
+
+
+LARGEST_HOLDINGS = 5
+"""The holdings a book's description names, for the PM's view of its review."""
+
+
+def largest_holdings(
+    weights: Mapping[str, float], tickers: Mapping[str, str | None] | None = None
+) -> list[dict[str, object]]:
+    """The held listings with the largest exact ending weights (`weights`, by listing), largest
+    first, each with its ticker where known: ranked before any weight is rounded for display, and
+    a list, as the answer's JSON carries it."""
+    held = sorted(
+        ((listing, weight) for listing, weight in weights.items() if weight > 0),
+        key=lambda row: row[1],
+        reverse=True,
+    )
+    named = tickers or {}
+    return [
+        {"listing_id": listing, "ticker": named.get(listing), "ending_weight": weight}
+        for listing, weight in held[:LARGEST_HOLDINGS]
+    ]
 
 
 @dataclass(frozen=True, slots=True)
@@ -641,6 +666,7 @@ def book_projection(
     update_subject: dict[str, object] | None = None,
     experiment_subject: dict[str, object] | None = None,
     committee_context: dict[str, object] | None = None,
+    holdings: list[dict[str, object]] | None = None,
 ) -> EvidenceCroBook:
     """Describe a sealed book without changing its authority or identity."""
     key = str(authority)
@@ -658,6 +684,7 @@ def book_projection(
         update_subject=update_subject,
         experiment_subject=experiment_subject,
         committee_context=committee_context,
+        largest_holdings=holdings or [],
     )
 
 
@@ -2350,6 +2377,7 @@ def evidence_cro_body(projection: EvidenceCroProjection) -> dict[str, object]:
                     else {}
                 ),
                 "committee_context": book.committee_context,
+                "largest_holdings": list(book.largest_holdings),
             }
         ),
         "portfolio_report_link": projection.portfolio_report_link,

@@ -1982,6 +1982,7 @@ def test_a_silent_member_reads_not_addressed_when_the_time_boxes_end(
 
     first: list[Any] = [None]  # the workspace's first-use goal, once one is opened
     has_open_goal = True
+    completion = {"operation": "GOAL_SUBMIT", "goal_submission": {"outcome": None}}
 
     def offered(read: dict[str, Any], kind: str = ADVANCEMENT_TASK_KIND) -> dict[str, Any]:
         review: dict[str, Any] = {"state": "REVIEW_PUBLISHED", "next_requests": {}}
@@ -1992,6 +1993,7 @@ def test_a_silent_member_reads_not_addressed_when_the_time_boxes_end(
                 clock=lambda: now[0],
                 first_use=lambda: first[0],
                 attributed_goal=lambda _: store.head(UUID(int=7)) if has_open_goal else None,
+                operate=lambda *_: {"next_requests": {"complete": completion}},
             ),
             workspace_session=SimpleNamespace(task_control_registry=tasks, workspace=tmp_path),
         )
@@ -2034,6 +2036,10 @@ def test_a_silent_member_reads_not_addressed_when_the_time_boxes_end(
     # and each offers the Session's open goal's completion, as the first use's last answer does.
     read = {"operation": "GOAL_SHOW", "goal_id": str(UUID(int=7))}
     assert viewed["next_requests"]["goal"] == read
+    # regression (a lead's Daily): the PM's view offers the goal's completion whole, so the lead
+    # fills it through a file instead of reading the goal and rebuilding the request.
+    assert viewed["next_requests"]["complete"] == completion
+    assert committee.COMPLETE_HERE in viewed["detail"]
     has_open_goal = False
     without_goal = offered(other)
     assert without_goal["next_action"] == "GIVE_THE_PM_VIEW"
@@ -2108,6 +2114,7 @@ def test_only_the_leads_superseded_refusal_is_offered_its_published_committee(
             clock=lambda: NOW,
             first_use=lambda: None,
             attributed_goal=lambda _: open_goal[0],
+            operate=lambda *_: {"next_requests": {}},  # the goal's read, offering no completion
         ),
         workspace_session=SimpleNamespace(task_control_registry=tasks, workspace=tmp_path),
     )

@@ -72,6 +72,15 @@ def cwd() -> Path:
     return Path.cwd() if call is None else call.cwd
 
 
+def unused_answer() -> Path:
+    """A file in the command's directory that no answer has taken, for a summary's full answer
+    saved with `--output`: `answer.json`, else the first free `answer-N.json`."""
+    saved, number = cwd() / "answer.json", 1
+    while saved.exists():
+        saved, number = saved.with_name(f"answer-{number}.json"), number + 1
+    return saved
+
+
 def search_path() -> str | None:
     """Read the command's PATH: a forwarded command's caller's; None, this process's own."""
     call = CLI_CALL.get()

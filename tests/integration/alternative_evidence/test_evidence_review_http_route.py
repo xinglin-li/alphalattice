@@ -2167,6 +2167,14 @@ def test_review_continue_carries_a_real_book_from_its_analyst_to_its_published_r
     assert code == 0 and published["status"] == "REVIEW_PUBLISHED", published
     assert [receipt["agent_role"] for receipt in published["receipts"]] == ["CRO"]
     assert published["evidence"]["state"]
+    # regression (a lead's Daily): the PM's view of the published review names the reviewed
+    # book's largest holdings at exact weights, as the read of that same book does
+    holdings = published["evidence"]["book"]["largest_holdings"]
+    book = client.request({"operation": "EVIDENCE_CRO", **selected})["book"]
+    assert holdings and holdings == book["largest_holdings"], (holdings, book)
+    assert [row["ending_weight"] for row in holdings] == sorted(
+        (row["ending_weight"] for row in holdings), reverse=True
+    )
 
     # An exact retry minutes later resumes the answered preparation: no Analyst is offered the
     # unit again, so the review reads one current analysis and stays the one published.

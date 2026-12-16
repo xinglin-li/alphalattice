@@ -130,6 +130,7 @@ On Codex, say in your first reply that the server launched at session start.
 Skip `uv tool install`, `uv tool dir` and doctor there. On Windows with Codex, call `serve_workspace` with the workspace.
 Take the prefix before `--workspace` from `STARTED`'s printed `host stop` or `ALREADY_SERVING`'s
 `workbench link` in `next_commands`. Replace only `alphalattice` in your command.
+Discover the launcher and the MCP tools once, at startup; read neither again.
 Elsewhere, run doctor at first use or on a dependency refusal. After checkout sync
 (`uv sync --locked --all-extras`), run
 `uv run python -m alphalattice.interface.local_application.native_setup doctor`.

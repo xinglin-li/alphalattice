@@ -319,10 +319,17 @@ def test_a_reviewed_research_book_runs_forward_when_a_person_activates_it(
         assert activated["calibration_seed_hash"] is not None
         again = _json(live, "/api/strategy/activate", method="POST", payload={"task_id": book})
         assert again["failure_code"] == "strategy_activation.already_active", again
-        state = operations.execute(
+        controls = operations.execute(
             PortfolioResearchOperationRequest(operation="CONTROLS", strategy_package_id=PACKAGE)
-        )["activation"]
+        )
+        state = controls["activation"]
         assert state["status"] == "ACTIVE" and state["book_task_id"] == book
+        # regression (a lead's Daily): a strategy that runs forward offers its date's update plan,
+        # so the lead plans with its own verb, not the book's preview through a raw request.
+        assert controls["next_requests"]["update"] == {
+            "operation": "RESEARCH_UPDATE_PLAN",
+            "strategy_package_id": PACKAGE,
+        }
         recorded = live.application.pipeline.find_for_task(UUID(book))
         assert recorded is not None
         assert (

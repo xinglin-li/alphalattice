@@ -2512,9 +2512,7 @@ def _summary_source(parser: _Parser, args: argparse.Namespace) -> tuple[str, ...
         return ()
     if getattr(args, "output", None) is None and stdin:
         READ_VIEW.set(("summary", (), summary_display))
-        saved, number = Path("answer.json").resolve(), 1
-        while saved.exists():
-            saved, number = saved.with_name(f"answer-{number}.json"), number + 1
+        saved = cli_invocation.unused_answer()
         needs = str(worded("read.summary_only")).format(pointer="--output PATH")
         line = [*command_prefix(), *args.command_line, "--output", str(saved)]
         _SUMMARY_NEEDS_OUTPUT.set((needs, line))

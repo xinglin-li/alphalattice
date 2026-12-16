@@ -1724,8 +1724,9 @@ def test_road_run_keeps_an_explicit_wait_seconds_as_its_cap(
 def test_review_continue_reads_another_packages_activation_offer_after_the_road_publishes(
     tmp_path: Path, located_ended: str | None
 ) -> None:
-    """A road's published review is read by its recorded hashes and keeps its Evidence, its dated
-    committee and the activation offer of whatever package `review continue --package` names."""
+    """A road's published review is read by its recorded hashes and keeps its Evidence, the PM's
+    view of it with the reviewed book's largest holdings, its dated committee and the
+    activation offer of whatever package `review continue --package` names."""
     refs: dict[str, Any] = {"receipts": [{"bundle_directory": "cro"}]}
     refs["publication"] = {"review_publication_hash": "blake3:review"}
     refs["publication"]["subject"] = {"update_task_id": "u1"}  # a dated review's selector
@@ -1736,6 +1737,12 @@ def test_review_continue_reads_another_packages_activation_offer_after_the_road_
     door.offer = {"activation": {"next_requests": {"activate": activate}}}
     convene = {"operation": "COMMITTEE_OPEN", "update_task_id": "u1"}
     door.evidence = {"review": {"items": 1}, "coverage": {"issuers": 1}}
+    # regression (a lead's Daily): the PM's view was read again from the update and the review
+    held = [{"listing_id": "L9", "ticker": "L9", "ending_weight": 0.09}]
+    book = {"held_count": 6, "update_subject": {"update_task_id": "u1"}, "largest_holdings": held}
+    risk = {"issue_handle": "ISSUE-001", "affected_entities": ["XYZ"], "exposure_band": "HIGH"}
+    pm = {"disposition": "ACCEPT_WITH_LIMITS", "review_state": "PARTIAL", "reasons": ["Why."]}
+    door.evidence |= pm | {"book": book, "issue_cards": [risk | {"observed_source_text": ["T"]}]}
     door.evidence |= {
         "next_action": "CONVENE_THE_COMMITTEE",
         "next_requests": {"committee": convene},
@@ -1758,7 +1765,13 @@ def test_review_continue_reads_another_packages_activation_offer_after_the_road_
     assert hashes == ("u1", "blake3:review"), read
     assert door.sent[-1]["strategy_package_id"] == other, door.sent[-1]
     assert answer["status"] == "REVIEW_PUBLISHED", answer
-    assert answer["evidence"] == {"review": {"items": 1}, "coverage": {"issuers": 1}}, answer
+    assert answer["evidence"] == {
+        "review": {"items": 1},
+        "coverage": {"issuers": 1},
+        **pm,
+        "book": book,
+        "risks": [risk | {"cro_inference": None}],
+    }, answer
     assert answer["next_requests"] == {"committee": convene, "activate": activate}, answer
     assert answer["next_action"] == "CONVENE_THE_COMMITTEE", answer
     assert answer["receipts"] == [{"bundle_directory": "cro"}], answer

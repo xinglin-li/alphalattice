@@ -41,6 +41,7 @@ from alphalattice.interface.local_application.cli_contract import (
     DECLARATION_OPERATION_EXCEPTIONS,
     MAXIMUM_REQUEST_BODY_BYTES,
     client_refusal,
+    command,
     command_table,
     entry,
     envelope,
@@ -830,6 +831,12 @@ def test_an_unknown_operation_is_answered_with_the_nearest_names(
         answer = json.loads(capsys.readouterr().out)
         tail = ["request", "--file", "-", "--output", str(tmp_path / "answer-1.json")]
         assert answer["next_commands"]["correct"].endswith(join(tail, shell())), answer
+        # regression (a lead's Daily): an offered request piped under the summary view named no
+        # --output, so the lead's next step was this refusal; it is offered corrected.
+        run = {"operation": "RUN", "spec": {"strategy_package_id": "P", "weight_rule": "ew"}}
+        prefix = ("alphalattice", "--workspace", str(tmp_path), "--view", "summary")
+        offered = str(command(run, prefix=prefix, quoting="powershell"))
+        assert offered.endswith(f"{join(tail, 'powershell')}; }}"), offered
         return
     if form == "duplicate":
         from alphalattice.interface.local_application.cli_profile import LocalCommand, compose

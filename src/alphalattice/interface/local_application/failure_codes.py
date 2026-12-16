@@ -422,7 +422,7 @@ def _way_back(
             **refusal_words("local_application.wait_seconds_invalid"),
             "next_requests": {"wait": {"operation": "STATUS", "task_id": task}},
         }
-    corrected = _without_empty(fields, request)
+    corrected = _without_empty(fields, request) or _named_operation(reasons, request)
     read = {} if corrected is not None else _request_read(reasons, request)
     if corrected is None and not read:
         return {}
@@ -433,10 +433,44 @@ def _way_back(
         else "SEND_THE_CORRECTED_REQUEST",
         "next_requests": {
             **({"valid_values": read} if corrected is None else {"corrected": corrected}),
-            "schema": schema_request(str(request["operation"])),
+            "schema": schema_request(str((corrected or request)["operation"])),
         },
-        "schema_command": [*command_prefix(), "schema", "show", request["operation"]],
+        "schema_command": [
+            *command_prefix(),
+            "schema",
+            "show",
+            (corrected or request)["operation"],
+        ],
     }
+
+
+_PLAN_HASHES = ("update_plan_hash", "plan_hash")
+"""The fields a caller names a saved research update plan by."""
+
+
+def _named_operation(
+    reasons: Mapping[str, str], request: Mapping[str, object]
+) -> dict[str, object] | None:
+    """A request whose fields are another operation's, sent again as that one: a goal's
+    completion without its operation as GOAL_SUBMIT, and a strategy's RUN naming only a saved
+    research update plan as that plan's run (RESEARCH_UPDATE_RUN); offered only where the
+    request contract then admits it, so it is sent again, never rebuilt."""
+    from alphalattice.interface.local_application.portfolio_research import (  # lazy: cycle
+        PortfolioResearchRequestDocument,
+    )
+
+    planned = [request[key] for key in _PLAN_HASHES if key in request]
+    if reasons == {"operation": "missing"} and "goal_submission" in request:
+        corrected = {**request, "operation": "GOAL_SUBMIT"}
+    elif request.get("operation") == "RUN" and len(planned) == len(request) - 1 == 1:
+        corrected = {"operation": "RESEARCH_UPDATE_RUN", "update_plan_hash": planned[0]}
+    else:
+        return None
+    try:
+        PortfolioResearchRequestDocument.model_validate(corrected)
+    except ValueError:
+        return None
+    return corrected
 
 
 def _without_empty(

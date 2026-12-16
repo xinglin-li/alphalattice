@@ -403,6 +403,7 @@ def offer(host: Any, review: dict[str, Any], book: Any, caller: str) -> dict[str
                 "COMPLETE_THE_GOAL",
                 "Give the PM's view in your final message and complete the Session's open goal "
                 "before ending the turn.",
+                partial(_completion, host.goals, caller),  # its completion, whole, offered here
             )
     return review
 

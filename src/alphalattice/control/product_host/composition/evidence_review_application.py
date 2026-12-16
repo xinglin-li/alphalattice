@@ -164,6 +164,7 @@ from alphalattice.interface.local_application.evidence_cro import (
     EvidenceCroBook,
     EvidenceSelectionLabel,
     book_projection,
+    largest_holdings,
 )
 from alphalattice.interface.local_application.failure_codes import public_failure
 from alphalattice.investment.portfolio_strategy_lab.application.finalization import (
@@ -4736,6 +4737,12 @@ class EvidenceReviewApplication:
             if book.experiment_subject is None
             else book.experiment_subject.model_dump(mode="json"),
             committee_context=book.committee_context,
+            holdings=None
+            if mapped is None
+            else largest_holdings(
+                {p.listing_id: p.ending_weight for p in mapped.projection.positions},
+                {p.listing_id: p.ticker for p in mapped.projection.positions},
+            ),
         )
 
     # Publication and document readers.

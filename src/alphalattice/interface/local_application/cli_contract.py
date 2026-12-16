@@ -23,6 +23,7 @@ from collections.abc import Callable, Mapping
 from contextvars import ContextVar
 from dataclasses import dataclass
 from datetime import date, datetime
+from itertools import pairwise
 from pathlib import Path
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, Final, Literal, NamedTuple
@@ -2653,9 +2654,13 @@ def command(
         # scoped to this invocation, leaving the caller's $OutputEncoding unchanged.
         whole = {key: value for key, value in request.items() if value is not None}
         piped = json.dumps(whole, ensure_ascii=True, separators=(",", ":"), sort_keys=True)
+        # A summary of piped input saves its full answer, as the parser asks (`--output`).
+        summary = ("--view", "summary") in pairwise(prefix)
+        saved = ["--output", str(cli_invocation.unused_answer())] if summary else []
+        sent = join([*prefix, "request", "--file", "-", *saved], chosen)
         return (
             "& { $OutputEncoding = [System.Text.UTF8Encoding]::new($false); "
-            f"{_powershell(piped)} | {join([*prefix, 'request', '--file', '-'], chosen)}; }}"
+            f"{_powershell(piped)} | {sent}; }}"
         )
     return join(parts, chosen) + tail
 

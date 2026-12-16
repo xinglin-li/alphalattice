@@ -3490,8 +3490,9 @@ def _review_published(
     evidence: dict[str, Any],
     receipts: list[dict[str, Any]],
 ) -> dict[str, Any]:
-    """A published review: Evidence's state, its committee as the floor stands (to convene,
-    or its report) and, given ``--package``, the activation offer."""
+    """A published review: Evidence's state, the PM's view of it (`_pm_view`), its committee
+    as the floor stands (to convene, or its report) and, given ``--package``, the activation
+    offer."""
     result: dict[str, Any] = {
         "status": "REVIEW_PUBLISHED",
         "remaining_bundles": 0,
@@ -3500,7 +3501,8 @@ def _review_published(
             key: evidence.get(key)
             for key in ("state", "detail", "review", "coverage")
             if key in evidence
-        },
+        }
+        | _pm_view(evidence),
         "steps": chain.steps,
         "next_action": "REPORT_THE_REVIEW",
     }
@@ -3510,6 +3512,21 @@ def _review_published(
         result["next_requests"] = {**evidence["next_requests"], **result.get("next_requests", {})}
         result["next_action"] = evidence["next_action"]
     return result
+
+
+def _pm_view(evidence: Mapping[str, Any]) -> dict[str, Any]:
+    """What a PM's view of a published review gives, from the read that verified it: the CRO's
+    route (`disposition`), its completeness, reasons and the reviewed book (its largest holdings
+    by exact weight among them), and each risk by its handle, issuers, exposure and inference."""
+    view = {
+        key: evidence[key]
+        for key in ("disposition", "review_state", "reasons", "book")
+        if evidence.get(key) is not None
+    }
+    if cards := evidence.get("issue_cards"):
+        named = ("issue_handle", "affected_entities", "exposure_band", "cro_inference")
+        view["risks"] = [{key: card.get(key) for key in named} for card in cards]
+    return view
 
 
 def _activation_offer(chain: _Chain, package: str, result: dict[str, Any]) -> dict[str, Any]:

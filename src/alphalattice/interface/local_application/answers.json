@@ -7140,7 +7140,7 @@
     "name": "book",
     "kind": "object|null",
     "required": true,
-    "meaning": "The sealed book described: its authority, explanation, result hash, formation session, held count and any update or experiment subject; none with no book selected or no issuer authority admitted."
+    "meaning": "The sealed book described: its authority, explanation, result hash, formation session, held count, any update or experiment subject and its largest holdings (`largest_holdings`: at most five, each listing, ticker and exact ending weight, largest first); none with no book selected or no issuer authority admitted."
    },
    {
     "name": "citations",
