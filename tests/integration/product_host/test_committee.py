@@ -2632,6 +2632,47 @@ def test_a_dates_delivery_carries_the_closed_floor_as_its_commentary(
         "basis": request.position_basis,
         **facts,
     }
+
+    # The four figures in Luna's delivered review, with the read weight smaller
+    # than the weight read or checked. Only the chosen publication is replayed.
+    coverage = {
+        "reviewed_ending_weight_coverage": 0.60860,
+        "nothing_filed_ending_weight_coverage": 0.38266,
+        "unreached_ending_weight_coverage": 0.00874,
+        "nothing_filed_window_days": 30,
+    }
+    review_hash = "c" * 64
+    review_export = {
+        "claim": "An exact historical review.",
+        "review": {
+            "publication": {"publication_hash": review_hash},
+            "dossier": {"coverage": coverage},
+            "recommendation": {"route": "PROCEED", "review_state": "PARTIAL"},
+            "receipt": {"actor_submission": {}},
+        },
+    }
+    app.review = object()
+    with (
+        patch.object(EvidenceReviewDelivery, "export_review", return_value=review_export) as replay,
+        patch.object(
+            EvidenceReviewDelivery,
+            "review_standing",
+            return_value={"status": "REVIEWED", "review_publication_hash": review_hash},
+        ),
+        patch.object(committee, "delivery_completed", lambda _g, _t, answer, _c: answer),
+    ):
+        report = host._delivery_export(
+            app, replace(request, review_publication_hash=review_hash), "HUMAN"
+        )
+    assert replay.call_args.args[1] == review_hash
+    assert "review_coverage" in report["summary"]
+    reported = report["summary"]["review_coverage"]
+    assert {name: (part["label"], part["value"]) for name, part in reported.items()} == {
+        "reviewed_ending_weight": ("Filings reviewed (ending weight)", "60.860%"),
+        "accounted_ending_weight": ("Read or checked (ending weight)", "99.126%"),
+    }
+    for part in reported.values():
+        assert f"<dt>{part['label']}</dt><dd>{part['value']}</dd>" in report["html"]
     assert delivered["selection"] == {
         "operation": "EXPERIMENT_DELIVERY_EXPORT",
         **readback["review_selector"],

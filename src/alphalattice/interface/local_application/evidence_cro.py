@@ -825,6 +825,20 @@ def alternative_evidence_superseded(
     )
 
 
+def ending_weight_percentages(
+    reviewed: float,
+    nothing_filed: float | None,
+    unreached: float | None,
+    *,
+    percent: Callable[[float], str],
+) -> tuple[str, str | None]:
+    """Keep filings read distinct from holdings read or checked, when the split was recorded."""
+    accounted = (
+        None if nothing_filed is None or unreached is None else percent(reviewed + nothing_filed)
+    )
+    return percent(reviewed), accounted
+
+
 def project_published_review(
     *,
     recommendation: RecommendationPort,
@@ -984,7 +998,9 @@ def project_published_review(
     nothing_filed = getattr(coverage, "nothing_filed_ending_weight_coverage", None)
     unreached = getattr(coverage, "unreached_ending_weight_coverage", None)
     scope_projection = _scope_coverage(scope, exposure, percent=percent, change=change)
-    read_weight = percent(coverage.reviewed_ending_weight_coverage)
+    read_weight, accounted_weight = ending_weight_percentages(
+        coverage.reviewed_ending_weight_coverage, nothing_filed, unreached, percent=percent
+    )
     nothing_filed_weight = None if nothing_filed is None else percent(nothing_filed)
     unread_weight = None if unreached is None else percent(unreached)
     in_scope = (
@@ -1034,11 +1050,7 @@ def project_published_review(
             nothing_filed_ending_weight_coverage=nothing_filed_weight,
             unreached_ending_weight_coverage=unread_weight,
             nothing_filed_window_days=getattr(coverage, "nothing_filed_window_days", None),
-            accounted_ending_weight_coverage=(
-                None
-                if nothing_filed is None or unreached is None
-                else percent(coverage.reviewed_ending_weight_coverage + nothing_filed)
-            ),
+            accounted_ending_weight_coverage=accounted_weight,
         ),
         gaps=tuple((*coverage.missing_evidence, *coverage.unavailable_reasons)),
         issuer_rows=tuple(rows),

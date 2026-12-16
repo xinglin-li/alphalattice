@@ -405,3 +405,22 @@ def test_both_agent_guides_read_the_dates_before_activation_and_review_the_posit
         rule[0] in (skill / "references" / name).read_text(encoding="utf-8")
         for name in ("research-lead.md", "cro-handoff.md")
     )
+    for folder in (".agents", ".claude"):
+        guide = ROOT / folder / "skills/alphalattice-research/references/research-lead.md"
+        row = next(
+            line
+            for line in guide.read_text(encoding="utf-8").splitlines()
+            if line.startswith("| Delivered |")
+        )
+        _, _, reads, reports, _ = row.split("|")
+        assert all(
+            token in reads
+            for token in (
+                "`COMPLETE_THE_GOAL`",
+                "`GIVE_THE_PM_VIEW`",
+                "`coverage`",
+                "`REPORT_THE_COMMITTEE`",
+                "`summary.review_coverage`",
+            )
+        )
+        assert "`reviewed_ending_weight`" in reports and "`accounted_ending_weight`" in reports

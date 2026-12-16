@@ -1119,7 +1119,7 @@
     "name": "summary",
     "kind": "object",
     "required": true,
-    "meaning": "The delivery in brief: the book's Task, receipt and session, each section's status, the book's result, and any comparison, Risk reference or review it names. A dated book's delivery gives instead each section's status and its digest: the positions' basis, count, held weight and top five holdings, the exits (`exits_count`, the first ten named in `exits`), the entry and holding-end sessions, and the committee's verdict with its notes (`committee_verdict`)."
+    "meaning": "The delivery in brief: the book's Task, receipt and session, each section's status, the book's result, and any comparison, Risk reference or review it names. A dated book's delivery gives instead each section's status and its digest: the positions' basis, count, held weight and top five holdings, the exits (`exits_count`, the first ten named in `exits`), the entry and holding-end sessions, and the committee's verdict with its notes (`committee_verdict`). When the selected review records the coverage split, `review_coverage` gives the labels and percentages for `reviewed_ending_weight` (filings reviewed) and `accounted_ending_weight` (read or checked)."
    },
    {
     "name": "commentary",

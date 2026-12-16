@@ -16,11 +16,14 @@ from alphalattice.control.product_host.research_authoring.comparison import (
     compare_experiment_reports,
 )
 from alphalattice.control.product_host.research_authoring.risk_reports import RiskReportLinks
+from alphalattice.interface.local_application.evidence_cro import ending_weight_percentages
 from alphalattice.interface.local_application.experiment_report import render_research_delivery
 from alphalattice.interface.local_application.failure_codes import located_failure
+from alphalattice.interface.local_application.message_catalog import catalog_words
 from alphalattice.interface.local_application.portfolio_research import (
     PortfolioResearchOperationRequest,
 )
+from alphalattice.investment.portfolio_strategy_lab.reporting.static import format_book_weight
 from alphalattice.oversight.chief_risk_officer.decision.book_evidence import BookSelector
 from alphalattice.protocols.research_authoring.contracts import AuthoringError
 
@@ -303,6 +306,34 @@ def _digest(readback: dict[str, Any], context: dict[str, Any] | None) -> dict[st
     }
 
 
+def _review_coverage_digest(review_export: dict[str, Any] | None) -> dict[str, object]:
+    """Name the exact selected review's read and accounted shares in the person's digest."""
+    if review_export is None:
+        return {}
+    coverage = review_export["review"]["dossier"]["coverage"]
+    reviewed, accounted = ending_weight_percentages(
+        coverage["reviewed_ending_weight_coverage"],
+        coverage.get("nothing_filed_ending_weight_coverage"),
+        coverage.get("unreached_ending_weight_coverage"),
+        percent=format_book_weight,
+    )
+    if accounted is None:
+        return {}  # Older reviews name scope without a proved split.
+    words = catalog_words()
+    return {
+        "review_coverage": {
+            "reviewed_ending_weight": {
+                "label": words["research_delivery.filings_reviewed"]["en"],
+                "value": reviewed,
+            },
+            "accounted_ending_weight": {
+                "label": words["research_delivery.read_or_checked"]["en"],
+                "value": accounted,
+            },
+        }
+    }
+
+
 def export_update_delivery(
     *,
     request: PortfolioResearchOperationRequest,
@@ -403,6 +434,7 @@ def export_update_delivery(
         "summary": {
             "section_status": {"positions": "PRESENT", "evidence_cro": evidence["status"]},
             **_digest(readback, context),
+            **_review_coverage_digest(review_export),
         },
         "commentary": committee or [],
         **({"committee_context": context} if context else {}),

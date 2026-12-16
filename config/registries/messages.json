@@ -609,6 +609,18 @@
       "owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": ["subject"],
       "words": {"en": "Authenticated Hosts in this project's workspaces: {subject}.", "zh-CN": "此项目工作区中已验证的 Host：{subject}。"}
     },
+    "research_delivery.filings_reviewed": {
+      "owner": "alphalattice.control.product_host.composition",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {"en": "Filings reviewed (ending weight)", "zh-CN": "已审阅申报材料（期末权重）"}
+    },
+    "research_delivery.read_or_checked": {
+      "owner": "alphalattice.control.product_host.composition",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {"en": "Read or checked (ending weight)", "zh-CN": "已阅读或核查（期末权重）"}
+    },
     "committee.agenda.detail": {
       "owner": "alphalattice.control.product_host.composition",
       "kind": "MESSAGE",
