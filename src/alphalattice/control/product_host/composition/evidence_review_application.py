@@ -244,6 +244,7 @@ from alphalattice.oversight.chief_risk_officer.runtime.portfolio_review_task imp
     PortfolioReviewTaskResources,
     SubmittedPortfolioReviewActor,
     portfolio_review_task_contract,
+    record_reviewed_book,
 )
 from alphalattice.protocols.actor_execution import ActorKind
 from alphalattice.protocols.actor_execution.answers import (
@@ -4304,6 +4305,7 @@ class EvidenceReviewApplication:
         self.artifacts.publish("cro-review-dossiers", dossier.dossier_hash, dossier)
         existing = self.review_publications.find_for_review_key(envelope.input_hash)
         if existing is not None:
+            record_reviewed_book(existing.publication)
             return ReviewOutcome(
                 disposition="REUSED_EXACT",
                 detail="This exact review was already published.",

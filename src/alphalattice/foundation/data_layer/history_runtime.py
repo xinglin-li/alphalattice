@@ -1233,6 +1233,21 @@ def read_as_of(cutoff_us: int) -> dict[str, Any] | None:
         return found
 
 
+def read_forward_record(cutoff_us: int | None = None) -> dict[str, Any] | None:
+    """The open Host's workspace's forward record as known at `cutoff_us`, now when None
+    (`reading.forward_record`); None if unavailable."""
+    with _held_log() as opened:
+        reading = _open.get("reading")
+        if opened is None or opened[1] is None or reading is None:
+            return None
+        log, workspace, _ = opened
+        log.flush()
+        found: dict[str, Any] = reading.read(
+            "forward_record", workspace=workspace, cutoff_us=cutoff_us
+        )
+        return found
+
+
 @contextmanager
 def _held_log() -> Iterator[tuple[HostLog, str | None, Path] | None]:
     """Borrow the log under its guard, with the workspace and root for that lifetime."""
@@ -1381,22 +1396,39 @@ def record_new(
 
 def define(family: str, name: str, text: str, spec: Mapping[str, Any] | None = None) -> str | None:
     """Register a Host definition once and return its lineage, or None while recording defers."""
-    key = {"family": family, "name": name, "version": 1}
-    body = key | {"spec": dict(spec or {}), "status": "standard", "owner": "host", "text": text}
-    exists = "SELECT 1 FROM definition WHERE family = ? AND name = ? AND version = 1"
     with _once:
         if not recording():
             return None
-        with _open["log"].unit() as con:
-            if con.execute(exists, (family, name)).fetchone() is None:
-                record(
-                    "definition.registered",
-                    ("definition", f"{family}/{name}"),
-                    key,
-                    text=json.dumps(body, sort_keys=True),
-                    node="host",
-                )
-            return project.require_lineage(con, family, name)
+        log: HostLog = _open["log"]
+        with log.unit() as con:
+            return define_in(log, con, family, name, text, spec, workspace=_open["workspace"])
+
+
+def define_in(
+    log: HostLog,
+    con: sqlite3.Connection,
+    family: str,
+    name: str,
+    text: str,
+    spec: Mapping[str, Any] | None = None,
+    *,
+    workspace: str | None,
+) -> str:
+    """`define` in `log`'s unit `con`, recorded in `workspace`: version 1 of a Host definition
+    registered once, and its lineage."""
+    exists = "SELECT 1 FROM definition WHERE family = ? AND name = ? AND version = 1"
+    if con.execute(exists, (family, name)).fetchone() is None:
+        key = {"family": family, "name": name, "version": 1}
+        body = key | {"spec": dict(spec or {}), "status": "standard", "owner": "host", "text": text}
+        log.record(
+            "definition.registered",
+            ("definition", f"{family}/{name}"),
+            key,
+            text=json.dumps(body, sort_keys=True),
+            node="host",
+            workspace=workspace,
+        )
+    return project.require_lineage(con, family, name)
 
 
 def version(family: str, name: str) -> int | None:

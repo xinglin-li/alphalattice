@@ -44,6 +44,8 @@ from alphalattice.evidence.alternative_evidence.publication.artifacts import (
 from alphalattice.evidence.alternative_evidence.publication.usage import (
     record_provider_stage_usage,
 )
+from alphalattice.foundation.data_layer.history_forward_record import record_review
+from alphalattice.foundation.data_layer.history_runtime import opened_log
 from alphalattice.oversight.chief_risk_officer.decision.portfolio_review import (
     PortfolioReviewAnswer,
     PortfolioReviewAssessmentSubmission,
@@ -552,6 +554,14 @@ class PortfolioReviewTaskAdapter:
             dossier = self._dossier(task)
             self._verify_external_context(task, dossier, self._verify_subject(dossier))
             receipt = self._receipt(task)
+            prior = self.resources.publications.find_for_review_key(task.input.input_hash)
+            if prior is not None and (
+                prior.publication.dossier_hash,
+                prior.publication.decision_receipt_hash,
+            ) == (dossier.dossier_hash, receipt.receipt_hash):
+                # A resumed stage: the review this Task already published, read and verified.
+                record_reviewed_book(prior.publication)
+                return _evidence("cro_review_publication", prior.publication.publication_hash)
             recommendation = compile_portfolio_review_recommendation(
                 dossier=dossier, receipt=receipt
             )
@@ -574,6 +584,7 @@ class PortfolioReviewTaskAdapter:
                 published_at=self.resources.clock(),
             )
             self.resources.publications.publish(publication=publication)
+            record_reviewed_book(publication)
             return _evidence("cro_review_publication", publication.publication_hash)
 
         raise ValueError("chief_risk_officer.review_stage_unknown")
@@ -742,3 +753,16 @@ __all__ = [
     "SubmittedPortfolioReviewActor",
     "portfolio_review_task_contract",
 ]
+
+
+def record_reviewed_book(publication: PortfolioReviewPublication) -> None:
+    """Record in the Host's log, once, that `publication` reviews its update's book: its publish
+    and an exact reuse of it both call this, so a reuse finishes what an interrupted publish left.
+    Nothing for a review of no update or outside a recording Host."""
+    opened = opened_log()
+    if opened is not None and publication.update_subject is not None:
+        record_review(
+            *opened,
+            publication=publication.update_subject.update_publication_hash,
+            review=publication.publication_hash,
+        )

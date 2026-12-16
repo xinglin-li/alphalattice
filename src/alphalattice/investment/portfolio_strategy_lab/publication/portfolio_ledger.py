@@ -581,6 +581,31 @@ class PortfolioLedgerStore(ObservationStore):
             parent = value.content_hash
         return tuple(found)
 
+    def decision_histories(self) -> tuple[tuple[PortfolioUpdatePublication, ...], ...]:
+        """Every committed decision history, one per checkpoint in checkpoint order, each followed
+        from its origin as `decision_history` follows it, over the committed entries read and
+        verified once: a successor bound to another checkpoint or parent is refused, a repeat is
+        a cycle, and an entry no origin reaches is not public."""
+        if not self.is_public:
+            raise PortfolioLedgerStoreError("portfolio_update.qa_namespace_invalid")
+        committed = dict(CommittedIndex(self.root, self.content).entries(self._successors()))
+        for key, value in committed.items():
+            if key != self._update_key(value.checkpoint_hash, value.parent_hash):
+                raise PortfolioLedgerStoreError("portfolio_update.successor_binding_invalid")
+        histories = []
+        for checkpoint in sorted({value.checkpoint_hash for value in committed.values()}):
+            found: list[PortfolioUpdatePublication] = []
+            seen: set[str] = set()
+            parent = None
+            while (link := committed.get(self._update_key(checkpoint, parent))) is not None:
+                if link.content_hash in seen:
+                    raise PortfolioLedgerStoreError("portfolio_update.history_cycle")
+                seen.add(link.content_hash)
+                found.append(link)
+                parent = link.content_hash
+            histories.append(tuple(found))
+        return tuple(histories)
+
     def publish_rolling_report_head(self, value: RollingReportHead) -> str:
         """Persist one compact link to an existing REPORT and update publication.
 

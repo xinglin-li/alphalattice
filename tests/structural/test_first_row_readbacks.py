@@ -15,6 +15,7 @@ SOURCE = Path(__file__).resolve().parents[2] / "src/alphalattice"
 SQLITE_MODULE_READERS = {
     "control/task_control/runner.py": {"conn"},
     "foundation/data_layer/experiences.py": {"con"},
+    "foundation/data_layer/history_forward_record.py": {"con"},
     "foundation/data_layer/history_knowledge.py": {"con"},
     "foundation/data_layer/history_runtime.py": {"con"},
     "foundation/data_layer/knowledge.py": {"con"},

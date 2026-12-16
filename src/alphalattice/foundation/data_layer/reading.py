@@ -14,13 +14,14 @@ SQLite by its primary key, where DuckDB's SQLite scan would read every measure.
 from __future__ import annotations
 
 import json
+import math
 import pickle
 import sqlite3
 import struct
 import sys
 from collections.abc import Iterator, Sequence
 from contextlib import contextmanager, suppress
-from datetime import datetime
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from threading import Lock
 from typing import IO, Any, Final
@@ -309,6 +310,7 @@ def serve(root: Path, requests: IO[bytes], answers: IO[bytes]) -> None:
         "experience_class": experience_class,
         "brief": brief,
         "as_of": as_of,
+        "forward_record": forward_record,
         "market_condition": market_condition,
     }
     try:
@@ -735,6 +737,221 @@ def as_of(con: Any, *, workspace: str, cutoff_us: int) -> dict[str, Any]:
         if apart["missing"]
         else [],
     }
+
+
+FORWARD_DISCLOSURE: Final = (
+    "Theoretical performance, supplemental: research books no assets followed, each day's return"
+    " settled from daily bars after its modelled per-side costs. Only forward days are linked:"
+    " a book the log recorded before its entry opened and a review recorded before its holding"
+    " ended. Returns are time-weighted, geometrically linked within each unbroken run of forward"
+    " days and never across a break, and not annualized under a year."
+)
+"""What a forward record is, said with every read of it (GIPS 2020 for Firms, 4.C theoretical)."""
+YEAR_SESSIONS: Final = 252
+"""The sessions a year's return compounds over when a period held a year is annualized."""
+_BOOKS = (
+    "SELECT json_extract_string(p.target, '$.chain') AS chain, p.target, p.horizon_us,"
+    " r.seq AS booked_seq, r.recorded_us AS booked_us, r.legacy AS booked_legacy,"
+    " v.recorded_us AS reviewed_us, json_extract_string(v.attrs, '$.publication') AS review,"
+    " o.recorded_us AS settled_us, o.attrs AS outcome"
+    " FROM log.prediction p JOIN log.event r ON r.seq = p.registered_seq"
+    " LEFT JOIN (SELECT x.subject_id, min(x.seq) AS seq FROM log.event x"
+    " JOIN log.event_type_name k ON k.type = x.type WHERE k.named = 'review.published'"
+    " AND x.subject_kind = 'prediction' AND x.seq <= $known GROUP BY x.subject_id) f"
+    " ON f.subject_id = p.prediction_id LEFT JOIN log.event v ON v.seq = f.seq"
+    " LEFT JOIN log.event o ON o.seq = p.outcome_seq AND o.seq <= $known"
+    " WHERE p.workspace_id = $w AND r.seq <= $known"
+    " AND json_extract_string(p.target, '$.kind') = 'research_book'"
+    " ORDER BY chain, json_extract_string(p.target, '$.formation_session'), r.seq"
+)
+
+
+def forward_record(con: Any, *, workspace: str, cutoff_us: int | None = None) -> dict[str, Any]:
+    """Each chain of research books `workspace` recorded, as known at `cutoff_us` (now when None):
+    every day named with its status, and the forward days' period returns by GIPS 2020's rules.
+
+    A day is its formation session's first book; a later book of the same session is a
+    correction, named and never in its place. A day is FORWARD when the log recorded its book
+    before its entry opened, its first review before its holding end opened, and its outcome;
+    BACKFILLED, with the reason, when either was recorded late (or imported with no knowledge
+    time); NO_REVIEW or OUTCOME_NOT_YET_SETTLED when that is missing. Nothing is imputed: a run of
+    forward days breaks at any other day or a session between two, and runs are never linked."""
+    known = _known(con, cutoff_us)
+    chains: dict[str, list[dict[str, Any]]] = {}
+    first: dict[tuple[str, str], str] = {}
+    for row in _rows(con, _BOOKS, {"w": workspace, "known": known}):
+        target = json.loads(row["target"])
+        session, publication = target["formation_session"], target["publication"]
+        day: dict[str, Any] = {
+            "formation_session": session,
+            "publication": publication,
+            "booked_at": _at(row["booked_us"]),
+            "entry_open_at": _at(target["entry_open_us"]),
+            "holding_end_open_at": _at(row["horizon_us"]),
+            "review": row["review"],
+            "reviewed_at": _at(row["reviewed_us"]),
+        }
+        outcome = None if row["outcome"] is None else json.loads(row["outcome"])
+        if outcome is not None:
+            day |= {"settled_at": _at(row["settled_us"])} | outcome
+        corrected = first.setdefault((row["chain"], session), publication)
+        if corrected != publication:
+            day |= {"status": "CORRECTION", "corrects": corrected}
+        else:
+            day |= day_status(
+                booked_us=None if row["booked_legacy"] else row["booked_us"],
+                entry_open_us=target["entry_open_us"],
+                reviewed_us=row["reviewed_us"],
+                holding_end_open_us=row["horizon_us"],
+                settled=outcome is not None,
+            )
+        chains.setdefault(row["chain"], []).append(day)
+    return {
+        "workspace": workspace,
+        "known_seq": known,
+        "records": [
+            {"chain": chain, "days": days, "forward_periods": forward_periods(days)}
+            for chain, days in chains.items()
+        ],
+        "disclosure": FORWARD_DISCLOSURE,
+    }
+
+
+def day_status(
+    *,
+    booked_us: int | None,
+    entry_open_us: int,
+    reviewed_us: int | None,
+    holding_end_open_us: int,
+    settled: bool,
+) -> dict[str, str]:
+    """A day's status from when the log knew its book (None: imported with no knowledge time) and
+    its first review: forward only when both came before the outcome could be known, and settled;
+    otherwise BACKFILLED with its reason, NO_REVIEW or OUTCOME_NOT_YET_SETTLED."""
+    if booked_us is None or booked_us >= entry_open_us:
+        return {"status": "BACKFILLED", "reason": "BOOK_RECORDED_AFTER_ENTRY_OPEN"}
+    if reviewed_us is None:
+        return {"status": "NO_REVIEW"}
+    if reviewed_us >= holding_end_open_us:
+        return {"status": "BACKFILLED", "reason": "REVIEW_RECORDED_AFTER_HOLDING_END_OPEN"}
+    return {"status": "FORWARD" if settled else "OUTCOME_NOT_YET_SETTLED"}
+
+
+def forward_periods(days: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Each unbroken run of forward days, its net returns linked geometrically per cost lane: a
+    run breaks at any other day and at a session between two days, and a correction is passed
+    over. Only a run held a year or more by its dates carries an annualized return (GIPS 2020,
+    2.A: a period under a year is never annualized)."""
+    runs: list[list[dict[str, Any]]] = []
+    previous: dict[str, Any] | None = None
+    for day in days:
+        if day["status"] == "CORRECTION":
+            continue
+        if day["status"] != "FORWARD":
+            previous = None
+            continue
+        if previous is None or previous["holding_end_session"] != day["entry_session"]:
+            runs.append([])
+        runs[-1].append(day)
+        previous = day
+    periods = []
+    for run in runs:
+        linked = {
+            lane: math.prod(1.0 + day["net_returns"][lane] for day in run) - 1.0
+            for lane in run[0]["net_returns"]
+        }
+        start, end = run[0]["entry_session"], run[-1]["holding_end_session"]
+        period = {"start": start, "end": end, "sessions": len(run), "net_return": linked}
+        if date.fromisoformat(end) >= _a_year_after(date.fromisoformat(start)):
+            period["annualized_net_return"] = {
+                lane: (1.0 + value) ** (YEAR_SESSIONS / len(run)) - 1.0
+                for lane, value in linked.items()
+            }
+        periods.append(period)
+    return periods
+
+
+PUBLISHED_BEFORE_THE_RECORD: Final = "PUBLISHED_BEFORE_THE_RECORD_BEGAN"
+"""A sealed day the log never recorded: its book was published before the record began."""
+
+
+def with_sealed_days(
+    logged: dict[str, Any],
+    books: Sequence[dict[str, Any]],
+    outcomes: dict[str, dict[str, Any]],
+    reviews: Sequence[dict[str, Any]],
+    cutoff_us: int | None = None,
+) -> dict[str, Any]:
+    """`logged` (`forward_record`) with every published book it does not hold, as its sealed
+    files hold it by the times they claim, published by `cutoff_us` (every one when None).
+
+    A book is its chain, publication, proposal, formation session and its published, entry
+    open and holding-end open times (`*_us`); `outcomes` maps a proposal to its settlement
+    (`settled_us`, sessions and returns) and `reviews` names each review's publication, review
+    and `published_us`. Such a day is BACKFILLED (PUBLISHED_BEFORE_THE_RECORD_BEGAN): its own
+    files say when it was published, the log does not. Its first review and its outcome come
+    where they exist, each missing one named in `gaps`, and nothing is linked across it."""
+
+    def held(us: int) -> bool:
+        return cutoff_us is None or us <= cutoff_us
+
+    first: dict[str, dict[str, Any]] = {}
+    for review in sorted(reviews, key=lambda r: int(r["published_us"])):
+        if held(review["published_us"]):
+            first.setdefault(review["publication"], review)
+    logged_books = {day["publication"] for r in logged["records"] for day in r["days"]}
+    added: dict[str, list[dict[str, Any]]] = {}
+    for book in books:
+        if book["publication"] in logged_books or not held(book["published_us"]):
+            continue
+        day: dict[str, Any] = {
+            "formation_session": book["formation_session"],
+            "publication": book["publication"],
+            "booked_at": _at(book["published_us"]),
+            "entry_open_at": _at(book["entry_open_us"]),
+            "holding_end_open_at": _at(book["holding_end_open_us"]),
+            "review": None,
+            "reviewed_at": None,
+            "status": "BACKFILLED",
+            "reason": PUBLISHED_BEFORE_THE_RECORD,
+            "gaps": [],
+        }
+        review = first.get(book["publication"])
+        if review is None:
+            day["gaps"].append("NO_REVIEW")
+        else:
+            day |= {"review": review["review"], "reviewed_at": _at(review["published_us"])}
+        outcome = outcomes.get(book["proposal"])
+        if outcome is None or not held(outcome["settled_us"]):
+            day["gaps"].append("OUTCOME_NOT_YET_SETTLED")
+        else:
+            settled = {k: v for k, v in outcome.items() if k != "settled_us"}
+            day |= {"settled_at": _at(outcome["settled_us"])} | settled
+        added.setdefault(book["chain"], []).append(day)
+    records = {record["chain"]: record for record in logged["records"]}
+    for chain, days in added.items():  # only a chain a sealed day joined is linked again
+        held_days = records[chain]["days"] if chain in records else []
+        joined = sorted([*held_days, *days], key=lambda day: day["formation_session"])
+        records[chain] = {
+            "chain": chain,
+            "days": joined,
+            "forward_periods": forward_periods(joined),
+        }
+    return {**logged, "records": [records[chain] for chain in sorted(records)]}
+
+
+def _a_year_after(start: date) -> date:
+    try:
+        return start.replace(year=start.year + 1)
+    except ValueError:  # 29 February: a year on ends the day before its next year's 1 March
+        return start.replace(year=start.year + 1, day=start.day - 1)
+
+
+def _at(us: int | None) -> str | None:
+    return None if us is None else (_EPOCH + timedelta(microseconds=us)).isoformat()
+
+
+_EPOCH: Final = datetime.fromtimestamp(0, UTC)
 
 
 def _part(rows: list[dict[str, Any]]) -> dict[str, Any]:

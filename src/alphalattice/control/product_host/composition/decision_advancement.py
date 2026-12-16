@@ -52,6 +52,7 @@ from alphalattice.control.product_host.composition.portfolio_updates import (
 from alphalattice.control.product_host.composition.portfolio_updates import (
     PortfolioUpdateApplication,
     PortfolioUpdatePlan,
+    record_forward_days,
 )
 from alphalattice.control.product_host.composition.portfolio_updates import (
     _implementation_hash as decision_identity,
@@ -145,6 +146,7 @@ from alphalattice.foundation.causal_outcomes.execution.readers import (
     read_local_qa_market_snapshot,
 )
 from alphalattice.foundation.data_layer.history_alpha_scores import ScoreStagePublication
+from alphalattice.foundation.data_layer.history_runtime import opened_log
 from alphalattice.foundation.market_data_ops.storage.duckdb import MarketDataRepository
 from alphalattice.interface.local_application.dispatcher import CommandAdmission
 from alphalattice.interface.local_application.questions import network_question
@@ -1814,6 +1816,7 @@ class DecisionAdvancementApplication:
             # commits; interruption cannot expose half of the catch-up branch.
             for value in reversed(branch):
                 self.updates.store.publish_decision_update(value)
+            record_forward_days(opened_log(), branch)
             from alphalattice.control.product_host.composition.rolling_portfolio_report import (
                 publish_rolling_report_heads,
             )

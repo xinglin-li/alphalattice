@@ -1033,6 +1033,18 @@
       "layer": "integration",
       "seconds": 10
     },
+    "data_layer.a_day_is_forward_only_when_known_before_its_outcome": {
+      "description": "A day is forward only when its book was known before its entry opened and its review before its holding ended; any other day is named with why, never counted.",
+      "owner": "alphalattice.foundation.data_layer",
+      "layer": "unit",
+      "seconds": 1
+    },
+    "data_layer.a_day_published_before_the_record_reads_backfilled": {
+      "description": "If a day published before the record began were left out, or read forward, or its missing review or outcome went unnamed, the record would hide or claim days it cannot vouch for.",
+      "owner": "alphalattice.foundation.data_layer",
+      "layer": "unit",
+      "seconds": 1
+    },
     "data_layer.a_derived_insert_binds_its_digests_as_values": {
       "description": "A derived insert names the digests it checks as bound values, one placeholder each, so DuckLake prunes files by them; with no digest it names nothing held.",
       "owner": "alphalattice.foundation.data_layer",
@@ -1044,6 +1056,13 @@
       "owner": "alphalattice.foundation.data_layer",
       "layer": "unit",
       "seconds": 1
+    },
+    "data_layer.a_forward_record_links_only_days_known_before_their_outcome": {
+      "description": "If a day whose book or review the log learned after its outcome could be known were linked into the forward return, or a correction took its day's place, the record would claim results chosen after the fact.",
+      "lower_layer": "It reads the real log through the reader's DuckDB with its prediction projection and events, which no in-memory unit holds.",
+      "owner": "alphalattice.foundation.data_layer",
+      "layer": "integration",
+      "seconds": 10
     },
     "data_layer.a_kept_surface_chunk_is_proved_once": {
       "description": "If a surface chunk a 0.2.10 workspace keeps were proved again under each name, or admitted after its rows changed, an upgrade would repay proofs or carry unnamed rows.",
@@ -1480,6 +1499,12 @@
     },
     "data_layer.family_declares_old_data_by_holds_alone": {
       "description": "A declared upgrade family names its old data by its holds predicate alone, which defaults to holding nothing, so a family with a reader switch cannot return.",
+      "owner": "alphalattice.foundation.data_layer",
+      "layer": "unit",
+      "seconds": 1
+    },
+    "data_layer.forward_days_link_only_within_an_unbroken_run": {
+      "description": "Forward days link geometrically per cost lane only while each starts where the last ended; a gap, another day or a correction breaks or is passed over, and only a run held a year by its dates is annualized.",
       "owner": "alphalattice.foundation.data_layer",
       "layer": "unit",
       "seconds": 1

@@ -13095,6 +13095,16 @@
 "count": 1,
 "description": "A stored file's name is a valid digest only at 64 lowercase hex characters, the length of a SHA-256 digest."
 },
+"src/alphalattice/foundation/data_layer/history_forward_record.py::SCORED_COST_BPS::5": {
+"class": "METHOD",
+"count": 1,
+"description": "The per-side cost lane, in basis points, a research book's outcome score carries; its outcome keeps every lane."
+},
+"src/alphalattice/foundation/data_layer/reading.py::YEAR_SESSIONS::252": {
+"class": "METHOD",
+"count": 1,
+"description": "The trading sessions in a year: a forward record's period held a year or more is annualized over them."
+},
 "src/alphalattice/foundation/data_layer/history_runtime.py::CALLS_KEPT::1024": {
 "class": "LIMIT",
 "count": 1,

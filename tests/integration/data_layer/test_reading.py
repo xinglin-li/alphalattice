@@ -21,6 +21,7 @@ import pyarrow.parquet as pq
 import pytest
 
 from alphalattice.capabilities.data.errors import DataError
+from alphalattice.control.product_host.composition.portfolio_updates import record_forward_days
 from alphalattice.control.product_host.composition.research_history import as_of_us
 from alphalattice.foundation.data_layer import (
     create_data_root,
@@ -30,6 +31,7 @@ from alphalattice.foundation.data_layer import (
     return_series,
     sql_read,
 )
+from alphalattice.foundation.data_layer import history_forward_record as forward_record
 from alphalattice.foundation.data_layer import log as log_module
 from alphalattice.foundation.data_layer.chain import canonical
 from alphalattice.foundation.data_layer.log import HostLog, envelope, uuid7
@@ -925,3 +927,168 @@ def test_an_agent_statement_is_one_select_answered_with_no_file_network_or_path(
     assert refused.value.failure.code == code and words in said, said
     assert folder.as_posix().lower() not in said.replace("\\", "/").lower(), said
     assert "secret-workspace" not in said, said
+
+
+HOUR_US = 3_600_000_000
+
+
+@pytest.fixture(scope="module")
+def forward_log(tmp_path_factory):
+    """One chain of research books in w1, its log's clock moved by hand: d1 and d2 booked and
+    reviewed before their entries open and settled on consecutive sessions, d3 booked after its
+    entry opened, d4 reviewed and never settled, d5 never reviewed, d6 reviewed after its holding
+    ended, and d1 booked again after its outcome; with the moment before any outcome."""
+    root = tmp_path_factory.mktemp("forward") / "data"
+    create_data_root(root)
+    sessions = {  # formation: (entry, holding end)
+        "d1": ("2026-12-01", "2026-12-02", "2026-12-03"),
+        "d2": ("2026-12-02", "2026-12-03", "2026-12-04"),
+        "d3": ("2026-12-03", "2026-12-04", "2026-12-07"),
+        "d4": ("2026-12-04", "2026-12-07", "2026-12-08"),
+        "d5": ("2026-12-07", "2026-12-08", "2026-12-09"),
+        "d6": ("2026-12-08", "2026-12-09", "2026-12-10"),
+    }
+    with HostLog.open(root) as log:
+        log.record("workspace.created", ("workspace", "w1"), {"name": "w1"})
+        start = log.clock()
+
+        def book(day: str, publication: str, entry_open_us: int) -> None:
+            forward_record.record_book(
+                log,
+                "w1",
+                publication=publication,
+                proposal="proposal-" + publication,
+                chain="chain-1",
+                formation_session=date.fromisoformat(sessions[day][0]),
+                entry_open_us=entry_open_us,
+                holding_end_open_us=start + 20 * HOUR_US,
+            )
+
+        def settle(day: str, publication: str, net: float) -> None:
+            forward_record.record_outcome(
+                log,
+                "w1",
+                proposal="proposal-" + publication,
+                entry_session=date.fromisoformat(sessions[day][1]),
+                holding_end_session=date.fromisoformat(sessions[day][2]),
+                gross_return=net + 0.001,
+                net_returns={5: net, 10: net - 0.001},
+            )
+
+        def published(day: str, net: float | None = None) -> SimpleNamespace:
+            """d2's update publication as record_forward_days reads it: its book, or later the
+            publication that settles it."""
+            formed, entry, end = (date.fromisoformat(s) for s in sessions[day])
+            at = datetime.fromtimestamp(0, UTC)
+            schedule = SimpleNamespace(
+                formation_session=formed,
+                entry_open_at=at + timedelta(microseconds=start + 10 * HOUR_US),
+                holding_end_open_at=at + timedelta(microseconds=start + 20 * HOUR_US),
+            )
+            settled = SimpleNamespace(
+                phase="OUTCOME_SETTLED",
+                proposal_hash="proposal-" + day,
+                gross_return=None if net is None else net + 0.001,
+                net_return_5bps=net,
+                net_return_10bps=None if net is None else net - 0.001,
+                entry=SimpleNamespace(
+                    schedule=SimpleNamespace(entry_session=entry, holding_end_session=end)
+                ),
+            )
+            return SimpleNamespace(
+                review_name=day,
+                checkpoint_hash="chain-1",
+                pending_proposal=SimpleNamespace(content_hash="proposal-" + day, schedule=schedule)
+                if net is None
+                else None,
+                events=() if net is None else (settled,),
+            )
+
+        for day in ("d1", "d4", "d5", "d6"):
+            book(day, day, start + 10 * HOUR_US)
+        for _ in range(2):  # a publish and its retry
+            record_forward_days((log, "w1"), (published("d2"),))
+        book("d3", "d3", start - HOUR_US)  # its entry had opened
+        book("d1", "d1", start + 10 * HOUR_US)  # the same book again: registered once
+        for day in ("d1", "d2", "d3", "d4", "never-booked"):
+            forward_record.record_review(log, "w1", publication=day, review="review-" + day)
+        log.clock(at_least=start + 30 * HOUR_US)  # every holding has ended
+        forward_record.record_review(log, "w1", publication="d6", review="review-d6")
+        before = log.clock()
+        for day, net in (("d1", 0.01), ("d3", -0.03), ("d5", 0.04), ("d6", 0.05)):
+            settle(day, day, net)
+        for _ in range(2):  # the settling publish and its retry
+            record_forward_days((log, "w1"), (published("d2", 0.02),))
+        settle("d1", "d1", 0.5)  # settled again: recorded once
+        book("d1", "d1-corrected", start + 10 * HOUR_US)
+        settle("d1", "d1-corrected", 0.6)
+        log.flush()
+    return root, before
+
+
+@pytest.mark.proves("data_layer.a_forward_record_links_only_days_known_before_their_outcome")
+@pytest.mark.parametrize(
+    ("cut", "days", "periods"),
+    [
+        pytest.param(
+            False,
+            [
+                ("2026-12-01", "FORWARD", None),
+                ("2026-12-01", "CORRECTION", "d1"),
+                ("2026-12-02", "FORWARD", None),
+                ("2026-12-03", "BACKFILLED", "BOOK_RECORDED_AFTER_ENTRY_OPEN"),
+                ("2026-12-04", "OUTCOME_NOT_YET_SETTLED", None),
+                ("2026-12-07", "NO_REVIEW", None),
+                ("2026-12-08", "BACKFILLED", "REVIEW_RECORDED_AFTER_HOLDING_END_OPEN"),
+            ],
+            [("2026-12-02", "2026-12-04", 2, {"5": 1.01 * 1.02 - 1, "10": 1.009 * 1.019 - 1})],
+            id="now",
+        ),
+        pytest.param(
+            True,
+            [
+                ("2026-12-01", "OUTCOME_NOT_YET_SETTLED", None),
+                ("2026-12-02", "OUTCOME_NOT_YET_SETTLED", None),
+                ("2026-12-03", "BACKFILLED", "BOOK_RECORDED_AFTER_ENTRY_OPEN"),
+                ("2026-12-04", "OUTCOME_NOT_YET_SETTLED", None),
+                ("2026-12-07", "NO_REVIEW", None),
+                ("2026-12-08", "BACKFILLED", "REVIEW_RECORDED_AFTER_HOLDING_END_OPEN"),
+            ],
+            [],
+            id="before-any-outcome",
+        ),
+    ],
+)
+def test_a_forward_record_links_only_days_known_before_their_outcome(
+    forward_log, cut, days, periods
+):
+    """The log's own knowledge time, at any cut, decides each day; nothing is recorded twice."""
+    root, before = forward_log
+    session = reading_session(root)
+    assert session is not None, "the reading views need DuckDB's sqlite extension"
+    with closing(session):
+        read = reading.forward_record(session, workspace="w1", cutoff_us=before if cut else None)
+    (record,) = read["records"]
+    assert [
+        (d["formation_session"], d["status"], d.get("reason") or d.get("corrects"))
+        for d in record["days"]
+    ] == days
+    assert [
+        (p["start"], p["end"], p["sessions"], p["net_return"], "annualized_net_return" in p)
+        for p in record["forward_periods"]
+    ] == [(*p[:3], pytest.approx(p[3]), False) for p in periods]
+    assert read["disclosure"] == reading.FORWARD_DISCLOSURE
+    with closing(sqlite3.connect(root / "machine" / "log.sqlite")) as con:
+        counts = dict(
+            con.execute(
+                "SELECT type, count(*) FROM event WHERE type IN"
+                " ('prediction.registered', 'review.published', 'outcome.observed') GROUP BY type"
+            ).fetchall()
+        )
+    assert counts == {"prediction.registered": 7, "review.published": 5, "outcome.observed": 6}
+    with closing(sqlite3.connect(root / "machine" / "log.sqlite")) as con:
+        (retried,) = con.execute(  # d2 published and settled twice: one book, one outcome
+            "SELECT count(*), count(outcome_seq) FROM prediction"
+            " WHERE json_extract(target, '$.publication') = 'd2'"
+        ).fetchall()
+    assert retried == (1, 1)
