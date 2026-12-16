@@ -10350,7 +10350,7 @@
     "name": "settings",
     "kind": "object|null",
     "required": true,
-    "meaning": "The chosen settings: `enabled`, `package_ids`, who chose them and their lineage hashes; none when none were ever set."
+    "meaning": "The chosen settings: `enabled`, `package_ids`, who chose them and their lineage hashes. `capital_usd_by_package` appears when a person has declared capital for a book."
    },
    {
     "name": "next_due_at",

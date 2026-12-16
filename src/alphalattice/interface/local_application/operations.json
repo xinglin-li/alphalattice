@@ -27,6 +27,16 @@
    [
     "experiment_document"
    ]
+  ],
+  "RESEARCH_UPDATE_AUTOMATION_CONFIGURE": [
+   [
+    "automation_enabled",
+    "automation_package_ids"
+   ],
+   [
+    "strategy_package_id",
+    "declared_capital_usd"
+   ]
   ]
  },
  "collections": [
@@ -661,6 +671,7 @@
   "data_issue_option_id": "The option chosen for the data issue, one of those it offered.",
   "decision_answer": "The person's choice for this pending activation.",
   "decision_id": "The exact decision ID the workspace asked the person to answer.",
+  "declared_capital_usd": "The named package's capital in USD for the committee liquidity read.",
   "delivery_budget_bytes": "The most bytes one delivered part may hold.",
   "delivery_commentary": "The researcher's comments a delivery carries, each on the part it names.",
   "delivery_part": "Which part of an answer delivered in parts to read, from 1.",
@@ -2235,12 +2246,11 @@
    "allowed": [
     "automation_enabled",
     "automation_package_ids",
-    "person_confirmation"
+    "declared_capital_usd",
+    "person_confirmation",
+    "strategy_package_id"
    ],
-   "required": [
-    "automation_enabled",
-    "automation_package_ids"
-   ]
+   "required": []
   },
   "RESEARCH_UPDATE_AUTOMATION_READBACK": {
    "allowed": [],
@@ -2636,6 +2646,7 @@
   "data_issue_option_id": "option",
   "decision_answer": "answer",
   "decision_id": "decision",
+  "declared_capital_usd": "capital-usd",
   "delivery_budget_bytes": "budget",
   "delivery_commentary": "commentary",
   "delivery_part": "part",
@@ -3107,6 +3118,7 @@
   "committee_role": "one of PM, ALPHA, RISK, CRO",
   "committee_seen": "from 0 to 9999",
   "decision_answer": "one of approve, decline",
+  "declared_capital_usd": "from 0",
   "delivery_budget_bytes": "from 1",
   "delivery_part": "from 1 to 100000",
   "documents_page": "from 1 to 100000",
@@ -3370,7 +3382,7 @@
   "RESEARCH_STRATEGY_PLAN": "Plans a strategy preparation from promoted Alpha and Risk studies; nothing runs.",
   "RESEARCH_STRATEGY_PREPARE": "Prepares the planned strategy's Portfolio inputs from its Alpha and Risk studies, as a Task.",
   "RESEARCH_STRATEGY_READBACK": "Shows a strategy preparation Task, what it prepared and what is still missing.",
-  "RESEARCH_UPDATE_AUTOMATION_CONFIGURE": "Turns the daily research update on or off for named packages.",
+  "RESEARCH_UPDATE_AUTOMATION_CONFIGURE": "Set --enabled with --packages to schedule updates, or --capital-usd with --package to declare one book's capital for the committee.",
   "RESEARCH_UPDATE_AUTOMATION_READBACK": "Shows whether the daily research update is on, its packages and next due time.",
   "RESEARCH_UPDATE_PLAN": "Plans a research update bringing data, scores, calibration and the book to the latest completed session, or to the close before --date, the trade date whose positions it yields, for the one strategy that runs forward unless --package names one of several.",
   "RESEARCH_UPDATE_READBACK": "Shows a research update Task, or a strategy's latest, with the book it published.",
@@ -3687,6 +3699,9 @@
   ],
   "decision_id": [
    "string"
+  ],
+  "declared_capital_usd": [
+   "number"
   ],
   "delivery_budget_bytes": [
    "integer"

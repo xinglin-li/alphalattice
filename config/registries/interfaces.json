@@ -4475,7 +4475,7 @@
       "consumers": [
         "cli:automation set"
       ],
-      "description": "Turns the daily research update on or off for named packages.",
+      "description": "Set --enabled with --packages to schedule updates, or --capital-usd with --package to declare one book's capital for the committee.",
       "implementations": [
         "alphalattice.control.product_host.composition.portfolio_operations:route"
       ],
@@ -4487,13 +4487,12 @@
           "allowed": [
             "automation_enabled",
             "automation_package_ids",
-            "person_confirmation"
+            "declared_capital_usd",
+            "person_confirmation",
+            "strategy_package_id"
           ],
           "model": "alphalattice.interface.local_application.portfolio_research.PortfolioResearchRequestDocument",
-          "required": [
-            "automation_enabled",
-            "automation_package_ids"
-          ]
+          "required": []
         }
       },
       "stability": "userspace"

@@ -344,6 +344,13 @@ opening, and the review uses the recorded reading choice within its limits. `alp
 
 ## The daily committee
 
+To declare capital for a book's liquidity read, run
+`alphalattice automation set --package <package> --capital-usd 1000000`.
+Use `--capital-usd 0` to clear it. `automation show` and Workbench Settings
+show the saved value. The committee uses it when a new floor opens to estimate
+trading days at 20% of causal average daily dollar volume over 20 sessions.
+The read names holdings without ADV20 and leaves earlier floors as recorded.
+
 The first-use opening includes the daily committee question. Its two relays use
 `alphalattice committee daily --enabled true` or `alphalattice committee daily --enabled false`,
 with `--person-said`, `--question-code committee.daily` and the offered `--question-id`.

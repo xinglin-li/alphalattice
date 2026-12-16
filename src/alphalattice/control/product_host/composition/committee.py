@@ -18,7 +18,7 @@ import re
 from collections.abc import Callable, Mapping, Sequence
 from contextlib import suppress
 from dataclasses import asdict, dataclass, field, replace
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from functools import partial
 from pathlib import Path
 from time import monotonic
@@ -94,6 +94,7 @@ from alphalattice.control.product_host.composition.goal_check import READING_GOA
 from alphalattice.control.product_host.composition.plain_refusals import explain
 from alphalattice.control.product_host.publication.goals import GoalStore
 from alphalattice.control.workspace_runtime.content_store import replace_shared_file
+from alphalattice.foundation.data_layer.history_surfaces import held_adv20
 from alphalattice.interface.local_application.activity import SUMMARY_MAXIMUM_CHARACTERS
 from alphalattice.interface.local_application.cli_contract import (
     REQUEST_PROVENANCE,
@@ -113,6 +114,7 @@ from alphalattice.interface.local_application.request_offers import bundle_comma
 from alphalattice.investment.portfolio_strategy_lab.application.advancement_task import (
     ADVANCEMENT_TASK_KIND,
 )
+from alphalattice.investment.portfolio_strategy_lab.reporting.liquidity import liquidity_read
 from alphalattice.kernel.execution import EVENTS, EventDeadline
 from alphalattice.kernel.identity import blake3_digest, identity_blake3, integrity_hmac_sha256
 from alphalattice.protocols.actor_execution.bundles import (
@@ -750,6 +752,12 @@ def open_floor(
     )
 
     task, held = str(readback["task_id"]), holdings(readback)
+    if (capital := readback.get("declared_capital_usd")) is not None:
+        formation = date.fromisoformat(readback["schedule"]["formation_session"])
+        volume_session, volumes = held_adv20(
+            formation, [row["listing_id"] for row in held if row["weight"] > 0]
+        )
+        readback = {**readback, "liquidity": liquidity_read(capital, volume_session, volumes, held)}
     label = installed_label(str(readback.get("strategy_package_id") or ""))
     proposal = readback["publication"].get("pending_proposal") or {}
     opened = {

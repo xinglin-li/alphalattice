@@ -822,10 +822,10 @@ Submits a CRO's answer to its dossier; accepted risks publish as a Task.
 
 ### automation set
 
-Turns the daily research update on or off for named packages.
+Set --enabled with --packages to schedule updates, or --capital-usd with --package to declare one book's capital for the committee.
 
-- Required `--enabled`, `--packages`.
 - Optional `--person-said`.
+- Supply one set of arguments (`--enabled` and `--packages`) or (`--package` and `--capital-usd`).
 
 ### automation show
 

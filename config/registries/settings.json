@@ -2465,6 +2465,32 @@
       },
       "reader_basis": "Public static key/attribute references, including declarations, writes and tests; same-named fields may belong to other contracts. Private maintainer references are tracked separately. This is not runtime or type-flow proof."
     },
+    "ResearchUpdateAutomationSettings.capital_usd_by_package": {
+      "key": "ResearchUpdateAutomationSettings.capital_usd_by_package",
+      "description": "The person's declared USD capital per installed strategy package for the committee's liquidity read.",
+      "owner": "alphalattice.control.product_host",
+      "source_commit": "8b0cb50456f9be5ed6e55c5ab23e927d3f805981",
+      "type": "dict[str, PositiveFloat]",
+      "default": {
+        "value": {},
+        "resolution": "An absent package has no declared capital.",
+        "source": "src/alphalattice/control/product_host/composition/research_update_automation.py"
+      },
+      "defined_by": [
+        "src/alphalattice/control/product_host/composition/research_update_automation.py::ResearchUpdateAutomationSettings.capital_usd_by_package"
+      ],
+      "definition_line": 62,
+      "identity_bearing": true,
+      "identity_scope": "ResearchUpdateAutomationSettings.content_hash",
+      "identity_basis": "Only nonempty declarations enter the settings seal. Earlier records keep their hashes.",
+      "readers": {
+        "literal": [
+          "src/alphalattice/control/product_host/composition/portfolio_operations_installs.py",
+          "src/alphalattice/interface/local_application/assets/workbench-source/js/app/pages-settings.js"
+        ]
+      },
+      "reader_basis": "The committee opens with the package's declaration. Workbench Settings reads it from automation show."
+    },
     "ResearchUpdateAutomationSettings.package_ids": {
       "key": "ResearchUpdateAutomationSettings.package_ids",
       "description": "Selects a tuple of installed strategy identifiers for automatic research updates so the caller can choose which strategies receive scheduled cycles.",

@@ -358,6 +358,7 @@ class PortfolioResearchOperationRequest:
     """The trade date whose positions an update is planned for; its as-of is the close before."""
     formation_session: str | None = None
     automation_enabled: bool | None = None
+    declared_capital_usd: float | None = None
     network_enabled: bool | None = None
     decision_id: UUID | None = None
     decision_answer: Literal["approve", "decline"] | None = None

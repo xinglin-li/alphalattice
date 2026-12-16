@@ -385,8 +385,15 @@ requirements = {
         frozenset({"update_plan_hash"}),
     ),
     "RESEARCH_UPDATE_AUTOMATION_CONFIGURE": (
-        frozenset({"automation_enabled", "automation_package_ids"}),
-        frozenset({"automation_enabled", "automation_package_ids"}),
+        frozenset(),
+        frozenset(
+            {
+                "automation_enabled",
+                "automation_package_ids",
+                "strategy_package_id",
+                "declared_capital_usd",
+            }
+        ),
     ),
     # Unnamed, the update continues the one strategy that runs forward.
     "RESEARCH_UPDATE_PLAN": (

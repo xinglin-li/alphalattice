@@ -456,6 +456,14 @@ class PortfolioOperationsInstalls(_PortfolioOperationsCore):
         )
         if night:
             readback = readback | {"entry_night": self._entry_night(readback)}
+            settings = self.automation.settings() if self.automation is not None else None
+            package = readback.get("strategy_package_id")
+            if (
+                settings is not None
+                and isinstance(package, str)
+                and (capital := settings.capital_usd_by_package.get(package)) is not None
+            ):
+                readback["declared_capital_usd"] = capital
         return readback, evidence
 
     def _entry_night(self, readback: dict[str, Any]) -> dict[str, Any] | None:

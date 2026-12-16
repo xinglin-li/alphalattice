@@ -85,13 +85,28 @@ def execute(
             if caller == "EXTERNAL_AUTOMATION":
                 # A person turns it on or off (PERSON_ONLY).
                 raise ValueError("research_update.human_confirmation_required")
+            automation = operations.automation
+            assert automation is not None
+            if request.declared_capital_usd is not None:
+                if caller != "HUMAN":
+                    raise ValueError("research_update.human_confirmation_required")
+                if (
+                    request.strategy_package_id is None
+                    or request.automation_enabled is not None
+                    or request.automation_package_ids is not None
+                ):
+                    raise ValueError("research_update.automation_fields_invalid")
+                return operations._automation_answer(
+                    automation.set_capital(
+                        request.strategy_package_id, request.declared_capital_usd
+                    )
+                )
             if (
                 type(request.automation_enabled) is not bool
                 or request.automation_package_ids is None
+                or request.strategy_package_id is not None
             ):
                 raise ValueError("research_update.automation_fields_invalid")
-            automation = operations.automation
-            assert automation is not None
             return operations._automation_answer(
                 automation.configure(
                     enabled=request.automation_enabled,

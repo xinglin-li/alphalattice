@@ -484,6 +484,7 @@
         "zh-CN": "写入本次升级的备份会使剩余空间低于下限，因此未写入任何内容。请在计划指明的位置腾出空间，然后重新启动主机。"
       }
     },
+    "workbench.settings.declared_book_capital": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Declared book capital", "zh-CN": "已声明的组合资金"}},
     "upgrade.first_start.lede": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "This version moves each workspace's old data to its new store once. Nothing moves until you acknowledge this plan; the Host then writes each backup named here and runs it.", "zh-CN": "此版本会将每个工作区的旧数据一次性迁移到新存储。在你确认此计划之前不会迁移任何内容；确认后，主机会写入此处列出的每份备份，然后执行迁移。"}},
     "goal.session_work.title": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": ["work"], "words": {"en": "Session work: {work}", "zh-CN": "会话工作：{work}"}},
     "goal.session_work.objective": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": ["work"], "words": {"en": "The work an agent session began with: {work}. The Host opened this goal at the session's first research request.", "zh-CN": "代理会话开始时的工作：{work}。主机在该会话的第一个研究请求时打开了这个目标。"}},

@@ -4375,6 +4375,12 @@
       "seconds": 5,
       "lower_layer": "It publishes real sealed models and lanes whose stores record file facts and the door's log in SQLite, which the unit layer refuses."
     },
+    "portfolio_strategy_lab.liquidity_uses_declared_capital": {
+      "description": "The liquidity read uses declared capital at a fixed share of causal dollar volume and identifies positions above one day or with missing ADV20.",
+      "owner": "alphalattice.investment.portfolio_strategy_lab",
+      "layer": "unit",
+      "seconds": 1
+    },
     "portfolio_strategy_lab.listing_axis_order_is_part_of_a_path": {
       "description": "If reordered listings hashed the same, two different portfolio paths would share one identity and advancement could reuse the wrong one.",
       "owner": "alphalattice.investment.portfolio_strategy_lab",

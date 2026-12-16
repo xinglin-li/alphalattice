@@ -771,6 +771,7 @@ def test_automation_uses_durable_settings_and_sequential_wakes(tmp_path):
         CommittedIndex,
         ContentAddressedStore,
     )
+    from alphalattice.interface.local_application.cli import request_of
 
     calls = []
     reached, refused = threading.Event(), threading.Event()
@@ -800,6 +801,11 @@ def test_automation_uses_durable_settings_and_sequential_wakes(tmp_path):
         )
 
     first = owner()
+    request = request_of(["automation", "set", "--package", "one", "--capital-usd", "2500000"])
+    assert request["operation"] == "RESEARCH_UPDATE_AUTOMATION_CONFIGURE"
+    declared = first.set_capital(request["strategy_package_id"], request["declared_capital_usd"])
+    assert declared["status"] == "DISABLED" and declared["next_due_at"] is None
+    assert declared["settings"]["capital_usd_by_package"] == {"one": 2_500_000}
     first.start()
     try:
         assert not reached.wait(0.02) and (not calls)
@@ -813,10 +819,12 @@ def test_automation_uses_durable_settings_and_sequential_wakes(tmp_path):
     second.start()
     try:
         assert second.readback()["settings"] == saved["settings"]
+        assert second.readback()["settings"]["capital_usd_by_package"] == {"one": 2_500_000}
         assert reached.wait(5)
         assert len(calls) == 8
         second.configure(enabled=False, package_ids=(), chosen_by="INSTALLED_AGENT")
         assert second.readback()["status"] == "DISABLED"
+        assert "capital_usd_by_package" not in second.set_capital("one", 0)["settings"]
         refused.set()
         reached.clear()
         calls.clear()
@@ -960,8 +968,11 @@ def test_a_held_dated_update_runs_once_at_its_time_without_the_daily_setting(tmp
         assert not automation.keeps_host(goals) and not automation.has_held_work
 
 
-def test_automation_attends_what_it_admitted_and_never_replans_a_stopped_update(tmp_path):
-    "Automation attends what it admitted and never replans a stopped update."
+@pytest.mark.parametrize("changed_during", ["plan", "readback", "disable"])
+def test_automation_attends_what_it_admitted_and_never_replans_a_stopped_update(
+    tmp_path, changed_during
+):
+    """Capital edits preserve attendance and disabling revokes admission before RUN."""
     from alphalattice.control.product_host.composition.research_update_automation import (
         ResearchUpdateAutomation,
     )
@@ -981,10 +992,16 @@ def test_automation_attends_what_it_admitted_and_never_replans_a_stopped_update(
             calls.append(request.operation)
             seen.notify_all()
         if request.operation == "RESEARCH_UPDATE_PLAN":
+            if changed_during == "plan" and calls.count(request.operation) == 1:
+                automation.set_capital("one", 2_500_000)
+            if changed_during == "disable":
+                automation.configure(enabled=False, package_ids=(), chosen_by="HUMAN")
             return {"status": "PLANNED", "update_plan_hash": "a" * 64}
         if request.operation == "RESEARCH_UPDATE_RUN":
             return {"status": "ADMITTED", "task_id": task, "lifecycle": "QUEUED"}
         assert str(request.task_id) == task
+        if changed_during == "readback" and calls.count(request.operation) == 1:
+            automation.set_capital("one", 2_500_000)
         return dict(read)
 
     def until(count: int, operation: str) -> None:
@@ -998,6 +1015,12 @@ def test_automation_attends_what_it_admitted_and_never_replans_a_stopped_update(
         clock=lambda: clock[0],
         execute=execute,
     )
+    if changed_during == "disable":
+        automation.configure(enabled=True, package_ids=("one",), chosen_by="HUMAN")
+        automation._cycle()
+        assert calls == ["RESEARCH_UPDATE_PLAN"]
+        assert automation.readback()["status"] == "DISABLED"
+        return
     automation.start()
     try:
         automation.configure(enabled=True, package_ids=("one",), chosen_by="HUMAN")

@@ -2390,6 +2390,11 @@
 "count": 1,
 "description": "The largest explicit processor budget the workspace setting admits."
 },
+"src/alphalattice/investment/portfolio_strategy_lab/reporting/liquidity.py::LIQUIDITY_PARTICIPATION::0.2": {
+"class": "METHOD",
+"count": 1,
+"description": "Liquidation time at 20% of causal daily dollar volume follows pyfolio's capacity measure."
+},
 "src/alphalattice/evidence/alternative_evidence/runtime/execution.py::_last::16384": {
 "class": "METHOD",
 "count": 1

@@ -157,6 +157,7 @@ FIELD_OWNER: dict[str, RequestFamily] = {
     "analyst_reads_bundles": "workspace",
     "analyst_reads_bytes": "workspace",
     "automation_package_ids": "portfolio",
+    "declared_capital_usd": "portfolio",
     "upgrade_set_hash": "workspace",
     "feature_trial_id": "feature",
     "feature_factor_id": "feature",

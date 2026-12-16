@@ -718,6 +718,28 @@ def test_a_small_floor_and_its_report_stay_exact_under_the_agenda_rule(
     at = now[0] + timedelta(minutes=41)
     assert committee.state(first, None, 0, at) == committee.state(second, None, 0, at)
     assert committee.commentary(first, at) == committee.commentary(second, at)
+    monkeypatch.setattr(
+        committee,
+        "held_adv20",
+        lambda formation, listings: (formation, dict.fromkeys(listings, 1.0)),
+    )
+    funded = committee.open_floor(
+        store,
+        UUID(int=7),
+        readback
+        | {
+            "task_id": str(UUID(int=14)),
+            "declared_capital_usd": 1_000_000.0,
+            "schedule": {"formation_session": NOW.date().isoformat()},
+        },
+        EVIDENCE,
+        **arguments,
+    )
+    assert funded.opened["session"] == ["claude-code", "s-1"]
+    assert any(
+        point["kind"] == "LIQUIDITY_ABOVE_PARTICIPATION"
+        for point in funded.opened["tension_points"]
+    )
     manifest = ResearchWorkspaceManifest.research_only("synthetic")
     configured = manifest.with_bindings(committee_agenda_limit=12)
     assert configured.manifest_hash == manifest.manifest_hash
@@ -2718,6 +2740,8 @@ _NIGHT_HELD = [
     {"alias": "H2", "name": "TWO", "listing_id": "b", "weight": 0.3},
     {"alias": "H3", "name": "OUT", "listing_id": "c", "weight": 0.0},
 ]
+
+
 _BOTH_FLAT = "H1 ONE +0.000% (+0.00%), H2 TWO +0.000% (+0.00%); not measured: none."
 _DELAY_CASES = {
     "a-gap": (
@@ -2828,3 +2852,15 @@ def test_each_committee_fact_holds_to_its_own_data() -> None:
     shown = [(k, v) for k, v in [*said.items(), *coverage.items()] if v]
     facts = [{"alias": k, "text": committee_materials._FACTS[k][2].format(**v)} for k, v in shown]
     assert fact_findings(facts) == []
+
+    from alphalattice.investment.portfolio_strategy_lab.reporting.liquidity import liquidity_read
+
+    view = liquidity_read(100.0, date(2026, 12, 3), {"a": 100.0}, _NIGHT_HELD)
+    aired = committee_materials.facts({"liquidity": view}, {}, _NIGHT_HELD)
+    original = committee_materials.facts({}, {}, _NIGHT_HELD)
+    for seen, absent in zip(aired, original, strict=True):
+        if absent["question"] == "RISK.liquidity":
+            assert absent["text"] == "Not available: position against ADV needs a declared capital."
+            assert "H1 ONE 2.5" in seen["text"] and "ADV20 unavailable: H2 TWO." in seen["text"]
+        else:
+            assert seen == absent

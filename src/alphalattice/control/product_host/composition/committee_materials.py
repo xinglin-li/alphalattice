@@ -239,6 +239,14 @@ _FACTS: Final = {
     ),
     "shared": ("ALPHA.bet", "publication", "Held by two or more components: {shared}."),
     "risk": ("RISK.decomposition", "date_risk", "{view}"),
+    "liquidity": (
+        "RISK.liquidity",
+        "tradability_decision",
+        "Declared capital USD {capital:,.2f}; ADV20 at {session}; "
+        "{share:.0%} of daily dollar volume. "
+        "Estimated trading days to liquidate: {days}. Above one day: {above}. "
+        "ADV20 unavailable: {missing}.",
+    ),
     "weights": (
         "RISK.concentration",
         "positions",
@@ -395,8 +403,15 @@ def facts(
     said += _read(_delay, readback.get("entry_night"), held) or [("delay_absent", {})]
     said += _read(_risk_values, readback, held, view)
     said += _read(_cro_values, readback, evidence, held, view)
+    liquidity = readback.get("liquidity")
+    if liquidity is not None:
+        said.append(("liquidity", liquidity))
     rows = [(*_FACTS[k][:2], _FACTS[k][2].format(**v), None) for k, v in said if v is not None]
-    rows += [(q, "absence", f"{status_word(c).capitalize()}: {text}", c) for q, c, text in _ABSENT]
+    rows += [
+        (q, "absence", f"{status_word(c).capitalize()}: {text}", c)
+        for q, c, text in _ABSENT
+        if q != "RISK.liquidity" or liquidity is None
+    ]
     clean = "no record that reads cleanly answers this"
     rows += [
         (q, "absence", f"{status_word('UNAVAILABLE').capitalize()}: {clean}: {w}", "UNAVAILABLE")
@@ -899,6 +914,16 @@ def tension_points(
             else []
         ),
     ]
+    liquidity = (readback or {}).get("liquidity") or {}
+    if targets := liquidity.get("targets"):
+        points.append(
+            (
+                "LIQUIDITY_ABOVE_PARTICIPATION",
+                "At {share:.0%} of ADV20, {holdings} need more than one trading day to liquidate.",
+                {"share": liquidity["share"], "holdings": liquidity["above"]},
+                targets,
+            )
+        )
     return [
         {
             "alias": f"T{n}",

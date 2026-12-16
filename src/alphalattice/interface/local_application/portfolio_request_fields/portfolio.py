@@ -54,3 +54,5 @@ class RequestFields(RequestFieldModel):
     """true lets the daily research update run by itself; false stops it."""
     automation_package_ids: tuple[str, ...] | None = None
     """The strategy packages the automatic research update covers."""
+    declared_capital_usd: float | None = Field(default=None, strict=True, ge=0, allow_inf_nan=False)
+    """The named package's capital in USD for the committee liquidity read. Zero clears it."""

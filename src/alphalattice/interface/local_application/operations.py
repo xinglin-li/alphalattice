@@ -918,7 +918,8 @@ GRAMMAR: Final[dict[str, Command]] = {
     "RESEARCH_UPDATE_AUTOMATION_CONFIGURE": Command(
         "automation",
         "set",
-        "Turns the daily research update on or off for named packages.",
+        "Set --enabled with --packages to schedule updates, or --capital-usd with --package "
+        "to declare one book's capital for the committee.",
     ),
     "RESEARCH_UPDATE_AUTOMATION_READBACK": Command(
         "automation",
@@ -1141,6 +1142,7 @@ FLAGS: Final[dict[str, str]] = {
     "analyst_reads_mode": "mode",
     "automation_enabled": "enabled",
     "automation_package_ids": "packages",
+    "declared_capital_usd": "capital-usd",
     "backup_generations_kept": "keep",
     "bundle_directory": "dir",
     "committee_daily_enabled": "enabled",
@@ -1575,6 +1577,10 @@ ALTERNATIVES: Final[dict[str, tuple[tuple[str, ...], ...]]] = {
     "EXPERIMENT_DELIVERY_EXPORT": (
         ("task_id", "experiment_receipt_hash", "portfolio_session"),
         ("update_task_id", "update_publication_hash", "position_basis"),
+    ),
+    "RESEARCH_UPDATE_AUTOMATION_CONFIGURE": (
+        ("automation_enabled", "automation_package_ids"),
+        ("strategy_package_id", "declared_capital_usd"),
     ),
 }
 """The requests whose owner takes exactly one of several field groups, which `schema show` states
