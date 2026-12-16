@@ -3943,7 +3943,7 @@ def _first_use_steps(client: LocalResearchClient, args: argparse.Namespace) -> d
         first_use_setup,
     )
 
-    setup, refused = first_use_setup(client.workspace)  # setup first
+    setup, refused = first_use_setup(client.workspace, args.agent_setup)  # setup first
     if refused:
         return {**refused, chain.name: {"steps": chain.steps}}
     asks: dict[str, Any] = {}

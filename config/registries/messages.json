@@ -1272,6 +1272,15 @@
         "zh-CN": "此检出的首次使用缺少由智能体完成的设置，因此没有打开任何内容：各专门角色的路线在它们各自的新终端中运行本产品自己的命令，而证据复核会读取检索环境。请运行 `missing` 下每一项的 `commands` 并说明这些操作（属于本人的项目请用一句话问一次），然后再次运行同一命令。"
       }
     },
+    "first_use.setup_missing.release_folder": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "First use could not open from this release folder. Report the missing setup shown here, including the launcher and reason if listed. Use the release's own launcher when it is available.",
+        "zh-CN": "首次使用未能从此发行版文件夹启动。请报告这里列出的缺失设置，并在列出启动程序和原因时一并说明。发行版自带的启动程序可用后，请使用它。"
+      }
+    },
     "first_use.setup_missing.uvx": {
       "owner": "alphalattice.interface.local_application",
       "kind": "MESSAGE",

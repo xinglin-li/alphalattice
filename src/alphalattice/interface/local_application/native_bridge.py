@@ -1576,11 +1576,16 @@ def codex_project_trust(project: Path, environ: Mapping[str, str]) -> dict[str, 
     }
 
 
-def session_setup(project: Path, session: tuple[str, str] | None) -> dict[str, Any]:
+AgentSetupRead = Callable[[Path], dict[str, dict[str, Any]]]
+
+
+def session_setup(
+    project: Path, session: tuple[str, str] | None, read_setup: AgentSetupRead
+) -> dict[str, Any]:
     """An agent Session's setup: its binding preflight, and the command and runtime it lacks.
 
     Outside a Session there is no binding to check. What the agent fills before a first use opens
-    comes from `agent_setup`, the doctor's source too: only its missing items appear here.
+    comes from `agent_setup`, the doctor's source too. A release shows its launcher decision.
     """
     answer: dict[str, Any] = {"status": "NO_AGENT_SESSION"}
     if session is not None:
@@ -1589,35 +1594,15 @@ def session_setup(project: Path, session: tuple[str, str] | None) -> dict[str, A
         except (OSError, ValueError):
             binding = None
         answer = attachment_preflight(project, binding, session[0])
-    answer.update({k: item for k, item in agent_setup().items() if item["present"] is False})
-    return answer
-
-
-def agent_setup() -> dict[str, dict[str, Any]]:
-    """The setup an agent fills, each item present or missing with its commands.
-
-    The one readiness source the doctor (`host_readiness`) and a first use's gate both read: the
-    `alphalattice` command its specialists run (`tool_setup`) and the retrieval runtime.
-    """
-    retrieval: dict[str, Any] = {"present": True}
-    from alphalattice.interface.local_application.retrieval_environment import (  # lazy: setup
-        LOCKED_SETUP_DISCLOSURE,
-        LOCKED_SETUP_WORDS,
-        fill_command,
-        load,
-    )
-
-    if not load():
-        retrieval = {
-            "present": False,
-            "who_decides": "AGENT",
-            "commands": [join(fill_command(), shell())],
-            "network_commands": [join(fill_command(offline=False), shell())],
-            "offline_commands": [join(fill_command(offline=True), shell())],
-            "words": LOCKED_SETUP_WORDS,
-            "disclosure": LOCKED_SETUP_DISCLOSURE,
+    answer.update(
+        {
+            key: item
+            for key, item in read_setup(project).items()
+            if item["present"] is False
+            or (key == "installed_leg" and item.get("scope") == RELEASE_FOLDER)
         }
-    return {"installed_leg": tool_setup(), "retrieval_runtime": retrieval}
+    )
+    return answer
 
 
 def attachment_preflight(
@@ -1720,6 +1705,8 @@ def session_binding(
 
 SETUP_GATE: Final = ("installed_leg", "retrieval_runtime")
 """The setup a first use opens nothing without: the specialists' command and runtime."""
+RELEASE_FOLDER: Final = "RELEASE_FOLDER"
+"""The setup scope that reports missing items without offering an installation."""
 
 
 def setup_missing_words() -> str:
@@ -1732,32 +1719,37 @@ def setup_missing_words() -> str:
     return str(worded(f"first_use.setup_missing.{kind}"))
 
 
-def first_use_setup(workspace: Path) -> tuple[dict[str, Any], dict[str, Any] | None]:
+def first_use_setup(
+    workspace: Path, read_setup: AgentSetupRead
+) -> tuple[dict[str, Any], dict[str, Any] | None]:
     """This agent Session's setup and, while an item it fills is missing, the first use's refusal.
 
     Fail fast: each missing item is named with its commands, under `missing` only (never an
     offered command a walk would run), and nothing opens until the same command runs again.
     """
     caller = cli_invocation.environment()  # a forwarded command's own, not the Host's
-    setup = setup_reading(cli_invocation.cwd(), workspace, agent_session(caller))
+    setup = setup_reading(cli_invocation.cwd(), workspace, agent_session(caller), read_setup)
     missing = {k: setup[k] for k in SETUP_GATE if (setup.get(k) or {}).get("present") is False}
     if not missing:
         return setup, None
     code = "local_client.first_use_setup_missing"
-    words = client_refusal(code)
-    refused = {"status": "REFUSED", "failure_code": code, "detail": setup_missing_words()}
-    return setup, {**refused, "next_action": words.next_action, "missing": missing}
+    words = (
+        refusal_words(code)
+        if any(item.get("scope") == RELEASE_FOLDER for item in missing.values())
+        else {"detail": setup_missing_words(), "next_action": client_refusal(code).next_action}
+    )
+    return setup, {"status": "REFUSED", "failure_code": code, **words, "missing": missing}
 
 
 def setup_reading(
-    project: Path, workspace: Path, session: tuple[str, str] | None
+    project: Path, workspace: Path, session: tuple[str, str] | None, read_setup: AgentSetupRead
 ) -> dict[str, Any]:
     """An agent Session's setup (`session_setup`).
 
     A Session the Host bound in the workspace's own folder reads that binding's notice, not a
     missing project binding.
     """
-    answer = session_setup(project, session)
+    answer = session_setup(project, session, read_setup)
     if session is None or not (failure := answer.get("failure_code")):
         return answer
     if session_binding(None, workspace, session):

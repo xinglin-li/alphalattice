@@ -30,6 +30,7 @@ from alphalattice.interface.local_application.native_bridge import (
 )
 from alphalattice.interface.local_application.native_setup import (
     PROJECT_DECLARATION_NAME,
+    agent_setup,
     bind_session,
     declare_project,
     files_unavailable,
@@ -1026,7 +1027,7 @@ def test_a_session_that_opens_a_goal_here_is_bound_without_a_separate_step(
     session = (host, "fixture-parent")
     if not declared:
         monkeypatch.chdir(project)
-        offered = setup_reading(project, live.workspace, session)
+        offered = setup_reading(project, live.workspace, session, agent_setup)
         assert offered["status"] == "BIND_ON_FIRST_RESEARCH_REQUEST"
         assert "commands" not in offered
         # Its explicit bind is kept where its first research request would bind it, with its
@@ -1049,7 +1050,10 @@ def test_a_session_that_opens_a_goal_here_is_bound_without_a_separate_step(
     assert binding is not None and binding.workspace == live.workspace.resolve()
     assert binding.usage == ("READ" if declared else "OFF")
     if not declared:
-        assert setup_reading(project, live.workspace, session)["status"] == "BOUND_IN_WORKSPACE"
+        assert (
+            setup_reading(project, live.workspace, session, agent_setup)["status"]
+            == "BOUND_IN_WORKSPACE"
+        )
         assert not (project / ".codex").exists()
     record = binding.record_path(root).read_bytes()
     again = client.request({**opening, "goal_declaration": {**declaration, "title": "Another"}})

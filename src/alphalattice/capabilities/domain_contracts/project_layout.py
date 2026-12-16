@@ -415,22 +415,40 @@ def command_prefix(
     return launch or _tool(values, search, cwd)
 
 
+class BundleLauncherUnavailable(ValueError):
+    """The installation's launcher path and the reason it could not be verified."""
+
+    def __init__(self, launcher: Path, reason: str) -> None:
+        """Name the installation's launcher and its failed check."""
+        super().__init__("local_client.bundle_launcher_unavailable")
+        self.launcher = launcher
+        self.reason = reason
+
+
 def bundle_tool_command() -> tuple[str, ...]:
     """Use only the console launcher proved by the serving installation's RECORD."""
     interpreter = Path(sys.executable or "")
-    if interpreter.is_absolute() and interpreter.is_file():
-        launcher = interpreter.with_name("alphalattice.exe" if os.name == "nt" else "alphalattice")
-        try:
-            record = _install_record(launcher)
-            if (
-                record is not None
-                and os.access(launcher, os.X_OK)
-                and verified_install_file(launcher, *record)
-            ):
-                return (str(launcher),)
-        except (OSError, ValueError):
-            pass
-    raise ValueError("local_client.bundle_launcher_unavailable")
+    launcher = interpreter.parent / ("alphalattice.exe" if os.name == "nt" else "alphalattice")
+    if not interpreter.is_absolute() or not interpreter.is_file():
+        raise BundleLauncherUnavailable(launcher, "INTERPRETER_UNAVAILABLE")
+    try:
+        record = _install_record(launcher)
+        matches = record is not None and verified_install_file(launcher, *record)
+        if not matches:
+            launcher.lstat()  # distinguish a missing or unreadable file from a RECORD mismatch
+    except FileNotFoundError:
+        raise BundleLauncherUnavailable(launcher, "LAUNCHER_MISSING") from None
+    except OSError:
+        raise BundleLauncherUnavailable(launcher, "LAUNCHER_UNREADABLE") from None
+    except ValueError:
+        raise BundleLauncherUnavailable(launcher, "LAUNCHER_RECORD_UNAVAILABLE") from None
+    if record is None:
+        raise BundleLauncherUnavailable(launcher, "LAUNCHER_RECORD_UNAVAILABLE")
+    if not matches:
+        raise BundleLauncherUnavailable(launcher, "LAUNCHER_MISMATCH")
+    if not os.access(launcher, os.X_OK):
+        raise BundleLauncherUnavailable(launcher, "LAUNCHER_NOT_EXECUTABLE")
+    return (str(launcher),)
 
 
 @functools.lru_cache(maxsize=1)

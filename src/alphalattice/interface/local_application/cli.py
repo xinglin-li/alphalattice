@@ -2602,9 +2602,14 @@ def _command(
         )
         return EXIT_CODES[outcome]
     if hasattr(args, "client_command"):
-        return client.run(
-            argparse.Namespace(**common, format="json", **_client_fields(parser, args))
-        )
+        invocation = argparse.Namespace(**common, format="json", **_client_fields(parser, args))
+        if invocation.command == "first-use":
+            from alphalattice.interface.local_application.native_setup import (  # lazy: first use
+                agent_setup,
+            )
+
+            invocation.agent_setup = agent_setup
+        return client.run(invocation)
     if getattr(args, "operations", None) in SCHEMA_OPERATIONS:
         _schema_params(args)
     whole = args.noun == "request"

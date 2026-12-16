@@ -1,4 +1,9 @@
 {
+ "local_client.first_use_setup_missing": {
+  "message_id": "first_use.setup_missing.release_folder",
+  "detail": "first_use.setup_missing.release_folder",
+  "next_action": "REPORT_RELEASE_SETUP_PROBLEM"
+ },
  "door.operation_unknown": {
   "message_id": "door.operation_unknown",
   "detail": "door.operation_unknown",

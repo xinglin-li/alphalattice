@@ -23,7 +23,7 @@ from uuid import uuid4
 
 import pytest
 
-from alphalattice.capabilities.domain_contracts import waits
+from alphalattice.capabilities.domain_contracts import project_layout, waits
 from alphalattice.capabilities.domain_contracts.project_layout import command_prefix
 from alphalattice.control.product_host.composition.evidence_review_bundles import (
     analyst_reads_answer,
@@ -42,7 +42,11 @@ from alphalattice.control.product_host.composition.research_workspace import (
 from alphalattice.control.product_host.publication.goals import GoalStore
 from alphalattice.control.task_control.contracts import TaskLifecycle
 from alphalattice.interface.local_application import client as client_module
-from alphalattice.interface.local_application import native_bridge, retrieval_environment
+from alphalattice.interface.local_application import (
+    native_bridge,
+    native_setup,
+    retrieval_environment,
+)
 from alphalattice.interface.local_application.cli import command_parser, main
 from alphalattice.interface.local_application.cli_contract import (
     AGENT_HOST_WAITS,
@@ -2335,6 +2339,7 @@ def _first_use(
     if offered is not None:
         words = shlex.split(offered)
         args = command_parser().parse_args(words[words.index("first-use") :])
+    args.agent_setup = native_setup.agent_setup
     reading = native_bridge.setup_reading
 
     def filled(*where: Any) -> dict[str, Any]:  # the gate's items present, every other item as read
@@ -2948,10 +2953,31 @@ def test_a_first_use_answer_lays_out_the_whole_first_use_and_what_it_did_not_rec
     assert bound["setup"]["status"] == "BOUND_IN_WORKSPACE"
 
 
+@pytest.mark.parametrize(
+    "launcher_case",
+    [
+        pytest.param(None, id="missing-checkout-setup"),
+        pytest.param(("codex", "release", None), id="codex-verified"),
+        pytest.param(("claude-code", "release", None), id="claude-verified"),
+        pytest.param(("codex", "release", "LAUNCHER_MISSING"), id="release-missing"),
+        pytest.param(("claude-code", "release", "LAUNCHER_MISMATCH"), id="release-mismatched"),
+        pytest.param(("codex", "release", "LAUNCHER_UNREADABLE"), id="release-unreadable"),
+        pytest.param(
+            ("codex", "release", "RETRIEVAL_RUNTIME_MISSING"), id="release-retrieval-missing"
+        ),
+        pytest.param(("codex", "checkout", None), id="checkout-present"),
+        pytest.param(("codex", "checkout", "PATH"), id="checkout-absent"),
+    ],
+)
 def test_a_first_use_opens_nothing_while_its_agent_setup_is_missing(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    launcher_case: tuple[str, str, str | None] | None,
 ) -> None:
     """The installed command and runtime gate first use; native role availability gates work."""
+    if launcher_case is not None:
+        _exercise_first_use_launcher(tmp_path, monkeypatch, *launcher_case)
+        return
     monkeypatch.chdir(tmp_path)
     monkeypatch.delenv("CLAUDE_CODE_SESSION_ID", raising=False)
     monkeypatch.setenv("CODEX_THREAD_ID", "off-path-first-use")
@@ -3020,6 +3046,104 @@ def test_a_first_use_opens_nothing_while_its_agent_setup_is_missing(
     posix = command({"operation": "STORAGE_CAP_SHOW"}, quoting="posix")
     assert posix and shlex.split(posix)[0] == Path(command_prefix()[0]).as_posix()
     assert not (held / "queries").exists()
+
+
+def _exercise_first_use_launcher(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, host_name: str, state: str, reason: str | None
+) -> None:
+    """The release uses its wheel RECORD, and ordinary setup still reads the shell's launcher."""
+    scripts = tmp_path / "archive-v0" / "environment" / ("Scripts" if os.name == "nt" else "bin")
+    scripts.mkdir(parents=True)
+    launcher = scripts / ("alphalattice.exe" if os.name == "nt" else "alphalattice")
+    interpreter = scripts / ("python.exe" if os.name == "nt" else "python")
+    interpreter.touch()
+    expected = b"registered launcher\n"
+    if reason != "LAUNCHER_MISSING":
+        launcher.write_bytes(b"!" + expected[1:] if reason == "LAUNCHER_MISMATCH" else expected)
+        launcher.chmod(0o755)
+    info = scripts.parent / "alphalattice-1.dist-info"
+    info.mkdir()
+    digest = "lXKRawDyVj8Lp4aM2oiNti85R0953MZGPfLLCQfWuGM"  # RECORD SHA-256 of expected
+    (info / "RECORD").write_text(
+        f"{scripts.name}/{launcher.name},sha256={digest},{len(expected)}\n", encoding="utf-8"
+    )
+    project = tmp_path / "project"
+    (project / ".codex").mkdir(parents=True)
+    boot = ["run", "--no-project", "--no-config", "--isolated", "--managed-python"]
+    if state == "release":
+        boot += [
+            "--python",
+            "3.14",
+            "python",
+            "-I",
+            "-c",
+            "release boot",
+            "alphalattice-1-py3-none-any.whl",
+            "pin",
+            "alphalattice-runtime-requirements.txt",
+            "pin",
+            "alphalattice-runtime-overrides.txt",
+            "pin",
+        ]
+    (project / ".codex/config.toml").write_text(
+        f'[mcp_servers.alphalattice]\ncommand = "uv"\nargs = {json.dumps(boot)}\n',
+        encoding="utf-8",
+    )
+    path = tmp_path / "shell"
+    path.mkdir()
+    if reason and state == "release":
+        # A discovered tool can never stand in for this release's recorded file.
+        stale = path / launcher.name
+        stale.touch()
+        stale.chmod(0o755)
+    monkeypatch.setenv("PATH", str(scripts if state == "checkout" and reason is None else path))
+    monkeypatch.delenv("UV_RUN_RECURSION_DEPTH", raising=False)
+    monkeypatch.delenv("CODEX_THREAD_ID", raising=False)
+    monkeypatch.delenv("CLAUDE_CODE_SESSION_ID", raising=False)
+    session_key = "CODEX_THREAD_ID" if host_name == "codex" else "CLAUDE_CODE_SESSION_ID"
+    monkeypatch.setenv(session_key, "00000000-0000-0000-0000-000000000001")
+    monkeypatch.setattr(
+        project_layout, "sys", SimpleNamespace(executable=str(interpreter), prefix=sys.prefix)
+    )
+    monkeypatch.setattr(
+        project_layout, "installation", lambda: "uvx" if state == "release" else "checkout"
+    )
+    monkeypatch.setattr(project_layout, "launch_from_parents", lambda: None)
+    monkeypatch.setattr(project_layout, "get_path", lambda _: str(info.parent))
+    monkeypatch.setattr(
+        retrieval_environment, "load", lambda: reason != "RETRIEVAL_RUNTIME_MISSING"
+    )
+    if reason == "LAUNCHER_UNREADABLE":
+
+        def unreadable(*args):
+            raise PermissionError("test launcher")
+
+        monkeypatch.setattr(project_layout, "verified_install_file", unreadable)
+
+    host = _FirstUseHost(project / "workspace")
+    answer = _first_use(host, setup_ready=False)
+    assert (host.goals.first_use() is not None) is (reason is None), answer
+    if reason is None:
+        setup = answer["first_use"]["setup"]
+        if state == "release":
+            assert setup["installed_leg"]["command_prefix"] == [str(launcher)]
+        else:
+            assert "installed_leg" not in setup
+        return
+    assert answer["failure_code"] == "local_client.first_use_setup_missing"
+    assert host.sent == []
+    if reason == "RETRIEVAL_RUNTIME_MISSING":
+        assert answer["next_action"] == "REPORT_RELEASE_SETUP_PROBLEM"
+        assert set(answer["missing"]) == {"retrieval_runtime"}
+        assert answer["missing"]["retrieval_runtime"]["commands"] == []
+        return
+    missing = answer["missing"]["installed_leg"]
+    if state == "checkout":
+        assert missing["commands"][0].endswith("install-tool")
+    else:
+        assert (missing["launcher"], missing["reason"]) == (str(launcher), reason)
+        assert not missing["commands"]
+        assert answer["next_action"] == "REPORT_RELEASE_SETUP_PROBLEM"
 
 
 @pytest.mark.parametrize(

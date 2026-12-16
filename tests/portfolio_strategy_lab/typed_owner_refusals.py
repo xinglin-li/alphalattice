@@ -173,6 +173,8 @@ def make_owner_exception(cls: type[Exception]) -> tuple[Exception, str]:
     )
     if name == "_ConfigurationDiffers":
         return cls("host", ".codex/alphalattice-project.local.json"), code
+    if name == "BundleLauncherUnavailable":
+        return cls(Path(DETAIL), "LAUNCHER_MISMATCH"), "local_client.bundle_launcher_unavailable"
     if name == "AlternativeEvidenceDocumentQualityError":
         rejection = module.DocumentRejectionCode.INVALID_MEDIA_TYPE
         return cls(rejection, DETAIL), rejection.value

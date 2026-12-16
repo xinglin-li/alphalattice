@@ -132,7 +132,9 @@ and names this tool and its arguments. The server chooses the data root as the
 CLI does, and a Host it starts ends with the Codex session. A release folder's
 declaration names the sha256 of its wheel and two runtime files: the server starts with
 the session, before any install, only from verified copies of those files, and its first
-start downloads their locked set. A changed or missing file refuses the start. If Codex
+start downloads their locked set. A changed or missing file refuses the start.
+First use from a release folder checks the release's own launcher. If the check fails,
+the reply names the launcher and the reason. If Codex
 lists no
 `serve_workspace`, it has not loaded the server, which it does only in a trusted
 project: tell the person so, and stop.

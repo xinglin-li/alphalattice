@@ -819,7 +819,7 @@ def test_doctor_reports_windows_path_and_packaged_shell(tmp_path, monkeypatch, c
     monkeypatch.setattr(
         setup,
         "agent_setup",
-        lambda: {
+        lambda _project, *, path_facts: {
             "installed_leg": {"present": True},
             "retrieval_runtime": {"present": True},
         },
@@ -1033,7 +1033,9 @@ def test_host_readiness_checks_dependencies_against_bound_host(tmp_path, monkeyp
     if recorded is not None:
         assert items["cpu"]["facts"]["host_scope"] == "WORKSPACE_HOST"
         assert "ALPHALATTICE_DATA_ROOT" not in setup.process_config().public
-    gate = session_setup(tmp_path, None)  # a first use reads what the doctor reads
+    gate = session_setup(
+        tmp_path, None, setup.agent_setup
+    )  # a first use reads what the doctor reads
     fillable = ("installed_leg", "retrieval_runtime")
     assert [key in gate for key in fillable] == [items[key]["present"] is False for key in fillable]
     if missing in {None, "recorded-data-root", "installed-workbench"}:

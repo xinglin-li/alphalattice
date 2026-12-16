@@ -49,7 +49,7 @@ from alphalattice.capabilities.domain_contracts.project_layout import (
 )
 from alphalattice.control.workspace_runtime.content_store import replace_shared_file
 from alphalattice.control.workspace_runtime.lock import WorkspaceLock
-from alphalattice.interface.local_application import client, workbench_assets
+from alphalattice.interface.local_application import client, retrieval_environment, workbench_assets
 from alphalattice.interface.local_application.cli_contract import (
     BINDING_NOTICE,
     CLIENT_HEADER,
@@ -78,13 +78,13 @@ from alphalattice.interface.local_application.native_bridge import (
     HOSTS,
     PROJECT_DECLARATION_NAME,
     PROJECT_DECLARATION_SCHEMA,
+    RELEASE_FOLDER,
     SPAWN_HOPS,
     TOOL_INSTALL,
     USAGE_READINGS,
     WORKBENCH_BUILD,
     NativeBridgeError,
     NativeResearchBinding,
-    agent_setup,
     attachment_preflight,
     autobind_root,
     binding_notice,
@@ -95,14 +95,12 @@ from alphalattice.interface.local_application.native_bridge import (
     fresh_path,
     session_binding,
     session_project,
+    tool_setup,
 )
 from alphalattice.interface.local_application.native_usage import codex_thread_spawn
 from alphalattice.interface.local_application.questions import person_question
 from alphalattice.interface.local_application.read_views import emit_owner
 from alphalattice.interface.local_application.request_offers import bundle_command
-from alphalattice.interface.local_application.retrieval_environment import (
-    setup_environment,
-)
 from alphalattice.kernel.clock import utc_now
 from alphalattice.kernel.config import current as process_config
 from alphalattice.kernel.resources import logical_cpu_count, open_file_limit
@@ -154,7 +152,83 @@ class _ConfigurationDiffers(NativeBridgeError):
         }
 
 
-def _installed_leg() -> dict[str, Any]:
+def _release_folder(project: Path) -> bool:
+    """The downloaded folder declares an isolated release boot in its Codex server settings."""
+    try:
+        with (project / ".codex/config.toml").open("rb") as stream:
+            source = stream.read(64 * 1024 + 1)
+        if len(source) > 64 * 1024:
+            return False
+        server = tomllib.loads(source.decode("utf-8"))["mcp_servers"]["alphalattice"]
+        arguments = server["args"]
+        return (
+            isinstance(arguments, list)
+            and server["command"] == "uv"
+            and arguments[:5]
+            == ["run", "--no-project", "--no-config", "--isolated", "--managed-python"]
+            and arguments[-4::2]
+            == ["alphalattice-runtime-requirements.txt", "alphalattice-runtime-overrides.txt"]
+        )
+    except (OSError, ValueError, KeyError, TypeError):
+        return False
+
+
+def _installed_leg(release: bool, *, path_facts: bool) -> dict[str, Any]:
+    """Decide which launcher setup uses for the project."""
+    if release:
+        try:
+            prefix = bundle_tool_command()
+        except project_layout.BundleLauncherUnavailable as error:
+            return {
+                "present": False,
+                "scope": RELEASE_FOLDER,
+                "launcher": str(error.launcher),
+                "reason": error.reason,
+                "commands": [],
+            }
+        return {
+            "present": True,
+            "scope": RELEASE_FOLDER,
+            "command": prefix[0],
+            "command_prefix": list(prefix),
+        }
+    return {**(_installed_path_facts() if path_facts else {}), **tool_setup()}
+
+
+def agent_setup(project: Path, *, path_facts: bool = False) -> dict[str, dict[str, Any]]:
+    """Read the launcher and retrieval readiness once for first use and doctor."""
+    release = _release_folder(project)
+    retrieval: dict[str, Any] = {"present": True}
+    if not retrieval_environment.load():
+        retrieval = (
+            {
+                "present": False,
+                "scope": RELEASE_FOLDER,
+                "reason": "RETRIEVAL_RUNTIME_MISSING",
+                "commands": [],
+            }
+            if release
+            else {
+                "present": False,
+                "who_decides": "AGENT",
+                "commands": [join(retrieval_environment.fill_command(), shell())],
+                "network_commands": [
+                    join(retrieval_environment.fill_command(offline=False), shell())
+                ],
+                "offline_commands": [
+                    join(retrieval_environment.fill_command(offline=True), shell())
+                ],
+                "words": retrieval_environment.LOCKED_SETUP_WORDS,
+                "disclosure": retrieval_environment.LOCKED_SETUP_DISCLOSURE,
+            }
+        )
+    return {
+        "installed_leg": _installed_leg(release, path_facts=path_facts),
+        "retrieval_runtime": retrieval,
+    }
+
+
+def _installed_path_facts() -> dict[str, Any]:
     """Compare the active distribution with this checkout, naming unproved PATH ownership."""
     command = shutil.which(tool_command()[0], path=fresh_path())
     expected = None
@@ -580,7 +654,7 @@ def host_readiness(
 
     facts = _host_facts(binding)
     # What the agent fills is read from the first use's own source, so the two never disagree.
-    fillable = {key: dict(item) for key, item in agent_setup().items()}
+    fillable = agent_setup(project, path_facts=True)
     store_root = default_store_root()
     packs = recipe_readiness(store_root, RETRIEVAL_STORE)
     queue = (
@@ -624,7 +698,7 @@ def host_readiness(
         (
             "installed_leg",
             (tool := fillable["installed_leg"]).pop("present"),
-            {**{k: v for k, v in _installed_leg().items() if k != "present"}, **tool},
+            tool,
         ),
         ("workbench_build", workbench_ready, {} if INSTALLED else {"command": _workbench_build()}),
         (
@@ -674,6 +748,10 @@ def host_readiness(
         ("user_backup", bool(backups), {"latest": backups[-1] if backups else None}),
     )
     guidance = dict(HOST_DEPENDENCIES)
+    if tool.get("scope") == RELEASE_FOLDER:
+        detail = str(refusal_words("local_client.first_use_setup_missing")["detail"])
+        guidance["installed_leg"] = ("Use the release's verified launcher", detail, "AGENT")
+        guidance["retrieval_runtime"] = (guidance["retrieval_runtime"][0], detail, "AGENT")
     if INSTALLED:
         enables, _, who = guidance["workbench_build"]
         guidance["workbench_build"] = (
@@ -2025,7 +2103,7 @@ def _configure(host: str, workspace: Path | None) -> dict[str, Any]:
 
 def _install_tool() -> dict[str, Any]:
     """Run the existing locked tool-install steps with subprocess-owned scratch."""
-    with setup_environment(ROOT) as environment:
+    with retrieval_environment.setup_environment(ROOT) as environment:
         for command in TOOL_INSTALL:
             spawn.run(
                 shlex.split(command),

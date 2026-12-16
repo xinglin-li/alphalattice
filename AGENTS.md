@@ -125,8 +125,9 @@ request, repair the fields, and replan with the same research choices.
 
 ## Open the workspace
 
-In a Codex release folder, say in your first reply the server installed at session start.
-Skip `uv tool install`, `uv tool dir` and doctor there. On Windows, call `serve_workspace` with the workspace.
+In a downloaded release folder, first use checks the release's own launcher.
+On Codex, say in your first reply that the server launched at session start.
+Skip `uv tool install`, `uv tool dir` and doctor there. On Windows with Codex, call `serve_workspace` with the workspace.
 Take the prefix before `--workspace` from `STARTED`'s printed `host stop` or `ALREADY_SERVING`'s
 `workbench link` in `next_commands`. Replace only `alphalattice` in your command.
 Elsewhere, run doctor at first use or on a dependency refusal. After checkout sync
@@ -134,14 +135,14 @@ Elsewhere, run doctor at first use or on a dependency refusal. After checkout sy
 `uv run python -m alphalattice.interface.local_application.native_setup doctor`.
 For a persistent wheel, use its Python under `uv tool dir`.
 
-In the pinned Claude Code launch folder, keep its data root and `uvx` options.
+For a pinned Claude Code launch outside a downloaded release folder, keep its data root and `uvx` options.
 Replace `alphalattice` through `--no-browser` as follows.
 
 ```text
 python -m alphalattice.interface.local_application.native_setup --project . doctor --host claude-code
 ```
 
-Outside Codex release folders, fill doctor's `host_readiness` by `who_decides`. Disclose locked installs
+Outside downloaded release folders, fill doctor's `host_readiness` by `who_decides`. Disclose locked installs
 and repairs. Use `--offline` only if asked for no network. Ask once before installing outside the lock.
 For a locked DuckLake or SQLite scanner refusal, use `uv sync --locked --extra data` in a checkout,
 `--reinstall` after `uvx` in its launch, or `uv tool install --reinstall` for a manual wheel.
@@ -239,13 +240,14 @@ On Codex, add `--notify codex-queue` if no goal is active. With a goal, use the 
 alphalattice --workspace "workspaces/my-research" first-use prepare --sentence "Positions for 2026-10-09, reviewed." --date 2026-10-09 --output "<workspace>/output/<session>/first-use.json"
 ```
 
-First use opens nothing before setup: it checks the specialist command in fresh
-shells (absolute uv launcher off PATH) and the retrieval environment. Codex can
+First use opens after it checks the specialist launcher and the retrieval environment.
+In a release folder it checks the release's own launcher. Elsewhere it checks
+the command available to specialists in fresh shells. Codex can
 start and bind in an untrusted project. Check its live tool for each required role
 when that role's work is offered. Never edit the person's Codex settings.
 
-Read `local_client.first_use_setup_missing` for this installation (checkout, uvx or
-wheel). In a Codex release folder, report missing setup without installing. Elsewhere,
+Read `local_client.first_use_setup_missing` for this installation. In a release
+folder, report the missing setup, including the launcher and reason if listed. Elsewhere,
 run and disclose each `missing` item's `commands`. Ask a person's item once in one
 line. Use the offered locked retrieval setup (checkout lock or wheel requirements).
 Give `disclosure` in one line even with an empty cache. Ask for permission outside

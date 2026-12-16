@@ -1765,7 +1765,7 @@ _CLIENT_REFUSALS: Final[tuple[tuple[str, ClientRefusal], ...]] = (
         ClientRefusal(
             "REFUSED",
             "RUN_THE_SETUP_COMMANDS_THEN_THIS_AGAIN",
-            "first_use.setup_missing.checkout",  # named by its installation (`setup_missing`)
+            "first_use.setup_missing.checkout",  # release folders use `refusal_words`
         ),
     ),
     (
