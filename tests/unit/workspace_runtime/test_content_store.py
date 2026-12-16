@@ -77,14 +77,14 @@ def test_a_tagged_document_has_one_portable_filename(tmp_path: Path, portable: b
 
 
 @pytest.mark.proves("workspace_runtime.a_full_proof_keeps_its_values_within_the_request_bound")
-def test_a_full_proof_keeps_what_it_built_within_the_request_bound(tmp_path):
+def test_a_full_proof_keeps_what_it_built_within_the_request_bound(tmp_path, kept_here):
     """A full proof keeps the values it built to the same byte bound as a request, least recently
     read first out, and builds an evicted one again from its bytes, never from a value kept
     outside it: a proof over a whole evidence tree kept every array it read (5.6 GiB)."""
     charge = content_store._VERIFIED_ARRAY_CACHE_LIMIT_BYTES // 2
     built: list[str] = []
     sealed = tmp_path / "source"
-    sealed.write_bytes(b"b" * 6)
+    sealed.write_bytes(b"b" * 6)  # settled under kept_here's clock, so a value is kept from it
 
     def read(name: str) -> bytes:
         def build() -> bytes:
@@ -103,7 +103,7 @@ def test_a_full_proof_keeps_what_it_built_within_the_request_bound(tmp_path):
         for name in ("a", "b", "a", "c", "b", "a"):
             assert read(name) == name.encode() * 6
     # a and b fill the bound; c pushes out b (a was read last); b then pushes out a.
-    assert built == ["a", "b", "c", "b", "a"]
+    assert built == (["a", "b", "c", "b", "a"] if kept_here else ["a", "b", "c", "b"])
 
 
 @pytest.mark.proves("workspace_runtime.an_equal_held_file_is_named_once")
@@ -582,21 +582,58 @@ def test_a_runs_tasks_share_the_centers_proofs_until_a_file_moves(
         stat, sealed = model_file.stat(), model_file.read_bytes()
         digit = b"1" if sealed[-3:-2] == b"0" else b"0"  # the hash's last digit, before '"}'
         model_file.write_bytes(sealed[:-3] + digit + sealed[-2:])  # tampered in place, same size
-        os.utime(model_file, ns=(stat.st_atime_ns, stat.st_mtime_ns))  # its time put back
+        os.utime(model_file, ns=(stat.st_atime_ns, stat.st_mtime_ns + 1_000_000))  # a later time
         with facts.verified_file_scope(fresh=True, run=run):
-            assert read() == plan  # an ordinary read keeps the proved bytes at the same file
-            refused = pytest.raises(content_store.ContentAddressedStoreError, match="tampered")
-            with refused, facts.full_content_proof():
-                read()  # full proof reads the current bytes and refuses them
-        assert len(loaded) == 2  # the ordinary read checked no body; full proof checked one
+            # the same file at its name, its stamp moved: an ordinary read checks the current
+            # bytes and refuses them, and so does full proof
+            def refused():
+                return pytest.raises(content_store.ContentAddressedStoreError, match="tampered")
+
+            with refused():
+                read()
+            with refused(), facts.full_content_proof():
+                read()
+        assert len(loaded) == 3  # each read checked the rewritten body
         model_file.unlink()
         model_file.write_bytes(sealed)  # another file at the name
         with facts.verified_file_scope(fresh=True, run=run):
             assert read() == plan
-        assert len(loaded) == 3  # the replacement is read and validated
+        assert len(loaded) == 4  # the replacement is read and validated
     finally:
         run.close()
         facts.release_file_facts(tmp_path)
+
+
+@pytest.mark.proves("workspace_runtime.a_runs_tasks_share_the_centers_proofs")
+def test_a_model_a_source_value_reads_is_read_again_once_its_stamp_moves(tmp_path: Path) -> None:
+    """tamper: a model a source value's builder reads is kept by its file and change stamp, so
+    the same file rewritten in place, its stamp moved, is read again and refused by name."""
+    from pydantic import BaseModel, ConfigDict
+
+    class _Plan(BaseModel):
+        model_config = ConfigDict(frozen=True)
+        content_hash: str
+
+    store = content_store.ContentAddressedStore(tmp_path / "store", uri_prefix="artifact://qa")
+    plan = _Plan(content_hash="blake3:" + blake3(b"plan").hexdigest())
+    store.publish_model(category="plans", value=plan, identity_field="content_hash")
+    target = store.artifact_path(category="plans", content_hash=plan.content_hash)
+    outer = tmp_path / "outer.bin"  # the source the enclosing value declares
+    outer.write_bytes(b"outer")
+    model = {"category": "plans", "content_hash": plan.content_hash, "model": _Plan}
+
+    def read(step: int) -> object:  # a new outer key each time: its builder always runs
+        with content_store.verified_model_read_scope():
+            build = lambda: store.load_model(**model, identity_field="content_hash")
+            return content_store.verified_source_value(("nested", step), (outer,), build, nbytes=64)
+
+    assert read(1) == plan
+    stat, sealed = target.stat(), target.read_bytes()
+    digit = b"1" if sealed[-3:-2] == b"0" else b"0"  # the hash's last digit, before '"}'
+    target.write_bytes(sealed[:-3] + digit + sealed[-2:])  # tampered in place, same size
+    os.utime(target, ns=(stat.st_atime_ns, stat.st_mtime_ns + 1_000_000))  # a later time
+    with pytest.raises(content_store.ContentAddressedStoreError, match="tampered"):
+        read(2)
 
 
 def _request_value(built: list[str], stamp: str) -> tuple[str, str]:

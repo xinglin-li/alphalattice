@@ -363,6 +363,9 @@ def _assert_model_file_identity_boundary(tmp_path, monkeypatch, reader):
             with pytest.raises(ContentAddressedStoreError, match="committed_index_tampered"):
                 read()
             path.write_bytes(original)
+            # Its stamp must move to name a new file version: a restore inside the replacement's
+            # tick of the stamp's clock repeats its stamp and bytes, and is answered as kept.
+            os.utime(path, ns=(stamp.st_atime_ns, stamp.st_mtime_ns + 10**9))
             restored = read()
             assert restored == first and restored is not after
     assert after == first and after is not first
@@ -890,7 +893,7 @@ def test_a_sealed_source_builds_once_per_process_and_full_proof_builds_again(
             replacement.replace(path)
             with pytest.raises(ValueError, match="sealed bytes changed"):
                 read()
-        assert len(calls) == (2 if case == "replaced-file" or not kept_here else 1)
+        assert len(calls) == (1 if case == "same-task" and kept_here else 2)
         return
 
     if case in {"replaced-file-request-proof", "replaced-file-request-value"}:
@@ -941,14 +944,15 @@ def test_a_sealed_source_builds_once_per_process_and_full_proof_builds_again(
     ids=["same-size-restored-time", "atomic-replacement", "recreate"],
 )
 def test_a_changed_sealed_file_reads_at_its_name_and_full_proof_refuses_it(
-    tmp_path, change, kept_here
+    tmp_path, change, monkeypatch
 ):
-    """tamper: a sealed file changed under its name is refused by name by full proof; an ordinary
-    read keeps its proved bytes only while the same file stands at the name."""
+    """tamper: a sealed file changed under its name is refused by name, by an ordinary read and by
+    full proof. Written now, it is inside the racy tick, where a same-size rewrite with its time put
+    back can leave its stamp as it was: nothing is kept from it, so every read checks the bytes."""
     path = tmp_path / "source" / "sealed.bin"
-    read, calls = _reader(path)
+    read, _ = _reader(path)
     read()
-    before = path.stat()
+    before, seen, version = path.stat(), FileDigestTrust.version(path), FileDigestTrust.version
     if change == "atomic-replacement":
         alternate = tmp_path / "replacement.bin"
         alternate.write_bytes(b"broken")
@@ -956,15 +960,13 @@ def test_a_changed_sealed_file_reads_at_its_name_and_full_proof_refuses_it(
     elif change == "recreate":
         path.unlink()
         path.write_bytes(b"broken")
-    else:
+    else:  # inside one tick of the stamp's clock: the stamp reads as it did before the rewrite
         path.write_bytes(b"broken")
+        unmoved = staticmethod(lambda target: seen if target == path else version(target))
+        monkeypatch.setattr(FileDigestTrust, "version", unmoved)
     os.utime(path, ns=(before.st_atime_ns, before.st_mtime_ns))
-    if change == "same-size-restored-time" and kept_here:  # the same file, kept
-        assert read() == b"sealed"
-        assert len(calls) == 1
-    else:
-        with pytest.raises(ValueError, match="sealed bytes changed"):
-            read()
+    with pytest.raises(ValueError, match="sealed bytes changed"):
+        read()
     with pytest.raises(ValueError, match="sealed bytes changed"):
         _proved(read)
 

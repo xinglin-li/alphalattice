@@ -497,8 +497,8 @@ class FileDigestTrust:
         """The file now at ``path`` for its lifetime, or None when none can be named there.
 
         A kept value follows the file. Removal or replacement at its path requires a new read.
-        An ordinary read of an in-place rewrite keeps the sealed bytes. Full proof checks the
-        current bytes (EV2).
+        The file stays the same through an in-place rewrite: a value that must see one is bound
+        to the change stamp too (``version``). Full proof checks the current bytes (EV2).
 
         Linux can reuse inodes, so its file handle includes the generation. On NTFS and APFS
         retain the file ID with its creation time. Filesystems with no stable name keep nothing."""

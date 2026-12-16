@@ -16,7 +16,7 @@ import pytest
 from pydantic import create_model
 
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
-from alphalattice.control.workspace_runtime import content_store
+from alphalattice.control.workspace_runtime import content_store, verified_facts
 from alphalattice.foundation.data_layer import arrays, history
 from alphalattice.investment.alpha_research.experiments.development_artifacts import (
     AlphaDevelopmentArtifactReadbackError,
@@ -398,6 +398,9 @@ def test_prepared_readback_proof_keeps_training_binding_check_and_current_rehash
         return arrays
 
     monkeypatch.setattr(model_renewal, "immutable_npz_arrays", watched_decode)
+    # The arrays were written just now; a proof is kept only once their stamps settle.
+    clock = verified_facts.wall_time_ns
+    monkeypatch.setattr(verified_facts, "wall_time_ns", lambda: clock() + 10**10)
     for _ in range(2):
         with content_store.verified_array_read_scope():
             model_renewal._verify_prepared_values(store, prepared)

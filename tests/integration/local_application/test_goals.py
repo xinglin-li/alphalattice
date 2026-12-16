@@ -1134,12 +1134,13 @@ def test_goal_show_reuses_identical_owner_read_but_verifies_every_reference(goal
 def test_composed_goal_reads_answer_from_kept_sources_and_an_export_refuses_tamper(
     live, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, operation: str, kept_here: bool
 ):
-    """tamper: a Goal read answers from its sealed source kept since the attach, and a Goal export
-    proves it in full and refuses a change by name."""
+    """tamper: a Goal read answers from its sealed source kept since the attach until the file's
+    change stamp moves, and a Goal export proves it in full; both refuse a change by name."""
     from alphalattice.control.workspace_runtime.content_store import (
         ContentAddressedStore,
         verified_model_read_scope,
     )
+    from alphalattice.kernel.identity import file_stamp
     from tests.workspace_task_runner.task_control_support import task_contract
 
     envelope, task_goal, plan = task_contract(salt=f"goal-source-reuse-{operation}")
@@ -1249,7 +1250,7 @@ def test_composed_goal_reads_answer_from_kept_sources_and_an_export_refuses_tamp
         }
 
     original = path.read_bytes()
-    stat = path.stat()
+    stat, seen = path.stat(), file_stamp(path)
     changed = original.replace(b'"sealed"', b'"broken"')
     assert changed != original and len(changed) == len(original)
     path.write_bytes(changed)
@@ -1257,8 +1258,10 @@ def test_composed_goal_reads_answer_from_kept_sources_and_an_export_refuses_tamp
     assert (path.stat().st_size, path.stat().st_mtime_ns) == (stat.st_size, stat.st_mtime_ns)
     tampered = live.operations.execute(request)
     assert len(calls) == 4
-    # Where nothing is kept, a read takes the changed bytes at their name and refuses them by name.
-    if not exported and kept_here:
+    # A rewrite in place moves the change time even with its modification time put back, so a
+    # read takes the changed bytes and refuses them by name; only a rewrite inside the same tick
+    # of that clock leaves the stamp, and the kept value, as they were.
+    if not exported and kept_here and file_stamp(path) == seen:
         assert reference(tampered)["state"] == "VERIFIED_TASK_STATE"
         return
     assert reference(tampered)["state"] == "UNAVAILABLE"

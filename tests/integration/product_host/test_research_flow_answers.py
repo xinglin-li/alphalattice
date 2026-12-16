@@ -28,7 +28,7 @@ from alphalattice.interface.local_application.portfolio_research import (
 from alphalattice.investment.portfolio_strategy_lab.application.contracts import (
     PortfolioResearchSpec,
 )
-from alphalattice.kernel.identity import blake3_filename
+from alphalattice.kernel.identity import blake3_filename, file_stamp
 from tests._support.identity_fixtures import fixture_digest
 from tests.portfolio_strategy_lab.host_requests import _json, _request
 from tests.portfolio_strategy_lab.local_web_support import _agent, _resolved, _Resolver
@@ -1739,11 +1739,13 @@ def test_completed_update_metadata_keeps_exact_target_claim_and_sealed_lookup(
     )
     payload = json.loads(stored.read_text(encoding="utf-8"))
     payload["published_at"] = "2026-10-03T00:00:00+00:00"
+    seen = file_stamp(stored)
     stored.write_text(json.dumps(payload), encoding="utf-8")
-    # A kept read answers the sealed candidate; where nothing is kept, the read at its name refuses
-    # the changed bytes by name, as full proof does (EV2).
+    # A rewrite in place moves the file's change stamp, so the read at its name refuses the changed
+    # bytes by name, as full proof does (EV2); only a rewrite inside the same tick of the stamp's
+    # clock leaves a kept value answering.
     held = _json(live, "/api/research-update/automation")["runs_forward"][0]["latest_update"]
-    if kept_here:
+    if kept_here and file_stamp(stored) == seen:
         assert held["claim"] == publication.claim
     else:
         assert held["status"] == "REFUSED"

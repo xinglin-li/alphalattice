@@ -22,7 +22,7 @@ import shutil
 from collections import OrderedDict
 from collections.abc import Callable, Iterable, Iterator, Mapping, MutableMapping
 from concurrent.futures import Future
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from contextvars import Context, ContextVar
 from dataclasses import dataclass, fields, is_dataclass
 from datetime import date, datetime, time, timedelta
@@ -211,15 +211,17 @@ def verified_source_value[T](
         *identity,
         *((os.fspath(path.absolute()), fact) for path, fact in zip(sources, facts, strict=True)),
     )
+    # A source inside the racy tick: this read neither reuses nor keeps a value.
+    settled = all(fact is not None and fact[-1] for fact in facts)
     proved = _FULL_PROOF.get()
-    kept_values = _proved_values(proved) if proved is not None else None
+    kept_values = _proved_values(proved) if proved is not None and settled else None
     mine: Future[None] | None = None  # this reader's build, once no other reader holds one
     while mine is None:
         with _VERIFIED_ARRAY_CACHE_LOCK:
             held = kept_values.get(key) if kept_values is not None else _ABSENT
             if held is not _ABSENT:
                 return cast(T, held)
-            cached = _VERIFIED_ARRAY_CACHE.get(key)
+            cached = _VERIFIED_ARRAY_CACHE.get(key) if settled else None
             if cached is not None and proved is None:
                 _VERIFIED_ARRAY_CACHE.move_to_end(key)
                 _VERIFIED_ARRAY_PROCESS_CACHE_HITS += 1
@@ -235,10 +237,13 @@ def verified_source_value[T](
     token = _VERIFIED_SOURCE_BUILD.set(True)
     try:
         if proved is None and _proof_held(sources, proof):
-            _remember_process_value(key, None, 0)
+            if settled:
+                _remember_process_value(key, None, 0)
             return cast(T, None)
         before = tuple(os.stat(path) for path in sources)
-        with span("verify", "source_value"):
+        # Mark the proof a settled stamp would have spared (the racy tick), as the census reads it.
+        unsettled = nullcontext() if settled else span("verify", "file_stamp_unsettled")
+        with span("verify", "source_value"), unsettled:
             value = builder()
         if value is None:  # a proof passed over these sources' content: each keeps it
             for path, stat in zip(sources, before, strict=True):
@@ -247,7 +252,11 @@ def verified_source_value[T](
         size = nbytes(value) if callable(nbytes) else nbytes
         if size < 0:
             raise ValueError("content_store.verified_value_size_invalid")
-        if size <= _VERIFIED_ARRAY_PROCESS_CACHE_LIMIT_BYTES and _immutable_request_value(value):
+        if (
+            settled
+            and size <= _VERIFIED_ARRAY_PROCESS_CACHE_LIMIT_BYTES
+            and _immutable_request_value(value)
+        ):
             _remember_process_value(key, value, size)
             if kept_values is not None:
                 kept_values.remember(key, value, size)
@@ -272,9 +281,9 @@ def verified_source_proof(
     """Prove sealed sources once through the trust record: the block learns whether it must
     prove them now, False while every source's settled, trusted digest already carries this
     proof, and a block that proves them and returns leaves the proof on each source whose digest
-    the record names (``record_file_fact``). Unlike ``verified_source_value`` nothing is kept by
-    the file's identity, so a file rewritten in place, which changes its stamp, is proved again
-    in this process too. Full proof (LAWS.md EV2) always proves."""
+    the record names (``record_file_fact``). As with ``verified_source_value``, a file rewritten
+    in place, which changes its stamp, is proved again in this process too. Full proof (LAWS.md
+    EV2) always proves."""
     proof = _proof_kind(identity, sources)
     if _FULL_PROOF.get() is None and _proof_held(sources, proof):
         yield False
@@ -1206,8 +1215,8 @@ class ContentAddressedStore:
             # The outer source lookup has already named the file for this load. Only a
             # nested reader needs its own model lookup: its enclosing source keeps the result.
             scope = _VERIFIED_MODEL_SCOPE.get() if nested else None
-            fact = FileDigestTrust.identity(target) if scope is not None else None
-            cacheable = fact is not None and model.model_config.get("frozen")
+            fact = _stamped(target, FileDigestTrust.identity(target)) if scope is not None else None
+            cacheable = fact is not None and fact[-1] and model.model_config.get("frozen")
             key = (os.fspath(target.absolute()), fact, content_hash, model, identity_field)
             if cacheable:
                 kept = _verified_model_get(key)
@@ -1658,16 +1667,30 @@ def verified_source_observations() -> Iterator[None]:
         _SOURCE_OBSERVATIONS.reset(token)
 
 
+def _stamped(path: Path, identity: tuple[object, ...] | None) -> tuple[object, ...] | None:
+    """What a value kept from a source is bound to: the file now at its path (`identity`), its
+    change stamp and whether the proof owner holds that stamp settled (RACY_SECONDS). A replaced
+    file, or one rewritten in place, reads again from its current bytes; a stamp that cannot be
+    read gives None, and its builder reads the bytes and names any failure. A rewrite inside one
+    tick of the stamp's clock does not show in it, so nothing is kept or reused in this process
+    from a stamp still inside the racy tick (the last field False); full proof reads the bytes
+    (EV2)."""
+    if identity is None:
+        return None
+    present, stamp, settled = file_proof_observation(path)
+    return (*identity, stamp, settled) if present and stamp is not None else None
+
+
 def _observe_source_facts(sources: tuple[Path, ...]) -> tuple[tuple[object, ...] | None, ...]:
     observed = _SOURCE_OBSERVATIONS.get()
     if observed is None:
-        return tuple(FileDigestTrust.identity(path) for path in sources)
+        return tuple(_stamped(path, FileDigestTrust.identity(path)) for path in sources)
     facts = []
     for path in sources:
         try:
             fact = observed[path]
         except KeyError:
-            fact = observed[path] = FileDigestTrust.identity(path)
+            fact = observed[path] = _stamped(path, FileDigestTrust.identity(path))
         facts.append(fact)
     return tuple(facts)
 

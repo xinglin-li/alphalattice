@@ -1,0 +1,27 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "product_host.conditional_decision_advancement",
+   "predecessor": "blake3:d6ac1cde114acfb079332a2993ea272dae761866fee92d14adfbb6c26f9f0fd7",
+   "successor": "blake3:3e10bdee1d6c223d6be5f7f81e3c2b18362bb6ffe9c7101df28e845198a2a5e7",
+   "change": "A research input changed on disk is now refused before any work",
+   "reason": "Equal values: the development replay with proof reads ALL EQUAL against the development head before and after the change; the three roles key a verified source value by its file identity and its change stamp, so a rewrite in place is verified again and an unchanged file is still verified once."
+  },
+  {
+   "role": "product_host.portfolio_updates",
+   "predecessor": "blake3:4fb78375fa71b87fa033f42b656c0ad8f29a8b163a3a0dddc1f444bbf2500293",
+   "successor": "blake3:768ad13a79aca0f6c3671ccadb10fe4ca94746f15bc6656a63136d0ea08534ae",
+   "change": "A research input changed on disk is now refused before any work",
+   "reason": "Equal values: the development replay with proof reads ALL EQUAL against the development head before and after the change; the three roles key a verified source value by its file identity and its change stamp, so a rewrite in place is verified again and an unchanged file is still verified once."
+  },
+  {
+   "role": "product_host.strategy_calibration",
+   "predecessor": "blake3:700d4c48787bdd6f398aa32355477741c2d7855151550c6d0090c71bfef9ed50",
+   "successor": "blake3:4a1572e4c84a3e18191e2bb4d8ff56e10db996cddcdd2c7df05b5e82d3cab784",
+   "change": "A research input changed on disk is now refused before any work",
+   "reason": "Equal values: the development replay with proof reads ALL EQUAL against the development head before and after the change; the three roles key a verified source value by its file identity and its change stamp, so a rewrite in place is verified again and an unchanged file is still verified once."
+  }
+ ]
+}
