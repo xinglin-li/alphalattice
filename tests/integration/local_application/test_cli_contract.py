@@ -105,10 +105,10 @@ def test_a_question_code_is_optional_and_cannot_expand_a_relayed_decision() -> N
     assert relayed_decision(request, legacy) == legacy.decision_hash
     from alphalattice.interface.local_application.goals import DAILY_NETWORK_ASK
 
-    with pytest.raises(ValueError, match=r"person_confirmation\.question_words_differ"):
-        relayed_decision(
-            request, legacy.model_copy(update={"question_code": "network.daily_updates"})
-        )
+    # Beside a code, other words are what the agent showed: the decision stands, and the Host
+    # records them beside the registered words.
+    shown = legacy.model_copy(update={"question_code": "network.daily_updates"})
+    assert relayed_decision(request, shown) == legacy.decision_hash
     coded = legacy.model_copy(
         update={"question_code": "network.daily_updates", "question": DAILY_NETWORK_ASK}
     )

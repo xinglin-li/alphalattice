@@ -328,7 +328,15 @@ Keep each question's `kind` and `relay` with the lead. Use that relay with the p
 exact words for yes, no, or their chosen reading method. For daily network access, yes uses
 `network set --enabled true` and `evidence-consent set --per-issuer 3`. No uses
 `network set --enabled false`. Both pass `--person-said` and
-`--question-code network.daily_updates`. The in-session Analyst option states
+`--question-code network.daily_updates`. Each offered question carries its `question_id`,
+and each relay names it with `--question-id`; a relay under a registered code without it is
+refused (`person_confirmation.question_id_required`). The Host admits the answer only to the
+question it issued in this session and still holds open, settles that question in the same
+step, and records the words you showed (`--asked`) beside the registered words. The daily
+network yes is one answer sent as two commands: its second command, with the same words,
+belongs to that answer and is admitted once. Any other answer to a question already answered,
+or one the Host never offered, is refused (`person_confirmation.question_answered`,
+`person_confirmation.question_not_issued`) and the setting keeps its value. The in-session Analyst option states
 the combined bundle size it can admit. An answered question drops out of the
 opening, and the review uses the recorded reading choice within its limits. `alphalattice evidence-consent show` reads the source budget; `alphalattice evidence-consent set --per-issuer 10` changes it with the required authority. Omitted `--documents` and `--bytes` retain the current total bounds; a wider budget needs the person's decision. See [network consent and revocation](privacy.md#workspace-network-and-consent).
 
@@ -336,7 +344,9 @@ opening, and the review uses the recorded reading choice within its limits. `alp
 
 The first-use opening includes the daily committee question. Its two relays use
 `alphalattice committee daily --enabled true` or `alphalattice committee daily --enabled false`,
-with `--person-said` and `--question-code committee.daily`. The report offers the
+with `--person-said`, `--question-code committee.daily` and the offered `--question-id`.
+Once the person has answered it, a later relay is refused and the setting keeps its value;
+a change is the person's own command. The report offers the
 Goal's completion. Unanswered, the setting is off. A published Daily review with the setting off offers `COMPLETE_THE_GOAL` when the Session has an open goal. Follow the offered goal read and include the portfolio manager's view in the final message. With no open goal, `GIVE_THE_PM_VIEW` delivers that view directly. While the setting is unanswered, that answer also offers the date's committee as optional. Once the person sets it off, no committee is offered: it convenes for a date only when the person asks for it (`alphalattice committee open --update <task>`). `alphalattice workspace show` reads the setting as `committee_daily`.
 
 ## Installed capabilities

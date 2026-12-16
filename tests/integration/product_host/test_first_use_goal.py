@@ -4,12 +4,14 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import sqlite3
 import sys
 import time
 from argparse import Namespace
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing, contextmanager
+from dataclasses import fields as dataclass_fields
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -266,10 +268,18 @@ def test_a_first_use_goal_lets_its_agent_take_the_first_steps_and_ends_with_them
     assert code == 2 and refused["failure_code"] == "local_application.network_access_human_only"
     assert refused["person_questions"][0]["code"] == "network.workspace_access"
 
-    # Only owner-accepted replies count; delegation and refused attempts above do not.
-    for question_code, enabled in zip(
+    # Only owner-accepted replies count; delegation and refused attempts above do not. The daily
+    # question was issued under the goal that has ended, so its answer now is refused by name;
+    # each coded relay names the question its offer carried.
+    offered = {
+        q["code"]: q["question_id"]
+        for q in (*opened["person_questions"], *refused["person_questions"])
+        if "question_id" in q  # who reads keeps its own offer
+    }
+    for question_code, enabled, admitted in zip(
         ("network.daily_updates", "network.workspace_access", None),
         ("true", "false", "true"),
+        (False, True, True),
         strict=True,
     ):
         code, accepted = command(
@@ -283,9 +293,15 @@ def test_a_first_use_goal_lets_its_agent_take_the_first_steps_and_ends_with_them
             DAILY_NETWORK_ASK
             if question_code == "network.daily_updates"
             else refused["person_questions"][0]["words"],
-            *(("--question-code", question_code) if question_code else ()),
+            *(
+                ("--question-code", question_code, "--question-id", offered[question_code])
+                if question_code
+                else ()
+            ),
         )
-        assert code == 0, accepted
+        assert (code, _code(accepted)) == (
+            (0, None) if admitted else (2, "person_confirmation.question_not_issued")
+        ), accepted
     rows = _json(live, f"/api/activity?after={cursor}")["items"]
     records = [
         q
@@ -293,7 +309,6 @@ def test_a_first_use_goal_lets_its_agent_take_the_first_steps_and_ends_with_them
         for q in (row["payload"] or {}).get("subject", {}).get("person_questions", [])
     ]
     assert [q["code"] for q in records if q["state"] == "ANSWERED"] == [
-        "network.daily_updates",
         "network.workspace_access",
     ]
     assert [q["code"] for q in records if q["state"] == "LEGACY_UNCODED"] == [None]
@@ -604,7 +619,7 @@ def test_the_daily_yes_relayed_as_offered_outlives_the_first_use(
         assert "300,000" in codex["ask_now"][1][prompt]["options"][1]
     network_on, _consent = network["relay"][0]
     assert "workbench link" in watch and "http://" not in watch
-    code, delegated = _cli(live, *network_on[1:-6])
+    code, delegated = _cli(live, *network_on[1 : network_on.index("--person-said")])
     assert code == 0 and "daily_question" in delegated, delegated
     network_words = "Yes, keep it on." if network_yes else "No, keep daily network off."
     committee_words = "No, just the PM's view." if network_yes else "Yes, convene it."
@@ -661,6 +676,169 @@ def test_the_daily_yes_relayed_as_offered_outlives_the_first_use(
     assert any(r["words"] == committee_words and r["question"] == asked[2]["words"] for r in relays)
     if network_yes:
         assert _cli(live, "evidence-consent", "show")[1]["consent"]["actor"] == "HUMAN"
+
+
+COMMITTEE_SHOWN = "你希望每日更新也召集委员会吗\uff1f"  # its fullwidth question mark
+"""The committee question in an agent's own words, as a 0.2.13 Daily asked it."""
+COMMITTEE_YES = ("committee", "daily", "--enabled", "true", "--person-said", "yes")
+"""That Daily's relay: a bare yes under the registered code, naming no question the Host issued."""
+
+
+def _named(question: dict[str, Any]) -> tuple[str, ...]:
+    """The relay's name for an offered question: its id, when the offer carries one."""
+    return ("--question-id", question["question_id"]) if "question_id" in question else ()
+
+
+@pytest.mark.proves("local_application.a_coded_answer_matches_an_open_host_question")
+@pytest.mark.parametrize(
+    ("case", "refusal"),
+    [
+        ("open", None),
+        ("unnamed", "person_confirmation.question_id_required"),
+        ("answered", "person_confirmation.question_answered"),
+        ("never_offered", "person_confirmation.question_not_issued"),
+        ("another_answers_request", "person_confirmation.question_answered"),
+        ("held", "person_confirmation.question_answered"),
+        ("analyst_reads", None),
+    ],
+)
+def test_a_coded_answer_is_admitted_only_against_the_hosts_open_question(
+    live: Any,
+    monkeypatch: pytest.MonkeyPatch,
+    setup_done: dict[str, str],
+    case: str,
+    refusal: str | None,
+) -> None:
+    """A coded answer is admitted only against the Host's open question and recorded with the
+    words shown beside the registered words; any other is refused by name, the setting kept."""
+    from alphalattice.control.product_host.composition.committee import committee_daily, set_daily
+
+    monkeypatch.chdir(live.workspace.parent)  # isolate the Host's project discovery from dogfood
+    monkeypatch.setenv("ALPHALATTICE_SHELL", "posix")
+    if case == "never_offered":  # the person said no before this goal opened, as in that Daily
+        set_daily(live.workspace, enabled=False, relayed_by=None)
+    _, answer = _cli(live, "first-use", "prepare", "--sentence", "A book.", "--date", "2026-10-09")
+    offered = {item["kind"]: item for item in answer["first_use"]["ask_now"]}
+
+    def relay(kind: str, option: int, words: str, *more: str) -> tuple[int, dict[str, Any]]:
+        line = [
+            words if arg == "<their words>" else arg for arg in offered[kind]["relay"][option][0]
+        ]
+        return _cli(live, *line[1:], *more)
+
+    asked = {q["code"]: q for q in answer["first_use"]["person_questions"]}
+    if case == "held":  # a second relay of one question, before the first one's decision runs
+        from alphalattice.interface.local_application.questions import PersonConfirmation
+
+        goals, goal = live.operations.goals, live.operations.goals.first_use()
+        question = asked["committee.daily"]
+        held = RequestProvenance(vendor="claude-code", session=SESSION)
+
+        def admit(enabled: bool) -> dict[str, object]:
+            request = Request(operation="COMMITTEE_DAILY_SET", committee_daily_enabled=enabled)
+            said = PersonConfirmation(
+                question=question["words"],
+                words="Yes." if enabled else "No.",
+                question_code="committee.daily",
+                question_id=question.get("question_id"),
+                decision_hash=decision_hash(
+                    {f.name: getattr(request, f.name) for f in dataclass_fields(request)}
+                ),
+            )
+            admitted = goals.relayed(
+                replace(request, person_confirmation=said), "EXTERNAL_AUTOMATION", goal, held
+            )
+            assert admitted is not None
+            return admitted
+
+        first = admit(True)
+        with pytest.raises(ValueError, match=refusal):  # red before: both read it open
+            admit(False)
+        from alphalattice.kernel.door import AnsweredQuestion  # after the base's red, above
+
+        claim = AnsweredQuestion(str(first["question_id"]), str(first["decision_hash"]))
+        goals.store.release_relay(str(first["key"]), claim)
+        assert admit(False)  # a refused decision gave the question back
+        return
+    if case == "another_answers_request":  # the same words carried to the yes's request
+        no = "No, keep daily network off."
+        assert relay("network.daily_updates", 1, no)[0] == 0
+        code, refused = relay("network.daily_updates", 0, no)
+        assert (code, _code(refused)) == (2, refusal), refused
+        assert not _network(live)
+        return
+    if case == "analyst_reads":
+        code, read = relay("review.analyst_reads", 0, "Yes, use subagents.")
+        assert code == 0 and read["analyst_reads"] == "SUBAGENTS", read
+        return
+    if case == "open":
+        code, set_ = relay("committee.daily", 0, "Yes, convene it.", "--asked", COMMITTEE_SHOWN)
+        assert code == 0 and committee_daily(live.workspace) is True, set_
+        goal = live.operations.goals.first_use()
+        relayed = [
+            e["relayed"]
+            for e in live.operations.goals.store.attributed(goal.goal_id)
+            if "relayed" in e
+        ]
+        registered = asked["committee.daily"]["words"]
+        assert [
+            (r["question"], r.get("shown")) for r in relayed if r["words"] == "Yes, convene it."
+        ] == [(registered, COMMITTEE_SHOWN)], relayed
+        return
+    named: tuple[str, ...] = ()
+    if case == "answered":  # the person's no, then the offered yes again, naming its question
+        code, no = relay("committee.daily", 1, "No, just the PM's view.")
+        assert code == 0 and committee_daily(live.workspace) is False, no
+        named = _named(asked["committee.daily"])
+    elif case == "never_offered":  # an id the Host issued, for another question
+        assert "committee.daily" not in offered, offered
+        named = _named(asked["network.daily_updates"])
+    code, refused = _cli(live, *COMMITTEE_YES, "--question-code", "committee.daily", *named)
+    assert (code, _code(refused)) == (2, refusal), refused
+    assert not committee_daily(live.workspace)  # unanswered is off; the person's no stands
+
+
+@pytest.mark.proves("local_application.an_offered_question_gives_its_id_in_its_directions")
+@pytest.mark.parametrize(
+    ("code", "relay"),
+    [
+        ("network.workspace_access", ("network", "set", "--enabled", "true")),
+        ("network.daily_updates", ("network", "set", "--enabled", "true")),
+        ("committee.daily", ("committee", "daily", "--enabled", "true")),
+    ],
+    ids=["workspace-network", "daily-network", "committee"],
+)
+def test_each_offered_question_gives_its_id_in_its_directions(
+    live: Any,
+    monkeypatch: pytest.MonkeyPatch,
+    setup_done: dict[str, str],
+    code: str,
+    relay: tuple[str, ...],
+) -> None:
+    """An offered question's own directions give its id in English and Chinese, and the relay
+    they direct is admitted."""
+    monkeypatch.chdir(live.workspace.parent)  # isolate the Host's project discovery from dogfood
+    monkeypatch.setenv("ALPHALATTICE_SHELL", "posix")
+    if code == "network.workspace_access":  # the network stop's own offer, outside any goal
+        _, offer = _cli(live, *relay)
+        asked = offer["person_questions"]
+    else:
+        _, opened = _cli(
+            live, "first-use", "prepare", "--sentence", "A book.", "--date", "2026-10-09"
+        )
+        asked = opened["first_use"]["person_questions"]
+    question = next(q for q in asked if q["code"] == code)
+    named = {
+        language: found.group(1)
+        if (found := re.search(r"--question-id ([0-9a-f-]+)", text))
+        else None
+        for language, text in question["way_on"].items()
+    }
+    assert set(named) == {"en", "zh-CN"} and len(set(named.values())) == 1, question["way_on"]
+    assert named["en"] is not None, question["way_on"]  # red before: the directions omitted it
+    said = ("--person-said", "Yes.", "--asked", question["words"], "--question-code", code)
+    code_, admitted = _cli(live, *relay, *said, "--question-id", named["en"])
+    assert (code_, _code(admitted)) == (0, None), admitted
 
 
 def test_a_persons_yes_relayed_whole_completes_their_decision_once(

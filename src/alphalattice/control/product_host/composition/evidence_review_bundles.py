@@ -45,6 +45,7 @@ from alphalattice.interface.local_application.dispatcher import LocalBackgroundD
 from alphalattice.interface.local_application.goals import FIRST_USE_ANALYST_BUNDLES
 from alphalattice.interface.local_application.questions import (
     ANALYST_READS_QUESTION,
+    offered_question,
     person_question,
 )
 from alphalattice.interface.local_application.questions import (
@@ -901,6 +902,7 @@ def analyst_reads_offer(question: dict[str, Any]) -> dict[str, object]:
     )
     if question_id := question.get("question_id"):
         relay += f" --question-id {question_id}"
+        question = offered_question(question, question_id)
     return {
         "ask_now": [ANALYST_READS_ASK_HOW, question["words"], relay],
         "person_questions": [question],

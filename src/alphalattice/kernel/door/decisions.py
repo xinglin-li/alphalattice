@@ -278,9 +278,23 @@ class Decisions:
         return None if row is None else str(row[0])
 
     def hold_relay(
-        self, key: str, operation: str, record: Mapping[str, object], *, activation: bool
+        self,
+        key: str,
+        operation: str,
+        record: Mapping[str, object],
+        *,
+        activation: bool,
+        question: AnsweredQuestion | None = None,
     ) -> dict[str, object] | None:
-        """Reserve a checked relayed answer. A repeated request reads the first use."""
+        """Reserve a checked relayed answer. A repeated request reads the first use.
+
+        With `question`, the same write admits the answer to the exact catalog question the
+        Host issued and settles it: two relays of one question cannot both pass.
+
+        Raises:
+            ValueError: `person_confirmation.question_not_issued`, `.question_answered` or
+                `.question_closed`; nothing is written.
+        """
         kind: DecisionKind = "activation" if activation else "confirmation"
         with self._writing(operation) as connection:
             written = connection.execute(
@@ -298,6 +312,8 @@ class Decisions:
                 ),
             )
             if written.rowcount == 1:
+                if question is not None:  # a refusal raised here rolls the reservation back
+                    _settle_answered(connection, question, str(record["words"]))
                 return None
             row = connection.execute(
                 "SELECT request FROM decision WHERE external_key = ?", (key,)
@@ -306,11 +322,31 @@ class Decisions:
         result: dict[str, object] = json.loads(row[0])
         return result
 
-    def release_relay(self, key: str) -> None:
-        """Return the person's answer after its bound decision was refused."""
+    def release_relay(self, key: str, question: AnsweredQuestion | None = None) -> None:
+        """Return the person's answer after its bound decision was refused; with `question`,
+        the catalog question it settled gives back that decision, and opens again when the
+        answer settled no other."""
         with self._writing("release_relay") as connection:
             connection.execute(
                 "DELETE FROM decision WHERE external_key = ? AND nonce IS NOT NULL", (key,)
+            )
+            if question is None:
+                return
+            row = connection.execute(
+                "SELECT request FROM decision WHERE id = ? AND kind = 'question'",
+                (question.question_id,),
+            ).fetchone()
+            if row is None:
+                return
+            asked = json.loads(row[0])
+            used = [d for d in asked.pop("used", ()) if d != question.decision]
+            asked.pop("decision", None)
+            if used:
+                asked |= {"decision": used[0], "used": used}
+            connection.execute(
+                "UPDATE decision SET request = ?, answer = CASE WHEN ? THEN answer END, "
+                "consumed = ? WHERE id = ?",
+                (json.dumps(asked), bool(used), int(bool(used)), question.question_id),
             )
 
     def relay_nonce(self, nonce: str) -> dict[str, object] | None:
@@ -453,6 +489,57 @@ class Decisions:
                 "json_extract(request, '$.words_zh')))",
                 (answer, choice, choice, key, asked, asked),
             )
+
+
+@dataclass(frozen=True)
+class AnsweredQuestion:
+    """A relay's claim on the catalog question it answers: the question's id, the decision it
+    admits, the keys the Host may have issued it under for this relay (`question_key`: its
+    goal's, or its session's outside any goal), and the other decisions the same offered answer
+    sends as requests of their own (`one_answer_requests`), each admitted once."""
+
+    question_id: str
+    decision: str
+    keys: frozenset[str] = frozenset()
+    one_answer: frozenset[str] = frozenset()
+
+
+def _settle_answered(connection: Connection, question: AnsweredQuestion, words: str) -> None:
+    """Admit `words` to the question and settle it, inside the relay's own write: an open
+    question takes them, and a question answered with the same words takes another unused
+    request of that one answer.
+
+    Raises:
+        ValueError: `person_confirmation.question_not_issued`, `.question_answered` or
+            `.question_closed`.
+    """
+    row = connection.execute(
+        "SELECT external_key, request, answer, consumed FROM decision "
+        "WHERE id = ? AND kind = 'question'",
+        (question.question_id,),
+    ).fetchone()
+    if row is None or row[0] not in question.keys:
+        raise ValueError("person_confirmation.question_not_issued")
+    asked, answer, consumed = json.loads(row[1]), row[2], row[3]
+    used = list(asked.get("used", ()))
+    first = asked.get("decision")
+    if answer is None and not consumed:
+        used, first = [], question.decision
+    elif not (
+        answer == words
+        and {asked.get("decision"), question.decision} <= question.one_answer
+        and question.decision not in used
+    ):
+        raise ValueError(
+            "person_confirmation.question_answered"
+            if answer is not None
+            else "person_confirmation.question_closed"
+        )
+    settled = {"decision": first, "used": [*used, question.decision]}
+    connection.execute(
+        "UPDATE decision SET answer = ?, consumed = 1, request = ? WHERE id = ?",
+        (words, json.dumps(asked | settled), question.question_id),
+    )
 
 
 def question_key(code: str, goal: str, session: str, *, road: str | None = None) -> str:

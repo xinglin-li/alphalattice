@@ -136,6 +136,26 @@
   "detail": "person_confirmation.analyst_offer_changed",
   "next_action": "READ_THE_OFFERED_QUESTION"
  },
+ "person_confirmation.question_id_required": {
+  "message_id": "person_confirmation.question_id_required",
+  "detail": "person_confirmation.question_id_required",
+  "next_action": "READ_THE_OFFERED_QUESTION"
+ },
+ "person_confirmation.question_not_issued": {
+  "message_id": "person_confirmation.question_not_issued",
+  "detail": "person_confirmation.question_not_issued",
+  "next_action": "READ_THE_OFFERED_QUESTION"
+ },
+ "person_confirmation.question_answered": {
+  "message_id": "person_confirmation.question_answered",
+  "detail": "person_confirmation.question_answered",
+  "next_action": "READ_THE_OFFERED_QUESTION"
+ },
+ "person_confirmation.question_closed": {
+  "message_id": "person_confirmation.question_closed",
+  "detail": "person_confirmation.question_closed",
+  "next_action": "READ_THE_OFFERED_QUESTION"
+ },
  "person_confirmation.question_code_required": {
   "message_id": "person_confirmation.question_code_required",
   "detail": "person_confirmation.question_code_required",

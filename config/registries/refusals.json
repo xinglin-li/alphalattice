@@ -903,6 +903,22 @@
 "owner": "person_confirmation",
 "category": "FAILED_PRECONDITION"
 },
+"person_confirmation.question_id_required": {
+"owner": "person_confirmation",
+"category": "INVALID_ARGUMENT"
+},
+"person_confirmation.question_not_issued": {
+"owner": "person_confirmation",
+"category": "FAILED_PRECONDITION"
+},
+"person_confirmation.question_answered": {
+"owner": "person_confirmation",
+"category": "FAILED_PRECONDITION"
+},
+"person_confirmation.question_closed": {
+"owner": "person_confirmation",
+"category": "FAILED_PRECONDITION"
+},
 "person_confirmation.question_code_required": {
 "owner": "person_confirmation",
 "category": "INVALID_ARGUMENT"

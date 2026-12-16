@@ -31,4 +31,6 @@ digit. `--seen` takes a message's number: the answer's `seen`, so message M7 is 
 
 `committee.not_open` names the update without an open floor: run `committee open --update <task>`
 on the date's published review. `committee.daily_setting_human_only` means the daily setting is the
-person's: ask once and relay their words with `--person-said`.
+person's: relay their words with `--person-said` only to the question the Host offered, with
+its `--question-id`. Once they have answered it, `person_confirmation.question_answered`
+refuses another relay and the setting stands: a change is the person's own command.

@@ -1407,8 +1407,8 @@
         "zh-CN": "本工作区的网络控制；不授予来源同意，也不解除离线限制。"
       },
       "way_on": {
-        "en": "Ask the person this question as written. On a yes, send `network set --enabled true` with --person-said, --asked and --question-code network.workspace_access; on a no, leave the network off. `network show` reads what decides it.",
-        "zh-CN": "按原文向本人提出此问题。若回答是，发送 `network set --enabled true`，并携带 --person-said、--asked 和 --question-code network.workspace_access；若回答否，保持网络关闭。`network show` 可查看决定网络状态的依据。"
+        "en": "Ask the person this question as written. On a yes, send `network set --enabled true` with --person-said, --asked, --question-code network.workspace_access and the --question-id this offer names; on a no, leave the network off. `network show` reads what decides it.",
+        "zh-CN": "按原文向本人提出此问题。若回答是，发送 `network set --enabled true`，并携带 --person-said、--asked、--question-code network.workspace_access 以及此提问所给的 --question-id；若回答否，保持网络关闭。`network show` 可查看决定网络状态的依据。"
       },
       "operations": [
         "NETWORK_ACCESS_SET"
@@ -1692,6 +1692,53 @@
       "words": {
         "en": "This answer does not match the pending Analyst reading question, its bundle count, or its offered choices. Read the current review's question and relay the person's answer using the command it offers.",
         "zh-CN": "此答复与待回答的分析师阅读问题、材料数量或可选方式不符。请查看当前审核的问题，并用其中提供的命令转达本人的答复。"
+      }
+    },
+    "person_question.named_by_id": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [
+        "question_id"
+      ],
+      "words": {
+        "en": "Name this question in the relay with --question-id {question_id}.",
+        "zh-CN": "转达时用 --question-id {question_id} 指明此问题。"
+      }
+    },
+    "person_confirmation.question_id_required": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "This answer names a question code but not the question the Host offered, so it is not admitted and the setting keeps its value. Relay the person's answer with the offered command, which names the question with --question-id.",
+        "zh-CN": "此答复只写了问题代码，没有指明主机提供的那个问题，因此不接受此答复，设置保持原值。请用主机提供的命令转达本人的答复，该命令以 --question-id 指明问题。"
+      }
+    },
+    "person_confirmation.question_not_issued": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "The Host issued no question under this code for this goal and session, so this answer is not admitted and the setting keeps its value. Relay the person's answer only to a question the Host offered, with the command it offered.",
+        "zh-CN": "主机未在此目标与会话下发出该代码的问题，因此不接受此答复，设置保持原值。只能用主机提供的命令，转达本人对主机所提问题的答复。"
+      }
+    },
+    "person_confirmation.question_answered": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "The person already answered the Host's question under this code for this goal and session, so another answer is not admitted and the setting keeps its value. A change is the person's own: they run the setting's command themselves.",
+        "zh-CN": "本人已回答主机在此目标与会话下以该代码提出的问题，因此不再接受另一个答复，设置保持原值。如要更改，由本人亲自运行该设置的命令。"
+      }
+    },
+    "person_confirmation.question_closed": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "The Host's question under this code was closed without an answer, so this answer is not admitted and the setting keeps its value. Relay an answer only to a question the Host still holds open.",
+        "zh-CN": "主机以该代码提出的问题已在未获答复时关闭，因此不接受此答复，设置保持原值。只能转达对主机仍在等待答复的问题的答复。"
       }
     },
     "person_confirmation.question_code_required": {

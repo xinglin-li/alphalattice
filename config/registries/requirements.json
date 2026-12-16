@@ -2937,6 +2937,13 @@
       "seconds": 1,
       "lower_layer": "The offer is the CLI entry's printed command, parsed and run again through the command parser; the Host is a stub, so no process or socket runs."
     },
+    "local_application.a_coded_answer_matches_an_open_host_question": {
+      "description": "A relayed answer under a registered question code is admitted only against the question the Host issued and still holds open for its goal and session, else refused by name.",
+      "owner": "alphalattice.interface.local_application",
+      "layer": "integration",
+      "seconds": 20,
+      "lower_layer": "The question is issued by a served Host's goal opening and answered by the CLI from an agent's session; a unit test has neither the Host's decision store nor the session binding the relay is checked against."
+    },
     "local_application.a_disconnected_waiter_reports_the_task_continues": {
       "description": "An interrupted saved wait preserves the original admission document, the full Task identifier, and a recovery read in its JSON output.",
       "owner": "alphalattice.interface.local_application",
@@ -3047,6 +3054,13 @@
       "owner": "alphalattice.interface.local_application",
       "layer": "integration",
       "seconds": 1
+    },
+    "local_application.an_offered_question_gives_its_id_in_its_directions": {
+      "description": "Each question the Host offers with its id gives that id in its own English and Chinese directions, and the relay they direct is admitted.",
+      "owner": "alphalattice.interface.local_application",
+      "layer": "integration",
+      "seconds": 20,
+      "lower_layer": "The id is issued by a served Host's decision store when it offers the question, and the relay is checked against the agent session's binding; a unit test has neither."
     },
     "local_application.at_most_three_analysts": {
       "description": "A review dispatches one fresh Analyst per pack of whole bundles in order, packed into the fewest packs its working context holds, with at most three active at once and each answer submitted by its own route.",

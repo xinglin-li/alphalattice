@@ -966,10 +966,10 @@ def test_only_a_person_turns_usage_reading_off_and_then_nothing_is_read(
     reserve, ask = store.reserve_relay, store.decisions.ask_all
     before_replacement = []
 
-    def reserve_during_read(key, record, *, operation):
+    def reserve_during_read(key, record, *, operation, question=None):
         reserving.set()
         assert overlapping.wait(15), "the second Analyst request did not reach the reservation"
-        return reserve(key, record, operation=operation)
+        return reserve(key, record, operation=operation, question=question)
 
     def capture_question(kind, asked, **options):
         if any(operation == "ANALYST_READS" for operation, _request, _key in asked):

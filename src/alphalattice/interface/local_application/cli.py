@@ -881,8 +881,6 @@ def command_parser(named: frozenset[str] | None = None) -> _Parser:
             )
         if "person_confirmation" in others:
             _person_confirmation_options(child)
-            if operations == ("ANALYST_READS_SET",):
-                child.add_argument("--question-id", help="The id of the road's offered question.")
         child.add_argument(
             "--from",
             dest="from_answer",
@@ -931,7 +929,12 @@ def _person_confirmation_options(child: argparse.ArgumentParser) -> None:
         dest="person_asked",
         metavar="QUESTION",
         help="With --person-said: the one-line question you asked the person, as asked; "
-        "with --question-code, only its registered words.",
+        "with --question-code, the words you showed them, kept beside its registered words.",
+    )
+    child.add_argument(
+        "--question-id",
+        help="With --person-said: the id of the question the Host offered (a road's, or a "
+        "registered question's).",
     )
     child.add_argument(
         "--repeat",
@@ -2729,7 +2732,9 @@ def _line_document(parser: _Parser, args: argparse.Namespace) -> Callable[[], di
     question_id = getattr(args, "question_id", None)
     if question_id is not None and said is None:
         parser.error("--question-id requires --person-said")
+    typed = asked  # beside a registered code, the words the agent says it showed the person
     asked = _relayed_asked(parser, operation, said, asked, question_code, repeat)
+    shown = typed if question_code is not None and typed != asked else None
 
     def document() -> dict[str, Any]:
         if (
@@ -2788,6 +2793,7 @@ def _line_document(parser: _Parser, args: argparse.Namespace) -> Callable[[], di
                 "decision_hash": decision_hash(line),
                 **({"question_code": question_code} if question_code is not None else {}),
                 **({"question_id": question_id} if question_id is not None else {}),
+                **({"shown": shown} if shown else {}),
                 **({"nonce": repeat} if repeat else {}),
             },
         }

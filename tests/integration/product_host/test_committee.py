@@ -1791,11 +1791,13 @@ def test_the_daily_committee_is_the_persons_and_the_first_use_asks_it_once(
         decision_hash=decision_hash(choice),
     )
     assert relayed_decision(choice, confirmation) == confirmation.decision_hash
-    # A lead once relayed its own paraphrase, and the relay could not be graded:
-    # a retyped question is refused by name, coded or not; the code carries the words
+    # A lead once relayed its own paraphrase, and the relay could not be graded: the code
+    # carries the registered words, and the Host keeps the paraphrase beside them as shown;
+    # without a code a retyped question is refused by name
     paraphrase = "Should each daily update also convene the committee and its report?"
-    with pytest.raises(ValueError, match=r"person_confirmation\.question_words_differ"):
-        relayed_decision(choice, confirmation.model_copy(update={"question": paraphrase}))
+    assert relayed_decision(choice, confirmation.model_copy(update={"question": paraphrase})) == (
+        confirmation.decision_hash
+    )
     with pytest.raises(
         ValueError, match=r"person_confirmation\.question_code_required:committee\.daily"
     ):

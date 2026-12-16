@@ -91,6 +91,7 @@ from alphalattice.interface.local_application.goals import (
     GoalSubmission,
     GoalTaskFact,
     declaration_hash,
+    one_answer_requests,
     opened_goal,
     relayed_decision,
     target_sessions,
@@ -101,8 +102,12 @@ from alphalattice.interface.local_application.portfolio_research import (
     PortfolioResearchOperationRequest,
     validate_request_document,
 )
-from alphalattice.interface.local_application.questions import ANALYST_READS_QUESTION
-from alphalattice.kernel.door import question_key
+from alphalattice.interface.local_application.questions import (
+    ANALYST_READS_QUESTION,
+    PersonConfirmation,
+    person_question,
+)
+from alphalattice.kernel.door import AnsweredQuestion, question_key
 from alphalattice.kernel.execution import EVENTS, EventDeadline
 from alphalattice.kernel.identity import is_blake3
 from alphalattice.protocols.actor_execution import ActorKind
@@ -1131,6 +1136,19 @@ class GoalApplication:
                 raise AnalystOfferChanged()
             if not fits(question):
                 raise AnalystOfferChanged(question, question_id)
+        claim = None
+        if confirmation.question_code is not None and confirmation.question_code != (
+            ANALYST_READS_QUESTION
+        ):
+            code, held_by = confirmation.question_code, session.session_id
+            claim = self._issued_question(
+                confirmation,
+                frozenset(
+                    question_key(code, asked_for, held_by) for asked_for in (str(goal.goal_id), "")
+                ),
+                decision,
+            )
+            road_binding = {"question_id": claim.question_id}
         if confirmation.nonce is not None:
             earlier = self.store.relay_nonce(confirmation.nonce)
             if earlier is None or earlier.get("decision_hash") != decision:
@@ -1139,8 +1157,17 @@ class GoalApplication:
         if road_binding:
             binding.append(str(road_binding["question_id"]))
         key = canonical_hash(binding)
+        words, shown = confirmation.question, confirmation.shown
+        if claim is not None:
+            # A coded question's record holds its registered words, and beside them the words
+            # the relay says were shown, however it was sent.
+            registered = person_question(str(confirmation.question_code))
+            if words not in (registered["words"], registered["words_zh"]):
+                shown = shown or words
+            words = registered["words"]
         record: dict[str, object] = {
-            "question": confirmation.question,
+            "question": words,
+            **({"shown": shown} if shown else {}),
             "words": confirmation.words,
             "decision_hash": decision,
             "repeat_of": confirmation.nonce,
@@ -1149,10 +1176,35 @@ class GoalApplication:
             "agent_session": session.session_id,
             "nonce": token_hex(16),
         }
-        used = self.store.reserve_relay(key, record, operation=request.operation)
+        used = self.store.reserve_relay(key, record, operation=request.operation, question=claim)
         if used is not None:
             raise ValueError(f"person_confirmation.already_used:{used['nonce']}")
         return {**record, "key": key, **road_binding}
+
+    @staticmethod
+    def _issued_question(
+        confirmation: PersonConfirmation, keys: frozenset[str], decision: str
+    ) -> AnsweredQuestion:
+        """The claim a coded answer makes on the exact question the Host issued under its code for
+        this session, in its goal or outside any goal (`keys`), which the relay names by id;
+        `reserve_relay` admits it only
+        while that question is open, or, for an answer the Host offers as several requests
+        (`one_answer_requests`), once for each other request of the answer that settled it.
+
+        Raises:
+            ValueError: `person_confirmation.question_id_required`: the relay names no question.
+        """
+        if confirmation.question_id is None:
+            raise ValueError("person_confirmation.question_id_required")
+        one_answer = next(
+            (
+                requests
+                for requests in one_answer_requests().get(str(confirmation.question_code), ())
+                if decision in requests
+            ),
+            frozenset(),
+        )
+        return AnsweredQuestion(confirmation.question_id, decision, keys, one_answer)
 
     def attribute(
         self,

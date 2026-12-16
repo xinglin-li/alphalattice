@@ -97,6 +97,16 @@ def daily_network_decisions() -> frozenset[str]:
     return frozenset(decision_hash(r) for _words, r in _DAILY_REQUESTS)
 
 
+def one_answer_requests() -> dict[str, tuple[frozenset[str], ...]]:
+    """Per registered question, the offered answers the Host sends as several requests, each the
+    set of their decision hashes: the daily network's yes is `network set --enabled true` and
+    `evidence-consent set --per-issuer 3`, relayed with the same words. A question answered by
+    one of a set admits the same words for the others; any other answer is one request."""
+    return {
+        "network.daily_updates": (frozenset(decision_hash(r) for _w, r in _DAILY_REQUESTS[:2]),)
+    }
+
+
 DAILY_NETWORK_RELAY: Final = tuple(
     (
         *words,
@@ -214,7 +224,9 @@ FIRST_USE_LAUNCH: Final = (
 def _first_use_prompt(
     question: dict[str, Any], prefix: Sequence[str], vendor: str
 ) -> dict[str, Any]:
-    """One registered question, with tool options and the commands for each answer."""
+    """One registered question, with tool options and the commands for each answer; each command
+    names the id the Host issued the question under, when it offered one."""
+    named = ("--question-id", str(question["question_id"])) if question.get("question_id") else ()
     choices: tuple[tuple[tuple[str, ...], ...], ...]
     details: tuple[tuple[str, str], ...]
     code = question["code"]
@@ -279,7 +291,7 @@ def _first_use_prompt(
         "kind": code,
         "prompt": prompt(0, question["words"]),
         "prompt_zh": prompt(1, question["words_zh"]),
-        "relay": [[[*prefix, *command] for command in option] for option in choices],
+        "relay": [[[*prefix, *command, *named] for command in option] for option in choices],
     }
 
 

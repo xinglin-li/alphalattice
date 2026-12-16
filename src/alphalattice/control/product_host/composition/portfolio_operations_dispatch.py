@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from contextlib import nullcontext, suppress
 from dataclasses import fields, replace
 from functools import partial
@@ -111,9 +111,11 @@ from alphalattice.interface.local_application.portfolio_research import (
 )
 from alphalattice.interface.local_application.questions import (
     ANALYST_READS_QUESTION,
+    PersonConfirmation,
     asked_questions,
+    offered_question,
 )
-from alphalattice.kernel.door import DoorRefusal, question_key
+from alphalattice.kernel.door import AnsweredQuestion, DoorRefusal, question_key
 from alphalattice.protocols.actor_execution.answers import (
     AgentRun,
 )
@@ -215,7 +217,24 @@ class PortfolioOperationsDispatch(_PortfolioOperationsCore):
                     **answer,
                     **analyst_reads_offer({**question, "question_id": str(decision.id)}),
                 }
-        return answer
+        # Each offered question carries the id the Host issued it under, which its relay names;
+        # who reads keeps its own offer and pending-question match.
+        issued = {
+            question["code"]: str(d.id)
+            for (_, question), d in zip(roads, offered, strict=True)
+            if question["code"] != ANALYST_READS_QUESTION
+        }
+        if not issued or not isinstance(proposed, list):
+            return answer
+        return {
+            **answer,
+            "person_questions": [
+                offered_question(item, issued[item["code"]])
+                if isinstance(item, dict) and item.get("code") in issued
+                else item
+                for item in proposed
+            ],
+        }
 
     def _execute_request(
         self,
@@ -336,8 +355,8 @@ class PortfolioOperationsDispatch(_PortfolioOperationsCore):
                     relayed is not None
                     and refusal_code(body) is None
                     and confirmation is not None
-                    and confirmation.question_code is not None
-                ):
+                    and confirmation.question_code == ANALYST_READS_QUESTION
+                ):  # a coded question's relay was settled where it was admitted (`reserve_relay`)
                     assert provenance is not None
                     key = relayed.get("question_key") or question_key(
                         confirmation.question_code, str(goal.goal_id), provenance.session or ""
@@ -370,8 +389,8 @@ class PortfolioOperationsDispatch(_PortfolioOperationsCore):
         finally:
             REQUEST_PROVENANCE.reset(scope)
             if relayed is not None and refusal_code(body) is not None:
-                # A refused decision did not use the person's yes.
-                self.goals.store.release_relay(str(relayed["key"]))
+                # A refused decision did not use the person's yes, nor settle its question.
+                self.goals.store.release_relay(str(relayed["key"]), _claimed(relayed, confirmation))
         self._observe(
             lambda: self.goals.attribute(
                 goal, request, body, provenance, delegation=delegation, relayed=relayed
@@ -897,3 +916,18 @@ class PortfolioOperationsDispatch(_PortfolioOperationsCore):
             {"host": provenance.vendor, "session_id": provenance.session, "basis": "NOT_OBSERVED"}
         )
         return run
+
+
+def _claimed(
+    relayed: Mapping[str, object], confirmation: PersonConfirmation | None
+) -> AnsweredQuestion | None:
+    """The catalog question a coded relay settled when it was admitted; who reads and a road's
+    question settle after their decision instead."""
+    if (
+        confirmation is None
+        or confirmation.question_code in (None, ANALYST_READS_QUESTION)
+        or relayed.get("road_id")
+        or not relayed.get("question_id")
+    ):
+        return None
+    return AnsweredQuestion(str(relayed["question_id"]), str(relayed["decision_hash"]))
