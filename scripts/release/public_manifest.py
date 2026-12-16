@@ -1143,6 +1143,31 @@ def _validate_internal_id_history(
     deltas: dict[tuple[str, str], dict[str, str]] = {}
     carried: dict[tuple[str, str, str], str] = {}
 
+    def landed(commit: str, parent: str, owner: str, label: str, count: int) -> bool:
+        """A merge's other parent brings an admitted allowance: that parent already holds the
+        admitted count, is or descends from the admitted commit, and it, the merge and the admitted
+        commit hold the blob the admission names; one no incoming parent carries stays refused."""
+        for other in graph[commit]:
+            incoming = policy_at(other) if other != parent else None
+            if not incoming or incoming.get("occurrences", {}).get(owner, {}).get(label) != count:
+                continue
+            for named, row in admissions.items():
+                blob = (row.get("blobs") or {}).get(owner)
+                if (
+                    not blob
+                    or named == commit
+                    or named not in graph
+                    or (row.get("occurrences") or {}).get(owner, {}).get(label) != count
+                    or not is_ancestor(named, other)
+                ):
+                    continue
+                validate_path(owner)
+                specs = {f"{commit}:{owner}", f"{other}:{owner}", f"{named}:{owner}"}
+                acquire(specs)
+                if {resolved[spec] for spec in specs} == {blob}:
+                    return True
+        return False
+
     def git_move(commit: str, parent: str, owner: str) -> dict[str, str]:
         """A move Git's tree delta records byte for byte, as the staged moves pair exact blobs:
         the owner is the one path the commit added with its blob, and the one path it deleted
@@ -1228,6 +1253,8 @@ def _validate_internal_id_history(
                     if parent == admitted.get("parent") and count == admitted.get(
                         "occurrences", {}
                     ).get(owner, {}).get(label):
+                        continue
+                    if landed(commit, parent, owner, label, count):
                         continue
                     moved = mapped(commit)
                     if owner not in moved:

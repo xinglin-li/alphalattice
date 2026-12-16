@@ -823,6 +823,8 @@ def test_committed_development_label_allowance_cannot_grow_or_reset(
     validate_internal_id_history(tmp_path, "HEAD")
     policy["occurrences"] = {owner: {label: 1}}
     baseline.write_text(json.dumps(policy), encoding="utf-8", newline="\n")
+    (tmp_path / "src").mkdir(exist_ok=True)
+    (tmp_path / owner).write_text(label + "\n", encoding="utf-8", newline="\n")
     commit("Increase synthetic allowance")
     with pytest.raises(ValueError, match="allowance increased"):
         validate_internal_id_history(tmp_path, "HEAD")
@@ -835,14 +837,16 @@ def test_committed_development_label_allowance_cannot_grow_or_reset(
     with pytest.raises(ValueError, match=r"shallow.*history"):
         validate_internal_id_history(shallow, "HEAD")
     source = candidate = _git("rev-parse", "HEAD")
-    parent = _git("rev-parse", "HEAD^")
+    parent, blob = _git("rev-parse", "HEAD^"), _git("rev-parse", f"HEAD:{owner}")
     for named_parent, allowed, accepted in (
         (parent, {owner: {label: 1}}, True),
         ("0" * 40, {owner: {label: 1}}, False),
         (parent, {owner: {label: 2}}, False),
         (parent, {"src/unlisted.py": {label: 1}}, False),
     ):
-        policy["history_admissions"] = {candidate: {"parent": named_parent, "occurrences": allowed}}
+        policy["history_admissions"] = {
+            candidate: {"parent": named_parent, "occurrences": allowed, "blobs": {owner: blob}}
+        }
         baseline.write_text(json.dumps(policy), encoding="utf-8", newline="\n")
         _git("add", "--all")
         source = _git("commit-tree", _git("write-tree"), "-p", source, "-m", "Admission")
@@ -852,6 +856,32 @@ def test_committed_development_label_allowance_cannot_grow_or_reset(
             validate_internal_id_history(tmp_path, candidate, admissions_from=source)
             with pytest.raises(ValueError, match="allowance increased"):
                 validate_internal_id_history(tmp_path, candidate)
+            # The merge landing the admitted commit on a develop that moved on carries the allowance
+            # through the parent that brings it; a merge reviving what both parents dropped, or one
+            # whose file is another blob under the same count, stays refused.
+            below = _git("rev-parse", f"{parent}^{{tree}}")
+            develop = _git("commit-tree", below, "-p", parent, "-m", "Develop moves on")
+            landed = f"{source}^{{tree}}"
+            validate_internal_id_history(
+                tmp_path, _git("commit-tree", landed, "-p", develop, "-p", source, "-m", "Land")
+            )
+            dropped = _git("commit-tree", below, "-p", source, "-m", "Withdraw")
+            spare = tmp_path.parent / f"{tmp_path.name}-edited.py"
+            spare.write_text(label + "\n# edited\n", encoding="utf-8", newline="\n")
+            _git("read-tree", source)
+            _git(
+                "update-index",
+                "--cacheinfo",
+                f"100644,{_git('hash-object', '-w', str(spare))},{owner}",
+            )
+            edited = _git("write-tree")
+            _git("read-tree", "HEAD")
+            for tree, parents in ((landed, (develop, dropped)), (edited, (develop, source))):
+                merge = _git(
+                    "commit-tree", tree, *(f for p in parents for f in ("-p", p)), "-m", "M"
+                )
+                with pytest.raises(ValueError, match="allowance increased"):
+                    validate_internal_id_history(tmp_path, merge)
         else:
             with pytest.raises(ValueError, match="allowance increased"):
                 validate_internal_id_history(tmp_path, source)

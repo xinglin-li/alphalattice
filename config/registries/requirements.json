@@ -3936,7 +3936,8 @@
       "description": "If the development-label allowance could grow or reset, internal card and line names would leak into public files with nothing refusing them.",
       "owner": "devtools.pipeline",
       "layer": "integration",
-      "seconds": 10
+      "seconds": 10,
+      "lower_layer": "The validator reads a real Git history: which merge lands which admitted commit, and the blob each one wrote, exist only in commits and their parents."
     },
     "pipeline.each_import_law_check_keeps_a_root_of_its_own": {
       "description": "If two import-law checks on one checkout shared one folder, one could delete the other's configs and logs while it ran; each check writes a folder of its own under its temporary root and removes it at its end.",
