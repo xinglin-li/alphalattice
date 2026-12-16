@@ -2348,6 +2348,11 @@
   "detail": "road.version_retired",
   "next_action": "APPROVE_THE_ROAD_AGAIN"
  },
+ "road.briefs_holder_ended": {
+  "message_id": "road.briefs_holder_ended",
+  "detail": "road.briefs_holder_ended",
+  "next_action": "ASK_THE_PERSON"
+ },
  "road.step_stopped": {
   "message_id": "road.step_stopped",
   "detail": "road.step_stopped",

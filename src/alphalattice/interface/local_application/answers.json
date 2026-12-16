@@ -12200,6 +12200,12 @@
     "meaning": "The step's Task the walk waits on, while it runs."
    },
    {
+    "name": "stopped",
+    "kind": "object",
+    "required": false,
+    "meaning": "Only with `road.step_stopped`, where the step's answer named no code of its own: the road step that stopped (`step`), the point inside it that answer reached (`at`) and the Task it stopped on (`task_id`, null for none)."
+   },
+   {
     "name": "wake",
     "kind": "string",
     "required": false,

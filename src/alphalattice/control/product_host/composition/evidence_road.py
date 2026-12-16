@@ -227,9 +227,22 @@ def _arguments(walk: RoadWalk, *, book: bool = False) -> argparse.Namespace:
     )
 
 
-def _root(walk: RoadWalk) -> Path:
+def _named_root(walk: RoadWalk) -> Path:
     named = Path(str(walk.inputs["bundle_directory"]))
     return named if named.is_absolute() else walk.chain.client.workspace / named
+
+
+def _root(walk: RoadWalk) -> Path:
+    """The collection the road's round is briefed in: the one named, or, once a first use's book
+    preparation replaced an earlier one, the fresh one beside it (`_round`)."""
+    return _round(walk, _named_root(walk))
+
+
+def _round(walk: RoadWalk, named: Path) -> Path:
+    """A folder of the road's round: as named, or beside it under the replacing preparation's
+    name (`_keep_round`), so no folder of the new round is one the earlier round wrote."""
+    kept = walk.kept.get("round")
+    return named.parent / f"{named.name}-{kept}" if kept else named
 
 
 def _date_root(walk: RoadWalk, *, again: bool = False) -> Path:
@@ -245,7 +258,7 @@ def _cro_root(walk: RoadWalk) -> Path:
     named = walk.late("cro_directory")  # taken now: a folder given after this is refused
     if named:
         path = Path(str(named))
-        return path if path.is_absolute() else walk.chain.client.workspace / path
+        return _round(walk, path if path.is_absolute() else walk.chain.client.workspace / path)
     root = _root(walk)
     return root.parent / f"{root.name}-cro"
 
@@ -659,8 +672,58 @@ def _preparation(walk: RoadWalk) -> dict[str, Any] | None:
     except LocalResearchClientError as error:
         return _refused(error)
     if isinstance(ready, dict):
+        if found.update and not _first_use(walk) and ready.get("failure_code") == UNFILED:
+            return _carried_briefs(walk) or ready  # sealed with nothing to read, its carry unfiled
         return ready
     walk.state["ready"] = ready
+    if _first_use(walk) and not found.update:
+        _keep_round(walk, str(ready.prepared.get("task_id")))
+    return None
+
+
+def _keep_round(walk: RoadWalk, prepared: str) -> None:
+    """A first use's book round is briefed in the named collection, until its preparation
+    replaces the one the road recorded (one that stopped, a cancelled one included): that round
+    is briefed in a fresh collection beside it, named by the new preparation, never into or over
+    the earlier round's folder, whose bundles were written for another preparation."""
+    stopped = walk.last.get("task_id") if walk.last.get("stopped_at") == "preparation" else None
+    earlier = walk.kept.get("book_preparation") or stopped
+    walk.kept["book_preparation"] = prepared
+    if earlier and earlier != prepared:
+        walk.kept["round"] = prepared[-12:]
+
+
+UNFILED: Final = "alternative_evidence.briefed_reading_unfiled"
+HOLDER_ENDED: Final = "road.briefs_holder_ended"
+
+
+def _carried_briefs(walk: RoadWalk) -> dict[str, Any] | None:
+    """A date's road whose review reads filings a book's Analysts were briefed to file and have
+    not: refused before any Analyst reads, with the run of the open road whose book preparation
+    briefed them (`_briefs_holder`); with none open, by its own code, the person's choice to
+    start the update's review again. None when the review reads nothing unfiled."""
+    found: ReviewSubject = walk.state["found"]
+    selector = found.readback.get("review_selector")  # the date's review, as its update names it
+    unfiled = walk.chain.operations.review.unfiled_briefs(selector) if selector else frozenset()
+    if not unfiled:
+        return None
+    holder = _briefs_holder(walk, unfiled)
+    if holder is None:
+        return worded_refusal({"status": "REFUSED", "failure_code": HOLDER_ENDED})
+    run = {"holding_road": {"operation": "ROAD_RUN", "road_id": holder}}
+    return {**worded_refusal({"status": "REFUSED", "failure_code": UNFILED}), "next_requests": run}
+
+
+def _briefs_holder(walk: RoadWalk, unfiled: frozenset[str]) -> str | None:
+    """The open road whose kept book preparation briefed these packet requests (`_keep_round`):
+    the one whose run files their answers; None when no open road holds them."""
+    ledger, review = walk.chain.operations.roads.ledger, walk.chain.operations.review
+    for road_id in ledger.unended():
+        state = ledger.read(road_id)
+        book = None if state is None else state.kept.get("book_preparation")
+        briefed = None if book is None else review.briefed_by(str(book))
+        if briefed is not None and unfiled & set(briefed.requests.values()):
+            return road_id
     return None
 
 
@@ -670,7 +733,7 @@ def _briefs(walk: RoadWalk) -> dict[str, Any] | None:
     (`_book_listings`), and brief the date's positions beside the book's when they are
     published (`_early_date`): one pool of Analysts, the date's marked as the date's."""
     if not _first_use(walk):
-        return _prepared(walk, _root(walk))
+        return _carried_briefs(walk) or _prepared(walk, _root(walk))
     ready: ReviewPreparation = walk.state["ready"]
     issuers = _issuer_listings(ready.preview).values()
     listings = frozenset(one for held in issuers for one in held)

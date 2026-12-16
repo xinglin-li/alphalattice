@@ -11,6 +11,7 @@
 "road.checkpoint_moved": {"owner": "product_host", "category": "FAILED_PRECONDITION", "classification_note": "Run the road to read its current checkpoint, then decide on that one."},
 "road.caller_step_owed": {"owner": "product_host", "category": "FAILED_PRECONDITION", "classification_note": "The road waits on the caller's own step at the checkpoint it names; send the owed steps, then run it."},
 "road.version_retired": {"owner": "product_host", "category": "FAILED_PRECONDITION", "classification_note": "Approve the road again on the registered version; its finished steps are reused."},
+"road.briefs_holder_ended": {"owner": "product_host", "category": "FAILED_PRECONDITION", "classification_note": "The road that briefed a date's carried book findings is no longer open; the person decides whether the update's review starts again."},
 "road.step_stopped": {"owner": "product_host", "category": "FAILED_PRECONDITION", "classification_note": "A step's request stopped without a code; read the step's answer and run the road again."},
 "road.no_answer": {"owner": "product_host", "category": "FAILED_PRECONDITION", "classification_note": "Every step went on and none answered; the road's registration is incomplete."},
 "road.operation_unknown": {"owner": "product_host", "category": "INVALID_ARGUMENT", "classification_note": "The roads family serves ROAD_PROPOSE, ROAD_RUN and ROAD_CANCEL alone."},

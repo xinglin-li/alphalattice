@@ -176,6 +176,11 @@ class RoadWalk:
     filed: dict[str, str] = field(default_factory=dict)
     """Each answer this Host's walks of the road filed, its folder to the digest it filed: kept
     in memory only, so a restarted Host files them again, as its start replay does."""
+    kept: dict[str, Any] = field(default_factory=dict)
+    """What the road's steps keep from walk to walk (a collection the road chose): as its latest
+    checkpoint recorded it, and recorded with each checkpoint this walk answers."""
+    last: Mapping[str, Any] = field(default_factory=dict)
+    """The references of the road's latest checkpoint, decided or not."""
 
     def late(self, key: str) -> Any:
         """A late input as the road holds it now, taken: the owner refuses another value until
@@ -325,6 +330,10 @@ class RoadState:
     """The Session and goal of the accepted advance, by reference."""
     advancing: bool = False
     """The advance has committed its requester and still owes a checkpoint or end."""
+    kept: dict[str, Any] = field(default_factory=dict)
+    """What its steps keep from walk to walk, as its latest checkpoint recorded it."""
+    last: dict[str, Any] = field(default_factory=dict)
+    """The references of its latest checkpoint, decided or not."""
 
 
 class RoadLedger:
@@ -484,6 +493,9 @@ class RoadLedger:
             elif kind == "road.checkpoint":
                 packet = None if text is None else json.loads(text)
                 state["checkpoint"] = (seq, attrs["kind"], attrs["step"], packet)
+                state["last"] = packet or {}
+                if packet and "kept" in packet:  # a checkpoint no walk kept for keeps the last
+                    state["kept"] = packet["kept"]
                 state["advancing"] = False
             elif kind == "road.decided":
                 bound = int(attrs["checkpoint_seq"])
@@ -536,6 +548,8 @@ class RoadLedger:
             submitters=state.get("submitters", {}),
             requester=state.get("requester", {}),
             advancing=state.get("advancing", False),
+            kept=state.get("kept", {}),
+            last=state.get("last", {}),
         )
 
     def located(self, road: str, folder: str) -> str | None:
@@ -1099,6 +1113,8 @@ class Roads:
                 submitters=state.submitters,
                 take=lambda key: self.take(road_id, key),
                 filed=self._filed.setdefault(road_id, {}),
+                kept=dict(state.kept),
+                last=state.last,
             )
             token = ROAD_STEP.set(RoadStepContext(road_id, state.analyst_reads))
             try:
@@ -1146,7 +1162,10 @@ class Roads:
         if self.operations.dispatcher.status(UUID(task)).lifecycle is TaskLifecycle.SUCCEEDED:
             return None
         walk = RoadWalk(
-            state.inputs, spec.walk(self.operations, state.inputs, state.caller, state.requester)
+            state.inputs,
+            spec.walk(self.operations, state.inputs, state.caller, state.requester),
+            kept=dict(state.kept),
+            last=state.last,
         )
         walk.state["step"] = step
         ended = walk.chain.send(step + "_task", {"operation": "STATUS", "task_id": task})
@@ -1173,6 +1192,8 @@ class Roads:
         REFUSED_AT_START, owing its caller those requests (`_ended`)."""
         step = str(walk.state["step"])
         refs = {**spec.refs(final), **({"failure_code": code} if code else {})}
+        if walk.kept:
+            refs["kept"] = dict(walk.kept)
         if refused is not None:
             refs["next_requests"] = dict(refused)
         held_at = state.checkpoint
@@ -1595,7 +1616,8 @@ def _next_requests(
     its thread accepts it: the caller owes only the run, and, once that run finds an answer an
     `answers` step still awaits (`missing`), that answer sent into the road from its folder
     (`bundle submit`). RELAY, the person's word on the question. A refusal owes the requests its
-    code names (`RoadSpec.owed`), then the run, which walks the refused step again."""
+    step's own answer named, then those its code names (`RoadSpec.owed`), then the run, which
+    walks the refused step again."""
     seq, kind, _step, refs = held_at
     run: dict[str, Any] = {"operation": "ROAD_RUN", "road_id": state.road_id}
     owed: dict[str, Any] = {}
@@ -1614,6 +1636,8 @@ def _next_requests(
                 owed["relay"] = analyst_relay(question, bundles)
     elif kind == "REFUSED" and spec is not None:
         code = str((refs or {}).get("failure_code") or "").partition(":")[0]
+        named = (refs or {}).get("next_requests") or {}  # the step's own answer's way on
+        owed.update({name: dict(sent) for name, sent in named.items() if name != "run"})
         owed.update({name: dict(sent) for name, sent in spec.owed.get(code, {}).items()})
     if kind in _HELD or (refs or {}).get("failure_code") == _CORRECTIONS:
         run["road_checkpoint"] = seq  # the run that reads past it, once its steps are sent
@@ -1683,6 +1707,13 @@ def _answer(
     }
     if kind == "REFUSED":
         answer["failure_code"] = (refs or {}).get("failure_code") or "road.step_stopped"
+        if answer["failure_code"] == "road.step_stopped":  # no answer named a code of its own
+            held = refs or {}
+            answer["stopped"] = {
+                "step": step,
+                "at": held.get("stopped_at") or step,
+                "task_id": held.get("task_id"),
+            }
     if folders := (refs or {}).get("answer_folders"):
         named = {_folder_key(str(folder)) for folder in folders}
         answer["answers_awaited"] = len(named)

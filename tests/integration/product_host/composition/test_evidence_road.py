@@ -2122,6 +2122,7 @@ def _approve(roads: Roads, folder: Path, book: str, *, wait_seconds: float = 20)
 
 
 _MISMATCH: Final = "product_host.evidence_review_update_publication_mismatch"
+_UNFILED: Final = "alternative_evidence.briefed_reading_unfiled"
 _SAME: Final = {"u01", "u02", "u03"}
 _ONE_CHANGED: Final = {"u01", "u02", "u04"}
 _READ_AGAIN: Final = ["briefs", "date", "date_analyses"]
@@ -2310,6 +2311,163 @@ def _ran(
         road=None, given=None, road_id=road, decision=None, checkpoint=checkpoint,
         wake=None, wait_seconds=wait_seconds, caller="EXTERNAL_AUTOMATION",
     )  # fmt: skip
+
+
+def _first_use_at_its_book(scripted: Any, folder: Path, **more: str) -> tuple[Any, Roads, str]:
+    """A first use approved with its install still running, then handed its date's update: the
+    road holds at its install, with nothing briefed."""
+    host, roads = scripted({"u01", "u02", "u03"}, _ONE_CHANGED)
+    host.states[host.install] = "RUNNING"
+    host.roads = roads  # the operations' own roads owner, as the Host composes it
+    given = {
+        "strategy_package_id": "BAL",
+        "bundle_directory": str(folder),
+        "book_task_id": host.book,
+        "evidence_install": host.install,
+        **more,
+    }
+    road = roads.run(
+        road="evidence-review", given=given, road_id=None, decision=None, checkpoint=None,
+        wake=None, wait_seconds=0.05, caller="EXTERNAL_AUTOMATION",
+    )["road_id"]  # fmt: skip
+    assert roads.given(road, {"update_task_id": host.update}) is None
+    return host, roads, road
+
+
+def _earlier_round(folder: Path) -> Path:
+    """A folder holding a round briefed for another preparation, as the paid leg's seed held."""
+    earlier = folder / "analyst-u01" / "README.md"
+    earlier.parent.mkdir(parents=True)
+    earlier.write_text("Read the cancelled round's u01.\n", encoding="utf-8")
+    return earlier
+
+
+@pytest.mark.proves("product_host.a_replaced_book_preparation_is_briefed_in_a_fresh_collection")
+@pytest.mark.parametrize(
+    ("named_cro", "cro"),
+    [
+        pytest.param(None, "review-prep-book-cro", id="beside-its-collection"),
+        pytest.param("cro", "cro-prep-book", id="a-named-cro-folder"),
+    ],
+)
+def test_a_first_use_whose_book_preparation_was_replaced_briefs_beside_the_earlier_round(
+    scripted: Any, tmp_path: Path, named_cro: str | None, cro: str
+) -> None:
+    """A first use stopped at a cancelled book preparation, whose folders hold the round briefed
+    for it, briefs the preparation that replaced it in fresh folders beside them, its CRO's too,
+    and reads on to its published review; the earlier round's folders are left as they were."""
+    folder = tmp_path / "ws" / "review"
+    earlier = [_earlier_round(folder)]
+    more = {} if named_cro is None else {"cro_directory": str(tmp_path / "ws" / named_cro)}
+    if named_cro is not None:
+        earlier.append(_earlier_round(tmp_path / "ws" / named_cro))
+    host, roads, road = _first_use_at_its_book(scripted, folder, **more)
+    cancelled = {"stopped_at": "preparation", "task_id": "prep-cancelled", "lifecycle": "CANCELLED"}
+    roads.ledger.checkpoint(road, "REFUSED", "preparation", cancelled)
+    host.states[host.update] = host.states[host.install] = "SUCCEEDED"
+    answer = _ran(roads, road, None)
+    assert (answer["status"], answer["step"]) == ("JUDGEMENT", "briefs"), answer
+    fresh = tmp_path / "ws" / "review-prep-book"
+    briefed = {Path(b["bundle_directory"]).parent for b in answer["checkpoint"]["analyst_bundles"]}
+    assert briefed == {fresh, tmp_path / "ws" / "review-prep-book-positions"}, briefed
+    for _turn in range(4):
+        if answer["step"] == "briefs":  # the book files once its own are in: the date's first
+            answer["checkpoint"]["analyst_bundles"].sort(key=lambda bundle: not bundle.get("date"))
+        _read_and_send(roads, answer)
+        answer = _ran(roads, road, answer["next_requests"]["run"]["road_checkpoint"])
+        if answer["status"] == "ENDED":
+            break
+        assert answer["status"] == "JUDGEMENT", answer
+    assert answer["checkpoint"]["status"] == "REVIEW_PUBLISHED", answer
+    written = {Path(key) for key, (_subject, unit) in host.folders.items() if unit == "CRO"}
+    assert written == {Path(os.path.normcase(tmp_path / "ws" / cro))}, written
+    for held in earlier:  # nothing of the new round is written in an earlier round's folder
+        assert held.read_text(encoding="utf-8") == "Read the cancelled round's u01.\n"
+        assert sorted(path.name for path in held.parent.parent.iterdir()) == ["analyst-u01"]
+
+
+@pytest.mark.proves("product_host.a_replaced_book_preparation_is_briefed_in_a_fresh_collection")
+def test_a_replaced_round_keeps_its_folders_through_a_waited_task_that_ended_unwell(
+    scripted: Any, tmp_path: Path
+) -> None:
+    """A replaced round's fresh collection and its preparation outlive the stop of a Task the
+    road waited on after its briefs, so the retry briefs on beside the earlier round."""
+    folder = tmp_path / "ws" / "review"
+    _earlier_round(folder)
+    host, roads, road = _first_use_at_its_book(scripted, folder)
+    cancelled = {"stopped_at": "preparation", "task_id": "prep-cancelled", "lifecycle": "CANCELLED"}
+    roads.ledger.checkpoint(road, "REFUSED", "preparation", cancelled)
+    host.states[host.update] = host.states[host.install] = "SUCCEEDED"
+    answer = _ran(roads, road, None)
+    assert (answer["status"], answer["step"]) == ("JUDGEMENT", "briefs"), answer
+    kept = {"book_preparation": "prep-book", "round": "prep-book"}
+    assert answer["checkpoint"]["kept"] == kept, answer["checkpoint"]
+    host.states[host.update] = "RUNNING"  # the date's step waits on its update again
+    answer["checkpoint"]["analyst_bundles"].sort(key=lambda bundle: not bundle.get("date"))
+    _read_and_send(roads, answer)
+    waited = _ran(roads, road, answer["next_requests"]["run"]["road_checkpoint"], wait_seconds=1)
+    assert waited["status"] == "STILL_RUNNING", waited
+    host.states[host.update] = "BLOCKED"
+    roads.task_moved(host.update)  # its end answers the step's stop
+    state = roads.ledger.read(road)
+    assert state is not None and state.checkpoint is not None
+    assert state.checkpoint[1] == "REFUSED", state.checkpoint
+    assert state.kept == kept, state.kept  # red before: the stop's walk kept nothing
+
+
+@pytest.mark.proves("product_host.a_dates_road_names_the_road_that_files_its_carry")
+@pytest.mark.parametrize(
+    ("sealed", "ended", "code"),
+    [
+        pytest.param(False, False, _UNFILED, id="prepared-its-holder-open"),
+        pytest.param(True, False, _UNFILED, id="sealed-with-nothing-to-read-its-holder-open"),
+        pytest.param(False, True, "road.briefs_holder_ended", id="its-holder-ended"),
+    ],
+)
+def test_a_date_only_road_carrying_another_roads_book_briefs_is_refused_with_that_roads_run(
+    scripted: Any, tmp_path: Path, sealed: bool, ended: bool, code: str
+) -> None:
+    """A date-only road, sent by another Session than the first use's, whose review reads filings
+    that first use briefed to its book's Analysts and has not filed, is refused before any
+    Analyst reads: with that road's run while it is open, by its own code once it has ended."""
+    host, roads, first_use = _first_use_at_its_book(scripted, tmp_path / "ws" / "review")
+    host.states[host.update] = host.states[host.install] = "SUCCEEDED"
+    held = _ran(roads, first_use, None)  # its book prepared and briefed: the briefs it holds
+    assert (held["status"], held["step"]) == ("JUDGEMENT", "briefs"), held
+    if ended:
+        roads.cancel(first_use)
+    subjects: list[dict[str, str]] = []
+    briefed = frozenset(host._briefed_by("prep-book").requests.values())
+    host.review.unfiled_briefs = lambda subject: subjects.append(dict(subject)) or briefed
+    execute = host.execute
+
+    def prepare(request: Any, caller: str = "HUMAN") -> dict[str, Any]:
+        if sealed and request.operation == "EVIDENCE_PREPARE" and request.update_task_id:
+            return {"status": "REFUSED", "failure_code": _UNFILED}  # sealed, its dossier refused
+        return execute(request, caller)
+
+    host.execute = prepare
+    given = {
+        "strategy_package_id": "BAL",
+        "bundle_directory": str(tmp_path / "ws" / "lead"),
+        "update_task_id": host.update,
+    }
+    token = REQUEST_PROVENANCE.set(RequestProvenance("claude-code", "another-lead"))
+    try:
+        answer = roads.run(
+            road="evidence-review", given=given, road_id=None, decision=None, checkpoint=None,
+            wake=None, wait_seconds=20, caller="EXTERNAL_AUTOMATION",
+        )  # fmt: skip
+    finally:
+        REQUEST_PROVENANCE.reset(token)
+    assert answer["road_id"] != first_use  # its own road: another Session's
+    step = "preparation" if sealed else "briefs"
+    assert (answer["status"], answer["step"], answer["failure_code"]) == ("REFUSED", step, code)
+    holding = None if ended else {"operation": "ROAD_RUN", "road_id": first_use}
+    assert answer["next_requests"].get("holding_road") == holding, answer["next_requests"]
+    assert subjects == [host.dated], subjects  # the date's own review, read once
+    assert "stopped" not in answer  # its own code: never the road's default
+    assert not (tmp_path / "ws" / "lead").exists()  # no Analyst was briefed
 
 
 _MOVED: Final = "research_update.binding_changed"
