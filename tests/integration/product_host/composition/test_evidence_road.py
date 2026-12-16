@@ -558,6 +558,9 @@ def test_a_briefed_preparations_keyed_answer_is_held_never_admitted_and_refused_
     key = re.search(r"--key (\S+)", readme)
     assert key is not None
     monkeypatch.setenv("CODEX_THREAD_ID", "member-thread")
+    roads.operations.observer.drain_wakes()  # every walk queued before the submit has ended
+    queued: list[str] = []  # the walk the submit queues, held until its answer is read
+    monkeypatch.setattr(roads.operations.observer, "queue_road_advance", queued.append)
     try:
         held = _lead(
             service,
@@ -585,6 +588,7 @@ def test_a_briefed_preparations_keyed_answer_is_held_never_admitted_and_refused_
         "analysis-publications", AlternativeEvidenceAnalysisPublication
     )
     assert list(published) == []  # held for the road's filing, no analysis admitted
+    assert queued == [answer["road_id"]]  # the road files it on its own walk
 
 
 def _part_bounds(service: Any, folder: Path) -> None:
