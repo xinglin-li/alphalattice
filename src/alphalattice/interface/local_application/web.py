@@ -59,7 +59,10 @@ from typing import TYPE_CHECKING, Any, Final, Protocol, cast
 from urllib.parse import parse_qs, urlencode, urlsplit
 
 from alphalattice.capabilities.domain_contracts import telemetry_names as telemetry
-from alphalattice.capabilities.domain_contracts.project_layout import command_prefix
+from alphalattice.capabilities.domain_contracts.project_layout import (
+    RELEASE_ROUTE_COMMANDS,
+    command_prefix,
+)
 from alphalattice.interface.local_application.call_span import (
     CALL_PATH,
     REQUEST_CALL,
@@ -743,6 +746,9 @@ class LocalWebApplication:
     ) -> LocalWebResponse:
         scope = REQUEST_PROVENANCE.set(admitted.provenance)
         called = REQUEST_CALL.set(admitted.call)
+        route_commands = RELEASE_ROUTE_COMMANDS.set(
+            admitted.provenance is not None and admitted.provenance.vendor is not None
+        )
         notice = BINDING_NOTICE.set(None)
         wake_fields: dict[str, object] = {}
         try:
@@ -812,6 +818,7 @@ class LocalWebApplication:
         finally:
             REQUEST_PROVENANCE.reset(scope)
             REQUEST_CALL.reset(called)
+            RELEASE_ROUTE_COMMANDS.reset(route_commands)
             BINDING_NOTICE.reset(notice)
         self.served += 1
         if isinstance(answer, LocalWebResponse):
@@ -864,14 +871,19 @@ class LocalWebApplication:
                 next_action=next_action or words["next_action"],
             )
         if reason == "local_application.dispatcher_closed" and self.workspace is not None:
-            body["terminal_command"] = [
-                *command_prefix(),
-                "--workspace",
-                str(self.workspace),
-                "serve",
-                "--no-browser",
-                "--detach",
-            ]
+            try:
+                prefix = command_prefix()
+            except ValueError:
+                pass  # The refusal still applies if this Host cannot offer a verified command.
+            else:
+                body["terminal_command"] = [
+                    *prefix,
+                    "--workspace",
+                    str(self.workspace),
+                    "serve",
+                    "--no-browser",
+                    "--detach",
+                ]
         if "error_info" not in body:
             body.update(error_projection(body))
         return LocalWebResponse(

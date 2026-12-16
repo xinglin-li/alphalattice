@@ -29,7 +29,7 @@ from urllib.parse import unquote, urlencode, urlsplit
 
 from pydantic import BaseModel, ConfigDict, field_validator
 
-from alphalattice.capabilities.domain_contracts import spawn
+from alphalattice.capabilities.domain_contracts import project_layout, spawn
 from alphalattice.capabilities.domain_contracts.bounded_memo import BoundedMemo
 from alphalattice.capabilities.domain_contracts.environment import (
     offline,
@@ -989,7 +989,7 @@ def _guidance_renderer(
     if host != "claude-code":
         return render
     installed = join(list(prefix), "posix").encode("utf-8")
-    launcher = bundle_command(launch if launch is not None else bundle_tool_command(prefix)).encode(
+    launcher = bundle_command(launch if launch is not None else bundle_tool_command()).encode(
         "utf-8"
     )
     if launcher == installed:
@@ -1082,8 +1082,7 @@ def _guidance_document(
     relative: str,
     host: str,
     render: Callable[[bytes, str], bytes],
-    ordinary: Callable[[bytes, str], bytes],
-    installed: Callable[[bytes, str], bytes],
+    previous_renders: tuple[Callable[[bytes, str], bytes], ...],
 ) -> tuple[Path, bytes, bytes | None]:
     """Plan one guidance write after checking its project path and existing owner bytes."""
     path = ROOT / relative
@@ -1102,10 +1101,7 @@ def _guidance_document(
         and not (
             host == "claude-code"
             and relative.startswith(".claude/agents/")
-            and (
-                previous == ordinary(original, relative)
-                or previous == installed(original, relative)
-            )
+            and any(previous == earlier(original, relative) for earlier in previous_renders)
         )
     ):
         field = (
@@ -1126,7 +1122,12 @@ def _install_declarations(host: str) -> None:
         return
     ordinary = _installed_command_renderer(prefix, host)
     render = _guidance_renderer(prefix, host, ordinary=ordinary)
-    installed = _guidance_renderer(prefix, host, ordinary=ordinary, launch=prefix)
+    previous_renders: tuple[Callable[[bytes, str], bytes], ...] = (
+        ordinary,
+        _guidance_renderer(prefix, host, ordinary=ordinary, launch=prefix),
+    )
+    if host == "claude-code" and (recorded := project_layout.own_launch()) is not None:
+        previous_renders += (_guidance_renderer(prefix, host, ordinary=ordinary, launch=recorded),)
     manifest = json.loads(
         (RESOURCE_ROOT / "config/release/runtime-resources.json").read_text(encoding="utf-8")
     )
@@ -1145,7 +1146,7 @@ def _install_declarations(host: str) -> None:
     inputs.append(declaration)
     documents: dict[Path, tuple[bytes, bytes | None]] = {}
     for relative in sorted(set(inputs)):
-        path, data, previous = _guidance_document(relative, host, render, ordinary, installed)
+        path, data, previous = _guidance_document(relative, host, render, previous_renders)
         documents[path] = data, previous
     for path, (data, previous) in documents.items():
         path.parent.mkdir(parents=True, exist_ok=True)

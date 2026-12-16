@@ -1768,6 +1768,15 @@
         "zh-CN": "请取消设置 ALPHALATTICE_HOST_RESIDENT，或将它设为 0 或 1。设为 1 可让 Host 常驻。"
       }
     },
+    "local_client.bundle_launcher_unavailable": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "The installation running the Host could not verify its command. Repair that installation and restart the Host before asking it for a new command.",
+        "zh-CN": "Host 无法验证当前安装里的启动命令。请修复该安装并重启 Host，再重新获取命令。"
+      }
+    },
     "host.idle": {
       "owner": "alphalattice.control.product_host",
       "kind": "MESSAGE",

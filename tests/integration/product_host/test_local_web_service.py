@@ -829,6 +829,31 @@ def test_read_routes_and_registered_read_requests_do_not_refresh_activity(live, 
     from alphalattice.interface.local_application.cli import main
 
     assert main(refused["terminal_command"][1:], serve=lambda _: 99) == 99
+    from alphalattice.capabilities.domain_contracts import project_layout
+    from alphalattice.interface.local_application.web import AdmittedRequest
+
+    with monkeypatch.context() as unavailable:
+        from unittest.mock import Mock
+
+        unavailable.setattr(
+            project_layout,
+            "bundle_tool_command",
+            Mock(side_effect=ValueError("local_client.bundle_launcher_unavailable")),
+        )
+        application = live.web.application
+        admitted_request = AdmittedRequest(
+            application.routes["POST", "/api/qa-write"],
+            None,
+            {},
+            2,
+            False,
+            provenance=cli_contract.RequestProvenance(vendor="codex", session="fixture"),
+        )
+        response = application.dispatch(admitted_request, b"{}")
+        answer = json.loads(response.body)
+        assert response.status == 400
+        assert answer["failure_code"] == "local_application.dispatcher_closed"
+        assert "terminal_command" not in answer
     denied, _, private = _request(live, "/api/qa-write", method="POST", payload={}, token=None)
     assert denied == 403 and "terminal_command" not in json.loads(private)
     for language, locale in (("en", "en"), ("zh", "zh-CN")):

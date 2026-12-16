@@ -2266,6 +2266,11 @@
   "detail": "The bundle's workspace locator must be a JSON object containing one absolute workspace path. Ask the lead to prepare a fresh bundle in a new directory; do not guess a workspace or edit another session's binding.",
   "next_action": "ASK_THE_LEAD_TO_PREPARE_A_FRESH_BUNDLE"
  },
+ "local_client.bundle_launcher_unavailable": {
+  "message_id": "local_client.bundle_launcher_unavailable",
+  "detail": "local_client.bundle_launcher_unavailable",
+  "next_action": "REPAIR_INSTALLATION"
+ },
  "research_update.workspace_transition_required": {
   "message_id": "research_update.workspace_transition_required",
   "detail": "research_update.workspace_transition_required",

@@ -1664,6 +1664,7 @@ class GoalApplication:
         opener = session.model_dump(mode="json") if session else caller
         if request.goal_id is not None and self.store.head(request.goal_id) is None:
             raise ValueError("goal.id_is_the_hosts")  # a new goal's id is the Host's to mint
+        prefix = command_prefix()
         # One open at a time per store, from its id through its first revision: two threads
         # opening one declaration both find no index otherwise, and publish two goals.
         with self.store.lock:
@@ -1697,7 +1698,7 @@ class GoalApplication:
         result = {
             **answer,
             **bound,
-            "goal_prompt": goal_prompt(saved, self.workspace),
+            "goal_prompt": goal_prompt(saved, self.workspace, prefix),
             # The goal's commands take it from the session: no id, no hash.
             **(
                 {
@@ -2681,7 +2682,7 @@ class GoalApplication:
         }
 
 
-def goal_prompt(goal: Goal, workspace: Path) -> str:
+def goal_prompt(goal: Goal, workspace: Path, prefix: tuple[str, ...]) -> str:
     """The `/goal ` prompt that hands a goal to Claude or Codex, at most 4,000 characters.
 
     Its commands name the goal's workspace, which every command requires, quoted for the shell
@@ -2689,7 +2690,7 @@ def goal_prompt(goal: Goal, workspace: Path) -> str:
     """
 
     def command(*parts: str) -> str:
-        return join([*command_prefix(), "--workspace", str(workspace), *parts], shell())
+        return join([*prefix, "--workspace", str(workspace), *parts], shell())
 
     criteria = "; ".join(f"{c.criterion_id}: {c.text}" for c in goal.declaration.criteria)
     goal_id = str(goal.goal_id)

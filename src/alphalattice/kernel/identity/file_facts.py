@@ -11,6 +11,7 @@ from _thread import LockType
 from collections.abc import Buffer, Callable, MutableMapping
 from contextlib import AbstractContextManager, nullcontext
 from dataclasses import dataclass, replace
+from functools import lru_cache
 from pathlib import Path
 from stat import S_ISREG
 from tempfile import NamedTemporaryFile
@@ -26,6 +27,7 @@ from ._digests import (
     blake3_hex,
     integrity_blake3,
     integrity_blake3_stream,
+    integrity_sha256_install_record,
     is_blake3,
     tagged_blake3,
 )
@@ -92,6 +94,24 @@ def file_stamp(path: Path) -> tuple[int, int, int, int, int]:
 def handle_stamp(handle: BinaryIO) -> tuple[int, int, int, int, int]:
     """Read identity, size and both change clocks of the file an open handle names."""
     return _descriptor_stamp(handle.fileno())
+
+
+def verified_install_file(path: Path, checksum: str, size: int) -> bool:
+    """Match a regular file against its installation record's SHA-256 and refuse symlinks."""
+    if path.is_symlink() or not path.is_file():
+        return False
+    stamp = file_stamp(path)
+    return stamp[1] != 0 and stamp[2] == size and _matches_install_file(path, stamp, checksum)
+
+
+@lru_cache(maxsize=1)
+def _matches_install_file(path: Path, stamp: Stamp, checksum: str) -> bool:
+    """Reuse the comparison for this exact file observation and external checksum."""
+    with path.open("rb") as stream:
+        if handle_stamp(stream) != stamp:
+            return False
+        actual = integrity_sha256_install_record(stream)
+        return actual == checksum and handle_stamp(stream) == stamp
 
 
 def _descriptor_stamp(fd: int) -> Stamp:

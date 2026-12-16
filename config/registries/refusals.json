@@ -9625,6 +9625,11 @@
 "category": "ALREADY_EXISTS",
 "classification_note": "The output directory already has incompatible content/type or links instead of an exactly matching reusable bundle; preserve it and choose a new/empty folder."
 },
+"local_client.bundle_launcher_unavailable": {
+"owner": "local_client",
+"category": "FAILED_PRECONDITION",
+"classification_note": "The active installation has no executable AlphaLattice launcher beside its interpreter. Switch to the serving release's complete installation."
+},
 "local_client.bundle_response_invalid": {
 "owner": "local_client",
 "category": "INTERNAL"

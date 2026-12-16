@@ -10,7 +10,9 @@ import re
 import shutil
 import sys
 from collections.abc import Mapping, Sequence
+from contextvars import ContextVar
 from pathlib import Path, PurePosixPath, PureWindowsPath
+from sysconfig import get_path
 from typing import Any, Final
 from urllib.parse import urlsplit
 
@@ -37,7 +39,10 @@ from alphalattice.capabilities.domain_contracts.runtime_resources import (
 )
 from alphalattice.kernel.config import DATA_ROOT_ENV, Change, data_root, declare
 from alphalattice.kernel.config import current as process_config
+from alphalattice.kernel.identity import verified_install_file
 
+RELEASE_ROUTE_COMMANDS: ContextVar[bool] = ContextVar("release_route_commands", default=False)
+"""Agent requests served by the Host receive routes from its own installation."""
 LAUNCH_SETTING: Final = "ALPHALATTICE_LAUNCH"
 INSTALLATION_SETTING: Final = "ALPHALATTICE_INSTALLATION"
 """The forwarded setting that names the caller's installation kind (`installation`)."""
@@ -397,7 +402,7 @@ def command_prefix(
     carries. A bundled action uses the same installed tool as its role's permission."""
     if portable:
         return ("alphalattice",)
-    if action:
+    if action or RELEASE_ROUTE_COMMANDS.get():
         return (*bundle_tool_command(), *action)
     values = process_config().public if environment is None else environment
     search = None if environment is None else environment.get("PATH")
@@ -410,9 +415,43 @@ def command_prefix(
     return launch or _tool(values, search, cwd)
 
 
-def bundle_tool_command(installed: tuple[str, ...] | None = None) -> tuple[str, ...]:
-    """The same launch for a bundle's command and its installed role permission."""
-    return own_launch() or installed or tool_command()
+def bundle_tool_command() -> tuple[str, ...]:
+    """Use only the console launcher proved by the serving installation's RECORD."""
+    interpreter = Path(sys.executable or "")
+    if interpreter.is_absolute() and interpreter.is_file():
+        launcher = interpreter.with_name("alphalattice.exe" if os.name == "nt" else "alphalattice")
+        try:
+            record = _install_record(launcher)
+            if (
+                record is not None
+                and os.access(launcher, os.X_OK)
+                and verified_install_file(launcher, *record)
+            ):
+                return (str(launcher),)
+        except (OSError, ValueError):
+            pass
+    raise ValueError("local_client.bundle_launcher_unavailable")
+
+
+@functools.lru_cache(maxsize=1)
+def _install_record(launcher: Path) -> tuple[str, int] | None:
+    """Read the serving interpreter's recorded launcher checksum and size."""
+    roots = list(dict.fromkeys((get_path("purelib"), get_path("platlib"))))
+    distribution = next(
+        iter(importlib.metadata.distributions(name="alphalattice", path=roots)), None
+    )
+    files = (distribution.files or ()) if distribution is not None else ()
+    record = next(
+        (
+            row
+            for row in files
+            if row.name == launcher.name and Path(os.path.abspath(row.locate())) == launcher
+        ),
+        None,
+    )
+    if record is None or record.hash is None or record.hash.mode != "sha256" or record.size is None:
+        return None
+    return record.hash.value, record.size
 
 
 def tool_command() -> tuple[str, ...]:

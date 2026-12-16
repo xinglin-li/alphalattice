@@ -17,7 +17,7 @@ from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from functools import partial
 from pathlib import Path
-from threading import Timer
+from threading import Lock, Timer
 from types import SimpleNamespace
 from typing import Any
 from unittest.mock import patch
@@ -39,6 +39,9 @@ from alphalattice.control.product_host.composition import (
 from alphalattice.control.product_host.composition import goals as composition
 from alphalattice.control.product_host.composition import portfolio_result_context as context
 from alphalattice.control.product_host.composition.decision_advancement import SCHEMA
+from alphalattice.control.product_host.composition.evidence_review_application import (
+    ANSWER_CATEGORY,
+)
 from alphalattice.control.product_host.composition.evidence_review_bundles import (
     EvidenceReviewBundles,
 )
@@ -64,6 +67,9 @@ from alphalattice.control.product_host.publication.goals import GoalStore
 from alphalattice.control.task_control.contracts import TaskLifecycle
 from alphalattice.control.workspace_runtime.mutation_gate import WorkspaceMutationGate
 from alphalattice.control.workspace_runtime.verified_readbacks import VerifiedReadbacks
+from alphalattice.evidence.alternative_evidence.publication.artifacts import (
+    AlternativeEvidenceArtifactStore,
+)
 from alphalattice.foundation.data_layer import history as data_history
 from alphalattice.interface.local_application.activity import (
     ExternalActivityEventDocument,
@@ -90,6 +96,12 @@ from alphalattice.investment.portfolio_strategy_lab.application.decision_updates
 )
 from alphalattice.investment.risk_research.surfaces.returns import RiskReturnSurfaceError
 from alphalattice.kernel.identity import blake3_filename
+from alphalattice.protocols.actor_execution.answers import (
+    AgentAnswerRecord,
+    answer_digest,
+    answer_slot,
+    answer_view,
+)
 from alphalattice.protocols.research_authoring.contracts import AuthoringError
 from devtools.evaluation.committee import fact_findings, thread_findings
 from tests._support.committee_fixtures import committee_readback
@@ -1125,33 +1137,13 @@ def _assert_readme_routes(
         str(paths[2]),
         "alphalattice",
     )
-    pinned = [*uvx]
-    for index, path in zip((5, 7, 9), paths, strict=True):
-        pinned[index] = (launch_root / path).as_posix()
     tool = Path(sys.executable).parent / ("alphalattice.exe" if os.name == "nt" else "alphalattice")
-    launchers = tmp_path / "launcher fixtures"
-    launchers.mkdir()
-    adapter = launchers / "uvx_fixture.py"
-    adapter.write_text(
-        "import sys\n"
-        "from alphalattice.control.product_host.composition.entry import main\n"
-        f"assert tuple(sys.argv[1:{len(uvx)}]) == {tuple(pinned[1:])!r}\n"
-        f"del sys.argv[1:{len(uvx)}]\n"
-        "raise SystemExit(main())\n",
-        encoding="utf-8",
-    )
-    executable = launchers / "uvx"
-    executable.write_text(
-        f'#!/bin/sh\nexec {join([sys.executable, str(adapter)], "posix")} "$@"\n',
-        encoding="utf-8",
-        newline="\n",
-    )
-    executable.chmod(0o755)
+    stale = tmp_path / "older editable tool" / tool.name
+    stale.parent.mkdir()
+    stale.write_text("ModuleNotFoundError: No module named 'alphalattice'\n", encoding="utf-8")
+    stale.chmod(0o755)
     bash = "sh"
     if os.name == "nt":
-        (launchers / "uvx.cmd").write_text(
-            f'@"{sys.executable}" "{adapter}" %*\n', encoding="utf-8"
-        )
         git = spawn.run(
             ["git", "--exec-path"],
             capture_output=True,
@@ -1175,13 +1167,36 @@ def _assert_readme_routes(
         and name not in {"PYTHONPATH", "CLAUDE_CODE_SESSION_ID", "CODEX_THREAD_ID"}
     }
     environment.update(
-        PATH=os.pathsep.join((str(launchers), str(tool.parent), environment.get("PATH", ""))),
+        PATH=os.pathsep.join((str(stale.parent), environment.get("PATH", ""))),
         XDG_DATA_HOME=str(default_root),
         LOCALAPPDATA=str(default_root),
         CODEX_THREAD_ID=str(uuid4()),
     )
     received: list[tuple[str, str | None, str | None]] = []
     execute = PortfolioResearchOperations.execute
+    analysis = {
+        "operation": "EVIDENCE_ANALYSIS_SUBMIT",
+        "result_hash": fixture_digest("launcher analysis result"),
+        "task_id": TASK,
+        "analysis_context_hash": fixture_digest("launcher analysis context"),
+    }
+    artifacts = AlternativeEvidenceArtifactStore(tmp_path / "answers")
+
+    def fixture_analysis(request, *, accepted_bundle, **_fields):
+        """File the synthetic analysis result where the real receipt owner reads it."""
+        reference = accepted_bundle.record_hash
+        answer = AgentAnswerRecord(
+            bundle_key=reference,
+            number=1,
+            verdict="ACCEPTED",
+            corrections_used=0,
+            problems=(),
+            accepted_items=(),
+            answer_digest=answer_digest(request.analysis_answer),
+            record_hash=answer_slot(reference, 1),
+        )
+        artifacts.publish(ANSWER_CATEGORY, answer.record_hash, answer)
+        return {"disposition": "ADMITTED", "answer": answer_view(answer)}
 
     def record(operations, request, **kwargs):
         if request.operation in {"AGENT_ANSWER_SUBMIT", "COMMITTEE_SUBMIT"}:
@@ -1189,6 +1204,15 @@ def _assert_readme_routes(
             received.append(
                 (request.operation, getattr(caller, "goal_id", None), request.committee_key)
             )
+            if request.bundle_directory and Path(request.bundle_directory) == analyst_directory:
+                return review_operations.execute(
+                    preparation,
+                    request,
+                    caller="EXTERNAL_AUTOMATION",
+                    read_files=None,
+                    agent_run=None,
+                    accepted_bundle=None,
+                )
             return {"status": "ACCEPTED"}
         return execute(operations, request, **kwargs)
 
@@ -1204,28 +1228,28 @@ def _assert_readme_routes(
             role=role,
             directory=directory,
             bundle=compose_bundle(("# Bundle", *route), ()),
-            submission={},
+            submission=analysis if role == "ANALYST" else {},
         )
 
     monkeypatch.setattr(EvidenceReviewBundles, "prepare_agent_bundle", prepare_bundle)
-    records = {}
-
-    def keep(_category, slot, record):
-        assert records.setdefault(slot, record) == record
-
     preparation = SimpleNamespace(
         review=SimpleNamespace(
-            artifacts=SimpleNamespace(
-                publish=keep,
-                exists=lambda _, slot: slot in records,
-                load=lambda _, slot, _kind: records[slot],
-            )
+            artifacts=artifacts,
+            _answer_turns_lock=Lock(),
+            _answer_turns={},
         ),
-        dispatcher=SimpleNamespace(clock=lambda: now, admit_reader=lambda *args, **kwargs: None),
+        dispatcher=SimpleNamespace(
+            clock=lambda: now,
+            admit_reader=lambda *args, **kwargs: None,
+            release_reader=lambda _: None,
+        ),
         goals=SimpleNamespace(store=store),
+        roads=SimpleNamespace(holding=lambda _: None),
         workspace_session=SimpleNamespace(workspace=workspace),
+        _agent_run=lambda: None,
         _dated=lambda _: (readback, EVIDENCE),
         _file_floor=lambda *_: None,
+        _review_operation=fixture_analysis,
     )
     manifest = _manifest(f"qa-bundle-route-{uuid4().hex[:12]}").model_copy(
         update={"data_root": str(data_root.resolve())}
@@ -1237,6 +1261,7 @@ def _assert_readme_routes(
         resolver=_Resolver(_resolved()),
     )
     goal = str(UUID(int=7))
+    analyst_directory = tmp_path / "uvx ANALYST review bundle"
     cases = (
         ("uvx", "CRO", UUID(TASK), goal, "COMMITTEE_SUBMIT"),
         ("uvx", "ANALYST", None, goal, "AGENT_ANSWER_SUBMIT"),
@@ -1247,17 +1272,13 @@ def _assert_readme_routes(
     with data_history.own_root(data_root), host:
         for mode, role, task_id, goal_id, operation in cases:
             installed = (str(tool),) if mode == "pinned" else ("alphalattice",)
-            launch = (
-                tuple(pinned)
-                if mode == "uvx"
-                else ((tool.as_posix(),) if mode == "pinned" else installed)
-            )
+            launch = (tool.as_posix(),)
             monkeypatch.setattr(
                 project_layout,
                 "own_launch",
                 lambda captured=mode: uvx if captured == "uvx" else None,
             )
-            monkeypatch.setattr(project_layout, "tool_command", lambda captured=installed: captured)
+            monkeypatch.setattr(project_layout, "tool_command", lambda: (str(stale),))
             directory = tmp_path / f"{mode} {role} {'floor' if task_id else 'review'} bundle"
             request = Request(
                 operation="AGENT_BUNDLE_PREPARE",
@@ -1300,7 +1321,7 @@ def _assert_readme_routes(
                     assert current["files"][0]["text"].encode("utf-8") != held
             finally:
                 REQUEST_PROVENANCE.reset(scope)
-            (directory / "answer.json").write_text("{}", encoding="utf-8")
+            (directory / "answer.json").write_text('{"findings":[]}', encoding="utf-8")
             (directory / "message.yaml").write_text("kind: STANCE\ntext: Read.\n", encoding="utf-8")
             readme = current["files"][0]["text"]
             offered = re.search(r"`([^`]+ (?:bundle|committee) submit [^`]+)`", readme)
@@ -1316,6 +1337,7 @@ def _assert_readme_routes(
             action = ("committee", "submit") if task_id else ("bundle", "submit")
             key = re.search(r"--key ([0-9a-f]{32})", line)
             expected = (operation, goal_id, key[1] if key else None)
+            assert shlex.split(line)[: len(launch) + 2] == [*launch, *action], (mode, role)
             commands = [[bash, "-c", line]]
             if os.name == "nt" and mode in {"uvx", "pinned"}:
                 script = base64.b64encode((line + "\nexit $LASTEXITCODE").encode("utf-16-le"))
@@ -1341,10 +1363,27 @@ def _assert_readme_routes(
                     creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
                 )
                 checked.append((result.returncode, result.stderr))
+                if directory == analyst_directory:
+                    receipt = json.loads(result.stdout)["data"]["receipt"]
+                    reference = current["bundle_reference"]
+                    assert (
+                        receipt["agent_role"],
+                        receipt["verdict"],
+                        receipt["answer_reference"],
+                    ) == ("ANALYST", "ACCEPTED", answer_slot(reference, 1))
             assert all(code == 0 for code, _ in checked), (mode, role, checked)
+            if directory == analyst_directory:
+                thread = committee.thread_of(store, committee.thread_id(reference))
+                assert thread is not None
+                accepted = [
+                    message for message in thread.messages if message["kind"] == "ACCEPTANCE"
+                ]
+                assert [message["answer_reference"] for message in accepted] == [
+                    receipt["answer_reference"]
+                ]
+                print(f"Keyed Analyst receipt ACCEPTED {receipt['answer_reference']}")
             assert received[-len(commands) :] == [expected] * len(commands)
             assert (key is not None) == (goal_id is not None)
-            assert shlex.split(line)[: len(launch) + 2] == [*launch, *action], (mode, role)
             projected = {
                 tuple(shlex.split(value))
                 for value in allowed

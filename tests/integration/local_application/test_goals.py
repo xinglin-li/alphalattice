@@ -21,9 +21,8 @@ from uuid import UUID, uuid4, uuid5
 import pytest
 from pydantic import BaseModel, ConfigDict, ValidationError
 
-from alphalattice.capabilities.domain_contracts import spawn
+from alphalattice.capabilities.domain_contracts import project_layout, spawn
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
-from alphalattice.capabilities.domain_contracts.project_layout import command_prefix
 from alphalattice.control.product_host.composition import goals as composition
 from alphalattice.control.product_host.composition.goals import GoalApplication
 from alphalattice.control.product_host.publication.goals import GoalStore, session_work_declaration
@@ -1959,6 +1958,21 @@ def test_a_session_takes_a_goal_and_its_requests_are_recorded_under_it(
     assert refused["data"]["next_requests"]["goals"]["operation"] == "GOAL_LIST"
     monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", SESSION.session)
     monkeypatch.setenv("ALPHALATTICE_SHELL", "posix")
+    before = live.operations.goals.store.goal_ids()
+    with monkeypatch.context() as unavailable:
+        from unittest.mock import Mock
+
+        unavailable.setattr(
+            project_layout,
+            "bundle_tool_command",
+            Mock(side_effect=ValueError("local_client.bundle_launcher_unavailable")),
+        )
+        code, refused = _cli(live, "goal", "open", "--file", str(declaration))
+        assert (
+            code == 2
+            and refused["data"]["failure_code"] == "local_client.bundle_launcher_unavailable"
+        )
+        assert live.operations.goals.store.goal_ids() == before
     code, opened = _cli(live, "goal", "open", "--file", str(declaration))
     assert code == 0, opened
     goal_id = opened["data"]["goal_id"]
@@ -1973,7 +1987,7 @@ def test_a_session_takes_a_goal_and_its_requests_are_recorded_under_it(
 
     take = opened["data"]["goal_prompt"].split("First run `", 1)[1].split("`", 1)[0]
     assert shlex.split(take) == [
-        *command_prefix(),
+        Path(project_layout.bundle_tool_command()[0]).as_posix(),
         "--workspace",
         str(live.workspace),
         "goal",

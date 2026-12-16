@@ -1415,13 +1415,15 @@ def test_installed_configure_copies_guidance_unchanged_and_refuses_an_overwrite(
 
     def unchanged(name):
         shown, original = (project / name).read_bytes(), (ROOT / name).read_bytes()
-        if not off_path or Path(name).suffix not in {".md", ".toml"}:
+        role = host == "claude-code" and name.startswith(".claude/agents/")
+        if (not off_path and not role) or Path(name).suffix not in {".md", ".toml"}:
             assert shown == original
             return
         shown, original = shown.decode(), original.decode()
+        ordinary_launcher = launcher if off_path else "alphalattice"
         prefixes = (
-            "& '" + launcher.replace("'", "''") + "'",
-            shlex.quote(Path(launcher).as_posix()),
+            "& '" + ordinary_launcher.replace("'", "''") + "'",
+            shlex.quote(Path(ordinary_launcher).as_posix()),
         )
         shared = name == "AGENTS.md" or name.startswith(".agents/")
         if shared and re.search(r"(?:`|Bash\(|\n)alphalattice ", original):
@@ -1443,7 +1445,7 @@ def test_installed_configure_copies_guidance_unchanged_and_refuses_an_overwrite(
                 assert (before is None) == (after is None)
                 if before is not None and after is not None:
                     scoped = {"bundle submit", "committee submit", "committee wait"}
-                    bundle = request_offers.bundle_command((launcher,))
+                    bundle = request_offers.bundle_command(project_layout.bundle_tool_command())
 
                     def installed_rule(match):
                         prefix = bundle if match[1] in scoped else prefixes[1]
@@ -1467,7 +1469,7 @@ def test_installed_configure_copies_guidance_unchanged_and_refuses_an_overwrite(
             assert data == tomllib.loads(original)
         else:
             assert restore(shown) == original
-        if not shared and re.search(r"(?:`|Bash\(|\n)alphalattice ", original):
+        if off_path and not shared and re.search(r"(?:`|Bash\(|\n)alphalattice ", original):
             assert launcher in shown or Path(launcher).as_posix() in shown
 
     resources = list(resource_files())
@@ -1590,26 +1592,33 @@ def test_installed_configure_copies_guidance_unchanged_and_refuses_an_overwrite(
         roles = project / ".claude" / "agents"
         analyst, cro = [roles / f"alphalattice_{name}.md" for name in ("evidence_analyst", "cro")]
         before = {path: path.read_bytes() for path in (analyst, cro)}
-        edited = before[cro] + b"\nCustom role instructions.\n"
         with monkeypatch.context() as ephemeral:
             launch = ("uvx", "--isolated", "--from", "alphalattice", "alphalattice")
             ephemeral.setattr(project_layout, "own_launch", lambda: launch)
+            render_previous = native_setup._guidance_renderer((launcher,), host, launch=launch)
+            previous = {}
+            for role in (analyst, cro):
+                relative = role.relative_to(project).as_posix()
+                legacy = render_previous((installed / relative).read_bytes(), relative)
+                assert (
+                    b"Bash(uvx --isolated --from alphalattice alphalattice bundle submit:*)"
+                    in legacy
+                )
+                previous[role] = legacy
+                role.write_bytes(legacy)
+            edited = previous[cro] + b"\nCustom role instructions.\n"
             cro.write_bytes(edited)
             assert native_setup.main() == 2
             assert json.loads(capsys.readouterr().out)["reason"] == (
                 "native_bridge.existing_configuration_differs"
             )
-            assert analyst.read_bytes() == before[analyst]
+            assert analyst.read_bytes() == previous[analyst]
             assert cro.read_bytes() == edited
-            cro.write_bytes(before[cro])
+            cro.write_bytes(previous[cro])
             status = native_setup.main()
             configured = capsys.readouterr().out
             assert status == 0, configured
-            for role in (analyst, cro):
-                assert b"Bash(uvx --isolated --from alphalattice alphalattice bundle submit:*)" in (
-                    role.read_bytes()
-                )
-                role.write_bytes(before[role])
+            assert {role: role.read_bytes() for role in (analyst, cro)} == before
     (project / "AGENTS.md").write_text("A person's own guide", encoding="utf-8")
     assert native_setup.main() == (0 if off_path == "source" else 2)
     refused = json.loads(capsys.readouterr().out)

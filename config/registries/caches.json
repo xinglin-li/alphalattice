@@ -3990,6 +3990,46 @@
       "source_commit": "4e29de787036643360b3448d9cddba114f06d739",
       "description": "Caches the person's uvx launch line, read once per process from its parents or the launch it was handed."
     },
+    "src/alphalattice/capabilities/domain_contracts/project_layout.py::_install_record::installed-launcher-record": {
+      "owner": "alphalattice.capabilities.domain_contracts",
+      "defined_by": [
+        "src/alphalattice/capabilities/domain_contracts/project_layout.py::_install_record"
+      ],
+      "definition_line": 437,
+      "key": "the serving interpreter's launcher path",
+      "dependency_coverage": "The serving installation's recorded launcher size and checksum for the process lifetime",
+      "invalidation_rule": "A different launcher path misses. Restart the Host after repairing its installation",
+      "size_bound": "1 entry",
+      "bound_scope": "1 entry",
+      "eviction": "Least recently used when another launcher path is read",
+      "safe_to_drop": "Yes: read the installation's recorded size and checksum again",
+      "location": {
+        "scope": "process",
+        "path_expression": "In-memory installation record comparison inputs"
+      },
+      "source_commit": "848bf761c2e46b31fc3b82e97490879e936083c5",
+      "description": "Caches the launcher size and checksum recorded by the installation that runs the Host."
+    },
+    "src/alphalattice/kernel/identity/file_facts.py::_matches_install_file::installed-launcher-proof": {
+      "owner": "alphalattice.kernel.identity",
+      "defined_by": [
+        "src/alphalattice/kernel/identity/file_facts.py::_matches_install_file"
+      ],
+      "definition_line": 108,
+      "key": "file path, native file identity, size, modification and change times, and expected SHA-256",
+      "dependency_coverage": "The current file observation and the outside checksum used for its comparison",
+      "invalidation_rule": "A changed file observation or expected checksum requires a fresh comparison",
+      "size_bound": "1 entry",
+      "bound_scope": "1 entry",
+      "eviction": "Least recently used when another comparison is made",
+      "safe_to_drop": "Yes: verify the file against the recorded checksum again",
+      "location": {
+        "scope": "process",
+        "path_expression": "In-memory result of the installed launcher checksum comparison"
+      },
+      "source_commit": "848bf761c2e46b31fc3b82e97490879e936083c5",
+      "description": "Caches a comparison only for the recorded checksum and the same stamped launcher file."
+    },
     "src/alphalattice/foundation/feature_engine/panels/sector_classification.py::_names::world-sector-names-at-cutoff": {
       "owner": "alphalattice.foundation.feature_engine",
       "defined_by": [
