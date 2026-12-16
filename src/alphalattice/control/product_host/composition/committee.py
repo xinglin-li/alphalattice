@@ -66,6 +66,7 @@ from alphalattice.control.product_host.composition.committee_words import (
     LEAD_PUBLISHED,
     LEAD_REVIEWED,
     MEMBER_COMMANDS,
+    MEMBER_START,
     MESSAGE_TEMPLATE_RULES,
     NO_NUMBER,
     NO_PM_STANCE,
@@ -113,7 +114,12 @@ from alphalattice.investment.portfolio_strategy_lab.application.advancement_task
 )
 from alphalattice.kernel.execution import EVENTS, EventDeadline
 from alphalattice.kernel.identity import blake3_digest, identity_blake3, integrity_hmac_sha256
-from alphalattice.protocols.actor_execution.bundles import BundleRoute, bundle_slot, moment_text
+from alphalattice.protocols.actor_execution.bundles import (
+    COMMITTEE_MEMBER_AGENTS,
+    BundleRoute,
+    bundle_slot,
+    moment_text,
+)
 
 if TYPE_CHECKING:
     from alphalattice.interface.local_application.portfolio_request_fields.goals import (
@@ -124,6 +130,7 @@ if TYPE_CHECKING:
 ROLES: Final = ("PM", "ALPHA", "RISK", "CRO")
 CARDS: Final = {r: f"alphalattice_{r.lower()}" for r in ROLES[1:]} | {"PM": "research_lead"}
 """Each member's card, the Team page's participant name."""
+
 REVIEWERS: Final = {"ANALYST": "alphalattice_evidence_analyst", "CRO": "alphalattice_cro"}
 """The review's members: each answers its own bundle on that bundle's thread."""
 CHANNEL: Final = "PRODUCT_COMMITTEE"
@@ -1019,7 +1026,7 @@ def _opened(floor: Floor, session: tuple[str, str], task: str, now: datetime) ->
             "task_id": task,
             "bundle_directory": None,
         }
-        for member in ("ALPHA", "RISK", "CRO")
+        for member in COMMITTEE_MEMBER_AGENTS
     }
     read = {"read": {"operation": "COMMITTEE_READ", "update_task_id": task}}
     step: dict[str, Any] = {"detail": OPENER_WORDS, "next_requests": read}
@@ -1531,6 +1538,13 @@ def _corrected(
     return words
 
 
+def bundle_agent_type(role: str) -> str:
+    """The native subagent name for a committee bundle's recorded role."""
+    if role not in COMMITTEE_MEMBER_AGENTS:
+        raise ValueError(f"agent_bundle.role_unknown:{role}")
+    return COMMITTEE_MEMBER_AGENTS[role]
+
+
 def context(floor: Floor, now: datetime) -> dict[str, Any]:
     """The exact publication's committee session and standing, without member credentials."""
     return {
@@ -1541,7 +1555,7 @@ def context(floor: Floor, now: datetime) -> dict[str, Any]:
         "native_session_id": floor.opened["session"][1],
         "stage": floor.stage(now),
         "verdict": verdict(floor, now),
-        "specialists": [CARDS[r] for r in ROLES[1:]],
+        "specialists": list(COMMITTEE_MEMBER_AGENTS.values()),
     }
 
 
@@ -2259,8 +2273,7 @@ def pm_route(floor: Floor) -> tuple[str, ...]:
     send = f"`{launch} committee submit --update {task} --role PM --key {key} --file "
     send += "<message.yaml>`"
     return (
-        "Prepare the three members' bundles, then start the three together, each in its own "
-        "session from its bundle, so their stances arrive at once.",
+        MEMBER_START,
         "Right after starting them, before any wait and before you answer the person, send your "
         "own STANCE with its reason: the round is blind and never reveals without it, so the "
         "members wait on yours. Then send a RULING on each CHALLENGE addressed to "

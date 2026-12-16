@@ -21,7 +21,7 @@ from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Literal, Self
+from typing import Final, Literal, Self
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
@@ -102,6 +102,14 @@ def moment_text(value: object) -> str:
 
 
 type AgentRole = Literal["ALPHA", "ANALYST", "CRO", "DATA", "FACTOR", "PORTFOLIO", "RISK"]
+
+CRO_COMMITTEE_AGENT: Final = "alphalattice_committee_cro"
+COMMITTEE_MEMBER_AGENTS: Final = {
+    "ALPHA": "alphalattice_alpha",
+    "RISK": "alphalattice_risk",
+    "CRO": CRO_COMMITTEE_AGENT,
+}
+"""Native agents for the committee role on a prepared bundle."""
 
 
 def bundle_directory_key(directory: str) -> str:

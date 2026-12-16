@@ -32,6 +32,7 @@ def test_each_role_card_becomes_one_subagent_with_its_sandbox_tools(materialize)
     assert set(cards) == {
         "alphalattice_alpha",
         "alphalattice_cro",
+        "alphalattice_committee_cro",
         "alphalattice_data",
         "alphalattice_evidence_analyst",
         "alphalattice_factor",
@@ -69,8 +70,12 @@ def test_each_role_card_becomes_one_subagent_with_its_sandbox_tools(materialize)
             "Bash(alphalattice session unbind:*)",
             "Bash(alphalattice --workspace * session bind:*)",
         }
-        if name == "alphalattice_cro":  # it also sits on the committee: that route's commands
-            routed |= {f"Bash(alphalattice committee {verb}:*)" for verb in ("submit", "wait")}
+        if name == "alphalattice_committee_cro":
+            stage = {
+                "Read",
+                "Write",
+                *(f"Bash(alphalattice committee {verb}:*)" for verb in ("submit", "wait")),
+            }
         # No card offers an MCP tool: a background subagent cannot ask for its approval, so
         # its call is refused, and a member that stops there misses the committee's window.
         assert tools == (routed if evidence else stage)

@@ -290,6 +290,7 @@ def test_configuration_and_detach_preserve_unrelated_settings(tmp_path, monkeypa
         "alphalattice_portfolio",
         "alphalattice_evidence_analyst",
         "alphalattice_cro",
+        "alphalattice_committee_cro",
         "alphalattice_maintainer",
     }
     assert set(entry._roles("claude-code")) == set(roles)
@@ -697,6 +698,7 @@ def test_claude_host_configures_binds_and_inspects_without_the_codex_files(
         "alphalattice_portfolio",
         "alphalattice_evidence_analyst",
         "alphalattice_cro",
+        "alphalattice_committee_cro",
         "alphalattice_maintainer",
     }
 

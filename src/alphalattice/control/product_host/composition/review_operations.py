@@ -120,6 +120,8 @@ def execute(
                     raise
                 return refusal
             result = committee.issued(store, _review_outcome_body(prepared), now, file)
+            if dated is not None and route and result.get("status") == "AGENT_BUNDLE_READY":
+                result["agent_type"] = committee.bundle_agent_type(result["agent_role"])
             for bundle in result.get("parts", (result,)):
                 if bundle is not result:
                     committee.issued(store, bundle, now, file)

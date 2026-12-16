@@ -376,9 +376,9 @@ alphalattice bundle prepare --role ALPHA --task <task> --dir "<workspace>/output
 On a date's published positions, you, the PM, convene the investment committee
 with Alpha, Risk and the CRO. `alphalattice committee open` offers each specialist's bundle: its
 view of the date's positions and its `submit` and `wait` on the floor. Prepare the
-three (ALPHA, RISK, CRO), then in one turn start them using the role-selection rule above
-(each bundle's route runs two commands, which the registered CRO type's allowlist also covers),
-each with its bundle's path and, on Claude Code, with the Agent tool's `run_in_background`: a
+three (ALPHA, RISK, CRO). In one turn start each bundle answer's `agent_type` in Codex
+`spawn_agent` or as Claude Code Agent's `subagent_type`. Use the role availability rule above.
+Give each its bundle path and, on Claude Code, set `run_in_background`: a
 member started in the foreground holds your turn until the reveal, which waits for
 your stance. In that same turn send your stance from the open's template, argued from
 your published review. As PM you judge whether the book adds

@@ -3889,7 +3889,6 @@ _FIRST_USE_ROAD: Final = (
 _CODEX_FIRST_USE_ROLES: Final = {
     "review": ("alphalattice_evidence_analyst",),
     "cro": ("alphalattice_cro",),
-    "committee": ("alphalattice_alpha", "alphalattice_risk", "alphalattice_cro"),
 }
 
 
@@ -3938,6 +3937,9 @@ def _first_use_steps(client: LocalResearchClient, args: argparse.Namespace) -> d
     from alphalattice.interface.local_application.questions import (  # lazy: first use
         ANALYST_READS_QUESTION,
     )
+    from alphalattice.protocols.actor_execution.bundles import (  # lazy: first-use roles
+        COMMITTEE_MEMBER_AGENTS,
+    )
 
     chain = _chain(client, args, "first_use")
     try:
@@ -3966,7 +3968,11 @@ def _first_use_steps(client: LocalResearchClient, args: argparse.Namespace) -> d
     asks: dict[str, Any] = {}
     session = agent_session(cli_invocation.environment())
     vendor = session[0] if session is not None else "codex"
-    roles = _CODEX_FIRST_USE_ROLES if vendor == "codex" and session is not None else {}
+    roles = (
+        {**_CODEX_FIRST_USE_ROLES, "committee": tuple(COMMITTEE_MEMBER_AGENTS.values())}
+        if vendor == "codex" and session is not None
+        else {}
+    )
 
     def read_opening(opened: dict[str, Any]) -> None:
         """Carry the Host's binding notice and expose an opened Goal's network question."""

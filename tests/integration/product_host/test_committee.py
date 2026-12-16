@@ -1328,7 +1328,12 @@ def _assert_readme_routes(
             assert offered is not None, role
             line = offered[1]
             assert "--data-root" not in line
-            card = role_cards / f"{committee.REVIEWERS[role]}.md"
+            if task_id:
+                assert current["agent_type"] == "alphalattice_committee_cro"
+            else:
+                assert "agent_type" not in current
+            agent_type = current.get("agent_type", committee.REVIEWERS[role])
+            card = role_cards / f"{agent_type}.md"
             render = native_setup._guidance_renderer(installed, "claude-code")
             permissions = render(card.read_bytes(), card.relative_to(project).as_posix())
             frontmatter = permissions.decode("utf-8").split("---\n", 2)[1]
@@ -1389,11 +1394,13 @@ def _assert_readme_routes(
                 for value in allowed
                 if value.endswith((" bundle submit", " committee submit", " committee wait"))
             }
-            actions = [("bundle", "submit")]
-            if role == "CRO":
-                actions.extend((("committee", "submit"), ("committee", "wait")))
+            actions = (
+                [("committee", "submit"), ("committee", "wait")]
+                if task_id
+                else [("bundle", "submit")]
+            )
             assert projected == {(*launch, *verb) for verb in actions}
-            assert join([*installed, "session", "unbind"], "posix") in allowed
+            assert (join([*installed, "session", "unbind"], "posix") in allowed) == (not task_id)
             if task_id:
                 wait = re.search(r"`([^`]+ committee wait [^`]+)`", readme)
                 assert wait is not None
@@ -2259,7 +2266,7 @@ def test_a_floor_message_is_a_goal_conversation_row_for_its_member(
         "native_session_id": "s-1",
         "stage": "CLOSED",
         "verdict": body["verdict"],
-        "specialists": ["alphalattice_alpha", "alphalattice_risk", "alphalattice_cro"],
+        "specialists": ["alphalattice_alpha", "alphalattice_risk", "alphalattice_committee_cro"],
     }
     assert set(blind) == set(committee.context(floor, now[0]))
     fixture = tmp_path / "committee-reader.json"
@@ -2311,7 +2318,18 @@ def test_a_roles_bundle_carries_its_view_of_a_dates_positions(
     assert "general subagent" not in way[-1].lower()
     assert committee.route("CRO", None, NOW, workspace=tmp_path) is None
     directory = Path("bundle with spaces 文")
-    for role in committee.ROLES[1:]:
+    from alphalattice.interface.local_application import native_setup
+
+    project = Path(__file__).resolve().parents[3]
+    agents = {
+        "ALPHA": "alphalattice_alpha",
+        "RISK": "alphalattice_risk",
+        "CRO": "alphalattice_committee_cro",
+    }
+    assert committee.context(floor, NOW)["specialists"] == list(agents.values())
+    for role, agent in agents.items():
+        for host in ("codex", "claude-code"):
+            assert committee.bundle_agent_type(role) == agent in native_setup._roles(host, project)
         offered = committee.route(role, floor, NOW, str(directory), workspace=tmp_path)
         assert offered is not None
         command = re.search(r"`([^`]+ committee submit [^`]+)`", offered[1])
@@ -2321,6 +2339,11 @@ def test_a_roles_bundle_carries_its_view_of_a_dates_positions(
             (directory.absolute() / "message.yaml").as_posix(),
         ]
         assert "<message.yaml>" not in offered[1]
+    with pytest.raises(ValueError, match=r"^agent_bundle.role_unknown:UNREGISTERED$"):
+        committee.bundle_agent_type("UNREGISTERED")
+    with pytest.raises(ValueError, match=r"^agent_bundle.role_unknown$"):
+        Request(operation="AGENT_BUNDLE_PREPARE", agent_role="UNREGISTERED", task_id=UUID(TASK))
+
     exited = [{**h, "weight": 0.0} for h in floor.opened["holdings"]]
     emptied = replace(floor, opened={**floor.opened, "holdings": exited})
     assert any(

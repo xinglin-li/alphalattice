@@ -3031,7 +3031,7 @@ def test_a_first_use_opens_nothing_while_its_agent_setup_is_missing(
     for checkpoint, roles in (
         ("review", ("alphalattice_evidence_analyst",)),
         ("cro", ("alphalattice_cro",)),
-        ("committee", ("alphalattice_alpha", "alphalattice_risk", "alphalattice_cro")),
+        ("committee", ("alphalattice_alpha", "alphalattice_risk", "alphalattice_committee_cro")),
     ):
         gate = road[checkpoint]["role_checkpoint"]
         assert (tuple(gate["required_roles"]), gate["on_unavailable"]) == (

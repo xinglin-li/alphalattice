@@ -966,6 +966,7 @@
     "alphalattice.capabilities.knowledge.model_store": "Defer this numerical or optional implementation until its owner requests it; dependencies: torch.",
     "alphalattice.evidence.live_evidence.online_sources": "Defer this numerical or optional implementation until its owner requests it; dependencies: selected optional implementation.",
     "alphalattice.oversight.chief_risk_officer.decision.book_evidence": "Defer this numerical or optional implementation until its owner requests it; dependencies: numpy.",
+    "alphalattice.protocols.actor_execution.bundles": "Read the committee bundle role map only when the first-use command builds its native agent checkpoints.",
     "alphalattice.protocols.research_authoring.selection": "Read and write the declaration dialect for commands that use YAML documents.",
     "devtools.architecture.git_inputs": "Read exact Git identity only when historical test evidence is requested.",
     "alphalattice.foundation.data_layer.encoders": "Load the retrieval models only when a recall runs; dependencies: onnxruntime, tokenizers and the installed retrieval-store packs.",

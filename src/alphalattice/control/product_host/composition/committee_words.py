@@ -119,8 +119,13 @@ SEND_STANCE: Final = (
 )
 """Every member's words, the PM's included, while its own stance is the floor's next step,
 naming the stances that can still arrive."""
+MEMBER_START: Final = (
+    "Prepare the three members' bundles. Use each bundle answer's agent_type in Codex "
+    "spawn_agent or as subagent_type in Claude Code Agent. Start them together in their own "
+    "sessions. If the named agent is unavailable, report its name and stop at the checkpoint."
+)
 START_THEN_STANCE: Final = (
-    "Prepare the three members' bundles and start the three together; right after, before any "
+    MEMBER_START + " Right after starting them, before any "
     "wait and before you answer the person, send your own STANCE with its reason (the offered "
     "stance): the round is blind and reveals only once all four stances are in, so the members "
     "wait on yours. " + MESSAGE_TEMPLATE_RULES

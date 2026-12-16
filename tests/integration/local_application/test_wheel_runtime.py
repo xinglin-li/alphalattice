@@ -1469,7 +1469,9 @@ def test_installed_configure_copies_guidance_unchanged_and_refuses_an_overwrite(
             assert data == tomllib.loads(original)
         else:
             assert restore(shown) == original
-        if off_path and not shared and re.search(r"(?:`|Bash\(|\n)alphalattice ", original):
+        # The tools equality above already checks commands pinned to the bundle launcher.
+        prose = original.split("\n---\n", 1)[1] if role else original
+        if off_path and not shared and re.search(r"(?:`|Bash\(|\n)alphalattice ", prose):
             assert launcher in shown or Path(launcher).as_posix() in shown
 
     resources = list(resource_files())
