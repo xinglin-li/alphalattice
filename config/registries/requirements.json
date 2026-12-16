@@ -5462,6 +5462,13 @@
       "lower_layer": "The guards run in pytest's own setup and teardown hooks and wrap loaded modules, which the unit layer's audit refuses inside a test body.",
       "seconds": 1
     },
+    "testing.a_test_that_leaves_history_recording_fails_at_its_own_teardown": {
+      "description": "If a test that left the Host's history recording passed its teardown, every later test on its worker would run on its root, as 36 reds on one worker did in the 12-16 full run.",
+      "owner": "devtools.testing",
+      "layer": "integration",
+      "seconds": 3,
+      "lower_layer": "It runs the root fixture's setup and teardown around a real history the test opens, which the unit layer's audit refuses inside a test body."
+    },
     "testing.an_os_only_test_names_its_os": {
       "description": "If a test a change writes reached a Windows-only API without naming its OS, it would fail on the macOS and Ubuntu runners; the commit refuses it with the repair.",
       "owner": "devtools.testing",

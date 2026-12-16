@@ -177,9 +177,11 @@ def _one_machine_per_test(request: pytest.FixtureRequest) -> Iterator[None]:
         try:
             yield
         finally:
-            if not history.recording():
-                history.close_history()
-                shutil.rmtree(root, ignore_errors=True)
+            leaked = history.recording()
+            history.close_history()
+            shutil.rmtree(root, ignore_errors=True)
+    if leak := isolation.history_leak(request.node.nodeid, root.name, leaked):
+        pytest.fail(leak, pytrace=False)
 
 
 def _verify_session_seeds() -> None:

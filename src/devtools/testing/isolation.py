@@ -40,6 +40,17 @@ def interpreter_leak(nodeid: str, before: State) -> str:
     )
 
 
+def history_leak(nodeid: str, root: str, left_recording: bool) -> str:
+    """A history the test left recording, by name, or "": left on, it would be every later test's
+    data root on this worker, so the root fixture closes it and fails the test that left it."""
+    if not left_recording:
+        return ""
+    return (
+        f"tests.history_left_recording: {nodeid} left the Host's history recording on its root "
+        f"{root}; release it (history.release_history, or the Host's stop) before the test ends"
+    )
+
+
 ROOTS = (
     "ALPHALATTICE_DATA_ROOT",
     "ALPHALATTICE_BACKUP_ROOT",

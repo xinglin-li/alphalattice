@@ -93,6 +93,51 @@ def _hooks(body):
     raise AssertionError("the teardown wrapper yielded twice")
 
 
+def _machine(name, body):
+    """One test's life under the root fixture; its teardown's failure, or ""."""
+    machine = conftest._one_machine_per_test._get_wrapped_function()(
+        SimpleNamespace(node=SimpleNamespace(stash={}, nodeid=f"{PROBE}[{name}]"))
+    )
+    next(machine)
+    body()
+    try:
+        next(machine)
+    except pytest.fail.Exception as error:
+        return str(error)
+    except StopIteration:
+        return ""
+    raise AssertionError("the root fixture yielded twice")
+
+
+@pytest.mark.proves("testing.a_test_that_leaves_history_recording_fails_at_its_own_teardown")
+def test_a_test_that_leaves_history_recording_fails_at_its_own_teardown(tmp_path):
+    """A test leaving history recording fails at its teardown; the next has its own root."""
+    history.open_history("own", "own", tmp_path / "own")  # makes the process's empty root
+    history.release_history()
+    opened = (lambda: history.open_history("held", "held", tmp_path / "held"),)
+    roots = []
+
+    def leak():
+        opened[0]()
+        roots.append(history.data_root())
+
+    def follow():  # the next test opens its own history; on the leaker's root it is refused
+        history.open_history("next", "next", tmp_path / "next")
+        roots.append(history.data_root())
+        history.release_history()
+
+    leaked, after = _machine("leaker", leak), _machine("next", follow)
+    assert "[leaker] left the Host's history recording" in leaked
+    assert after == "" and roots[1] != roots[0]  # its own root, as gw1's 12-16 cascade lacked
+    released = (lambda: (opened[0](), history.release_history()),)
+    assert _machine("tidy", *released) == "" and not history.recording()
+    opened[0]()  # a wider fixture's Host: recording before the test starts, left as it is
+    try:
+        assert _machine("inside", lambda: None) == "" and history.recording()
+    finally:
+        history.release_history()
+
+
 @pytest.mark.proves("testing.a_test_leaking_its_interpreter_or_a_person_root_fails_by_name")
 @pytest.mark.parametrize(
     "case",
