@@ -275,7 +275,7 @@ def unchecked_owed(paths: Iterable[str], *, skipped: Iterable[str]) -> list[str]
     owed = [
         f"{label}, skipped here with its cache cold; the stage runs it whole" for label in skipped
     ]
-    if any(path.startswith(RATCHET_INPUTS) for path in paths):
+    if any(path.startswith(RATCHET_INPUTS) for path in paths) and workshop_root(ROOT) is None:
         owed.append("the stage's source ratchets on the card's whole change")
     if any(path.startswith(("src/", "scripts/", "config/")) for path in paths):
         owed.append("tests/structural, which the stage runs whole: pytest tests/structural -n 4")
@@ -1430,6 +1430,117 @@ def _check_tool_versions() -> bool:
     return not found
 
 
+def workshop_root(root: Path) -> Path | None:
+    """The workshop this checkout sits in: the parent holding tools/container-roots.json, as the
+    hook's secret scan finds its tools; None outside one, as a public checkout is."""
+    return next(
+        (parent for parent in root.parents if (parent / "tools/container-roots.json").is_file()),
+        None,
+    )
+
+
+RATCHET_CHILD = """
+import io, sys
+from pathlib import Path
+tools, repo, base, tree, card = sys.argv[1:6]
+sys.path.insert(0, tools)
+import source_ratchets as ratchets
+try:
+    refusals = ratchets.check(Path(repo), base, tree, card)
+    if refusals and not card:  # with no card named: the cards of rows added to the owner's registry
+        owner = [value for value in ratchets.check.__code__.co_consts if isinstance(value, str)
+                 and value.startswith("config/registries/") and value.endswith(".json")]
+        if len(owner) != 1:
+            raise ValueError(f"the ratchet's check names {len(owner)} product registries, not one")
+        batch = f"{base}:{owner[0]}\\n{tree}:{owner[0]}\\n".encode()
+        blobs = ratchets._git(Path(repo), "cat-file", "--batch", input=batch)
+        stream, texts = io.BytesIO(blobs), []
+        for _ in range(2):  # each blob read once: before the change, then staged
+            header = stream.readline().split()
+            texts.append(None if header[-1:] == [b"missing"] else
+                         stream.read(int(header[-1])).decode("utf-8"))
+            stream.read(0 if texts[-1] is None else 1)
+        before, after = (ratchets._admissions(Path(owner[0]), text, lines_only=True)
+                         if text is not None else [] for text in texts)
+        for named in dict.fromkeys(row["card"] for row in after if row not in before):
+            if not ratchets.check(Path(repo), base, tree, named):
+                refusals = []
+                break
+except Exception as error:  # the tool's own refusal words; an unreadable input never passes
+    print(f"source_ratchet.unavailable: {error}; restore the inputs and retry", file=sys.stderr)
+    sys.exit(2)
+for refusal in refusals:
+    print(refusal, file=sys.stderr)
+sys.exit(int(bool(refusals)))
+"""
+"""The hook's child: the workshop's tools/source_ratchets.py, imported in an isolated process and
+its own `check` and `_admissions` called, crediting what the stage credits: the card the
+committer names, alone; with none named, the cards of rows the change adds to the ratchet's own
+product registry (read from its `check`, since a public checkout names no private registry by
+its path), each registry blob read once. Its exit: 0 passes, 1 refuses, 2 cannot judge."""
+
+
+def _check_source_ratchets() -> bool:
+    """Refuse at commit what the stage's source ratchets refuse: the workshop's own
+    tools/source_ratchets.py over the staged change, HEAD against the index, with its codes,
+    crediting what the stage credits (RATCHET_CHILD). Outside the workshop the step is skipped by
+    name, and an unreadable tool or registry refuses."""
+    started = perf_counter()
+    workshop = workshop_root(ROOT)
+    if workshop is None:
+        print("PLAYPEN_GATE_SKIPPED source-ratchets: outside the workshop; the stage runs them")
+        return True
+    merging = (
+        _quiet_run(
+            ("git", "rev-parse", "-q", "--verify", "MERGE_HEAD"),
+            cwd=ROOT,
+            check=False,
+            stdout=subprocess.DEVNULL,
+        ).returncode
+        == 0
+    )
+    if merging:  # its index holds the target's own admitted growth
+        print("PLAYPEN_GATE_SKIPPED source-ratchets: a merge; the stage runs them on the card")
+        return True
+    try:
+        head = _quiet_run(
+            ("git", "rev-parse", "--verify", "HEAD"),
+            cwd=ROOT,
+            capture_output=True,
+            text=True,
+            timeout=60,
+            check=True,
+        ).stdout.strip()
+        judged = _quiet_run(
+            (
+                *(sys.executable, "-I", "-B", "-c", RATCHET_CHILD, str(workshop / "tools")),
+                *(str(ROOT), head, _staged_tree(), os.environ.get("ALPHALATTICE_STAGE_CARD", "")),
+            ),
+            cwd=ROOT,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            timeout=120,
+        )
+    except (OSError, ValueError, subprocess.SubprocessError) as error:
+        print(f"source_ratchet.unavailable: {error}; restore the inputs and retry", file=sys.stderr)
+        return False
+    refusals = judged.stderr.splitlines() if judged.returncode else []
+    if judged.returncode and not refusals:
+        refusals = [f"source_ratchet.unavailable: exit {judged.returncode}; restore the inputs"]
+    for refusal in refusals:
+        print(refusal, file=sys.stderr)
+    if refusals:
+        print(
+            "source-ratchets: the commit stage refuses this the same way; repair it, or name "
+            "the growth in the card's reviewed admission row; a card whose row the workshop "
+            "holds commits with ALPHALATTICE_STAGE_CARD set to that card",
+            file=sys.stderr,
+        )
+    print(f"PLAYPEN_GATE_TIMING source-ratchets {perf_counter() - started:.3f}s", flush=True)
+    return not refusals
+
+
 def _check_develop_conflict(*, staged: bool, base_ref: str = "develop") -> bool:
     """Refuse a change that would conflict with develop, as the harness's commit does with main."""
     started = perf_counter()
@@ -1945,6 +2056,8 @@ def main(*, ensure_environment: Callable[[], None] = _ensure_workspace_environme
             "develop-conflict",
             lambda: _check_develop_conflict(staged=args.staged, base_ref=args.base),
         ),
+        # the hook's own: the stage runs the workshop's ratchets on the card's whole change
+        *([("source-ratchets", _check_source_ratchets)] if args.hook else []),
     ]
     if only:
         chosen = [(label, check) for label, check in steps if label == args.only]

@@ -4181,6 +4181,13 @@
       "seconds": 1,
       "retired": "2026-11-15: the hook runs every check that judges a change, side by side; pipeline.the_hook_runs_every_check_that_judges_a_change proves it."
     },
+    "pipeline.the_hook_refuses_what_the_stages_source_ratchets_refuse": {
+      "description": "If the hook passed a staged change the stage's source ratchets refuse, each such red would cost a whole commit stage instead of seconds; outside the workshop the step is skipped by name.",
+      "owner": "devtools.pipeline",
+      "layer": "integration",
+      "seconds": 5,
+      "lower_layer": "It stages a change in a real Git repository and runs the ratchet tool as the hook's child, which a unit test of one function cannot hold."
+    },
     "pipeline.the_hook_runs_every_check_that_judges_a_change": {
       "description": "If the hook left a check that judges a change to the commit stage, its red would cost a whole stage instead of seconds; strict typing runs once its cache is warm.",
       "owner": "devtools.pipeline",
