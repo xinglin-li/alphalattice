@@ -67641,6 +67641,13 @@
       "replacement": "refusal:data_layer.history_unavailable",
       "status": "Deprecated"
     },
+    "refusal:experience.recall_models_missing": {
+      "announced": "0.2.14",
+      "earliest_removal": "0.3.0",
+      "reason": "Recall no longer refuses without its retrieval models: it answers from its full-text half and names the missing vector half.",
+      "replacement": "answer:EXPERIENCE_RECALL.vector_half",
+      "status": "Deprecated"
+    },
     "refusal:feature_panel.chunk_unserved": {
       "announced": "0.2.8",
       "earliest_removal": "0.3.0",

@@ -1,7 +1,16 @@
 # AlphaLattice release notes
-Last checked: 2026-12-15 against 0.2.13
+Last checked: 2026-12-15 against 0.2.14
 
-Latest released version: [0.2.13](#0213). Earlier measurements describe their own versions.
+Latest released version: [0.2.14](#0214). Earlier measurements describe their own versions.
+
+## 0.2.14
+
+AlphaLattice 0.2.14 opens a 0.2.13 or 0.2.12 data root and research workspace in place.
+See [Upgrading](upgrading.md#upgrade-from-0213) for the steps.
+
+### Deprecated
+
+- `refusal:experience.recall_models_missing`. Recall no longer refuses without its retrieval models: it answers from its full-text half and names the missing vector half. Read `answer:EXPERIENCE_RECALL.vector_half`. Earliest removal is 0.3.0.
 
 ## 0.2.13
 

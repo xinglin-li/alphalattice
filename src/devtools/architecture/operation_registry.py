@@ -319,11 +319,21 @@ def _corrected(key: str, row: Any, frozen: Any, live: Any) -> bool:
 def correction_told(notes: str, key: str, row: Any) -> bool:
     """Whether a correction's key and reason stand under `### Corrected` in its own release's
     notes: `## <release> (unreleased)` while that release is pending, `## <release>` once cut."""
-    release = str(row.get("release")) if isinstance(row, dict) else ""
+    if not isinstance(row, dict) or not row.get("release") or not row.get("reason"):
+        return False
+    return _release_note_told(notes, key, str(row["reason"]), str(row["release"]), "Corrected")
+
+
+def _release_note_told(notes: str, key: str, reason: str, release: str, status: str) -> bool:
+    """Require the key and reason together under their status in the named release."""
     heading = rf"^## {re.escape(release)}(?: \(unreleased\))?\n(.*?)(?=\n## |\Z)"
     section = re.search(heading, notes, re.M | re.S)
-    told = re.search(r"### Corrected\n(.*?)(?=\n### |\Z)", section[1] if section else "", re.S)
-    return bool(release) and told is not None and key in told[1] and str(row["reason"]) in told[1]
+    if section is None:
+        return False
+    heading = rf"^### {re.escape(status)}\n(.*?)(?=\n### |\Z)"
+    return any(
+        key in entry and reason in entry for entry in re.findall(heading, section[1], re.M | re.S)
+    )
 
 
 def surface_problems(
@@ -432,8 +442,13 @@ def userspace_problems(root: Path) -> list[str]:
         if not correction_told(notes, key, row):
             out.append(f"USERSPACE docs/public-source/release-notes.md:1 {key}: add Corrected")
     for key, row in manifest["retirements"].items():
-        section = re.search(rf"### {row['status']}\n(.*?)(?=\n### |\n## |\Z)", notes, re.S)
-        if not section or key not in section[1] or row["reason"] not in section[1]:
+        if row["status"] == "Deprecated":
+            told = _release_note_told(notes, key, row["reason"], row["announced"], "Deprecated")
+        else:
+            # Historical removals can be documented after the release that removed them.
+            section = re.search(r"^### Removed\n(.*?)(?=\n### |\n## |\Z)", notes, re.M | re.S)
+            told = section is not None and key in section[1] and row["reason"] in section[1]
+        if not told:
             out.append(
                 f"USERSPACE docs/public-source/release-notes.md:1 {key}: add {row['status']}"
             )
