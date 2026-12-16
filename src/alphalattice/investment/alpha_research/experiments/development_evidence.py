@@ -163,6 +163,32 @@ class AlphaDevelopmentReceiptReader:
         A fast first reading, not an alternative authority or a computation input.
         The Host also binds the evidence to its completed Task's publication.
         """
+        receipt, batch = self._recorded(evidence)
+        return {
+            "receipt": {"receipt_hash": receipt.receipt_hash},
+            "result": batch.model_dump(mode="json"),
+            "fold_results": [],
+        }
+
+    def candidate_report(
+        self, evidence: ResearchExecutionEvidence, candidate_id: str
+    ) -> AlphaCandidateDevelopmentReport:
+        """One candidate's sealed development report, through the receipt and batch the summary
+        binds to the evidence; a candidate the batch does not hold, or a report that is not its
+        own, is refused by name."""
+        _receipt, batch = self._recorded(evidence)
+        rows = [value for value in batch.candidates if value.candidate_id == candidate_id]
+        if len(rows) != 1:
+            raise AuthoringError("alpha_research.development_receipt_report_unavailable")
+        report = self._store.load_candidate_report(rows[0].development_report_hash)
+        if report.candidate_id != candidate_id or report.request_hash != batch.program_hash:
+            raise AuthoringError("alpha_research.development_receipt_report_mismatch")
+        return report
+
+    def _recorded(
+        self, evidence: ResearchExecutionEvidence
+    ) -> tuple[AlphaDevelopmentExecutionReceipt, AlphaExperimentBatchResult]:
+        """The receipt the evidence names and its batch, bound to the evidence's publication."""
         if len(evidence.artifact_uris) != 1:
             raise AuthoringError("alpha_research.development_receipt_handle_invalid")
         receipt = self._store.load_development_execution_receipt(
@@ -178,11 +204,7 @@ class AlphaDevelopmentReceiptReader:
             or batch.batch_hash != receipt.batch_hash
         ):
             raise AuthoringError("alpha_research.summary_publication_binding_mismatch")
-        return {
-            "receipt": {"receipt_hash": receipt.receipt_hash},
-            "result": batch.model_dump(mode="json"),
-            "fold_results": [],
-        }
+        return receipt, batch
 
     def read(self, handle: str) -> AlphaDevelopmentVerifiedGraph:
         """Verify the complete graph afresh and hand it back whole; retain nothing."""

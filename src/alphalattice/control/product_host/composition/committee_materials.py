@@ -17,6 +17,7 @@ import numpy as np
 
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
 from alphalattice.protocols.actor_execution.bundles import moment_text as when
+from alphalattice.protocols.research_authoring.contracts import AuthoringError
 
 AGENDA_LIMIT: Final = 12
 AGENDA_RANKING: Final = "Affected holding weight, then adverse count, then original alias."
@@ -238,6 +239,23 @@ _FACTS: Final = {
         "{c} matured return by rank: top fifth {top:.2%}, bottom {bottom:.2%}.",
     ),
     "shared": ("ALPHA.bet", "publication", "Held by two or more components: {shared}."),
+    "study": (
+        "ALPHA.strength",
+        "study",
+        "Study {task}, candidate {candidate}: mean rank IC {ic}, ICIR {icir}; out of sample in "
+        "each of {n} walk-forward folds, positive in {positive}: {folds}; pooled out-of-sample "
+        "R2 {r2}. In-sample and decay reads: none sealed.",
+    ),
+    "study_weak": (
+        "ALPHA.strength",
+        "study",
+        "Weak evidence: walk-forward folds {reversed} reverse the sign of the mean rank IC.",
+    ),
+    "study_unread": (
+        "ALPHA.strength",
+        "study",
+        "Not available: the book's study cannot be read: {reason}.",
+    ),
     "risk": ("RISK.decomposition", "date_risk", "{view}"),
     "liquidity": (
         "RISK.liquidity",
@@ -400,6 +418,7 @@ def facts(
     """
     view = _book(readback, held)
     said = [*_read(_pm_values, readback, view), *_read(_alpha_values, held, view)]
+    said += _read(_study_values, readback.get("study"))
     said += _read(_delay, readback.get("entry_night"), held) or [("delay_absent", {})]
     said += _read(_risk_values, readback, held, view)
     said += _read(_cro_values, readback, evidence, held, view)
@@ -497,6 +516,54 @@ def entry_night(
         "weights": entered,
         "moves": moves,
     }
+
+
+def study_evidence(selected: Any, report: Any) -> dict[str, Any]:
+    """The study a selected book was drawn from, as its sealed records hold it: the candidate's
+    mean rank IC and ICIR, each walk-forward fold's rank IC and the pooled out-of-sample R2,
+    from the development report its owner reads (`report(task, candidate, program)`) for the
+    book's own Program, and never recomputed. A study whose Program is not the book's, or whose
+    record cannot be read, is named by its reason as an absence, never read as a zero; a value
+    its report marks unavailable stays None."""
+    task, candidate = str(selected.alpha_task_id), selected.selection.candidate_id
+    named = {"task": task, "candidate": candidate}
+    try:
+        sealed = report(selected.alpha_task_id, candidate, selected.alpha_program_hash)
+    except AuthoringError as error:  # the owner's refusal, by its code
+        return named | {"unread": f"study {task}: {error}"}
+    except (OSError, LookupError, TypeError, ValueError) as error:
+        return named | {"unread": f"study {task}'s sealed report: {type(error).__name__}"}
+    metrics = sealed.metrics  # the owner bound the report to its study's batch and receipt
+    if metrics is None:
+        return named | {"unread": f"study {task}'s report seals no metrics"}
+    return named | {
+        "rank_ic": metrics.rank_ic_mean.value,
+        "icir": metrics.icir.value,
+        "oos_r2": metrics.zero_relative_oos_r2.value,
+        "folds": [fold.rank_ic.value for fold in metrics.fold_metrics],
+    }
+
+
+def _shown(value: float | None) -> str:
+    """A sealed value in the floor's words: unavailable where its record marks it so."""
+    return "not available" if value is None else f"{value:+.3f}"
+
+
+def _study_values(study: Mapping[str, Any] | None) -> Said:
+    """The book's study beside the rank curve: none for a book no study chose, so its facts are
+    the installed book's; a reversing fold is named as weak evidence."""
+    if study is None:
+        return []
+    if "unread" in study:
+        return [("study_unread", dict(reason=study["unread"]))]
+    ic, folds = study["rank_ic"], study["folds"]
+    known = [(n, v) for n, v in enumerate(folds, 1) if v is not None]
+    reversed_ = [n for n, v in known if ic is not None and v * ic < 0]
+    values = dict(task=study["task"], candidate=study["candidate"], ic=_shown(ic), n=len(folds))
+    values |= dict(icir=_shown(study["icir"]), r2=_shown(study["oos_r2"]))
+    values |= dict(positive=sum(v > 0 for _, v in known), folds=_listed(map(_shown, folds)))
+    weak = dict(reversed=_listed(map(str, reversed_))) if reversed_ else None
+    return [("study", values), ("study_weak", weak)]
 
 
 DELAY_LARGEST: Final = 3

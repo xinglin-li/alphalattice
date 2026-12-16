@@ -3578,23 +3578,7 @@ class ResearchExperimentApplication:
                     )
                 ),
             }
-        evidence = self._stored_evidence(plan)
-        final = next(
-            v
-            for v in self.session.task_control_registry.work_items(task_id)
-            if v.stage_id == STAGES[-1]
-        )
-        if (
-            not final.evidence
-            or final.evidence[0].content_hash != evidence.evidence_hash
-            or evidence.program_hash != plan.program.program_hash
-            or evidence.kind != plan.program.kind
-            or evidence.desk_program_hash != plan.program.desk_program_hash
-            or evidence.method_binding_hash != plan.program.method_binding_hash
-            or evidence.authority_hash != plan.authority.authority_hash
-        ):
-            raise AuthoringError("research_experiment.publication_evidence_mismatch")
-        output = confined(self.session.workspace, plan.document["experiment"]["output_workspace"])
+        evidence, output = self._published(task_id, plan)
         body: dict[str, Any] = {
             "status": "EXPERIMENT_SUMMARY",
             "task_id": str(task_id),
@@ -3640,6 +3624,54 @@ class ResearchExperimentApplication:
             if plan.alpha_source is not None:
                 body["alpha_source"] = plan.alpha_source.model_dump(mode="json")
         return body
+
+    def candidate_report(
+        self, task_id: UUID, candidate_id: str, program_hash: str
+    ) -> AlphaCandidateDevelopmentReport:
+        """A development study's candidate report, read through the receipt reader its summary
+        reads, for the Program the caller holds: a Task whose Program is another is refused as
+        its publication evidence mismatch; a study that has not succeeded, or that seals no
+        development report (a qualification or a model training study), is refused by name."""
+        from ....investment.alpha_research.experiments.development_evidence import (  # lazy: on use
+            AlphaDevelopmentReceiptReader,
+        )
+
+        task = self.session.task_control_registry.task(task_id)
+        plan, _actor = self._of(task)
+        if (
+            plan.program.kind != ALPHA_EXPERIMENT_KIND
+            or task.lifecycle is not TaskLifecycle.SUCCEEDED
+        ):
+            raise AuthoringError("research_experiment.summary_kind_not_installed")
+        if plan.qualification_family is not None or plan.model_training_source is not None:
+            raise AuthoringError("research_experiment.summary_kind_not_installed")
+        if plan.program.program_hash != program_hash:
+            raise AuthoringError("research_experiment.publication_evidence_mismatch")
+        evidence, output = self._published(task_id, plan)
+        reader = AlphaDevelopmentReceiptReader(output / "alpha-development")
+        return reader.candidate_report(evidence, candidate_id)
+
+    def _published(self, task_id: UUID, plan: ExperimentPlan) -> tuple[Any, Path]:
+        """A succeeded study's stored evidence, bound to its final work item and its Program,
+        and its output folder confined to the workspace."""
+        evidence = self._stored_evidence(plan)
+        final = next(
+            v
+            for v in self.session.task_control_registry.work_items(task_id)
+            if v.stage_id == STAGES[-1]
+        )
+        if (
+            not final.evidence
+            or final.evidence[0].content_hash != evidence.evidence_hash
+            or evidence.program_hash != plan.program.program_hash
+            or evidence.kind != plan.program.kind
+            or evidence.desk_program_hash != plan.program.desk_program_hash
+            or evidence.method_binding_hash != plan.program.method_binding_hash
+            or evidence.authority_hash != plan.authority.authority_hash
+        ):
+            raise AuthoringError("research_experiment.publication_evidence_mismatch")
+        output = confined(self.session.workspace, plan.document["experiment"]["output_workspace"])
+        return evidence, output
 
     def _readback(
         self,
@@ -4853,6 +4885,9 @@ if TYPE_CHECKING:
     )
     from alphalattice.foundation.feature_engine.panels.development_input import (
         ResolvedDevelopmentFeatureInput,
+    )
+    from alphalattice.investment.alpha_research.experiments.development_contracts import (
+        AlphaCandidateDevelopmentReport,
     )
     from alphalattice.investment.alpha_research.experiments.development_evidence import (
         AlphaDevelopmentVerifiedGraph,

@@ -2864,3 +2864,107 @@ def test_each_committee_fact_holds_to_its_own_data() -> None:
             assert "H1 ONE 2.5" in seen["text"] and "ADV20 unavailable: H2 TWO." in seen["text"]
         else:
             assert seen == absent
+
+
+@pytest.mark.proves("product_host.the_alpha_strength_reads_its_books_study")
+@pytest.mark.parametrize(
+    ("folds", "says"),
+    [
+        ((0.05, 0.02, 0.03), ["mean rank IC +0.040, ICIR +0.500", "positive in 3: +0.050, +0.020"]),
+        ((0.09, -0.02, 0.05), ["positive in 2", "Weak evidence: walk-forward folds 2 reverse"]),
+        (None, []),  # an installed book: no study, the strength facts unchanged
+        ((), ["Not available: the book's study cannot be read: study 00000000"]),
+    ],
+    ids=["agreeing", "reversing", "no-study", "unreadable"],
+)
+def test_the_alpha_strength_reads_the_books_study_or_names_why_not(
+    monkeypatch: pytest.MonkeyPatch, folds: Any, says: list[str]
+) -> None:
+    """From the publication's own checkpoint to the facts: its study's mean rank IC, folds and
+    out-of-sample R2 as its owner reads them; a reversing fold named weak; no study leaves the
+    installed book's facts as they were; an unreadable record is named."""
+
+    def value(number: float | None) -> SimpleNamespace:
+        return SimpleNamespace(value=number)
+
+    def report(_task: UUID, candidate: str, _program: str) -> Any:  # the Alpha owner's read
+        if not folds:
+            raise AuthoringError("alpha_research.development_receipt_report_unavailable")
+        metrics = SimpleNamespace(
+            rank_ic_mean=value(0.04),
+            icir=value(0.5),
+            zero_relative_oos_r2=value(None),
+            fold_metrics=[SimpleNamespace(rank_ic=value(v)) for v in folds],
+        )
+        return SimpleNamespace(candidate_id=candidate, metrics=metrics)
+
+    owners = SimpleNamespace(experiments=SimpleNamespace(candidate_report=report))
+    selects = folds is not None
+    book = (str(UUID(int=7)), "p", "alpha-candidate-0123456789abcdef")
+    added = _study_strength(_studied(monkeypatch, owners, *book, selects=selects))
+    assert all(said in added for said in says), added
+    assert ("pooled out-of-sample R2 not available" in added) == bool(folds)
+
+
+@pytest.mark.proves("product_host.the_alpha_strength_reads_its_books_study")
+def test_the_alpha_strength_reads_a_sealed_study_by_its_books_own_task_and_program(
+    sampled_alpha_case: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A real completed Alpha study, resolved on a live Host by the Task and Program the book's
+    checkpoint names: the facts show its recorded rank IC and pooled out-of-sample R2, and the
+    same Task under another Program reads as an absence by the owner's mismatch."""
+    from tests.researcher_methodology_surface.factor_web_support import _session
+
+    case, sampled = sampled_alpha_case
+    recorded = sampled["report"]["result"]["candidates"][0]
+    program = sampled["report"]["program"]["program_hash"]
+    with _session(case[0]) as live:
+        book = (sampled["task_id"], program, recorded["candidate_id"])
+        study = _studied(monkeypatch, live.operations, *book)
+        other = _studied(monkeypatch, live.operations, book[0], "b" * 64, book[2])
+    assert other["unread"].endswith("research_experiment.publication_evidence_mismatch")
+    added, shown = _study_strength(study), committee_materials._shown
+    assert f"mean rank IC {shown(recorded['mean_rank_ic'])}" in added, added
+    assert f"pooled out-of-sample R2 {shown(recorded['pooled_oos_r2'])}" in added, added
+
+
+def _studied(
+    monkeypatch: pytest.MonkeyPatch,
+    owners: Any,
+    task: str,
+    program: str,
+    candidate: str,
+    *,
+    selects: bool = True,
+) -> Any:
+    """``_study`` on a publication whose sealed checkpoint selects ``task`` for ``program``."""
+    from alphalattice.control.product_host.composition.portfolio_operations_installs import (
+        PortfolioOperationsInstalls,
+    )
+
+    chosen = SimpleNamespace(candidate_id=candidate)
+    selected = SimpleNamespace(
+        alpha_task_id=UUID(task), alpha_program_hash=program, selection=chosen
+    )
+    checkpoint = SimpleNamespace(selected_book=selected if selects else None)
+    read = {"sealed-checkpoint": checkpoint}.__getitem__
+    store = SimpleNamespace(load_decision_checkpoint=read)
+    live = not isinstance(owners, SimpleNamespace)  # a live Host builds its owner on first use
+    name = "_research_updates" if live else "research_updates"
+    updates = SimpleNamespace(updates=SimpleNamespace(store=store))
+    monkeypatch.setattr(owners, name, updates, raising=live)
+    published = {"publication": {"checkpoint_hash": "sealed-checkpoint"}}
+    return PortfolioOperationsInstalls._study(owners, published)
+
+
+def _study_strength(study: Any) -> str:
+    """The ALPHA strength facts a study adds, the installed book's own kept after them."""
+
+    def strength(readback: dict[str, Any]) -> list[str]:
+        facts = committee_materials.facts(readback, {}, [])
+        assert fact_findings(facts) == []
+        return [f["text"] for f in facts if f["question"] == "ALPHA.strength"]
+
+    read, installed = strength({"study": study}), strength({})
+    assert read[len(read) - len(installed) :] == installed  # the installed book's, kept
+    return " ".join(read[: len(read) - len(installed)])

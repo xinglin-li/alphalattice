@@ -1854,6 +1854,13 @@
       "size_contract": "nightly_only"
     },
     {
+      "pattern": "tests/integration/product_host/test_committee.py::test_the_alpha_strength_reads_a_sealed_study_by_its_books_own_task_and_program*",
+      "owner": "tests.portfolio_strategy_lab",
+      "reason": "Reads a real completed Alpha study (sampled_alpha_case) through a live Host by its Task and Program; the row's own Host and two reads take 3.25 s, and the shared Factor and Alpha study chain it needs builds in about 98 to 210 s.",
+      "size_contract": "nightly_only",
+      "admitted": "2026-12-16: at the commit stage on Windows it measured 215.5 s and 346 MB temp, over the 30 s Medium admission; it joins the other sampled-study cases in the nightly, and the four stand-in rows of the same requirement stay at commit."
+    },
+    {
       "pattern": "tests/integration/product_host/test_promotion_next_step.py::test_portfolio_promotion_keeps_its_upstream_stop_and_exact_recovery*",
       "owner": "tests.researcher_methodology_surface",
       "reason": "At Factor scale (real_workspace.FACTOR_SCALE), whose walk-forward policy needs about seven years of a 120-listing universe for 756 training, three 252-session folds and a holdout: publishes a real Portfolio study, promotes its Alpha and verifies blocked upstream recovery.",
@@ -2395,6 +2402,11 @@
       "budget": "pyramid:task_control",
       "value": "90/113 -> 93/116",
       "admitted": "2026-12-11: admitted, task_control's integration share rising 90/113 -> 93/116 for the Daily's lease handoff holders: the Host follower, a stop while a Task is parked, and no item in flight each need the Host's dispatcher, runner and DuckDB Task registry, with no task_control integration test able to move down."
+    },
+    {
+      "budget": "large:tests/integration/product_host/test_committee.py::test_the_alpha_strength_reads_a_sealed_study_by_its_books_own_task_and_program*",
+      "value": 900,
+      "admitted": "2026-12-16: registered nightly-only beside the other sampled-study cases, as the sealed case must resolve a real Alpha study's Task through a live Host; it took 215.5 s at the commit stage and 102 s solo, and as a Large test it is killed only as hung, at 900 s."
     }
   ],
   "note": "Pytest-timeout enforces setup, call and teardown together at a size's hang guard (limits: Bazel's small 60, medium 300 and large 900 s), which kills a test only as hung; a size's speed is its admission limit, judged solo and reported, never a kill under load. Large declarations form a shrink-only list. Every test budget (a size limit, an admission limit, the growth floor, a Large timeout) only falls; a raised or added one carries a budget_admissions row with its value and a dated decision. Resource confinement is a separate boundary.",

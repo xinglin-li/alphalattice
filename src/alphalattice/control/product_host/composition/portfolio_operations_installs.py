@@ -11,7 +11,10 @@ from typing import (
 )
 from uuid import UUID
 
-from alphalattice.control.product_host.composition.committee_materials import entry_night
+from alphalattice.control.product_host.composition.committee_materials import (
+    entry_night,
+    study_evidence,
+)
 from alphalattice.control.product_host.composition.plain_refusals import (
     explain,
     refused,
@@ -456,6 +459,7 @@ class PortfolioOperationsInstalls(_PortfolioOperationsCore):
         )
         if night:
             readback = readback | {"entry_night": self._entry_night(readback)}
+            readback |= {"study": self._study(readback)}
             settings = self.automation.settings() if self.automation is not None else None
             package = readback.get("strategy_package_id")
             if (
@@ -465,6 +469,23 @@ class PortfolioOperationsInstalls(_PortfolioOperationsCore):
             ):
                 readback["declared_capital_usd"] = capital
         return readback, evidence
+
+    def _study(self, readback: dict[str, Any]) -> dict[str, Any] | None:
+        """The study the book was selected from, read from its sealed records through the
+        publication's own decision checkpoint; None for a book no study chose (an installed
+        strategy), and a checkpoint that cannot be read named, never taken for no study."""
+        updates, sealed = self.research_updates, readback["publication"].get("checkpoint_hash")
+        try:
+            if updates is None:
+                raise LookupError(sealed)
+            checkpoint = updates.updates.store.load_decision_checkpoint(sealed)
+        except (OSError, LookupError, TypeError, ValueError):
+            return {"unread": "the book's decision checkpoint"}
+        selected = checkpoint.selected_book
+        if selected is None:
+            return None
+        study: dict[str, Any] = study_evidence(selected, self.experiments.candidate_report)
+        return study
 
     def _entry_night(self, readback: dict[str, Any]) -> dict[str, Any] | None:
         """The entered book's night, from the snapshot its entry was decided on; None where the

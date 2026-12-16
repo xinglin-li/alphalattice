@@ -1,0 +1,41 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "alpha_research.model_lifecycle_replay",
+   "predecessor": "blake3:aea69619d8adf2d8334c7544cc8b82d970d609db4434b718ed030f2f71b449f9",
+   "successor": "blake3:8095a59816c45dcaa382c2e9097268d258669da718bc98e1046df46a7dda972b",
+   "change": "The committee now reads the evidence of the study a book came from",
+   "reason": "An Alpha study's receipt reader reads one candidate's sealed report through the receipt and batch its summary binds, for the Program the caller holds; the fresh development replay reads every record equal."
+  },
+  {
+   "role": "product_host.research_strategy_preparation",
+   "predecessor": "blake3:307a21870466b66024a17adf6ef159a269cf15b833943a2b5caf04dbf5bfd4f7",
+   "successor": "blake3:9b129f3e2698769998e341bc20a5f9fbf4d4b62da9314d4ee8e9cd8aeb1d0f83",
+   "change": "The committee now reads the evidence of the study a book came from",
+   "reason": "An Alpha study's receipt reader reads one candidate's sealed report through the receipt and batch its summary binds, for the Program the caller holds; the fresh development replay reads every record equal."
+  },
+  {
+   "role": "research_experiment.alpha.model-development.implementation",
+   "predecessor": "blake3:e2f829eb83ab10c816249c63c2f9f36c85e19237ee6c67be3c80241162625374",
+   "successor": "blake3:577038b5907be5958f2da14be907f97e515245f451763fd2502442e8cbb04ad8",
+   "change": "The committee now reads the evidence of the study a book came from",
+   "reason": "An Alpha study's receipt reader reads one candidate's sealed report through the receipt and batch its summary binds, for the Program the caller holds; the fresh development replay reads every record equal."
+  },
+  {
+   "role": "research_experiment.alpha.model-development.lifecycle.implementation",
+   "predecessor": "blake3:e2f829eb83ab10c816249c63c2f9f36c85e19237ee6c67be3c80241162625374",
+   "successor": "blake3:577038b5907be5958f2da14be907f97e515245f451763fd2502442e8cbb04ad8",
+   "change": "The committee now reads the evidence of the study a book came from",
+   "reason": "An Alpha study's receipt reader reads one candidate's sealed report through the receipt and batch its summary binds, for the Program the caller holds; the fresh development replay reads every record equal."
+  },
+  {
+   "role": "research_experiment.portfolio.policy-development.implementation",
+   "predecessor": "blake3:6711fa5f735b0141a64fc3bbde77c6bdeb59637aac722f7d5fe1a5579a99b517",
+   "successor": "blake3:2bc99abaf3a2be6dc76a9813a71a8d88fd90104804c83162ef324c3d59c1a570",
+   "change": "The committee now reads the evidence of the study a book came from",
+   "reason": "An Alpha study's receipt reader reads one candidate's sealed report through the receipt and batch its summary binds, for the Program the caller holds; the fresh development replay reads every record equal."
+  }
+ ]
+}
