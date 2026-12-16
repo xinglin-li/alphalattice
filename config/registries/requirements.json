@@ -2267,6 +2267,18 @@
       "seconds": 2,
       "lower_layer": "The installed client's redirect implementation must call the guard before each native transport request, which a unit test of the guard cannot show."
     },
+    "evaluation.a_bar_plant_outside_its_book_is_refused": {
+      "description": "A seeded scenario's bar plant whose listing its update's book does not enter under its issuer, or whose sessions miss the book's night or dates, is refused by name.",
+      "owner": "devtools.evaluation",
+      "layer": "unit",
+      "seconds": 1
+    },
+    "evaluation.a_bar_plant_serves_its_bars_and_joins_the_key": {
+      "description": "A bar plant is served over the sealed night without changing it, and joins the seeded grade's run copy of its key as a COMMITTEE served bar.",
+      "owner": "devtools.evaluation",
+      "layer": "unit",
+      "seconds": 1
+    },
     "evaluation.a_fault_walk_grades_a_stop_by_its_bound_and_its_resume": {
       "description": "The fault walk passes a Host stop only inside a running stage, ended by its own stop within the bound, with the Task resumed by a second execution.",
       "owner": "devtools.evaluation",
@@ -2357,6 +2369,13 @@
       "owner": "devtools.evaluation",
       "layer": "unit",
       "seconds": 1
+    },
+    "evaluation.a_seeded_host_serves_a_bar_plant": {
+      "description": "A seeded Host serves a scenario's bar plant to the committee's night read as the overnight gap its delay fact names with the issuer.",
+      "lower_layer": "The plant is proved where the Host's own committee materials read the night, which the unit layer may not import.",
+      "owner": "devtools.evaluation",
+      "layer": "integration",
+      "seconds": 2
     },
     "evaluation.a_seeded_key_names_each_served_plant": {
       "description": "A seeded scenario reads one delivery for each of P-A, P-C and P-M, refusing a missing label, a repeated plant id or a key unlike its served plants.",
