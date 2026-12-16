@@ -29,7 +29,7 @@ from alphalattice.control.product_host.maintenance.signals import (
     MaintenanceBackgroundHost,
     MaintenanceWakeController,
 )
-from alphalattice.control.product_host.publication.goals import sessions_of
+from alphalattice.control.product_host.publication.goals import first_use_review_road, sessions_of
 from alphalattice.control.workspace_runtime.content_store import CommittedIndex, CommittedKind
 from alphalattice.foundation.causal_outcomes.execution.readers import planned_local_qa_schedule
 from alphalattice.interface.local_application.cli_contract import (
@@ -735,7 +735,7 @@ def first_update(
         if live is not None:
             try:
                 road = (
-                    _goal_road(host, live.goal_id)
+                    first_use_review_road(host.goals.store.attributed(live.goal_id))
                     if held
                     else _review_road(host, activated, live.goal_id)
                 )
@@ -811,13 +811,6 @@ def _held_until(
         held["bundle_directory"] = str(folder)
     host.goals.store.attribute(live.goal_id, {"held_update": held})
     return {**plan, "held_until": at.isoformat(), "reading": dated.get("reading")}
-
-
-def _goal_road(host: _Host, goal_id: UUID) -> str | None:
-    """The review road the first use's goal already started, which a held update is handed."""
-    entries = host.goals.store.attributed(goal_id)
-    named = [str(e["review_road"]) for e in entries if "review_road" in e]
-    return named[-1] if named else None
 
 
 def _review_road(host: _Host, activated: dict[str, object], goal_id: UUID) -> str | None:

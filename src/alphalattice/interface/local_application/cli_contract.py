@@ -82,6 +82,8 @@ from alphalattice.kernel.door import cli_answer
 if TYPE_CHECKING:
     from argparse import ArgumentParser
 
+    from alphalattice.interface.local_application.questions import AnalystReadLimit
+
 
 def _schema_branches(
     spec: Mapping[str, Any], definitions: Mapping[str, Any]
@@ -304,6 +306,7 @@ class RequestProvenance:
     delegation: str | None = None
     relayed: bool = False
     analyst_dispatch: bool = False
+    analyst_read_limit: AnalystReadLimit | None = None
 
     def subject(self) -> dict[str, str]:
         """The references an activity row records for this request."""

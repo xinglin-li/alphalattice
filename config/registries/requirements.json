@@ -3138,6 +3138,12 @@
       "seconds": 20,
       "lower_layer": "The id is issued by a served Host's decision store when it offers the question, and the relay is checked against the agent session's binding; a unit test has neither."
     },
+    "local_application.analyst_consent_covers_the_issued_review_bounds": {
+      "description": "An Analyst subagent answer covers its own review up to the bundle and estimated time limits shown in the issued question.",
+      "owner": "alphalattice.interface.local_application",
+      "layer": "unit",
+      "seconds": 1
+    },
     "local_application.at_most_three_analysts": {
       "description": "A review dispatches one fresh Analyst per pack of whole bundles in order, packed into the fewest packs its working context holds, with at most three active at once and each answer submitted by its own route.",
       "owner": "alphalattice.interface.local_application",

@@ -7,6 +7,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from alphalattice.interface.local_application.questions import AnalystReadLimit
 from alphalattice.interface.local_application.review_evidence import analyst_bundle_actions
 from alphalattice.protocols.actor_execution.bundles import (
     ANALYST_ANSWER_ROOM,
@@ -79,3 +80,22 @@ def test_r22s_bundles_pack_whole_into_five_analysts() -> None:
     # A brief too large for any pack is its own, never dropped.
     assert pack_analyst_briefs((ANALYST_PACK_ROOM, 1)) == ((0,), (1,))
     assert pack_analyst_briefs(()) == ()
+
+
+@pytest.mark.proves("local_application.analyst_consent_covers_the_issued_review_bounds")
+@pytest.mark.parametrize(
+    ("review", "bundles", "minutes", "changes"),
+    [
+        pytest.param("this-review", 12, 6, (), id="same"),
+        pytest.param("this-review", 8, 4, (), id="smaller"),
+        pytest.param("this-review", 13, 5, ("bundle count",), id="larger-count"),
+        pytest.param("this-review", 11, 7, ("estimated reading time",), id="larger-cost"),
+        pytest.param("other-review", 12, 6, ("review",), id="other-review"),
+    ],
+)
+def test_analyst_consent_covers_refinements_inside_both_issued_limits(
+    review: str, bundles: int, minutes: int, changes: tuple[str, ...]
+) -> None:
+    """Only the same review within both limits uses the saved Analyst consent."""
+    issued = AnalystReadLimit("this-review", 12, 6)
+    assert issued.exceeded_by(AnalystReadLimit(review, bundles, minutes)) == changes

@@ -885,7 +885,16 @@ class Roads:
                 if (choice := question.get("choice")) is not None:
                     reading = (choice, question["analyst_reads_bundles"])
                 elif goal_id := state.requester.get("goal_id"):
-                    reading = self.operations.goals.first_use_analyst_reading(UUID(goal_id))
+                    pending = self.operations.goals.store.decisions.question_by_id(
+                        question_id, "ANALYST_READS", settled=False
+                    )
+                    reading = (
+                        self.operations.goals.first_use_analyst_reading(
+                            UUID(goal_id), state.road_id, pending[1]
+                        )
+                        if pending is not None
+                        else None
+                    )
                 else:
                     reading = None
                 if reading is not None:

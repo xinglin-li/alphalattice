@@ -150,6 +150,11 @@ def _metadata(value: Goal) -> dict[str, object]:
     }
 
 
+def first_use_review_road(entries: tuple[dict[str, object], ...]) -> str | None:
+    """The review road the Host recorded for this first use at activation."""
+    return next((str(e["review_road"]) for e in reversed(entries) if "review_road" in e), None)
+
+
 def sessions_of(entries: Iterable[Mapping[str, object]]) -> list[dict[str, str]]:
     """The agent sessions a goal's record names, each once, by vendor and session.
 

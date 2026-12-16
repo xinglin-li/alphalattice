@@ -41,6 +41,7 @@ from alphalattice.interface.local_application.portfolio_research import (
 from alphalattice.interface.local_application.questions import (
     ANALYST_READS_QUESTION,
     ANALYST_SESSION_BYTES,
+    analyst_subagent_minutes,
     person_question,
     relayed_question,
 )
@@ -123,11 +124,16 @@ DAILY_NETWORK_RELAY: Final = tuple(
 Each names its question's code, so the Host records the answer as that question's."""
 
 FIRST_USE_ANALYST_BUNDLES: Final = 512
-"""The Analyst bundles a first use's answer on who reads covers: as many as one Evidence run
-prepares (`RUN_UNIT_LIMIT`), so its review never stops to ask again for a larger set."""
+"""The bundle ceiling shown in the opening, equal to one Evidence run's unit limit."""
 _ANALYST_ASK: Final = catalog_words()["first_use.analyst_reads_ask"]
-FIRST_USE_ANALYST_ASK: Final = _ANALYST_ASK["en"].format(bundles=FIRST_USE_ANALYST_BUNDLES)
-"""Who reads the review's Analyst bundles, with the standing scope the relay records."""
+FIRST_USE_ANALYST_MINUTES: Final = analyst_subagent_minutes(FIRST_USE_ANALYST_BUNDLES * 150_000)
+"""The opening estimates 150,000 bytes per bundle before the review prepares its actual files."""
+_FIRST_USE_ANALYST_LIMITS = {
+    "bundles": FIRST_USE_ANALYST_BUNDLES,
+    "minutes": FIRST_USE_ANALYST_MINUTES,
+}
+FIRST_USE_ANALYST_ASK: Final = _ANALYST_ASK["en"].format(**_FIRST_USE_ANALYST_LIMITS)
+"""Who reads this first-use review, with the bundle and time limits the relay records."""
 FIRST_USE_ANALYST_RELAY: Final = (
     *("analyst-reads", "set", "--mode", "<SUBAGENTS or IN_SESSION>"),
     *("--bundles", str(FIRST_USE_ANALYST_BUNDLES), "--person-said", "<their words>"),
@@ -141,8 +147,10 @@ def first_use_analyst_question() -> dict[str, Any]:
     question, for every bundle its review can hand out."""
     return person_question(ANALYST_READS_QUESTION) | {
         "analyst_reads_bundles": FIRST_USE_ANALYST_BUNDLES,
+        "analyst_reads_estimated_minutes": FIRST_USE_ANALYST_MINUTES,
+        "first_use_analyst_question": True,
         "words": FIRST_USE_ANALYST_ASK,
-        "words_zh": _ANALYST_ASK["zh-CN"].format(bundles=FIRST_USE_ANALYST_BUNDLES),
+        "words_zh": _ANALYST_ASK["zh-CN"].format(**_FIRST_USE_ANALYST_LIMITS),
     }
 
 

@@ -112,12 +112,28 @@ def _run(service: Any, wait_seconds: int = 20, **fields: Any) -> dict[str, Any]:
 
 
 def _sub_agents_read(service: Any) -> None:
-    """The person's standing choice that sub-agents read the Analysts' bundles."""
-    choice = PortfolioResearchOperationRequest(
-        operation="ANALYST_READS_SET", analyst_reads_mode="SUBAGENTS", analyst_reads_bundles=8
+    """Seed a scoped answer as each fixture road is approved, before its walk starts."""
+    from alphalattice.control.product_host.composition.evidence_review_bundles import (
+        set_analyst_reads,
     )
-    answer = service.session.operations.execute(choice, caller="HUMAN")
-    assert answer["status"] != "REFUSED", answer
+    from alphalattice.interface.local_application.questions import AnalystReadLimit
+
+    ledger = service.session.operations.roads.ledger
+    approve = ledger.approve
+
+    def approved(*args: Any, **kwargs: Any) -> str:
+        road_id = approve(*args, **kwargs)
+        if kwargs.get("road_id") is None:
+            set_analyst_reads(
+                service.session.workspace,
+                mode="SUBAGENTS",
+                bundles=8,
+                relayed_by=None,
+                issued=AnalystReadLimit(f"road:{road_id}", 8, 60),
+            )
+        return road_id
+
+    ledger.approve = approved
 
 
 def _place(service: Any, *parts: str) -> Path:
@@ -1464,6 +1480,11 @@ def test_a_literal_follower_drives_a_first_day_review_to_its_publication(
         assert bool(standing) is opening
         road = {**_inputs(service, "follower-analysts"), "wait_seconds": 20}
         answer = _sent(service, "ROAD_RUN", road)  # the approval `strategy-book review` sends
+        if standing:
+            # The first-use activation records the road it approved on this goal.
+            service.session.operations.goals.store.attribute(
+                UUID(goal["goal_id"]), {"review_road": answer["road_id"]}
+            )
         seen: list[tuple[Any, ...]] = []
         for _turn in range(12):
             held = (answer["status"], answer.get("checkpoint_seq"), answer.get("step"))

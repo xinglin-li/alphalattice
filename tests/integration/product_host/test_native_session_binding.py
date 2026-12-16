@@ -881,26 +881,41 @@ def test_only_a_person_turns_usage_reading_off_and_then_nothing_is_read(
     assert set(fitting["choices"]) == {"IN_SESSION", "SUBAGENTS"}
     assert set(question["choices"]) == {"SUBAGENTS"}
 
+    from alphalattice.interface.local_application.questions import offered_question
+
     def decisions(kind: str) -> list[tuple[dict, str | None]]:
         with closing(connect(live.operations.goals.store.decisions.path)) as connection:
             rows = connection.execute(
-                "SELECT request, answer FROM decision WHERE kind = ? AND operation = ?",
+                "SELECT id, request, answer FROM decision WHERE kind = ? AND operation = ?",
                 (kind, "ANALYST_READS" if kind == "question" else "ANALYST_READS_SET"),
             )
-            return [(json.loads(payload), answer) for payload, answer in rows]
+            return [
+                (
+                    offered_question(json.loads(payload), qid)
+                    if kind == "question"
+                    else json.loads(payload),
+                    answer,
+                )
+                for qid, payload, answer in rows
+            ]
 
     pending = [
         (stored, answer)
         for stored, answer in decisions("question")
         if stored["words"] == question["words"]
     ]
-    assert pending == [(question, None)], decisions("question")
-    assert question["words"] in large["ask_now"] and "later reviews" in question["words"]
+    assert len(pending) == 1, pending
+    assert pending[0][0]["analyst_review"] == question["analyst_review"] and pending[0][1] is None
+    assert question["words"] in large["ask_now"] and "Subagents take about" in question["words"]
     another_review = client.request(
         {"operation": "ANALYST_READS", "bundle_directory": str(analysts.with_name("other-review"))}
     )
     assert another_review["status"] == "ANALYST_READS", another_review
     assert "pending_analyst_reads" not in another_review
+    other_offer = {**offered, "bundle_directory": str(analysts.with_name("other-review"))}
+    other = client.request({**other_offer, "analyst_reads_bytes": 300_001})["person_questions"][0]
+    assert other["words"] == question["words"]
+    assert other.get("question_id") and other["question_id"] != question.get("question_id")
     run = _session_cli(monkeypatch, capsys)
     code, continued = run(
         "--workspace",
@@ -921,7 +936,12 @@ def test_only_a_person_turns_usage_reading_off_and_then_nothing_is_read(
     assert command[command.index("--asked") + 1] == question["words"]
 
     def relay(
-        mode: str, words: str, *, bundles: str = "3", said: str = "Yes, use subagents."
+        mode: str,
+        words: str,
+        *,
+        bundles: str = "3",
+        said: str = "Yes, use subagents.",
+        qid: str | None = None,
     ) -> tuple[int, dict]:
         arguments = command.copy()
         for flag, value in (
@@ -931,7 +951,16 @@ def test_only_a_person_turns_usage_reading_off_and_then_nothing_is_read(
             ("--person-said", said),
         ):
             arguments[arguments.index(flag) + 1] = value
+        if qid is not None:
+            arguments[arguments.index("--question-id") + 1] = qid
         return run("--workspace", str(live.workspace), *arguments, session="analyst-lead")
+
+    unnamed = command.index("--question-id")
+    arguments = command[:unnamed] + command[unnamed + 2 :]
+    arguments[arguments.index("--person-said") + 1] = "Yes, use subagents."
+    code, refused = run("--workspace", str(live.workspace), *arguments, session="analyst-lead")
+    assert code == 2
+    assert refused["failure_code"] == "person_confirmation.analyst_offer_changed"
 
     for rejected in (
         relay("IN_SESSION", question["words"]),
@@ -947,7 +976,11 @@ def test_only_a_person_turns_usage_reading_off_and_then_nothing_is_read(
     assert code == 0, accepted
     ((record, words),) = decisions("confirmation")
     assert (record["question"], words) == (question["words"], "Yes, use subagents.")
-    assert (question, words) in decisions("question")
+    question_rows = decisions("question")
+    assert (question, words) in question_rows
+    assert (other, None) in question_rows
+    other_again = client.request({**other_offer, "analyst_reads_bytes": 300_001})
+    assert other_again["person_questions"][0]["analyst_reads_changes"] == ["review"]
     reading = client.request({"operation": "ANALYST_READS"})
     assert (reading["analyst_reads"], reading["answered_for"]) == ("SUBAGENTS", 3)
     assert "pending_analyst_reads" not in reading
@@ -997,7 +1030,9 @@ def test_only_a_person_turns_usage_reading_off_and_then_nothing_is_read(
     said = "Yes, read these in this session."
     with ThreadPoolExecutor(max_workers=1) as executor:
         newer = executor.submit(read_larger_offer)
-        code, accepted = relay("IN_SESSION", fitting["words"], bundles="4", said=said)
+        code, accepted = relay(
+            "IN_SESSION", fitting["words"], bundles="4", said=said, qid=fitting["question_id"]
+        )
         large = newer.result(timeout=15)
     assert code == 0, accepted
     assert (fitting, said) in before_replacement, before_replacement

@@ -182,7 +182,9 @@ def test_a_reopened_first_use_only_asks_while_the_daily_answer_is_missing(
     answered = app.operate(request, "HUMAN")
     assert answered["status"] == "REUSED_EXACT" and not answered.get("person_questions")
     # Another goal's opening, and its reuse, neither ask who reads nor read the standing answer.
-    monkeypatch.setattr(evidence_review_bundles, "analyst_reads", lambda _: pytest.fail("read"))
+    monkeypatch.setattr(
+        evidence_review_bundles, "analyst_reading_record", lambda _: pytest.fail("read")
+    )
     research = Request(operation="GOAL_OPEN", goal_declaration={**FIRST_USE, "kind": "RESEARCH"})
     for _ in range(2):
         assert not app.operate(research, "HUMAN").get("person_questions")
@@ -642,8 +644,9 @@ def test_the_daily_yes_relayed_as_offered_outlives_the_first_use(
         json.dumps(
             {
                 "operation": "ANALYST_READS",
-                "analyst_reads_bundles": 17,
-                "analyst_reads_bytes": 1_769_607,
+                "analyst_reads_bundles": 12,
+                "analyst_reads_bytes": 1_775_004,
+                "bundle_directory": str(tmp_path / "review"),
             }
         ),
         encoding="utf-8",
@@ -654,18 +657,43 @@ def test_the_daily_yes_relayed_as_offered_outlives_the_first_use(
     relay = [
         words if arg == "<their words>" else arg for arg in analysts["relay"][not network_yes][0]
     ]
+    if network_yes:
+        # The real review can finish preparing its sized offer before the opening is answered.
+        assert _cli(live, *review)[1]["person_questions"][0]["analyst_reads_bundles"] == 12
     code, accepted = _cli(live, *relay[1:])  # the opening's own relay, as offered
-    assert code == 0 and (accepted["analyst_reads"], accepted["answered_for"]) == (mode, 512)
-    code, offered = _cli(live, *review)
+    assert code == 0, accepted
+    assert (accepted["analyst_reads"], accepted["answered_for"]) == (mode, 512)
+    saved = evidence_review_bundles.analyst_reading_record(live.workspace)
+    assert saved["estimated_minutes"] == asked[1]["analyst_reads_estimated_minutes"]
+    assert str(saved["estimated_minutes"]) in asked[1]["words"]
+    goal = live.operations.goals.first_use()
+    if network_yes:
+        # This standalone collection shares the first-use session and goal, but not its road.
+        code, unrelated = _cli(live, *review)
+        assert code == 0 and unrelated.get("person_questions"), unrelated
+        assert unrelated["person_questions"][0]["analyst_reads_changes"] == ["review"]
+    from alphalattice.control.product_host.composition.roads import ROAD_STEP, RoadStepContext
+
+    road_id = "first-use-review-road"
+    live.operations.goals.store.attribute(goal.goal_id, {"review_road": road_id})
+    road = ROAD_STEP.set(RoadStepContext(road_id, None))
+    sender = REQUEST_PROVENANCE.set(RequestProvenance("claude-code", SESSION, str(goal.goal_id)))
+    try:
+        offered = live.operations.execute(
+            Request(**json.loads(request.read_text(encoding="utf-8"))),
+            caller="EXTERNAL_AUTOMATION",
+        )
+    finally:
+        REQUEST_PROVENANCE.reset(sender)
+        ROAD_STEP.reset(road)
     if mode == "IN_SESSION":
-        assert (code, offered["next_action"]) == (2, "REPORT_ANALYST_READING_LIMIT"), offered
+        assert offered["next_action"] == "REPORT_ANALYST_READING_LIMIT", offered
         assert "300,000-byte" in offered["detail"]
         assert offered["next_requests"]["reading"] == {"operation": "ANALYST_READS"}
         assert _cli(live, "analyst-reads", "show")[1]["analyst_reads"] == mode
     else:
-        assert code == 0 and offered["analyst_reads"] == mode, offered
+        assert offered["analyst_reads"] == mode, offered
     assert "person_questions" not in offered and "ask_now" not in offered
-    goal = live.operations.goals.first_use()
     assert _cli(live, "goal", "abandon", str(goal.goal_id), "--reason", "Done")[0] == 0
     day_two = network_access(live.workspace, environment={}, now=live.clock() + timedelta(days=1))
     assert day_two.allowed is network_yes and day_two.persons

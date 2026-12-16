@@ -31,6 +31,7 @@ from alphalattice.control.product_host.composition.research_workspace import (
 from alphalattice.control.product_host.composition.task_supervision import (
     register_wake,
 )
+from alphalattice.control.product_host.publication.goals import first_use_review_road
 from alphalattice.control.task_control.contracts import (
     TaskLifecycle,
 )
@@ -88,6 +89,7 @@ from alphalattice.interface.local_application.questions import (
 )
 from alphalattice.kernel.door import question_key
 from alphalattice.kernel.resources import open_file_limit
+from alphalattice.protocols.actor_execution.bundles import bundle_slot
 
 
 class PortfolioOperationsSettings(_PortfolioOperationsCore):
@@ -421,38 +423,56 @@ class PortfolioOperationsSettings(_PortfolioOperationsCore):
             from . import evidence_review_bundles  # lazy: analyst read settings
 
             if operation == "ANALYST_READS":
+                from .roads import ROAD_STEP  # lazy: the Host's prepared review
+
                 provenance = REQUEST_PROVENANCE.get()
                 goal = (
                     self.goals.attributed_goal(provenance)
-                    if request.analyst_reads_bundles == 1 and provenance and provenance.goal_id
+                    if request.analyst_reads_bundles is not None or request.bundle_directory
                     else None
+                )
+                first_use = (
+                    goal if goal is not None and goal.declaration.kind == "FIRST_USE" else None
+                )
+                step = ROAD_STEP.get()
+                owned_road = (
+                    first_use
+                    and step
+                    and first_use_review_road(self.goals.store.attributed(first_use.goal_id))
+                    == step.road_id
                 )
                 reading = evidence_review_bundles.analyst_reads_answer(
                     self.workspace_session.workspace,
                     request.analyst_reads_bundles,
                     bundle_bytes=request.analyst_reads_bytes,
                     bundle_directory=request.bundle_directory,
-                    require_choice=goal is not None and goal.declaration.kind == "FIRST_USE",
+                    first_use=str(first_use.goal_id) if first_use and owned_road else None,
+                    require_choice=first_use is not None,
                 )
+                if goal and reading.get("person_questions"):
+                    reading["attributed_goal_id"] = str(goal.goal_id)
                 if (
                     request.analyst_reads_bundles is None
                     and request.bundle_directory is not None
                     and provenance
-                    and provenance.goal_id
                     and provenance.session
                 ):
+                    scope = f"bundles:{bundle_slot(request.bundle_directory)}"
                     pending = self.goals.store.decisions.pending_question(
                         question_key(
-                            ANALYST_READS_QUESTION, provenance.goal_id, provenance.session
+                            ANALYST_READS_QUESTION,
+                            str(goal.goal_id) if goal else "",
+                            provenance.session,
+                            road=scope,
                         ),
                         operation,
                     )
-                    if (
-                        pending is not None
-                        and pending.get("bundle_directory") == request.bundle_directory
-                    ):
+                    if pending is not None:
+                        qid, question = pending
                         reading["pending_analyst_reads"] = (
-                            evidence_review_bundles.analyst_reads_offer(pending)
+                            evidence_review_bundles.analyst_reads_offer(
+                                {**question, "question_id": qid}
+                            )
                         )
                 return reading
             # The person's answer, relayed: an Agent sets it only with their words.
@@ -468,6 +488,7 @@ class PortfolioOperationsSettings(_PortfolioOperationsCore):
                 relayed_by=f"{provenance.vendor}:{provenance.session}"
                 if relayed and provenance
                 else None,
+                issued=provenance.analyst_read_limit if relayed and provenance else None,
             )
         if operation == "SESSION_USAGE_READ":
             # Optional reading: a missing reader or a failed read never refuses research.

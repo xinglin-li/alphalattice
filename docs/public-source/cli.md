@@ -367,14 +367,14 @@ Once a road has ended, `review continue` in its bundle directory reads the
 terminal result. If the road published a review, the command reads that exact
 review and gives its next steps.
 
-The first-use batch includes the Analyst reading choice for up to 512 bundles.
+The first-use batch shows the Analyst subagent bundle ceiling and the estimated reading time at that ceiling.
 A review that reaches `RELAY_FIRST_USE_ANSWERS` waits for the opening's answer.
 In-session reading fits up to 300,000 combined bytes. If the person chose it and
 their first-use review exceeds that size, give them the reason for the stop and
 keep their choice. A standalone review that needs a reading decision gives the
 bundle size and estimated minutes in `ask_now` (code `review.analyst_reads`).
 Above 300,000 bytes, such a review offers subagents.
-Use the offered `alphalattice analyst-reads set` command with the chosen `--mode`, the shown `--bundles` count and question (`--asked`), `--question-code review.analyst_reads`, and the person's exact words in `--person-said`. Keep the offered `--question-id` when answering a road's question. When a summary reply accepts subagent consent for a review road, it gives the Analyst packs, their bundle list and the native invocation. Start the Analysts from that reply. If the dispatch list exceeds the summary bound, use `alphalattice answer show --file "<workspace>/output/<session>/answer.json" --section checkpoint.analyst_packs`. Replace the quoted example path with the actual path in `full_answer.file`. For in-session reading or a full reply, follow the road?s offered `road run` command or use `review continue` in the bundle directory. While a standalone choice is pending, the road keeps its question and relay command. The answer also stands for later reviews up to that bundle count when the chosen method is offered. `alphalattice analyst-reads show` reads the standing setting.
+Use the offered `alphalattice analyst-reads set` command with the chosen `--mode`, the shown `--bundles` count and question (`--asked`), `--question-code review.analyst_reads`, and the person's exact words in `--person-said`. Keep the offered `--question-id` and the exact question from the relay. When a summary reply accepts subagent consent for a review road, it gives the Analyst packs, their bundle list and the native invocation. Start the Analysts from that reply. If the dispatch list exceeds the summary bound, use `alphalattice answer show --file "<workspace>/output/<session>/answer.json" --section checkpoint.analyst_packs`. Replace the quoted example path with the actual path in `full_answer.file`. For in-session reading or a full reply, follow the road?s offered `road run` command or use `review continue` in the bundle directory. While a standalone choice is pending, the road keeps its question and relay command. Subagent consent covers the same review while both the bundle count and estimated reading time fit the issued limits. A different review or a change outside either limit comes with a new question that names what changed. `alphalattice analyst-reads show` reads the standing setting.
 
 ## Waits, document limits and units
 

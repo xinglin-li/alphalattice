@@ -45,6 +45,8 @@ from alphalattice.interface.local_application.dispatcher import LocalBackgroundD
 from alphalattice.interface.local_application.goals import FIRST_USE_ANALYST_BUNDLES
 from alphalattice.interface.local_application.questions import (
     ANALYST_READS_QUESTION,
+    AnalystReadLimit,
+    analyst_subagent_minutes,
     offered_question,
     person_question,
 )
@@ -806,8 +808,7 @@ class EvidenceReviewBundles:
 
 
 ANALYST_READS_PATH: Final = Path("runtime") / "review-analyst-reads.json"
-"""The person's standing answer how the lead reads a review's Analyst bundles, and the count of
-bundles it was answered for; none means never answered, and nothing stands in for it."""
+"""The person's answer and the Analyst offer it covers."""
 ANALYST_READS_MODES: Final = ("SUBAGENTS", "IN_SESSION")
 ANALYST_READS_WORDS: Final = {
     "SUBAGENTS": "Each pack of whole bundles goes to a fresh Analyst in its shipped role, with "
@@ -820,15 +821,12 @@ ANALYST_READS_ASK_HOW: Final = (
     "run the command after the question with their choice as `--mode` and their words verbatim "
     "in place of `<their words>`. Then read the bundles as they chose:"
 )
-"""How a review asks: its bundles wait for the answer, which then stands for later reviews."""
+"""How a review asks: its bundles wait for the person's answer."""
 _COMMAND: Final = join(list(tool_command()), shell())  # as a member's allowlist names it
 
 
-def analyst_reads(workspace: Path) -> tuple[str, int] | None:
-    """The standing answer and the bundle count it covers; None when never answered.
-
-    A record this owner did not write reads as never answered, so the person is asked again.
-    """
+def analyst_reading_record(workspace: Path) -> dict[str, Any] | None:
+    """Read the person's answer and the limits recorded when it was given."""
     try:
         record = json.loads((workspace / ANALYST_READS_PATH).read_text(encoding="utf-8"))
     except (OSError, ValueError):
@@ -841,23 +839,34 @@ def analyst_reads(workspace: Path) -> tuple[str, int] | None:
     mode, count = record.get("mode"), record.get("answered_for")
     if mode not in ANALYST_READS_MODES or type(count) is not int or count < 1:
         return None
-    return mode, count
+    return record
+
+
+def analyst_answer_for(record: dict[str, Any], review: str) -> dict[str, Any] | None:
+    """Find the person's answer for one review in the existing answer file."""
+    answers = record.get("review_answers", {})
+    return answers.get(review) or (record if record.get("review") == review else None)
 
 
 def _analyst_question(
-    bundles: int, bundle_bytes: int | None, modes: tuple[str, ...]
+    bundles: int,
+    bundle_bytes: int | None,
+    modes: tuple[str, ...],
+    *,
+    review: str,
+    changes: tuple[str, ...],
 ) -> dict[str, Any]:
     question = person_question(ANALYST_READS_QUESTION)
     choices = {mode: question["choices"][mode] for mode in modes}
     bound = f"{ANALYST_SESSION_BYTES:,}"
+    parallel = None
     if bundle_bytes is None:
         size, size_zh = "size unmeasured", "大小未测量"
         estimates = ""
         estimates_zh = ""
     else:
         size, size_zh = f"{bundle_bytes:,} bytes", f"{bundle_bytes:,} 字节"
-        # At the observed scale, about 12 minutes serial and 4 with parallel Analysts.
-        parallel = max(1, (bundle_bytes + 349_999) // 350_000)
+        parallel = analyst_subagent_minutes(bundle_bytes)
         serial = max(2, (bundle_bytes + 109_999) // 110_000)
         estimates = (
             f"Subagents take about {parallel} minutes. "
@@ -874,18 +883,28 @@ def _analyst_question(
         else "May I start the Analyst subagents?"
     )
     offer_zh = "你希望用哪种方式阅读?" if "IN_SESSION" in modes else "可以启动分析师子代理吗?"
+    reason = {
+        "review": ("This is a different review. ", "这是另一项审核。"),
+        "bundle count": ("The bundle count exceeds the prior limit. ", "材料数量超出先前上限。"),
+        "estimated reading time": (
+            "The estimated reading time is outside the prior limit. ",
+            "估算阅读时间超出先前的同意范围。",
+        ),
+    }
     return question | {
+        "analyst_review": review,
         "analyst_reads_bundles": bundles,
+        "analyst_reads_estimated_minutes": parallel,
+        **({"analyst_reads_changes": list(changes)} if changes else {}),
         "words": (
-            f"This review has {bundles} Analyst bundles ({size}). "
+            "".join(reason[change][0] for change in changes)
+            + f"This review has {bundles} Analyst bundles ({size}). "
             f"In-session reading is offered when the total fits {bound} bytes. "
-            f"Your answer also applies to later reviews in this workspace with at most "
-            f"{bundles} bundles, when that method is offered. "
             f"{estimates} {offer}"
         ),
-        "words_zh": f"本次审核有 {bundles} 份分析师材料。{size_zh}。"
+        "words_zh": "".join(reason[change][1] for change in changes)
+        + f"本次审核有 {bundles} 份分析师材料。{size_zh}。"
         f"总大小在 {bound} 字节以内才提供本会话阅读。"
-        f"你的答复也适用于本工作区之后不超过 {bundles} 份材料且仍提供所选方式的审核。"
         f"{estimates_zh}{offer_zh}",
         "choices": choices,
     }
@@ -915,6 +934,7 @@ def analyst_reads_answer(
     *,
     bundle_bytes: int | None = None,
     bundle_directory: str | None = None,
+    first_use: str | None = None,
     require_choice: bool = False,
 ) -> dict[str, object]:
     """The setting as `analyst-reads show` and its set read it, asking when a review needs it.
@@ -923,18 +943,33 @@ def analyst_reads_answer(
         workspace: The workspace root.
         bundles: The Analyst bundles a review hands out now, when a review reads it.
         bundle_directory: The prepared collection the question is offered for.
-        require_choice: The first-use review asks even for a single small bundle.
+        first_use: The first-use goal whose activation recorded this review road.
+        require_choice: Ask even for a single small bundle.
 
     Returns:
         Its standing, the count it covers and the request that turns it; with more than one
         bundle and no answer covering them, `ask_now` and the coded question.
     """
     step = ROAD_STEP.get()
-    kept = (
-        step.analyst_reads
-        if bundles is not None and step is not None and step.analyst_reads is not None
-        else analyst_reads(workspace)
+    latest = analyst_reading_record(workspace)
+    provenance = REQUEST_PROVENANCE.get()
+    review = (
+        f"road:{step.road_id}"
+        if step
+        else f"bundles:{bundle_slot(bundle_directory)}"
+        if bundle_directory
+        else ""
     )
+    record = latest
+    if bundles is not None and latest:
+        issued = analyst_answer_for(latest, review)
+        if issued is None and first_use:
+            issued = analyst_answer_for(latest, f"first-use:{first_use}")
+        record = issued or latest
+    kept = (record["mode"], record["answered_for"]) if record else None
+    road_choice = step.analyst_reads if bundles is not None and step else None
+    if road_choice and road_choice[0] == "IN_SESSION":
+        kept = road_choice
     mode, count = kept or ("UNANSWERED", None)
     answer: dict[str, object] = {
         "status": "ANALYST_READS",
@@ -955,8 +990,23 @@ def analyst_reads_answer(
         return answer
     fits = bundle_bytes is not None and bundle_bytes <= ANALYST_SESSION_BYTES
     modes = ANALYST_READS_MODES if fits else ("SUBAGENTS",)
-    if (mode in modes and (count or 0) >= bundles) or (
-        not require_choice and bundles == 1 and (fits or bundle_bytes is None)
+    if mode == "IN_SESSION" and fits and (count or 0) >= bundles:
+        return answer
+    changes: tuple[str, ...] = ()
+    if record and record["mode"] == "SUBAGENTS":
+        offered = AnalystReadLimit(
+            review,
+            bundles,
+            None if bundle_bytes is None else analyst_subagent_minutes(bundle_bytes),
+        )
+        changes = analyst_consent_changes(record, offered, first_use)
+        if not changes:
+            return answer
+    if (
+        not changes
+        and not (require_choice or first_use)
+        and bundles == 1
+        and (fits or bundle_bytes is None)
     ):
         return answer
     if kept == ("IN_SESSION", FIRST_USE_ANALYST_BUNDLES) and bundles <= FIRST_USE_ANALYST_BUNDLES:
@@ -975,17 +1025,56 @@ def analyst_reads_answer(
                 "start that review with the same reading choice."
             ),
         }
-    provenance = REQUEST_PROVENANCE.get()
     if step and not (provenance and provenance.goal_id and provenance.session):
         return refused("person_confirmation.session_required")
-    question = _analyst_question(bundles, bundle_bytes, modes)
+    question = _analyst_question(bundles, bundle_bytes, modes, review=review, changes=changes)
     if bundle_directory is not None:
         question["bundle_directory"] = bundle_directory
     return answer | ({"person_questions": [question]} if step else analyst_reads_offer(question))
 
 
+def analyst_consent_changes(
+    record: dict[str, Any], offered: AnalystReadLimit, first_use: str | None
+) -> tuple[str, ...]:
+    """Compare a prepared offer to the limits in the person's answer."""
+    scope = record.get("review")
+    opening = first_use is not None and scope == f"first-use:{first_use}"
+    review = offered.review if opening else scope
+    if not review:
+        return ("estimated reading time",) if offered.minutes is not None else ("review",)
+    minutes = record.get("estimated_minutes")
+    bound = AnalystReadLimit(
+        review, record["answered_for"], minutes if type(minutes) is int else None
+    )
+    return bound.exceeded_by(offered)
+
+
+def _remember_analyst_answer(
+    workspace: Path, latest: dict[str, Any], answer: dict[str, Any]
+) -> None:
+    scope = answer.get("review")
+    if scope:
+        saved = {key: value for key, value in answer.items() if key != "review_answers"}
+        answers = {**latest.get("review_answers", {}), scope: saved}
+        latest = latest | {"review_answers": answers}
+    _write_analyst_reading(workspace, latest)
+
+
+def _write_analyst_reading(workspace: Path, record: dict[str, Any]) -> None:
+    path = workspace / ANALYST_READS_PATH
+    path.parent.mkdir(parents=True, exist_ok=True)
+    staged = path.with_suffix(".json.tmp")
+    staged.write_text(json.dumps(record), encoding="utf-8")
+    replace_shared_file(staged, path)
+
+
 def set_analyst_reads(
-    workspace: Path, *, mode: str, bundles: int, relayed_by: str | None
+    workspace: Path,
+    *,
+    mode: str,
+    bundles: int,
+    relayed_by: str | None,
+    issued: AnalystReadLimit | None = None,
 ) -> dict[str, object]:
     """Atomically write the person's answer for this many bundles, then read it back.
 
@@ -994,17 +1083,21 @@ def set_analyst_reads(
         mode: `SUBAGENTS` or `IN_SESSION`.
         bundles: The bundle count the person answered for; a review with more asks again.
         relayed_by: The agent session that relayed the person's words, if one did.
+        issued: The limits in the question that the Host matched to those words.
 
     Returns:
         The setting's answer.
     """
-    path = workspace / ANALYST_READS_PATH
-    path.parent.mkdir(parents=True, exist_ok=True)
-    staged = path.with_suffix(".json.tmp")
-    record = {"schema": "review-analyst-reads", "version": 1, "mode": mode}
-    staged.write_text(
-        json.dumps(record | {"answered_for": bundles, "relayed_by": relayed_by}), "utf-8"
-    )
-    replace_shared_file(staged, path)
+    record = {
+        "schema": "review-analyst-reads",
+        "version": 1,
+        "mode": mode,
+        "answered_for": issued.bundles if issued else bundles,
+        "relayed_by": relayed_by,
+    }
+    if issued:
+        record |= {"review": issued.review, "estimated_minutes": issued.minutes}
+    history = (analyst_reading_record(workspace) or {}).get("review_answers", {})
+    _remember_analyst_answer(workspace, {**record, "review_answers": history}, record)
     # The person's answer, set: its reading back offers no switch back as a next step.
     return {**analyst_reads_answer(workspace), "next_requests": {}}

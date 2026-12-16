@@ -291,8 +291,8 @@ GRAMMAR: Final[dict[str, Command]] = {
     "ANALYST_READS_SET": Command(
         "analyst-reads",
         "set",
-        "Sets, on the person's relayed answer, whether a review's Analyst bundles are read by "
-        "subagents or in the lead session, for reviews of up to the given bundle count.",
+        "Relays the person's answer on who reads this review's Analyst bundles within the limits "
+        "of the question they answered.",
     ),
     "EVIDENCE_ANALYSIS_SUBMIT": Command(
         "evidence",

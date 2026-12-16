@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Iterable, Mapping
+from dataclasses import dataclass
 from datetime import datetime
 from functools import cache
 from pathlib import Path
@@ -65,6 +66,60 @@ an update plan whose provider work the workspace's network does not admit."""
 ANALYST_READS_QUESTION = "review.analyst_reads"
 ANALYST_SESSION_BYTES = 300_000
 """Maximum combined Analyst bundle bytes for a lead reading in its own session."""
+FIRST_USE_ANALYST_SCOPE = "first-use"
+
+
+def analyst_question_scope(question: Mapping[str, Any]) -> str | None:
+    """The issued opening, road, or standalone collection under this session's question key."""
+    if question.get("first_use_analyst_question"):
+        return FIRST_USE_ANALYST_SCOPE
+    scope = question.get("road_id") or question.get("analyst_review")
+    return scope if isinstance(scope, str) and scope else None
+
+
+def analyst_subagent_minutes(bundle_bytes: int) -> int:
+    """Estimate elapsed reading time with up to three Analyst subagents."""
+    return max(1, (bundle_bytes + 349_999) // 350_000)
+
+
+@dataclass(frozen=True, slots=True)
+class AnalystReadLimit:
+    """The review, bundle count and estimated subagent minutes shown in one issued question."""
+
+    review: str
+    bundles: int
+    minutes: int | None
+
+    @classmethod
+    def from_question(cls, question: Mapping[str, Any]) -> AnalystReadLimit:
+        """Read the limits carried by the Host's issued question."""
+        return cls(
+            question["analyst_review"],
+            question["analyst_reads_bundles"],
+            question.get("analyst_reads_estimated_minutes"),
+        )
+
+    def exceeded_by(self, offered: AnalystReadLimit) -> tuple[str, ...]:
+        """Name each part of a later offer that needs the person's answer."""
+        if self.review != offered.review:
+            return ("review",)
+        return tuple(
+            label
+            for label, exceeded in (
+                ("bundle count", offered.bundles > self.bundles),
+                (
+                    "estimated reading time",
+                    (offered.minutes is None and self.minutes is not None)
+                    or (
+                        offered.minutes is not None
+                        and (self.minutes is None or offered.minutes > self.minutes)
+                    ),
+                ),
+            )
+            if exceeded
+        )
+
+
 CODED_ONLY = {"COMMITTEE_DAILY_SET": "committee.daily", "ANALYST_READS_SET": ANALYST_READS_QUESTION}
 """Operations whose one question is a registered one: an uncoded relay of it can only be a
 retyped question, so it is refused with the code that carries the words."""

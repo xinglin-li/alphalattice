@@ -111,7 +111,9 @@ from alphalattice.interface.local_application.portfolio_research import (
 )
 from alphalattice.interface.local_application.questions import (
     ANALYST_READS_QUESTION,
+    AnalystReadLimit,
     PersonConfirmation,
+    analyst_question_scope,
     asked_questions,
     offered_question,
 )
@@ -173,7 +175,6 @@ class PortfolioOperationsDispatch(_PortfolioOperationsCore):
         # Interactive CLI and loopback requests can ask without an agent session.
         attended = caller != "SERVICE_AUTOMATION"
         queued: list[tuple[str, dict[str, Any], str | None]] = []
-        roads: list[tuple[str | None, dict[str, Any]]] = []
         for question in asked_questions(request.operation, proposed):
             road_id = None
             if question["code"] == ANALYST_READS_QUESTION:
@@ -185,20 +186,18 @@ class PortfolioOperationsDispatch(_PortfolioOperationsCore):
             attributed = answer.get("attributed_goal_id") or (
                 answer.get("goal_id") if request.operation == "GOAL_OPEN" else None
             )
+            kept = {**question, "road_id": road_id} if road_id else question
             key = question_key(
                 question["code"],
                 str(attributed) if attributed else (provenance.goal_id or "") if provenance else "",
                 (provenance.session or "") if provenance else "",
-                road=road_id,
+                road=analyst_question_scope(kept),
             )
-            # Who reads is the ANALYST_READS question wherever it is asked, a goal's opening
-            # included, so a review's later offer replaces it under its own key.
+            # The opening and the sized offer answer the same operation, under separate keys.
             operation = (
                 "ANALYST_READS" if question["code"] == ANALYST_READS_QUESTION else request.operation
             )
-            kept = {**question, "road_id": road_id} if road_id else question
             queued.append((operation, kept, key))
-            roads.append((road_id, question))
         if not queued:
             return answer
         try:  # one request's questions, in one write
@@ -209,20 +208,19 @@ class PortfolioOperationsDispatch(_PortfolioOperationsCore):
             if refusal_code(answer) is None:
                 raise
             return answer
-        for (road_id, question), decision in zip(roads, offered, strict=True):
-            if road_id:
+        for (_, question, _), decision in zip(queued, offered, strict=True):
+            if question["code"] == ANALYST_READS_QUESTION and not question.get(
+                "first_use_analyst_question"
+            ):
                 from .evidence_review_bundles import analyst_reads_offer  # lazy: a review offer
 
                 return {
                     **answer,
                     **analyst_reads_offer({**question, "question_id": str(decision.id)}),
                 }
-        # Each offered question carries the id the Host issued it under, which its relay names;
-        # who reads keeps its own offer and pending-question match.
+        # The opening's relay names the issued question even if a sized offer appears later.
         issued = {
-            question["code"]: str(d.id)
-            for (_, question), d in zip(roads, offered, strict=True)
-            if question["code"] != ANALYST_READS_QUESTION
+            question["code"]: str(d.id) for (_, question, _), d in zip(queued, offered, strict=True)
         }
         if not issued or not isinstance(proposed, list):
             return answer
@@ -321,12 +319,18 @@ class PortfolioOperationsDispatch(_PortfolioOperationsCore):
                 self._name_goal(provenance, held)
             return answered
         delegation = None if relayed else self.goals.delegation(goal, request.operation, caller)
+        analyst_question = relayed.get("analyst_question") if relayed else None
         scope = REQUEST_PROVENANCE.set(
             replace(
                 provenance or RequestProvenance(),
                 goal_id=str(goal.goal_id),
                 delegation=delegation,
                 relayed=relayed is not None,
+                analyst_read_limit=(
+                    AnalystReadLimit.from_question(analyst_question)
+                    if isinstance(analyst_question, Mapping)
+                    else None
+                ),
             )
         )
         body: dict[str, object] = {"refused": "person_confirmation.refused"}

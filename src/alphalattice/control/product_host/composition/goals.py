@@ -57,6 +57,7 @@ from alphalattice.control.product_host.composition.research_workspace import (
 from alphalattice.control.product_host.publication.goals import (
     GoalRefusal,
     GoalStore,
+    first_use_review_road,
     session_work_operation,
     sessions_of,
 )
@@ -79,6 +80,7 @@ from alphalattice.interface.local_application.failure_codes import (
 )
 from alphalattice.interface.local_application.goals import (
     FIRST_USE_ANALYST_BUNDLES,
+    FIRST_USE_ANALYST_MINUTES,
     FIRST_USE_HOURS,
     Goal,
     GoalAcceptedAnswerContext,
@@ -105,7 +107,10 @@ from alphalattice.interface.local_application.portfolio_research import (
 )
 from alphalattice.interface.local_application.questions import (
     ANALYST_READS_QUESTION,
+    FIRST_USE_ANALYST_SCOPE,
+    AnalystReadLimit,
     PersonConfirmation,
+    analyst_question_scope,
     person_question,
 )
 from alphalattice.kernel.door import AnsweredQuestion, question_key
@@ -1092,20 +1097,23 @@ class GoalApplication:
                     and request.analyst_reads_mode in question["choices"]
                 )
 
+            opening_key = question_key(*parts, road=FIRST_USE_ANALYST_SCOPE)
             question_id = confirmation.question_id
+            question: dict[str, Any] | None = None
             if question_id is None:
-                question = self.store.decisions.pending_question(
-                    question_key(*parts), request.operation
-                )
-                if question is None or not fits(question):
-                    # A review's later offer stands beside the goal's own under its road's key.
-                    # Only the one its road still asks (`asks`, the road owner's) that the
-                    # answer fits is the person's word on it, as if named by its id; with two,
-                    # nothing names one road, and each review's own relay names its id.
+                opening = self.store.decisions.pending_question(opening_key, request.operation)
+                if opening is not None and fits(opening[1]):
+                    question = opening[1]
+                    road_binding["question_key"] = opening_key
+                else:
+                    # Keep the older unnamed road relay only when one live offer fits it.
+                    # A standalone offer also counts toward ambiguity, but needs its own ID.
                     def live(qid: str, asked: dict[str, Any]) -> bool:
-                        return asks is not None and asks(str(asked.get("road_id")), qid)
+                        if road := asked.get("road_id"):
+                            return asks is not None and asks(str(road), qid)
+                        return bool(asked.get("analyst_review"))
 
-                    pending = self.store.decisions.pending_road_questions
+                    pending = self.store.decisions.pending_review_questions
                     fitting = pending(
                         question_key(*parts),
                         "ANALYST_READS",
@@ -1118,6 +1126,8 @@ class GoalApplication:
                         raise AnalystOfferChanged()
                     if asked:
                         question_id, question = asked[0]
+                        if not question.get("road_id"):
+                            raise AnalystOfferChanged(question, question_id)
             if question_id is not None:
                 selected = self.store.decisions.question_by_id(
                     question_id, "ANALYST_READS", settled=False
@@ -1126,17 +1136,20 @@ class GoalApplication:
                     raise AnalystOfferChanged()
                 queued_key, question = selected
                 road = question.get("road_id")
-                if not road or queued_key != question_key(*parts, road=road):
+                scope = analyst_question_scope(question)
+                if queued_key != question_key(*parts, road=scope):
                     raise AnalystOfferChanged()
-                road_binding = {
-                    "road_id": road,
-                    "question_key": queued_key,
-                    "question_id": question_id,
-                }
+                road_binding = {"question_key": queued_key, "question_id": question_id}
+                if road:
+                    road_binding["road_id"] = road
             if question is None:
                 raise AnalystOfferChanged()
             if not fits(question):
                 raise AnalystOfferChanged(question, question_id)
+            if question.get("first_use_analyst_question"):
+                question = {**question, "analyst_review": f"first-use:{goal.goal_id}"}
+            if question.get("analyst_review"):
+                road_binding["analyst_question"] = question
         claim = None
         if confirmation.question_code is not None and confirmation.question_code != (
             ANALYST_READS_QUESTION
@@ -1155,8 +1168,8 @@ class GoalApplication:
             if earlier is None or earlier.get("decision_hash") != decision:
                 raise ValueError("person_confirmation.repeat_unknown")
         binding = [decision, confirmation.words, confirmation.question, confirmation.nonce]
-        if road_binding:
-            binding.append(str(road_binding["question_id"]))
+        if bound_id := road_binding.get("question_id") or road_binding.get("question_key"):
+            binding.append(str(bound_id))
         key = canonical_hash(binding)
         words, shown = confirmation.question, confirmation.shown
         if claim is not None:
@@ -1721,29 +1734,64 @@ class GoalApplication:
         if (declaration or {}).get("kind") != "FIRST_USE":
             return answer
         from .committee import committee_daily  # lazy: a first use's open
+        from .evidence_review_bundles import (  # lazy: first-use settings only
+            analyst_answer_for,
+            analyst_reading_record,
+        )
 
-        kept = self._standing_analyst_reading()
+        latest = analyst_reading_record(self.workspace)
+        asked_for = f"first-use:{answer['goal_id']}"
+        kept = (analyst_answer_for(latest, asked_for) or latest) if latest else None
         return opened_goal(
             answer,
             declaration,
             daily_answered=first_use_answered(self.workspace, self.clock),
-            analysts_answered=kept is not None and kept[1] >= FIRST_USE_ANALYST_BUNDLES,
+            analysts_answered=bool(
+                kept
+                and kept["answered_for"] == FIRST_USE_ANALYST_BUNDLES
+                and (
+                    kept["mode"] == "IN_SESSION"
+                    or (
+                        kept.get("review") == asked_for
+                        and kept.get("estimated_minutes") == FIRST_USE_ANALYST_MINUTES
+                    )
+                )
+            ),
             committee_answered=committee_daily(self.workspace) is not None,
         )
 
-    def first_use_analyst_reading(self, goal_id: UUID) -> tuple[str, int] | None:
-        """A held first-use road can use the answer to the opening's full-scope question."""
+    def first_use_analyst_reading(
+        self, goal_id: UUID, road_id: str, question: dict[str, Any]
+    ) -> tuple[str, int] | None:
+        """Use the first-use answer when it covers the prepared road's offer."""
+        from .evidence_review_bundles import (  # lazy: a first-use road awaiting consent
+            analyst_answer_for,
+            analyst_consent_changes,
+            analyst_reading_record,
+        )
+
         goal = self.store.head(goal_id)
-        if goal is None or goal.declaration.kind != "FIRST_USE":
+        if (
+            goal is None
+            or goal.declaration.kind != "FIRST_USE"
+            or first_use_review_road(self.store.attributed(goal_id)) != road_id
+        ):
             return None
-        kept = self._standing_analyst_reading()
-        return kept if kept is not None and kept[1] == FIRST_USE_ANALYST_BUNDLES else None
-
-    def _standing_analyst_reading(self) -> tuple[str, int] | None:
-        """The Analyst setting owner reads the person's recorded choice."""
-        from .evidence_review_bundles import analyst_reads  # lazy: the first-use reading choice
-
-        return analyst_reads(self.workspace)
+        latest = analyst_reading_record(self.workspace)
+        scope = f"first-use:{goal_id}"
+        kept = (analyst_answer_for(latest, scope) or latest) if latest else None
+        if not kept:
+            return None
+        mode, count = kept["mode"], kept["answered_for"]
+        if mode == "IN_SESSION":
+            return (mode, count) if count == FIRST_USE_ANALYST_BUNDLES else None
+        if kept.get("review") != scope or question.get("analyst_review") != f"road:{road_id}":
+            return None
+        offered = AnalystReadLimit.from_question(question)
+        changes = analyst_consent_changes(kept, offered, str(goal_id))
+        if not changes:
+            return mode, count
+        return None
 
     def _bind(self, goal: Goal, session: GoalSession | None) -> dict[str, Any]:
         if session is None:

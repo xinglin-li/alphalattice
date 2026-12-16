@@ -384,8 +384,8 @@ class Decisions:
                 (str(self._mint()), kind, operation, json.dumps({"decision_hash": binding})),
             )
 
-    def pending_question(self, key: str, operation: str) -> dict[str, Any] | None:
-        """Read the unanswered offer under the existing goal and session key."""
+    def pending_question(self, key: str, operation: str) -> tuple[str, dict[str, Any]] | None:
+        """Read the unanswered offer and its issued ID under the given key."""
         from sqlite3 import Error, connect  # lazy: a pending question read
 
         if not self._has_database(operation):
@@ -395,16 +395,15 @@ class Decisions:
                 connect(self.path.resolve().as_uri() + "?mode=ro", uri=True)
             ) as connection:
                 row = connection.execute(
-                    "SELECT request FROM decision WHERE kind = 'question' AND external_key = ? "
+                    "SELECT id, request FROM decision WHERE kind = 'question' AND external_key = ? "
                     "AND answer IS NULL AND consumed = 0",
                     (key,),
                 ).fetchone()
         except (Error, OSError) as error:
             raise DoorRefusal("door.decisions_unavailable", operation) from error
-        request: dict[str, Any] | None = None if row is None else json.loads(row[0])
-        return request
+        return None if row is None else (str(row[0]), json.loads(row[1]))
 
-    def pending_road_questions(
+    def pending_review_questions(
         self,
         key: str,
         operation: str,
@@ -413,11 +412,11 @@ class Decisions:
         bundles: int | None = None,
         words: str | None = None,
     ) -> list[tuple[str, dict[str, Any]]]:
-        """Up to two unanswered offers review roads queued under the goal and session `key`
-        names that their road still asks (`current`, given each id and request), each
-        `(its id, its request)`: a road's key is that key and its road. Given `bundles` and
-        `words`, only offers for that many bundles asked in those words (either tongue). Two
-        mean the offer cannot name one road."""
+        """Up to two current review offers under the goal and session's scoped keys.
+
+        Given the count and exact words, include only matching offers. Two matching offers
+        require the relay to name the issued question ID.
+        """
         from sqlite3 import Error, connect  # lazy: a pending question read
 
         if not self._has_database(operation):

@@ -59,7 +59,12 @@ from alphalattice.interface.local_application.portfolio_research import (
     LocalApplicationError,
     PortfolioResearchOperationRequest,
 )
+from alphalattice.interface.local_application.questions import (
+    AnalystReadLimit,
+    analyst_subagent_minutes,
+)
 from alphalattice.interface.local_application.review_evidence import REVIEW_DETAIL
+from alphalattice.protocols.actor_execution.bundles import bundle_slot
 
 
 @pytest.mark.parametrize("wait", [0, -1, 20.5, True, "5"])
@@ -1554,6 +1559,7 @@ class _ScriptedHost:
                         self.workspace,
                         document["analyst_reads_bundles"],
                         bundle_bytes=document["analyst_reads_bytes"],
+                        bundle_directory=document.get("bundle_directory"),
                     )
                 return analyst_reads_answer(self.workspace, document["analyst_reads_bundles"])
             case "AGENT_BUNDLE_PREPARE":
@@ -1814,11 +1820,17 @@ def test_a_book_review_runs_the_book_prepares_evidence_and_writes_each_analyst_b
     assert answer["next_requests"] == {
         "review": {"operation": "EVIDENCE_CRO", "result_hash": "b" * 64}
     }
-    set_analyst_reads(host.workspace, mode="SUBAGENTS", bundles=2, relayed_by=None)
-    for index in range(2):  # the person's answer stands for later reviews within its count
+    offered = next(d for d in host.sent if d["operation"] == "ANALYST_READS")
+    bound = AnalystReadLimit(
+        f"bundles:{bundle_slot(offered['bundle_directory'])}",
+        2,
+        analyst_subagent_minutes(offered["analyst_reads_bytes"]),
+    )
+    set_analyst_reads(host.workspace, mode="SUBAGENTS", bundles=2, relayed_by=None, issued=bound)
+    for index in range(2):
         repeated = _chained_review(host, _review_args(tmp_path / f"repeat-{index}"))
-        assert "ask_now" not in repeated and repeated["analyst_reads"] == "SUBAGENTS"
-        assert repeated["next_action"] == "DISPATCH_ANALYSTS"
+        assert repeated["next_action"] == "ASK_THE_PERSON_ONCE"
+        assert repeated["person_questions"][0]["analyst_reads_changes"] == ["review"]
         assert repeated["evidence"]["prepared_task_id"] == "t-evidence"
         assert host.prepares == 1
     set_analyst_reads(host.workspace, mode="IN_SESSION", bundles=2, relayed_by=None)
@@ -2792,14 +2804,20 @@ _ROAD_CASES: dict[str, tuple[Any, ...]] = {
         ("next_action", "READ_THE_STRATEGY_BOOK_CONTROLS"),
         None,
     ),
-    "subagents-answered-for-every-bundle": ([], False, ("SUBAGENTS", 512), _JUDGED, []),
+    "legacy-subagents-count-only": (
+        [],
+        False,
+        ("SUBAGENTS", 512),
+        _JUDGED,
+        ["review.analyst_reads"],
+    ),
     "answered-for-fewer": ([], False, ("SUBAGENTS", 511), _JUDGED, ["review.analyst_reads"]),
     "answered-in-session": ([], False, ("IN_SESSION", 512), _JUDGED, []),
 }
 """With data prepared under the first use's own goal and one intent forward, the call goes on
 through the review in its own folder; the after-preparation note, several intents and a book
 already run keep their answers. The opening asks who reads the review's Analyst bundles beside
-its network question, unless subagents stand for every bundle one run prepares."""
+its network question. A legacy subagent choice with only a bundle count needs a bounded ask."""
 
 
 def _take_the_road(

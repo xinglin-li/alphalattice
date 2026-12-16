@@ -93,7 +93,7 @@
       "words": { "en": "Positive in direction · not confirmed under Holm", "zh-CN": "方向为正 · 未经 Holm 确认" }
     },
     "first_use.watch_in_workbench": {"owner":"alphalattice.interface.local_application","kind":"MESSAGE","arguments":["command"],"words":{"en":"Run `{command}` to get a fresh Workbench link.","zh-CN":"运行 `{command}` 获取新的工作台链接。"}},
-    "first_use.analyst_reads_ask": {"owner":"alphalattice.interface.local_application","kind":"MESSAGE","arguments":["bundles"],"words":{"en":"Your first use's review hands out Evidence Analyst bundles. Should a fresh subagent read each bundle, with at most three working in parallel, or should I read them one after another in this session? Your answer stands for every later review in this workspace of at most {bundles} Analyst bundles.","zh-CN":"首次使用的审核会分发证据分析师材料。是让每份材料由一个新启动的分析师子代理完整阅读，同时最多运行三个，还是由我在本会话中逐份阅读？你的答复将适用于本工作区之后每次分发不超过 {bundles} 份分析师材料的审核。"}},
+    "first_use.analyst_reads_ask": {"owner":"alphalattice.interface.local_application","kind":"MESSAGE","arguments":["bundles","minutes"],"words":{"en":"For this first-use review, may Analyst subagents read up to {bundles} bundles with an estimated reading time of up to {minutes} minutes at that limit? At most three work in parallel. You can also choose in-session reading when offered.","zh-CN":"本次首次使用的审核最多有 {bundles} 份分析师材料，按此上限估算，由子代理阅读最多约需 {minutes} 分钟。可以让最多三个子代理并行阅读吗？如果提供本会话阅读，你也可以选择在本会话中逐份阅读。"}},
     "first_use.ask_now_delegated": {"owner":"alphalattice.interface.local_application","kind":"MESSAGE","arguments":[],"words":{"en":"Unless this workspace's Evidence is set up already, the review of the date's positions acquires recent SEC filings within the default budget under the first use's delegation, and downloads the retrieval model at the size its setup states; the agent also installs the locked retrieval packages under this consent without another question. Once the book is activated, the Host starts the review and prepares the book's Evidence while the dated update runs. Tell the person this in one line. Make one question tool call with a questions list built from each ask_now entry's prompt or prompt_zh for the person's language. Keep each question's kind and relay with you. Use that relay for the person's exact answer, including no.","zh-CN":"除非此工作区的证据已经设置好，否则对该日期持仓的复核会在首次使用的委托下按默认额度获取近期的 SEC 文件，并按设置所述的大小下载检索模型；智能体还会在此次同意范围内安装已锁定的检索依赖包，无需再次询问。组合激活后，Host 会启动复核，并在该日期的更新运行期间准备组合证据。请现在用一句话告知用户。按用户的语言，从 ask_now 的每一项取出 prompt 或 prompt_zh，组成 questions 列表，一次提交给提问工具。保留每道问题的 kind 和 relay。用对应的 relay 逐字转达用户的每项答复，包括否定答复。"}},
     "factor_research.unknown_factor_choice": {"owner":"alphalattice.control.product_host","kind":"MESSAGE","arguments":[],"words":{"en":"A declared factor is missing from this input's inventory. Read the study controls and choose from the factors they list.","zh-CN":"此输入的清单中没有声明的一项因子。请查看研究控件，从列出的因子中选择。"}},
     "factor_research.long_horizon_next": {"owner":"alphalattice.control.product_host","kind":"MESSAGE","arguments":[],"words":{"en":"Continue this Factor declaration as a new draft.","zh-CN":"基于此因子声明继续创建新草稿。"}},
@@ -1719,8 +1719,8 @@
       "kind": "MESSAGE",
       "arguments": [],
       "words": {
-        "en": "This answer does not match the pending Analyst reading question, its bundle count, or its offered choices. Read the current review's question and relay the person's answer using the command it offers.",
-        "zh-CN": "此答复与待回答的分析师阅读问题、材料数量或可选方式不符。请查看当前审核的问题，并用其中提供的命令转达本人的答复。"
+        "en": "Use the command from the open Analyst reading question the person answered. If the review or its limits changed, use the new question only after the person answers it.",
+        "zh-CN": "请使用本人所回答的待处理分析师阅读问题中的命令。如果审核或其上限有变，请在本人回答新问题后再使用它的命令。"
       }
     },
     "person_question.named_by_id": {
