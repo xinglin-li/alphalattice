@@ -3762,7 +3762,7 @@
         "local_application.native_setup:_create_or_match",
         "local_application.native_setup:_install_declarations",
         "local_application.native_setup:strip_product_hooks",
-        "local_application.native_setup:agent_exporters",
+        "local_application.native_setup:_merge_local_claude_settings",
         "local_application.retrieval_environment:_run_uv",
         "local_application.retrieval_environment:create"
       ],

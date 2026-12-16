@@ -680,6 +680,8 @@ def test_claude_host_configures_binds_and_inspects_without_the_codex_files(
     workspace.mkdir()
     entry = _entry()
     monkeypatch.setattr(entry, "ROOT", project)
+    # Configure's readiness may add a found retrieval environment's site packages in-process.
+    monkeypatch.setattr(entry.sys, "path", list(entry.sys.path))
 
     def run(*argv):
         monkeypatch.setattr(entry.sys, "argv", ["native", *argv])
@@ -697,8 +699,42 @@ def test_claude_host_configures_binds_and_inspects_without_the_codex_files(
         "alphalattice_cro",
         "alphalattice_maintainer",
     }
-    configured = run("configure", "--host", "claude-code")[1]
+
+    # Workspaces the person keeps elsewhere, held through links: configure grants the real path
+    # of the one the person names, beside their own local lines; one only found is not chosen.
+    def linked(name):
+        (kept := tmp_path / "elsewhere" / name).mkdir(parents=True)
+        (kept / "research-workspace.json").write_text("{}")
+        if os.name == "nt":
+            import _winapi
+
+            _winapi.CreateJunction(str(kept), str(project / "workspaces" / name))
+        else:
+            (project / "workspaces" / name).symlink_to(kept, target_is_directory=True)
+        return kept.resolve()
+
+    (project / "workspaces").mkdir()
+    kept, found = linked("positions"), linked("found-only")
+    local = project / ".claude/settings.local.json"
+    local.write_text(json.dumps({"permissions": {"allow": ["Bash(ls:*)"]}, "env": {"MINE": "1"}}))
+    # A link waiting at a fixed staging name takes no write: staging is fresh and exclusive.
+    decoy, bait = tmp_path / "decoy.json", project / ".claude/settings.local.json.tmp"
+    decoy.write_text("theirs")
+    try:
+        bait.symlink_to(decoy)
+    except OSError:
+        bait = None  # this Windows account may not create file links; the fresh name holds
+    selected = str(project / "workspaces" / "positions")
+    configured = run("configure", "--host", "claude-code", "--workspace", selected)[1]
     assert configured["status"] == "LOCAL_DECLARATIONS_VALIDATED"
+    assert configured.get("workspace_directories_granted") == [str(kept)]
+    granted = {"allow": ["Bash(ls:*)"], "additionalDirectories": [str(kept)]}
+    assert json.loads(local.read_bytes()) == {"permissions": granted, "env": {"MINE": "1"}}
+    assert str(found) not in local.read_text()
+    assert decoy.read_text() == "theirs"
+    again = run("configure", "--host", "claude-code", "--workspace", selected)[1]
+    assert again["workspace_directories_granted"] == []
+    assert run("configure", "--host", "claude-code")[1]["workspace_directories_granted"] == []
     here = configured["continue_here"]
     assert configured["next"] == setup.worded("native_setup.specialist_next")
     assert "claude --print --output-format json" in here["open_session"]

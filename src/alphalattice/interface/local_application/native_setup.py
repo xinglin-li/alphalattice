@@ -26,6 +26,7 @@ from functools import cache, partial
 from pathlib import Path
 from typing import Any, Final, Literal
 from urllib.parse import unquote, urlencode, urlsplit
+from uuid import uuid4
 
 from pydantic import BaseModel, ConfigDict, field_validator
 
@@ -1653,6 +1654,98 @@ def _configuration(host: str = "codex") -> None:
         raise NativeBridgeError("native_bridge.roles_missing")
 
 
+def _merge_local_claude_settings(
+    project: Path, change: Callable[[dict[str, Any]], dict[str, Any] | None]
+) -> None:
+    """Merge into the project's own ``.claude/settings.local.json``, every other line kept:
+    ``change`` returns the whole document, or None to leave the file untouched. The folder is
+    the project's own, never a link, and the new document is staged under a fresh name created
+    there exclusively, so no link waiting at a fixed name can take the write elsewhere."""
+    root = project.resolve()
+    directory = root / ".claude"
+    path = directory / "settings.local.json"
+    directory.mkdir(exist_ok=True)
+    if (
+        directory.is_symlink()
+        or directory.is_junction()
+        or directory.resolve() != directory
+        or path.is_symlink()
+        or path.is_junction()
+    ):
+        raise NativeBridgeError("native_bridge.configuration_path_invalid")
+    with WorkspaceLock(path.with_suffix(".lock")):
+        document = json.loads(path.read_text("utf-8")) if path.exists() else {}
+        if not isinstance(document, dict):
+            raise NativeBridgeError("native_bridge.configuration_path_invalid")
+        changed = change(document)
+        if changed is None:
+            return
+        staged = directory / f".settings.local.{uuid4().hex}.tmp"
+        try:
+            with staged.open("x", encoding="utf-8", newline="\n") as stream:
+                stream.write(json.dumps(changed, indent=2) + "\n")
+            replace_shared_file(staged, path)
+        finally:
+            staged.unlink(missing_ok=True)
+
+
+def grant_workspace_directories(project: Path, selected: Path | None = None) -> list[str]:
+    """Grant Claude Code the project's chosen workspaces kept outside it, by their real paths.
+
+    A workspace is chosen when the person names it to configure, as its workspace question
+    asks, or the project binds a session to it; a folder only found under
+    ``workspaces/`` is not. One that resolves outside the project -- a link to another drive,
+    or a folder kept there -- is where Claude Code neither reads nor edits without a prompt,
+    and with no one to answer, the edit is denied. Its resolved path joins
+    ``permissions.additionalDirectories`` in the project's own ``.claude/settings.local.json``;
+    nothing else is granted, and every other line is kept.
+
+    Args:
+        project: The configured agent project.
+        selected: The workspace the person named to configure, if any.
+
+    Returns:
+        The resolved paths this call added, none when each was already granted.
+
+    Raises:
+        NativeBridgeError: The named workspace has no manifest, or the settings path is unsafe.
+    """
+    root = project.resolve()
+    chosen = []
+    if selected is not None:
+        manifest = selected / "research-workspace.json"
+        if manifest.is_symlink() or not manifest.is_file():
+            raise NativeBridgeError("native_bridge.workspace_missing")
+        chosen.append(selected)
+    bindings, _ = NativeResearchBinding.binding_entries(root)
+    outside = sorted(
+        {
+            str(path.resolve())
+            for path in (*chosen, *(binding.workspace for binding in bindings))
+            if not path.resolve().is_relative_to(root)
+        }
+    )
+    added: list[str] = []
+
+    def granted(document: dict[str, Any]) -> dict[str, Any] | None:
+        permissions = document.get("permissions", {})
+        directories = (
+            permissions.get("additionalDirectories", []) if isinstance(permissions, dict) else None
+        )
+        if not isinstance(directories, list):
+            raise NativeBridgeError("native_bridge.configuration_path_invalid")
+        added.extend(path for path in outside if path not in directories)
+        if not added:
+            return None
+        return document | {
+            "permissions": permissions | {"additionalDirectories": [*directories, *added]}
+        }
+
+    if outside:
+        _merge_local_claude_settings(root, granted)
+    return added
+
+
 def agent_exporters(
     project: Path, connection: client.LocalResearchConnection, *, configure_claude: bool = False
 ) -> dict[str, Any]:
@@ -1694,23 +1787,13 @@ def agent_exporters(
         ]
         lines += [f"{json.dumps(key)} = {json.dumps(value)}" for key, value in headers.items()]
     if configure_claude:
-        path = project / ".claude/settings.local.json"
-        if path.is_symlink() or path.parent.is_symlink():
-            raise NativeBridgeError("native_bridge.configuration_path_invalid")
-        path.parent.mkdir(parents=True, exist_ok=True)
-        with WorkspaceLock(path.with_suffix(".lock")):
-            document = json.loads(path.read_text("utf-8")) if path.exists() else {}
-            if not isinstance(document, dict) or not isinstance(document.get("env", {}), dict):
+
+        def exported(document: dict[str, Any]) -> dict[str, Any] | None:
+            if not isinstance(document.get("env", {}), dict):
                 raise NativeBridgeError("native_bridge.configuration_path_invalid")
-            document["env"] = document.get("env", {}) | environment
-            staged = path.with_suffix(".json.tmp")
-            try:
-                staged.write_text(
-                    json.dumps(document, indent=2) + "\n", encoding="utf-8", newline="\n"
-                )
-                replace_shared_file(staged, path)
-            finally:
-                staged.unlink(missing_ok=True)
+            return document | {"env": document.get("env", {}) | environment}
+
+        _merge_local_claude_settings(project, exported)
     return {
         "status": "AGENT_EXPORTERS",
         "claude_env": environment,
@@ -1928,6 +2011,11 @@ def _configure(host: str, workspace: Path | None) -> dict[str, Any]:
             "status": "LOCAL_DECLARATIONS_VALIDATED",
             "host": host,
             "retired_hook_groups_removed": removed,
+            **(
+                {"workspace_directories_granted": grant_workspace_directories(ROOT, workspace)}
+                if host == "claude-code"
+                else {}
+            ),
             "trust_changed": False,
             "next": worded("native_setup.specialist_next"),
             "continue_here": continue_here(ROOT, host),
