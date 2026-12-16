@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import json
 import math
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date, datetime
 from typing import Any
@@ -45,6 +45,9 @@ def projection_refusal_listing(error: ValueError) -> str | None:
     return error.audit_listing_id if isinstance(error, FeatureAdmissionBlocked) else None
 
 
+AdjustedAppendScale = Callable[["AdjustedHistory", "AdjustedHistory"], float | None]
+
+
 @dataclass(frozen=True)
 class ActionAuditObservation:
     """One listing's provider observation that an action audit reconciles over its scope."""
@@ -62,6 +65,8 @@ class ActionAuditObservation:
     """The data rule's relative precision for stored adjusted closes observed again: within it
     the stored value stands, and its returns judge what changed. Zero when the run corrected
     a raw bar."""
+    append_scale: AdjustedAppendScale | None = None
+    """The coordinator's proof of an append on the retained series' scale."""
 
     @property
     def as_of(self) -> date:

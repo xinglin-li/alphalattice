@@ -10,6 +10,7 @@ from typing import Any
 
 import pytest
 
+from alphalattice.control.data_platform.data_decision_rule import SHIPPED_PRECISION
 from alphalattice.control.workspace_runtime.mutation_gate import WorkspaceMutationGate
 from alphalattice.foundation.market_data_ops.publication.projection import (
     provider_adjusted_close_evidence_hash,
@@ -192,7 +193,18 @@ def test_a_back_adjustment_is_kept_in_the_adjustment_factor_form(tmp_path, case,
 
 
 @pytest.mark.proves("market_data_ops.only_a_restatement_waits_for_its_full_audit")
-@pytest.mark.parametrize("case", ["implied-factor", "mismatched", "mixed", "interior", "short"])
+@pytest.mark.parametrize(
+    "case",
+    [
+        "implied-factor",
+        "mismatched",
+        "mixed",
+        "interior",
+        "short",
+        "daily-scaled",
+        "daily-correction",
+    ],
+)
 def test_a_new_dividend_restates_stored_history_alone_only_at_its_implied_factor(
     tmp_path, case
 ) -> None:
@@ -201,7 +213,9 @@ def test_a_new_dividend_restates_stored_history_alone_only_at_its_implied_factor
     # mixed: a late volume print beside a historical adjusted change no action explains;
     # interior: a refresh filling a stored gap meets a dividend before the stored tail;
     # short: a rolling response short of a covered adjusted session, applied on separate commits.
-    mismatched, plain = case == "mismatched", case in {"mixed", "short"}
+    mismatched = case == "mismatched"
+    daily = case in {"daily-scaled", "daily-correction"}
+    plain = case in {"mixed", "short"}
     manifest = build_quality_filtered_research_manifest(
         acquisition_manifest(), eligible_listing_ids=("listing-aapl",)
     )
@@ -216,11 +230,19 @@ def test_a_new_dividend_restates_stored_history_alone_only_at_its_implied_factor
             {"session_date": d.isoformat(), "high": 120.0, "low": 90.0, "close": _close(d)}
             | {"open": _close(d) + (1.0 if moved and d == sessions[-10] else 0.0)}
             | {"volume": 1_000_000 + (late if d == sessions[-2] else 0)}
+            # This dividend reaches the raw write before the audit sees the same action.
+            | ({"cash_dividend": 0.5} if case == "implied-factor" and d == ex_date else {})
             for d in sessions
             if start <= d <= end
         )
 
     def resent(d: date) -> float:
+        if daily:
+            return (
+                _close(d)
+                * 0.996
+                * (1.01 if case == "daily-correction" and d == sessions[-10] else 1)
+            )
         if case == "mixed":  # no dividend: one historical close moves, and nothing else
             return _close(d) * (1.01 if d == sessions[-10] else 1.0)
         if case == "short":
@@ -239,7 +261,7 @@ def test_a_new_dividend_restates_stored_history_alone_only_at_its_implied_factor
                         listing_id, "fixture", ex_date, "CASH_DIVIDEND", None, 0.5
                     ),
                 )
-                if not plain
+                if not (plain or daily)
                 else (),
                 adjusted_closes=tuple(
                     ProviderAdjustedClosePoint(listing_id, self.name, d, resent(d))
@@ -280,6 +302,33 @@ def test_a_new_dividend_restates_stored_history_alone_only_at_its_implied_factor
     )
 
     def run(escalate: frozenset[str]):  # type: ignore[no-untyped-def]
+        if daily or case == "implied-factor":
+            from alphalattice.control.data_platform.maintenance.coordinator import (
+                WorkspaceMaintenanceCoordinator,
+            )
+
+            owner = SimpleNamespace(
+                diagnose=SimpleNamespace(precision=lambda: SHIPPED_PRECISION),
+                manifest=manifest,
+                provider=Provider(),
+                market_data=store,
+                mutation_gate=WorkspaceMutationGate(),
+                _maintenance_runner=None,
+                _session_authority=lambda **_: None,
+                feature_foundation=SimpleNamespace(progress_sink=None),
+            )
+            granted = tuple(escalate)
+            runner = WorkspaceMaintenanceCoordinator._maintenance_for(
+                owner,
+                SimpleNamespace(target_market_session=ex_date),
+                NOW + timedelta(days=1),
+                history_start=sessions[0],
+                authorized_full_listing_ids=granted,
+                required_full_listing_ids=(),
+                requested_full_listing_ids=granted,
+                transport_workers=1,
+            )
+            return runner.run(observed_at=NOW + timedelta(days=1))
         return CurrentUniverseMaintenance(
             store=store,
             manifest=manifest,
@@ -299,6 +348,24 @@ def test_a_new_dividend_restates_stored_history_alone_only_at_its_implied_factor
         return {p.session_date: p.adjusted_close for p in points}, receipts
 
     prior, _ = state()
+    if daily:
+        outcome = run(frozenset())
+        assert outcome.status is CurrentUniverseMaintenanceStatus.COMPLETED
+        stored, receipts = state()
+        if case == "daily-scaled":
+            assert outcome.failed == 0
+            assert {d: stored[d] for d in prior} == prior
+            assert stored[ex_date] == pytest.approx(_close(ex_date))
+            revision = store.provider_adjusted_revision(receipts["listing-aapl"].receipt_hash)
+            assert revision is not None and revision.changed_return_sessions == (ex_date,)
+        else:
+            assert outcome.failed == 1
+            assert stored == prior and not receipts
+            (row,) = store.current_universe_maintenance_listings(outcome.maintenance_id)
+            assert row.failure_code == "data.full_history_audit_approval_required"
+            assert run(frozenset({"listing-aapl"})).failed == 0
+            assert state()[0][sessions[-10]] == pytest.approx(resent(sessions[-10]))
+        return
     if case == "interior":  # the refresh's last shared session is not the stored tail
         write(list(rows(gap[0], gap[-1])), "gap")
         cut = 1 - 0.5 / _close(sessions[49])
@@ -357,6 +424,8 @@ def test_a_new_dividend_restates_stored_history_alone_only_at_its_implied_factor
         assert kept == pytest.approx(
             {d: prior[d] * scale for d in prior} | {ex_date: _close(ex_date)}, rel=1e-12
         )
+        revision = store.provider_adjusted_revision(receipts["listing-aapl"].receipt_hash)
+        assert revision is not None and revision.disclosed["adjustment_segments"]
         return
     assert run(frozenset()).failed == 1  # its full audit waits for approval
     # Nothing of the rolling attempt stands: no receipt over unscaled closes to quarantine it.

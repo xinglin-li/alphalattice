@@ -153,8 +153,13 @@ def test_a_feature_retry_names_missing_parent_data_even_when_the_qualified_child
     assert not owner.historical_inputs_cover(plan)
 
 
-def test_a_due_candidate_sector_check_names_its_need_even_when_all_data_is_held(qualified):
+@pytest.mark.parametrize("standing", [False, True], ids=["no-consent", "standing-consent"])
+def test_a_due_candidate_sector_check_names_its_need_even_when_all_data_is_held(
+    qualified, standing, monkeypatch
+):
+    from alphalattice.control.workspace_runtime.network_access import set_network_access
     from alphalattice.foundation.market_data_ops.storage.duckdb import MarketDataRepository
+    from alphalattice.interface.local_application.goals import DAILY_NETWORK_ASK
 
     parent = MarketDataRepository(qualified).source_admission_manifest(
         market_profile_id="us-current-index-research"
@@ -171,7 +176,16 @@ def test_a_due_candidate_sector_check_names_its_need_even_when_all_data_is_held(
     assert owner.network_work(plan) == {
         "SECTOR": "the candidate Sector source check for session 2026-07-31"
     }
-    assert owner.source_access(plan) == "EXPLICIT_NETWORK_REQUIRED"
+    if standing:
+        monkeypatch.delenv("ALPHALATTICE_NETWORK_DISABLED", raising=False)
+        set_network_access(
+            qualified,
+            enabled=True,
+            relayed=("session", "Yes", DAILY_NETWORK_ASK),
+            now=owner.clock(),
+        )
+    expected = "WORKSPACE_NETWORK_ADMITTED" if standing else "EXPLICIT_NETWORK_REQUIRED"
+    assert owner.source_access(plan) == expected
 
 
 @pytest.mark.parametrize("reference_held", (False, True))
@@ -231,7 +245,9 @@ def test_research_plan_names_the_same_source_need_its_stage_refuses(
         session=SimpleNamespace(workspace=tmp_path, task_control_registry=SimpleNamespace()),
         clock=lambda: datetime(2026, 10, 3, 12, tzinfo=UTC),
     )
-    owner = DecisionAdvancementApplication(updates, _owner())
+    data = _owner()
+    data.session = updates.session
+    owner = DecisionAdvancementApplication(updates, data)
     planned = owner._plan_body(plan, False)
     assert planned["source_access"] == (
         "EXPLICIT_NETWORK_REQUIRED" if due or missing else "LOCAL_ADMITTED_INPUTS"

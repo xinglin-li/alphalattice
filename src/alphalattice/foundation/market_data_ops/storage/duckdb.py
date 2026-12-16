@@ -105,6 +105,7 @@ from alphalattice.foundation.market_data_ops.storage import world as world_table
 from alphalattice.foundation.market_data_ops.storage.action_audit import (
     ActionAuditObservation,
     ActionAuditScopeInsufficient,
+    AdjustedAppendScale,
     AdjustedHistory,
     adjusted_return_changes,
     adjusted_stage,
@@ -878,6 +879,7 @@ class _AdjustedRefresh:
     actions: Iterable[date] = ()
     implied: Mapping[date, float] = field(default_factory=dict)
     """Each cash dividend's implied adjustment factor, by its ex-date (`_implied_factors`)."""
+    append_scale: AdjustedAppendScale | None = None
 
 
 ADJUSTED_YEAR = "adjusted_year"
@@ -6408,7 +6410,20 @@ class MarketDataRepository(WorkspaceRepository):
                 if prior and not full_history and refresh.implied
                 else None
             )
-            if factor is not None:
+            append_scale = (
+                refresh.append_scale(prior, observed)
+                if factor is None
+                and refresh.append_scale is not None
+                and not full_history
+                and adds_after_prior
+                else None
+            )
+            if append_scale is not None:
+                new = observed.take(observed.sessions > prior.sessions[-1])
+                observed = AdjustedHistory(new.sessions, new.closes / append_scale)
+                next_values = prior.overlay(observed)
+                disclosed = {"tail_append": True, "provider_append_scale": append_scale}
+            elif factor is not None:
                 # A new dividend's rescale of the whole stored series is the store's own: its
                 # closed years too are read and rewritten, and no fetch or audit is asked.
                 if held:
@@ -7133,7 +7148,7 @@ class MarketDataRepository(WorkspaceRepository):
                     connection, observations
                 )
                 refreshes = []
-                for item in observations:
+                for item, count in zip(observations, counts, strict=True):
                     listing = item.listing_id
                     action_rows = actions.pop(listing, ())
                     active = _active_actions(action_rows, listing, item.provider)
@@ -7170,6 +7185,7 @@ class MarketDataRepository(WorkspaceRepository):
                             tolerance=item.adjusted_tolerance,
                             actions={action.effective_date for action in item.actions},
                             implied=_implied_factors(item.actions, bars[listing]),
+                            append_scale=item.append_scale if not any(count.values()) else None,
                         )
                     )
                 receipts = [

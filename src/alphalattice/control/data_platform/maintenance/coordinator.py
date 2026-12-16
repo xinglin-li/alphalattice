@@ -10,6 +10,7 @@ from datetime import UTC, date, datetime, timedelta
 from itertools import pairwise
 from typing import Any, Protocol
 
+import numpy as np
 import pyarrow as pa
 from pydantic import TypeAdapter
 
@@ -19,6 +20,7 @@ from alphalattice.control.data_platform.contracts import (
     DataRemediationActorSubmission,
     DataRemediationExecutionReceipt,
 )
+from alphalattice.control.data_platform.data_decision_rule import SHIPPED_PRECISION
 from alphalattice.control.data_platform.delegation import DataIssueDelegation
 from alphalattice.control.data_platform.maintenance.contracts import (
     ActionAuditChainReceipt,
@@ -121,6 +123,7 @@ from alphalattice.foundation.market_data_ops.sources.price_integrity import (
 )
 from alphalattice.foundation.market_data_ops.sources.providers import MarketDataProvider
 from alphalattice.foundation.market_data_ops.storage import world_reads
+from alphalattice.foundation.market_data_ops.storage.action_audit import AdjustedHistory
 from alphalattice.foundation.market_data_ops.storage.duckdb import (
     ActionAuditReceipt,
     MarketDataRepository,
@@ -357,6 +360,41 @@ class _QualityEvidence:
     panel_impact: PanelImpactProjection | None
     sector_unknown: frozenset[str]
     sector_source: UniverseManifest | None
+
+
+def routine_adjusted_append_scale(
+    prior: AdjustedHistory, incoming: AdjustedHistory
+) -> float | None:
+    """Keep already published closes when a provider resends a scaled overlap with an append.
+
+    The entire overlap must reach the last held close and have one scale within
+    the shipped observation precision. The writer leaves every held close in
+    place and uses the overlap's last close to express just the new tail.
+    """
+    if len(prior) < 2 or len(incoming) < 3:
+        return None
+    start = int(np.searchsorted(prior.sessions, incoming.sessions[0]))
+    overlap = len(prior) - start
+    if not 2 <= overlap < len(incoming) or not np.array_equal(
+        prior.sessions[start:], incoming.sessions[:overlap]
+    ):
+        return None
+    held, offered = prior.closes[start:], incoming.closes[:overlap]
+    if not (
+        np.all(np.isfinite(held) & (held > 0)) and np.all(np.isfinite(offered) & (offered > 0))
+    ):
+        return None
+    ratios = offered / held
+    factor = float(ratios[-1])
+    if factor == 1 and np.array_equal(held, offered):
+        return None
+    if (
+        np.isfinite(factor)
+        and factor > 0
+        and np.all(np.abs(ratios / factor - 1) <= SHIPPED_PRECISION)
+    ):
+        return factor
+    return None
 
 
 @dataclass
@@ -2139,6 +2177,7 @@ class WorkspaceMaintenanceCoordinator:
             retry_grants=dict(retry_grants or {}),
             max_workers=transport_workers,
             adjusted_tolerance=tolerance,
+            adjusted_append_scale=routine_adjusted_append_scale,
             rebase_agreement=agreement,
             mutation_gate=self.mutation_gate,
             progress_sink=self.feature_foundation.progress_sink,

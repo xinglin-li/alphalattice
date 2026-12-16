@@ -1293,6 +1293,9 @@ def test_every_field_schema_prints_is_described() -> None:
             if not spec.get("description")
         ]
         answer = shown["answer_schema"] or {}
+        if operation in {"DATA_UPDATE_PLAN", "RESEARCH_UPDATE_PLAN"}:
+            access = answer["properties"]["source_access"]["description"]
+            assert "WORKSPACE_NETWORK_ADMITTED" in access and "EXPLICIT_NETWORK_REQUIRED" in access
         for part in (answer, *answer.get("$defs", {}).values()):
             bare += [
                 f"{operation} answer {part.get('title')}.{name}"

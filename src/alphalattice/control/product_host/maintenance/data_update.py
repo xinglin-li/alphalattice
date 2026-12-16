@@ -872,10 +872,12 @@ class WorkspaceDataUpdateApplication:
         """The plan label and admission share the provider's access boundary."""
         if not self.network_work(plan):
             return "LOCAL_ADMITTED_INPUTS"
+        if not self._provider_requires_network:
+            return "HOST_SUPPLIED_PROVIDER"
         return (
-            "EXPLICIT_NETWORK_REQUIRED"
-            if self._provider_requires_network
-            else "HOST_SUPPLIED_PROVIDER"
+            "WORKSPACE_NETWORK_ADMITTED"
+            if self._source_access_admitted()
+            else "EXPLICIT_NETWORK_REQUIRED"
         )
 
     def __init__(

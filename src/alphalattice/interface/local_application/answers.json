@@ -8850,7 +8850,7 @@
     "name": "source_access",
     "kind": "string",
     "required": true,
-    "meaning": "How sources are reached: `HOST_SUPPLIED_PROVIDER`, or `EXPLICIT_NETWORK_REQUIRED` when the workspace's network access must allow it."
+    "meaning": "How sources are reached: `LOCAL_ADMITTED_INPUTS` uses held inputs, `HOST_SUPPLIED_PROVIDER` uses a provider supplied by the Host, `WORKSPACE_NETWORK_ADMITTED` uses standing workspace permission, and `EXPLICIT_NETWORK_REQUIRED` needs permission before the Host can use the network."
    },
    {
     "name": "source_check_due",
@@ -10062,7 +10062,7 @@
     "name": "source_access",
     "kind": "string",
     "required": false,
-    "meaning": "What the run needs from sources: `NOT_REQUIRED_EXACT_REUSE`, `LOCAL_ADMITTED_INPUTS`, `HOST_SUPPLIED_PROVIDER` or `EXPLICIT_NETWORK_REQUIRED`. Only with `PLANNED`."
+    "meaning": "What the run needs from sources: `NOT_REQUIRED_EXACT_REUSE`, `LOCAL_ADMITTED_INPUTS`, `HOST_SUPPLIED_PROVIDER`, `WORKSPACE_NETWORK_ADMITTED` when standing workspace permission covers the network work, or `EXPLICIT_NETWORK_REQUIRED` when permission is still needed. Only with `PLANNED`."
    },
    {
     "name": "calibration",

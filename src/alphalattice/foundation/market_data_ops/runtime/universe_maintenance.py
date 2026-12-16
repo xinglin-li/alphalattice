@@ -62,6 +62,7 @@ from alphalattice.foundation.market_data_ops.storage.action_audit import (
     ADJUSTMENT_SEGMENTS,
     PRECISION_KEPT,
     ActionAuditObservation,
+    AdjustedAppendScale,
 )
 from alphalattice.foundation.market_data_ops.storage.duckdb import (
     ActionAuditReceipt,
@@ -219,6 +220,8 @@ class CurrentUniverseMaintenance:
     max_workers: int = 4
     adjusted_tolerance: float = 0.0
     """The data rule's relative precision for stored adjusted closes observed again."""
+    adjusted_append_scale: AdjustedAppendScale | None = None
+    """The maintenance coordinator's proof for a rolling append with unchanged history."""
     rebase_agreement: tuple[float, float] = (0.0, 0.0)
     """The data rule's agreement (relative, absolute) for stored bars a split rescales."""
     chunk_size: int = 25
@@ -1110,7 +1113,18 @@ class CurrentUniverseMaintenance:
         adjusted_return_change_sessions: set[date] = set()
         try:
             receipt, audit_counts, finished = yield _Audit(
-                self._observation(item, hydration, audit_start, observed_at, prices),
+                self._observation(
+                    item,
+                    hydration,
+                    audit_start,
+                    observed_at,
+                    prices,
+                    append_scale=None
+                    if restatement_observation.corrections
+                    or write_counts.get("action_inserted")
+                    or write_counts.get("action_corrected")
+                    else self.adjusted_append_scale,
+                ),
                 first_session,
             )
         except ProviderFetchError as exc:
@@ -1140,6 +1154,12 @@ class CurrentUniverseMaintenance:
             return "FAILED"
         except ActionAuditScopeInsufficient as exc:
             if connection is not None:
+                if (
+                    self.adjusted_append_scale is not None
+                    and audit_start != first_session
+                    and item.listing_id not in self.full_history_escalation_listing_ids
+                ):
+                    raise _ApprovalOwed(item.listing_id) from exc
                 raise
             # A rolling payload can be internally valid yet insufficient to
             # reconcile a session-set or same-day action ambiguity.  Escalate
@@ -1175,11 +1195,10 @@ class CurrentUniverseMaintenance:
             )
         )
         if needs_full and item.listing_id not in self.full_history_escalation_listing_ids:
-            if connection is not None and restatement_observation.corrections:
-                # A response with a corrected bar was stopped before writing until a volume
-                # print alone became a revision: when its audit still owes approval, what it
-                # wrote rolls back with its transaction and the failure is recorded alone
-                # (`_apply_listing`), so no historical close moves before the approval.
+            if connection is not None and (
+                self.adjusted_append_scale is not None or restatement_observation.corrections
+            ):
+                # Keep the listing's accepted history intact until the approval is recorded.
                 raise _ApprovalOwed(item.listing_id)
             self._record_failure(
                 item,
@@ -1368,6 +1387,8 @@ class CurrentUniverseMaintenance:
         start: date,
         observed_at: datetime,
         write_counts: Mapping[str, int],
+        *,
+        append_scale: AdjustedAppendScale | None = None,
     ) -> ActionAuditObservation:
         """The listing's audit observation from `start`; the data rule's precision may keep
         stored adjusted closes only while this run corrected no raw bar."""
@@ -1380,6 +1401,7 @@ class CurrentUniverseMaintenance:
             history_end=self.as_of_session,
             observed_at=observed_at,
             adjusted_tolerance=0.0 if write_counts.get("corrected") else self.adjusted_tolerance,
+            append_scale=append_scale,
         )
 
     @staticmethod

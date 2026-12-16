@@ -1,0 +1,34 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "product_host.conditional_decision_advancement",
+   "predecessor": "blake3:18b4c0b54577a75b4d24858e519de304b23a75d113fbf3fb2717cd6d98c3101f",
+   "successor": "blake3:51afad5f78a4b0b3046a4fd4017907c335fe7b100b467804a80372b5a6e2a28a",
+   "change": "Daily updates use standing consent and preserve held market history",
+   "reason": "Equal values: the development replay with proof reads ALL EQUAL for 47,380 records and 11 listings with the same keyed file seal before and after the review repair; the later changes are successor rows and the Host census merge only; the four roles moved through their source fingerprint, since a proved routine append keeps every held close while a proved dividend adjustment stays on the existing action path. (carried across composition on 27ae5d6c933d724c6888a8a2b81cad1dcefceaf1)"
+  },
+  {
+   "role": "product_host.research_feature_source_projection",
+   "predecessor": "blake3:de9943e0787a175f5c62e58a7b17ec712dc9088e89d1553b6362dfd5b7c3ef00",
+   "successor": "blake3:d997fd01f49e5674309453720f67442a81cd995968484891d0fc994f9444d9db",
+   "change": "Daily updates use standing consent and preserve held market history",
+   "reason": "Equal values: the development replay with proof reads ALL EQUAL for 47,380 records and 11 listings with the same keyed file seal before and after the review repair; the later changes are successor rows and the Host census merge only; the four roles moved through their source fingerprint, since a proved routine append keeps every held close while a proved dividend adjustment stays on the existing action path. (carried across composition on 27ae5d6c933d724c6888a8a2b81cad1dcefceaf1)"
+  },
+  {
+   "role": "product_host.strategy_calibration",
+   "predecessor": "blake3:82bd2d06b2578f308fcfa6ac38989221ebd3cf547a945b44b981fa6fc6b48b34",
+   "successor": "blake3:99d057e5802f19dde27d3866b80022c6f0f1ffd5cd20b94ec63aae90c7ab1783",
+   "change": "Daily updates use standing consent and preserve held market history",
+   "reason": "Equal values: the development replay with proof reads ALL EQUAL for 47,380 records and 11 listings with the same keyed file seal before and after the review repair; the later changes are successor rows and the Host census merge only; the four roles moved through their source fingerprint, since a proved routine append keeps every held close while a proved dividend adjustment stays on the existing action path. (carried across composition on 27ae5d6c933d724c6888a8a2b81cad1dcefceaf1)"
+  },
+  {
+   "role": "product_host.strategy_scoring",
+   "predecessor": "blake3:7f5942f632533ce0ac08927b5b60612858cbb92bf08b54339d786bbe8cd1af97",
+   "successor": "blake3:e2b83928c5c1ecaef22a7642e1063a63683dc74bf2c335e7219bb6945c603f93",
+   "change": "Daily updates use standing consent and preserve held market history",
+   "reason": "Equal values: the development replay with proof reads ALL EQUAL for 47,380 records and 11 listings with the same keyed file seal before and after the review repair; the later changes are successor rows and the Host census merge only; the four roles moved through their source fingerprint, since a proved routine append keeps every held close while a proved dividend adjustment stays on the existing action path. (carried across composition on 27ae5d6c933d724c6888a8a2b81cad1dcefceaf1)"
+  }
+ ]
+}
