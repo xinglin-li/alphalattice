@@ -92,6 +92,7 @@ requirements = {
                 "history_cursor",
                 "history_entry_id",
                 "history_kind",
+                "history_as_of",
                 "strategy_package_id",
                 "research_input_id",
                 "input_binding_hash",

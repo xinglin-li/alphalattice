@@ -1026,6 +1026,13 @@
       "layer": "integration",
       "seconds": 10
     },
+    "data_layer.a_date_read_holds_only_what_was_known_then": {
+      "description": "If a date's read showed a fact recorded or happening after that date, another workspace's or one with no known time of its own, or a trial in its later state, a workspace's past would leak its future.",
+      "lower_layer": "It reads the real log through the reader's DuckDB with its projections and events, which no in-memory unit holds.",
+      "owner": "alphalattice.foundation.data_layer",
+      "layer": "integration",
+      "seconds": 10
+    },
     "data_layer.a_derived_insert_binds_its_digests_as_values": {
       "description": "A derived insert names the digests it checks as bound values, one placeholder each, so DuckLake prunes files by them; with no digest it names nothing held.",
       "owner": "alphalattice.foundation.data_layer",

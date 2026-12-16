@@ -31,6 +31,7 @@ from alphalattice.control.product_host.composition.experience_read import (
     recall_experience,
     record_experience,
 )
+from alphalattice.control.product_host.composition.research_history import ResearchHistory
 from alphalattice.control.task_control.queue import write_queue_setting
 from alphalattice.control.task_control.registry import (
     DuckDbTaskControlRegistry,
@@ -55,6 +56,7 @@ from alphalattice.interface.local_application.answers import (
     ExperienceAnswer,
     ExperienceRecallAnswer,
     ExperienceRecordAnswer,
+    answer_problem,
 )
 from alphalattice.kernel.config import Change, override
 from alphalattice.kernel.identity import blake3_filename
@@ -251,6 +253,11 @@ def test_a_host_records_its_workspace_and_a_second_host_is_refused_by_name(
             assert unknown["failure_code"] == "experience.trial_unknown"
             ask = SimpleNamespace(goal_id="none", experience_budget=None, experience_known_at=None)
             assert read_experience_brief(ask)["failure_code"] == "experience.goal_unknown"
+            # A date's read goes through the reader's process for the Host's own workspace.
+            before, now = ResearchHistory.as_of("2000-01-01"), ResearchHistory.as_of("2999-01-01")
+            assert (before["failure_code"], now["workspace"]) == ("history.before_first_fact", "w1")
+            assert answer_problem("RESEARCH_HISTORY", now) is None  # the history list contract
+            assert before["first_fact_at"] > "2000-01-02"  # the time to ask again from
             # A recall finds the goal's review note, rendered, as the history knows it; with the
             # retrieval models not installed it is refused by name.
             import re

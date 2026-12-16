@@ -20,9 +20,10 @@ import struct
 import sys
 from collections.abc import Iterator, Sequence
 from contextlib import contextmanager, suppress
+from datetime import datetime
 from pathlib import Path
 from threading import Lock
-from typing import IO, Any
+from typing import IO, Any, Final
 
 import alphalattice.foundation.data_layer.return_series as return_series
 from alphalattice.capabilities.data.errors import DataError
@@ -307,6 +308,7 @@ def serve(root: Path, requests: IO[bytes], answers: IO[bytes]) -> None:
         "goal_notes": goal_notes,
         "experience_class": experience_class,
         "brief": brief,
+        "as_of": as_of,
         "market_condition": market_condition,
     }
     try:
@@ -630,6 +632,125 @@ def _known(con: Any, cutoff_us: int | None) -> int:
             )
         )[0]
     )
+
+
+DECIDED: Final = (
+    "decision.made",
+    "road.decided",
+    "road.approved",
+    "road.answer",
+    "review.completed",
+)
+"""The events that decide, read as decided by a date; a person's question decides once answered."""
+
+
+def as_of(con: Any, *, workspace: str, cutoff_us: int) -> dict[str, Any]:
+    """What `workspace` knew, tried and decided by `cutoff_us`, with no later knowledge: one cut,
+    the last event recorded by then (`_known`), and a fact also happened by then (a step's start
+    alone is none). Every set is the workspace's through the event that owns each row: an event's
+    workspace, a trial's registration, an artifact's production. A trial's state is its last
+    phased event at the cut, else registered. Facts of no workspace are counted apart; the
+    workspace's rows imported with no knowledge time of their own are refused, counted, never
+    shown. Refused by name for a workspace the log does not hold; a time before its first fact
+    answers that refusal's code with the first fact's time, so the caller can ask again."""
+    first = _rows(
+        con,
+        "SELECT e.occurred_us, make_timestamptz(e.occurred_us) AS first_at FROM log.workspace w"
+        " JOIN log.event e ON e.seq = w.created_seq WHERE w.workspace_id = $w",
+        {"w": workspace},
+    )
+    if not first:
+        raise DataError(
+            f"workspace {workspace!r} is not in the Host's history",
+            code="history.workspace_unknown",
+        )
+    first_at = first[0]["first_at"].isoformat()
+    if cutoff_us < first[0]["occurred_us"]:
+        return {"failure_code": "history.before_first_fact", "first_fact_at": first_at}
+    known = _known(con, cutoff_us)
+    asked = {"w": workspace, "d": cutoff_us, "known": known}
+    held = (  # a row of the workspace, known and happened by the cut, with a known time of its own
+        " WHERE {e}.workspace_id = $w AND {e}.seq <= $known AND {e}.occurred_us <= $d"
+        " AND NOT {e}.legacy"
+    )
+    facts = _rows(
+        con,
+        "SELECT e.type, count(*) AS facts FROM log.event e"
+        + held.format(e="e")
+        + " AND (e.phase IS NULL OR e.phase <> 'started') GROUP BY e.type ORDER BY e.type",
+        asked,
+    )
+    trials = _rows(
+        con,
+        "SELECT t.trial_id, coalesce((SELECT CASE x.phase WHEN 'started' THEN 'running'"
+        " ELSE x.phase END FROM log.event x WHERE x.type = 'trial' AND x.subject_id = t.trial_id"
+        " AND x.phase IS NOT NULL AND x.seq <= $known AND x.occurred_us <= $d AND NOT x.legacy"
+        " ORDER BY x.seq DESC LIMIT 1), 'registered') AS state,"
+        " make_timestamptz(r.occurred_us) AS registered_at, count(*) OVER () AS total"
+        " FROM log.trial t JOIN log.event r ON r.seq = t.registered_seq"
+        + held.format(e="r")
+        + " ORDER BY r.seq DESC LIMIT $rows",
+        asked | {"rows": _PART_ROWS},
+    )
+    decisions = _rows(
+        con,
+        "SELECT e.seq, k.named AS type, e.subject_kind, e.subject_id,"
+        " make_timestamptz(e.occurred_us) AS occurred_at,"
+        " make_timestamptz(e.recorded_us) AS recorded_at, count(*) OVER () AS total"
+        " FROM log.event e JOIN log.event_type_name k ON k.type = e.type"
+        + held.format(e="e")
+        + " AND (k.named IN (SELECT unnest($decided)) OR k.named = 'person.question'"
+        " AND json_extract_string(e.attrs, '$.state') = 'ANSWERED')"
+        " ORDER BY e.seq DESC LIMIT $rows",
+        asked | {"decided": list(DECIDED), "rows": _PART_ROWS},
+    )
+    (produced,) = _rows(
+        con,
+        "SELECT count(DISTINCT a.artifact_id) AS artifacts, count(u.artifact_id) AS inputs"
+        " FROM log.artifact a JOIN log.event p ON p.seq = a.produced_seq"
+        " LEFT JOIN log.event_artifact u ON u.seq = a.produced_seq AND u.role = 'used'"
+        + held.format(e="p"),
+        asked,
+    )
+    (apart,) = _rows(
+        con,
+        "SELECT count(*) FILTER (WHERE e.workspace_id IS NULL AND e.occurred_us <= $d"
+        " AND NOT e.legacy AND (e.phase IS NULL OR e.phase <> 'started'))"
+        " AS machine_wide, count(*) FILTER (WHERE e.workspace_id = $w AND e.legacy)"
+        " AS missing FROM log.event e WHERE e.seq <= $known",
+        asked,
+    )
+    return {
+        "workspace": workspace,
+        "known_seq": known,
+        "first_fact_at": first_at,
+        "known": facts,
+        "tried": _part(trials),
+        "decided": _part(decisions),
+        "produced": produced,
+        "machine_wide_facts": apart["machine_wide"],
+        "refused_rows": [
+            {"failure_code": "history.knowledge_time_missing", "rows": apart["missing"]}
+        ]
+        if apart["missing"]
+        else [],
+    }
+
+
+def _part(rows: list[dict[str, Any]]) -> dict[str, Any]:
+    """A bounded set: its newest rows, and how many older ones the bound left out."""
+    total = rows[0]["total"] if rows else 0
+    return {
+        "items": [
+            {
+                k: v.isoformat() if isinstance(v, datetime) else v
+                for k, v in r.items()
+                if k != "total"
+            }
+            for r in rows
+        ],
+        "omitted": total - len(rows),
+    }
 
 
 BRIEF_BUDGET = 2000

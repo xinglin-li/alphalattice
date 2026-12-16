@@ -713,6 +713,7 @@
   "goal_statement": "A note for the goal's record, written by the agent working for it.",
   "goal_submission": "The completion document claiming the goal is met, naming its evidence.",
   "handoff_hash": "The research handoff a book comes from.",
+  "history_as_of": "Read instead what the workspace knew, tried and decided by this ISO-8601 time with its offset, or by the end of this date in UTC; a later time reads as now.",
   "history_cursor": "Where a list reads on: the `next_cursor` its previous page answered.",
   "history_entry_id": "One research history entry, by the id the history listed.",
   "history_kind": "Only the history entries of this kind.",
@@ -2146,6 +2147,7 @@
   },
   "RESEARCH_HISTORY": {
    "allowed": [
+    "history_as_of",
     "history_cursor",
     "history_entry_id",
     "history_kind",
@@ -2686,6 +2688,7 @@
   "goal_statement": "file",
   "goal_submission": "file",
   "handoff_hash": "handoff",
+  "history_as_of": "as-of",
   "history_cursor": "cursor",
   "history_entry_id": "entry",
   "history_kind": "kind",
@@ -3839,6 +3842,9 @@
    "object"
   ],
   "handoff_hash": [
+   "string"
+  ],
+  "history_as_of": [
    "string"
   ],
   "history_cursor": [

@@ -5,15 +5,19 @@ from __future__ import annotations
 import json
 from collections.abc import Callable
 from dataclasses import asdict, dataclass
-from datetime import datetime
+from datetime import UTC, date, datetime, time
 from typing import TYPE_CHECKING, Any
 from uuid import UUID
 
+from alphalattice.capabilities.data.errors import DataError
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
 from alphalattice.control.product_host.composition.application_session import (
     WorkspaceApplicationSession,
 )
-from alphalattice.control.product_host.composition.plain_refusals import task_record_refusal
+from alphalattice.control.product_host.composition.plain_refusals import (
+    refused,
+    task_record_refusal,
+)
 from alphalattice.control.product_host.composition.task_kinds import (
     DECISION_ADVANCEMENT_SCHEMA as UPDATE_SCHEMA,
 )
@@ -24,11 +28,13 @@ from alphalattice.control.product_host.publication.portfolio_research import (
     PortfolioResearchPipelineStore,
 )
 from alphalattice.control.task_control.contracts import TaskLifecycle, TaskRecord
+from alphalattice.foundation.data_layer import history
 from alphalattice.interface.local_application.failure_codes import public_failure
 from alphalattice.investment.portfolio_strategy_lab.application.task import (
     PORTFOLIO_PUBLIC_TASK_KIND,
     portfolio_research_task_input,
 )
+from alphalattice.kernel.clock import utc_now
 from alphalattice.kernel.identity import blake3_from_filename
 
 if TYPE_CHECKING:
@@ -186,8 +192,50 @@ class HistoryEntry:
         return offered
 
 
+def as_of_us(value: str, now: datetime) -> int:
+    """The microsecond a date's read cuts at: an ISO-8601 time with its offset, or a date's last
+    instant in UTC; a time after `now` reads as now.
+
+    Raises:
+        ValueError: `value` is neither, or a time without its offset.
+    """
+    try:
+        if len(value) == 10:
+            cut = datetime.combine(date.fromisoformat(value), time.max, UTC)
+        else:
+            cut = datetime.fromisoformat(value)
+    except ValueError as error:
+        raise ValueError("research_history.as_of_invalid") from error
+    if cut.tzinfo is None:
+        raise ValueError("research_history.as_of_invalid")
+    return round(min(cut, now).timestamp() * 1_000_000)
+
+
 class ResearchHistory:
     """A read-only join, not a new registry, cache or publication authority."""
+
+    @staticmethod
+    def as_of(value: str) -> dict[str, object]:
+        """What the workspace knew, tried and decided by `value` (`as_of_us`), read by
+        `history.read_as_of`; the read's own refusal by its code, a time before the workspace's
+        first fact with that fact's time (`first_fact_at`) to ask again from."""
+        cutoff_us = as_of_us(value, utc_now())
+        try:
+            read = history.read_as_of(cutoff_us)
+        except DataError as error:  # the read's own code, or the history unavailable
+            return refused(public_failure(error, "data_layer.history_unavailable"))
+        if read is None:
+            return refused("data_layer.history_unavailable")
+        if "failure_code" in read:  # before the first fact, which it names
+            return refused(read["failure_code"]) | {"first_fact_at": read["first_fact_at"]}
+        page: dict[str, object] = {"entries": [], "blocked_entries": [], "next_cursor": None}
+        return {
+            "status": "AVAILABLE",
+            **page,
+            "verification": "LOG_AS_KNOWN_AT_ITS_CUT",
+            "as_of_us": cutoff_us,
+            **read,
+        }
 
     @staticmethod
     def latest_update(owner: DecisionAdvancementApplication, task: TaskRecord) -> dict[str, object]:

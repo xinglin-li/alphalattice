@@ -16105,6 +16105,11 @@
 "owner": "research_foundation",
 "category": "FAILED_PRECONDITION"
 },
+"history.workspace_unknown": {"owner": "alphalattice.foundation.data_layer", "category": "NOT_FOUND", "classification_note": "A date's read named a workspace the Host's history does not hold; nothing was read."},
+"history.before_first_fact": {"owner": "alphalattice.foundation.data_layer", "category": "INVALID_ARGUMENT", "classification_note": "A date's read asked for a time before the workspace's first fact, which the refusal names; ask at or after it."},
+"history.knowledge_time_missing": {"owner": "alphalattice.foundation.data_layer", "category": "FAILED_PRECONDITION", "classification_note": "Rows of the workspace imported with no knowledge time of their own; a date's read counts them and never shows them as known."},
+"research_history.as_of_invalid": {"owner": "research_history", "category": "INVALID_ARGUMENT", "classification_note": "Give history list --as-of an ISO-8601 time with its offset, or a date."},
+"research_history.as_of_takes_no_filters": {"owner": "research_history", "category": "INVALID_ARGUMENT", "classification_note": "A date's read takes no listing filter, page or entry; ask for it alone."},
 "research_history.cursor_entry_unavailable": {
 "owner": "research_history",
 "category": "NOT_FOUND"

@@ -202,6 +202,7 @@ class PortfolioResearchOperationRequest:
     history_cursor: str | None = None
     history_entry_id: str | None = None
     history_kind: str | None = None
+    history_as_of: str | None = None
     experience_hypothesis: str | None = None
     experience_method: str | None = None
     experience_workspace: str | None = None

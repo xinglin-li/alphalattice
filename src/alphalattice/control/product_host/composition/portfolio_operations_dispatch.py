@@ -804,6 +804,19 @@ class PortfolioOperationsDispatch(_PortfolioOperationsCore):
             )
 
             try:
+                if request.history_as_of is not None:  # a date's read: no listing beside it
+                    listed = (
+                        request.history_limit,
+                        request.history_cursor,
+                        request.history_entry_id,
+                        request.history_kind,
+                        request.strategy_package_id,
+                        request.research_input_id,
+                        request.input_binding_hash,
+                    )
+                    if any(value is not None for value in listed):
+                        raise ValueError("research_history.as_of_takes_no_filters")
+                    return ResearchHistory.as_of(request.history_as_of)
                 answer = ResearchHistory(
                     self.workspace_session,
                     lambda: self.experiments,

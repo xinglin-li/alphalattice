@@ -922,7 +922,7 @@ Answers one read-only SELECT over the history's views and their macros, at most 
 
 Lists past studies, installed results, updates and CRO reviews, a page at a time.
 
-- Optional `--cursor`, `--entry`, `--kind`, `--limit`, `--binding`, `--input`, `--package`.
+- Optional `--as-of`, `--cursor`, `--entry`, `--kind`, `--limit`, `--binding`, `--input`, `--package`.
 
 ### input confirm
 

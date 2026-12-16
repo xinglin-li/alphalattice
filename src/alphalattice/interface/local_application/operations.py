@@ -1198,6 +1198,7 @@ FLAGS: Final[dict[str, str]] = {
     "history_cursor": "cursor",
     "history_entry_id": "entry",
     "history_kind": "kind",
+    "history_as_of": "as-of",
     "history_limit": "limit",
     "experience_hypothesis": "hypothesis",
     "experience_method": "method",

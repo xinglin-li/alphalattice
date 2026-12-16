@@ -498,7 +498,8 @@ class HistoryEntry(_Answer):
 
 
 class ResearchHistoryAnswer(_Answer):
-    """A page of the research history, newest first, and what could not be read."""
+    """A page of the research history, newest first, and what could not be read; given
+    `--as-of`, an empty page and what the workspace knew, tried and decided by that time."""
 
     status: str
     """The answer's status."""
@@ -512,8 +513,30 @@ class ResearchHistoryAnswer(_Answer):
     next_requests: dict[str, dict[str, Any]] = {}
     """The named entry's requests when one is selected, and `next_page` while more remain."""
     verification: str
-    """What this read checked: metadata only; reading an entry back verifies it and what it
-    names."""
+    """What this read checked: metadata only, reading an entry back verifies it and what it
+    names; with `--as-of`, the log read at one known time (`LOG_AS_KNOWN_AT_ITS_CUT`)."""
+    as_of_us: int | None = None
+    """With `--as-of`: the microsecond the date's read cut at, a later time read as now."""
+    workspace: str | None = None
+    """With `--as-of`: the workspace read, the Host's own."""
+    known_seq: int | None = None
+    """With `--as-of`: the last event recorded by then, the cut every set is read at."""
+    first_fact_at: str | None = None
+    """With `--as-of`: when the workspace's first fact happened."""
+    known: list[dict[str, Any]] | None = None
+    """With `--as-of`: the workspace's facts recorded and happened by then, by type and count."""
+    tried: dict[str, Any] | None = None
+    """With `--as-of`: its trials then, each in its state then (`items`), newest first, and how
+    many older ones the bound left out (`omitted`)."""
+    decided: dict[str, Any] | None = None
+    """With `--as-of`: its decisions then (`items`), newest first, and `omitted`."""
+    produced: dict[str, Any] | None = None
+    """With `--as-of`: the artifacts it had produced then and the inputs they used."""
+    machine_wide_facts: int | None = None
+    """With `--as-of`: the facts of no workspace by then, counted apart and never in its sets."""
+    refused_rows: list[dict[str, Any]] | None = None
+    """With `--as-of`: rows refused and never shown, by code and count: rows imported with no
+    knowledge time of their own (`history.knowledge_time_missing`)."""
 
 
 class ExperienceAnswer(_Answer):

@@ -4229,6 +4229,7 @@
         "answer": "alphalattice.interface.local_application.answers.ResearchHistoryAnswer",
         "request": {
           "allowed": [
+            "history_as_of",
             "history_cursor",
             "history_entry_id",
             "history_kind",

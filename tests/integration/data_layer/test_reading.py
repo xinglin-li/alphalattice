@@ -11,7 +11,7 @@ import statistics
 import uuid
 from contextlib import closing
 from copy import deepcopy
-from datetime import date, timedelta
+from datetime import UTC, date, datetime, timedelta
 from types import SimpleNamespace
 from unittest.mock import patch
 
@@ -21,6 +21,7 @@ import pyarrow.parquet as pq
 import pytest
 
 from alphalattice.capabilities.data.errors import DataError
+from alphalattice.control.product_host.composition.research_history import as_of_us
 from alphalattice.foundation.data_layer import (
     create_data_root,
     history,
@@ -31,14 +32,22 @@ from alphalattice.foundation.data_layer import (
 )
 from alphalattice.foundation.data_layer import log as log_module
 from alphalattice.foundation.data_layer.chain import canonical
-from alphalattice.foundation.data_layer.log import HostLog, uuid7
+from alphalattice.foundation.data_layer.log import HostLog, envelope, uuid7
 from alphalattice.foundation.data_layer.project import lineage, recipe_key
 from alphalattice.foundation.data_layer.reading import compare, reading_session
 from alphalattice.foundation.data_layer.store import as_columns, stage
+from alphalattice.interface.local_application.answers import ResearchHistoryAnswer
 from tests._support.history_fixtures import open_store_fixture
 from tests.integration.data_layer import test_project as project_fixture
 from tests.integration.data_layer.analytics_view_values import EXPECTED
-from tests.integration.data_layer.test_project import AGENT, T0, _aftermath, _define, _research
+from tests.integration.data_layer.test_project import (
+    AGENT,
+    PERSON,
+    T0,
+    _aftermath,
+    _define,
+    _research,
+)
 
 TEST_SOURCE = "src/alphalattice/foundation/data_layer/reading.py"
 
@@ -303,6 +312,146 @@ def test_a_class_read_returns_its_members_and_spread_as_known_at_its_cutoff(
     assert [row["n"] for row in sharpe] == ([sharpe_n] if sharpe_n else [])
     assert read["search"]["trials"] == len(members)
     assert sum(len(m["measures"]) > 0 for m in read["members"]) == states.count("completed")
+
+
+@pytest.fixture(scope="module")
+def dated_log(tmp_path_factory):
+    """The reference research in w1 (three ended trials, t1 reviewed), then w2's goal, a fact of
+    w1's recorded now that happens in 2030, a running trial t4 whose completion and a conclusion
+    were imported with no knowledge time of their own, a fact of no workspace imported so too
+    and, last, one more conclusion: with the instants a date's read is asked at."""
+    root = tmp_path_factory.mktemp("dated") / "data"
+    create_data_root(root)
+    with HostLog.open(root, now_us=T0) as log:
+        _research(log)
+        log.record("workspace.created", ("workspace", "w2"), {"name": "w2"})
+        log.record("goal.set", ("goal", "g2"), {"title": "g2"}, **PERSON | {"workspace": "w2"})
+        later = 1_893_456_000_000_000  # 2030-01-01, UTC
+        log.record("conclusion.drawn", ("trial", "t2"), text="Due.", occurred_us=later, **AGENT)
+        imported = envelope("conclusion.drawn", ("trial", "t2"), text="Old.", **AGENT)
+        log.append(imported | {"legacy": 1}, "Old.")
+        (recipe,) = log.read("SELECT recipe_key FROM trial WHERE trial_id = 't1'")
+        registered = {
+            "selection_id": "s1",
+            "recipe_key": recipe[0],
+            "seeds": [],
+            "product_version": "x",
+        }
+        log.record("trial.registered", ("trial", "t4"), registered, **AGENT)
+        log.record("trial", ("trial", "t4"), phase="started", span="4" * 16, **AGENT)
+        ended = envelope(
+            "trial", ("trial", "t4"), phase="completed", span="4" * 16, started_us=T0, **AGENT
+        )
+        log.append(ended | {"legacy": 1})
+        apart = envelope("conclusion.drawn", ("goal", "g1"), text="Imported.")  # no workspace
+        log.append(apart | {"legacy": 1}, "Imported.")
+        log.record("conclusion.drawn", ("trial", "t3"), text="Last.", **AGENT)
+        log.flush()
+    with closing(sqlite3.connect(root / "machine" / "log.sqlite")) as con:
+        at = dict(
+            con.execute(
+                "SELECT 'created', occurred_us FROM event WHERE type = 'workspace.created'"
+                " AND subject_id = 'w1' UNION ALL SELECT 'end', max(recorded_us) FROM event"
+                " UNION ALL SELECT 't3-ended', e.recorded_us FROM trial t"
+                " JOIN event e ON e.seq = t.ended_seq WHERE t.trial_id = 't3'"
+            ).fetchall()
+        )
+    return root, at
+
+
+def _iso(us: int) -> str:
+    return datetime.fromtimestamp(us / 1e6, UTC).isoformat()
+
+
+@pytest.mark.proves("data_layer.a_date_read_holds_only_what_was_known_then")
+@pytest.mark.parametrize(
+    ("asked", "workspace", "refused", "t3", "later"),
+    [
+        pytest.param(lambda at: _iso(at["end"]), "w1", None, "completed", 1, id="the-last-record"),
+        pytest.param(
+            lambda at: _iso(at["end"])[:10], "w1", None, "completed", 1, id="a-date-to-its-end"
+        ),
+        pytest.param(
+            lambda at: "2999-01-01T00:00:00+00:00", "w1", None, "completed", 1, id="later-is-now"
+        ),
+        pytest.param(
+            lambda at: _iso(at["t3-ended"] - 1), "w1", None, "running", 0, id="before-t3-ended"
+        ),
+        pytest.param(
+            lambda at: _iso(at["created"] - 1),
+            "w1",
+            "history.before_first_fact",
+            None,
+            0,
+            id="before-the-first-fact",
+        ),
+        pytest.param(
+            lambda at: _iso(at["end"]),
+            "w9",
+            "history.workspace_unknown",
+            None,
+            0,
+            id="no-such-workspace",
+        ),
+        pytest.param(
+            lambda at: "2026-11-14T10:00:00",
+            "w1",
+            "research_history.as_of_invalid",
+            None,
+            0,
+            id="a-time-without-its-offset",
+        ),
+    ],
+)
+def test_a_date_read_holds_what_the_workspace_knew_tried_and_decided_then(
+    dated_log, asked, workspace, refused, t3, later
+):
+    """A date's read holds the workspace's facts recorded and happened by then, each trial in its
+    state then, never another workspace's, one of no workspace or one with no known time; a time
+    before its first fact, an unknown workspace or a time without its offset is refused by name."""
+    root, at = dated_log
+    session = reading_session(root)
+    assert session is not None, "the reading views need DuckDB's sqlite extension"
+    now = datetime.fromtimestamp(at["end"] / 1e6 + 1, UTC)
+    with closing(session):
+        try:
+            cut = as_of_us(asked(at), now)
+            read = reading.as_of(session, workspace=workspace, cutoff_us=cut)
+            code = read.get("failure_code")
+        except DataError as error:
+            code = error.failure.code
+        except ValueError as error:
+            code = str(error)
+    assert code == refused
+    if refused == "history.before_first_fact":  # named with the time to ask again from
+        assert read["first_fact_at"] == _iso(at["created"])
+    if refused:
+        return
+    page = {"entries": [], "blocked_entries": [], "next_cursor": None, "verification": "LOG"}
+    ResearchHistoryAnswer.model_validate({"status": "AVAILABLE", **page, "as_of_us": cut, **read})
+    known = {row["type"]: row["facts"] for row in read["known"]}
+    # what was recorded after t3 ended, when known; never w2's goal, nor the fact due in 2030
+    assert (known.get("conclusion.drawn", 0), known["goal.set"]) == (later, 1)
+    assert "workspace.created" not in known
+    with closing(sqlite3.connect(root / "machine" / "log.sqlite")) as con:
+        (apart,) = con.execute(  # facts of no workspace: no step's start, nothing imported
+            "SELECT count(*) FROM event WHERE workspace_id IS NULL AND NOT legacy"
+            " AND (phase IS NULL OR phase <> 'started')"
+            " AND recorded_us <= ?1 AND occurred_us <= ?1",
+            (cut,),
+        ).fetchone()
+    assert read["machine_wide_facts"] == apart > 0
+    # t4's imported completion decides nothing: it runs, as its own events say
+    assert {t["trial_id"]: t["state"] for t in read["tried"]["items"]} == {
+        "t1": "completed",
+        "t2": "completed",
+        "t3": t3,
+        **({"t4": "running"} if later else {}),
+    }
+    assert [d["type"] for d in read["decided"]["items"]] == ["review.completed"] * later
+    assert read["produced"]["artifacts"] > 0
+    missing = {"failure_code": "history.knowledge_time_missing", "rows": 2}  # counted, not shown
+    assert read["refused_rows"] == [missing] * later
 
 
 def _brief_log(log, crowd=0):

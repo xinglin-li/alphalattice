@@ -2383,8 +2383,8 @@
     },
     {
       "budget": "pyramid:data_layer",
-      "value": "76/167 -> 77/168",
-      "admitted": "2026-12-11: admitted, data_layer's integration share rising 76/167 -> 77/168 for the read-session setup census holder: a setup census is only visible in a fresh process, so the holder must be one integration child, with no data_layer integration test able to move down."
+      "value": "77/171 -> 78/172",
+      "admitted": "2026-12-16: admitted, data_layer's integration share rising 77/171 -> 78/172 for the date read's holder: its proof needs the real log through DuckDB's attach, and a fold would make one test assert several behaviours."
     },
     {
       "budget": "pyramid:local_application",

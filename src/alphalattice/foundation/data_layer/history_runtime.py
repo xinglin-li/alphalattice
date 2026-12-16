@@ -1220,6 +1220,19 @@ def read_experience(**filters: Any) -> dict[str, list[dict[str, Any]]] | None:
         return {"trials": trials, "notes": notes}
 
 
+def read_as_of(cutoff_us: int) -> dict[str, Any] | None:
+    """What the open Host's workspace knew, tried and decided by `cutoff_us`
+    (`reading.as_of`), a read's refusal by its own code; None if unavailable."""
+    with _held_log() as opened:
+        reading = _open.get("reading")
+        if opened is None or opened[1] is None or reading is None:
+            return None
+        log, workspace, _ = opened
+        log.flush()
+        found: dict[str, Any] = reading.read("as_of", workspace=workspace, cutoff_us=cutoff_us)
+        return found
+
+
 @contextmanager
 def _held_log() -> Iterator[tuple[HostLog, str | None, Path] | None]:
     """Borrow the log under its guard, with the workspace and root for that lifetime."""
