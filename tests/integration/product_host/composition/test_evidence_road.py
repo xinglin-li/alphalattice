@@ -7,6 +7,7 @@ cannot hold Task Control's joins, the owners' REUSED_EXACT or the log's events t
 
 from __future__ import annotations
 
+import contextlib
 import contextvars
 import dataclasses
 import json
@@ -263,7 +264,7 @@ def test_two_decisions_sent_at_once_for_one_checkpoint_bind_one(host: Any) -> No
 
 @pytest.mark.proves("product_host.a_road_prepared_bundle_opens_its_thread")
 def test_a_bundle_the_road_prepares_opens_its_committee_thread_for_the_lead(
-    host: Any, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    host: Any, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], walks: _Walks
 ) -> None:
     """A road's walk prepares each bundle under its lead's Session and goal, so each opens its
     thread, and the member's keyed answer is the road's once that thread accepts it."""
@@ -304,12 +305,11 @@ def test_a_bundle_the_road_prepares_opens_its_committee_thread_for_the_lead(
         goal = _execute(service, "GOAL_OPEN", goal_declaration=declaration, change_reason="Review")
         assert goal["status"] == "GOAL_SAVED", goal
         observer = operations.observer
-        queued: list[str] = []
-        with monkeypatch.context() as patch:
-            patch.setattr(observer, "queue_road_advance", queued.append)
+        walks.own(observer, roads, observer.queue_road_advance, observer.drain_wakes)
+        with walks.holding():  # the retried run's own walk, held for the case to let go
             retried = _run(service, wait_seconds=1, **road)
             assert (retried["road_id"], retried["status"]) == (road_id, "STILL_RUNNING")
-        assert queued == [road_id]
+        assert walks.held == [road_id]
         owner = roads.ledger.read(road_id).requester
         assert owner.get("agent_session") == "lead-thread", ("new advance", owner)
 
@@ -324,7 +324,7 @@ def test_a_bundle_the_road_prepares_opens_its_committee_thread_for_the_lead(
         with monkeypatch.context() as patch:
             patch.setattr(AlternativeEvidenceDocumentTaskAdapter, "execute_stage", held)
             try:
-                observer.queue_road_advance(road_id)
+                walks.let_go()  # the retried run's walk goes on, into the held stage
                 assert entered.wait(60)
                 observer.drain_wakes()
                 replacement = Roads(operations, tuple(roads.specs.values()), roads._live)
@@ -517,6 +517,7 @@ def test_a_briefed_preparations_keyed_answer_is_held_never_admitted_and_refused_
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
+    walks: _Walks,
     serve_linked: bool,
 ) -> None:
     """A briefed preparation's brief is a part, so its member's keyed answer is held for the
@@ -574,25 +575,26 @@ def test_a_briefed_preparations_keyed_answer_is_held_never_admitted_and_refused_
     key = re.search(r"--key (\S+)", readme)
     assert key is not None
     monkeypatch.setenv("CODEX_THREAD_ID", "member-thread")
-    roads.operations.observer.drain_wakes()  # every walk queued before the submit has ended
-    queued: list[str] = []  # the walk the submit queues, held until its answer is read
-    monkeypatch.setattr(roads.operations.observer, "queue_road_advance", queued.append)
+    observer = roads.operations.observer
+    observer.drain_wakes()  # every walk queued before the submit has ended
+    walks.own(observer, roads, observer.queue_road_advance, observer.drain_wakes)
     try:
-        held = _lead(
-            service,
-            capsys,
-            "--goal",
-            goal["goal_id"],
-            "bundle",
-            "submit",
-            "--dir",
-            str(folder),
-            "--file",
-            str(folder / "answer.json"),
-            "--key",
-            key[1].strip("`."),
-            workspace=request_workspace,
-        )
+        with walks.holding():  # the submit's own effect, before the road files it
+            held = _lead(
+                service,
+                capsys,
+                "--goal",
+                goal["goal_id"],
+                "bundle",
+                "submit",
+                "--dir",
+                str(folder),
+                "--file",
+                str(folder / "answer.json"),
+                "--key",
+                key[1].strip("`."),
+                workspace=request_workspace,
+            )
     finally:
         if link.is_junction():
             link.rmdir()
@@ -604,7 +606,7 @@ def test_a_briefed_preparations_keyed_answer_is_held_never_admitted_and_refused_
         "analysis-publications", AlternativeEvidenceAnalysisPublication
     )
     assert list(published) == []  # held for the road's filing, no analysis admitted
-    assert queued == [answer["road_id"]]  # the road files it on its own walk
+    assert walks.held == [answer["road_id"]]  # the road files it on its own walk
 
 
 def _part_bounds(service: Any, folder: Path) -> None:
@@ -1106,13 +1108,10 @@ def test_four_analyst_answers_at_once_are_accepted_and_the_road_goes_on_to_the_c
 
 @pytest.mark.proves("product_host.a_road_admits_each_finished_step_once")
 def test_an_answer_received_and_not_filed_is_filed_by_the_start_replay(
-    host: Any, monkeypatch: pytest.MonkeyPatch
+    host: Any, monkeypatch: pytest.MonkeyPatch, walks: _Walks
 ) -> None:
     """An Analyst's answer the road received but did not file, as when the Host stops first, is
     filed by the Host's start replay from the road's ledger, with no second send."""
-    from alphalattice.control.product_host.composition.workspace_activity import (
-        WorkspaceActivity,
-    )
 
     service = host()
     _sub_agents_read(service)
@@ -1120,8 +1119,9 @@ def test_an_answer_received_and_not_filed_is_filed_by_the_start_replay(
     assert answer["status"] == "JUDGEMENT", answer
     folders = _answer_the_briefs(service, answer["checkpoint"])
     roads = service.session.operations.roads
-    with monkeypatch.context() as patch:  # the wake thread never files it
-        patch.setattr(WorkspaceActivity, "queue_road_advance", lambda *_: None)
+    observer = roads.operations.observer
+    walks.own(observer, roads, observer.queue_road_advance, observer.drain_wakes)
+    with walks.holding():  # the wake thread never files it: its walk is held, never let go
         assert [_submit(service, folder)["status"] for folder in folders] == ["ACCEPTED"]
         service.session.activity.drain_wakes()
     assert roads.ledger.read(answer["road_id"]).checkpoint[2] == "briefs"
@@ -1188,16 +1188,13 @@ def test_a_cancel_and_a_wake_on_one_road_never_leave_a_wake_after_its_end(
 
 @pytest.mark.proves("product_host.a_road_admits_each_finished_step_once")
 def test_a_late_replay_moves_no_answer_back_and_the_filing_names_its_submitter(
-    host: Any, monkeypatch: pytest.MonkeyPatch
+    host: Any, monkeypatch: pytest.MonkeyPatch, walks: _Walks
 ) -> None:
     """A resend of an earlier answer whose way to the inbox overlaps its correction's acceptance
     is acknowledged and moves nothing back, and the road files the folder's answer under the
     Session that sent it."""
     from alphalattice.control.product_host.composition.portfolio_research_operations import (
         PortfolioResearchOperations,
-    )
-    from alphalattice.control.product_host.composition.workspace_activity import (
-        WorkspaceActivity,
     )
     from alphalattice.interface.local_application.cli_contract import (
         REQUEST_PROVENANCE,
@@ -1212,8 +1209,10 @@ def test_a_late_replay_moves_no_answer_back_and_the_filing_names_its_submitter(
     second = json.loads(json.dumps(first))
     second["findings"][0]["summary"] += " Restated."
     roads, sent = service.session.operations.roads, RequestProvenance("codex", "thread-a1")
-    with monkeypatch.context() as patch:  # the road files nothing until the replay below
-        patch.setattr(WorkspaceActivity, "queue_road_advance", lambda *_: None)
+    observer = roads.operations.observer
+    walks.own(observer, roads, observer.queue_road_advance, observer.drain_wakes)
+    # The road files nothing until the replay below: each walk a send queues is held.
+    with monkeypatch.context() as patch, walks.holding():
         token = REQUEST_PROVENANCE.set(sent)
         try:
             assert _submit(service, folder)["status"] == "ACCEPTED"
@@ -2086,10 +2085,86 @@ class _ScriptedHost:
         raise AssertionError(operation)
 
 
+# How a walk a case's request queues runs: "deferred", held until the case lets the road go on
+# (a run, which waits on its own walk, or `settle`), or "at-queue", ended before the request
+# returns. A case passes in both; the proof of either order sets this before the file runs.
+WALK_ORDER = "deferred"
+_WAKE: Final = "codex-wake"  # the Host's wake thread's name, and the scripted Host's
+
+
+class _Walks:
+    """The road walks a case's requests queue, owned by the case. A request's walk is held until
+    the case lets the road go on, at a run (which waits on its own walk) or at `settle`, or, at
+    queue time, ended before the request returns. A walk the wake thread queues (a walk's next
+    step, a Task's end) and a run's own walk go on at once. Every walk let go runs on the one
+    wake thread in the order it was let go, so a run answers after the walks before it."""
+
+    def __init__(self) -> None:
+        self.held: list[str] = []
+        self._running, self._holding = threading.local(), False
+
+    @contextlib.contextmanager
+    def holding(self) -> Iterator[None]:
+        """Hold every request's walk in either order, a run's own too: for a case whose claim
+        is the request's own effect, before the road walks."""
+        self._holding = True
+        try:
+            yield
+        finally:
+            self._holding = False
+
+    def own(self, observer: Any, roads: Roads, wake: Any, drain: Any) -> None:
+        """Hold the walks `observer` queues for `roads`; `wake` puts one on the wake thread and
+        `drain` waits for what the wake thread holds."""
+        self._wake, self._drain, run = wake, drain, roads.run
+
+        def ran(**request: Any) -> dict[str, Any]:  # after the walks before it, and its own
+            self.settle()
+            self._running.on = True
+            try:
+                answer = run(**request)
+            finally:
+                self._running.on = False
+            self._drain()
+            return answer
+
+        observer.queue_road_advance = self.queue
+        roads.run = ran
+
+    def queue(self, road: str) -> None:
+        if threading.current_thread().name.startswith(_WAKE):
+            self._wake(road)
+        elif self._holding:
+            self.held.append(road)  # the request's own effect is the case's claim
+        elif getattr(self._running, "on", 0):
+            self._wake(road)
+        elif WALK_ORDER == "at-queue":
+            self._wake(road)
+            self._drain()
+        else:
+            self.held.append(road)  # a request's walk: held until the case lets it go
+
+    def let_go(self) -> None:
+        while self.held:
+            self._wake(self.held.pop(0))
+
+    def settle(self) -> None:
+        """Let every held walk go and wait for it, and for each walk those walks queue."""
+        self.let_go()
+        self._drain()
+
+
 @pytest.fixture
-def scripted(tmp_path: Path) -> Iterator[Any]:
-    """The real Roads owner over a scripted Host, its walks on threads of their own as the
-    activity's wake thread runs them, each joined before the Host's log closes."""
+def walks() -> _Walks:
+    """The case's owner of the road walks its requests queue."""
+    return _Walks()
+
+
+@pytest.fixture
+def scripted(tmp_path: Path, walks: _Walks) -> Iterator[Any]:
+    """The real Roads owner over a scripted Host whose wake thread is one worker the case's
+    `walks` own, so no case reads road state a background walk can move; the wake thread ends
+    before the Host's log closes."""
     from alphalattice.control.product_host.composition.evidence_road import EVIDENCE_REVIEW
     from alphalattice.control.product_host.composition.roads import RoadLedger
     from alphalattice.foundation.data_layer import create_data_root
@@ -2107,29 +2182,29 @@ def scripted(tmp_path: Path) -> Iterator[Any]:
         )
         roads = Roads(host, (EVIDENCE_REVIEW,), frozenset({TaskLifecycle.RUNNING}))
         roads.ledger = RoadLedger("ws", log=lambda: log)
-
-        def advance(road: str) -> None:
-            walks.append(threading.Thread(target=roads.advance, args=(road,)))
-            walks[-1].start()
-
-        def settle() -> None:
-            """Join every walk queued so far, and any those walks queue, as the wake thread runs
-            them all before it sleeps."""
-            while alive := [walk for walk in walks if walk.is_alive()]:
-                for walk in alive:
-                    walk.join(30)
-
-        host.observer = SimpleNamespace(queue_road_advance=advance, queue_road_wake=lambda *_: None)
-        host.settle = settle
+        host.observer = SimpleNamespace(queue_road_wake=lambda *_: None)
+        walks.own(
+            host.observer,
+            roads,
+            lambda road: walked.append(wake.submit(roads.advance, road)),
+            drain,
+        )
+        host.settle = walks.settle
         return host, roads
 
-    walks: list[threading.Thread] = []
+    def drain() -> None:
+        for each in walked:  # a walk a walk queues joins the list while it is read
+            each.result(120)
+
+    walked: list[Any] = []
     (tmp_path / "ws").mkdir()
     create_data_root(tmp_path / "root")
-    with HostLog.open(tmp_path / "root") as log:
+    with (
+        HostLog.open(tmp_path / "root") as log,
+        ThreadPoolExecutor(max_workers=1, thread_name_prefix=_WAKE) as wake,
+    ):
         yield start
-        for walk in walks:
-            walk.join(30)
+    drain()  # a walk that raised fails its case
 
 
 def _read_and_send(roads: Roads, answer: dict[str, Any], filed: set[str] | None = None) -> None:
@@ -2144,10 +2219,9 @@ def _read_and_send(roads: Roads, answer: dict[str, Any], filed: set[str] | None 
         digest = folder_answer(folder)
         assert digest is not None
         assert roads.receive(answer["road_id"], answer["checkpoint_seq"], folder, digest[1], {})
-        deadline = time.monotonic() + 20
-        while filed is not None and len(filed) < count:
-            assert time.monotonic() < deadline, (count, filed)  # filed as its unit completes
-            time.sleep(0.05)
+        if filed is not None:
+            roads.operations.settle()  # its walk let go: filed as its unit completes
+            assert len(filed) >= count, (count, filed)
 
 
 def _approve(roads: Roads, folder: Path, book: str, *, wait_seconds: float = 20) -> dict[str, Any]:
@@ -2335,7 +2409,8 @@ def test_a_first_use_briefs_its_date_beside_its_book_and_reads_it_again_when_its
             break
         assert answer["status"] == "JUDGEMENT", answer
         seen.append(answer["step"])
-    assert seen == ["briefs", "date", "date_analyses"], seen
+    # "date" is seen when its answers come after the book's walk; one already in moves it on
+    assert seen in (["briefs", "date", "date_analyses"], ["briefs", "date_analyses"]), seen
     assert (answer["status"], answer["checkpoint"]["status"]) == ("ENDED", "REVIEW_PUBLISHED")
     second = sorted(
         unit for key, (_subject, unit) in host.folders.items() if "positions-again" in key
