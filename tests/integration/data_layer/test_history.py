@@ -258,8 +258,9 @@ def test_a_host_records_its_workspace_and_a_second_host_is_refused_by_name(
             assert (before["failure_code"], now["workspace"]) == ("history.before_first_fact", "w1")
             assert answer_problem("RESEARCH_HISTORY", now) is None  # the history list contract
             assert before["first_fact_at"] > "2000-01-02"  # the time to ask again from
-            # A recall finds the goal's review note, rendered, as the history knows it; with the
-            # retrieval models not installed it is refused by name.
+            # A recall finds the goal's review note, rendered, as the history knows it: from its
+            # full-text half, naming the missing vector half, until the retrieval models are
+            # installed; a model that is there but unreadable is refused by name.
             import re
             import zlib
 
@@ -297,20 +298,29 @@ def test_a_host_records_its_workspace_and_a_second_host_is_refused_by_name(
             )
             from alphalattice.capabilities.knowledge import model_store
 
+            store = tmp_path / "models"
             with monkeypatch.context() as models:
+                models.setattr(model_store, "default_store_root", lambda: store)
                 models.setattr(encoders, "StaticEncoder", Encoder)
                 models.setattr(encoders, "Reranker", Reranker)
+                lexical = ExperienceRecallAnswer.model_validate(recall_experience(ask))
+                assert len(lexical.hits) == 1 and lexical.vector_half is not None
+                assert lexical.vector_half["state"] == "NOT_INSTALLED"
+                assert "not installed" in lexical.vector_half["detail"]
+                assert "retrieval-store --network" in lexical.vector_half["pack"]["install"]
+                for pack in model_store.RETRIEVAL_STORE_PACKS:  # installed: both halves run
+                    model_store.pack_directory(store, pack).mkdir(parents=True)
                 models.setattr(model_store, "verify_directory", lambda _dir, _pack: None)
                 found = ExperienceRecallAnswer.model_validate(recall_experience(ask))
                 assert found.score_type == "MEMORY_SCORE" and len(found.hits) == 1
                 assert found.hits[0]["standing"] == "CURRENT" and found.hits[0]["stale"] == []
-                assert found.hits[0]["experience_id"] and found.hits[0]["classes"] == {}
-            recall.close()
-
-            with monkeypatch.context() as models:  # a pack not installed whole
-                models.setattr(model_store, "verify_directory", lambda _dir, _pack: "missing")
-                refused = recall_experience(ask)
-            assert refused["failure_code"] == "experience.recall_models_missing"
+                assert found.vector_half is None and found.hits[0]["classes"] == {}
+                assert found.hits[0]["experience_id"] == lexical.hits[0]["experience_id"]
+                recall.close()
+                models.setattr(model_store, "verify_directory", lambda _dir, _pack: "missing x")
+                refused = recall_experience(ask)  # there, but not the pinned files
+            assert refused["failure_code"] == "experience.recall_model_unreadable"
+            assert "retrieval-store --network" in refused["pack"]["install"]
             recall.close()
             # A new selection is made whether or not world can be read: this Host's reader holds
             # no world catalog, so no market condition is recorded and nothing is refused.

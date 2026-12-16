@@ -47,8 +47,9 @@ Risk can run in parallel on the same input. An allocation that reads Risk requir
 ## Reuse lessons from research
 
 Before planning a new study, use `experience recall` with its question in the
-served workspace. With the retrieval model packs installed, recall returns the
-text of similar experiences and their linked trial classes. Use what they show
+served workspace. Recall returns the text of similar experiences and their linked
+trial classes. Until the retrieval model packs are installed it matches words alone,
+and its `vector_half` names the missing models and the command that installs them. Use what they show
 about earlier methods, failures and lessons to decide what to test.
 
 ```powershell

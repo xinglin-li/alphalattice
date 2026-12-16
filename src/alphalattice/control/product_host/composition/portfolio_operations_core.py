@@ -138,6 +138,7 @@ if TYPE_CHECKING:
     from alphalattice.control.product_host.composition.feature_trials import (
         FeatureTrials,
     )
+    from alphalattice.control.product_host.composition.first_use_evidence import FirstUsePacks
     from alphalattice.control.product_host.composition.portfolio_application import (
         AdmittedPortfolioResearch,
         PlannedPortfolioResearch,
@@ -478,6 +479,7 @@ class _PortfolioOperationsCore:
         init=False, default=None, repr=False, metadata={"owner": "sweep"}
     )
     _file_scrub: IdleFileTrustScrub | None = field(init=False, default=None, repr=False)
+    _first_use_packs: FirstUsePacks | None = field(init=False, default=None, repr=False)
     _activation_task: StrategyActivationCommand | None = field(
         init=False, default=None, repr=False, metadata={"owner": "activation_task"}
     )
@@ -1102,6 +1104,8 @@ class _PortfolioOperationsCore:
         def _network(self) -> dict[str, Any]: ...
 
         def _delegating_goal(self) -> Goal | None: ...
+
+        def start_first_use_packs(self, goal_id: UUID) -> None: ...
 
         def _settle_first_use(self, goal: Goal | None) -> None: ...
 

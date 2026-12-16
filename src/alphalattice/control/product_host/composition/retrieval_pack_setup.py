@@ -110,6 +110,11 @@ _WORDS: dict[str, tuple[str, str]] = {
         "The installation was cancelled before the pack was complete. " + _AGAIN,
         "RUN_THE_SAME_INSTALL_AGAIN",
     ),
+    "model_store.install_in_progress": (
+        "Another install is writing this pack now, so this one wrote nothing. Read the packs with "
+        "`--status`; once that install has ended, the same command reuses what it published.",
+        "RUN_THE_SAME_INSTALL_AGAIN",
+    ),
     "model_store.import_source_missing": (
         "The directory `--from` names lacks a pack file ({subject}), so nothing was imported; "
         "import from a directory holding the pack's files, or install it with "

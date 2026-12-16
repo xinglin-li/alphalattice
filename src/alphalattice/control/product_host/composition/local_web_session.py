@@ -1500,6 +1500,7 @@ class LocalPortfolioWebSession:
         if self.operations is not None:
             self.operations.supervisor.stop()
             quiet = self.operations.stop_file_scrub(remaining()) and quiet
+            quiet = self.operations.stop_first_use_packs(remaining()) and quiet
         if self.operations is not None and (automation := self.operations._automation) is not None:
             quiet = automation.close(timeout=remaining()) and quiet
         if self._timers is not None:
@@ -1549,6 +1550,11 @@ class LocalPortfolioWebSession:
         if self._history:
             self._history = False
             release_history()
+        from alphalattice.interface.local_application import (  # lazy: the retrieval runtime
+            retrieval_environment,
+        )
+
+        retrieval_environment.release()  # the declared environment this Host read, if any
         if self.client_connection is not None:  # a Host serving only its upgrade published one
             remove_client_connection(self.client_connection)
             self.client_connection = None

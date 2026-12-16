@@ -1548,6 +1548,8 @@ def test_a_person_who_stopped_the_network_keeps_the_review_the_agents_to_start(
     ("case", "raised"),
     [
         pytest.param("installed", None, id="installed"),
+        pytest.param("first_use", None, id="first_use"),
+        pytest.param("first_use_ended", None, id="first_use_ended"),
         pytest.param("no_consent", None, id="no_consent"),
         pytest.param(
             "network_stopped", "evidence_review.workspace_network_not_allowed", id="network_stopped"
@@ -1566,9 +1568,8 @@ def test_a_person_who_stopped_the_network_keeps_the_review_the_agents_to_start(
 def test_the_evidence_install_fetches_its_packs_only_under_its_own_network_authority(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, case: str, raised: str | None
 ) -> None:
-    """The install's model stage fetches the missing packs under its consent and the workspace's
-    network read as it runs, and a cancel stops the fetch. The SEC preflight requires the
-    runtime and can answer without fetching or claiming a model capability."""
+    """The install's model stage, and a first use's network step in the background, fetch the
+    missing packs only under their consent and the workspace's network, and a cancel stops it."""
     from alphalattice.capabilities.knowledge import model_store
     from alphalattice.control.product_host.composition import evidence_authority_setup as setup
     from alphalattice.control.product_host.composition import retrieval_pack_setup
@@ -1585,8 +1586,8 @@ def test_the_evidence_install_fetches_its_packs_only_under_its_own_network_autho
         status = model_store.PACK_INSTALLED if pack in fetched else initial[pack]
         return model_store.PackStatus(pack, status, None, tmp_path / pack.pack_id)
 
-    def install(_store: Path, pack: object, _fetch: object, **_: Any) -> None:
-        if case == "cancelled":
+    def install(_store: Path, pack: object, _fetch: object, **given: Any) -> None:
+        if case == "cancelled" or (case == "first_use_ended" and given["cancelled"]()):
             raise model_store.ModelStoreError("model_store.install_cancelled")
         fetched.append(pack)
 
@@ -1625,6 +1626,27 @@ def test_the_evidence_install_fetches_its_packs_only_under_its_own_network_autho
             if not preflight:
                 assert setup._step(cast(Any, owner), "model", {}, packs=True) == result
             return
+        if case.startswith("first_use"):  # its network step, in the background, under its goal
+            from alphalattice.control.product_host.composition import first_use_evidence
+
+            kept: list[object] = []
+            ended = Event()
+            monkeypatch.setattr(first_use_evidence, "network_access", lambda *_, **__: access)
+            monkeypatch.setattr(model_store, "default_store_root", lambda: tmp_path)
+            ledger = SimpleNamespace(
+                attribute=lambda _goal, entry: (kept.append(entry), ended.set()),
+                head=lambda goal_id: goal_id,
+            )
+            active = case == "first_use"  # first_use_ended: submitted, abandoned or expired
+            goals = SimpleNamespace(
+                store=ledger, first_use_delegation=lambda _goal: {"active": active}
+            )
+            packs = first_use_evidence.FirstUsePacks(tmp_path, lambda: datetime.now(UTC), goals)
+            assert packs.start(UUID(int=1)) and not packs.start(UUID(int=1))
+            assert ended.wait(30) and packs.close(timeout=30)
+            ended_by = {"retrieval_packs_failed": "alternative_evidence.current_task_cancelled"}
+            assert kept == [{"retrieval_packs": "INSTALLED"} if active else ended_by]
+            return
         if case == "preflight":  # the standalone setup's own steps, consented and allowed
             from alphalattice.control.product_host.composition import portfolio_result_context
 
@@ -1656,7 +1678,12 @@ def test_the_evidence_install_fetches_its_packs_only_under_its_own_network_autho
     else:
         with pytest.raises((ValueError, RuntimeError), match=raised):
             stage()
-    expected = {"installed": (encoder, reranker), "staged_install": (encoder,)}
+    expected = {
+        "installed": (encoder, reranker),
+        "first_use": (encoder, reranker),
+        "first_use_ended": (),
+        "staged_install": (encoder,),
+    }
     assert tuple(fetched) == expected.get(case, ())
 
 

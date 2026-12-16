@@ -623,6 +623,10 @@ class ExperienceRecallAnswer(_Answer):
     """How hits are scored: MEMORY_SCORE, the sum of the full-text and vector channels' fused
     relevance, recency and importance, each scaled to 0-1 over the candidates; recall calls no
     cross-encoder."""
+    vector_half: dict[str, Any] | None
+    """None when both channels ran. Else the vector channel's state, NOT_INSTALLED: the relevance
+    is the full-text channel's alone, and it carries the words naming the missing model, the model
+    store, the pack install command and the consent it runs under."""
     hits: list[dict[str, Any]]
     """Each hit, best first: its experience_id, version, score, recency (0.995 per hour since it
     was known), importance (its verdict, failure first, and its trials), standing (CURRENT, or

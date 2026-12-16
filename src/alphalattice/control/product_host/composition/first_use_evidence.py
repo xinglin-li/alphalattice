@@ -9,6 +9,10 @@ SEC budget is spent before a book exists. The date's review road only waits on t
 When activation wins the race with this handoff, the road's own preparation takes the install
 the Host offers after activation, as it does with no first use: later, and still correct.
 
+The first use's network step also fetches the retrieval packs recall's vector half reads
+(`FirstUsePacks`), in the background beside the data preparation, on no request's or Task's path:
+until they land, recall answers from its full-text half and names the missing half.
+
 Consumers: `PortfolioResearchOperations.first_use_task_returned` (the dispatcher's
 command-returned hook) and `research_update_automation.first_update` (the road it hands the
 install to).
@@ -16,13 +20,20 @@ install to).
 
 from __future__ import annotations
 
-from collections.abc import Iterator
+import threading
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
+from datetime import datetime
+from pathlib import Path
 from typing import Any, Final, Protocol, cast
 from uuid import UUID
 
 from alphalattice.control.product_host.composition.application_session import (
     WorkspaceApplicationSession,
+)
+from alphalattice.control.product_host.maintenance.signals import (
+    MaintenanceBackgroundHost,
+    MaintenanceWakeController,
 )
 from alphalattice.control.product_host.publication.goals import sessions_of
 from alphalattice.control.task_control.contracts import TaskLifecycle
@@ -84,6 +95,84 @@ def _as_goal(host: _Host, goal: Any) -> Iterator[None]:
         yield
     finally:
         REQUEST_PROVENANCE.reset(token)
+
+
+class FirstUsePacks:
+    """The retrieval packs a first use's network step fetches: one background fetch a Host, on
+    the Host's maintenance worker (`MaintenanceBackgroundHost`), through the Evidence install's
+    own fetch (`install_missing_packs`). The Host's stop, or the end of the first use's authority
+    (its delegation or its network), cancels it at the next file, keeping each file verified. Its
+    outcome is kept in the goal's ledger: `retrieval_packs` is INSTALLED or NONE_MISSING, or
+    `retrieval_packs_failed` names why none was fetched."""
+
+    def __init__(self, workspace: Path, clock: Callable[[], datetime], goals: Any) -> None:
+        """Fetch into the application's model store for `workspace`'s first use, reading its
+        network on `clock` and keeping the outcome in `goals`' ledger."""
+        self._workspace, self._clock, self._goals = workspace, clock, goals
+        self._stopping = threading.Event()
+        self._goal: UUID | None = None
+        self._fetched = False
+        self._worker: MaintenanceBackgroundHost | None = None
+
+    def start(self, goal_id: UUID) -> bool:
+        """Begin the fetch under `goal_id`'s network step, once a Host, when the network is
+        allowed (an offline process fetches nothing); whether this began it."""
+        if self._goal is not None or self._stopping.is_set():
+            return False
+        if not network_access(self._workspace, now=self._clock()).allowed:
+            return False
+        self._goal = goal_id
+        wake = MaintenanceWakeController()
+        self._worker = MaintenanceBackgroundHost(wake=wake, run_once=self._fetch)
+        self._worker.start()
+        wake.event.set()
+        return True
+
+    def _fetch(self) -> None:
+        goal = self._goal
+        if goal is None or self._fetched or self._stopping.is_set():
+            return
+        self._fetched = True
+        from alphalattice.capabilities.knowledge import model_store  # lazy: a pack fetch
+
+        from .evidence_authority_setup import install_missing_packs  # lazy: a pack fetch
+
+        try:
+            fetched = install_missing_packs(
+                model_store.default_store_root(),
+                network_consent=True,
+                workspace=self._workspace,
+                now=self._clock(),
+                cancelled=lambda: self._stopping.is_set() or not self._authorized(goal),
+            )
+        except Exception as error:  # kept by name in the ledger; recall names the missing half
+            if not self._stopping.is_set():
+                reason = getattr(error, "code", None) or str(error) or type(error).__name__
+                self._goals.store.attribute(goal, {"retrieval_packs_failed": str(reason)})
+            return
+        outcome = "INSTALLED" if fetched else "NONE_MISSING"
+        self._goals.store.attribute(goal, {"retrieval_packs": outcome})
+
+    def _authorized(self, goal_id: UUID) -> bool:
+        """Whether the first use still authorizes the fetch: its delegation active (not
+        submitted, abandoned or past its hours) and its workspace's network allowed."""
+        goal = self._goals.store.head(goal_id)
+        return (
+            goal is not None
+            and self._goals.first_use_delegation(goal)["active"]
+            and network_access(self._workspace, now=self._clock()).allowed
+        )
+
+    def close(self, timeout: float | None) -> bool:
+        """Cancel the fetch, keeping what verified; whether it has ended within `timeout`."""
+        self._stopping.set()
+        if self._worker is None:
+            return True
+        if timeout is None:
+            self._worker.close(timeout=0.0)
+            self._worker.wait_stopped()
+            return True
+        return self._worker.close(timeout=timeout)
 
 
 def install_at_book(host: _Host, task_id: UUID | str) -> str | None:

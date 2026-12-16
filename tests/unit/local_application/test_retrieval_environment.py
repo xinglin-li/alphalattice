@@ -78,7 +78,8 @@ def test_a_wheel_without_the_additions_builds_them_outside_the_environment_that_
 def test_an_installed_process_reads_the_environment_its_setup_built(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A Host started before the setup reads the built environment's packages with no restart."""
+    """A Host started before the setup reads the built environment's packages with no restart,
+    once a process, and its stop takes the path back."""
     _installed(monkeypatch, tmp_path)
     built = setup.declared_environment()
     version = ".".join(str(part) for part in sys.version_info[:2])
@@ -96,6 +97,9 @@ def test_an_installed_process_reads_the_environment_its_setup_built(
     monkeypatch.setattr(setup.importlib.util, "find_spec", find_spec)
     assert setup.load() is True
     assert sys.path[-1] == str(site)
+    assert setup.load() is True and list(sys.path).count(str(site)) == 1  # once a process
+    setup.release()  # the Host that read it stopped
+    assert str(site) not in sys.path
 
 
 @pytest.mark.proves("local_application.checkout_retrieval_setup_builds_beside_its_lock")

@@ -831,7 +831,8 @@ GRAMMAR: Final[dict[str, Command]] = {
         "recall",
         "Recalls the experiences best by relevance to a query, recency and importance in a "
         "workspace, as known at a time, each with its text, its trials' classes and any cited "
-        "fact that no longer stands; refused by name until the retrieval models are installed.",
+        "fact that no longer stands; until the retrieval models are installed, from its full-text "
+        "half alone, naming the missing vector half and its install.",
     ),
     "EXPERIENCE_SQL": Command(
         "experience",

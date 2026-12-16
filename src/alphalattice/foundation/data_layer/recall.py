@@ -27,6 +27,7 @@ from alphalattice.foundation.data_layer.knowledge import (
     Chunk,
     HybridSearch,
     KnowledgeStore,
+    NoVectors,
     Retrieved,
     RetrievedHit,
     SearchHit,
@@ -39,7 +40,7 @@ against float16's 60/96 and 89/100); search runs in float32."""
 CAPACITY: Final = 512
 """Characters a chunk holds at most, the splitter's own measure; chunks do not overlap."""
 _HAN: Final = re.compile(r"[一-鿿]")
-_DUE: Final = (  # ?1 recipe, ?2 model, ?3 resume only rows an old writer already chunked
+_DUE: Final = (  # ?1 recipe, ?2 model, ?3 resume only rows an old writer chunked, ?4 vectors
     "SELECT v.experience_id, v.version, e.workspace_id, e.recorded_us FROM experience_version v"
     " JOIN event e ON e.seq = v.recorded_seq"
     " LEFT JOIN knowledge_source_version k"
@@ -47,14 +48,15 @@ _DUE: Final = (  # ?1 recipe, ?2 model, ?3 resume only rows an old writer alread
     " WHERE (?3 = 0 AND (k.version_id IS NULL"
     " OR NOT EXISTS (SELECT 1 FROM knowledge_chunk c"
     " WHERE c.version_id = k.version_id AND c.recipe_id = ?1)))"
-    " OR EXISTS (SELECT 1 FROM knowledge_chunk c LEFT JOIN knowledge_embedding m"
+    " OR ?4 = 1 AND EXISTS (SELECT 1 FROM knowledge_chunk c LEFT JOIN knowledge_embedding m"
     " ON m.chunk_digest = c.chunk_digest AND m.recipe_id = c.recipe_id AND m.model_id = ?2"
     " WHERE c.version_id = k.version_id AND c.recipe_id = ?1 AND m.embedding_id IS NULL)"
     " ORDER BY v.recorded_seq"
 )
 """The experience versions recall cannot yet search under the active recipe and model: not
-published, not chunked, or with a chunk lacking its vector. Each step is idempotent, so a catch-up
-a stop or a failed encoding interrupted resumes from what the store holds."""
+published, not chunked, or (with the model installed) with a chunk lacking its vector. Each step
+is idempotent, so a catch-up a stop or a failed encoding interrupted resumes from what the store
+holds, and one made while the model was absent gains its vectors once it is installed."""
 _TRIALS: Final = (
     "SELECT trial_id FROM trial WHERE experience_id = ?1"
     " UNION SELECT trial_id FROM trial_experience WHERE experience_id = ?1 AND role = 'reviewed'"
@@ -113,30 +115,38 @@ def reference_spec() -> dict[str, Any]:
     }
 
 
-def _packs() -> tuple[Path, Path, dict[str, Any]]:
-    """The installed encoder and reranker pack directories and the manifest the cache keys on;
-    a pack not installed whole is refused by name."""
+def _packs() -> tuple[Path, Path, dict[str, Any]] | str:
+    """The installed encoder and reranker pack directories and the manifest the cache keys on, or,
+    when a pack is absent (or only staged), the words naming it. Both packs are read by the pack
+    owner (`model_store.pack_status`) before either answer: a pack that is there but does not
+    verify is refused by name, never skipped as if absent."""
     from alphalattice.capabilities.knowledge import model_store  # lazy: the setup's pack owner
 
     store = model_store.default_store_root()
-    directories = []
-    for pack in model_store.RETRIEVAL_STORE_PACKS:
-        directory = model_store.pack_directory(store, pack)
-        if model_store.verify_directory(directory, pack) is not None:
+    states = [model_store.pack_status(store, pack) for pack in model_store.RETRIEVAL_STORE_PACKS]
+    for state in states:
+        if state.status == model_store.PACK_TAMPERED:
             raise DataError(
-                f"the {pack.pack_id} model pack is not installed; install the"
-                f" {model_store.RETRIEVAL_STORE} packs with the retrieval pack setup",
-                code="data_layer.knowledge_model_unavailable",
+                f"the {state.pack.pack_id} model pack at {state.directory} cannot be read"
+                f" ({state.detail}); install the {model_store.RETRIEVAL_STORE} packs again with"
+                " the retrieval pack setup",
+                code="data_layer.knowledge_model_unreadable",
             )
-        directories.append(directory)
-    return directories[0], directories[1], _manifest(model_store.RETRIEVAL_STORE_PACKS[0])
+    for state in states:
+        if state.status != model_store.PACK_INSTALLED:
+            return (
+                f"the {state.pack.pack_id} model pack is not installed; install the"
+                f" {model_store.RETRIEVAL_STORE} packs with the retrieval pack setup"
+            )
+    encoder, reranker = (state.directory for state in states)
+    return encoder, reranker, _manifest(model_store.RETRIEVAL_STORE_PACKS[0])
 
 
 def _catch_up(
     store: KnowledgeStore,
     recipe_id: str,
     model_id: str,
-    encoder: Any,
+    encoder: Any | None,
     blobs: Path,
     *,
     legacy_only: bool = False,
@@ -145,7 +155,7 @@ def _catch_up(
     and model (`_DUE`). Reference search resumes only an old writer's already-chunked rows.
     A vector the cache holds is never encoded again."""
     for experience_id, number, workspace, recorded_us in store.log.read(
-        _DUE, (recipe_id, model_id, legacy_only)
+        _DUE, (recipe_id, model_id, legacy_only, encoder is not None)
     ):
         version_id = store.publish_experience(
             workspace_id=workspace, experience_id=experience_id, version=number, blobs=blobs
@@ -161,7 +171,7 @@ def _catch_up(
             {version_id: (version_id, content)},
             recipe_id=recipe_id,
             model_id=model_id,
-            encode=encoder.embed_passages,
+            encode=None if encoder is None else encoder.embed_passages,
         )
 
 
@@ -198,22 +208,53 @@ class ReferenceIndex:
 
 
 def _hold(log: HostLog) -> dict[str, Any]:
-    """The held log's store, recipe, model and model sessions, made at its first search."""
-    from alphalattice.foundation.data_layer.encoders import (  # lazy: onnxruntime and tokenizers
-        Reranker,
-        StaticEncoder,
-    )
+    """The held log's store, recipe, model and model sessions, made at its first search and held
+    only once whole. With a pack not installed it holds no model sessions and names the missing
+    half (`missing`); every search while it does reads both packs again through their owner
+    (`_packs`), as a fresh Host would, so a pack become unreadable is refused by name whatever
+    its peer's state, and the packs once installed open the model sessions."""
+    from alphalattice.capabilities.knowledge import model_store  # lazy: the setup's pack owner
 
+    if _held.get("missing") is not None:
+        packs = _packs()  # refuses an unreadable pack by name
+        if isinstance(packs, str):
+            _held["missing"] = packs
+        else:
+            _drop()  # installed since: this hold reads them again
     if _held.get("log") is not log:
         _drop()
-        encoder_pack, reranker_pack, manifest = _packs()
+        packs = _packs()
+        manifest = _manifest(model_store.RETRIEVAL_STORE_PACKS[0])
         store = KnowledgeStore(log)
         recipe_id = store.recipe(_recipe())
-        model_id = store.model(manifest, dimension=512, precision=PRECISION)
-        _held.update(log=log, store=store, recipe_id=recipe_id, model_id=model_id)
-        _held["model"] = {"manifest": manifest, "dimension": 512, "precision": PRECISION}
-        _held["encoder"], _held["reranker"] = StaticEncoder(encoder_pack), Reranker(reranker_pack)
+        made: dict[str, Any] = {
+            "log": log,
+            "store": store,
+            "recipe_id": recipe_id,
+            "model_id": store.model(manifest, dimension=512, precision=PRECISION),
+        }
+        made["model"] = {"manifest": manifest, "dimension": 512, "precision": PRECISION}
+        if isinstance(packs, str):
+            made.update(encoder=None, reranker=None, missing=packs)
+        else:
+            from alphalattice.foundation.data_layer.encoders import (  # lazy: onnxruntime
+                Reranker,
+                StaticEncoder,
+            )
+
+            encoder_pack, reranker_pack, _ = packs
+            made.update(
+                encoder=StaticEncoder(encoder_pack), reranker=Reranker(reranker_pack), missing=None
+            )
+        _held.update(made)  # held only once whole: a failed construction leaves no hold
     return _held
+
+
+def _models(held: dict[str, Any]) -> dict[str, Any]:
+    """The held state with its model sessions; a reference search has no lexical-only form."""
+    if held["missing"] is not None:
+        raise DataError(held["missing"], code="data_layer.knowledge_model_unavailable")
+    return held
 
 
 def _index(store: KnowledgeStore, root: Path) -> Any:
@@ -228,15 +269,18 @@ def _index(store: KnowledgeStore, root: Path) -> Any:
     return index
 
 
-def _search(log: HostLog, root: Path) -> HybridSearch:
-    """The held log's recall, brought up to the log's experiences at each."""
+def _search(log: HostLog, root: Path) -> tuple[HybridSearch, str | None]:
+    """The held log's recall, brought up to the log's experiences at each, and the words naming
+    its missing vector half (None with both halves)."""
     held = _hold(log)
     store = held["store"]
     _catch_up(store, held["recipe_id"], held["model_id"], held["encoder"], root / "blobs")
-    held["legacy_experiences_checked"] = True
-    return HybridSearch(
-        store, _index(store, root), held["encoder"], held["reranker"], _body(store, root / "blobs")
+    held["legacy_experiences_checked"] = held["missing"] is None
+    vectors = _index(store, root) if held["missing"] is None else NoVectors(held["recipe_id"])
+    search = HybridSearch(
+        store, vectors, held["encoder"], held["reranker"], _body(store, root / "blobs")
     )
+    return search, held["missing"]
 
 
 def index_references(
@@ -246,7 +290,7 @@ def index_references(
     chunk or vector the store holds is never made again. A revision that is not a published
     reference is refused by name."""
     with _guard:
-        held = _hold(log)
+        held = _models(_hold(log))
         store, recipe_id, model_id = held["store"], held["recipe_id"], held["model_id"]
         sources: dict[str, tuple[str, str]] = {}
         for document, revision in revisions:
@@ -263,6 +307,7 @@ def index_references(
         chunks, read = store.index_passages(
             sources, recipe_id=recipe_id, model_id=model_id, encode=encode
         )
+        assert read is not None  # an encoder was given
         if not held.get("reference_cache_checked"):
             store.repair_reference_embeddings(recipe_id=recipe_id, model_id=model_id, encode=encode)
             held["reference_cache_checked"] = True
@@ -318,7 +363,7 @@ def search_references(
     """The reference chunks of `workspace` known at `cutoff_us` most like `query`, within `ranges`
     when given. Each group takes its own limit after the English shortlist is reranked."""
     with _guard:
-        held = _hold(log)
+        held = _models(_hold(log))
         store = held["store"]
         if not held.get("legacy_experiences_checked"):
             _catch_up(
@@ -416,13 +461,15 @@ def recall(
     cutoff_us: int,
     superseded: bool | None = False,
     limit: int = 5,
-) -> tuple[Recollection, ...]:
+) -> tuple[tuple[Recollection, ...], str | None]:
     """The experiences in `workspace` as known at `cutoff_us` best by the memory score among the
     fused order's best 20 (the default path calls no cross-encoder), each with its
     trials (the trial its note is on, or each one its review task reviewed). An experience with a
-    fact that no longer stands comes after every current one, its marks named."""
+    fact that no longer stands comes after every current one, its marks named. Beside them, the
+    words naming the vector half when its model is not installed (None when both halves ran)."""
     with _guard:
-        found = _search(log, root).retrieve(
+        search, missing = _search(log, root)
+        found = search.retrieve(
             query,
             language="zh" if _HAN.search(query) else "en",
             workspace=workspace,
@@ -438,7 +485,8 @@ def recall(
     known = {source: note[0] for source, note in notes.items()}
     verdicts = {source: note[1] for source, note in notes.items()}
     stale = _stale(log, notes, cutoff_us)
-    return ordered(found.hits, known, verdicts, trials, stale, cutoff_us=cutoff_us, limit=limit)
+    ranked = ordered(found.hits, known, verdicts, trials, stale, cutoff_us=cutoff_us, limit=limit)
+    return ranked, missing
 
 
 def ordered(

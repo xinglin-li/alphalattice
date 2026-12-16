@@ -95,7 +95,8 @@ def read_sql(request: PortfolioResearchOperationRequest) -> dict[str, object]:
 
 
 _RECALL_REFUSALS = {
-    "data_layer.knowledge_model_unavailable": "experience.recall_models_missing",
+    "data_layer.knowledge_model_unavailable": "experience.recall_model_unreadable",
+    "data_layer.knowledge_model_unreadable": "experience.recall_model_unreadable",
     "data_layer.knowledge_query_invalid": "experience.recall_query_invalid",
 }
 
@@ -103,8 +104,9 @@ _RECALL_REFUSALS = {
 def recall_experience(request: PortfolioResearchOperationRequest) -> dict[str, object]:
     """The experiences most like the request's query in its workspace (the Host's when none is
     named), as known at its known time, each with its trials' classes
-    (`history.recall_experiences`); refused by name when the retrieval models are not installed
-    or the query is not admitted."""
+    (`history.recall_experiences`). Without the retrieval models it answers from the full-text
+    half and names the missing vector half with the command that installs it; a model that is
+    there but unreadable, or a query not admitted, is refused by name."""
     assert request.experience_query is not None
     opened = history.opened_log()
     workspace = request.experience_workspace or (opened[1] if opened else None)
@@ -125,8 +127,24 @@ def recall_experience(request: PortfolioResearchOperationRequest) -> dict[str, o
         )
     except DataError as error:  # the recall's own code, or the history unavailable
         code = public_failure(error, "experience.history_unavailable")
-        return refused(_RECALL_REFUSALS.get(code, code))
-    return refused("experience.history_unavailable") if found is None else found
+        code = _RECALL_REFUSALS.get(code, code)
+        if code != "experience.recall_model_unreadable":
+            return refused(code)
+        return {**refused(code), **_pack_setup()}
+    if found is None:
+        return refused("experience.history_unavailable")
+    answer: dict[str, object] = found
+    if found["vector_half"] is not None:
+        found["vector_half"].update(_pack_setup())
+    return answer
+
+
+def _pack_setup() -> dict[str, object]:
+    """The retrieval packs' install in the setup's own words: the store, the command and the
+    consent it runs under (`retrieval_pack_setup.setup_guidance`)."""
+    from .retrieval_pack_setup import setup_guidance  # lazy: the pack installer's words
+
+    return setup_guidance("model_store.pack_not_installed")
 
 
 def read_experience_brief(request: PortfolioResearchOperationRequest) -> dict[str, object]:

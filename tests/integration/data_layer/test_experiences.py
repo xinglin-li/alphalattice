@@ -504,8 +504,10 @@ def test_a_grown_log_replays_its_experiences_equal(tmp_path, monkeypatch):
 @pytest.fixture
 def models(monkeypatch, tmp_path):
     """Recall's packs stand installed in a model store of the test's own, as stand-ins that read
-    no file: vectors from shared words or Han characters, and a reranker scoring by length. Yields
-    the passages encoded, the queries reranked and the stops a catch-up meets."""
+    no file: vectors from shared words or Han characters, and a reranker scoring by length; each
+    pack's directory planted, verifying unless `problems` names it. Yields the passages encoded,
+    the queries reranked, the stops a catch-up meets, the problems by pack id, the encoder
+    sessions to fail once, and the store."""
     import re
     import zlib
 
@@ -514,11 +516,14 @@ def models(monkeypatch, tmp_path):
     from alphalattice.capabilities.knowledge import model_store
     from alphalattice.foundation.data_layer import encoders
 
-    encoded, reranked, stops = [], [], []
+    encoded, reranked, stops, broken = [], [], [], []
+    problems: dict[str, str] = {}
+    store = tmp_path / "models"
 
     class Encoder:
         def __init__(self, _pack: Path) -> None:
-            pass
+            if broken:  # its session fails to open once
+                raise DataError(broken.pop(), code="data_layer.knowledge_model_unavailable")
 
         def embed_passages(self, texts):
             if stops:  # the Host stops while a catch-up encodes
@@ -545,28 +550,57 @@ def models(monkeypatch, tmp_path):
 
     monkeypatch.setattr(encoders, "StaticEncoder", Encoder)
     monkeypatch.setattr(encoders, "Reranker", Reranker)
-    monkeypatch.setattr(model_store, "default_store_root", lambda: tmp_path / "models")
-    monkeypatch.setattr(model_store, "verify_directory", lambda directory, pack: None)
+    monkeypatch.setattr(model_store, "default_store_root", lambda: store)
+    monkeypatch.setattr(
+        model_store, "verify_directory", lambda directory, pack: problems.get(pack.pack_id)
+    )
+    for pack in model_store.RETRIEVAL_STORE_PACKS:
+        model_store.pack_directory(store, pack).mkdir(parents=True)
     try:
-        yield encoded, reranked, stops
+        yield encoded, reranked, stops, problems, broken, store
     finally:
         recall.close()
 
 
 @pytest.mark.proves("data_layer.recall_finds_experiences_as_known")
 def test_recall_finds_each_experience_as_known_with_its_trials(world, models):
-    """Recall projects each experience the store lacks before it searches, finds it as known at
-    the cutoff with the trial its note is on, reranks nothing, and after the search is dropped
-    rebuilds from the cache without encoding a vector again."""
+    """Recall finds each experience as known at the cutoff with its trials, from full text
+    alone until its model packs are installed, never encoding a cached vector again."""
+    from alphalattice.capabilities.knowledge import model_store
     from alphalattice.foundation.data_layer.knowledge import KnowledgeStore
 
     root, log = world
-    encoded, reranked, stops = models
+    encoded, reranked, stops, problems, broken, store = models
+    encoder_pack, reranker_pack = model_store.RETRIEVAL_STORE_PACKS
     english = experiences.note_text("Momentum pays", "12-1 momentum", "It paid after costs", [])
     _note(log, "trial", "t0", text=english)
     (first,) = experiences.render_pending(log, root / "blobs")
     later = wall_time_ns() // 1000 + 10**12  # after every note: the log stamps each on this clock
-    found = recall.recall(log, root, query="momentum costs", workspace="w1", cutoff_us=later)
+    ask = {"query": "momentum costs", "workspace": "w1", "cutoff_us": later}
+    # The encoder absent and the reranker there but unreadable: refused, never full text.
+    model_store.pack_directory(store, encoder_pack).rmdir()
+    problems[reranker_pack.pack_id] = "sha256 differs for model.onnx"
+    with pytest.raises(DataError, match="sha256 differs") as unreadable:
+        recall.recall(log, root, **ask)
+    assert unreadable.value.failure.code == "data_layer.knowledge_model_unreadable"
+    del problems[reranker_pack.pack_id]
+    found, missing = recall.recall(log, root, **ask)  # the encoder absent: full text, by name
+    assert [one.hit.hit.source_id for one in found] == [first] and encoded == []
+    assert found[0].hit.hit.channels == ("lexical",) and "not installed" in str(missing)
+    # The fallback held, its reranker become unreadable: refused by name, as on a fresh Host.
+    problems[reranker_pack.pack_id] = "sha256 differs for model.onnx"
+    with pytest.raises(DataError, match="sha256 differs") as unreadable:
+        recall.recall(log, root, **ask)
+    assert unreadable.value.failure.code == "data_layer.knowledge_model_unreadable"
+    del problems[reranker_pack.pack_id]
+    assert recall.recall(log, root, **ask)[1] == missing  # readable again: full text, by name
+    model_store.pack_directory(store, encoder_pack).mkdir(parents=True)
+    broken.append("the encoder's session did not open")  # held only once whole: no KeyError
+    with pytest.raises(DataError, match="did not open"):
+        recall.recall(log, root, **ask)
+    found, missing = recall.recall(log, root, **ask)  # installed: its chunk embedded, both halves
+    assert missing is None and found[0].hit.hit.channels == ("lexical", "vector")
+    assert any("It paid after costs" in passage for passage in encoded)
     assert {one.hit.hit.source_id for one in found} == {first}
     assert {one.trials for one in found} == {("t0",)} and reranked == []
     assert all("It paid after costs" in one.hit.text for one in found)  # the verified slice
@@ -576,7 +610,7 @@ def test_recall_finds_each_experience_as_known_with_its_trials(world, models):
     stops.append("stopped after chunking, before the vectors")
     with pytest.raises(RuntimeError, match="before the vectors"):
         recall.recall(log, root, query="市场风险", workspace="w1", cutoff_us=later)
-    found = recall.recall(log, root, query="市场风险", workspace="w1", cutoff_us=later)
+    found, _ = recall.recall(log, root, query="市场风险", workspace="w1", cutoff_us=later)
     assert (found[0].hit.hit.source_id, found[0].trials) == (second, ("t1",)) and reranked == []
     made = _one(
         log,
@@ -584,7 +618,7 @@ def test_recall_finds_each_experience_as_known_with_its_trials(world, models):
         " WHERE v.experience_id = ?",
         second,
     )[0]
-    found = recall.recall(log, root, query="市场风险", workspace="w1", cutoff_us=made - 1)
+    found, _ = recall.recall(log, root, query="市场风险", workspace="w1", cutoff_us=made - 1)
     assert second not in {one.hit.hit.source_id for one in found}
     # A version published before a stop, never chunked, is still caught up: t0's next note.
     _note(log, "trial", "t0", text=experiences.note_text("价值回归", "价值", "估值修复", []))
@@ -595,13 +629,18 @@ def test_recall_finds_each_experience_as_known_with_its_trials(world, models):
     KnowledgeStore(log).publish_experience(
         workspace_id="w1", experience_id=third, version=version, blobs=root / "blobs"
     )
-    found = recall.recall(log, root, query="估值修复", workspace="w1", cutoff_us=later)
+    found, _ = recall.recall(log, root, query="估值修复", workspace="w1", cutoff_us=later)
     assert (found[0].hit.hit.source_id, found[0].hit.hit.version) == (third, str(version))
     assert found[0].trials == ("t0",)
     held = len(encoded)
     recall.close()
-    found = recall.recall(log, root, query="动量", workspace="w1", cutoff_us=later)
+    found, _ = recall.recall(log, root, query="动量", workspace="w1", cutoff_us=later)
     assert found and len(encoded) == held + 1  # the query alone: every chunk is cached
+    recall.close()
+    problems[encoder_pack.pack_id] = "sha256 differs for model.onnx"
+    with pytest.raises(DataError, match="sha256 differs") as unreadable:
+        recall.recall(log, root, query="动量", workspace="w1", cutoff_us=later)
+    assert unreadable.value.failure.code == "data_layer.knowledge_model_unreadable"
 
 
 def _planted(log: HostLog, unit: str, verdict: str, lessons: list, known: int = T0) -> None:
@@ -687,7 +726,7 @@ def test_recall_marks_a_lesson_whose_facts_no_longer_stand(world, models, case):
     ask = {"query": "momentum costs", "workspace": "w1", "superseded": None}
 
     def marks(cutoff: int, mark: str | None) -> None:
-        found = recall.recall(log, root, cutoff_us=cutoff, **ask)
+        found, _ = recall.recall(log, root, cutoff_us=cutoff, **ask)
         named = {"fact": made, "lesson": None} if mark == "experience_replaced" else {}
         expected = {"fact": fact, "mark": mark, "lesson": "Mind costs"} | named
         assert found[-1].hit.hit.source_id == made

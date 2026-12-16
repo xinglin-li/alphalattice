@@ -759,13 +759,17 @@ class PortfolioOperationsDispatch(_PortfolioOperationsCore):
             assert request.network_enabled is not None
             # A first-use goal's step holds only until its delegation ends (OP19).
             delegated = self._delegating_goal()
-            return set_workspace_network(
+            answer = set_workspace_network(
                 **self._network(),
                 enabled=request.network_enabled,
                 delegation=None if delegated is None else f"first-use-goal:{delegated.goal_id}",
                 until=None if delegated is None else self.goals.delegation_ends(delegated),
                 **self._relay(request.person_confirmation),
             ).body()
+            if delegated is not None and request.network_enabled:
+                # Recall's models, fetched beside the data preparation, never on its path.
+                self.start_first_use_packs(delegated.goal_id)
+            return answer
         if request.operation == "EVIDENCE_CONSENT":
             return self._evidence_consent(evidence_source_consent(self.workspace_session.workspace))
         if request.operation == "EVIDENCE_INSTALL":

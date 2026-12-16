@@ -1590,7 +1590,8 @@ def recall_experiences(
     (`recall.recall`, one gen_ai.retrieval span), each hit with its text, its score's recency and
     importance, each cited fact that no longer stands then, and, for each trial its experience is
     on, that trial's class as known then (`read_experience_class`); None while the history is not
-    open."""
+    open. With the retrieval models not installed the hits are ranked from the full-text half and
+    `vector_half` names the missing half; it is None when both halves ran."""
     with _lock:
         log, root = _open.get("log"), _open.get("root")
         if log is None or root is None or _open.get("reading") is None:
@@ -1598,7 +1599,7 @@ def recall_experiences(
     # Flushed after `_lock` is let go: a registry write holds the log's guard and then asks
     # `held()` for `_lock`, so flushing under `_lock` would take the two locks in the other order.
     log.flush()
-    found = recall.recall(
+    found, missing = recall.recall(
         log,
         Path(root),
         query=query,
@@ -1612,6 +1613,7 @@ def recall_experiences(
         classes[named] = read_experience_class(trial=named, cutoff_us=cutoff_us)
     return {
         "score_type": "MEMORY_SCORE",
+        "vector_half": None if missing is None else {"state": "NOT_INSTALLED", "detail": missing},
         "hits": [
             {
                 "experience_id": item.hit.hit.source_id,

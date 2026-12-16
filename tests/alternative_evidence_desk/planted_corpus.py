@@ -150,6 +150,8 @@ def review_store(folder: Path) -> Iterator[None]:
         patch.setattr(encoders, "Reranker", _FakeReranker)
         patch.setattr(model_store, "default_store_root", lambda: folder / "models")
         patch.setattr(model_store, "verify_directory", lambda _directory, _pack: None)
+        for pack in model_store.RETRIEVAL_STORE_PACKS:  # installed in shape; the stubs verify it
+            model_store.pack_directory(folder / "models", pack).mkdir(parents=True, exist_ok=True)
         opened = not history.recording()
         if opened:
             history.open_history(f"test-{uuid4().hex[:12]}", "test", folder)

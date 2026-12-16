@@ -901,7 +901,7 @@ Reads recorded trials, their measures and conclusions.
 
 ### experience recall
 
-Recalls the experiences best by relevance to a query, recency and importance in a workspace, as known at a time, each with its text, its trials' classes and any cited fact that no longer stands; refused by name until the retrieval models are installed.
+Recalls the experiences best by relevance to a query, recency and importance in a workspace, as known at a time, each with its text, its trials' classes and any cited fact that no longer stands; until the retrieval models are installed, from its full-text half alone, naming the missing vector half and its install.
 
 - Required `--query`.
 - Optional `--known-at`, `--limit`, `--from-workspace`.
