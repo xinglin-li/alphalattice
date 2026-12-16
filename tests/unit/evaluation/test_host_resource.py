@@ -710,3 +710,14 @@ def test_host_sample_distinguishes_exited_processes_from_unknown_membership(
             connection_error=OSError,
         )
         assert raced["host_tree_complete"] is False
+
+
+@pytest.mark.proves("evaluation.a_seeded_leg_reads_its_host_where_it_serves")
+@pytest.mark.parametrize("seeded", [True, False], ids=["seeded-copy", "fresh-leg"])
+def test_a_legs_runner_reads_its_host_on_the_root_that_host_serves_on(tmp_path, seeded):
+    """A seeded leg's runner reads its Host on its QA copy's data root, a fresh leg's on its own."""
+    from devtools.evaluation.host_resource import served
+
+    copy, fresh = tmp_path / "copy" / "alphalattice-data", tmp_path / "fresh" / "data-root"
+    legs = {"roots": {"ALPHALATTICE_DATA_ROOT": str(copy)}, "prestart": True} if seeded else {}
+    assert served(fresh, legs) == {"ALPHALATTICE_DATA_ROOT": str(copy if seeded else fresh)}

@@ -49,6 +49,7 @@ from alphalattice.control.product_host.composition.roads import (
     RoadStep,
     RoadWalk,
     folder_answer,
+    inside_workspace,
     refused_at_start,
 )
 from alphalattice.interface.local_application.cli_contract import (
@@ -234,8 +235,9 @@ def _named_root(walk: RoadWalk) -> Path:
 
 def _root(walk: RoadWalk) -> Path:
     """The collection the road's round is briefed in: the one named, or, once a first use's book
-    preparation replaced an earlier one, the fresh one beside it (`_round`)."""
-    return _round(walk, _named_root(walk))
+    preparation replaced an earlier one, the fresh one beside it (`_round`), strictly inside the
+    workspace (`inside_workspace`)."""
+    return inside_workspace(walk.chain.client.workspace, _round(walk, _named_root(walk)))
 
 
 def _round(walk: RoadWalk, named: Path) -> Path:
@@ -250,17 +252,20 @@ def _date_root(walk: RoadWalk, *, again: bool = False) -> Path:
     date briefed beside the book reads once its carry did not hold, so no bundle of the
     second round is one the first round's Analysts answered."""
     root = _root(walk)
-    return root.parent / f"{root.name}-positions{'-again' if again else ''}"
+    dated = root.parent / f"{root.name}-positions{'-again' if again else ''}"
+    return inside_workspace(walk.chain.client.workspace, dated)
 
 
 def _cro_root(walk: RoadWalk) -> Path:
     """The CRO's folder: the one named, else beside the Analysts' collection."""
-    named = walk.late("cro_directory")  # taken now: a folder given after this is refused
-    if named:
+    named, workspace = walk.late("cro_directory"), walk.chain.client.workspace
+    if named:  # taken now: a folder given after this is refused
         path = Path(str(named))
-        return _round(walk, path if path.is_absolute() else walk.chain.client.workspace / path)
+        return inside_workspace(
+            workspace, _round(walk, path if path.is_absolute() else workspace / path)
+        )
     root = _root(walk)
-    return root.parent / f"{root.name}-cro"
+    return inside_workspace(workspace, root.parent / f"{root.name}-cro")
 
 
 def _received(walk: RoadWalk, folders: list[str]) -> dict[Path, dict[str, Any]] | None:
@@ -1165,6 +1170,7 @@ EVIDENCE_REVIEW = RoadSpec(
     asked=_asked,
     ended_folder_refusal=_ended_folder_refusal,
     late={"cro_directory": "analyses", "evidence_install": "evidence"},
+    folders=("bundle_directory", "cro_directory"),
     # New briefs take the update. Saved version-3 briefs could still be waiting for its handoff.
     handed={"update_task_id": ("book_task_id", "briefs", "date")},
     selectors=(

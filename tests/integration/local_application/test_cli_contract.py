@@ -2109,6 +2109,7 @@ def test_a_book_review_follows_the_real_book_and_stops_where_evidence_needs_its_
     package = LocalResearchClient(live.workspace).request({"operation": "CONTROLS"})[
         "strategy_package_id"
     ]
+    analysts = live.workspace / "output" / "analysts"  # a road's folders are its workspace's
     code, answer, _ = _cli(
         live.workspace,
         "strategy-book",
@@ -2116,7 +2117,7 @@ def test_a_book_review_follows_the_real_book_and_stops_where_evidence_needs_its_
         "--package",
         package,
         "--dir",
-        str(tmp_path / "analysts"),
+        str(analysts),
         "--max-wait",
         "100",
     )
@@ -2129,7 +2130,7 @@ def test_a_book_review_follows_the_real_book_and_stops_where_evidence_needs_its_
     assert data["next_action"] == "SELECT_A_BOOK_AND_ADMIT_ITS_LOCAL_EVIDENCE_PACKAGE"
     assert data["next_requests"]["workspace"]["operation"] == "WORKSPACE_SHOW"
     assert data["next_requests"]["run"]["road_id"] == data["road_id"]
-    assert not (tmp_path / "analysts").exists()
+    assert not analysts.exists()
 
 
 def test_a_command_schema_names_both_admitted_declaration_forms(

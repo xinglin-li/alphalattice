@@ -9,6 +9,14 @@ from typing import Any
 from urllib.parse import urlsplit
 
 
+def served(fresh: Path, legs: dict[str, Any]) -> dict[str, str]:
+    """The data root a native runner reads its leg's Host on, where that Host keeps its endpoint:
+    a seeded leg's own ``roots`` (its QA copy's data root), else the leg's fresh root. Read on
+    another root, a serving Host reads as gone and the runner ends a turn its helpers still run."""
+    name = "ALPHALATTICE_DATA_ROOT"
+    return {name: (legs.get("roots") or {}).get(name) or str(fresh)}
+
+
 def settle_host_read(read, facts, alive, liveness):
     """Keep failed Host reads through liveness retries, including the last unproved read; each
     retry pauses through ``liveness["sleep"]``, its caller's pause."""

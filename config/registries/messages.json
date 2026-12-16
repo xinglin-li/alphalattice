@@ -184,6 +184,10 @@
       "owner": "alphalattice.control.product_host", "kind": "MESSAGE", "arguments": [],
       "words": {"en": "An owner asked for corrections to answers the road filed; `checkpoint.corrections` names each folder. Have each named specialist correct its own answer and send it again: the road holds here and goes on once they are in.", "zh-CN": "有负责方要求更正路线已提交的答复；`checkpoint.corrections` 列出了每个文件夹。请让每位被点名的专员更正自己的答复并重新发送：路线在此等待，收齐后继续。"}
     },
+    "road.folder_outside_workspace": {
+      "owner": "alphalattice.control.product_host", "kind": "MESSAGE", "arguments": [],
+      "words": {"en": "A road keeps its folders inside the workspace it reviews, so a copied or moved workspace writes only inside itself. Name a folder inside the workspace, or start the review again from the workspace where you keep it.", "zh-CN": "路线的文件夹必须位于它审阅的工作区之内，这样复制或移动后的工作区只会写入自身。请指定工作区内的文件夹，或在你保存它的工作区中重新开始审阅。"}
+    },
     "road.input_used": {
       "owner": "alphalattice.control.product_host", "kind": "MESSAGE", "arguments": [],
       "words": {"en": "The road's walk has already taken this input, so it keeps the value it took; `checkpoint` names where it went, or the road's next checkpoint does once its walk answers.", "zh-CN": "该路线的行进已取用了这个输入，因此保留已取用的值；`checkpoint` 写明了它的去向，若行进尚未答复，则由路线的下一个检查点写明。"}

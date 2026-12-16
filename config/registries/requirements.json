@@ -2351,6 +2351,12 @@
       "layer": "unit",
       "seconds": 1
     },
+    "evaluation.a_seeded_leg_reads_its_host_where_it_serves": {
+      "description": "A seeded leg's runner reads its Host on the QA copy's data root, where that Host keeps its descriptor, so a serving Host never reads as gone.",
+      "owner": "devtools.evaluation",
+      "layer": "unit",
+      "seconds": 1
+    },
     "evaluation.a_seeded_leg_writes_the_manifest_its_grader_reads": {
       "description": "A seeded native leg needs its scenario's review sentence and ends by writing the run manifest the quality grader reads, with the reviewed update's book.",
       "owner": "devtools.evaluation",
@@ -4587,6 +4593,13 @@
       "layer": "integration",
       "seconds": 1,
       "lower_layer": "The test layer places every module under the Host's package at integration, so even its pure road functions are tested there."
+    },
+    "product_host.a_road_keeps_its_folders_inside_its_workspace": {
+      "description": "A road records its folders relative to its workspace and reads them where the workspace is now, so a copied workspace briefs only inside itself.",
+      "owner": "alphalattice.control.product_host",
+      "layer": "integration",
+      "seconds": 10,
+      "lower_layer": "It needs the real Roads owner, its log ledger and the evidence road's walk over a scripted Host together, which no unit holds."
     },
     "product_host.a_road_never_waits_on_its_own_caller": {
       "description": "If a road call waited where its own caller moves next, the Host and the agent would each wait on the other until the call's bound.",

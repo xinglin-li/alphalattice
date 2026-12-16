@@ -273,7 +273,9 @@ def table_road(tmp_path: Path) -> Iterator[tuple[Roads, list[bool]]]:
 
     unsettled = SimpleNamespace(question_by_id=lambda *_args, **_kw: None)
     operations = SimpleNamespace(
-        workspace_session=SimpleNamespace(task_control_registry=SimpleNamespace(workspace_id="ws")),
+        workspace_session=SimpleNamespace(
+            workspace=tmp_path, task_control_registry=SimpleNamespace(workspace_id="ws")
+        ),
         observer=SimpleNamespace(
             queue_road_advance=queue_road_advance,
             queue_road_wake=lambda _thread, line: _INSTALLS.wakes.append(line),

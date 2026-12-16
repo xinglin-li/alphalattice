@@ -33,6 +33,7 @@ from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager, suppress
 from contextvars import ContextVar
 from dataclasses import dataclass, field
+from functools import partial
 from pathlib import Path
 from threading import Lock
 from time import monotonic
@@ -242,6 +243,10 @@ class RoadSpec:
         Callable[[Any, str, Mapping[str, Any], OperationCaller], dict[str, Any] | None] | None
     ) = None
     """Check the requested answer folder against the owners' records before reading an end."""
+    folders: tuple[str, ...] = ()
+    """Inputs that name a folder of the road's: recorded relative to the workspace it reviews
+    (`recorded_folder`) and read at the workspace's current place (`workspace_folder`), so a
+    copied or moved workspace's road writes only inside it."""
 
     def late_of(self, inputs: Mapping[str, Any]) -> dict[str, str]:
         """The road's late inputs for these bound inputs, each to the step that first reads it:
@@ -271,6 +276,60 @@ def bound_inputs(spec: RoadSpec, given: Mapping[str, Any] | None) -> dict[str, A
     if missing := [name for name in spec.required if name not in bound]:
         raise ValueError(f"road.inputs_required:{missing[0]}")
     return bound
+
+
+FOLDER_OUTSIDE: Final = "road.folder_outside_workspace"
+
+
+def _inside(path: Path, root: Path) -> Path | None:
+    """`path` relative to `root` when it lies strictly inside it, each read through its links (a
+    workspace held through a junction, a folder a link places elsewhere) and compared as the
+    platform compares; None for `root` itself and for anything outside it."""
+    real, base = Path(os.path.realpath(path)), Path(os.path.realpath(root))
+    if Path(os.path.normcase(base)) not in Path(os.path.normcase(real)).parents:
+        return None
+    return Path(*real.parts[len(base.parts) :])
+
+
+def _contained(workspace: Path, path: Path) -> Path:
+    """`path` relative to the workspace, read once (`_inside`), when it lies strictly inside it;
+    else refused (`road.folder_outside_workspace`)."""
+    if (inside := _inside(path, workspace)) is None:
+        raise ValueError(f"{FOLDER_OUTSIDE}:{path}")
+    return inside
+
+
+def inside_workspace(workspace: Path, path: Path) -> Path:
+    """A road's folder where the road writes it: `path` when it lies strictly inside the
+    workspace, links read through; else refused (`road.folder_outside_workspace`). The workspace
+    folder itself is refused too: a road derives its other collections beside its folder."""
+    _contained(workspace, path)
+    return path
+
+
+def recorded_folder(workspace: Path, given: str) -> str:
+    """A road folder as its road records it: relative to the workspace it reviews, in POSIX form;
+    one not strictly inside that workspace is refused (`_contained`)."""
+    path = Path(given) if Path(given).is_absolute() else workspace / given
+    return _contained(workspace, path).as_posix()
+
+
+def workspace_folder(workspace: Path, stored: str) -> Path:
+    """A recorded road folder at the workspace's current place: an absolute one inside it as it
+    is, a relative one under it, and an absolute one a road recorded before folders were kept
+    relative, inside the workspace's old place -- the path's last folder named as the workspace
+    is -- at the same path under the workspace now. Each is kept only strictly inside the
+    workspace, links read through, each read once; any other is refused by name."""
+    path = Path(stored)
+    if path.is_absolute():
+        if _inside(path, workspace) is not None:
+            return path
+        name = os.path.normcase(workspace.name)
+        at = [index for index, part in enumerate(path.parts) if os.path.normcase(part) == name]
+        if not at:
+            raise ValueError(f"{FOLDER_OUTSIDE}:{stored}")
+        path = Path(*path.parts[at[-1] + 1 :])
+    return inside_workspace(workspace, workspace / path)
 
 
 def road_identity(
@@ -429,8 +488,15 @@ class RoadLedger:
         log = self._log()
         return None if log.lineage("event_type", "road.approved") is None else log
 
-    def joined(self, spec: RoadSpec, inputs: Mapping[str, Any]) -> str | None:
-        """The unended road approved on this road, version and these inputs, if one is."""
+    def joined(
+        self,
+        spec: RoadSpec,
+        inputs: Mapping[str, Any],
+        keyed: Callable[[Mapping[str, Any]], Mapping[str, Any]] = dict,
+    ) -> str | None:
+        """The unended road approved on this road, version and these inputs, if one is; each
+        road's recorded inputs read through `keyed`, as these were recorded (a folder a road
+        recorded whole, before folders were kept relative, as its relative path)."""
         identity = road_identity(spec.name, spec.version, inputs, spec.late_of(inputs))
         return next(
             (
@@ -438,7 +504,7 @@ class RoadLedger:
                 for road_id in self.unended()
                 if (state := self.read(road_id)) is not None
                 and road_identity(
-                    state.road, state.version, state.inputs, spec.late_of(state.inputs)
+                    state.road, state.version, keyed(state.inputs), spec.late_of(state.inputs)
                 )
                 == identity
             ),
@@ -689,8 +755,13 @@ class Roads:
         located = None if folder is None else self.ledger.located(spec.name, folder)
         state = None if located is None else self.ledger.read(located)
         if folder is None:
-            inputs = bound_inputs(spec, given)
-            approved = self.ledger.joined(spec, inputs)
+            try:
+                inputs = self._recorded(spec, bound_inputs(spec, given))
+            except ValueError as error:
+                if not str(error).startswith(FOLDER_OUTSIDE):
+                    raise
+                return refused(FOLDER_OUTSIDE)
+            approved = self.ledger.joined(spec, inputs, partial(self._keyed, spec))
         else:
             inputs, approved = ({} if state is None else dict(state.inputs)), located
             check = spec.ended_folder_refusal
@@ -703,6 +774,8 @@ class Roads:
             ):
                 return refusal
         awaited: dict[str, Any] = {}
+        if state is not None and (elsewhere := self._held_elsewhere(state)) is not None:
+            return elsewhere
         if state is not None and state.ended is None and (held_at := state.checkpoint):
             awaited = {
                 "checkpoint_seq": held_at[0],
@@ -715,7 +788,7 @@ class Roads:
             "status": "ROAD_PROPOSED",
             "road": spec.name,
             "version": spec.version,
-            "road_inputs": inputs,
+            "road_inputs": self._shown(spec, inputs),
             **({"road_id": approved} if approved else {}),
             **({"ended": state.ended} if state is not None and state.ended else {}),
             **awaited,
@@ -772,12 +845,17 @@ class Roads:
                 if road is None:
                     return refused("road.road_required")
                 spec = self.specs[road]
-                inputs = bound_inputs(spec, given)
+                try:
+                    inputs = self._recorded(spec, bound_inputs(spec, given))
+                except ValueError as error:
+                    if not str(error).startswith(FOLDER_OUTSIDE):
+                        raise
+                    return refused(FOLDER_OUTSIDE)
                 if handed := sorted(set(inputs) & set(spec.handed) & set(spec.late_of(inputs))):
                     return refused(f"road.inputs_invalid:{handed[0]}")  # the Host's alone
-                road_id = self.ledger.joined(spec, inputs) or self.ledger.selected(
-                    spec, inputs, requester
-                )
+                road_id = self.ledger.joined(
+                    spec, inputs, partial(self._keyed, spec)
+                ) or self.ledger.selected(spec, inputs, requester)
                 if fresh := road_id is None:
                     road_id = self.ledger.approve(
                         spec, inputs, caller=caller, wake=wake, requester=requester, advancing=True
@@ -790,6 +868,8 @@ class Roads:
                 return refused("road.unknown")
             if next_mover(self.specs.get(state.road), state) == "NOBODY":
                 return self._ended(state)  # ended: no wake or decision, and it starts none
+            if (elsewhere := self._held_elsewhere(state)) is not None:
+                return elsewhere
             if past is not None and state.checkpoint and state.checkpoint[0] > past:
                 return _answer(
                     state, state.checkpoint, self.specs.get(state.road)
@@ -869,6 +949,10 @@ class Roads:
         late = spec.late_of(state.inputs) if handed else spec.late
         if unknown := sorted(set(given) - set(late)):
             return refused(f"road.inputs_invalid:{unknown[0]}")
+        try:
+            given = self._recorded(spec, given)
+        except ValueError as error:
+            return refused(str(error).partition(":")[0])
         changed = {k: v for k, v in given.items() if state.inputs.get(k) != v}
         if not changed or state.ended is not None:
             return None
@@ -902,7 +986,80 @@ class Roads:
             assert state is not None
             seq = state.checkpoint[0] if state.checkpoint else 0
             self._taken.setdefault(road_id, {})[key] = seq
-            return state.inputs.get(key)
+            spec = self.specs.get(state.road)
+            return (
+                state.inputs.get(key) if spec is None else self._placed(spec, state.inputs).get(key)
+            )
+
+    def _workspace(self) -> Path:
+        return Path(self.operations.workspace_session.workspace)
+
+    def _recorded(self, spec: RoadSpec, inputs: Mapping[str, Any]) -> dict[str, Any]:
+        """These inputs with each folder recorded relative to the workspace (`recorded_folder`)."""
+        folders = {k: v for k, v in inputs.items() if k in spec.folders and v is not None}
+        if not folders:
+            return dict(inputs)
+        workspace = self._workspace()
+        return {**inputs, **{k: recorded_folder(workspace, str(v)) for k, v in folders.items()}}
+
+    def _placed(self, spec: RoadSpec, inputs: Mapping[str, Any]) -> dict[str, Any]:
+        """These recorded inputs with each folder at the workspace's current place
+        (`workspace_folder`), as a walk reads them; refused by name for one outside it."""
+        folders = {k: v for k, v in inputs.items() if k in spec.folders and v is not None}
+        if not folders:
+            return dict(inputs)
+        workspace = self._workspace()
+        return {
+            **inputs,
+            **{k: str(workspace_folder(workspace, str(v))) for k, v in folders.items()},
+        }
+
+    def _walk_inputs(self, spec: RoadSpec, inputs: Mapping[str, Any]) -> dict[str, Any]:
+        """The inputs a walk reads: each folder placed (`_placed`), or as recorded where it cannot
+        be, so the step that first writes it refuses it by name (`inside_workspace`) and the
+        road records that refusal before it prepares anything there."""
+        try:
+            return self._placed(spec, inputs)
+        except ValueError:
+            return dict(inputs)
+
+    def _held_elsewhere(self, state: RoadState) -> dict[str, Any] | None:
+        """An unended road held at a checkpoint whose recorded folders (its Analysts' bundles and
+        answers, its collection, its CRO's bundle) lie outside this workspace, as a road copied
+        with its workspace after that checkpoint holds them, refused by name with its cancel:
+        none of them is handed out, since the copy holds none of their files."""
+        refs = (state.checkpoint[3] or {}) if state.checkpoint and state.ended is None else {}
+        folders = [
+            *(refs.get("answer_folders") or ()),
+            refs.get("analyst_collection"),
+            *(bundle.get("bundle_directory") for bundle in refs.get("analyst_bundles") or ()),
+            (refs.get("cro_bundle") or {}).get("bundle_directory"),
+        ]
+        named = [Path(str(folder)) for folder in folders if folder]
+        if all(_inside(path, self._workspace()) for path in named if path.is_absolute()):
+            return None
+        cancel = {"operation": "ROAD_CANCEL", "road_id": state.road_id}
+        return {
+            **refused(FOLDER_OUTSIDE),
+            "road_id": state.road_id,
+            "next_requests": {"cancel": cancel},
+        }
+
+    def _keyed(self, spec: RoadSpec, inputs: Mapping[str, Any]) -> dict[str, Any]:
+        """A road's recorded inputs as a new approval records them: each folder at the
+        workspace's current place, recorded relative; one outside it as it was recorded."""
+        try:
+            return self._recorded(spec, self._placed(spec, inputs))
+        except ValueError:
+            return dict(inputs)
+
+    def _shown(self, spec: RoadSpec | None, inputs: Mapping[str, Any]) -> dict[str, Any]:
+        """These recorded inputs as an answer shows them: each folder at the workspace's current
+        place, so the caller reads a folder it can open; one outside it as it was recorded."""
+        try:
+            return dict(inputs) if spec is None else self._placed(spec, inputs)
+        except ValueError:
+            return dict(inputs)
 
     def _queue_advance(self, road_id: str) -> None:
         """The road's walk, on the activity's wake thread; a Roads with no activity (no Host
@@ -1093,6 +1250,9 @@ class Roads:
         spec = self.specs.get(state.road)
         if spec is None or spec.version != state.version:
             return refused(f"road.version_retired:{state.road}")
+        inputs = self._walk_inputs(spec, state.inputs)
+        if (elsewhere := self._held_elsewhere(state)) is not None:
+            return elsewhere
         held, start = state.checkpoint, _resumes(spec, state)
         if held is not None and (_stops(spec, held) or (held[1] in _HELD and start is None)):
             return _answer(state, held, spec)  # the agent's decision moves it
@@ -1106,8 +1266,8 @@ class Roads:
         placed = False
         for _turn in range(_TURNS):
             walk = RoadWalk(
-                state.inputs,
-                spec.walk(self.operations, state.inputs, state.caller, state.requester),
+                inputs,
+                spec.walk(self.operations, inputs, state.caller, state.requester),
                 held=(held[3] or {}) if start is not None and held is not None else {},
                 inbox=state.inbox,
                 submitters=state.submitters,
@@ -1161,9 +1321,10 @@ class Roads:
         Task, and the road takes no other in its place."""
         if self.operations.dispatcher.status(UUID(task)).lifecycle is TaskLifecycle.SUCCEEDED:
             return None
+        inputs = self._walk_inputs(spec, state.inputs)
         walk = RoadWalk(
-            state.inputs,
-            spec.walk(self.operations, state.inputs, state.caller, state.requester),
+            inputs,
+            spec.walk(self.operations, inputs, state.caller, state.requester),
             kept=dict(state.kept),
             last=state.last,
         )
@@ -1510,7 +1671,13 @@ def _walk_steps(spec: RoadSpec, walk: RoadWalk, start: int = 0) -> dict[str, Any
     """Run the steps in order from `start`; the first that answers ends the walk."""
     for step in spec.steps[start:]:
         walk.state["step"] = step.name
-        if (final := step.run(walk)) is not None:
+        try:
+            final = step.run(walk)
+        except ValueError as error:  # a folder it would write outside the workspace, refused
+            if not str(error).startswith(FOLDER_OUTSIDE):
+                raise
+            return {"status": "REFUSED", "failure_code": FOLDER_OUTSIDE}
+        if final is not None:
             return final
     return {"status": "REFUSED", "failure_code": "road.no_answer"}
 
@@ -1751,9 +1918,12 @@ def route(call: WorkspaceOperationCall[Any]) -> dict[str, object]:
                 given = request.road_inputs or {}
                 road_id = answer.get("road_id")
                 state = None if road_id is None else owner.ledger.read(str(road_id))
-                if state is not None and any(state.inputs.get(k, v) != v for k, v in given.items()):
+                shown = (
+                    {} if state is None else owner._shown(owner.specs.get(state.road), state.inputs)
+                )
+                if any(shown.get(k, v) != v for k, v in given.items()):
                     # A road joined on its selectors: its own inputs (its folder) are the answer's.
-                    answer = {**answer, "road_inputs": dict(state.inputs)}
+                    answer = {**answer, "road_inputs": shown}
                 return owner.asked(answer)
             case "ROAD_CANCEL":
                 assert request.road_id is not None

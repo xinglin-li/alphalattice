@@ -1442,7 +1442,7 @@ def _first_day(
             world.entries.append({"operation": "RUN", "task_id": world.send("book")})
             world.end("book")
             book = {"book_task_id": str(world.ids["book"])}
-            folder = {"bundle_directory": str(tmp_path / "named-review")}
+            folder = {"bundle_directory": str(tmp_path / "ws" / "named-review")}
             yield world, first_update(world, {"strategy_package_id": "BAL", **book, **folder}, None)
         finally:
             for gate in world.gates.values():
@@ -1463,7 +1463,7 @@ def test_the_first_days_review_reads_the_book_while_its_update_runs(
         assert road == {"operation": "ROAD_RUN", "road_id": road["road_id"]}
         assert {"review_road": road["road_id"]} in world.entries
         inputs = world.roads.ledger.read(road["road_id"]).inputs
-        assert inputs["bundle_directory"] == str(tmp_path / "named-review")
+        assert inputs["bundle_directory"] == "named-review"  # recorded inside its workspace
         assert inputs["evidence_install"] == str(world.ids["install"])
         assert inputs["book_task_id"] == str(world.ids["book"])
         world.end("install")

@@ -2353,6 +2353,11 @@
   "detail": "road.briefs_holder_ended",
   "next_action": "ASK_THE_PERSON"
  },
+ "road.folder_outside_workspace": {
+  "message_id": "road.folder_outside_workspace",
+  "detail": "road.folder_outside_workspace",
+  "next_action": "NAME_A_FOLDER_INSIDE_THE_WORKSPACE"
+ },
  "road.step_stopped": {
   "message_id": "road.step_stopped",
   "detail": "road.step_stopped",

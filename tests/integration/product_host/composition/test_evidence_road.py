@@ -120,12 +120,17 @@ def _sub_agents_read(service: Any) -> None:
     assert answer["status"] != "REFUSED", answer
 
 
+def _place(service: Any, *parts: str) -> Path:
+    """A folder of the road's inside the workspace it reviews, where a road keeps its folders."""
+    return Path(service.session.workspace).joinpath("output", *parts)
+
+
 def _inputs(service: Any, folder: str, **more: Any) -> dict[str, Any]:
     return {
         "road": "evidence-review",
         "road_inputs": {
             "strategy_package_id": TEST_PACKAGE.strategy_id,
-            "bundle_directory": str(service.tmp_path / folder),
+            "bundle_directory": str(_place(service, folder)),
             **more,
         },
     }
@@ -165,7 +170,7 @@ def test_an_approved_road_walks_to_the_analysts_with_each_task_admitted_once(
     # Version 3 had already sealed bundles, folders and the old dispatch words.
     road_id = answer["road_id"]
     ledger = service.session.operations.roads.ledger
-    first = service.tmp_path / "analysts" / "analyst-u99"
+    first = _place(service, "analysts", "analyst-u99")
     legacy = {
         **answer["checkpoint"],
         "detail": "Start one Analyst per share.",
@@ -214,7 +219,7 @@ def test_a_review_sent_in_another_folder_joins_the_books_walking_road(
     assert (first["status"], first["step"]) == ("JUDGEMENT", "briefs"), first.get("failure_code")
     joined = _run(service, **_inputs(service, "agent-review"))
     assert (joined["road_id"], joined["step"]) == (first["road_id"], "briefs")
-    assert joined["road_inputs"]["bundle_directory"] == str(service.tmp_path / "first-use")
+    assert joined["road_inputs"]["bundle_directory"] == str(_place(service, "first-use"))
     assert admitted == [_BOOK, _PREPARATION]
     cutoff = (_NOW - timedelta(hours=1)).isoformat()
     other = _run(service, wait_seconds=1, **_inputs(service, "dated", evidence_as_of=cutoff))
@@ -1542,7 +1547,7 @@ def test_a_codex_lead_is_woken_once_at_each_checkpoint_and_never_at_a_tasks_end(
     no Task's end queues one, and a call that answers at once leaves the road's wake as it was."""
     service = host()
     _sub_agents_read(service)
-    analysts = str(service.tmp_path / "codex-analysts")
+    analysts = str(_place(service, "codex-analysts"))
     package = TEST_PACKAGE.strategy_id
     review = ("strategy-book", "review", "--package", package, "--dir", analysts)
     waked = _lead(service, capsys, *review, "--notify", "codex-queue", exits=None)
@@ -1587,14 +1592,14 @@ def test_review_continue_places_the_cros_bundle_in_its_cro_dir_and_the_road_keep
     the CRO's bundle in that folder; once read, another folder is refused."""
     service = host()
     road, _folders = _held_at_the_briefs(service, "cro-dir-analysts")
-    analysts, cro = service.tmp_path / "cro-dir-analysts", service.tmp_path / "named-cro"
+    analysts, cro = _place(service, "cro-dir-analysts"), _place(service, "named-cro")
     moved = _lead(
         service, capsys, "review", "continue", "--dir", str(analysts), "--cro-dir", str(cro)
     )
     assert (moved["road_id"], moved["step"]) == (road, "analyses"), moved
     placed = Path(moved["checkpoint"]["cro_bundle"]["bundle_directory"])
     assert cro.resolve() in (placed, placed.parent), placed
-    elsewhere = {"cro_directory": str(service.tmp_path / "elsewhere")}
+    elsewhere = {"cro_directory": str(_place(service, "elsewhere"))}
     refused = _run(service, road_id=road, road_inputs=elsewhere)
     assert refused.get("failure_code") == "road.input_used", refused
 
@@ -1610,7 +1615,7 @@ def test_a_cro_folder_given_while_the_walk_runs_is_used_before_it_is_taken_and_r
 
     service = host()
     road, (folder, *_more) = _held_at_the_briefs(service, f"{order}-analysts")
-    named = {"road_inputs": {"cro_directory": str(service.tmp_path / f"{order}-cro")}}
+    named = {"road_inputs": {"cro_directory": str(_place(service, f"{order}-cro"))}}
     at_take, amended, let_go = threading.Event(), threading.Event(), threading.Event()
     take, amend = Roads.take, RoadLedger.amended
 
@@ -1642,7 +1647,7 @@ def test_a_cro_folder_given_while_the_walk_runs_is_used_before_it_is_taken_and_r
     walk.join(120)
     call.join(60)
     cro = Path(_settled(service, road, "analyses").checkpoint[3]["cro_bundle"]["bundle_directory"])
-    used = (service.tmp_path / f"{order}-cro").resolve() in (cro, cro.parent)
+    used = _place(service, f"{order}-cro").resolve() in (cro, cro.parent)
     assert used is (order == "given-first"), cro
 
 
@@ -1652,7 +1657,7 @@ def test_an_answer_rewritten_after_it_was_sent_is_awaited_again(host: Any) -> No
     received and then rewritten in its folder is awaited again, so `review continue` sends it."""
     service = host()
     road, (folder, *_more) = _held_at_the_briefs(service, "rewritten-analysts")
-    analysts = str(service.tmp_path / "rewritten-analysts")
+    analysts = str(_place(service, "rewritten-analysts"))
 
     def awaited() -> list[str]:  # before the Host's wake thread walks the road on
         found = _execute(service, "ROAD_PROPOSE", road="evidence-review", bundle_directory=analysts)
@@ -2082,7 +2087,15 @@ def scripted(tmp_path: Path) -> Iterator[Any]:
             walks.append(threading.Thread(target=roads.advance, args=(road,)))
             walks[-1].start()
 
+        def settle() -> None:
+            """Join every walk queued so far, and any those walks queue, as the wake thread runs
+            them all before it sleeps."""
+            while alive := [walk for walk in walks if walk.is_alive()]:
+                for walk in alive:
+                    walk.join(30)
+
         host.observer = SimpleNamespace(queue_road_advance=advance, queue_road_wake=lambda *_: None)
+        host.settle = settle
         return host, roads
 
     walks: list[threading.Thread] = []
@@ -2115,10 +2128,12 @@ def _read_and_send(roads: Roads, answer: dict[str, Any], filed: set[str] | None 
 def _approve(roads: Roads, folder: Path, book: str, *, wait_seconds: float = 20) -> dict[str, Any]:
     """The Host's approval at the activation: the road bound to the activated book alone."""
     given = {"strategy_package_id": "BAL", "bundle_directory": str(folder), "book_task_id": book}
-    return roads.run(
+    answer = roads.run(
         road="evidence-review", given=given, road_id=None, decision=None, checkpoint=None,
         wake=None, wait_seconds=wait_seconds, caller="EXTERNAL_AUTOMATION",
     )  # fmt: skip
+    roads.operations.settle()  # its walks done: what it holds at no longer races the case
+    return answer
 
 
 _MISMATCH: Final = "product_host.evidence_review_update_publication_mismatch"
@@ -2331,7 +2346,18 @@ def _first_use_at_its_book(scripted: Any, folder: Path, **more: str) -> tuple[An
         wake=None, wait_seconds=0.05, caller="EXTERNAL_AUTOMATION",
     )["road_id"]  # fmt: skip
     assert roads.given(road, {"update_task_id": host.update}) is None
+    host.settle()  # its walks done: it holds at its install until that install's end
     return host, roads, road
+
+
+def _link(link: Path, target: Path) -> None:
+    """A folder link: a junction on Windows, a symbolic link elsewhere."""
+    if os.name == "nt":
+        import _winapi
+
+        _winapi.CreateJunction(str(target), str(link))
+    else:
+        link.symlink_to(target, target_is_directory=True)
 
 
 def _earlier_round(folder: Path) -> Path:
@@ -2432,6 +2458,7 @@ def test_a_date_only_road_carrying_another_roads_book_briefs_is_refused_with_tha
     Analyst reads: with that road's run while it is open, by its own code once it has ended."""
     host, roads, first_use = _first_use_at_its_book(scripted, tmp_path / "ws" / "review")
     host.states[host.update] = host.states[host.install] = "SUCCEEDED"
+    roads.task_moved(host.install)  # the install's end continues the road it held, as the Host's
     held = _ran(roads, first_use, None)  # its book prepared and briefed: the briefs it holds
     assert (held["status"], held["step"]) == ("JUDGEMENT", "briefs"), held
     if ended:
@@ -2650,3 +2677,81 @@ def test_a_dates_question_is_read_with_its_positions_never_kept_in_its_checkpoin
         (None, False),
         (None, False),
     ], shown
+
+
+@pytest.mark.proves("product_host.a_road_keeps_its_folders_inside_its_workspace")
+@pytest.mark.parametrize(
+    "given",
+    [
+        "inside",
+        "recorded-whole-at-its-old-place",
+        "outside",
+        "the-workspace-itself",
+        "linked-outside",
+        "held-at-its-old-place",
+    ],
+)
+def test_a_road_records_its_folders_inside_its_workspace_and_reads_them_where_it_is_now(
+    scripted: Any, tmp_path: Path, given: str
+) -> None:
+    """A road keeps its folders in its workspace, reading an old-place one here, refusing others."""
+    host, roads = scripted({"u01", "u02", "u03"}, set())
+    old, elsewhere = tmp_path / "old-place" / "ws" / "review", tmp_path / "elsewhere"
+    spec = roads.specs["evidence-review"]
+    if given in {"outside", "the-workspace-itself"}:
+        named = elsewhere / "review" if given == "outside" else tmp_path / "ws"
+        refused = _approve(roads, named, host.book, wait_seconds=1)
+        assert refused["failure_code"] == "road.folder_outside_workspace", refused
+        assert roads.ledger.unended() == [] and not host.briefed
+        return
+    if given in {"linked-outside", "held-at-its-old-place"}:  # as a copied workspace holds them
+        given_in = {"strategy_package_id": "BAL", "bundle_directory": "review"}
+        road = roads.ledger.approve(
+            spec, given_in | {"book_task_id": host.book}, caller="EXTERNAL_AUTOMATION",
+            wake=None, requester={}, advancing=given == "linked-outside",
+        )  # fmt: skip
+        elsewhere.mkdir()
+        if given == "linked-outside":  # its folder a link out of the workspace
+            _link(tmp_path / "ws" / "review", elsewhere)
+            assert roads.given(road, {"update_task_id": host.update}) is None
+            host.states[host.update] = "SUCCEEDED"
+            roads.task_moved(host.update)
+        else:  # held at briefs, its bundles briefed at the workspace's old place
+            bundles = [{"unit": "u01", "bundle_directory": str(old / "analyst-u01")}]
+            refs = {"analyst_bundles": bundles, "answer_folders": [bundles[0]["bundle_directory"]]}
+            roads.ledger.checkpoint(
+                road, "JUDGEMENT", "briefs", refs | {"analyst_collection": str(old)}
+            )
+        answer = _ran(roads, road, None)
+        assert answer["failure_code"] == "road.folder_outside_workspace", answer
+        if given == "held-at-its-old-place":  # nothing handed out; its cancel starts it again
+            assert "checkpoint" not in answer and answer["next_requests"] == {
+                "cancel": {"operation": "ROAD_CANCEL", "road_id": road}
+            }
+        assert not host.briefed and not any(elsewhere.iterdir()) and not old.exists()
+        return
+    if given == "inside":
+        road = _approve(roads, tmp_path / "ws" / "review", host.book, wait_seconds=1)["road_id"]
+    else:  # as a road approved before its folders were kept relative recorded it
+        whole = {
+            "strategy_package_id": "BAL",
+            "bundle_directory": str(old),
+            "book_task_id": host.book,
+        }
+        road = roads.ledger.approve(
+            spec, whole, caller="EXTERNAL_AUTOMATION", wake=None, requester={}, advancing=True
+        )
+        joined = _approve(roads, tmp_path / "ws" / "review", host.book, wait_seconds=1)
+        assert joined["road_id"] == road, joined  # the same road, read at the workspace's place
+    state = roads.ledger.read(road)
+    assert state is not None
+    if given == "inside":
+        assert state.inputs["bundle_directory"] == "review", state.inputs
+    assert roads.given(road, {"update_task_id": host.update}) is None
+    host.states[host.update] = "SUCCEEDED"
+    roads.task_moved(host.update)
+    answer = _ran(roads, road, None)
+    assert (answer["status"], answer["step"]) == ("JUDGEMENT", "briefs"), answer
+    folders = {Path(b["bundle_directory"]) for b in answer["checkpoint"]["analyst_bundles"]}
+    assert folders and all(f.is_relative_to(tmp_path / "ws" / "review") for f in folders), folders
+    assert not (tmp_path / "old-place").exists()
