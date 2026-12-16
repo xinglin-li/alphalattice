@@ -2301,6 +2301,12 @@
       "layer": "unit",
       "seconds": 1
     },
+    "evaluation.a_seeded_follower_reads_through_its_persons_build": {
+      "description": "A seeded follower makes the agent's first reads through the person's installed CLI from its folder, and refuses by name a read that CLI cannot make.",
+      "owner": "devtools.evaluation",
+      "layer": "unit",
+      "seconds": 1
+    },
     "evaluation.a_seeded_follower_stops_at_the_analyst_dispatch": {
       "description": "The scripted follower sends the review and follows each offered run request to the Analyst dispatch, deciding only from its own invocation's answers.",
       "owner": "devtools.evaluation",
