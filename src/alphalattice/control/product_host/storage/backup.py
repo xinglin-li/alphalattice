@@ -81,6 +81,7 @@ from alphalattice.foundation.data_layer import arrays, history
 from alphalattice.foundation.data_layer.backup import GENERATIONS_KEPT as MACHINE_KEPT
 from alphalattice.foundation.data_layer.backup import keep_generations, machine_generations
 from alphalattice.foundation.data_layer.governance import REMOVED_GRACE as REMOVED_GRACE
+from alphalattice.foundation.data_layer.root import link_body
 from alphalattice.foundation.market_data_ops.storage import world as market_world
 from alphalattice.foundation.market_data_ops.storage.duckdb import (
     create_market_profile,
@@ -88,6 +89,9 @@ from alphalattice.foundation.market_data_ops.storage.duckdb import (
 )
 from alphalattice.interface.local_application.cli_contract import refusal_words
 from alphalattice.interface.local_application.failure_codes import public_failure
+from alphalattice.investment.alpha_research.experiments.development_artifacts import (
+    AlphaDevelopmentArtifactStore,
+)
 from alphalattice.investment.risk_research.experiments.development_artifacts import (
     carry_risk_covariance,
 )
@@ -328,12 +332,16 @@ def _copy_file(source: Path, destination: Path, *, kind: _ReadKind = "source") -
                 writer.write(block)
 
 
-def _digest_file(path: Path, *, kind: _ReadKind = "source") -> str:
+def _digest_file(
+    path: Path, *, kind: _ReadKind = "source", retained: bytearray | None = None
+) -> str:
     digest = integrity_blake3()
     try:
         with path.open("rb") as handle:
             for block in iter(lambda: _read_block(handle, kind), b""):
                 digest.update(block)
+                if retained is not None:
+                    retained.extend(block)
     except OSError as error:
         raise _unreadable(kind) from error
     return tagged_blake3(digest)
@@ -917,10 +925,13 @@ class WorkspaceBackups:
                 raise WorkspaceBackupError("workspace_backup.generation_invalid")
         return chosen
 
-    def _verified_object(self, entry: BackupEntry) -> Path:
-        """The one object proof used by both verification and restore."""
+    def _verified_object(self, entry: BackupEntry, *, retained: bytearray | None = None) -> Path:
+        """Prove the backup object, retaining the proved bytes when a restore needs them."""
         source = self.objects.path(entry.digest)
-        if not source.is_file() or _digest_file(source, kind="object") != entry.digest:
+        if (
+            not source.is_file()
+            or _digest_file(source, kind="object", retained=retained) != entry.digest
+        ):
             raise WorkspaceBackupError("workspace_backup.object_invalid")
         return source
 
@@ -955,13 +966,11 @@ class WorkspaceBackups:
         for entry in chosen.entries:
             if entry.kind == "LISTED":
                 continue
-            source = self._verified_object(entry)
             if entry.kind == "FILE":
-                written = target / entry.path
-                written.parent.mkdir(parents=True, exist_ok=True)
-                _copy_file(source, written, kind="object")
+                self._restore_file(entry, target / entry.path)
                 files += 1
                 continue
+            source = self._verified_object(entry)
             held_tables.add(entry.path)
             store, table = entry.path.split("/", 1)
             if store == "task-control":
@@ -1006,6 +1015,34 @@ class WorkspaceBackups:
                 "LISTED_ENTRIES_ARE_RECAPTURED_OR_REINSTALLED",
             ],
         }
+
+    def _restore_file(self, entry: BackupEntry, target: Path) -> None:
+        """Restore a saved body. Reuse a live Alpha name only after proving the linked bytes."""
+        relative = Path(entry.path)
+        live = self.workspace / relative
+        try:
+            share = (
+                AlphaDevelopmentArtifactStore.is_shared_lifecycle_json(relative)
+                and live.is_file()
+                and live.resolve() == live
+            )
+        except OSError:
+            share = False
+        expected = bytearray() if share else None
+        source = self._verified_object(entry, retained=expected)
+        if expected is not None and link_body(
+            live,
+            target,
+            equal_to=memoryview(expected),
+            equal_to_digest=entry.digest,
+            reuse_only=True,
+        ):
+            return
+        target.parent.mkdir(parents=True, exist_ok=True)
+        if expected is None:
+            _copy_file(source, target, kind="object")
+        else:
+            target.write_bytes(expected)
 
     def _restore_task_control(self, target: Path, entries: list[BackupEntry]) -> None:
         """Write the Tasks back as a 0.2.7 Task Control store, each table filled by name; the

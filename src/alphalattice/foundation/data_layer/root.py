@@ -29,7 +29,7 @@ from contextlib import ExitStack, closing, contextmanager, nullcontext
 from dataclasses import dataclass
 from importlib import resources
 from pathlib import Path, PurePath, PurePosixPath, PureWindowsPath
-from stat import S_IMODE, S_IWUSR
+from stat import S_IMODE, S_ISREG, S_IWUSR
 from typing import Any, BinaryIO, Final, Literal, cast
 from uuid import uuid4
 
@@ -508,6 +508,7 @@ def link_body(
     verify: Callable[[Path], None] | None = None,
     equal_to: bytes | memoryview | None = None,
     equal_to_digest: str | None = None,
+    reuse_only: bool = False,
 ) -> bool:
     """Name a published body again: a link verified and synced before it is named, where the
     volume allows and the body's durable write-open succeeds, else `copy_body`. Nothing rewrites a
@@ -515,11 +516,15 @@ def link_body(
     the write-open is the body's own, taken before any link: any refusal of it (a read-only
     attribute, an ACL that withholds writes, a read-only mount) leaves no link, which Windows could
     not remove from a read-only body without changing the body, and the body is copied with its
-    permissions kept. Only that open falls back: a verification, sync or publication error
-    raises. With `equal_to`, a body whose bytes are not exactly those is named nowhere and the
-    answer is False, compared block by block so no second body is held; True once named.
+    permissions kept. A link must name the regular file the open handle holds. Verification,
+    sync and publication errors keep their cause. With `equal_to`, the bytes are compared block by
+    block, and the function returns True only when it publishes an exact match.
     ``equal_to_digest`` carries the digest of those expected bytes into the publication of the
-    verified staged name, whether linked or copied."""
+    verified staged name, whether linked or copied. With ``reuse_only``, an unavailable link
+    or an unreadable staged body is a miss. The caller already has the proved bytes to write
+    instead. Creating and publishing at the destination keep their own failures."""
+    if reuse_only and equal_to_digest is None:
+        raise ValueError("optional reuse requires the expected body seal")
     if equal_to_digest is not None and equal_to is None:
         raise ValueError("a carried seal requires the expected bytes")
     if equal_to is not None and equal_to_digest is None and not _holds(source, equal_to):
@@ -541,9 +546,17 @@ def link_body(
                 published_body(source)
                 try:
                     os.link(source, staged)
-                except OSError:  # another volume or no file links
+                    entry = staged.lstat()
+                    if not S_ISREG(entry.st_mode) or not os.path.samestat(
+                        entry, os.fstat(written.fileno())
+                    ):
+                        written = None
+                except OSError:  # the volume or a vanished entry refused the link
                     written = None
             if written is None:
+                if reuse_only:
+                    return False
+                staged.unlink(missing_ok=True)
                 stage_body_copy(source, staged, verify=verify)
             else:
                 published_body(staged)
@@ -551,13 +564,24 @@ def link_body(
                     verify(staged)
             sealed = None
             if equal_to_digest is not None and equal_to is not None:
-                with staged.open("rb") as handle:
-                    stamp = FileDigestTrust.stamp(staged, handle=handle)
-                    if not _equal_bytes(handle, equal_to):
-                        return False
-                    if FileDigestTrust.stamp(staged, handle=handle) != stamp:
-                        return False
-                    sealed = Sealed(equal_to_digest, stamp)
+                try:
+                    with staged.open("rb") as handle:
+                        stamp = FileDigestTrust.stamp(staged, handle=handle)
+                        if not _equal_bytes(handle, equal_to):
+                            return False
+                        if FileDigestTrust.stamp(staged, handle=handle) != stamp:
+                            return False
+                        if (
+                            reuse_only
+                            and written is not None
+                            and FileDigestTrust.stamp(source, handle=written) != stamp
+                        ):
+                            return False  # the link syscall reached a replacement source
+                        sealed = Sealed(equal_to_digest, stamp)
+                except OSError:
+                    if not reuse_only:
+                        raise
+                    return False
             if written is not None:
                 os.fsync(written.fileno())
                 fsync_directory(staged.parent)

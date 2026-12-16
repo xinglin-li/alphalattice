@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import sys
 from dataclasses import replace
 from datetime import date
@@ -41,6 +42,7 @@ from alphalattice.capabilities.alpha_modeling.contracts import (
 )
 from alphalattice.capabilities.domain_contracts import spawn
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
+from alphalattice.foundation.data_layer import history
 from alphalattice.foundation.research_foundation.contracts import ResearchFoundationBinding
 from alphalattice.investment.alpha_research.candidates.contracts import (
     AlphaExperimentBatch,
@@ -49,6 +51,7 @@ from alphalattice.investment.alpha_research.candidates.contracts import (
 )
 from alphalattice.investment.alpha_research.experiments.development_artifacts import (
     AlphaDevelopmentArtifactReadbackError,
+    AlphaDevelopmentArtifactStore,
 )
 from alphalattice.investment.alpha_research.experiments.development_contracts import (
     AlphaDevelopmentEstimatorState,
@@ -203,7 +206,9 @@ def test_regularized_linear_adapter_preserves_numerical_owner(
         assert not observed.flags.writeable
 
 
-def test_estimator_content_is_independent_of_fit_provenance() -> None:
+def test_estimator_content_is_independent_of_fit_provenance(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     parameters = RegularizedLinearParameters(family="ridge", alpha=1.0)
     recipe = build_regularized_linear_recipe(parameters)
     features = _readonly(np.arange(30, dtype=np.float64).reshape(10, 3))
@@ -236,6 +241,47 @@ def test_estimator_content_is_independent_of_fit_provenance() -> None:
     )
     assert first.estimator_content_hash == second.estimator_content_hash
     assert first.provenance_hash != second.provenance_hash
+
+    category = "model-estimator-content"
+    content = fitted.estimator_content
+    with history.own_root(tmp_path / "data"):
+        paths = []
+        for name in ("one", "two", "unregistered"):
+            workspace = (tmp_path / name).resolve()
+            workspace.mkdir()
+            (workspace / "research-workspace.json").write_text("{}", encoding="utf-8")
+            if name != "unregistered":
+                history.workspace_on_log(workspace, name)
+            store = AlphaDevelopmentArtifactStore(
+                workspace / "research-experiments" / name / "alpha-lifecycle"
+            )
+            store._publish(category, content, "content_hash")
+            loaded = store._load(category, content.content_hash, "content_hash", type(content))
+            assert loaded.model_dump(mode="json") == content.model_dump(mode="json")
+            paths.append(store._path("current/" + category, content.content_hash, "json"))
+    assert paths[0].samefile(paths[1])
+    assert not paths[0].samefile(paths[2])
+
+    replacement = tmp_path / "replacement.json"
+    replacement.write_bytes(b'{"unrelated":true}')
+    real_link = os.link
+
+    def link_after_replacement(source: Path, target: Path) -> None:
+        real_link(replacement if Path(source) == paths[0] else source, target)
+
+    with history.own_root(tmp_path / "data"), monkeypatch.context() as raced:
+        workspace = (tmp_path / "raced").resolve()
+        workspace.mkdir()
+        (workspace / "research-workspace.json").write_text("{}", encoding="utf-8")
+        history.workspace_on_log(workspace, "raced")
+        store = AlphaDevelopmentArtifactStore(
+            workspace / "research-experiments" / "raced" / "alpha-lifecycle"
+        )
+        raced.setattr(os, "link", link_after_replacement)
+        store._publish(category, content, "content_hash")
+        destination = store._path("current/" + category, content.content_hash, "json")
+        assert destination.read_bytes() == paths[0].read_bytes()
+        assert not destination.samefile(replacement)
 
 
 def test_explicit_catalog_rejects_unknown_adapter_and_schema() -> None:

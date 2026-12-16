@@ -1,0 +1,83 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "alpha_research.model_lifecycle_replay",
+   "predecessor": "blake3:5f1a04a69805fd857a6e3fd2d4a77a46cebe54878eca1174ff8e2a7fab2132ad",
+   "successor": "blake3:aea69619d8adf2d8334c7544cc8b82d970d609db4434b718ed030f2f71b449f9",
+   "change": "Share Alpha model files across workspaces and restores",
+   "reason": "The resulting files use proved regular entries. The development replay kept 47,380 records, market values for 11 listings and one keyed file seal equal."
+  },
+  {
+   "role": "product_host.conditional_decision_advancement",
+   "predecessor": "blake3:3e10bdee1d6c223d6be5f7f81e3c2b18362bb6ffe9c7101df28e845198a2a5e7",
+   "successor": "blake3:de342a5177298d2cfb37297b4dee9741d46cce28d3b6b126f02f0e34090eead0",
+   "change": "Share Alpha model files across workspaces and restores",
+   "reason": "The resulting files use proved regular entries. The development replay kept 47,380 records, market values for 11 listings and one keyed file seal equal."
+  },
+  {
+   "role": "product_host.research_component_training_input",
+   "predecessor": "blake3:d3d6167058eac0b87585e04da3c5dea63b71739bfc0eebd8cd8b221d8dbbd537",
+   "successor": "blake3:6144f70cd910253a56eeee53b25de06ac7894da6325746f0716ba55f3f0ca07a",
+   "change": "Share Alpha model files across workspaces and restores",
+   "reason": "The resulting files use proved regular entries. The development replay kept 47,380 records, market values for 11 listings and one keyed file seal equal."
+  },
+  {
+   "role": "product_host.research_feature_materialization.prepared",
+   "predecessor": "blake3:d137710c5cea379e82c0720e8a4f0bda987e5ffbc8b524ab5a48e43283a073c4",
+   "successor": "blake3:8a382bd33f61aa5876a10a05030f0511aa608c6c8c886ab1b55da413fe777588",
+   "change": "Share Alpha model files across workspaces and restores",
+   "reason": "The resulting files use proved regular entries. The development replay kept 47,380 records, market values for 11 listings and one keyed file seal equal."
+  },
+  {
+   "role": "product_host.research_strategy_preparation",
+   "predecessor": "blake3:1fcfa99f6622e0f51447127ac479c090d75f2c8fa3a08078b85c8cfc3b4b60ba",
+   "successor": "blake3:307a21870466b66024a17adf6ef159a269cf15b833943a2b5caf04dbf5bfd4f7",
+   "change": "Share Alpha model files across workspaces and restores",
+   "reason": "The resulting files use proved regular entries. The development replay kept 47,380 records, market values for 11 listings and one keyed file seal equal."
+  },
+  {
+   "role": "product_host.strategy_calibration",
+   "predecessor": "blake3:4a1572e4c84a3e18191e2bb4d8ff56e10db996cddcdd2c7df05b5e82d3cab784",
+   "successor": "blake3:82bd2d06b2578f308fcfa6ac38989221ebd3cf547a945b44b981fa6fc6b48b34",
+   "change": "Share Alpha model files across workspaces and restores",
+   "reason": "The resulting files use proved regular entries. The development replay kept 47,380 records, market values for 11 listings and one keyed file seal equal."
+  },
+  {
+   "role": "product_host.strategy_scoring",
+   "predecessor": "blake3:50c9a890edde655358481e29664e9268401c16ecdc5bca9f02382131de723d68",
+   "successor": "blake3:7f5942f632533ce0ac08927b5b60612858cbb92bf08b54339d786bbe8cd1af97",
+   "change": "Share Alpha model files across workspaces and restores",
+   "reason": "The resulting files use proved regular entries. The development replay kept 47,380 records, market values for 11 listings and one keyed file seal equal."
+  },
+  {
+   "role": "research_experiment.alpha.model-development.implementation",
+   "predecessor": "blake3:f8871a0d56fbc843786e4913aa75cc03111918b8713c1b2deec9c1df0d84042c",
+   "successor": "blake3:e2f829eb83ab10c816249c63c2f9f36c85e19237ee6c67be3c80241162625374",
+   "change": "Share Alpha model files across workspaces and restores",
+   "reason": "The resulting files use proved regular entries. The development replay kept 47,380 records, market values for 11 listings and one keyed file seal equal."
+  },
+  {
+   "role": "research_experiment.alpha.model-development.lifecycle.implementation",
+   "predecessor": "blake3:f8871a0d56fbc843786e4913aa75cc03111918b8713c1b2deec9c1df0d84042c",
+   "successor": "blake3:e2f829eb83ab10c816249c63c2f9f36c85e19237ee6c67be3c80241162625374",
+   "change": "Share Alpha model files across workspaces and restores",
+   "reason": "The resulting files use proved regular entries. The development replay kept 47,380 records, market values for 11 listings and one keyed file seal equal."
+  },
+  {
+   "role": "research_experiment.alpha.qualification.implementation",
+   "predecessor": "blake3:8a148daf7660895e81acecc6316bcad7e83463ca7a390a76535cf614efde193e",
+   "successor": "blake3:41188b7f38c0937ec2f09120f7adbe0fe3fb0826d703d1ea778717f6ba60e148",
+   "change": "Share Alpha model files across workspaces and restores",
+   "reason": "The resulting files use proved regular entries. The development replay kept 47,380 records, market values for 11 listings and one keyed file seal equal."
+  },
+  {
+   "role": "research_experiment.portfolio.policy-development.implementation",
+   "predecessor": "blake3:c2ddbc5e49f998004cd918631104b8f8232d7ebd645e4171fa79ffbe9a01ade6",
+   "successor": "blake3:6711fa5f735b0141a64fc3bbde77c6bdeb59637aac722f7d5fe1a5579a99b517",
+   "change": "Share Alpha model files across workspaces and restores",
+   "reason": "The resulting files use proved regular entries. The development replay kept 47,380 records, market values for 11 listings and one keyed file seal equal."
+  }
+ ]
+}

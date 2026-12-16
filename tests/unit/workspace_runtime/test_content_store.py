@@ -2,6 +2,7 @@ import json
 import os
 from concurrent.futures import Future
 from pathlib import Path
+from stat import S_IFLNK
 from time import time_ns
 
 import pyarrow as pa
@@ -490,6 +491,31 @@ def test_a_published_body_is_hashed_once_across_its_links_and_reads(
                 assert facts.verified_file_digest(link) == digest
             assert facts.verified_file_digest(target) == digest
             assert len(hashed) == 1  # its writer's, as it wrote the bytes
+
+            refused = tmp_path / "alias" / target.name
+            expected = target.read_bytes()
+            lstat = Path.lstat
+
+            def staged_alias(path: Path) -> os.stat_result:
+                entry = lstat(path)
+                if path.parent == refused.parent and path.name.endswith(".partial"):
+                    # An open sees the source's bytes; the directory entry is an alias.
+                    return os.stat_result((S_IFLNK, *entry[1:]))
+                return entry
+
+            with monkeypatch.context() as staged:
+                staged.setattr(Path, "lstat", staged_alias)
+                assert not root.link_body(
+                    target,
+                    refused,
+                    equal_to=expected,
+                    equal_to_digest=digest,
+                    reuse_only=True,
+                )
+                assert not refused.exists()
+                assert root.link_body(target, refused, equal_to=expected, equal_to_digest=digest)
+                assert refused.read_bytes() == expected
+                assert not refused.samefile(target)
     finally:
         facts.release_file_facts(tmp_path)
 

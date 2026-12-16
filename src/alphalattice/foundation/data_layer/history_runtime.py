@@ -907,6 +907,20 @@ def kept_file_workspace(folder: Path) -> str | None:
     return str(rows[0][0]) if len(rows) == 1 else None
 
 
+def active_workspace_peers(workspace: Path) -> tuple[Path, ...]:
+    """Other active folders bound to this data root, available only to a registered workspace."""
+    folder = workspace_folder_key(workspace)
+    with _array_reader() as (_root, read):
+        rows = read(
+            "SELECT peer.folder FROM workspace peer WHERE peer.status = 'active'"
+            " AND peer.folder IS NOT NULL AND peer.folder != ?"
+            " AND EXISTS (SELECT 1 FROM workspace current"
+            " WHERE current.folder = ? AND current.status = 'active') ORDER BY peer.folder",
+            (folder, folder),
+        )
+    return tuple(Path(row[0]) for row in rows)
+
+
 def read_kept_file(workspace_id: str, name: str) -> bytes | None:
     """The workspace's kept file `name`, proved, or None when it is not kept."""
     import alphalattice.foundation.data_layer.kept_files as kept_files  # lazy: the array door
