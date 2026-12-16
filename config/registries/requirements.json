@@ -1240,7 +1240,7 @@
       "seconds": 1
     },
     "data_layer.an_experience_body_shows_its_run": {
-      "description": "If an experience's body omitted its run's seconds, tokens and cost or its measures' place in their spread, its reader could not weigh its verdict.",
+      "description": "If an experience's body omitted its run's seconds, tokens and cost, its measures' place in their spread or the facts each lesson cites, its reader could not weigh its verdict or check a lesson against what happened.",
       "owner": "alphalattice.foundation.data_layer",
       "layer": "unit",
       "seconds": 1

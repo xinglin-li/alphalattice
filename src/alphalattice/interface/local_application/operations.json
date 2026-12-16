@@ -752,7 +752,7 @@
   "result_hash": "A Portfolio result, by its hash; for a book, names the book with the other book fields, as a book's offered requests fill them.",
   "review_answer": "The schema is the answer's, so capabilities describe it; an answer the schema would refuse is still carried, as written, for the Host to name each problem by item.",
   "review_dossier_hash": "The CRO dossier a review answers, by its hash.",
-  "review_note": "The note: its hypothesis, method and conclusion, each a sentence, its lessons, and for a review task the `trials` it reviewed.",
+  "review_note": "The note: its hypothesis, method and conclusion, each a sentence, its lessons, each a sentence or `{\"lesson\": <sentence>, \"facts\": [<id>]}` citing the workspace's events by `event_id` or artifacts by `artifact_id` it was learned from, and for a review task the `trials` it reviewed.",
   "review_policy_hash": "The review policy the CRO answers under, as the dossier named it.",
   "review_publication_hash": "A published CRO review, by its hash.",
   "review_read_at": "When the review's dossier was read, as its bundle or first part sealed it.",

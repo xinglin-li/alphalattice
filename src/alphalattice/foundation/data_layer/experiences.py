@@ -29,7 +29,7 @@ from alphalattice.foundation.data_layer.log import HostLog, LogSetEvent, uuid7
 from alphalattice.foundation.data_layer.root import make_body_directory, publish_body
 from alphalattice.kernel.identity import blake3_hex, seal_bytes
 
-RENDERER_VERSION: Final = 1
+RENDERER_VERSION: Final = 2
 """The renderer's release: a change to `render`'s output takes the next number."""
 LAYERS: Final = ("trial", "task", "goal")
 VERDICTS: Final = ("success", "failure", "inconclusive")
@@ -42,16 +42,64 @@ def _refuse(code: str, message: str) -> DataError:
     return DataError(message, code=f"experience.{code}")
 
 
-def note_text(hypothesis: str, method: str, conclusion: str, lessons: list[str]) -> str:
-    """A note's one text form; refused by name unless each part is said."""
+def note_text(
+    hypothesis: str, method: str, conclusion: str, lessons: list[str | dict[str, Any]]
+) -> str:
+    """A note's one text form; refused by name unless each part is said. A lesson is a sentence,
+    uncited, or `{"lesson": <sentence>, "facts": [<id>, ...]}` citing the facts it was learned
+    from by their identities on the log: an event's `event_id` or an artifact's `artifact_id`."""
     parts = {"hypothesis": hypothesis, "method": method, "conclusion": conclusion}
     if any(not isinstance(v, str) or not v.strip() for v in parts.values()):
         raise _refuse("note_incomplete", "a note says its hypothesis, method and conclusion")
-    if not isinstance(lessons, list) or any(
-        not isinstance(v, str) or not v.strip() for v in lessons
-    ):
+    if not isinstance(lessons, list):
         raise _refuse("note_incomplete", "each lesson is a sentence")
-    return canonical(parts | {"lessons": lessons}).decode()
+    return canonical(parts | {"lessons": [_lesson(v) for v in lessons]}).decode()
+
+
+def _lesson(lesson: object) -> str | dict[str, Any]:
+    """A lesson as its note keeps it: an uncited sentence as itself (so a note citing nothing reads
+    as it always has), a cited one with its facts once each, sorted."""
+    if isinstance(lesson, str) and lesson.strip():
+        return lesson
+    if not (
+        isinstance(lesson, dict)
+        and set(lesson) == {"lesson", "facts"}
+        and isinstance(lesson["lesson"], str)
+        and lesson["lesson"].strip()
+    ):
+        raise _refuse("note_incomplete", "each lesson is a sentence, or a sentence with its facts")
+    said, facts = lesson["lesson"], lesson["facts"]
+    if (
+        not isinstance(facts, list)
+        or not facts
+        or any(not isinstance(f, str) or not f.strip() for f in facts)
+    ):
+        raise _refuse("note_incomplete", "a cited lesson names its facts as a list of ids")
+    return {"lesson": said, "facts": sorted(set(facts))}
+
+
+def cited(written: Mapping[str, Any]) -> list[str]:
+    """The fact identities a decoded note's lessons cite, once each, sorted."""
+    lessons = written.get("lessons", [])
+    return sorted({f for lesson in lessons if isinstance(lesson, dict) for f in lesson["facts"]})
+
+
+_FACTS: Final = (
+    "SELECT c.value, 'event', e.type, e.occurred_us FROM json_each(?1) c"
+    " JOIN event e ON e.event_id = c.value"
+    " UNION ALL SELECT c.value, 'artifact', a.meaning, e.occurred_us FROM json_each(?1) c"
+    " JOIN artifact a ON a.artifact_id = c.value JOIN event e ON e.seq = a.produced_seq"
+)
+"""Each cited fact on the log, by its id: an event, or an artifact with the event that made it."""
+_UNRESOLVED: Final = (
+    "SELECT c.value FROM json_each(?1) c WHERE NOT EXISTS (SELECT 1 FROM event e"
+    " WHERE e.event_id = c.value AND (e.workspace_id IS ?2 OR e.workspace_id IS NULL))"
+    " AND NOT EXISTS (SELECT 1 FROM artifact a JOIN event e ON e.seq = a.produced_seq"
+    " WHERE a.artifact_id = c.value AND (e.workspace_id IS ?2 OR e.workspace_id IS NULL))"
+    " ORDER BY 1 LIMIT 1"
+)
+"""The first cited id that is no event or artifact of the workspace, nor one recorded for every
+workspace."""
 
 
 def record_note(
@@ -68,7 +116,8 @@ def record_note(
     """Record a review's note with its run's aggregates as one event in one unit; returns its seq.
     Refused by name for an unknown layer, verdict or unit, and (by the projection) a trial or task
     that has not ended. A review task's note names the trials it reviewed (`trials`), which its
-    experience names in turn."""
+    experience names in turn. A lesson's cited fact must be an event or artifact of `workspace`,
+    or one recorded for every workspace, else the note is refused by name."""
     if layer not in LAYERS:
         raise _refuse("layer_unknown", f"a note reviews a {', '.join(LAYERS)}")
     if verdict not in VERDICTS:
@@ -78,6 +127,12 @@ def record_note(
     ):
         raise _refuse("trials_malformed", "a review names its trials as a list of trial ids")
     with log.unit() as con:
+        cites = json.dumps(cited(json.loads(text)))
+        unresolved = con.execute(_UNRESOLVED, (cites, workspace)).fetchone()
+        if unresolved is not None:
+            raise _refuse(
+                "fact_unresolved", f"a lesson cites {unresolved[0]}, no fact of this workspace"
+            )
         attrs = {"verdict": verdict, **aggregates(con, layer, unit)}
         attrs |= {"trials": sorted(set(trials))} if trials else {}
         return log.record(
@@ -159,10 +214,15 @@ def _place(con: Any, trial: str) -> list[dict[str, Any]]:
     return placed
 
 
-def render(note: Mapping[str, Any], text: str) -> bytes:
-    """One experience's markdown: the note under its metadata. `note` is the review event's row
-    with its layer's scope; the same note always renders the same bytes."""
-    written = json.loads(text)
+def render(
+    note: Mapping[str, Any],
+    written: Mapping[str, Any],
+    facts: Mapping[str, tuple[Any, ...]] | None = None,
+) -> bytes:
+    """One experience's markdown: the decoded note (`written`) under its metadata, each lesson
+    beside the facts it cites (`facts`: each cited id's kind, its type or meaning and when it
+    happened) or marked uncited. `note` is the review event's row with its layer's scope; the
+    same note always renders the same bytes."""
     attrs = json.loads(note["attrs"])
     known = datetime.fromtimestamp(note["occurred_us"] / 1e6, UTC).isoformat()
     lines = [
@@ -188,9 +248,18 @@ def render(note: Mapping[str, Any], text: str) -> bytes:
         ("Conclusion", "conclusion"),
     ):
         lines += ["", f"## {title}", "", written[key]]
-    lines += ["", "## Lessons", ""] + (
-        [f"- {lesson}" for lesson in written["lessons"]] or ["None recorded."]
-    )
+    lines += ["", "## Lessons", ""]
+    for lesson in written["lessons"]:
+        if isinstance(lesson, str):
+            lines.append(f"- {lesson} (uncited)")
+            continue
+        lines.append(f"- {lesson['lesson']}")
+        for fact in lesson["facts"]:
+            kind, said, occurred = (facts or {})[fact]
+            when = datetime.fromtimestamp(occurred / 1e6, UTC).isoformat()
+            lines.append(f"  - Fact: {kind} {fact}, {said}, {when}")
+    if not written["lessons"]:
+        lines.append("None recorded.")
     return ("\n".join(lines) + "\n").encode()
 
 
@@ -220,7 +289,9 @@ def render_pending(log: HostLog, blobs: Path) -> list[str]:
     rendered = []
     for note_seq, experience, version in log.read(_DUE, (RENDERER_VERSION,)):
         note = dict(zip(_COLUMNS, log.read(_NOTE, (note_seq,))[0], strict=True))
-        body = render(note, note["text"])
+        written = json.loads(note["text"])  # decoded once, for its citations and its body
+        facts = {row[0]: tuple(row[1:]) for row in log.read(_FACTS, (json.dumps(cited(written)),))}
+        body = render(note, written, facts)
         named = digest(body)
         _keep(blobs, named, body)
         attrs = {

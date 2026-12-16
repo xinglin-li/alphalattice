@@ -159,10 +159,10 @@ def _review(root: Path, log: HostLog) -> dict[str, str | None]:
 
 @pytest.mark.proves("data_layer.a_note_closes_what_it_reviews")
 def test_a_note_closes_what_it_reviews_in_one_unit_with_its_aggregates(world):
-    """A trial's note is one event holding its verdict and run aggregates (its spans' usage and
-    seconds, its headline measures' place in its recipe's spread) and closes the trial; a task's
-    and a goal's close theirs; a note on a running trial leaves nothing at all."""
-    _, log = world
+    """A trial's note is one event with its verdict and run aggregates that closes the trial (a
+    task's and a goal's close theirs); one on a running trial, or citing no fact of its workspace,
+    leaves nothing, and its lessons are read back beside the facts they cite."""
+    root, log = world
     events = log.read("SELECT count(*) FROM event")[0][0]
     with pytest.raises(DataError) as refused:
         _note(log, "trial", "t2")
@@ -178,9 +178,28 @@ def test_a_note_closes_what_it_reviews_in_one_unit_with_its_aggregates(world):
                 log, layer, unit, "success", NOTE, workspace="w2", actor=AGENT["actor"]
             )
         assert refused.value.failure.code == code
-    events += 1  # w2's creation
+    elsewhere = log.record("goal.set", ("goal", "g2"), {"title": "g2"}, workspace="w2")
+    (other,) = _one(log, "SELECT event_id FROM event WHERE seq = ?", elsewhere)
+    for fact in (uuid7(), other):  # a cited fact the log lacks, or another workspace's: refused
+        lessons = [{"lesson": "Mind costs", "facts": [fact]}]
+        text = json.dumps({"hypothesis": "H", "method": "M", "conclusion": "C", "lessons": lessons})
+        with pytest.raises(DataError) as refused:
+            _note(log, "trial", "t1", text=text)
+        assert refused.value.failure.code == "experience.fact_unresolved"
+    events += 2  # w2's creation and its goal
     assert log.read("SELECT count(*) FROM event")[0][0] == events
-    seq = _note(log, "trial", "t1")
+    (goal_set,) = _one(log, "SELECT event_id FROM event WHERE subject_id = 'g1'")
+    lessons = [{"lesson": "Costs ate it", "facts": [digest(b"t1/result"), goal_set]}, "Mind costs"]
+    seq = _note(log, "trial", "t1", text=experiences.note_text("H", "M", "C", lessons))
+    experiences.render_pending(log, root / "blobs")
+    (body,) = _one(log, "SELECT body FROM experience_version ORDER BY recorded_seq DESC LIMIT 1")
+    read = (root / "blobs" / body.removeprefix("blake3:")).read_text("utf-8").split("## Lessons")
+    assert [line.rsplit(", ", 1)[0] for line in read[1].strip().splitlines()] == [
+        "- Costs ate it",  # read beside its facts, by id: a UUIDv7, then a BLAKE3
+        f"  - Fact: event {goal_set}, goal.set",
+        f"  - Fact: artifact {digest(b't1/result')}, Does momentum pay?",
+        "- Mind costs (uncited)",
+    ]
     attrs = json.loads(_one(log, "SELECT attrs FROM event WHERE seq = ?", seq)[0])
     assert attrs == {
         "verdict": "success",
@@ -278,8 +297,8 @@ def test_the_host_renders_a_note_into_an_experience_it_versions_and_replaces(
     if path == "repair-torn-body":
         render, fsync = experiences.render, os.fsync
 
-        def render_with_torn_body(note, text):
-            body = render(note, text)
+        def render_with_torn_body(note, written, facts=None):
+            body = render(note, written, facts)
             name = digest(body).removeprefix("blake3:")
             (root / "blobs" / name).write_bytes(body[:-1] + b"\0")
             return body

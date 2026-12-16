@@ -13020,6 +13020,11 @@
 "count": 1,
 "description": "The power that squares each deviation from the mean, the second moment used in layer normalization's variance."
 },
+"src/alphalattice/foundation/data_layer/experiences.py::RENDERER_VERSION::2": {
+"class": "METHOD",
+"count": 1,
+"description": "The renderer's release: its second marks each lesson cited or uncited and shows a cited lesson beside its facts."
+},
 "src/alphalattice/foundation/data_layer/experiences.py::PLACES::16": {
 "class": "LIMIT",
 "count": 1,
@@ -13039,6 +13044,11 @@
 "class": "METHOD",
 "count": 1,
 "description": "Divides a note's microsecond time by one million to read the instant the note is known at."
+},
+"src/alphalattice/foundation/data_layer/experiences.py::when::1000000.0": {
+"class": "METHOD",
+"count": 1,
+"description": "Divides a cited fact's microsecond time by one million to read the instant it happened."
 },
 "src/alphalattice/foundation/data_layer/experiences.py::z::1e-12": {
 "class": "METHOD",

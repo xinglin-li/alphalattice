@@ -79,8 +79,11 @@ class RequestFields(RequestFieldModel):
     review_verdict: Literal["success", "failure", "inconclusive"] | None = None
     """The review's verdict on what it reviews."""
     review_note: dict[str, Any] | None = None
-    """The note: its hypothesis, method and conclusion, each a sentence, its lessons, and for a
-    review task the `trials` it reviewed."""
+    """The note: its hypothesis, method and conclusion, each a sentence, its lessons, each a
+    sentence or `{"lesson": <sentence>, "facts": [<id>]}` citing the workspace's events by
+    `event_id` or artifacts by `artifact_id` it was learned from, and for a review task the
+    `trials` it reviewed. A lesson citing none is read marked uncited; an id that is no fact of
+    the workspace is refused."""
     left_task_id: UUID | None = None
     """The first of two studies to compare, by its Task."""
     right_task_id: UUID | None = None

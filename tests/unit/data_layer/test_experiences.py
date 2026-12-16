@@ -40,13 +40,25 @@ NOTE = {
         pytest.param(
             "Momentum pays", "12-1", "It paid", "Mind costs", True, id="lessons-not-a-list"
         ),
+        pytest.param(
+            "Momentum pays",
+            "12-1",
+            "It paid",
+            [{"lesson": "x", "facts": ["e1"]}],
+            False,
+            id="cited",
+        ),
+        pytest.param(
+            "Momentum pays", "12-1", "It paid", [{"lesson": "x", "facts": []}], True, id="no-fact"
+        ),
     ],
 )
 def test_a_note_says_its_hypothesis_method_and_conclusion(
     hypothesis, method, conclusion, lessons, refused
 ):
-    """A note's text holds each part it was given; one missing a part or with a blank lesson is
-    refused by name, never stored as a review that says nothing."""
+    """A note's text holds each part it was given, a lesson as a sentence or a sentence with the
+    facts it cites; one missing a part, with a blank lesson or a citation naming no fact is refused
+    by name, never stored as a review that says nothing."""
     if refused:
         with pytest.raises(DataError) as error:
             note_text(hypothesis, method, conclusion, lessons)
@@ -65,21 +77,40 @@ def test_a_note_says_its_hypothesis_method_and_conclusion(
 def test_the_same_note_renders_the_same_bytes():
     """A body is a function of its note alone: rendered twice it is the same bytes (so its BLAKE3
     name is), and a different note renders a different body."""
-    assert render(NOTE, TEXT) == render(dict(NOTE), TEXT)
+    written = json.loads(TEXT)
+    assert render(NOTE, written) == render(dict(NOTE), json.loads(TEXT))
     other = note_text("Momentum pays", "12-1 momentum", "It did not pay", ["Mind costs"])
-    assert render(NOTE, other) != render(NOTE, TEXT)
-    assert render(NOTE | {"actor_id": "codex"}, TEXT) != render(NOTE, TEXT)
+    assert render(NOTE, json.loads(other)) != render(NOTE, written)
+    assert render(NOTE | {"actor_id": "codex"}, written) != render(NOTE, written)
 
 
 @pytest.mark.proves("data_layer.an_experience_body_shows_its_run")
-def test_a_body_shows_its_run_its_place_and_its_lessons():
+@pytest.mark.parametrize(
+    ("lessons", "read"),
+    [
+        pytest.param([], ["None recorded."], id="no-lessons"),
+        pytest.param(
+            [{"lesson": "Costs ate it", "facts": ["a1", "e1"]}, "Mind costs"],
+            [
+                "- Costs ate it",
+                "  - Fact: artifact a1, Does momentum pay?, 1970-01-01T00:00:00+00:00",
+                "  - Fact: event e1, goal.set, 1970-01-01T00:00:01+00:00",
+                "- Mind costs (uncited)",
+            ],
+            id="cited-and-uncited",
+        ),
+    ],
+)
+def test_a_body_shows_its_run_its_place_and_its_lessons(lessons, read):
     """A body names its scope, verdict and run (seconds, tokens and cost) beside the note, each
-    measure's place in its spread (said so when there is none yet) and a missing lesson list."""
+    measure's place in its spread (said so when there is none yet), and each lesson beside the
+    facts it cites (its kind, id, type or meaning, and time) or marked uncited, or none."""
     place = [{"metric": "ic", "version": 1, "z": 1.5, "n": 9}]
     place.append({"metric": "sharpe", "version": 2, "z": None, "n": 1})
     attrs = json.loads(NOTE["attrs"]) | {"place": place}
-    plain = note_text("Momentum pays", "12-1 momentum", "It paid, thinly", [])
-    body = render(NOTE | {"goal_id": None, "attrs": json.dumps(attrs)}, plain).decode()
+    plain = json.loads(note_text("Momentum pays", "12-1 momentum", "It paid, thinly", lessons))
+    facts = {"a1": ("artifact", "Does momentum pay?", 0), "e1": ("event", "goal.set", 1_000_000)}
+    body = render(NOTE | {"goal_id": None, "attrs": json.dumps(attrs)}, plain, facts).decode()
     for line in (
         "# Experience of trial t1",
         "- Verdict: success",
@@ -90,6 +121,6 @@ def test_a_body_shows_its_run_its_place_and_its_lessons():
         "- Place: ic v1, z 1.5 among 9 trials",
         "- Place: sharpe v2, no spread yet among 1 trials",
         "## Conclusion\n\nIt paid, thinly",
-        "## Lessons\n\nNone recorded.",
     ):
         assert line in body
+    assert body.split("## Lessons\n\n")[1].splitlines() == read
