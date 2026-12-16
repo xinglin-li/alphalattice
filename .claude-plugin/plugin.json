@@ -18,6 +18,7 @@
   ],
   "agents": [
     "./.claude/agents/alphalattice_alpha.md",
+    "./.claude/agents/alphalattice_committee_cro.md",
     "./.claude/agents/alphalattice_cro.md",
     "./.claude/agents/alphalattice_data.md",
     "./.claude/agents/alphalattice_evidence_analyst.md",
