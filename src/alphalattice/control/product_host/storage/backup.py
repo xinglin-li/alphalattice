@@ -89,9 +89,6 @@ from alphalattice.foundation.market_data_ops.storage.duckdb import (
 )
 from alphalattice.interface.local_application.cli_contract import refusal_words
 from alphalattice.interface.local_application.failure_codes import public_failure
-from alphalattice.investment.alpha_research.experiments.development_artifacts import (
-    AlphaDevelopmentArtifactStore,
-)
 from alphalattice.investment.risk_research.experiments.development_artifacts import (
     carry_risk_covariance,
 )
@@ -1018,11 +1015,18 @@ class WorkspaceBackups:
 
     def _restore_file(self, entry: BackupEntry, target: Path) -> None:
         """Restore a saved body. Reuse a live Alpha name only after proving the linked bytes."""
+        # Imported at use: the Alpha store reaches the adapter families, never loaded at start.
+        from alphalattice.investment.alpha_research.experiments import (  # lazy: adapters
+            development_artifacts,
+        )
+
         relative = Path(entry.path)
         live = self.workspace / relative
         try:
             share = (
-                AlphaDevelopmentArtifactStore.is_shared_lifecycle_json(relative)
+                development_artifacts.AlphaDevelopmentArtifactStore.is_shared_lifecycle_json(
+                    relative
+                )
                 and live.is_file()
                 and live.resolve() == live
             )
