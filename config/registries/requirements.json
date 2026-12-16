@@ -5840,6 +5840,13 @@
       "layer": "unit",
       "seconds": 1
     },
+    "workspace_runtime.adjusted_return_revision_writes_the_appended_deltas": {
+      "description": "An adjusted-return revision stores only its new deltas with references to earlier deltas in the required order, keeps the original chain identity, and refuses a damaged predecessor.",
+      "owner": "alphalattice.control.workspace_runtime",
+      "layer": "integration",
+      "seconds": 1,
+      "lower_layer": "Publishing successive named files and verifying the former file from a fresh resolver needs the filesystem."
+    },
     "workspace_runtime.an_equal_held_file_is_named_once": {
       "description": "If the content store wrote again a body another owner holds with equal bytes, each such content would be stored twice; one with other bytes must never be linked.",
       "owner": "alphalattice.control.workspace_runtime",

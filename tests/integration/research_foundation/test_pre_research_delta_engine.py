@@ -916,10 +916,18 @@ def test_tampered_marker_child_fails_closed(tmp_path) -> None:
         store.current_head()
 
 
-def test_one_days_deltas_chain_alike_in_any_ledger_order() -> None:
-    """One day's deltas compose identically in any ledger order."""
+@pytest.mark.proves("workspace_runtime.adjusted_return_revision_writes_the_appended_deltas")
+def test_one_days_deltas_chain_alike_in_any_ledger_order(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Publish and reopen ordered deltas across Dailies and a ledger reset."""
 
+    import json
+
+    from alphalattice.control.workspace_runtime import artifacts
+    from alphalattice.control.workspace_runtime.artifacts import ArtifactResolver
     from alphalattice.foundation.market_data_ops.returns.semantic_revisions import (
+        AdjustedReturnSemanticRevisionPublisher,
         build_adjusted_return_semantic_revision,
     )
     from alphalattice.foundation.market_data_ops.storage.duckdb import (
@@ -964,6 +972,66 @@ def test_one_days_deltas_chain_alike_in_any_ledger_order() -> None:
         published.chain_hash
     )
     assert [value.listing_id for value in observed.deltas[2:]] == ["b", "q"]
+
+    resolver = ArtifactResolver(tmp_path)
+    base = resolver.publish_adjusted_return_semantic_revision(
+        payload=published.model_dump(mode="json"), chain_hash=published.chain_hash
+    )
+    revisions = tmp_path / "data-operations" / "adjusted-return-semantic-revisions"
+    before = revisions / f"{blake3_filename(published.chain_hash)}.json"
+    original = before.read_bytes()
+    ledger = (*earlier, *day)
+    publisher = AdjustedReturnSemanticRevisionPublisher(
+        store=SimpleNamespace(provider_adjusted_semantic_ledger=lambda: ledger),
+        resolver=ArtifactResolver(tmp_path),
+    )
+    assert publisher.refresh() == observed
+    after = revisions / f"{blake3_filename(observed.chain_hash)}.json"
+    saved = json.loads(after.read_bytes())
+    assert saved["deltas"] == observed.model_dump(mode="json")["deltas"][published.cursor :]
+    assert before.read_bytes() == original
+
+    ledger = (*earlier[::-1], *day, row("a", date(2026, 9, 11), "e"))
+    latest = publisher.refresh()
+    assert (
+        publisher.load()
+        == latest
+        == build_adjusted_return_semantic_revision(ledger, published=observed)
+    )
+    assert latest.deltas[: observed.cursor] != observed.deltas
+    path = revisions / f"{blake3_filename(latest.chain_hash)}.json"
+    assert json.loads(path.read_bytes())["deltas"] == latest.model_dump(mode="json")["deltas"][:1]
+    assert ArtifactResolver(tmp_path).load_adjusted_return_semantic_revision(base.uri) == (
+        published.model_dump(mode="json")
+    )
+    opened: list[Path] = []
+    read_part = artifacts.verified_bytes
+
+    def count_part_read(part: Path) -> tuple[bytes, str]:
+        opened.append(part)
+        return read_part(part)
+
+    with monkeypatch.context() as scope:
+        scope.setattr(artifacts, "verified_bytes", count_part_read)
+        assert publisher.refresh() == latest
+    assert sorted(opened) == sorted((path, after, before))
+
+    before.write_bytes(b"{}")
+    with pytest.raises(ValueError, match=published.chain_hash):
+        publisher.load()
+    before.unlink()
+    with pytest.raises(ValueError, match=published.chain_hash):
+        publisher.load()
+    before.write_bytes(original)
+
+    ledger = (row("reset", date(2026, 9, 12), "f"),)
+    reset = publisher.refresh()
+    assert publisher.load() == reset
+    path = revisions / f"{blake3_filename(reset.chain_hash)}.json"
+    assert json.loads(path.read_bytes()) == reset.model_dump(mode="json")
+    assert ArtifactResolver(tmp_path).load_adjusted_return_semantic_revision(base.uri) == (
+        published.model_dump(mode="json")
+    )
 
 
 @pytest.mark.parametrize(

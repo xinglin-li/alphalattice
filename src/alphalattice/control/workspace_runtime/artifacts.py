@@ -9,6 +9,7 @@ from collections.abc import Iterator, Mapping, Sequence
 from contextlib import AbstractContextManager, nullcontext
 from dataclasses import dataclass
 from pathlib import Path
+from typing import cast
 from uuid import uuid4
 
 from alphalattice.capabilities.domain_contracts.bounded_memo import stage_digest
@@ -91,6 +92,75 @@ def _breaks_seal(identity: dict[str, object], field: str, expected: str) -> bool
 ADJUSTED_RETURN_CHAIN = "adjusted-return-chain"
 """The stage slot of an adjusted-return revision chain's identity: its builder, its publisher and
 its readers hash the same deltas once per stage."""
+
+
+def _verify_adjusted_return_deltas(deltas: Sequence[object]) -> list[str]:
+    """Verify the deltas and return their semantic identities in order."""
+    hashes: list[str] = []
+    for value in deltas:
+        if not isinstance(value, Mapping):
+            raise ValueError("adjusted-return revision delta is invalid")
+        identity = dict(value)
+        semantic_hash = identity.pop("semantic_hash", None)
+        if not isinstance(semantic_hash, str) or _breaks_seal(
+            identity, "semantic_hash", semantic_hash
+        ):
+            raise ValueError("adjusted-return revision delta identity is invalid")
+        hashes.append(semantic_hash)
+    return hashes
+
+
+def _require_adjusted_return_chain(hashes: list[str], chain_hash: str) -> None:
+    sealed = stage_digest((ADJUSTED_RETURN_CHAIN, tuple(hashes)), hashes, canonical_hash)
+    if sealed != chain_hash:
+        raise ValueError(
+            f"adjusted-return semantic revision part identity is invalid: {chain_hash}"
+        )
+
+
+def _adjusted_return_revision_suffix(
+    deltas: Sequence[object], hashes: list[str], previous: list[object]
+) -> tuple[list[object], list[list[int]]] | None:
+    """Reference retained deltas, with adjacent positions sharing one range."""
+    positions = {
+        cast(Mapping[str, object], row)["semantic_hash"]: i for i, row in enumerate(previous)
+    }
+    new: list[object] = []
+    ranges: list[list[int]] = []
+    for delta, digest in zip(deltas, hashes, strict=True):
+        position = positions.get(digest)
+        if position is None:
+            position = len(previous) + len(new)
+            new.append(delta)
+        if ranges and ranges[-1][1] == position:
+            ranges[-1][1] += 1
+        else:
+            ranges.append([position, position + 1])
+    return (new, ranges) if len(new) < len(deltas) else None
+
+
+def _adjusted_return_revision_order[T](
+    rows: list[T], ranges: object, cursor: int, name: str
+) -> list[T]:
+    """Assemble the cited order within the predecessor and this part's additions."""
+    if not isinstance(ranges, list):
+        raise ValueError(f"adjusted-return semantic revision part ranges are invalid: {name}")
+    ordered: list[T] = []
+    for extent in ranges:
+        if not isinstance(extent, list) or len(extent) != 2:
+            raise ValueError(f"adjusted-return semantic revision part range is invalid: {name}")
+        start, end = extent
+        if (
+            type(start) is not int
+            or type(end) is not int
+            or not 0 <= start < end <= len(rows)
+            or len(ordered) + end - start > cursor
+        ):
+            raise ValueError(f"adjusted-return semantic revision part range is invalid: {name}")
+        if len(ranges) == 1 and start == 0 and end == len(rows):
+            return rows
+        ordered.extend(rows[start:end])
+    return ordered
 
 
 def _files(folder: Path, prefix: str = "") -> list[str]:
@@ -786,43 +856,64 @@ class ArtifactResolver:
         return matches[0] if matches else None
 
     def publish_adjusted_return_semantic_revision(
-        self, *, payload: Mapping[str, object], chain_hash: str
+        self,
+        *,
+        payload: Mapping[str, object],
+        chain_hash: str,
+        previous: tuple[dict[str, object], str] | None = None,
     ) -> ArtifactDescriptor:
-        """Publish the Data Operations semantic ledger and move its pointer last."""
+        """Publish the ledger's new deltas and move its pointer last.
+
+        The caller carries the verified previous payload and its stored byte digest.
+        Its deltas are referenced in the exact order this revision requires. A ledger
+        with no retained deltas starts a standalone body under its own hash.
+        """
         self._require_hash(chain_hash)
-        if payload.get("chain_hash") != chain_hash:
+        if payload.get("chain_hash") != chain_hash or "previous" in payload or "ranges" in payload:
             raise ValueError("adjusted-return revision chain hash does not match payload")
         deltas = payload.get("deltas")
         if not isinstance(deltas, Sequence) or isinstance(deltas, (str, bytes)):
             raise ValueError("adjusted-return revision deltas are invalid")
-        delta_hashes: list[str] = []
-        for value in deltas:
-            if not isinstance(value, Mapping):
-                raise ValueError("adjusted-return revision delta is invalid")
-            identity = dict(value)
-            semantic_hash = identity.pop("semantic_hash", None)
-            if not isinstance(semantic_hash, str) or _breaks_seal(
-                identity, "semantic_hash", semantic_hash
-            ):
-                raise ValueError("adjusted-return revision delta identity is invalid")
-            delta_hashes.append(str(semantic_hash))
+        delta_hashes = _verify_adjusted_return_deltas(deltas)
         if payload.get("cursor") != len(delta_hashes):
             raise ValueError("adjusted-return revision cursor is invalid")
-        chained = stage_digest(
-            (ADJUSTED_RETURN_CHAIN, tuple(delta_hashes)), delta_hashes, canonical_hash
-        )
-        if chained != chain_hash:
-            raise ValueError("adjusted-return revision chain is invalid")
+        _require_adjusted_return_chain(delta_hashes, chain_hash)
 
         serialized = canonical_json(payload, ensure_ascii=False).encode("utf-8")
         target = self._adjusted_return_revision_path(chain_hash)
         target.parent.mkdir(parents=True, exist_ok=True)
+        metadata_hash = blake3_digest(serialized)
         if target.exists():
-            if target.read_bytes() != serialized:
+            if previous is not None and previous[0].get("chain_hash") == chain_hash:
+                existing = previous[0]
+            else:
+                existing, _ = self._read_adjusted_return_semantic_revision(chain_hash)
+            if canonical_json(existing, ensure_ascii=False).encode("utf-8") != serialized:
                 raise ValueError("adjusted-return revision identity was reused")
-            metadata_hash = tagged_blake3(integrity_blake3(serialized))
         else:
-            metadata_hash = write_sealed_file(target, serialized, published=True, durable=False)
+            body, stored_digest = serialized, metadata_hash
+            if previous is not None:
+                prior, prior_digest = previous
+                prior_hash = str(prior["chain_hash"])
+                retained = cast(list[object], prior["deltas"])
+                suffix = _adjusted_return_revision_suffix(deltas, delta_hashes, retained)
+                if suffix is not None:
+                    additions, ranges = suffix
+                    if not self._adjusted_return_revision_path(prior_hash).is_file():
+                        raise ValueError(
+                            f"adjusted-return semantic revision part is missing: {prior_hash}"
+                        )
+                    body = canonical_json(
+                        dict(
+                            payload,
+                            previous={"chain_hash": prior_hash, "digest": prior_digest},
+                            ranges=ranges,
+                            deltas=additions,
+                        ),
+                        ensure_ascii=False,
+                    ).encode("utf-8")
+                    stored_digest = None
+            write_sealed_file(target, body, digest=stored_digest, published=True, durable=False)
 
         pointer_payload = {
             "chain_hash": chain_hash,
@@ -838,7 +929,6 @@ class ArtifactResolver:
         pointer_staged.write_bytes(pointer_bytes)
         replace_with_retry(pointer_staged, pointer)
         pointer_staged.unlink(missing_ok=True)
-        self.load_current_adjusted_return_semantic_revision()
         return ArtifactDescriptor(
             kind="adjusted-return-semantic-revision",
             content_hash=chain_hash,
@@ -862,36 +952,96 @@ class ArtifactResolver:
         prefix = "playpen://data-operations/adjusted-return-semantic-revisions/"
         if not uri.startswith(prefix):
             raise ValueError("unsupported adjusted-return semantic revision URI")
-        chain_hash = uri[len(prefix) :]
-        target = self._adjusted_return_revision_path(chain_hash)
-        if not target.is_file():
-            raise FileNotFoundError("adjusted-return semantic revision is missing")
-        payload = json.loads(target.read_text(encoding="utf-8"))
-        if not isinstance(payload, dict):
-            raise ValueError("adjusted-return semantic revision payload is invalid")
-        deltas = payload.get("deltas")
-        if not isinstance(deltas, list) or payload.get("cursor") != len(deltas):
-            raise ValueError("adjusted-return semantic revision cursor is invalid")
-        delta_hashes: list[str] = []
-        for value in deltas:
-            if not isinstance(value, dict):
-                raise ValueError("adjusted-return semantic revision delta is invalid")
-            identity = dict(value)
-            semantic_hash = identity.pop("semantic_hash", None)
-            if not isinstance(semantic_hash, str) or _breaks_seal(
-                identity, "semantic_hash", semantic_hash
-            ):
-                raise ValueError("adjusted-return semantic revision delta identity is invalid")
-            delta_hashes.append(str(semantic_hash))
-        chained = stage_digest(
-            (ADJUSTED_RETURN_CHAIN, tuple(delta_hashes)), delta_hashes, canonical_hash
-        )
-        if payload.get("chain_hash") != chain_hash or chained != chain_hash:
-            raise ValueError("adjusted-return semantic revision chain is invalid")
+        payload, _ = self._read_adjusted_return_semantic_revision(uri[len(prefix) :])
         return payload
+
+    def _read_adjusted_return_semantic_revision(
+        self, chain_hash: str
+    ) -> tuple[dict[str, object], str]:
+        """Prove the named parts, then the assembled semantic chain."""
+        parts, digest = self._adjusted_return_revision_parts(chain_hash)
+        payload = parts[0][1]
+        rows: list[tuple[object, str]] = []
+        for name, part in reversed(parts):
+            values = part.get("deltas")
+            cursor = part.get("cursor")
+            if not isinstance(values, list) or type(cursor) is not int:
+                raise ValueError(
+                    f"adjusted-return semantic revision part cursor is invalid: {name}"
+                )
+            try:
+                hashes = _verify_adjusted_return_deltas(values)
+            except ValueError as error:
+                raise ValueError(
+                    f"adjusted-return semantic revision part {name}: {error}"
+                ) from error
+            rows.extend(zip(values, hashes, strict=True))
+            if "previous" in part:
+                rows = _adjusted_return_revision_order(rows, part.get("ranges"), cursor, name)
+            if len(rows) != cursor:
+                raise ValueError(
+                    f"adjusted-return semantic revision part cursor is invalid: {name}"
+                )
+        _require_adjusted_return_chain([value for _, value in rows], chain_hash)
+        payload.pop("previous", None)
+        payload.pop("ranges", None)
+        payload["deltas"] = [value for value, _ in rows]
+        return payload, digest
+
+    def _adjusted_return_revision_parts(
+        self, chain_hash: str
+    ) -> tuple[list[tuple[str, dict[str, object]]], str]:
+        """Read newest to oldest, verifying each predecessor's stored bytes on the way."""
+        parts: list[tuple[str, dict[str, object]]] = []
+        seen: set[str] = set()
+        head_digest = ""
+        expected_digest = None
+        name = chain_hash
+        while name not in seen:
+            seen.add(name)
+            path = self._adjusted_return_revision_path(name)
+            try:
+                body, digest = verified_bytes(path)
+                part = json.loads(body)
+            except FileNotFoundError as error:
+                message = f"adjusted-return semantic revision part is missing: {name}"
+                if not parts:
+                    raise FileNotFoundError(message) from error
+                raise ValueError(message) from error
+            except (OSError, ValueError) as error:
+                raise ValueError(
+                    f"adjusted-return semantic revision part is unreadable: {name}"
+                ) from error
+            if (
+                not isinstance(part, dict)
+                or part.get("chain_hash") != name
+                or (expected_digest is not None and expected_digest != digest)
+            ):
+                raise ValueError(
+                    f"adjusted-return semantic revision part identity is invalid: {name}"
+                )
+            if not parts:
+                head_digest = digest
+            parts.append((name, part))
+            if "previous" not in part:
+                return parts, head_digest
+            previous = part["previous"]
+            if not isinstance(previous, dict) or not (
+                is_blake3(previous.get("chain_hash")) and is_blake3(previous.get("digest"))
+            ):
+                raise ValueError(
+                    f"adjusted-return semantic revision part predecessor is invalid: {name}"
+                )
+            name, expected_digest = previous["chain_hash"], previous["digest"]
+        raise ValueError(f"adjusted-return semantic revision part repeats: {name}")
 
     def load_current_adjusted_return_semantic_revision(self) -> dict[str, object]:
         """Resolve only the marker-last revision projection; never query mutable storage."""
+        payload, _ = self.read_adjusted_return_semantic_revision_head()
+        return payload
+
+    def read_adjusted_return_semantic_revision_head(self) -> tuple[dict[str, object], str]:
+        """Read the current revision and carry the byte seal of its stored head."""
         pointer = self._adjusted_return_revision_pointer_path()
         if not pointer.is_file():
             raise FileNotFoundError("adjusted-return semantic revision pointer is missing")
@@ -902,10 +1052,13 @@ class ArtifactResolver:
         uri = str(payload.get("uri", ""))
         if uri != self.adjusted_return_semantic_revision_uri(chain_hash):
             raise ValueError("adjusted-return semantic revision pointer URI is invalid")
-        revision = self.load_adjusted_return_semantic_revision(uri)
+        try:
+            revision, digest = self._read_adjusted_return_semantic_revision(chain_hash)
+        except FileNotFoundError as error:
+            raise ValueError(str(error)) from error
         if payload.get("cursor") != revision.get("cursor"):
             raise ValueError("adjusted-return semantic revision pointer cursor is invalid")
-        return revision
+        return revision, digest
 
     def publish_feature_panel_lifecycle_projection(
         self, *, snapshots: Sequence[Mapping[str, object]]

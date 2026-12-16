@@ -1,0 +1,13 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "product_host.workspace_preparation",
+   "predecessor": "blake3:6c673ad279db82fbf1db061d8b6ca4e157c1d6e6afb97f9ea3aa78d58e40b919",
+   "successor": "blake3:2ec08427d834236afac99e23cf27566b7a9fc8c0b083284d4be8b769d101c437",
+   "change": "Store only new adjusted-return deltas in Daily revisions",
+   "reason": "Equal values: the development replay with proof reads ALL EQUAL for 11 listings; the one role moved only through its source fingerprint, since a Daily now writes the growing feature-panel revisions as the day's change instead of the whole artifact, with the data each revision reads unchanged."
+  }
+ ]
+}
