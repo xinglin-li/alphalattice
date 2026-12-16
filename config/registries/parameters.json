@@ -13510,10 +13510,30 @@
 "count": 1,
 "description": "The seconds to wait for the reader to end, and again for it to be killed, before giving up."
 },
+"src/alphalattice/foundation/data_layer/recall.py::CANDIDATES::20": {
+"class": "LIMIT",
+"count": 1,
+"description": "The fused order's best chunks the memory score ranks, which is also the most one recall may return."
+},
 "src/alphalattice/foundation/data_layer/recall.py::CAPACITY::512": {
 "class": "LIMIT",
 "count": 1,
 "description": "The most characters one retrieval chunk holds, using the splitter's own measure, so chunks never overlap."
+},
+"src/alphalattice/foundation/data_layer/recall.py::DECAY::0.995": {
+"class": "METHOD",
+"count": 1,
+"description": "Recency's factor per hour from an experience's known time to the cutoff, the Generative Agents memory score's decay."
+},
+"src/alphalattice/foundation/data_layer/recall.py::HOUR_US::3600000000": {
+"class": "METHOD",
+"count": 1,
+"description": "Microseconds in an hour, the unit recency decays over."
+},
+"src/alphalattice/foundation/data_layer/recall.py::VERDICT_WEIGHT::2.0": {
+"class": "METHOD",
+"count": 1,
+"description": "A failure note's importance in recall, above a success's 1 and an inconclusive note's 0: it keeps a mistake from repeating."
 },
 "src/alphalattice/foundation/data_layer/recall.py::_hold::512": {
 "class": "METHOD",

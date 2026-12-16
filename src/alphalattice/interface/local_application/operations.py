@@ -829,9 +829,9 @@ GRAMMAR: Final[dict[str, Command]] = {
     "EXPERIENCE_RECALL": Command(
         "experience",
         "recall",
-        "Recalls the experiences most like a query in a workspace, as known at a time, each with "
-        "its text and its trials' classes; refused by name until the retrieval models are "
-        "installed.",
+        "Recalls the experiences best by relevance to a query, recency and importance in a "
+        "workspace, as known at a time, each with its text, its trials' classes and any cited "
+        "fact that no longer stands; refused by name until the retrieval models are installed.",
     ),
     "EXPERIENCE_SQL": Command(
         "experience",

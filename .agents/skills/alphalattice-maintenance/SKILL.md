@@ -137,7 +137,7 @@ count before and after; there is no separate ledger.
 
 Before new work, recall relevant method with `alphalattice experience recall` when the
 assigned workspace and permissions allow it. Check each recalled detail against the current
-Host and the cited result. When a Goal is sealed or a Task or trial has ended, pass a verified
+Host and the cited result; a `STALE` hit names the facts that no longer stand. When a Goal is sealed or a Task or trial has ended, pass a verified
 hypothesis, method, conclusion and lesson to the agent authorized to run
 `alphalattice experience record`. The experience record belongs to the Host's history.
 Keep a separate user-layer lesson only when it changes how the next session should act.

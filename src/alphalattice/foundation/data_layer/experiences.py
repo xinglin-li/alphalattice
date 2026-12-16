@@ -221,8 +221,8 @@ def render(
 ) -> bytes:
     """One experience's markdown: the decoded note (`written`) under its metadata, each lesson
     beside the facts it cites (`facts`: each cited id's kind, its type or meaning and when it
-    happened) or marked uncited. `note` is the review event's row with its layer's scope; the
-    same note always renders the same bytes."""
+    happened, or that the log does not hold it) or marked uncited. `note` is the review event's
+    row with its layer's scope; the same note always renders the same bytes."""
     attrs = json.loads(note["attrs"])
     known = datetime.fromtimestamp(note["occurred_us"] / 1e6, UTC).isoformat()
     lines = [
@@ -255,6 +255,9 @@ def render(
             continue
         lines.append(f"- {lesson['lesson']}")
         for fact in lesson["facts"]:
+            if fact not in (facts or {}):  # named, never a stop for every later rendering
+                lines.append(f"  - Fact: {fact}, not on the log")
+                continue
             kind, said, occurred = (facts or {})[fact]
             when = datetime.fromtimestamp(occurred / 1e6, UTC).isoformat()
             lines.append(f"  - Fact: {kind} {fact}, {said}, {when}")

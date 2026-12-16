@@ -11,9 +11,10 @@ are held per held log and dropped when the history closes.
 from __future__ import annotations
 
 import json
+import math
 import re
 import threading
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Final
@@ -21,11 +22,13 @@ from typing import Any, Final
 import alphalattice.foundation.data_layer.knowledge as knowledge
 from alphalattice.capabilities.data.errors import DataError
 from alphalattice.foundation.data_layer.chain import digest
+from alphalattice.foundation.data_layer.experiences import _FACTS
 from alphalattice.foundation.data_layer.knowledge import (
     Chunk,
     HybridSearch,
     KnowledgeStore,
     Retrieved,
+    RetrievedHit,
     SearchHit,
 )
 from alphalattice.foundation.data_layer.log import HostLog
@@ -347,6 +350,63 @@ def search_references(
         )
 
 
+DECAY: Final = 0.995
+"""Recency's factor per hour from an experience's known time to the recall's cutoff, the memory
+score's decay (Park et al. 2023, Generative Agents, section 4.1)."""
+HOUR_US: Final = 3_600_000_000
+"""Microseconds in an hour, recency's unit."""
+CANDIDATES: Final = 20
+"""The fused order's best chunks the memory score ranks: the most a recall may return."""
+VERDICT_WEIGHT: Final = {"failure": 2.0, "success": 1.0, "inconclusive": 0.0}
+"""Importance by the note's verdict: a failure is the lesson that keeps a mistake from repeating,
+a success the method to reuse, an inconclusive one the least to act on. The trials the experience
+rests on add log(1 + n), more evidence with less for each further trial."""
+_NOTES: Final = (  # ?1 [[experience, version], ...], ?2 the cutoff
+    "SELECT v.experience_id, n.occurred_us, json_extract(n.attrs, '$.verdict'), x.text,"
+    " coalesce((SELECT r.recorded_us <= ?2 FROM event r WHERE r.seq = m.replaced_seq), 0)"
+    " FROM json_each(?1) j JOIN experience_version v"
+    " ON v.experience_id = json_extract(j.value, '$[0]')"
+    " AND v.version = json_extract(j.value, '$[1]')"
+    " JOIN experience_made m ON m.experience_id = v.experience_id"
+    " JOIN event n ON n.seq = v.note_seq JOIN event_text x ON x.seq = n.seq"
+)
+"""Each recalled version's note: when it was known, its verdict and text, and whether a later
+experience on its layer had replaced it by the cutoff."""
+_STANDING: Final = (  # ?1 the cited ids, ?2 the cutoff
+    f"WITH f(fact, kind, said, occurred_us) AS ({_FACTS}),"
+    " w(fact, workspace) AS (SELECT f.fact, coalesce(said.workspace_id, made.workspace_id) FROM f"
+    " LEFT JOIN event said ON f.kind = 'event' AND said.event_id = f.fact"
+    " LEFT JOIN artifact a ON f.kind = 'artifact' AND a.artifact_id = f.fact"
+    " LEFT JOIN event made ON made.seq = a.produced_seq)"
+    " SELECT w.fact, coalesce((SELECT b.type = 'artifact.collected' FROM event b"
+    " WHERE b.subject_kind = 'artifact' AND b.subject_id = w.fact AND b.recorded_us <= ?2"
+    " AND b.type IN ('artifact.collected', 'artifact.restored') ORDER BY b.seq DESC LIMIT 1), 0),"
+    " (SELECT json_extract(m.attrs, '$.status') FROM event m"
+    " WHERE m.type = 'workspace.status_changed' AND m.subject_kind = 'workspace'"
+    " AND m.subject_id = w.workspace AND m.recorded_us <= ?2"
+    " ORDER BY json_extract(m.attrs, '$.status') = 'deleted' DESC, m.seq DESC LIMIT 1) FROM w"
+)
+"""Each cited fact the log resolves (`experiences._FACTS`) and its standing as the log held it at
+the cutoff: whether its artifact's last collection or restoration by then was a collection, and
+its workspace's status by then (deleted is final, as the projection keeps it; else the last
+change). Read from the events, so a later restore or status change reads nothing back."""
+
+
+@dataclass(frozen=True)
+class Recollection:
+    """One recalled chunk of an experience with its memory score: the sum of its fused relevance,
+    its recency and its importance, each scaled to [0, 1] over the recall's candidates; and each
+    fact a lesson of it cites that no longer stands at the cutoff (`stale`)."""
+
+    hit: RetrievedHit
+    """The chunk, its score the fused relevance."""
+    score: float
+    recency: float
+    importance: float
+    trials: tuple[str, ...]
+    stale: tuple[dict[str, str | None], ...]
+
+
 def recall(
     log: HostLog,
     root: Path,
@@ -356,10 +416,11 @@ def recall(
     cutoff_us: int,
     superseded: bool | None = False,
     limit: int = 5,
-) -> tuple[Retrieved, dict[str, tuple[str, ...]]]:
-    """The experiences most like `query` in `workspace` as known at `cutoff_us`, in the fused order
-    (the default path calls no cross-encoder), and each hit's trials (the trial its note is on, or
-    each one its review task reviewed)."""
+) -> tuple[Recollection, ...]:
+    """The experiences in `workspace` as known at `cutoff_us` best by the memory score among the
+    fused order's best 20 (the default path calls no cross-encoder), each with its
+    trials (the trial its note is on, or each one its review task reviewed). An experience with a
+    fact that no longer stands comes after every current one, its marks named."""
     with _guard:
         found = _search(log, root).retrieve(
             query,
@@ -368,13 +429,96 @@ def recall(
             cutoff_us=cutoff_us,
             kind="experience",
             superseded=superseded,
-            limit=limit,
+            limit=CANDIDATES,
         )
-    trials = {
-        hit.hit.source_id: tuple(row[0] for row in log.read(_TRIALS, (hit.hit.source_id,)))
-        for hit in found.hits
+    sources = dict.fromkeys(hit.hit.source_id for hit in found.hits)
+    trials = {source: tuple(row[0] for row in log.read(_TRIALS, (source,))) for source in sources}
+    pairs = sorted({(hit.hit.source_id, int(hit.hit.version)) for hit in found.hits})
+    notes = {row[0]: row[1:] for row in log.read(_NOTES, (json.dumps(pairs), cutoff_us))}
+    known = {source: note[0] for source, note in notes.items()}
+    verdicts = {source: note[1] for source, note in notes.items()}
+    stale = _stale(log, notes, cutoff_us)
+    return ordered(found.hits, known, verdicts, trials, stale, cutoff_us=cutoff_us, limit=limit)
+
+
+def ordered(
+    hits: Sequence[RetrievedHit],
+    known: Mapping[str, int],
+    verdicts: Mapping[str, str],
+    trials: Mapping[str, tuple[str, ...]],
+    stale: Mapping[str, tuple[dict[str, str | None], ...]],
+    *,
+    cutoff_us: int,
+    limit: int,
+) -> tuple[Recollection, ...]:
+    """The best `limit` of `hits` by the memory score, its relevance their fused score, its
+    recency `DECAY` per hour from each experience's `known` time to the cutoff and its importance
+    by its verdict and trials; an experience with a stale mark after every current one."""
+    sources = {hit.hit.source_id for hit in hits}
+    recency = {s: DECAY ** max(0.0, (cutoff_us - known[s]) / HOUR_US) for s in sources}
+    importance = {s: VERDICT_WEIGHT[verdicts[s]] + math.log1p(len(trials[s])) for s in sources}
+    relevance = _scaled([hit.hit.score for hit in hits])
+    near = _scaled([recency[hit.hit.source_id] for hit in hits])
+    weight = _scaled([importance[hit.hit.source_id] for hit in hits])
+    ranked = sorted(
+        (
+            Recollection(
+                hit,
+                sum(parts),
+                recency[hit.hit.source_id],
+                importance[hit.hit.source_id],
+                trials[hit.hit.source_id],
+                stale[hit.hit.source_id],
+            )
+            for hit, *parts in zip(hits, relevance, near, weight, strict=True)
+        ),
+        key=lambda one: (bool(one.stale), -one.score, one.hit.hit.rowid),
+    )
+    return tuple(ranked[:limit])
+
+
+def _scaled(values: Sequence[float]) -> list[float]:
+    """Min-max over the candidates, as `knowledge.fuse` scales its channels: all 1.0 when equal."""
+    low, high = min(values, default=0.0), max(values, default=0.0)
+    return [(value - low) / (high - low) if high > low else 1.0 for value in values]
+
+
+def _stale(
+    log: HostLog, notes: dict[str, tuple[Any, ...]], cutoff_us: int
+) -> dict[str, tuple[dict[str, str | None], ...]]:
+    """Each recalled experience's marks as of the cutoff, all its cited facts read at once: a fact
+    the log no longer resolves, an artifact whose body was collected, a fact's workspace missing
+    or deleted, and the experience itself replaced on its layer. A fact superseded by a newer one
+    is named only where its owner records the mark; nothing is guessed."""
+    lessons = {
+        source: [lesson for lesson in json.loads(text)["lessons"] if isinstance(lesson, dict)]
+        for source, (_, _, text, _) in notes.items()
     }
-    return found, trials
+    every = sorted(
+        {fact for held in lessons.values() for lesson in held for fact in lesson["facts"]}
+    )
+    standing = {row[0]: row[1:] for row in log.read(_STANDING, (json.dumps(every), cutoff_us))}
+    marked = {}
+    for source, held in lessons.items():
+        marks: list[dict[str, str | None]] = []
+        for lesson in held:
+            for fact in lesson["facts"]:
+                collected, status = standing.get(fact, (0, None))
+                mark = (
+                    "fact_unresolved"
+                    if fact not in standing
+                    else "fact_collected"
+                    if collected
+                    else f"workspace_{status}"
+                    if status in ("missing", "deleted")
+                    else None
+                )
+                if mark:
+                    marks.append({"fact": fact, "mark": mark, "lesson": lesson["lesson"]})
+        if notes[source][3]:
+            marks.append({"fact": source, "mark": "experience_replaced", "lesson": None})
+        marked[source] = tuple(marks)
+    return marked
 
 
 def close() -> None:

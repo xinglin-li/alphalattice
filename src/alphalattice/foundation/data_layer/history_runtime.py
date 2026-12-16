@@ -1586,10 +1586,11 @@ def read_sql(*, statement: str) -> dict[str, Any] | None:
 def recall_experiences(
     *, query: str, workspace: str, cutoff_us: int, superseded: bool | None = False, limit: int = 5
 ) -> dict[str, Any] | None:
-    """The experiences most like `query` in `workspace` as known at `cutoff_us`
-    (`recall.recall`, one gen_ai.retrieval span), each hit with its text and, for each trial its
-    experience is on, that trial's class as known then (`read_experience_class`); None while the
-    history is not open."""
+    """The experiences in `workspace` as known at `cutoff_us` best by the memory score
+    (`recall.recall`, one gen_ai.retrieval span), each hit with its text, its score's recency and
+    importance, each cited fact that no longer stands then, and, for each trial its experience is
+    on, that trial's class as known then (`read_experience_class`); None while the history is not
+    open."""
     with _lock:
         log, root = _open.get("log"), _open.get("root")
         if log is None or root is None or _open.get("reading") is None:
@@ -1597,7 +1598,7 @@ def recall_experiences(
     # Flushed after `_lock` is let go: a registry write holds the log's guard and then asks
     # `held()` for `_lock`, so flushing under `_lock` would take the two locks in the other order.
     log.flush()
-    found, trials = recall.recall(
+    found = recall.recall(
         log,
         Path(root),
         query=query,
@@ -1607,19 +1608,23 @@ def recall_experiences(
         limit=limit,
     )
     classes: dict[str, dict[str, Any] | None] = {}
-    for named in dict.fromkeys(trial for held in trials.values() for trial in held):
+    for named in dict.fromkeys(trial for item in found for trial in item.trials):
         classes[named] = read_experience_class(trial=named, cutoff_us=cutoff_us)
     return {
-        "score_type": found.score_type,
+        "score_type": "MEMORY_SCORE",
         "hits": [
             {
-                "experience_id": item.hit.source_id,
-                "version": int(item.hit.version),
-                "score": item.hit.score,
-                "text": item.text,
-                "classes": {trial: classes[trial] for trial in trials[item.hit.source_id]},
+                "experience_id": item.hit.hit.source_id,
+                "version": int(item.hit.hit.version),
+                "score": item.score,
+                "recency": item.recency,
+                "importance": item.importance,
+                "standing": "STALE" if item.stale else "CURRENT",
+                "stale": list(item.stale),
+                "text": item.hit.text,
+                "classes": {trial: classes[trial] for trial in item.trials},
             }
-            for item in found.hits
+            for item in found
         ],
     }
 

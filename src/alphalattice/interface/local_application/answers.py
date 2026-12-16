@@ -620,11 +620,16 @@ class ExperienceRecallAnswer(_Answer):
 
     model_config = ConfigDict(extra="forbid")
     score_type: str
-    """How hits are scored: LINEAR_FUSION, the fused order of the full-text and vector channels;
-    recall calls no cross-encoder."""
+    """How hits are scored: MEMORY_SCORE, the sum of the full-text and vector channels' fused
+    relevance, recency and importance, each scaled to 0-1 over the candidates; recall calls no
+    cross-encoder."""
     hits: list[dict[str, Any]]
-    """Each hit, best first: its experience_id, version, score, text and classes, a mapping from
-    each trial the experience is on to that trial's class as known then (null when unknown)."""
+    """Each hit, best first: its experience_id, version, score, recency (0.995 per hour since it
+    was known), importance (its verdict, failure first, and its trials), standing (CURRENT, or
+    STALE after every current hit), stale (each fact a lesson cites that no longer stands: the
+    fact, its mark, one of fact_unresolved, fact_collected, workspace_missing, workspace_deleted
+    or experience_replaced, and the lesson), text and classes, a mapping from each trial the
+    experience is on to that trial's class as known then (null when unknown)."""
 
 
 class ExperienceRecordAnswer(_Answer):

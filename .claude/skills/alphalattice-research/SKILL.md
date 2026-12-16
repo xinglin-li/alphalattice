@@ -14,7 +14,8 @@ for dated work. When asked about earlier research, go directly to the [history
 reads](references/intents.md) for recall, Goal briefs, recorded trials or a read-only
 SQL comparison. If recall reports missing models, use those other history reads and
 follow the [model pack setup](references/goals.md) when it is authorized. Check recalled
-lessons against the cited results.
+lessons against the cited results; a `STALE` hit names each cited fact that no
+longer stands, so do not reuse its lesson as current.
 
 Act on each product command's printed answer: it leads with its step (`status`, `next_action`, `detail`, whom a wait waits on, and the exact `next_commands`). Run an offered command as printed before opening `--help` or a schema. Never save an answer to read it back, never cut it with `head`, `tail` or `cut`, and never parse it with a script; `--output` keeps a record. On Claude Code, run every command in the foreground: give one that may run long `--max-wait 540` and the Bash call a `timeout` of 600000, and when it answers at its cap, run the command it offers, the same wait. Never end a turn only to say a step still runs. See [waits and return visits](references/operating.md) for Codex goal waits.
 

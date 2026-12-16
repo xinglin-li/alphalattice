@@ -8,6 +8,8 @@ import pytest
 
 from alphalattice.capabilities.data.errors import DataError
 from alphalattice.foundation.data_layer.experiences import note_text, render
+from alphalattice.foundation.data_layer.knowledge import Chunk, RetrievedHit, SearchHit
+from alphalattice.foundation.data_layer.recall import ordered
 
 TEST_SOURCE = "src/alphalattice/foundation/data_layer/experiences.py"
 TEXT = note_text("Momentum pays", "12-1 momentum", "It paid, thinly", ["Mind costs"])
@@ -124,3 +126,37 @@ def test_a_body_shows_its_run_its_place_and_its_lessons(lessons, read):
     ):
         assert line in body
     assert body.split("## Lessons\n\n")[1].splitlines() == read
+
+
+HOUR = 3_600_000_000
+
+
+def _hit(source: str, rowid: int, score: float = 0.5) -> RetrievedHit:
+    chunk = Chunk(f"c{rowid}", 0, 4, "d")
+    return RetrievedHit(SearchHit(source, "1", 0, chunk, score, rowid), "text")
+
+
+def _order(known: dict, verdicts: dict, stale: dict | None = None) -> list[str]:
+    """Each source once, as `ordered` ranks equally relevant hits (row order: a first)."""
+    hits = [_hit(source, rowid) for rowid, source in enumerate(known)]
+    trials = dict.fromkeys(known, ("t",))
+    marks = {source: (stale or {}).get(source, ()) for source in known}
+    found = ordered(hits, known, verdicts, trials, marks, cutoff_us=100 * HOUR, limit=5)
+    return [one.hit.hit.source_id for one in found]
+
+
+@pytest.mark.proves("data_layer.recall_orders_by_relevance_recency_and_importance")
+def test_importance_and_recency_reorder_equally_relevant_experiences():
+    """At equal relevance a failure ranks above a success and the newer above the older, against
+    the fused order's tie by row."""
+    same = {"a": 50 * HOUR, "b": 50 * HOUR}
+    assert _order(same, {"a": "success", "b": "failure"}) == ["b", "a"]
+    assert _order({"a": 10 * HOUR, "b": 90 * HOUR}, dict.fromkeys("ab", "success")) == ["b", "a"]
+
+
+@pytest.mark.proves("data_layer.recall_orders_by_relevance_recency_and_importance")
+def test_a_stale_experience_ranks_after_every_current_one():
+    """An experience with a stale mark comes after every current one, however it scores."""
+    known, verdicts = {"a": 99 * HOUR, "b": 0}, {"a": "failure", "b": "inconclusive"}
+    stale = {"a": ({"fact": "f", "mark": "fact_collected", "lesson": "L"},)}
+    assert _order(known, verdicts, stale) == ["b", "a"]

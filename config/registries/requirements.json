@@ -1776,6 +1776,13 @@
       "layer": "integration",
       "seconds": 10
     },
+    "data_layer.recall_marks_a_lesson_whose_facts_no_longer_stand": {
+      "description": "A recalled lesson whose cited fact no longer resolves, was collected, lost its workspace or whose experience was replaced is marked as of the cutoff and ranked last.",
+      "lower_layer": "Each mark is read from the log's projection (events, artifacts, workspaces, experiences) as of a cutoff, so it needs a real log.",
+      "owner": "alphalattice.foundation.data_layer",
+      "layer": "integration",
+      "seconds": 10
+    },
     "data_layer.recall_meets_its_speed_at_100k": {
       "description": "At 100,000 chunks with the real CPU models, recall answers its first query and its p95 within one second in English and Chinese.",
       "lower_layer": "The target is the whole query path over a real SQLite store, its FTS5 index, the mapped matrix and the installed model packs, so it needs them all.",
@@ -1790,6 +1797,12 @@
         "why": "the retrieval store's speed target is read at 100,000 chunks with the real CPU models",
         "decided": "2026-11-18: granted, nightly_only; the requirement is the recall speed at 100,000 chunks, so the scale is the test; the store build embeds 100k chunks on the CPU models (about 100 s)"
       }
+    },
+    "data_layer.recall_orders_by_relevance_recency_and_importance": {
+      "description": "Recall orders experiences by fused relevance, recency and verdict importance, so a failure or a newer lesson ranks first at equal relevance and a stale one last.",
+      "owner": "alphalattice.foundation.data_layer",
+      "layer": "unit",
+      "seconds": 1
     },
     "data_layer.recipe_key_is_its_content": {
       "description": "A recipe's key is the digest of its method's lineage, version, parameters and upstream recipes, whatever order they are written in, and never a name.",

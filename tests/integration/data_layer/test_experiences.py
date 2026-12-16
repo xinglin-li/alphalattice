@@ -501,11 +501,11 @@ def test_a_grown_log_replays_its_experiences_equal(tmp_path, monkeypatch):
         assert tuple(named.fetchone()) == (29,)
 
 
-@pytest.mark.proves("data_layer.recall_finds_experiences_as_known")
-def test_recall_finds_each_experience_as_known_with_its_trials(world, monkeypatch, tmp_path):
-    """Recall projects each experience the store lacks before it searches, finds it as known at
-    the cutoff with the trial its note is on, reranks English only, and after the search is
-    dropped rebuilds from the cache without encoding a vector again."""
+@pytest.fixture
+def models(monkeypatch, tmp_path):
+    """Recall's packs stand installed in a model store of the test's own, as stand-ins that read
+    no file: vectors from shared words or Han characters, and a reranker scoring by length. Yields
+    the passages encoded, the queries reranked and the stops a catch-up meets."""
     import re
     import zlib
 
@@ -513,12 +513,10 @@ def test_recall_finds_each_experience_as_known_with_its_trials(world, monkeypatc
 
     from alphalattice.capabilities.knowledge import model_store
     from alphalattice.foundation.data_layer import encoders
-    from alphalattice.foundation.data_layer.knowledge import KnowledgeStore
 
-    root, log = world
     encoded, reranked, stops = [], [], []
 
-    class Encoder:  # a stand-in for the static model: shared words or Han characters, vectors near
+    class Encoder:
         def __init__(self, _pack: Path) -> None:
             pass
 
@@ -547,53 +545,157 @@ def test_recall_finds_each_experience_as_known_with_its_trials(world, monkeypatc
 
     monkeypatch.setattr(encoders, "StaticEncoder", Encoder)
     monkeypatch.setattr(encoders, "Reranker", Reranker)
-    # The packs stand installed in a model store of the test's own: the stand-ins read no file.
     monkeypatch.setattr(model_store, "default_store_root", lambda: tmp_path / "models")
     monkeypatch.setattr(model_store, "verify_directory", lambda directory, pack: None)
+    try:
+        yield encoded, reranked, stops
+    finally:
+        recall.close()
+
+
+@pytest.mark.proves("data_layer.recall_finds_experiences_as_known")
+def test_recall_finds_each_experience_as_known_with_its_trials(world, models):
+    """Recall projects each experience the store lacks before it searches, finds it as known at
+    the cutoff with the trial its note is on, reranks nothing, and after the search is dropped
+    rebuilds from the cache without encoding a vector again."""
+    from alphalattice.foundation.data_layer.knowledge import KnowledgeStore
+
+    root, log = world
+    encoded, reranked, stops = models
     english = experiences.note_text("Momentum pays", "12-1 momentum", "It paid after costs", [])
     _note(log, "trial", "t0", text=english)
     (first,) = experiences.render_pending(log, root / "blobs")
     later = wall_time_ns() // 1000 + 10**12  # after every note: the log stamps each on this clock
-    try:
-        found, trials = recall.recall(
-            log, root, query="momentum costs", workspace="w1", cutoff_us=later
+    found = recall.recall(log, root, query="momentum costs", workspace="w1", cutoff_us=later)
+    assert {one.hit.hit.source_id for one in found} == {first}
+    assert {one.trials for one in found} == {("t0",)} and reranked == []
+    assert all("It paid after costs" in one.hit.text for one in found)  # the verified slice
+    chinese = experiences.note_text("动量有效", "动量策略", "市场风险上升时失效", [])
+    _note(log, "trial", "t1", text=chinese)
+    (second,) = experiences.render_pending(log, root / "blobs")
+    stops.append("stopped after chunking, before the vectors")
+    with pytest.raises(RuntimeError, match="before the vectors"):
+        recall.recall(log, root, query="市场风险", workspace="w1", cutoff_us=later)
+    found = recall.recall(log, root, query="市场风险", workspace="w1", cutoff_us=later)
+    assert (found[0].hit.hit.source_id, found[0].trials) == (second, ("t1",)) and reranked == []
+    made = _one(
+        log,
+        "SELECT e.recorded_us FROM experience_version v JOIN event e ON e.seq = v.recorded_seq"
+        " WHERE v.experience_id = ?",
+        second,
+    )[0]
+    found = recall.recall(log, root, query="市场风险", workspace="w1", cutoff_us=made - 1)
+    assert second not in {one.hit.hit.source_id for one in found}
+    # A version published before a stop, never chunked, is still caught up: t0's next note.
+    _note(log, "trial", "t0", text=experiences.note_text("价值回归", "价值", "估值修复", []))
+    (third,) = experiences.render_pending(log, root / "blobs")
+    (version,) = _one(
+        log, "SELECT max(version) FROM experience_version WHERE experience_id = ?", third
+    )
+    KnowledgeStore(log).publish_experience(
+        workspace_id="w1", experience_id=third, version=version, blobs=root / "blobs"
+    )
+    found = recall.recall(log, root, query="估值修复", workspace="w1", cutoff_us=later)
+    assert (found[0].hit.hit.source_id, found[0].hit.hit.version) == (third, str(version))
+    assert found[0].trials == ("t0",)
+    held = len(encoded)
+    recall.close()
+    found = recall.recall(log, root, query="动量", workspace="w1", cutoff_us=later)
+    assert found and len(encoded) == held + 1  # the query alone: every chunk is cached
+
+
+def _planted(log: HostLog, unit: str, verdict: str, lessons: list, known: int = T0) -> None:
+    """A note on trial `unit` known at `known`, as the log keeps it: recorded past
+    `record_note`'s write-time check, as a note citing a fact the log no longer holds would be."""
+    text = experiences.note_text(
+        "Momentum pays", "12-1 momentum", "It paid after costs. " * 40, lessons
+    )
+    usage = {"gen_ai.usage.input_tokens": 0, "gen_ai.usage.output_tokens": 0, "cost_usd": 0.0}
+    attrs = {"verdict": verdict, "seconds": 0.0, **usage}
+    log.record("review.completed", ("trial", unit), attrs, text=text, occurred_us=known, **AGENT)
+
+
+def _cited(log: HostLog) -> str:
+    """A success note on t0 whose one lesson cites the goal's setting, through the write-time
+    check; returns that fact."""
+    fact = _one(log, "SELECT event_id FROM event WHERE type = 'goal.set'")[0]
+    lessons = [{"lesson": "Mind costs", "facts": [fact]}]
+    _note(log, "trial", "t0", text=experiences.note_text("Momentum pays", "12-1", "Thin", lessons))
+    return fact
+
+
+def _unresolved(log: HostLog) -> str:
+    _planted(log, "t0", "success", [{"lesson": "Mind costs", "facts": ["gone"]}])
+    return "gone"
+
+
+def _collected(log: HostLog) -> str:
+    """A kept body of t0's, cited; the case collects it."""
+    profile = {"type": "backtest", "type_version": 1, "meaning": "A kept result", "trial_id": "t0"}
+    body = {"identity_kind": "content", "storage": "blob", "content_digest": digest(b"kept")}
+    log.record("artifact.produced", ("artifact", "kept"), profile | body, **AGENT)
+    lessons = [{"lesson": "Mind costs", "facts": ["kept"]}]
+    _note(log, "trial", "t0", text=experiences.note_text("Momentum pays", "12-1", "Thin", lessons))
+    return "kept"
+
+
+def _status(*statuses: str):
+    """Each status of w1 in turn, as its own change."""
+
+    def change(log: HostLog, _root: Path) -> None:
+        for status in statuses:
+            log.record("workspace.status_changed", ("workspace", "w1"), {"status": status})
+
+    return change
+
+
+def _replaced(log: HostLog, root: Path) -> None:
+    """A later note on t0, whose experience replaces the cited one on its layer."""
+    _note(log, "trial", "t0")
+    experiences.render_pending(log, root / "blobs")
+
+
+STALE_CASES = {  # plant; the change after the experience is made; its mark now; at its first event
+    "current": (_cited, None, None, None),
+    "unresolved": (_unresolved, None, "fact_unresolved", None),
+    "collected": (
+        _collected,
+        lambda log, _root: log.record("artifact.collected", ("artifact", "kept")),
+        "fact_collected",
+        "fact_collected",
+    ),
+    "deleted": (_cited, _status("deleted", "active"), "workspace_deleted", "workspace_deleted"),
+    "missing": (_cited, _status("missing"), "workspace_missing", "workspace_missing"),
+    "found-again": (_cited, _status("missing", "active"), None, "workspace_missing"),
+    "replaced": (_cited, _replaced, "experience_replaced", None),
+}
+
+
+@pytest.mark.proves("data_layer.recall_marks_a_lesson_whose_facts_no_longer_stand")
+@pytest.mark.parametrize("case", list(STALE_CASES), ids=list(STALE_CASES))
+def test_recall_marks_a_lesson_whose_facts_no_longer_stand(world, models, case):
+    """A recalled lesson whose cited fact no longer stands is marked as the log stood at the cutoff
+    and comes last, and reads current before the change, after a recovery and when its facts
+    stand."""
+    root, log = world
+    plant, change, mark, first = STALE_CASES[case]
+    fact = plant(log)
+    (made,) = experiences.render_pending(log, root / "blobs")
+    before = _one(log, "SELECT max(recorded_us) FROM event")[0]
+    if change is not None:
+        change(log, root)
+    ask = {"query": "momentum costs", "workspace": "w1", "superseded": None}
+
+    def marks(cutoff: int, mark: str | None) -> None:
+        found = recall.recall(log, root, cutoff_us=cutoff, **ask)
+        named = {"fact": made, "lesson": None} if mark == "experience_replaced" else {}
+        expected = {"fact": fact, "mark": mark, "lesson": "Mind costs"} | named
+        assert found[-1].hit.hit.source_id == made
+        assert found[-1].stale == (() if mark is None else (expected,))
+
+    marks(before + 10**12, mark)
+    marks(before, mark if change is None else None)
+    if change is not None:
+        marks(
+            _one(log, "SELECT min(recorded_us) FROM event WHERE recorded_us > ?", before)[0], first
         )
-        assert {hit.hit.source_id for hit in found.hits} == {first}
-        assert trials == {first: ("t0",)}
-        assert found.score_type == "LINEAR_FUSION" and reranked == []  # recall is the fused order
-        assert all("It paid after costs" in hit.text for hit in found.hits)  # the verified slice
-        chinese = experiences.note_text("动量有效", "动量策略", "市场风险上升时失效", [])
-        _note(log, "trial", "t1", text=chinese)
-        (second,) = experiences.render_pending(log, root / "blobs")
-        stops.append("stopped after chunking, before the vectors")
-        with pytest.raises(RuntimeError, match="before the vectors"):
-            recall.recall(log, root, query="市场风险", workspace="w1", cutoff_us=later)
-        found, trials = recall.recall(log, root, query="市场风险", workspace="w1", cutoff_us=later)
-        assert found.hits[0].hit.source_id == second and trials[second] == ("t1",)
-        assert found.score_type == "LINEAR_FUSION" and reranked == []
-        made = _one(
-            log,
-            "SELECT e.recorded_us FROM experience_version v JOIN event e ON e.seq = v.recorded_seq"
-            " WHERE v.experience_id = ?",
-            second,
-        )[0]
-        found, _ = recall.recall(log, root, query="市场风险", workspace="w1", cutoff_us=made - 1)
-        assert second not in {hit.hit.source_id for hit in found.hits}
-        # A version published before a stop, never chunked, is still caught up: t0's next note.
-        _note(log, "trial", "t0", text=experiences.note_text("价值回归", "价值", "估值修复", []))
-        (third,) = experiences.render_pending(log, root / "blobs")
-        (version,) = _one(
-            log, "SELECT max(version) FROM experience_version WHERE experience_id = ?", third
-        )
-        KnowledgeStore(log).publish_experience(
-            workspace_id="w1", experience_id=third, version=version, blobs=root / "blobs"
-        )
-        found, trials = recall.recall(log, root, query="估值修复", workspace="w1", cutoff_us=later)
-        assert (found.hits[0].hit.source_id, found.hits[0].hit.version) == (third, str(version))
-        assert trials[third] == ("t0",)
-        held = len(encoded)
-        recall.close()
-        found, _ = recall.recall(log, root, query="动量", workspace="w1", cutoff_us=later)
-        assert found.hits and len(encoded) == held + 1  # the query alone: every chunk is cached
-    finally:
-        recall.close()
