@@ -14,7 +14,7 @@ from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
 from contextvars import copy_context
 from dataclasses import replace
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from functools import partial
 from pathlib import Path
 from threading import Lock, Timer
@@ -2402,6 +2402,7 @@ def test_a_roles_bundle_carries_its_view_of_a_dates_positions(
     )
     host = PortfolioResearchOperations
     app._dated = partial(host._dated, app)
+    app._entry_night = partial(pytest.fail, "a bundle prepare reads no entered night")
     app._advancement_readback = partial(host._advancement_readback, app)
     app._research_update_way = partial(host._research_update_way, app)
     app._read_review_update = partial(host._read_review_update, app)
@@ -2710,6 +2711,95 @@ def test_a_dates_delivery_carries_the_closed_floor_as_its_commentary(
     assert (
         worded(said[0]["attribution_word"]).format(outcome=worded("Proceed")) in delivered["html"]
     )
+
+
+_NIGHT_HELD = [
+    {"alias": "H1", "name": "ONE", "listing_id": "a", "weight": 0.5},
+    {"alias": "H2", "name": "TWO", "listing_id": "b", "weight": 0.3},
+    {"alias": "H3", "name": "OUT", "listing_id": "c", "weight": 0.0},
+]
+_BOTH_FLAT = "H1 ONE +0.000% (+0.00%), H2 TWO +0.000% (+0.00%); not measured: none."
+_DELAY_CASES = {
+    "a-gap": (
+        {"a": (100.0, 80.0), "b": (100.0, 101.0)},
+        (),
+        "moved the entered book -9.700% over 2 names; largest H1 ONE -10.000% (-20.00%), "
+        "H2 TWO +0.300% (+1.00%); not measured: none.",
+    ),
+    "no-gap": ({"a": (100.0, 100.0), "b": (50.0, 50.0)}, (), "+0.000% over 2 names; largest "),
+    "a-name-without-an-outcome": (
+        {"a": (100.0, 102.0), "b": (100.0, None)},
+        (),
+        "moved the entered book +1.000% over 1 names; largest H1 ONE +1.000% (+2.00%); "
+        "not measured: H2.",
+    ),
+    "a-dividend-in-the-night": (
+        {"a": (100.0, 98.0), "b": (100.0, 100.0)},
+        (("a", "CASH_DIVIDEND", None, 2.0),),
+        _BOTH_FLAT,
+    ),
+    "a-split-in-the-night": (
+        {"a": (100.0, 50.0), "b": (100.0, 100.0)},
+        (("a", "SPLIT", 2.0, None),),
+        _BOTH_FLAT,
+    ),
+    "another-action-in-the-night": (
+        {"a": (100.0, 100.0), "b": (100.0, 60.0)},
+        (("b", "SPIN_OFF", None, None),),
+        "not measured: H2.",
+    ),
+    "no-name-measured": (
+        {"a": (100.0, None), "b": (100.0, None)},
+        (),
+        "is measured for no entered name; not measured: H1, H2.",
+    ),
+    "no-snapshot": (None, (), "is measured for no entered name; not measured: H1, H2."),
+}
+
+
+def _sealed_night(prices, actions):
+    """A stand-in for the update's sealed observations: a formation close and an entry open."""
+    formation, entry = date(2026, 12, 4), date(2026, 12, 7)
+    bars = [
+        SimpleNamespace(session_date=day, listing_id=listing, open=price, close=price)
+        for listing, (close, opened) in prices.items()
+        for day, price in ((formation, close), (entry, opened))
+        if price is not None
+    ]
+    events = [
+        SimpleNamespace(
+            listing_id=listing,
+            effective_date=entry,
+            action_kind=kind,
+            new_shares_per_old_share=ratio,
+            cash_amount=cash,
+        )
+        for listing, kind, ratio, cash in actions
+    ]
+    return SimpleNamespace(ordered_listing_ids=tuple(prices), bars=bars, actions=events)
+
+
+@pytest.mark.proves("product_host.the_pm_reads_the_books_delay_from_close_to_open")
+@pytest.mark.parametrize("case", tuple(_DELAY_CASES), ids=tuple(_DELAY_CASES))
+def test_the_pm_reads_the_books_delay_from_close_to_open(case: str) -> None:
+    """The PM reads the entered book's delay from its sealed observations, naming each unmeasured
+    name, never a zero."""
+    prices, actions, expected = _DELAY_CASES[case]
+    schedule = {"formation_session": "2026-12-04", "entry_session": "2026-12-07"}
+    weights = {"a": 0.5, "b": 0.3, "c": 0.0}
+    sealed = None if prices is None else _sealed_night(prices, actions)
+    night = committee_materials.entry_night(sealed, schedule, weights)
+    ((key, values),) = committee_materials._delay(night, _NIGHT_HELD)
+    text = committee_materials._FACTS[key][2].format(**values)
+    assert committee_materials._FACTS[key][0] == "PM.change"
+    assert key == ("delay_unmeasured" if "measured for no" in expected else "delay")
+    assert expected in text, text
+    assert text.startswith("Delay, one part of implementation shortfall: the 2026-12-04 close")
+    other = "Its other parts, trading cost and the value of missed trades, are not measured."
+    assert text.endswith(other)
+    ((absent, words),) = committee_materials._delay(None, _NIGHT_HELD)
+    assert committee_materials._FACTS[absent][2].format(**words).endswith(other)
+    assert fact_findings([{"alias": key, "text": text}]) == []
 
 
 def test_each_committee_fact_holds_to_its_own_data() -> None:

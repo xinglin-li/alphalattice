@@ -8,7 +8,9 @@ this composes the material only, by reading the sealed records and taking differ
 
 from __future__ import annotations
 
+import math
 from collections.abc import Iterable, Mapping, Sequence
+from datetime import date
 from typing import Any, Final
 
 import numpy as np
@@ -180,6 +182,27 @@ _FACTS: Final = {
         "PM.change",
         "positions",
         "Turnover {t:.1%}, settled median {median}; cost {c5:.3%} at 5, {c10:.3%} at 10 bps.",
+    ),
+    "delay": (
+        "PM.change",
+        "entry_night",
+        "Delay, one part of implementation shortfall: the {formation} close to the {entry} open "
+        "moved the entered book {cost:+.3%} over {n} names; largest {largest}; not measured: "
+        "{unmeasured}. Its other parts, trading cost and the value of missed trades, are not "
+        "measured.",
+    ),
+    "delay_unmeasured": (
+        "PM.change",
+        "entry_night",
+        "Delay, one part of implementation shortfall: the {formation} close to the {entry} open "
+        "is measured for no entered name; not measured: {unmeasured}. Its other parts, trading "
+        "cost and the value of missed trades, are not measured.",
+    ),
+    "delay_absent": (
+        "PM.change",
+        "entry_night",
+        "Delay, one part of implementation shortfall: not measured; the entered book cannot be "
+        "read. Its other parts, trading cost and the value of missed trades, are not measured.",
     ),
     "cash": (
         "PM.feasibility",
@@ -369,6 +392,7 @@ def facts(
     """
     view = _book(readback, held)
     said = [*_read(_pm_values, readback, view), *_read(_alpha_values, held, view)]
+    said += _read(_delay, readback.get("entry_night"), held) or [("delay_absent", {})]
     said += _read(_risk_values, readback, held, view)
     said += _read(_cro_values, readback, evidence, held, view)
     rows = [(*_FACTS[k][:2], _FACTS[k][2].format(**v), None) for k, v in said if v is not None]
@@ -416,6 +440,88 @@ def _pm_values(readback: Mapping[str, Any], view: Mapping[str, Any]) -> Said:
         ("cash", cash),
         ("floor", {}),
     ]
+
+
+def entry_night(
+    snapshot: Any, schedule: Mapping[str, Any], weights: Mapping[str, float]
+) -> dict[str, Any]:
+    """The entered book's weights and each listing's move from its formation close to its entry
+    open, read from the update's own sealed observations: the record its decision was made on.
+
+    A cash dividend going ex in the night is added back to the open and a split's open is scaled
+    by its ratio; another action in the night, or a missing or nonpositive price, leaves the
+    listing unmeasured (None), never a zero move. With no snapshot, every entered name is
+    unmeasured.
+    """
+    formation = date.fromisoformat(str(schedule["formation_session"]))
+    entry = date.fromisoformat(str(schedule["entry_session"]))
+    bars = {(v.session_date, v.listing_id): v for v in getattr(snapshot, "bars", ())}
+    night: dict[str, list[Any]] = {}
+    for action in getattr(snapshot, "actions", ()):
+        if formation < action.effective_date <= entry:
+            night.setdefault(action.listing_id, []).append(action)
+    moves: dict[str, float | None] = {}
+    for listing in getattr(snapshot, "ordered_listing_ids", ()):
+        close, opened = bars.get((formation, listing)), bars.get((entry, listing))
+        move = None
+        if close is not None and opened is not None and close.close > 0 and opened.open > 0:
+            price = opened.open
+            for action in night.get(listing, ()):
+                if action.action_kind == "CASH_DIVIDEND" and (action.cash_amount or 0) > 0:
+                    price += action.cash_amount
+                elif action.action_kind == "SPLIT" and (action.new_shares_per_old_share or 0) > 0:
+                    price *= action.new_shares_per_old_share
+                else:
+                    price = math.nan
+            move = price / close.close - 1.0 if math.isfinite(price) else None
+        moves[listing] = move
+    entered = {listing: weight for listing, weight in weights.items() if weight > 0}
+    return {
+        "formation_session": str(formation),
+        "entry_session": str(entry),
+        "weights": entered,
+        "moves": moves,
+    }
+
+
+DELAY_LARGEST: Final = 3
+"""How many held names the delay fact names, by the size of their part of the book's move."""
+
+
+def _delay(night: Mapping[str, Any] | None, held: Sequence[Mapping[str, Any]]) -> Said:
+    """The entered book's move from its formation close to its entry open, by entered weight.
+
+    `night` gives the entered weights and each listing's move over that night, or None where it is
+    not measured; an entered name with no move is named as not measured and adds nothing, never a
+    zero move. A name is called by its floor alias, or by its listing where the floor lists none.
+    """
+    if not night:
+        return [("delay_absent", {})]
+    moves, parts, unmeasured = night["moves"], [], []
+    rows = {row["listing_id"]: row for row in held}
+    for listing, weight in night["weights"].items():
+        row = rows.get(listing) or {"alias": listing, "name": "", "listing_id": listing}
+        move = moves.get(listing)
+        if move is None:
+            unmeasured.append(row["alias"])
+        else:
+            parts.append((weight * move, row))
+    sessions = dict(formation=night["formation_session"], entry=night["entry_session"])
+    if not parts:
+        return [("delay_unmeasured", sessions | {"unmeasured": _listed(unmeasured)})]
+    parts.sort(key=lambda p: (-abs(p[0]), p[1]["alias"]))
+    largest = [
+        " ".join(v for v in (r["alias"], r["name"], f"{part:+.3%}") if v)
+        + f" ({moves[r['listing_id']]:+.2%})"
+        for part, r in parts[:DELAY_LARGEST]
+    ]
+    values = sessions | dict(
+        cost=sum(part for part, _ in parts),
+        n=len(parts),
+        largest=_listed(largest),
+        unmeasured=_listed(unmeasured),
+    )
+    return [("delay", values)]
 
 
 def _alpha_values(held: Sequence[Mapping[str, Any]], view: Mapping[str, Any]) -> Said:

@@ -4916,6 +4916,13 @@
       "seconds": 5,
       "lower_layer": "Only a fresh interpreter shows what the Host's start imports, since a unit test's process has already loaded every adapter."
     },
+    "product_host.the_pm_reads_the_books_delay_from_close_to_open": {
+      "description": "If the PM's change facts lacked the book's move from the formation close to the entry open, or read a held name with no move as a zero, the committee could not name a material delay.",
+      "owner": "alphalattice.control.product_host",
+      "layer": "integration",
+      "seconds": 1,
+      "lower_layer": "It reads the committee's facts, a product-host composition module, which a unit test may not import."
+    },
     "product_host.the_research_installation_is_a_list_of_minted_strategies": {
       "description": "If installing a study's strategy replaced another, or a retired strategy came back, or an old single-slot manifest needed recovery, a second strategy would cost the first or a workspace would stop opening.",
       "owner": "alphalattice.control.product_host",
