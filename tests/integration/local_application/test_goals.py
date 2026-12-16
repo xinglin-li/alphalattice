@@ -2567,6 +2567,8 @@ def test_dated_goal_lookup_shares_records_and_bounds_rule_disclosure(goal_app):
 @pytest.mark.parametrize("repair", [False, True])
 def test_one_bound_offer_selects_the_inline_refs_and_reuses_recovery_reads(goal_app, repair):
     """A ready offer binds references and revision; recovery reuses this request's owner read."""
+    from alphalattice.control.product_host.composition.committee import delivery_completed
+
     app, _, calls, body, tasks = goal_app
     declaration = {
         **DECLARATION,
@@ -2613,6 +2615,8 @@ def test_one_bound_offer_selects_the_inline_refs_and_reuses_recovery_reads(goal_
         if request.operation == "RESEARCH_UPDATE_READBACK":
             answer["status"] = "PROPOSAL_PUBLISHED"
             answer["next_requests"] = {} if caller == "HUMAN" else {"committee_report": delivery}
+            if caller != "HUMAN":
+                return delivery_completed(app, str(task), answer, caller)
         if request.operation == "EXPERIMENT_DELIVERY_EXPORT":
             assert request.update_task_id == task
             assert request.update_publication_hash == delivery["update_publication_hash"]
@@ -2636,7 +2640,9 @@ def test_one_bound_offer_selects_the_inline_refs_and_reuses_recovery_reads(goal_
         )
 
     show = Request(operation="GOAL_SHOW", goal_id=goal_id)
+    calls.clear()
     offered = app.operate(show, caller)["next_requests"]
+    assert calls == [("RESEARCH_UPDATE_READBACK", caller)]
     assert "complete" in offered
     request = offered["complete"]
     assert {v["stage"] for v in request["goal_submission"]["references"]} == {

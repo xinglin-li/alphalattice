@@ -1943,12 +1943,12 @@ def test_a_published_input_refreshes_every_manifest_holder(live: LocalPortfolioW
 
 @pytest.mark.untyped_failure
 def test_a_genuine_fault_stays_a_fault_at_every_web_owner_entry(
-    read_only_live, live, monkeypatch
+    read_only_live, live, monkeypatch, caplog
 ) -> None:
     "each public handler dependency and the activation owner still"
     from tests.portfolio_strategy_lab.web_refusal_support import exercise_untyped_fault_matrix
 
-    exercise_untyped_fault_matrix(read_only_live, monkeypatch, activation_live=live)
+    exercise_untyped_fault_matrix(read_only_live, monkeypatch, activation_live=live, caplog=caplog)
 
 
 def test_a_port_the_browser_refuses_is_never_the_workbenchs():

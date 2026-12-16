@@ -189,13 +189,13 @@ def setup_failure(error: Exception) -> dict[str, object]:
     return {"status": "REFUSED", "failure_code": code, **words, "causes": causes}
 
 
-def public_failure(error: BaseException, fallback: str) -> str:
+def public_failure(error: BaseException, fallback: str, *, traceback: bool = False) -> str:
     """The code a caller may see for `error`, the same for the same failure at every entry.
 
     The owner's own code when it raised one. A request that fails validation names each
     field and the owner's code for it (`fallback:top_k=TOP_K_OUTSIDE_ADMITTED_RANGE`), never
     the value. Anything else is `fallback:<exception class>:<incident>`, the incident a digest
-    of the failure, with the detail logged under it.
+    of the failure, with the detail and any requested traceback logged under it.
     """
     code = owner_failure_code(error)
     if code is not None:
@@ -244,7 +244,9 @@ def public_failure(error: BaseException, fallback: str) -> str:
             if code is not None:
                 return code
     name = type(error).__name__
-    return _withheld(f"{name}: {error}", prefix=f"{fallback}:{name}")
+    return _withheld(
+        f"{name}: {error}", prefix=f"{fallback}:{name}", exception=error if traceback else None
+    )
 
 
 _UNTYPED: Final = re.compile(r"^[a-z0-9_.]+:[A-Z][A-Za-z0-9_]*:[0-9a-f]{8}$")
@@ -593,11 +595,19 @@ def typed_failures(body: dict[str, object]) -> dict[str, object]:
     return result
 
 
-def _withheld(text: str, *, prefix: str = FAILURE_DETAIL_WITHHELD, incident: bool = True) -> str:
+def _withheld(
+    text: str,
+    *,
+    prefix: str = FAILURE_DETAIL_WITHHELD,
+    incident: bool = True,
+    exception: BaseException | None = None,
+) -> str:
     """`prefix:<incident>`, the incident a digest of the text, which the Host's log keeps."""
 
     digest = identity_blake3(text.encode("utf-8", "replace")).hexdigest()[:8]
-    logging.getLogger("alphalattice.local_web").error("%s:%s %s", prefix, digest, text[:2000])
+    logging.getLogger("alphalattice.local_web").error(
+        "%s:%s %s", prefix, digest, text[:2000], exc_info=exception
+    )
     return f"{prefix}:{digest}" if incident else prefix
 
 

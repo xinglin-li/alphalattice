@@ -41,6 +41,7 @@ from alphalattice.control.product_host.composition.first_use_road import (
     undated,
 )
 from alphalattice.control.product_host.composition.goal_check import (
+    READING_GOAL_REFERENCE,
     first_use_answered,
     goal_schema,
     missing_items,
@@ -2082,6 +2083,7 @@ class GoalApplication:
                 request.update_publication_hash and request.position_basis
             ):
                 raise ValueError("goal.exact_review_required")
+        reading = READING_GOAL_REFERENCE.set(True)
         try:
             body = (
                 self.read(request, caller)
@@ -2100,6 +2102,8 @@ class GoalApplication:
                 "status": "REFUSED",
                 **located_failure(error, "goal.refused"),
             }
+        finally:
+            READING_GOAL_REFERENCE.reset(reading)
         if body.get("status") == "REFUSED" or body.get("refused"):
             if (
                 operation in {"COMPARE", "EXPERIMENT_COMPARE", "EXPERIMENT_ALPHA_COMPARE"}

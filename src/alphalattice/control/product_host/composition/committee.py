@@ -90,6 +90,7 @@ from alphalattice.control.product_host.composition.committee_words import (
     WAIT_REVEAL,
     WAIT_TURNS,
 )
+from alphalattice.control.product_host.composition.goal_check import READING_GOAL_REFERENCE
 from alphalattice.control.product_host.composition.plain_refusals import explain
 from alphalattice.control.product_host.publication.goals import GoalStore
 from alphalattice.control.workspace_runtime.content_store import replace_shared_file
@@ -535,7 +536,11 @@ def _complete(
     read = {"operation": "GOAL_SHOW", "goal_id": str(goal.goal_id)}
     offered = {**answer.get("next_requests", {}), "goal": read}
     how = COMPLETE_HOW
-    if shown is not None and (complete := shown(goal)["next_requests"].get("complete")):
+    if (
+        shown is not None
+        and not READING_GOAL_REFERENCE.get()
+        and (complete := shown(goal)["next_requests"].get("complete"))
+    ):
         offered["complete"], how = complete, COMPLETE_HERE
     return answer | {
         "next_action": action,

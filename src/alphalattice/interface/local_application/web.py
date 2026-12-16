@@ -815,7 +815,7 @@ class LocalWebApplication:
             # service that stopped. Its detail stays in the Host's log.
             return self._refuse(
                 HTTPStatus.INTERNAL_SERVER_ERROR,
-                public_failure(error, "local_web.handler_failed"),
+                public_failure(error, "local_web.handler_failed", traceback=True),
                 fields=wake_fields,
             )
         finally:

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Callable, Mapping, Sequence
+from contextvars import ContextVar
 from datetime import datetime
 from pathlib import Path
 from typing import Any, cast
@@ -39,6 +40,8 @@ from alphalattice.interface.local_application.portfolio_research import (
 # unless a successor that succeeded continued it.
 MOVING = frozenset({"QUEUED", "RUNNING", "CANCEL_REQUESTED"})
 NO_EVIDENCE = "goal.criterion_evidence_required"
+READING_GOAL_REFERENCE: ContextVar[bool] = ContextVar("reading_goal_reference", default=False)
+"""An owner read that supplies evidence to a Goal, without embedding its completion offer."""
 WAITING = frozenset({"DEFERRED", "REVIEW_PENDING", "BLOCKED", "RECOVERY_REQUIRED"})
 
 
