@@ -1,4 +1,4 @@
-"""Own pytest's temporary roots and the QA launcher's confined project discovery.
+"""Own pytest's temporary roots and fixture isolation.
 
 Also a pytest plugin of the root conftest: a fixture narrower than the session takes the
 temporary roots it made with it (pytest_fixture_setup)."""
@@ -16,23 +16,19 @@ import time
 import types
 from collections.abc import Iterable, Iterator
 from contextlib import contextmanager
-from contextvars import ContextVar
 from pathlib import Path
 from shutil import copyfile
-from typing import TYPE_CHECKING, Any, TextIO, cast
-from unittest.mock import patch
+from typing import TYPE_CHECKING, Any, TextIO
 
 import pytest
 
 from devtools.evaluation.golden_workspaces import payload_path, remove_tree
+from tests.setup_support import PROJECT_ROOT as PROJECT_ROOT
+from tests.setup_support import project_scope as project_scope
 
 if TYPE_CHECKING:
-    from alphalattice.control.product_host.composition.research_workspace import (
-        ResearchWorkspaceManifest,
-    )
     from alphalattice.interface.local_application.client import LocalResearchClient
 
-PROJECT_ROOT: ContextVar[Path | None] = ContextVar("pytest_project_root", default=None)
 # The running test, set by the root conftest: the session seeds it copies read their market data
 # and Parquet in place unless it is marked private_data (it writes them, so it gets a copy).
 RUNNING_TEST: dict[str, object] = {"id": None, "private": False, "factory": None}
@@ -778,51 +774,6 @@ def admitted(workspace: Path) -> Path:
     named, root = str(named_workspace_id(workspace)), workspace.resolve()
     history.move_carried(root, named, input_check=carried_binding_checker(root))
     return workspace
-
-
-@contextmanager
-def project_scope(
-    root: Path, temporary_root: Path | None = None, *, host_reads: bool = True
-) -> Iterator[None]:
-    """Confine discovery; a guarded unit needs the context, never a Host read adapter."""
-    allowed = (temporary_root or PROJECT_ROOT.get() or root).resolve()
-    assert root.resolve().is_relative_to(allowed), "project_outside_test_root"
-    token = PROJECT_ROOT.set(allowed)
-    try:
-        if not host_reads:
-            yield
-            return
-        from alphalattice.control.product_host.composition import first_use_road
-
-        project, read = (
-            first_use_road.session_project,
-            first_use_road.read_research_workspace_manifest,
-        )
-
-        def scoped_project(start: Path, host: str | None) -> Path:
-            if start == Path.cwd() and not start.resolve().is_relative_to(
-                PROJECT_ROOT.get() or allowed
-            ):
-                start = root
-            found = Path(project(start, host))
-            assert found.resolve().is_relative_to(PROJECT_ROOT.get() or allowed), (
-                f"project_outside_test_root: {found}"
-            )
-            return found
-
-        def scoped_read(workspace: Path) -> ResearchWorkspaceManifest:
-            assert workspace.resolve().is_relative_to(PROJECT_ROOT.get() or allowed), (
-                f"project_outside_test_root: {workspace}"
-            )
-            return cast("ResearchWorkspaceManifest", read(workspace))
-
-        with (
-            patch.object(first_use_road, "session_project", scoped_project),
-            patch.object(first_use_road, "read_research_workspace_manifest", scoped_read),
-        ):
-            yield
-    finally:
-        PROJECT_ROOT.reset(token)
 
 
 # A fixture narrower than the session takes the temporary roots it made with it. A module's private

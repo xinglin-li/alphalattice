@@ -76,8 +76,8 @@ def host(tmp_path: Path, http_book: Any) -> Iterator[Any]:
     authority = build_authority(tmp_path=tmp_path, report=report, model_authority_admitted=False)
     now, started = [_NOW], []
 
-    def start() -> Any:
-        started.append(start_service(workspace, authority, tmp_path, clock=lambda: now[0]))
+    def start(spelling: Path = workspace) -> Any:
+        started.append(start_service(spelling, authority, tmp_path, clock=lambda: now[0]))
         started[-1].now = now
         return started[-1]
 
@@ -489,11 +489,18 @@ def test_a_bundle_the_road_prepares_opens_its_committee_thread_for_the_lead(
 
 
 @pytest.mark.proves("product_host.a_briefed_answer_is_held_until_its_carry_holds")
+@pytest.mark.parametrize("serve_linked", [True, False], ids=["serve-link", "submit-link"])
 def test_a_briefed_preparations_keyed_answer_is_held_never_admitted_and_refused_once_unheld(
-    host: Any, monkeypatch: pytest.MonkeyPatch
+    host: Any,
+    http_book: Any,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    serve_linked: bool,
 ) -> None:
     """A briefed preparation's brief is a part, so its member's keyed answer is held for the
     road to file and admits no analysis; once no road holds its folder, it is refused."""
+
     from alphalattice.control.product_host.composition.evidence_review_application import (
         EvidenceReviewApplication,
     )
@@ -505,7 +512,16 @@ def test_a_briefed_preparations_keyed_answer_is_held_never_admitted_and_refused_
     monkeypatch.setenv("ALPHALATTICE_SHELL", "posix")
     monkeypatch.setenv("CODEX_THREAD_ID", "lead-thread")
     monkeypatch.delenv("CLAUDE_CODE_SESSION_ID", raising=False)
-    service = host()
+    target, _ = http_book
+    link = tmp_path / "linked-workspace"
+    if os.name == "nt":
+        import _winapi
+
+        _winapi.CreateJunction(str(target), str(link))
+    else:
+        link.symlink_to(target, target_is_directory=True)
+    request_workspace = target if serve_linked else link
+    service = host(link if serve_linked else target)
     _sub_agents_read(service)
     declaration = {
         "title": "Review",
@@ -533,7 +549,31 @@ def test_a_briefed_preparations_keyed_answer_is_held_never_admitted_and_refused_
         patch.setattr(roads, "holding", lambda _folder: None)
         late = _member_submits(service, folder, "member-thread")
     assert late["failure_code"] == "agent_bundle.analyst_part_not_held", late
-    held = _member_submits(service, folder, "member-thread")
+    readme = (folder / "README.md").read_text("utf-8")
+    key = re.search(r"--key (\S+)", readme)
+    assert key is not None
+    monkeypatch.setenv("CODEX_THREAD_ID", "member-thread")
+    try:
+        held = _lead(
+            service,
+            capsys,
+            "--goal",
+            goal["goal_id"],
+            "bundle",
+            "submit",
+            "--dir",
+            str(folder),
+            "--file",
+            str(folder / "answer.json"),
+            "--key",
+            key[1].strip("`."),
+            workspace=request_workspace,
+        )
+    finally:
+        if link.is_junction():
+            link.rmdir()
+        else:
+            link.unlink()
     assert held["status"] == "ACCEPTED", held
     assert _received(service, answer["road_id"]) == 1
     published = service.review.artifacts.values(
@@ -1248,12 +1288,13 @@ def _lead(
     exits: int | None = 0,
     during: Any = None,
     view: str = "full",
+    workspace: Path | None = None,
 ) -> dict[str, Any]:
     """One command a lead with no history runs as the skill words it, through the real CLI and
     the Host's HTTP door, while the Host's own Tasks and wakes run, and `during` once it runs."""
     from alphalattice.interface.local_application.cli import main
 
-    line = ["--workspace", str(service.session.workspace), "--view", view, *words]
+    line = ["--workspace", str(workspace or service.session.workspace), "--view", view, *words]
     ended: list[int] = []
     worker = threading.Thread(target=lambda: ended.append(main(line, serve=lambda _: 99)))
     worker.start()

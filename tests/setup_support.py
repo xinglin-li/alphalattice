@@ -1,4 +1,4 @@
-"""A checkout whose first-use setup is done, as a test or a golden build states it."""
+"""First-use setup and confined workspace discovery for pytest and the QA Host."""
 
 from __future__ import annotations
 
@@ -7,8 +7,17 @@ import shutil
 import sys
 from collections.abc import Iterator
 from contextlib import ExitStack, contextmanager
+from contextvars import ContextVar
 from pathlib import Path
+from typing import TYPE_CHECKING, cast
 from unittest.mock import patch
+
+if TYPE_CHECKING:
+    from alphalattice.control.product_host.composition.research_workspace import (
+        ResearchWorkspaceManifest,
+    )
+
+PROJECT_ROOT: ContextVar[Path | None] = ContextVar("pytest_project_root", default=None)
 
 
 @contextmanager
@@ -34,3 +43,48 @@ def setup_done(root: Path) -> Iterator[dict[str, str]]:
         ):
             stack.enter_context(patch(target, lambda: True))
         yield env
+
+
+@contextmanager
+def project_scope(
+    root: Path, temporary_root: Path | None = None, *, host_reads: bool = True
+) -> Iterator[None]:
+    """Confine discovery; a guarded unit needs the context, never a Host read adapter."""
+    allowed = (temporary_root or PROJECT_ROOT.get() or root).resolve()
+    assert root.resolve().is_relative_to(allowed), "project_outside_test_root"
+    token = PROJECT_ROOT.set(allowed)
+    try:
+        if not host_reads:
+            yield
+            return
+        from alphalattice.control.product_host.composition import first_use_road
+
+        project, read = (
+            first_use_road.session_project,
+            first_use_road.read_research_workspace_manifest,
+        )
+
+        def scoped_project(start: Path, host: str | None) -> Path:
+            if start == Path.cwd() and not start.resolve().is_relative_to(
+                PROJECT_ROOT.get() or allowed
+            ):
+                start = root
+            found = Path(project(start, host))
+            assert found.resolve().is_relative_to(PROJECT_ROOT.get() or allowed), (
+                f"project_outside_test_root: {found}"
+            )
+            return found
+
+        def scoped_read(workspace: Path) -> ResearchWorkspaceManifest:
+            assert workspace.resolve().is_relative_to(PROJECT_ROOT.get() or allowed), (
+                f"project_outside_test_root: {workspace}"
+            )
+            return cast("ResearchWorkspaceManifest", read(workspace))
+
+        with (
+            patch.object(first_use_road, "session_project", scoped_project),
+            patch.object(first_use_road, "read_research_workspace_manifest", scoped_read),
+        ):
+            yield
+    finally:
+        PROJECT_ROOT.reset(token)
