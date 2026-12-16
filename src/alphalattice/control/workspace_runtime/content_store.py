@@ -40,6 +40,7 @@ from pydantic import BaseModel
 from alphalattice.capabilities.domain_contracts.bounded_memo import (
     BoundedMemo,
     open_stage_digests,
+    stage_digest,
     stage_digests,
 )
 from alphalattice.capabilities.domain_contracts.domain.errors import AlphaLatticeError
@@ -70,6 +71,7 @@ from alphalattice.control.workspace_runtime.verified_facts import (
 from alphalattice.kernel.execution import ExecutionStopped, execution_port
 from alphalattice.kernel.identity import (
     FileDigestTrust,
+    Stamp,
     blake3_filename,
     blake3_from_filename,
     change_xxh3_128_hex,
@@ -236,7 +238,12 @@ def verified_source_value[T](
     proof = _proof_kind(identity, sources)
     token = _VERIFIED_SOURCE_BUILD.set(True)
     try:
-        if proved is None and _proof_held(sources, proof):
+        stamps = (
+            tuple(cast(Stamp, fact[-2]) for fact in facts if fact is not None)
+            if _SOURCE_OBSERVATIONS.get() is None
+            else None
+        )
+        if proved is None and _proof_held(sources, proof, stamps):
             if settled:
                 _remember_process_value(key, None, 0)
             return cast(T, None)
@@ -304,16 +311,22 @@ _PROVED = "proved"
 
 def _proof_kind(identity: tuple[object, ...], sources: tuple[Path, ...]) -> str:
     """The file-fact kind of a source proof: its owner's identity and each source's place in it."""
-    named = repr((identity, tuple(path.name for path in sources))).encode("utf-8")
-    return "source-proof-v1:" + change_xxh3_128_hex(named)
+    named = bytearray(repr((identity, tuple(path.name for path in sources))), "utf-8")
+    return "source-proof-v1:" + stage_digest(
+        ("source-proof-kind-v1", identity[:1]), named, change_xxh3_128_hex, retain_wire=True
+    )
 
 
-def _proof_held(sources: tuple[Path, ...], proof: str) -> bool:
+def _proof_held(
+    sources: tuple[Path, ...], proof: str, stamps: tuple[Stamp | None, ...] | None = None
+) -> bool:
     """Whether every source's settled, trusted digest carries this proof; a source whose recorded
     digest carries none answers before it is stamped."""
+    observed = (None,) * len(sources) if stamps is None else stamps
     return all(
-        held_digest(path, holding=functools.partial(_proof_on, path, proof)) is not None
-        for path in sources
+        held_digest(path, holding=functools.partial(_proof_on, path, proof), observed=stamp)
+        is not None
+        for path, stamp in zip(sources, observed, strict=True)
     )
 
 

@@ -26,7 +26,7 @@ from typing import TYPE_CHECKING, Any, Final, cast
 from uuid import UUID
 
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
-from alphalattice.capabilities.domain_contracts.project_layout import bundle_tool_command
+from alphalattice.capabilities.domain_contracts.project_layout import bundle_route_command
 from alphalattice.control.data_platform.data_decision_rule import KeptListing, KeptObservations
 from alphalattice.control.product_host.composition.committee_answer import (
     answer_replay,
@@ -2269,7 +2269,7 @@ def pm_citations(floor: Floor) -> dict[str, list[dict[str, str]]]:
 def pm_route(floor: Floor) -> tuple[str, ...]:
     """The PM's own keyed route, returned with its key: nothing is read from source."""
     task, key = floor.opened["update_task_id"], floor.key("PM")
-    launch = join(list(bundle_tool_command()), shell())
+    launch = join(list(bundle_route_command()), shell())
     send = f"`{launch} committee submit --update {task} --role PM --key {key} --file "
     send += "<message.yaml>`"
     return (

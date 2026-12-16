@@ -48,6 +48,7 @@ from alphalattice.control.workspace_runtime.content_store import (
 from alphalattice.control.workspace_runtime.database import open_workspace_database
 from alphalattice.control.workspace_runtime.mutation_gate import WorkspaceMutationGate
 from alphalattice.control.workspace_runtime.verified_facts import (
+    carry_sealed_file_digest,
     file_fact,
     full_proof,
     published_body,
@@ -543,6 +544,10 @@ def read_factor_bundle(
     inputs = _inputs_root(workspace, binding_hash)
     root = confined(inputs, blake3_filename(binding_hash))
     manifest = confined(root, "manifest.json")
+    index_path = _reported_path(root / "source" / "market-data.duckdb")
+    if verify:
+        # A fresh admission of this input supersedes anything already carried within the stage.
+        carry_sealed_file_digest(index_path, None)
 
     def _manifest() -> tuple[bytes, FactorInputBundle]:
         # The bytes the bundle is validated from are the bytes handed back for the input door's
@@ -603,6 +608,8 @@ def read_factor_bundle(
             lambda: _verify_sealed_files(bundle, targets, database),
             nbytes=0,
         )
+        if bundle.market_index_hash is not None:
+            carry_sealed_file_digest(index_path, dict(bundle.files)["market-data.duckdb"])
     return bundle
 
 

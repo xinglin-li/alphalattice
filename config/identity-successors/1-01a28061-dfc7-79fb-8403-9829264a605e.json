@@ -1,0 +1,41 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "product_host.conditional_decision_advancement",
+   "predecessor": "blake3:51afad5f78a4b0b3046a4fd4017907c335fe7b100b467804a80372b5a6e2a28a",
+   "successor": "blake3:51108e71af1193f16427ef40e4ca8d93b7c96eb5ebb962d863a5afcd1672ac22",
+   "change": "Reuse verified research inputs and installed launchers",
+   "reason": "Equal values: both development replays with proof read ALL EQUAL for 47,380 records, 11 listings and the keyed file seals before the review repair; the repair changes only when a launcher verification is reused within one response (it now consults the native file stamp first), so no stored value moves; the five roles moved only through their source fingerprint. (carried across composition on db3c52c2f43111c6d2c094b95f9d399129874984)"
+  },
+  {
+   "role": "product_host.portfolio_updates",
+   "predecessor": "blake3:21110c8b0e75ce3af62befdb34c0161e0d0da594327dc701f1ab5694551c5726",
+   "successor": "blake3:ccab0173cd0c2432abfe498eb3e30eed8594b1c26cc5bdc838d9f947e554da13",
+   "change": "Reuse verified research inputs and installed launchers",
+   "reason": "Equal values: both development replays with proof read ALL EQUAL for 47,380 records, 11 listings and the keyed file seals before the review repair; the repair changes only when a launcher verification is reused within one response (it now consults the native file stamp first), so no stored value moves; the five roles moved only through their source fingerprint. (carried across composition on db3c52c2f43111c6d2c094b95f9d399129874984)"
+  },
+  {
+   "role": "product_host.research_input_materializer",
+   "predecessor": "blake3:652debf8a5dbf842f36dd9ae76f05968789566039eb784597c8bf16574b69f45",
+   "successor": "blake3:5d3d43369c2364a352e1195f8ea872d6c2623dbbbf1a71daea0d9de907819695",
+   "change": "Reuse verified research inputs and installed launchers",
+   "reason": "Equal values: both development replays with proof read ALL EQUAL for 47,380 records, 11 listings and the keyed file seals before the review repair; the repair changes only when a launcher verification is reused within one response (it now consults the native file stamp first), so no stored value moves; the five roles moved only through their source fingerprint. (carried across composition on db3c52c2f43111c6d2c094b95f9d399129874984)"
+  },
+  {
+   "role": "product_host.strategy_calibration",
+   "predecessor": "blake3:99d057e5802f19dde27d3866b80022c6f0f1ffd5cd20b94ec63aae90c7ab1783",
+   "successor": "blake3:5d3ed916c72932e18da7d7dbff6dcb072c0ed0df76f5c452fe2492bfa5837da3",
+   "change": "Reuse verified research inputs and installed launchers",
+   "reason": "Equal values: both development replays with proof read ALL EQUAL for 47,380 records, 11 listings and the keyed file seals before the review repair; the repair changes only when a launcher verification is reused within one response (it now consults the native file stamp first), so no stored value moves; the five roles moved only through their source fingerprint. (carried across composition on db3c52c2f43111c6d2c094b95f9d399129874984)"
+  },
+  {
+   "role": "product_host.workspace_preparation",
+   "predecessor": "blake3:2ec08427d834236afac99e23cf27566b7a9fc8c0b083284d4be8b769d101c437",
+   "successor": "blake3:edb1b3efd2eea1ea57251fa654f633f2f50cfb5dd85530c1af4cb3fd7c1c62d4",
+   "change": "Reuse verified research inputs and installed launchers",
+   "reason": "Equal values: both development replays with proof read ALL EQUAL for 47,380 records, 11 listings and the keyed file seals before the review repair; the repair changes only when a launcher verification is reused within one response (it now consults the native file stamp first), so no stored value moves; the five roles moved only through their source fingerprint. (carried across composition on db3c52c2f43111c6d2c094b95f9d399129874984)"
+  }
+ ]
+}

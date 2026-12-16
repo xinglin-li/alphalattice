@@ -11,6 +11,7 @@ import shutil
 import sys
 from collections.abc import Mapping, Sequence
 from contextvars import ContextVar
+from dataclasses import dataclass
 from pathlib import Path, PurePosixPath, PureWindowsPath
 from sysconfig import get_path
 from typing import Any, Final
@@ -41,7 +42,18 @@ from alphalattice.kernel.config import DATA_ROOT_ENV, Change, data_root, declare
 from alphalattice.kernel.config import current as process_config
 from alphalattice.kernel.identity import verified_install_file
 
-RELEASE_ROUTE_COMMANDS: ContextVar[bool] = ContextVar("release_route_commands", default=False)
+
+@dataclass(slots=True)
+class ResponseCommands:
+    """The command prefix carried between the formatters for one served response."""
+
+    agent: bool
+    launcher: tuple[str, ...] | None = None
+
+
+RELEASE_ROUTE_COMMANDS: ContextVar[ResponseCommands | None] = ContextVar(
+    "release_route_commands", default=None
+)
 """Agent requests served by the Host receive routes from its own installation."""
 LAUNCH_SETTING: Final = "ALPHALATTICE_LAUNCH"
 INSTALLATION_SETTING: Final = "ALPHALATTICE_INSTALLATION"
@@ -402,8 +414,9 @@ def command_prefix(
     carries. A bundled action uses the same installed tool as its role's permission."""
     if portable:
         return ("alphalattice",)
-    if action or RELEASE_ROUTE_COMMANDS.get():
-        return (*bundle_tool_command(), *action)
+    response = RELEASE_ROUTE_COMMANDS.get()
+    if action or (response is not None and response.agent):
+        return (*bundle_route_command(), *action)
     values = process_config().public if environment is None else environment
     search = None if environment is None else environment.get("PATH")
     forwarded = None if environment is None else _forwarded_launch(values.get(LAUNCH_SETTING))
@@ -423,6 +436,16 @@ class BundleLauncherUnavailable(ValueError):
         super().__init__("local_client.bundle_launcher_unavailable")
         self.launcher = launcher
         self.reason = reason
+
+
+def bundle_route_command() -> tuple[str, ...]:
+    """Format bundled routes with the launcher already verified for this response."""
+    response = RELEASE_ROUTE_COMMANDS.get()
+    if response is None:
+        return bundle_tool_command()
+    if response.launcher is None:
+        response.launcher = bundle_tool_command()
+    return response.launcher
 
 
 def bundle_tool_command() -> tuple[str, ...]:

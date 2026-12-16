@@ -305,7 +305,7 @@ def test_bundle_routes_use_the_serving_installations_launcher(tmp_path, monkeypa
                 command_prefix(action=action)
             return
         assert command_prefix(action=action) == (str(release), *action)
-        token = layout.RELEASE_ROUTE_COMMANDS.set(True)
+        token = layout.RELEASE_ROUTE_COMMANDS.set(layout.ResponseCommands(agent=True))
         try:
             assert command_prefix(environment={"PATH": str(tools)}) == (str(release),)
         finally:

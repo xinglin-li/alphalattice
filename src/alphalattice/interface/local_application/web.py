@@ -61,6 +61,7 @@ from urllib.parse import parse_qs, urlencode, urlsplit
 from alphalattice.capabilities.domain_contracts import telemetry_names as telemetry
 from alphalattice.capabilities.domain_contracts.project_layout import (
     RELEASE_ROUTE_COMMANDS,
+    ResponseCommands,
     command_prefix,
 )
 from alphalattice.interface.local_application.call_span import (
@@ -747,7 +748,9 @@ class LocalWebApplication:
         scope = REQUEST_PROVENANCE.set(admitted.provenance)
         called = REQUEST_CALL.set(admitted.call)
         route_commands = RELEASE_ROUTE_COMMANDS.set(
-            admitted.provenance is not None and admitted.provenance.vendor is not None
+            ResponseCommands(
+                agent=admitted.provenance is not None and admitted.provenance.vendor is not None
+            )
         )
         notice = BINDING_NOTICE.set(None)
         wake_fields: dict[str, object] = {}

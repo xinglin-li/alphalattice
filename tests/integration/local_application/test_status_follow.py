@@ -3127,6 +3127,47 @@ def _exercise_first_use_launcher(
         setup = answer["first_use"]["setup"]
         if state == "release":
             assert setup["installed_leg"]["command_prefix"] == [str(launcher)]
+            if host_name == "codex":
+                from alphalattice.capabilities.domain_contracts.bounded_memo import stage_digests
+                from alphalattice.interface.local_application import web
+                from alphalattice.kernel.identity import file_facts
+
+                stamp = file_facts.file_stamp
+                observed = []
+
+                def count(target):
+                    observed.append(target)
+                    return stamp(target)
+
+                monkeypatch.setattr(file_facts, "file_stamp", count)
+                application = web.LocalWebApplication()
+
+                def format_answer(_query, _payload):
+                    action = ("bundle", "submit")
+                    assert command_prefix() == (str(launcher),)
+                    assert command_prefix(action=action) == (str(launcher), *action)
+                    assert observed == [launcher]
+                    lstat = Path.lstat
+                    visible = launcher.lstat()
+                    launcher.write_bytes(b"!" + expected[1:])
+                    os.utime(launcher, ns=(visible.st_atime_ns, visible.st_mtime_ns))
+                    # Windows path metadata can still show the same creation time.
+                    with monkeypatch.context() as storage:
+                        storage.setattr(
+                            Path, "lstat", lambda path: visible if path == launcher else lstat(path)
+                        )
+                        with pytest.raises(project_layout.BundleLauncherUnavailable) as refused:
+                            project_layout.bundle_tool_command()
+                    assert refused.value.reason == "LAUNCHER_MISMATCH"
+                    assert observed == [launcher, launcher]
+                    return {"status": "READY"}
+
+                route = web.Route("GET", "/launcher-proof", format_answer, traced=False)
+                admitted = web.AdmittedRequest(
+                    route, None, {}, 0, False, provenance=web.RequestProvenance(vendor=host_name)
+                )
+                with stage_digests():
+                    assert application.dispatch(admitted, b"").status == 200
         else:
             assert "installed_leg" not in setup
         return

@@ -97,11 +97,16 @@ def handle_stamp(handle: BinaryIO) -> tuple[int, int, int, int, int]:
 
 
 def verified_install_file(path: Path, checksum: str, size: int) -> bool:
-    """Match a regular file against its installation record's SHA-256 and refuse symlinks."""
-    if path.is_symlink() or not path.is_file():
+    """Match a regular file against RECORD using the current native change stamp."""
+    try:
+        current = path.lstat()
+    except (FileNotFoundError, NotADirectoryError):
         return False
+    if not S_ISREG(current.st_mode) or current.st_size != size:
+        return False
+    observed = (current.st_dev, current.st_ino, current.st_size, current.st_mtime_ns)
     stamp = file_stamp(path)
-    return stamp[1] != 0 and stamp[2] == size and _matches_install_file(path, stamp, checksum)
+    return bool(stamp[1] and stamp[:4] == observed and _matches_install_file(path, stamp, checksum))
 
 
 @lru_cache(maxsize=1)
@@ -657,6 +662,7 @@ class FileDigestTrust:
         whole_file: bool = False,
         holding: Callable[[str], bool] | None = None,
         handle: BinaryIO | None = None,
+        observed: Stamp | None = None,
     ) -> str | None:
         """The recorded digest while its stamp holds and is settled, else None: never a hash.
 
@@ -664,12 +670,13 @@ class FileDigestTrust:
         also record its format-specific identity through `sealed`.
         `holding` is asked of the recorded digest before the file is stamped, so a digest it
         refuses, like a file the record names nothing for, answers without a stamp. With
-        `handle`, the stamp is read off the file the caller holds open, never off the path."""
+        `handle`, the stamp is read off the file the caller holds open, never off the path.
+        `observed` carries the exact stamp the caller already read for this check."""
         held = self._entry(path, whole_file=whole_file, holding=holding)
         if held is None:
             return None
         try:
-            stamp = self._observed_stamp(path, handle)
+            stamp = observed if observed is not None else self._observed_stamp(path, handle)
         except OSError:
             return None
         if held.stamp != stamp or not self._settled(stamp):

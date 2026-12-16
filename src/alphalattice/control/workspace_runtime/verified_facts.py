@@ -49,7 +49,11 @@ from uuid import uuid4
 
 import duckdb
 
-from alphalattice.capabilities.domain_contracts.bounded_memo import FULL_PROOF, BoundedMemo
+from alphalattice.capabilities.domain_contracts.bounded_memo import (
+    FULL_PROOF,
+    BoundedMemo,
+    open_stage_digests,
+)
 from alphalattice.capabilities.domain_contracts.domain.errors import (
     WorkspaceConflictError,
     WorkspaceSecurityError,
@@ -428,15 +432,53 @@ def _keep_data_root(absolute: Path) -> None:
 
 
 def held_digest(
-    path: Path, *, holding: Callable[[str], bool] | None = None, whole_file: bool = False
+    path: Path,
+    *,
+    holding: Callable[[str], bool] | None = None,
+    whole_file: bool = False,
+    observed: Stamp | None = None,
 ) -> str | None:
     """The digest the trust record holds for `path` while its stamp holds and is settled, of
     either the digest of its raw bytes or its writer's artifact identity. Never a hash.
     A recorded digest that `holding` refuses answers None before the file is stamped.
-    A caller asking for the digest of the whole file accepts only a raw proof."""
+    A caller asking for the digest of the whole file accepts only a raw proof.
+    `observed` is the stamp already read for this check."""
     if full_proof():
         return None
-    return _DIGEST_TRUST.held(path, holding=holding, whole_file=whole_file)
+    return _DIGEST_TRUST.held(path, holding=holding, whole_file=whole_file, observed=observed)
+
+
+def carry_sealed_file_digest(path: Path, digest: str | None) -> None:
+    """Pass an admitted immutable file's raw proof to its stage's internal readers."""
+    stage = open_stage_digests()
+    if stage is not None:
+        key = _sealed_file_slot(path)
+        if digest is None:
+            stage.pop(key, None)
+        elif not full_proof() and file_trust():
+            stage[key] = (path, digest)
+
+
+def _sealed_file_slot(path: Path) -> tuple[object, ...]:
+    return ("sealed-file-digest", os.path.normcase(os.path.abspath(path)))
+
+
+def stage_sealed_file_fact(path: Path, kind: str) -> str | None:
+    """Read an immutable input's fact under its raw seal, once per stage observation.
+
+    Without a usable seal, all reads in this stage use the existing unsealed path.
+    A fresh input admission discards that observation and can carry its new proof.
+    """
+    stage = open_stage_digests() if file_trust() and not full_proof() else None
+    key = _sealed_file_slot(path)
+    held = stage.get(key) if stage is not None else None
+    if held is None:
+        digest = held_digest(path, whole_file=True)
+        if stage is not None:
+            stage[key] = (path, digest or "")
+    else:
+        digest = held[1]
+    return file_fact(path, kind, _content=digest) if digest else None
 
 
 def named_digest(path: Path, observed: os.stat_result) -> str | None:
