@@ -5488,6 +5488,12 @@
       "layer": "unit",
       "seconds": 1
     },
+    "testing.host_census_records_activation_follow": {
+      "description": "The Host lifecycle census follows a pending strategy activation to its own result and keeps both timed replies before waiting for its dated update.",
+      "owner": "devtools.testing",
+      "layer": "unit",
+      "seconds": 1
+    },
     "testing.host_census_unproved_kill_leaves_the_run_incomplete": {
       "description": "A fault before the killed Host's pre-teardown reading leaves the census run incomplete by name, never complete.",
       "owner": "devtools.testing",
