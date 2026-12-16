@@ -3211,7 +3211,8 @@ class WorkspaceMaintenanceCoordinator:
                     observed_at=observed_at,
                 )
             record = self.market_data.readiness.load(manifest.profile.market_profile_id)
-            if record is not None:
+            # A resumed cycle can catch up to a manifest another cycle already prepared.
+            if record is not None and record.active_manifest_revision != manifest.revision_sha256:
                 self.mutation_gate.run(
                     self.market_data.readiness.save,
                     market_profile_id=manifest.profile.market_profile_id,

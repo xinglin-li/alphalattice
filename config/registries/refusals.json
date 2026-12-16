@@ -18939,6 +18939,16 @@
 "owner": "task_control",
 "category": "ABORTED"
 },
+"task_control.supersession_requires_blocked_task": {
+"owner": "task_control",
+"category": "FAILED_PRECONDITION",
+"classification_note": "The replacement can retire only a stopped Task of the same kind. Read the Task before submitting its replacement."
+},
+"task_control.supersession_version_stale": {
+"owner": "task_control",
+"category": "ABORTED",
+"classification_note": "The Task changed before its replacement was admitted. Read its current state before submitting again."
+},
 "task_control.task_not_found": {
 "owner": "task_control",
 "category": "NOT_FOUND"

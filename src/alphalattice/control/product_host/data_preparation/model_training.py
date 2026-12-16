@@ -26,6 +26,7 @@ from alphalattice.control.product_host.composition.research_workspace import (
     update_research_workspace_manifest,
 )
 from alphalattice.control.product_host.research_authoring.factor_inputs import (
+    PROFILE,
     factor_input_paths,
     read_factor_bundle,
 )
@@ -57,6 +58,7 @@ from alphalattice.control.task_control.runner import (
 )
 from alphalattice.control.workspace_runtime.artifacts import ArtifactResolver
 from alphalattice.foundation.feature_engine.panels.reader import FeaturePanelReader
+from alphalattice.foundation.market_data_ops.storage.duckdb import MarketDataRepository
 from alphalattice.interface.local_application.dispatcher import (
     CommandAdmission,
     LocalBackgroundDispatcher,
@@ -88,11 +90,23 @@ TASK_KIND = "model_training_input_preparation"
 STAGES = ("prepare_component_training_inputs", "bind_research_training_sources")
 RECEIPTS = "lifecycle-input-preparations"
 PUBLICATIONS = "lifecycle-input-publications"
+_PINNED_INPUT_NOT_READY = "strategy_score.workspace_inputs_not_ready"
+_SUPERSEDED = "TASK_SUPERSEDED:"
 
 
 IMPLEMENTATION_ROLE = "product_host.research_component_training_input"
 """The role a move of this implementation is recorded under in `config/identity-successors/`,
 so a plan sealed under its predecessor stays current (LAWS.md ID1)."""
+
+
+def pinned_to_unready_anchor(task: TaskRecord, binding_hash: str) -> bool:
+    """Whether a stopped training Task is pinned to the anchor being repaired."""
+    return (
+        task.task_kind == TASK_KIND
+        and task.lifecycle is TaskLifecycle.BLOCKED
+        and task.failure_code == _PINNED_INPUT_NOT_READY
+        and task.input.payload["plan"]["input_binding_hash"] == binding_hash
+    )
 
 
 def _implementation() -> str:
@@ -403,7 +417,7 @@ class ModelTrainingInputApplication:
             "model_lifecycle": plan.model_lifecycle,
         }
 
-    def _require(self, plan: ModelTrainingInputPlan) -> None:
+    def _require(self, plan: ModelTrainingInputPlan) -> ResearchWorkspaceManifest:
 
         current = read_research_workspace_manifest(self.session.workspace)
         if plan.workspace_id != current.workspace_id or not is_current(
@@ -414,6 +428,7 @@ class ModelTrainingInputApplication:
         # plan it published under still applies.
         if manifest_fields_hash(current, PLAN_FIELDS) != plan.workspace_manifest_hash:
             raise ValueError("model_training.configuration_changed")
+        return current
 
     def _publication(self, plan_hash: str) -> ModelTrainingInputPublication | None:
         matches = []
@@ -489,11 +504,18 @@ class ModelTrainingInputApplication:
                 for task in self.session.task_control_registry.tasks()
                 if task.task_kind == TASK_KIND
                 and self._of(task).plan_hash == plan_hash
-                and task.lifecycle is not TaskLifecycle.CANCELLED
+                and (
+                    task.lifecycle is not TaskLifecycle.CANCELLED
+                    or (task.failure_code or "").startswith(_SUPERSEDED)
+                )
             ),
             None,
         )
         if existing is not None:
+            if existing.failure_code == _PINNED_INPUT_NOT_READY or (
+                existing.failure_code or ""
+            ).startswith(_SUPERSEDED):
+                return self.readback(existing.task_id)
             if existing.lifecycle is TaskLifecycle.SUCCEEDED:
                 for binding in self._preparation(existing).bindings:
                     resolve_workspace_model_lifecycle(
@@ -551,20 +573,31 @@ class ModelTrainingInputApplication:
             ValueError: Plan/input/cleanup is invalid or another task must finish or recover.
         """
         with self.session.mutation_gate.hold():
-            self._require(plan)
+            manifest = self._require(plan)
             require_no_pending_cleanup(self.session.workspace)
             read_factor_bundle(self.session.workspace, plan.input_binding_hash)
             envelope, goal, workflow = _task_contract(plan, caller)
             registry = self.session.task_control_registry
+            replaced = []
             for existing in registry.tasks():
-                if (
-                    existing.task_kind == TASK_KIND
-                    and self._of(existing).plan_hash == plan.plan_hash
-                    and existing.lifecycle is not TaskLifecycle.CANCELLED
-                ):
-                    return CommandAdmission(
-                        task_id=existing.task_id, lifecycle=existing.lifecycle.value
-                    )
+                if existing.task_kind == TASK_KIND:
+                    previous = self._of(existing)
+                    if (
+                        previous.plan_hash == plan.plan_hash
+                        and existing.lifecycle is not TaskLifecycle.CANCELLED
+                    ):
+                        return CommandAdmission(
+                            task_id=existing.task_id, lifecycle=existing.lifecycle.value
+                        )
+                    if (
+                        existing.lifecycle is TaskLifecycle.BLOCKED
+                        and existing.failure_code == _PINNED_INPUT_NOT_READY
+                        and previous.input_id == plan.input_id
+                        and previous.component_ids == plan.component_ids
+                        and previous.model_lifecycle == plan.model_lifecycle
+                        and previous.input_binding_hash != plan.input_binding_hash
+                    ):
+                        replaced.append(existing)
                 if existing.lifecycle not in {
                     TaskLifecycle.SUCCEEDED,
                     TaskLifecycle.BLOCKED,
@@ -573,8 +606,24 @@ class ModelTrainingInputApplication:
                     raise ValueError(
                         f"model_training.finish_or_recover_existing_task:{existing.task_id}"
                     )
+            if replaced:
+                anchor = any(
+                    binding.input_id == plan.input_id
+                    and binding.binding_hash == plan.input_binding_hash
+                    for binding in manifest.experiment_inputs or ()
+                )
+                if anchor:
+                    root, _ = factor_input_paths(self.session.workspace, plan.input_binding_hash)
+                    readiness = MarketDataRepository(root).readiness.load(PROFILE)
+                    anchor = readiness is not None and readiness.status == "RESEARCH_READY"
+                if not anchor:
+                    replaced.clear()
             task = registry.admit(
-                input_envelope=envelope, goal=goal, plan=workflow, observed_at=self.clock()
+                input_envelope=envelope,
+                goal=goal,
+                plan=workflow,
+                observed_at=self.clock(),
+                supersede_blocked=tuple(replaced),
             ).record
             return CommandAdmission(task_id=task.task_id, lifecycle=task.lifecycle.value)
 
@@ -817,6 +866,18 @@ class ModelTrainingInputApplication:
 
         task = self.session.task_control_registry.task(task_id)
         plan = self._of(task)
+        code = task.failure_code or ""
+        if code.startswith(_SUPERSEDED):
+            successor = code.removeprefix(_SUPERSEDED)
+            return {
+                "status": "SUPERSEDED",
+                "lifecycle": task.lifecycle.value,
+                "task_id": str(task_id),
+                "failure_code": code,
+                "input_binding_hash": plan.input_binding_hash,
+                "superseded_by_task_id": successor,
+                "next_requests": {"successor": {"operation": "STATUS", "task_id": successor}},
+            }
         publication = self._publication(plan.plan_hash)
         if task.lifecycle is TaskLifecycle.SUCCEEDED and publication is None:
             raise ValueError("model_training.publication_missing")

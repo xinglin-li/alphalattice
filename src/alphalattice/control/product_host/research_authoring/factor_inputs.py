@@ -973,6 +973,7 @@ def publish_prepared_factor_inputs(
         gate=session.mutation_gate,
         bind_configuration=bind_configuration,
         claim=claim,
+        require_research_ready=bind_configuration,
     )
 
 
@@ -987,6 +988,7 @@ def _bind_factor_inputs(
     gate: WorkspaceMutationGate,
     bind_configuration: bool = True,
     claim: Callable[[ResearchWorkspaceManifest], None] | None = None,
+    require_research_ready: bool = False,
 ) -> ResearchWorkspaceExperimentInput:
 
     from ....foundation.causal_outcomes.selection.listing_set import (  # lazy: not at start
@@ -1120,6 +1122,7 @@ def _bind_factor_inputs(
             index_seal=index_seal,
             include_alpha_handoff=include_alpha_handoff,
             has_logical_files=bool(logical_files),
+            require_research_ready=require_research_ready,
             gate=gate,
             bind_configuration=bind_configuration,
             claim=claim,
@@ -1145,6 +1148,7 @@ def _seal_factor_inputs(
     index_seal: str | None,
     include_alpha_handoff: bool,
     has_logical_files: bool,
+    require_research_ready: bool,
     gate: WorkspaceMutationGate,
     bind_configuration: bool,
     claim: Callable[[ResearchWorkspaceManifest], None] | None,
@@ -1169,8 +1173,18 @@ def _seal_factor_inputs(
     ordered = tuple(dict.fromkeys(sources.values()))
     with storage.outside(*ordered):
         source_proofs = _read_file_proofs(ordered)
-        if not _file_proofs_match_paths({index: source_proofs[index]}):
+        if not require_research_ready and not _file_proofs_match_paths(
+            {index: source_proofs[index]}
+        ):
             raise AuthoringError("research_experiment.input_file_replaced_during_verification")
+    if require_research_ready:
+        record = MarketDataRepository(index.parent).readiness.load(PROFILE)
+        status = "UNKNOWN" if record is None else record.status
+        if status != "RESEARCH_READY":
+            raise AuthoringError(f"research_input.qualified_data_update_required:{status}")
+        with storage.outside(index):
+            if not _file_proofs_match_paths({index: source_proofs[index]}):
+                raise AuthoringError("research_experiment.input_file_replaced_during_verification")
     source_digests = _proved_digests(source_proofs)
     files = tuple(sorted((name, source_digests[path]) for name, path in sources.items()))
     database_hash = source_digests[index]

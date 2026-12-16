@@ -765,6 +765,8 @@ def test_registry_enforces_one_active_one_queued_and_safe_cancel(tmp_path: Path)
         plan=second[2],
         observed_at=now + timedelta(seconds=2),
     ).record
+    assert registry.pending_task_for_kind(first[0].task_kind) == started[0]
+    assert registry.pending_task_for_kind("unrelated") is None
     third = task_contract(salt="third")
     with pytest.raises(TaskQueueFull, match=r"queue_full:.*wait.*finish"):
         registry.admit(

@@ -45,6 +45,7 @@ SQLITE_READERS = {
                 "has_tasks.count",
                 "record_admission_subject.operation",
                 "request_cancel.operation",
+                "pending_task_for_kind.select",
                 "submitted_by.read",
                 "turn_stamp.operation",
                 "verify_work_item.operation",

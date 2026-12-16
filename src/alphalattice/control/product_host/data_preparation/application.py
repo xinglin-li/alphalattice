@@ -68,12 +68,14 @@ from alphalattice.control.product_host.composition.research_workspace import (
 )
 from alphalattice.control.product_host.composition.workspace import WorkspaceRuntime
 from alphalattice.control.product_host.maintenance.data_update import (
+    DATA_UPDATE_TASK_KIND,
     PROFILE,
     PreparationInputAfterDate,
     installed_data_update_binding,
     read_workspace_inputs,
 )
 from alphalattice.control.product_host.research_authoring.factor_inputs import (
+    factor_input_paths,
     factor_template,
     factor_workflow,
     normalize_factor_document,
@@ -1021,11 +1023,21 @@ class WorkspacePreparationApplication:
             if (refused := self.replan_refusal(recovery)) is not None:
                 raise ValueError(refused)
         manifest = read_research_workspace_manifest(self.session.workspace)
-        if manifest.experiment_inputs:
+        if manifest.experiment_inputs and self._unready_anchor(manifest) is None:
             return {
                 **self.readback(),
                 "status": "ALREADY_PREPARED",
                 "next_action": research_next(manifest)[0],
+            }
+        producer = self.session.task_control_registry.pending_task_for_kind(DATA_UPDATE_TASK_KIND)
+        if producer is not None:
+            task_id = str(producer.task_id)
+            return {
+                "status": "ADMITTED",
+                "task_id": task_id,
+                "lifecycle": producer.lifecycle.value,
+                "next_action": "STATUS",
+                "next_requests": {"producer": {"operation": "STATUS", "task_id": task_id}},
             }
         tasks = self.tasks()
         superseded = superseded_preparations(self.session.task_control_registry, tasks)
@@ -1419,11 +1431,20 @@ class WorkspacePreparationApplication:
             resume = plan.predecessor_task_id
             if plan.existing_inputs is None:
                 self._sources_allowed()
-            self._require(plan)
+            current = self._require(plan)
+            anchor = self._unready_anchor(plan.workspace_manifest)
+            if anchor is not None and not any(
+                entry.input_id == "factor-development" and entry.binding_hash == anchor
+                for entry in current.experiment_inputs or ()
+            ):
+                raise ValueError("workspace_preparation.preview_stale")
+            from .model_training import pinned_to_unready_anchor  # lazy: admission
+
             for t in self.session.task_control_registry.tasks():
                 if (
                     t.lifecycle not in {TaskLifecycle.SUCCEEDED, TaskLifecycle.CANCELLED}
                     and t.task_id != plan.predecessor_task_id
+                    and (anchor is None or not pinned_to_unready_anchor(t, anchor))
                     and str(t.task_id)
                     not in {v.input.payload.get("source_task_id") for v in self.tasks()}
                 ):
@@ -1483,7 +1504,27 @@ class WorkspacePreparationApplication:
             ).record
             return CommandAdmission(task_id=task.task_id, lifecycle=task.lifecycle.value)
 
-    def _require(self, plan: WorkspacePreparationPlan) -> None:
+    def _unready_anchor(self, manifest: ResearchWorkspaceManifest) -> str | None:
+        """Identify a first-use anchor whose own sealed readiness needs replacement."""
+        if manifest.data_update is None:
+            return None
+        anchor = next(
+            (
+                item
+                for item in manifest.experiment_inputs or ()
+                if item.input_id == "factor-development"
+            ),
+            None,
+        )
+        if anchor is None:
+            return None
+        source, _ = factor_input_paths(self.session.workspace, anchor.binding_hash)
+        record = MarketDataRepository(source).readiness.load(manifest.data_update.market_profile_id)
+        if record is None:
+            raise ValueError("research_input.qualified_data_update_required:UNKNOWN")
+        return None if record.status == "RESEARCH_READY" else anchor.binding_hash
+
+    def _require(self, plan: WorkspacePreparationPlan) -> ResearchWorkspaceManifest:
 
         through = cutoff.date() if (cutoff := plan.information_cutoff_at) else None
         current = read_research_workspace_manifest(self.session.workspace)
@@ -1507,6 +1548,7 @@ class WorkspacePreparationApplication:
             != plan.existing_inputs
         ):
             raise ValueError("workspace_preparation.local_inputs_changed_new_scope_required")
+        return current
 
     def _stored_plan(self, task: TaskRecord) -> WorkspacePreparationPlan:
         if task.task_kind != TASK_KIND:

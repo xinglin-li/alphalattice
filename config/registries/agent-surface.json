@@ -64056,6 +64056,8 @@
     "refusal:task_control.registry_database_not_canonical": {},
     "refusal:task_control.runtime_retirement_conflict": {},
     "refusal:task_control.start_version_stale": {},
+    "refusal:task_control.supersession_requires_blocked_task": {},
+    "refusal:task_control.supersession_version_stale": {},
     "refusal:task_control.task_not_found": {},
     "refusal:task_control.tasks_running_invalid": {},
     "refusal:task_control.tasks_waiting_invalid": {},

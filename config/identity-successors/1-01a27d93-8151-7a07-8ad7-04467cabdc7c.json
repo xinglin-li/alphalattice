@@ -1,0 +1,27 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "product_host.research_component_training_input",
+   "predecessor": "blake3:c19c051eaa61dd38c4814e7ba661821733dd77a67327667d0330c49ce8a8bef1",
+   "successor": "blake3:d3d6167058eac0b87585e04da3c5dea63b71739bfc0eebd8cd8b221d8dbbd537",
+   "change": "First use waits for research readiness before saving its inputs",
+   "reason": "Equal values: the development replay on clean trees reads ALL EQUAL for 47,380 records, 11 listing families and the keyed file seals against the development head; first use and the next day both complete; the three roles now seal research inputs only after readiness and follow the running data update to its end, so a normal first use stores the same values and only the race that sealed an unready anchor changes."
+  },
+  {
+   "role": "product_host.research_input_materializer",
+   "predecessor": "blake3:6a001760d2c382a1293245480f535373114250e516b00750800b7e5e85c2e0f2",
+   "successor": "blake3:652debf8a5dbf842f36dd9ae76f05968789566039eb784597c8bf16574b69f45",
+   "change": "First use waits for research readiness before saving its inputs",
+   "reason": "Equal values: the development replay on clean trees reads ALL EQUAL for 47,380 records, 11 listing families and the keyed file seals against the development head; first use and the next day both complete; the three roles now seal research inputs only after readiness and follow the running data update to its end, so a normal first use stores the same values and only the race that sealed an unready anchor changes."
+  },
+  {
+   "role": "product_host.workspace_preparation",
+   "predecessor": "blake3:644d4121d3f64a358bc766e522b699f9dadd6e2f5b07bb4f1378c1df79305a25",
+   "successor": "blake3:6c673ad279db82fbf1db061d8b6ca4e157c1d6e6afb97f9ea3aa78d58e40b919",
+   "change": "First use waits for research readiness before saving its inputs",
+   "reason": "Equal values: the development replay on clean trees reads ALL EQUAL for 47,380 records, 11 listing families and the keyed file seals against the development head; first use and the next day both complete; the three roles now seal research inputs only after readiness and follow the running data update to its end, so a normal first use stores the same values and only the race that sealed an unready anchor changes."
+  }
+ ]
+}

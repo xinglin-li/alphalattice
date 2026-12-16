@@ -4135,6 +4135,12 @@ def _prepared(
         started = chain.send("confirm", resume)
     else:
         plan = chain.send("plan", resume)
+        if chain.offered(plan, "producer") is not None:
+            if (ended := chain.followed("preparation_source", plan)) is not None:
+                return ended, note
+            plan = chain.send("plan", resume)
+            if chain.offered(plan, "producer") is not None:
+                return chain.stop("plan", plan), note
         if (network := delegated_network(plan, chain.client.goal)) is not None:
             # The plan's network opening is the goal's own delegation: the flow sends it and
             # plans again, so the agent runs no step of its own between them.
