@@ -4,7 +4,8 @@ A caller reads the sessions' usage and calls `report`, then `write`. Inputs, all
 run:
 - the lead session's transcript (Claude Code JSONL), and each role's usage readings: the lead's
   and its subagents';
-- the Host's Tasks of the span, one per line: "start_utc_iso<TAB>release_utc_iso<TAB>kind";
+- the Host's Tasks of the span, one per line: "start_utc_iso<TAB>release_utc_iso<TAB>kind", then
+  "<TAB>task_id" when kept;
 - the machine sampler's rows, the kept turn samples and the Host's memory-limit logs;
 - the scenario's words, one file per scripted person turn, when given;
 - the day's review, committee and goal transitions from the Host's committed log.
@@ -14,6 +15,9 @@ Writes report.json and README.md:
   minutes from the first person message to the report;
 - each second of the span in one stage bucket (`split`), AlphaLattice's share (the Host
   works, the agent may too) and each side's idle minutes;
+- the span laid on the lead's own thread (`critical_path`): what the lead waited on in each
+  interval, each owner's seconds summing to the wall, and the three largest levers outside the
+  lead's model calls with the work behind each;
 - model calls, and tokens and cost by role and model at the named list prices (`PRICES`). A
   spawned subagent with no reading is counted as not kept, never estimated;
 - defects: refusals, stalls with their spans, interventions and observed Host exits and restarts;
@@ -37,6 +41,19 @@ from pathlib import Path
 from typing import Any
 
 from alphalattice.kernel.files import DURABLE_REPLACE_DELAYS, replace_with_retry
+from devtools.evaluation.critical_path import (
+    WAITERS,
+    Lead,
+    _rollouts,
+    _shell_text,
+    _t,
+    claude_lead,
+    codex_lead,
+    kept_children,
+    verb,
+)
+from devtools.evaluation.critical_path import lines as path_lines
+from devtools.evaluation.critical_path import path as lead_path
 from devtools.evaluation.host_resource import host_tree_members
 
 PRICES: dict[str, dict[str, float]] = {
@@ -95,53 +112,6 @@ PRICE_SOURCE = (
     " API list price, its pricing page as reviewed 2026-11-05"
 )
 
-# verb(): the product command a shell command runs, by its first two words
-VALUED = {
-    "--data-root",
-    "--workspace",
-    "--goal",
-    "--lang",
-    "--view",
-    "--output",
-    "--dir",
-    "--cro-dir",
-    "--package",
-    "--update",
-    "--key",
-    "--date",
-    "--mode",
-    "--bundles",
-    "--port",
-    "--book",
-    "--strategy",
-}
-WAITERS = {"activity wait", "committee wait"}
-"""Product waiters: the Host does no work while they block."""
-
-
-def verb(command: str) -> str | None:
-    """The product command's first two words, or None when the command runs no AlphaLattice CLI."""
-    for name in re.findall(r"(\w+)=[\"']?[^\"'\s]*alphalattice(?:\.exe)?[\"']?", command, re.I):
-        command = re.sub(r"[\"']?\$\{?" + name + r"\}?[\"']?", "alphalattice", command)
-    m = re.search(r"alphalattice(?:\.exe)?\"?'?\s+(-.*|[a-z].*)", command, re.I)
-    if not m:
-        return None
-    words, skip = [], False
-    for w in re.split(r"\s+", m.group(1)):
-        if skip:
-            skip = False
-            continue
-        if w in VALUED:
-            skip = True
-            continue
-        if w and not w.startswith(("-", "'", '"', "V:", "C:", "./", "01a", "$", "workspaces/")):
-            words.append(w)
-    return " ".join(words[:2]) or None
-
-
-def _t(value: str) -> float:
-    return datetime.fromisoformat(value.replace("Z", "+00:00")).timestamp()
-
 
 def _iso(seconds: float) -> str:
     return datetime.fromtimestamp(seconds, UTC).replace(tzinfo=None).isoformat() + "Z"
@@ -151,10 +121,21 @@ def _hms(seconds: float) -> str:
     return datetime.fromtimestamp(seconds, UTC).strftime("%H:%M:%S")
 
 
-def _rows(transcript: Path) -> list[dict[str, Any]]:
-    rows = [json.loads(line) for line in transcript.open(encoding="utf-8") if line.strip()]
-    if rows and rows[0].get("type") == "session_meta":  # a Codex rollout
-        rows = codex_rows(rows, _child_spans(transcript.parent, rows))
+def _read(transcript: Path) -> tuple[list[dict[str, Any]], Lead]:
+    """The transcript read once for its report, with a Codex rollout's kept children: the
+    split's rows and the lead's own thread, both from the same records; nothing else builds the
+    thread."""
+    records = [json.loads(line) for line in transcript.open(encoding="utf-8") if line.strip()]
+    if records and records[0].get("type") == "session_meta":  # a Codex rollout
+        children = kept_children(transcript.parent, _threads(records))
+        spans = {thread: (first, last) for thread, (first, last, _) in children.items()}
+        rows = _ordered(codex_rows(records, spans))
+        return rows, codex_lead(records, children)
+    rows = _ordered(records)
+    return rows, claude_lead(rows)
+
+
+def _ordered(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return sorted((r for r in rows if "timestamp" in r), key=lambda r: r["timestamp"])
 
 
@@ -180,44 +161,6 @@ def _threads(rows: list[dict[str, Any]]) -> list[str]:
         and item.get("agent_thread_id")
     ]
     return list(dict.fromkeys(found))
-
-
-def _rollouts(folder: Path, thread: str) -> list[Path]:
-    """The rollouts kept in `folder` for one thread, by name; an unreadable folder raises."""
-    with os.scandir(folder) as entries:
-        named = [e.name for e in entries if e.name.startswith("rollout-") and thread in e.name]
-    return [folder / name for name in sorted(named) if name.endswith(".jsonl")]
-
-
-def _child_spans(folder: Path, rows: list[dict[str, Any]]) -> dict[str, tuple[str, str]]:
-    """Each child thread's first and last record, from its own rollout kept beside the lead's."""
-    spans = {}
-    for thread in _threads(rows):
-        kept = _rollouts(folder, thread)
-        stamps = [
-            json.loads(line).get("timestamp")
-            for line in (kept[0].open(encoding="utf-8") if kept else ())
-            if line.strip()
-        ]
-        stamps = [s for s in stamps if s]
-        if stamps:
-            spans[thread] = (min(stamps), max(stamps))
-    return spans
-
-
-SHELL_FLAGS = {"-command", "-c", "/c"}
-"""The flag a shell takes its command text after: PowerShell's, a POSIX shell's and cmd's."""
-
-
-def _shell_text(command: Any) -> str:
-    """A `CommandExecution`'s shell text: recorded as text, a shell invocation's own text
-    (`[shell, "-Command", text]`, `-c` or `/c`), or any other argv whole, joined."""
-    if not isinstance(command, list):
-        return command if isinstance(command, str) else ""
-    parts = [str(part) for part in command]
-    if len(parts) == 3 and parts[1].lower() in SHELL_FLAGS:
-        return parts[2]
-    return " ".join(parts)
 
 
 def codex_rows(
@@ -304,7 +247,7 @@ def _person(rows: list[dict[str, Any]]) -> list[tuple[float, str]]:
 
 
 def split(
-    rows: list[dict[str, Any]], tasks: list[tuple[float, float, str]], end: float
+    rows: list[dict[str, Any]], tasks: Sequence[tuple[Any, ...]], end: float
 ) -> dict[str, Any]:
     """Each second from the first person message to `end` in exactly one bucket, by precedence:
     task:<kind> (a Host Task runs; the overlap with agent work is counted apart), cli:<verb> (a
@@ -402,7 +345,7 @@ def split(
     quad = {"host_and_agent": 0, "host_only": 0, "agent_only": 0, "neither": 0}
     x = start
     while x < end:
-        running = [k for a, b, k in tasks if a <= x < b]
+        running = [task[2] for task in tasks if task[0] <= x < task[1]]  # (start, end, kind, ...)
         lead = covering(model, x) or covering(fg_other, x)
         in_turn = covering(turns, x)
         if running:
@@ -494,8 +437,13 @@ def child_rollouts(transcript: Path) -> list[tuple[Path, str]] | None:
 
 
 def session_of(transcript: Path) -> str | None:
-    """The lead session's id, from its transcript's first record that names one."""
-    return next((r["sessionId"] for r in _rows(transcript) if r.get("sessionId")), None)
+    """The lead session's id, from its transcript's first record that names one: its metadata
+    alone, read up to that record; the lead's timeline is built once, by `report`."""
+    with transcript.open(encoding="utf-8") as stream:
+        for line in stream:
+            if line.strip() and (session := json.loads(line).get("sessionId")):
+                return str(session)
+    return None
 
 
 def cost(readings: Sequence[tuple[str, Any]], start: float, end: float) -> dict[str, Any]:
@@ -940,14 +888,14 @@ def report(
             "cost": cost((), _t(seeded.started_at), stop)
             | {"usd_total": None, "subagents_spawned": None, "incomplete_usage_records": 1},
         }
-    rows = _rows(transcript)
+    rows, lead = _read(transcript)
     task_rows = []
     if tasks is not None:
         with tasks.open(encoding="utf-8") as stream:
             for line in stream:
                 if line.strip():
-                    a, b, kind = line.rstrip("\n").split("\t")
-                    task_rows.append((_t(a), _t(b), kind))
+                    a, b, kind, *task = line.rstrip("\n").split("\t")
+                    task_rows.append((_t(a), _t(b), kind, task[0] if task else None))
     ended = [
         r
         for r in rows
@@ -1060,6 +1008,7 @@ def report(
         ),
         "storage": storage,
         "split": stages,
+        "critical_path": lead_path(lead, task_rows, start, stop),
     }
 
 
@@ -1213,6 +1162,8 @@ def readme(result: dict[str, Any]) -> str:
         lines += _memory_lines(memory)
     lines += ["", "| Stage | Minutes |", "|---|---|"]
     lines += [f"| {k} | {v} |" for k, v in r["stage_minutes"].items()]
+    if "critical_path" in r:  # a report written before the path was read has none
+        lines += path_lines(r["critical_path"])
     lines += storage_lines(r.get("storage"))
     return "\n".join(lines) + "\n"
 

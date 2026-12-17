@@ -385,8 +385,10 @@ def workspaces(folder: Path, depth: int = 4) -> list[Path]:
 
 
 def task_lines(spaces: Iterable[Path], start: str, end: str) -> list[str]:
-    """Each Host Task started in [start, end), as the report reads it: started, released and
-    kind, tab-separated; a Task not yet released ends at `end`."""
+    """Each Host Task started in [start, end), as the report reads it: started, released, kind
+    and id, tab-separated. A Task runs from its last start to its release, or to `end` when not
+    yet released; a Task started again (its Host restarted) keeps a line for each earlier start
+    that ends where it began, since no record observes when that attempt stopped."""
     lines = []
     for space in spaces:
         execution = space / "runtime" / "execution"
@@ -396,12 +398,18 @@ def task_lines(spaces: Iterable[Path], start: str, end: str) -> list[str]:
             if line.strip():
                 row = json.loads(line)
                 released[row["task_id"]] = row["at"]
+        starts: dict[str, list[dict[str, Any]]] = {}
         for line in (execution / "tasks.jsonl").open(encoding="utf-8"):
             if line.strip():
                 task = json.loads(line)
                 if start <= task["started_at"] < end:
-                    release = released.get(task["task_id"], end)
-                    lines.append(f"{task['started_at']}\t{release}\t{task['task_kind']}")
+                    starts.setdefault(task["task_id"], []).append(task)
+        for task_id, began in starts.items():
+            began.sort(key=lambda task: task["started_at"])
+            for task in began:
+                last = task is began[-1]
+                release = released.get(task_id, end) if last else task["started_at"]
+                lines.append(f"{task['started_at']}\t{release}\t{task['task_kind']}\t{task_id}")
     return sorted(lines)
 
 

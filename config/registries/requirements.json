@@ -2341,7 +2341,7 @@
       "seconds": 1
     },
     "evaluation.a_real_use_report_reads_its_kept_run": {
-      "description": "A real use's report reads its kept transcripts, a Codex rollout as a Claude Code transcript, Task list and words: minutes to the report turn, the stage split, AlphaLattice's share, cost by role at named list prices and its defects.",
+      "description": "A real use's report reads its kept transcripts, Codex's or Claude Code's, Task list and words: minutes to the report, the stage split, the lead's critical path and levers, AlphaLattice's share, cost by role and defects.",
       "owner": "devtools.evaluation",
       "layer": "unit",
       "seconds": 1

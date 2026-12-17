@@ -288,11 +288,12 @@ def test_the_market_wait_ends_at_the_time_the_product_named():
 
 def test_a_days_report_inputs_hold_its_tasks_and_words(tmp_path):
     """requirement: a day's report inputs hold each Host Task its workspace started in the day,
-    one not yet released ending at the day's end, and its words one file per turn."""
+    an earlier start of a restarted one given no seconds, and its words one file per turn."""
     execution = tmp_path / "folder" / "my-research" / "runtime" / "execution"
     execution.mkdir(parents=True)
     tasks = [
         {"task_id": "a", "task_kind": "prepare", "started_at": "2026-12-08T17:00:00.000000Z"},
+        {"task_id": "a", "task_kind": "prepare", "started_at": "2026-12-08T17:00:30.000000Z"},
         {"task_id": "b", "task_kind": "update", "started_at": "2026-12-08T17:05:00.000000Z"},
         {"task_id": "c", "task_kind": "old", "started_at": "2026-12-07T17:00:00.000000Z"},
     ]
@@ -314,8 +315,12 @@ def test_a_days_report_inputs_hold_its_tasks_and_words(tmp_path):
     )
 
     lines = files["tasks"].read_text(encoding="utf-8").splitlines()
-    assert [line.split("\t")[2] for line in lines] == ["prepare", "update"]
-    assert lines[0].split("\t")[1] == "2026-12-08T17:01:00.000000Z"
+    assert [line.split("\t")[2] for line in lines] == ["prepare", "prepare", "update"]
+    # its Host restarted: the earlier start ends where it began, the last at the release
+    assert [line.split("\t")[1] for line in lines[:2]] == [
+        "2026-12-08T17:00:00.000000Z",
+        "2026-12-08T17:01:00.000000Z",
+    ]
     assert sorted(p.name for p in files["words"].iterdir()) == ["1.txt", "2.txt"]
     assert files["storage"] is audit  # the report carries it as given
 
