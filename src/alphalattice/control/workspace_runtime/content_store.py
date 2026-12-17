@@ -216,19 +216,22 @@ def verified_source_value[T](
             return verified_source_value(
                 identity, sources, builder, nbytes=nbytes, published_change=published_change
             )
-    published = (
+    acquired = (
         tuple(observations.published(path) for path in sources)
         if published_change is not None and observations is not None
         else ()
     )
+    published = tuple(source for source, _ in acquired)
     facts = (
         tuple(observation.fact for observation in published)
         if published_change is not None
         else _source_facts(sources)
     )
-    renewed = _published_value(published, builder, published_change, _ABSENT)
-    if renewed is not _ABSENT:
-        return cast(T, renewed)
+    reused = frozenset(source.path for source, fresh in acquired if not fresh)
+    if reused:
+        renewed = _published_value(published, builder, published_change, _ABSENT, reused=reused)
+        if renewed is not _ABSENT:
+            return cast(T, renewed)
     if None in facts:  # a source that cannot be read keeps nothing; its builder names the failure
         value = _build_source_uncached(builder)
         return _published_value(published, builder, published_change, value)
@@ -1734,6 +1737,7 @@ class _PublishedObservation:
     path: Path
     fact: tuple[object, ...] | None
     descriptor: bool
+    birth: int | None
     change_time: int | None = None
 
 
@@ -1742,20 +1746,22 @@ class _SourceObservations(BoundedMemo[object, tuple[object, ...] | _PublishedObs
         super().__init__(owner_lifetime=True)
         self.published_only = published_only
 
-    def published(self, path: Path) -> _PublishedObservation:
+    def published(self, path: Path) -> tuple[_PublishedObservation, bool]:
         """Share the first stamp under this request's observation memo lock."""
         key = ("published", os.path.normcase(os.path.abspath(path)))
         with self._lock:
             held = self.get(key)
             if isinstance(held, _PublishedObservation):
-                return held
-            named = FileDigestTrust.version_by_name(path)
+                return held, False
+            named, birth = FileDigestTrust.named_observation(path)
             descriptor = named is None
             if named is None:
                 named = FileDigestTrust.version_from_descriptor(path)
-            held = _PublishedObservation(path, _observe_source_facts(path, named=named), descriptor)
+            held = _PublishedObservation(
+                path, _observe_source_facts(path, named=named), descriptor, birth
+            )
             self[key] = held
-            return held
+            return held, True
 
 
 _SOURCE_OBSERVATIONS: ContextVar[_SourceObservations | None] = ContextVar(
@@ -1802,21 +1808,29 @@ def _observe_source_facts(
     *,
     named: tuple[bool, Stamp | None] | None = None,
     expected: _PublishedObservation | None = None,
+    reused: bool = False,
 ) -> tuple[object, ...] | None:
     """Observe the source at its name or confirm an earlier exact observation still holds."""
-    identity = FileDigestTrust.identity(path)
     if expected is None:
-        return _stamped(path, identity, named=named)
+        return _stamped(path, FileDigestTrust.identity(path), named=named)
     fact = expected.fact
-    if identity is None or fact is None or identity != fact[:-2]:
+    if fact is None:
         return None
-    # The lifetime above was read the same way on both sides. A fallback stamp's
-    # descriptor IDs and the path's lifetime IDs can use different Windows representations.
+    lifetime = fact[:-2]
+    if reused and FileDigestTrust.identity(path) != lifetime:
+        return None
     stamp = cast(Stamp, fact[-2])
-    current = FileDigestTrust.published_version_fields(path, stamp, descriptor=expected.descriptor)
-    if current is None or current[:2] != stamp[2:4]:
+    current = FileDigestTrust.published_version_fields(
+        path,
+        stamp,
+        lifetime,
+        descriptor=expected.descriptor,
+        birth=expected.birth,
+        lifetime_checked=reused,
+    )
+    if current is None:
         return None
-    return (*identity, (*stamp[:2], *current), fact[-1])
+    return (*fact[:-2], (*stamp[:2], *current), fact[-1])
 
 
 def _source_facts(sources: tuple[Path, ...]) -> tuple[tuple[object, ...] | None, ...]:
@@ -1838,9 +1852,11 @@ def _published_value[T](
     verify: Callable[[], object],
     changed: Callable[[], Exception] | None,
     value: T,
+    *,
+    reused: frozenset[Path] = frozenset(),
 ) -> T:
-    """Reprove a change-time-only move once and share it through the source memo."""
-    if changed is None:
+    """Reprove stable changes and let the source's verifier name a bad payload."""
+    if changed is None or not sources:
         return value
     observations = _SOURCE_OBSERVATIONS.get()
     assert observations is not None
@@ -1850,34 +1866,47 @@ def _published_value[T](
         for source in sources:
             if source.fact is None:  # the builder names an unnameable source without keeping it
                 continue
-            current = _observe_source_facts(source.path, expected=source)
+            current = _observe_source_facts(
+                source.path, expected=source, reused=source.path in reused
+            )
             if current is None:
                 raise changed()
             checked.append((source, current))
             original, version = cast(Stamp, source.fact[-2]), cast(Stamp, current[-2])
-            if version[4] != (source.change_time or original[4]):
-                renewals.append((source, original, version[4]))
+            if version[2:] != (*original[2:4], source.change_time or original[4]):
+                renewals.append((source, original, version))
         if not renewals:
             return value
-        legacy = False
+        legacy = rejected = False
+        for source, original, version in renewals:
+            if version[2:4] != original[2:4]:
+                rejected = True
+                continue
+            commitment = _DIGEST_TRUST.published_commitment(source.path, original)
+            if commitment is None:
+                legacy = True
+            else:
+                try:
+                    rejected |= FileDigestTrust.fresh_digest(source.path) != commitment
+                except OSError:
+                    rejected = True
+        failure = None
         try:
-            for source, original, _ in renewals:
-                commitment = _DIGEST_TRUST.published_commitment(source.path, original)
-                if commitment is None:
-                    legacy = True
-                elif FileDigestTrust.fresh_digest(source.path) != commitment:
-                    raise ValueError("Published bytes differ from their recorded digest")
-            if legacy:
+            if legacy or rejected:
                 with full_content_proof():
                     value = cast(T, _build_source_uncached(verify))
         except (OSError, ValueError, AlphaLatticeError) as error:
-            raise changed() from error
+            failure = error
         if any(
             _observe_source_facts(source.path, expected=source) != fact for source, fact in checked
         ):
-            raise changed()
-        for source, _, change_time in renewals:
-            source.change_time = change_time
+            raise changed() from failure
+        if failure is not None:
+            raise failure
+        if rejected:
+            raise ContentAddressedStoreError("content_store.artifact_tampered")
+        for source, _, version in renewals:
+            source.change_time = version[4]
         return value
 
 

@@ -77,25 +77,31 @@ if os.name == "nt":
             ("file_id128", ctypes.c_ubyte * 16),
         )
 
-    def _windows_stamp_by_name(path: Path) -> tuple[bool, Stamp | None] | None:
-        """Use FileStatBasicByNameInfo for the current native stamp without a descriptor."""
+    def _windows_named_observation(
+        path: Path,
+    ) -> tuple[tuple[bool, Stamp | None] | None, int | None]:
+        """Read the native stamp and creation clock together, without a descriptor."""
         if _file_information_by_name is None:
-            return None
+            return None, None
         info = _FileStatBasicInfo()
         if not _file_information_by_name(
             os.fspath(path), 3, ctypes.byref(info), ctypes.sizeof(info)
         ):
-            return (False, None) if ctypes.get_last_error() in (2, 3) else None
+            return ((False, None) if ctypes.get_last_error() in (2, 3) else None), None
         if info.attributes & 0x400:  # a reparse point needs the followed file's stamp
-            return None
+            return None, None
         if info.attributes & 0x10:  # FILE_ATTRIBUTE_DIRECTORY
-            return False, None
+            return (False, None), None
         inode = int.from_bytes(info.file_id128, "little") or info.file_id
         changed = (info.changed - 116444736000000000) * 100
         if not inode or changed <= 0:
-            return None
+            return None, None
         modified = (info.written - 116444736000000000) * 100
-        return True, (info.volume, inode, info.size, modified, changed)
+        birth = (info.created - 116444736000000000) * 100
+        return (
+            True,
+            (info.volume, inode, info.size, modified, changed),
+        ), birth if birth > 0 else None
 
     class _UnicodeString(ctypes.Structure):
         _fields_ = (
@@ -562,6 +568,16 @@ type PublishedProof = tuple[int, int, str | None] | None
 them; under a published name not yet read, None."""
 
 
+def _lifetime_identity(path: Path) -> tuple[object, ...] | None:
+    try:
+        if sys.platform == "linux":
+            return _file_handle(path)
+        stat = os.stat(path)
+        return (stat.st_dev, stat.st_ino, stat.st_birthtime)
+    except OSError:
+        return None
+
+
 def _name(path: Path) -> str:
     return os.path.normcase(os.path.abspath(path))
 
@@ -613,13 +629,12 @@ class FileDigestTrust:
 
         Linux can reuse inodes, so its file handle includes the generation. On NTFS and APFS
         retain the file ID with its creation time. Filesystems with no stable name keep nothing."""
-        try:
-            if sys.platform == "linux":
-                return _file_handle(path)
-            stat = os.stat(path)
-            return (stat.st_dev, stat.st_ino, stat.st_birthtime)
-        except OSError:
-            return None
+        return _lifetime_identity(path)
+
+    @staticmethod
+    def lifetime_holds(path: Path, lifetime: tuple[object, ...]) -> bool:
+        """Check the file generation or creation identity at a previously observed name."""
+        return _lifetime_identity(path) == lifetime
 
     @staticmethod
     def read_snapshot(path: Path) -> tuple[bytes, os.stat_result, os.stat_result]:
@@ -639,23 +654,30 @@ class FileDigestTrust:
     @staticmethod
     def version_by_name(path: Path) -> tuple[bool, Stamp | None] | None:
         """Read a named version without a descriptor, or defer to the Windows fallback."""
+        return FileDigestTrust.named_observation(path)[0]
+
+    @staticmethod
+    def named_observation(path: Path) -> tuple[tuple[bool, Stamp | None] | None, int | None]:
+        """Read the version and any creation clock available from the same native observation."""
         if os.name == "nt":
-            return _windows_stamp_by_name(path)
+            return _windows_named_observation(path)
         try:
             facts = path.stat()
         except (FileNotFoundError, NotADirectoryError):
-            return False, None
+            return (False, None), None
         if not S_ISREG(facts.st_mode):
-            return False, None
+            return (False, None), None
         if not facts.st_ino or facts.st_ctime_ns <= 0:
-            return True, None
-        return True, (
+            return (True, None), None
+        stamp = (
             facts.st_dev,
             facts.st_ino,
             facts.st_size,
             facts.st_mtime_ns,
             facts.st_ctime_ns,
         )
+        birth = None if sys.platform == "linux" else getattr(facts, "st_birthtime_ns", None)
+        return (True, stamp), birth
 
     @staticmethod
     def version_from_descriptor(path: Path) -> tuple[bool, Stamp | None]:
@@ -674,16 +696,34 @@ class FileDigestTrust:
 
     @staticmethod
     def published_version_fields(
-        path: Path, stamp: Stamp, *, descriptor: bool
+        path: Path,
+        stamp: Stamp,
+        lifetime: tuple[object, ...],
+        *,
+        descriptor: bool,
+        birth: int | None,
+        lifetime_checked: bool,
     ) -> tuple[int, int, int] | None:
-        """Read comparable size and clocks; the caller checks the lifetime at the name."""
-        named = FileDigestTrust.version_by_name(path)
+        """Confirm the lifetime and read size and clocks, retaining no open descriptor."""
+        try:
+            named, current_birth = FileDigestTrust.named_observation(path)
+        except OSError:
+            return None
         if named is None:
-            return _windows_version_fields(path) if os.name == "nt" else None
+            if os.name == "nt" and (
+                lifetime_checked or FileDigestTrust.lifetime_holds(path, lifetime)
+            ):
+                return _windows_version_fields(path)
+            return None
         present, current = named
         if not present or current is None:
             return None
         if not descriptor and current[:2] != stamp[:2]:
+            return None
+        if not descriptor and birth is not None and current_birth is not None:
+            if birth != current_birth:
+                return None
+        elif not lifetime_checked and not FileDigestTrust.lifetime_holds(path, lifetime):
             return None
         return current[2], current[3], current[4]
 
