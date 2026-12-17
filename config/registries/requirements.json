@@ -2115,6 +2115,12 @@
       "layer": "unit",
       "seconds": 1
     },
+    "domain_contracts.a_wait_on_moving_work_ends_only_once_it_stalls": {
+      "description": "If a wait on work counted its bound from its call rather than from the work's last move, a loaded machine's slow work would fail it; work that makes no move for the bound still ends the wait.",
+      "owner": "alphalattice.capabilities.domain_contracts",
+      "layer": "unit",
+      "seconds": 1
+    },
     "domain_contracts.an_adapter_family_refuses_by_name_an_id_it_cannot_serve": {
       "description": "An undeclared id, an unimportable target, an object that is not the kind's adapter, or one answering to another id is refused by the kind's own name.",
       "owner": "alphalattice.capabilities.domain_contracts",

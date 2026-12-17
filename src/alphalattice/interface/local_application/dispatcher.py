@@ -42,6 +42,7 @@ from time import monotonic
 from typing import Literal, Protocol, TypeVar, cast
 from uuid import UUID
 
+from alphalattice.capabilities.domain_contracts import waits
 from alphalattice.capabilities.domain_contracts.bounded_memo import (
     open_stage_digests,
     stage_digests,
@@ -151,6 +152,10 @@ class TaskStatusPort(Protocol):
         """Read Task records needed for cancellation decisions, in admission order."""
         ...
 
+    def task(self, task_id: UUID) -> TaskRecord:
+        """Read one Task's record by its id."""
+        ...
+
     def may_start(self, task_id: UUID) -> bool:
         """Whether the Task would take a running place now."""
         ...
@@ -249,6 +254,8 @@ version at every stage boundary, several times a second."""
 INCIDENTAL_READ_WAIT_SECONDS = 10.0
 """The longest a due trim waits for an incidental background read to finish (a supervision pass
 or a prewarm read), rather than lose the trim to it; past it the trim refuses as before."""
+DRAIN_READ_SECONDS = 5.0
+"""How often a test drain reads its running Tasks' versions for progress."""
 
 
 @dataclass
@@ -290,6 +297,8 @@ class LocalBackgroundDispatcher:
 
     _threads: ExecutionPool | None = field(default=None, init=False, repr=False)
     _pending: int = field(default=0, init=False, repr=False)
+    _progress: int = field(default=0, init=False, repr=False)
+    """Attempts started or returned: what a test drain counts as its work moving."""
     _lanes: dict[UUID, ExecutionLane] = field(default_factory=dict, init=False, repr=False)
     _failures: dict[UUID, str] = field(default_factory=dict, init=False, repr=False)
     _executing: set[UUID] = field(default_factory=set, init=False, repr=False)
@@ -1109,6 +1118,7 @@ class LocalBackgroundDispatcher:
                         self._failures[task_id] = f"{type(error).__name__}: {error}"[:400]
                     return
                 self._executing.add(task_id)
+                self._progress += 1
             with (
                 gate_subject(command.command_kind, task_id),
                 host_stop_scope(self.stop_requested),
@@ -1181,6 +1191,7 @@ class LocalBackgroundDispatcher:
                 self._depth.worker = False
                 with self._lock:
                     self._pending -= 1
+                    self._progress += 1
                     self._lock.notify_all()
                     self._wake_if_idle()
 
@@ -1209,12 +1220,37 @@ class LocalBackgroundDispatcher:
     def drain_for_tests(self, *, timeout: float = 120.0) -> None:
         """Block until the queue is empty. Test-only synchronisation.
 
+        The bound counts from the work's last progress: an attempt that started or
+        returned, or a running Task whose version moved, as it does at each stage it
+        finishes. A loaded machine's slow work drains; work that makes none for
+        `timeout` fails.
+
         Named for what it is. Production callers poll status, because a caller
         that waits for the work has undone the reason this class exists.
         """
+        if not waits.wait_while_moving(
+            self._lock,
+            lambda: not self._pending,
+            self._drain_progress,
+            timeout=timeout,
+            every=DRAIN_READ_SECONDS,
+        ):
+            raise TimeoutError("the dispatcher did not drain in time")
+
+    def _drain_progress(self) -> tuple[int, tuple[tuple[str, int | None], ...]]:
+        """Attempts started or returned, and the version of each Task whose command runs, each
+        read by its id outside the lock the workers take."""
         with self._lock:
-            if not self._lock.wait_for(lambda: not self._pending, timeout):
-                raise TimeoutError("the dispatcher did not drain in time")
+            attempts, running = self._progress, sorted(self._executing, key=str)
+        return attempts, tuple((str(task_id), self._task_version(task_id)) for task_id in running)
+
+    def _task_version(self, task_id: UUID) -> int | None:
+        """A running Task's version; None when its record cannot be read, so it shows no move."""
+        try:
+            version: int = self.status_port.task(task_id).version
+        except Exception:
+            return None
+        return version
 
 
 __all__ = [

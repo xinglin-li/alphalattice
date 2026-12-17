@@ -107,3 +107,29 @@ def wait_until[T](
         if pause(min(delay + jitter(interval), left), stop=stop):
             raise WaitStopped(f"wait.stopped: {what} was stopped")
         delay = min(delay * 2, max_interval)
+
+
+def wait_while_moving(
+    condition: threading.Condition,
+    done: Callable[[], bool],
+    progress: Callable[[], object],
+    *,
+    timeout: float,
+    every: float,
+) -> bool:
+    """Wait until ``done()``, its bound counted from the last change of ``progress()``: work that
+    keeps moving is waited for however long it takes, and work that makes no move for ``timeout``
+    seconds ends the wait. ``done`` is read under ``condition``, which whoever changes it
+    notifies; ``progress`` is read outside it, once per ``every`` seconds, so it may read a store
+    the condition's other holders also take. True when done, False at a stall."""
+    timeout, every = bound(timeout), bound(every)
+    seen, moved = progress(), clock()
+    while True:
+        with condition:
+            if condition.wait_for(done, min(every, max(0.0, moved + timeout - clock()))):
+                return True
+        if (now := progress()) != seen:
+            seen, moved = now, clock()
+        elif clock() - moved >= timeout:
+            with condition:  # work done while progress was read is done, not stalled
+                return done()
