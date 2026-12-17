@@ -61,25 +61,85 @@ excerpts inline: a split bundle's parts summed, every file counted (run-artifact
 2026-12-11/t1-analyst-work-pack-e7242d, r22-briefs-measurement.txt). r22 ran them as 17 briefs."""
 
 
-@pytest.mark.proves("local_application.at_most_three_analysts")
-def test_r22s_bundles_pack_whole_into_five_analysts() -> None:
-    """Each r22 bundle fits one brief whole, and the 11 pack into 5 Analyst packs (two waves
-    at three at once), each pack's briefs and answers within the Analyst's context."""
-    assert all(
-        ANALYST_PROMPT_RESERVE + tokens < ANALYST_PROMPT_LIMIT for tokens in R22_BRIEF_TOKENS
-    )
-    packs = pack_analyst_briefs(R22_BRIEF_TOKENS)
-    assert len(packs) == 5
-    assert sorted(at for pack in packs for at in pack) == list(range(len(R22_BRIEF_TOKENS)))
+RUN_165221_BRIEF_TOKENS = (
+    26_703,
+    38_534,
+    37_719,
+    46_660,
+    35_563,
+    17_917,
+    37_059,
+    35_335,
+    38_311,
+    26_407,
+    27_863,
+)
+"""The 12-16 Luna first use's 11 Analyst briefs (run 165221, its road's checkpoint order), each
+folder's files counted: its packing read 11 briefs as 5 packs in two rounds under three readers."""
+
+
+FITS_PAST_FIRST_FIT = (124_000, 68_000, 44_000, 36_000, 28_000, 28_000, 28_000, 24_000)
+"""Eight briefs' reading with their answers' room: first fit packs them in four, though three
+packs within the room hold them."""
+
+
+def _waited(tokens: tuple[int, ...], packs: tuple[tuple[int, ...], ...]) -> int:
+    """The last pack's end in tokens read, three Analysts at once, each next pack starting as the
+    first one ends, in the listed order: the guide's dispatch."""
+    free = [0, 0, 0]
+    ends = [0]
     for pack in packs:
+        start = min(free)
+        free[free.index(start)] = start + sum(tokens[at] + ANALYST_ANSWER_ROOM for at in pack)
+        ends.append(max(free))
+    return max(ends)
+
+
+@pytest.mark.proves("local_application.at_most_three_analysts")
+@pytest.mark.parametrize(
+    ("tokens", "packs", "rounds", "waited"),
+    [
+        pytest.param(RUN_165221_BRIEF_TOKENS, 5, 2, 212_652, id="forced-past-three"),
+        pytest.param(R22_BRIEF_TOKENS, 5, 2, 229_824, id="r22-forced-past-three"),
+        pytest.param((30_000, 20_000, 10_000, 5_000), 2, 1, 67_000, id="fits-in-one-round"),
+        pytest.param(  # first fit opens a fourth pack; 124k, 44+28+28+28k and 68+36+24k fit
+            tuple(k - ANALYST_ANSWER_ROOM for k in FITS_PAST_FIRST_FIT),
+            3,
+            1,
+            128_000,
+            id="fits-past-first-fit",
+        ),
+        pytest.param(  # three of unknown size alone, beside the same eight in their three
+            (
+                *(k - ANALYST_ANSWER_ROOM for k in FITS_PAST_FIRST_FIT),
+                *(ANALYST_PACK_ROOM,) * 3,
+            ),
+            6,
+            2,
+            272_000,
+            id="standalone-beside-shared",
+        ),
+        pytest.param((40_000,), 1, 1, 56_000, id="one-pack"),
+        pytest.param((ANALYST_PACK_ROOM, 1), 2, 1, None, id="too-large-alone"),
+        pytest.param((), 0, 0, 0, id="none"),
+    ],
+)
+def test_analyst_packs_are_the_fewest_then_the_smallest_longest_pack(
+    tokens: tuple[int, ...], packs: int, rounds: int, waited: int | None
+) -> None:
+    """requirement: a too-large brief takes a pack alone and the others share the fewest packs,
+    then the smallest longest, the rounds being the packs over the three that read at once."""
+    if ANALYST_PACK_ROOM not in tokens:  # each brief whole, within the prompt limit
+        assert all(ANALYST_PROMPT_RESERVE + count < ANALYST_PROMPT_LIMIT for count in tokens)
+    cut = pack_analyst_briefs(tokens)
+    assert (len(cut), -(-len(cut) // 3)) == (packs, rounds)
+    assert sorted(at for pack in cut for at in pack) == list(range(len(tokens)))  # each once
+    for pack in cut:
         assert list(pack) == sorted(pack)  # a pack reads its briefs in the given order
-        held = sum(R22_BRIEF_TOKENS[at] + ANALYST_ANSWER_ROOM for at in pack)
-        assert held <= ANALYST_PACK_ROOM
-    # The largest briefs open the first packs, so they start in the first wave.
-    assert {at for pack in packs[:3] for at in pack} >= {9, 4, 3}
-    # A brief too large for any pack is its own, never dropped.
-    assert pack_analyst_briefs((ANALYST_PACK_ROOM, 1)) == ((0,), (1,))
-    assert pack_analyst_briefs(()) == ()
+        held = sum(tokens[at] + ANALYST_ANSWER_ROOM for at in pack)
+        assert held <= ANALYST_PACK_ROOM or len(pack) == 1  # a too-large brief alone
+    if waited is not None:  # run 165221's packs, in the order it dispatched, waited 227,057
+        assert _waited(tokens, cut) == waited
 
 
 @pytest.mark.proves("local_application.analyst_consent_covers_the_issued_review_bounds")
