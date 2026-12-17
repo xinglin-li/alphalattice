@@ -376,8 +376,9 @@ def antipattern_growth(held: dict[str, int], found: dict[str, int]) -> list[str]
 # unknown, never finite and never data.
 #
 # ``paid_turns``: a model turn outside the ``paid_agent`` class: a command starting a model CLI for
-# a turn (``claude -p``, ``codex exec``) as a list, tuple or one string; any call reached through a
-# provider SDK's import, under whatever alias, or an import of one by name; or a provider API host.
+# a turn (``claude -p``, ``codex exec``, ``codex app-server``) as a list, tuple or one string; any
+# call reached through a provider SDK's import, under whatever alias, or an import of one by name;
+# or a provider API host.
 #
 # ``parametrized_children``: a parametrized test whose own body starts a child process (a
 # ``subprocess`` call, ``os.system`` or ``os.popen``, or an asyncio subprocess) runs that child once
@@ -395,7 +396,7 @@ PAID = "test-paid-agent"
 PARAMETRIZED = "test-parametrized-process"
 CHILD_CALLS = frozenset({"run", "check_output", "check_call", "call", "Popen"})
 WAIT_TIMEOUT_AT = {"wait": 0, "communicate": 1}  # Popen.wait(timeout), communicate(input, timeout)
-MODEL_TURNS = (("claude", "-p"), ("claude", "--print"), ("codex", "exec"))
+MODEL_TURNS = (("claude", "-p"), ("claude", "--print"), ("codex", "exec"), ("codex", "app-server"))
 MODEL_PACKAGES = frozenset({"anthropic", "openai", "claude_agent_sdk", "claude_code_sdk"})
 MODEL_HOSTS = ("api.anthropic.com", "api.openai.com")
 CHILD_REPAIRS = {

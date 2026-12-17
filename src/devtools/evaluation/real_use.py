@@ -654,6 +654,10 @@ def journey_records(
     return sorted(rows, key=lambda row: row["at"])
 
 
+TASKS = "tasks-evidence.tsv"
+"""A day's Task list (`task_lines`), kept beside its report."""
+
+
 def day_files(
     stage: Path,
     folder: Path,
@@ -672,12 +676,13 @@ def day_files(
     stamp = "%Y-%m-%dT%H:%M:%S.%fZ"
     spaces = workspaces(folder)
     lines = task_lines(spaces, began.strftime(stamp), ended.strftime(stamp))
-    write_files(stage, {"tasks.tsv": "".join(f"{line}\n" for line in lines)})
+    # An evidence name, which a run's close keeps, so a closed real use's report can be read again.
+    write_files(stage, {TASKS: "".join(f"{line}\n" for line in lines)})
     words_path = stage / "words"
     if words is not None:
         write_files(words_path, {f"{number}.txt": text for number, text in enumerate(words, 1)})
     return dict(
-        tasks=stage / "tasks.tsv",
+        tasks=stage / TASKS,
         samples=samples if samples.is_file() else None,
         words=words_path if words is not None else None,
         storage=storage,

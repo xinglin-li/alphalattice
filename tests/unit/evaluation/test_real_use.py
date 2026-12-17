@@ -506,7 +506,7 @@ def test_a_day_reads_its_published_review_from_the_one_ledger_its_run_holds(
     )
     reading = report.journey_completion(files["records"], stamp / 1e6, stamp / 1e6 + 60, daily=True)
 
-    assert files["tasks"] == stage / "tasks.tsv"
+    assert files["tasks"] == stage / real.TASKS
     end = (stamp + len(events)) / 1e6
     assert reading == (
         (missing, None, None) if missing else (None, end, ("dated", "positions", "review"))
