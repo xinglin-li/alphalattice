@@ -18962,6 +18962,11 @@
 "category": "ABORTED",
 "classification_note": "The Task changed before its replacement was admitted. Read its current state before submitting again."
 },
+"TASK_SUPERSEDED": {
+"owner": "task_control",
+"category": "FAILED_PRECONDITION",
+"classification_note": "Task Control retains the cancelled predecessor with the successor Task ID. Read the filled successor status request instead of resuming the predecessor."
+},
 "task_control.task_not_found": {
 "owner": "task_control",
 "category": "NOT_FOUND"

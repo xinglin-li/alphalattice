@@ -505,6 +505,24 @@ class WorkspacePreparationPlan(BaseModel):  # type: ignore[misc]
         return self
 
 
+def _preparation_source_view(local_data: bool) -> dict[str, str | list[str]]:
+    """The source policy reported by preparation plans and readbacks."""
+    return {
+        "source_mode": "PREVIEW_EXISTING_DATA_REUSE"
+        if local_data
+        else "ACQUIRE_DECLARED_SOURCES_AFTER_CONFIRMATION",
+        "sources": [
+            "yfinance",
+            *(f"{index.value}: {source.uri}" for index, source in FROZEN_UNIVERSE_SOURCES.items()),
+        ],
+        "limits": [
+            "CURRENT_UNIVERSE_RESEARCH_ONLY",
+            "NO_DATA_API_KEY",
+            "NO_FOUNDATION_OR_STRATEGY_ACTIVATION",
+        ],
+    }
+
+
 class WorkspacePreparationApplication:
     """Own explicitly confirmed workspace preparation and its task-bound retained checkpoints."""
 
@@ -693,6 +711,7 @@ class WorkspacePreparationApplication:
             )
         )
         issues_view, truth_review_pending = self._data_issue_view(latest, successor, inputs)
+        source_view = _preparation_source_view(local_data)
         return {
             "status": latest.lifecycle.value
             if latest
@@ -701,9 +720,7 @@ class WorkspacePreparationApplication:
             else "LOCAL_DATA_PRESENT"
             if local_data
             else "INITIALIZATION_REQUIRED",
-            "source_mode": "PREVIEW_EXISTING_DATA_REUSE"
-            if local_data
-            else "ACQUIRE_DECLARED_SOURCES_AFTER_CONFIRMATION",
+            "source_mode": source_view["source_mode"],
             "next_action": "WORKSPACE_PREPARE_READBACK"
             if successor is not None
             else "DATA_ISSUES"
@@ -769,18 +786,8 @@ class WorkspacePreparationApplication:
             "data_decisions_by_rule": issues_view["decided_by_rule"] if inputs else None,
             "published_binding_hash": published["binding_hash"] if published else None,
             "profile": "us-current-index-research",
-            "sources": [
-                "yfinance",
-                *(
-                    f"{index.value}: {source.uri}"
-                    for index, source in FROZEN_UNIVERSE_SOURCES.items()
-                ),
-            ],
-            "limits": [
-                "CURRENT_UNIVERSE_RESEARCH_ONLY",
-                "NO_DATA_API_KEY",
-                "NO_FOUNDATION_OR_STRATEGY_ACTIVATION",
-            ],
+            "sources": source_view["sources"],
+            "limits": source_view["limits"],
             **self.activity_readback(latest),
         }
 
@@ -1032,10 +1039,14 @@ class WorkspacePreparationApplication:
         producer = self.session.task_control_registry.pending_task_for_kind(DATA_UPDATE_TASK_KIND)
         if producer is not None:
             task_id = str(producer.task_id)
+            local_data = (self.session.workspace / "market-data.duckdb").is_file()
             return {
-                "status": "ADMITTED",
+                "status": producer.lifecycle.value,
                 "task_id": task_id,
                 "lifecycle": producer.lifecycle.value,
+                "confirmation_available": False,
+                "plan_hash": None,
+                **_preparation_source_view(local_data),
                 "next_action": "STATUS",
                 "next_requests": {"producer": {"operation": "STATUS", "task_id": task_id}},
             }

@@ -2166,6 +2166,11 @@
   "detail": "A committee is opened from an agent session, whose goal holds its floor; open it from the lead's own session.",
   "next_action": "OPEN_IT_FROM_THE_LEADS_SESSION"
  },
+ "TASK_SUPERSEDED": {
+  "message_id": "task_control.task_superseded",
+  "detail": "task_control.task_superseded",
+  "next_action": "STATUS"
+ },
  "model_training.finish_or_recover_existing_task": {
   "detail": "An unfinished Task ({subject}) prevents preparing model training inputs. Read or wait for that Task before preparing the inputs.",
   "next_action": "READ_OR_WAIT_FOR_THE_EXISTING_TASK"
