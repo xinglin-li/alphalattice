@@ -84,6 +84,8 @@ def test_unavailable_declarations_are_named_states_with_reasons():
     assert actual == {
         ("GOAL_SHOW", "state", "COMPLETE"),
         ("GOAL_SHOW", "state", "ABANDONED"),
+        ("GOAL_SHOW", "next_action", "CONTINUE_FIRST_USE"),
+        ("GOAL_SHOW", "next_action", "RUN_THE_ROAD"),
         ("EXPERIMENT_CONTROLS", "status", "MODEL_TRAINING_SOURCE_SELECTION_REQUIRED"),
         ("EXPERIMENT_CONTROLS", "status", "INPUT_SELECTION_REQUIRED"),
         ("EXPERIMENT_CONTROLS", "status", "RESEARCH_INPUT_NOT_ADMITTED"),
