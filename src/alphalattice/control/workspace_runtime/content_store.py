@@ -53,6 +53,7 @@ from alphalattice.capabilities.domain_contracts.source_identity import (
 from alphalattice.capabilities.domain_contracts.spans import span
 from alphalattice.capabilities.domain_contracts.waits import CEILING
 from alphalattice.control.workspace_runtime.verified_facts import (
+    _DIGEST_TRUST,
     _FULL_PROOF,
     file_fact,
     file_proof_observation,
@@ -225,13 +226,12 @@ def verified_source_value[T](
         if published_change is not None
         else _source_facts(sources)
     )
-    if published_change is not None and not _source_versions_hold(published):
-        raise published_change()
+    renewed = _published_value(published, builder, published_change, _ABSENT)
+    if renewed is not _ABSENT:
+        return cast(T, renewed)
     if None in facts:  # a source that cannot be read keeps nothing; its builder names the failure
         value = _build_source_uncached(builder)
-        if published_change is not None and not _source_versions_hold(published):
-            raise published_change()
-        return value
+        return _published_value(published, builder, published_change, value)
     key = (
         "sealed-source",
         *identity,
@@ -273,8 +273,9 @@ def verified_source_value[T](
                 continue
         pending.result(timeout=CEILING)
         # A waiting reader must rejoin under the version it sees now.
-        if published_change is not None and not _source_versions_hold(published):
-            raise published_change()
+        renewed = _published_value(published, builder, published_change, _ABSENT)
+        if renewed is not _ABSENT:
+            return cast(T, renewed)
     pending = mine
     proof = _proof_kind(identity, sources)
     token = _VERIFIED_SOURCE_BUILD.set(True)
@@ -285,8 +286,9 @@ def verified_source_value[T](
             else None
         )
         if proved is None and _proof_held(sources, proof, stamps):
-            if published_change is not None and not _source_versions_hold(published):
-                raise published_change()
+            renewed = _published_value(published, builder, published_change, _ABSENT)
+            if renewed is not _ABSENT:
+                return cast(T, renewed)
             if keep_process:
                 _remember_process_value(key, None, 0)
             if scope is not None:
@@ -298,8 +300,7 @@ def verified_source_value[T](
         unsettled = nullcontext() if settled else span("verify", "file_stamp_unsettled")
         with span("verify", "source_value"), unsettled:
             value = builder()
-        if published_change is not None and not _source_versions_hold(published):
-            raise published_change()
+        value = _published_value(published, builder, published_change, value)
         if value is None:  # a proof passed over these sources' content: each keeps it
             for path, stat in zip(sources, before, strict=True):
                 if (digest := named_digest(path, stat)) is not None:
@@ -1728,11 +1729,12 @@ class CommittedIndex:
         )
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(slots=True)
 class _PublishedObservation:
     path: Path
     fact: tuple[object, ...] | None
     descriptor: bool
+    change_time: int | None = None
 
 
 class _SourceObservations(BoundedMemo[object, tuple[object, ...] | _PublishedObservation | None]):
@@ -1808,12 +1810,13 @@ def _observe_source_facts(
     fact = expected.fact
     if identity is None or fact is None or identity != fact[:-2]:
         return None
+    # The lifetime above was read the same way on both sides. A fallback stamp's
+    # descriptor IDs and the path's lifetime IDs can use different Windows representations.
     stamp = cast(Stamp, fact[-2])
-    if expected.descriptor and stamp[:2] != identity[:2]:
-        return None  # the fallback did not open the named file
-    if not FileDigestTrust.published_version_holds(path, stamp, descriptor=expected.descriptor):
+    current = FileDigestTrust.published_version_fields(path, stamp, descriptor=expected.descriptor)
+    if current is None or current[:2] != stamp[2:4]:
         return None
-    return fact
+    return (*identity, (*stamp[:2], *current), fact[-1])
 
 
 def _source_facts(sources: tuple[Path, ...]) -> tuple[tuple[object, ...] | None, ...]:
@@ -1830,12 +1833,52 @@ def _source_facts(sources: tuple[Path, ...]) -> tuple[tuple[object, ...] | None,
     return tuple(facts)
 
 
-def _source_versions_hold(sources: tuple[_PublishedObservation, ...]) -> bool:
-    # An unnameable source is never kept. Its builder reads the bytes and names the failure.
-    return all(
-        source.fact is None or _observe_source_facts(source.path, expected=source) is not None
-        for source in sources
-    )
+def _published_value[T](
+    sources: tuple[_PublishedObservation, ...],
+    verify: Callable[[], object],
+    changed: Callable[[], Exception] | None,
+    value: T,
+) -> T:
+    """Reprove a change-time-only move once and share it through the source memo."""
+    if changed is None:
+        return value
+    observations = _SOURCE_OBSERVATIONS.get()
+    assert observations is not None
+    with observations._lock:
+        checked = []
+        renewals = []
+        for source in sources:
+            if source.fact is None:  # the builder names an unnameable source without keeping it
+                continue
+            current = _observe_source_facts(source.path, expected=source)
+            if current is None:
+                raise changed()
+            checked.append((source, current))
+            original, version = cast(Stamp, source.fact[-2]), cast(Stamp, current[-2])
+            if version[4] != (source.change_time or original[4]):
+                renewals.append((source, original, version[4]))
+        if not renewals:
+            return value
+        legacy = False
+        try:
+            for source, original, _ in renewals:
+                commitment = _DIGEST_TRUST.published_commitment(source.path, original)
+                if commitment is None:
+                    legacy = True
+                elif FileDigestTrust.fresh_digest(source.path) != commitment:
+                    raise ValueError("Published bytes differ from their recorded digest")
+            if legacy:
+                with full_content_proof():
+                    value = cast(T, _build_source_uncached(verify))
+        except (OSError, ValueError, AlphaLatticeError) as error:
+            raise changed() from error
+        if any(
+            _observe_source_facts(source.path, expected=source) != fact for source, fact in checked
+        ):
+            raise changed()
+        for source, _, change_time in renewals:
+            source.change_time = change_time
+        return value
 
 
 __all__ = [

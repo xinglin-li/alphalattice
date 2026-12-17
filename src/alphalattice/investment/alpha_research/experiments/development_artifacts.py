@@ -669,7 +669,7 @@ class AlphaDevelopmentArtifactStore:
     @classmethod
     def _write_document(cls, target: Path, serialized: bytes, origin: Path | None = None) -> None:
         staged = _STAGED_DEVELOPMENT.get()
-        prove_link = origin is not None and cls.is_shared_lifecycle_json(target)
+        prove_link = cls.is_shared_lifecycle_json(target)
         if staged is not None and not target.exists():
             output, _checkpoint = staged
             source = output.folder / f"alpha-document-{len(output.documents)}"

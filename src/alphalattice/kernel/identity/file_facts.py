@@ -131,13 +131,13 @@ if os.name == "nt":
         _query_path_attributes.argtypes = (ctypes.POINTER(_ObjectAttributes), ctypes.c_void_p)
         _query_path_attributes.restype = wintypes.LONG
 
-    def _windows_version_matches(path: Path, stamp: Stamp) -> bool:
-        """Recheck the legacy descriptor's version by name without retaining an open file."""
+    def _windows_version_fields(path: Path) -> tuple[int, int, int] | None:
+        """Read Windows size and clocks by name when the full named stamp is unavailable."""
         if _nt_path is None or _query_path_attributes is None:
-            return False
+            return None
         name = _UnicodeString()
         if _nt_path(os.fspath(path), ctypes.byref(name), None, None) < 0:
-            return False
+            return None
         try:
             attributes = _ObjectAttributes(
                 ctypes.sizeof(_ObjectAttributes), None, ctypes.pointer(name), 0x40, None, None
@@ -145,11 +145,11 @@ if os.name == "nt":
             # FILE_NETWORK_OPEN_INFORMATION: six LARGE_INTEGERs and aligned file attributes.
             info = (ctypes.c_longlong * 7)()
             if _query_path_attributes(ctypes.byref(attributes), ctypes.byref(info)) != 0:
-                return False
+                return None
             if info[6] & 0x10:  # FILE_ATTRIBUTE_DIRECTORY
-                return False
+                return None
             modified, changed = ((clock - 116444736000000000) * 100 for clock in info[2:4])
-            return stamp[2:] == (info[5], modified, changed)
+            return (info[5], modified, changed) if changed > 0 else None
         finally:
             _free_nt_path(ctypes.byref(name))
 
@@ -673,11 +673,24 @@ class FileDigestTrust:
         return True, stamp if stamp[1] else None
 
     @staticmethod
-    def published_version_holds(path: Path, stamp: Stamp, *, descriptor: bool) -> bool:
-        """Match the version chosen at acquisition without opening a second descriptor."""
-        if descriptor and os.name == "nt":
-            return _windows_version_matches(path, stamp)
-        return FileDigestTrust.version_by_name(path) == (True, stamp)
+    def published_version_fields(
+        path: Path, stamp: Stamp, *, descriptor: bool
+    ) -> tuple[int, int, int] | None:
+        """Read comparable size and clocks; the caller checks the lifetime at the name."""
+        named = FileDigestTrust.version_by_name(path)
+        if named is None:
+            return _windows_version_fields(path) if os.name == "nt" else None
+        present, current = named
+        if not present or current is None:
+            return None
+        if not descriptor and current[:2] != stamp[:2]:
+            return None
+        return current[2], current[3], current[4]
+
+    def published_commitment(self, path: Path, stamp: Stamp) -> str | None:
+        """Read the raw commitment for the original observation, without a file read."""
+        held = self._entry(path, whole_file=True)
+        return held.digest if held is not None and held.stamp == stamp else None
 
     @staticmethod
     def version(path: Path) -> tuple[bool, Stamp | None]:
