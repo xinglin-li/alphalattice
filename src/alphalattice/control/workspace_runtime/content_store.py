@@ -44,6 +44,7 @@ from alphalattice.capabilities.domain_contracts.bounded_memo import (
     stage_digests,
 )
 from alphalattice.capabilities.domain_contracts.domain.errors import AlphaLatticeError
+from alphalattice.capabilities.domain_contracts.environment import file_trust
 from alphalattice.capabilities.domain_contracts.persistence import replace_with_retry
 from alphalattice.capabilities.domain_contracts.source_identity import (
     open_source_role_acquisition,
@@ -183,6 +184,7 @@ def verified_source_value[T](
     builder: Callable[[], T],
     *,
     nbytes: int | Callable[[T], int],
+    published_change: Callable[[], Exception] | None = None,
 ) -> T:
     """Build an owner's value from sealed sources once per process, and keep it (EV2).
 
@@ -197,33 +199,69 @@ def verified_source_value[T](
     each source whose digest the trust record holds keeps it (``record_file_fact``), bound to that
     digest, so any process trusts it until a source changes. An ordinary read whose every source
     holds the fact runs no builder; a full proof always runs it. Neither side hashes.
+
+    ``published_change`` names the owner's refusal for a published source that changes during
+    verification. The owner places these sources by rename or link and never rewrites them in
+    place. An exact native version can share a proof in the current request or explicit proof
+    before its stamp settles.
     """
     global _VERIFIED_ARRAY_PROCESS_CACHE_HITS, _VERIFIED_ARRAY_PROCESS_CACHE_MISSES
     if _VERIFIED_SOURCE_BUILD.get():
         return builder()
-    facts = _observe_source_facts(sources)
+    share_published = published_change is not None and file_trust()
+    observations = _SOURCE_OBSERVATIONS.get()
+    if published_change is not None and observations is None:
+        with verified_source_observations(published_only=True):
+            return verified_source_value(
+                identity, sources, builder, nbytes=nbytes, published_change=published_change
+            )
+    published = (
+        tuple(observations.published(path) for path in sources)
+        if published_change is not None and observations is not None
+        else ()
+    )
+    facts = (
+        tuple(observation.fact for observation in published)
+        if published_change is not None
+        else _source_facts(sources)
+    )
+    if published_change is not None and not _source_versions_hold(published):
+        raise published_change()
     if None in facts:  # a source that cannot be read keeps nothing; its builder names the failure
-        token = _VERIFIED_SOURCE_BUILD.set(True)
-        try:
-            return builder()
-        finally:
-            _VERIFIED_SOURCE_BUILD.reset(token)
+        value = _build_source_uncached(builder)
+        if published_change is not None and not _source_versions_hold(published):
+            raise published_change()
+        return value
     key = (
         "sealed-source",
         *identity,
-        *((os.fspath(path.absolute()), fact) for path, fact in zip(sources, facts, strict=True)),
+        *(
+            (os.fspath(path.absolute()), fact[:-1] if share_published else fact)
+            for path, fact in zip(sources, facts, strict=True)
+            if fact is not None
+        ),
     )
-    # A source inside the racy tick: this read neither reuses nor keeps a value.
-    settled = all(fact is not None and fact[-1] for fact in facts)
+    settled = all(fact and fact[-1] for fact in facts)
+    keep_process = settled and (published_change is None or share_published)
     proved = _FULL_PROOF.get()
-    kept_values = _proved_values(proved) if proved is not None and settled else None
+    scope = _VERIFIED_SOURCE_CHECK_OWNER.get()
+    if scope is None:
+        scope = _VERIFIED_ARRAY_SCOPE.get()
+    if not share_published or proved is not None:
+        scope = None
+    kept_values = (
+        _proved_values(proved) if proved is not None and (keep_process or share_published) else None
+    )
     mine: Future[None] | None = None  # this reader's build, once no other reader holds one
     while mine is None:
         with _VERIFIED_ARRAY_CACHE_LOCK:
             held = kept_values.get(key) if kept_values is not None else _ABSENT
             if held is not _ABSENT:
                 return cast(T, held)
-            cached = _VERIFIED_ARRAY_CACHE.get(key) if settled else None
+            if scope is not None and (cached := scope.get(key)) is not None:
+                scope.move_to_end(key)
+                return cast(T, cached[0])
+            cached = _VERIFIED_ARRAY_CACHE.get(key) if keep_process else None
             if cached is not None and proved is None:
                 _VERIFIED_ARRAY_CACHE.move_to_end(key)
                 _VERIFIED_ARRAY_PROCESS_CACHE_HITS += 1
@@ -233,25 +271,35 @@ def verified_source_value[T](
                 _VERIFIED_ARRAY_PROCESS_CACHE_MISSES += 1
                 mine = _VERIFIED_SOURCE_BUILDS[key] = Future()
                 continue
-        pending.result()
+        pending.result(timeout=CEILING)
+        # A waiting reader must rejoin under the version it sees now.
+        if published_change is not None and not _source_versions_hold(published):
+            raise published_change()
     pending = mine
     proof = _proof_kind(identity, sources)
     token = _VERIFIED_SOURCE_BUILD.set(True)
     try:
         stamps = (
             tuple(cast(Stamp, fact[-2]) for fact in facts if fact is not None)
-            if _SOURCE_OBSERVATIONS.get() is None
+            if share_published or _SOURCE_OBSERVATIONS.get() is None
             else None
         )
         if proved is None and _proof_held(sources, proof, stamps):
-            if settled:
+            if published_change is not None and not _source_versions_hold(published):
+                raise published_change()
+            if keep_process:
                 _remember_process_value(key, None, 0)
+            if scope is not None:
+                with _VERIFIED_ARRAY_CACHE_LOCK:
+                    _remember_request_value(scope, key, None, 0)
             return cast(T, None)
         before = tuple(os.stat(path) for path in sources)
         # Mark the proof a settled stamp would have spared (the racy tick), as the census reads it.
         unsettled = nullcontext() if settled else span("verify", "file_stamp_unsettled")
         with span("verify", "source_value"), unsettled:
             value = builder()
+        if published_change is not None and not _source_versions_hold(published):
+            raise published_change()
         if value is None:  # a proof passed over these sources' content: each keeps it
             for path, stat in zip(sources, before, strict=True):
                 if (digest := named_digest(path, stat)) is not None:
@@ -260,13 +308,17 @@ def verified_source_value[T](
         if size < 0:
             raise ValueError("content_store.verified_value_size_invalid")
         if (
-            settled
+            (keep_process or kept_values is not None or scope is not None)
             and size <= _VERIFIED_ARRAY_PROCESS_CACHE_LIMIT_BYTES
             and _immutable_request_value(value)
         ):
-            _remember_process_value(key, value, size)
+            if keep_process:
+                _remember_process_value(key, value, size)
             if kept_values is not None:
                 kept_values.remember(key, value, size)
+            if scope is not None:
+                with _VERIFIED_ARRAY_CACHE_LOCK:
+                    _remember_request_value(scope, key, value, size)
         return value
     except Exception as error:
         # The producer's Task stop says nothing about this source for another reader.
@@ -279,6 +331,14 @@ def verified_source_value[T](
             _VERIFIED_SOURCE_BUILDS.pop(key)
         if not pending.done():
             pending.set_result(None)
+
+
+def _build_source_uncached[T](builder: Callable[[], T]) -> T:
+    token = _VERIFIED_SOURCE_BUILD.set(True)
+    try:
+        return builder()
+    finally:
+        _VERIFIED_SOURCE_BUILD.reset(token)
 
 
 @contextmanager
@@ -349,6 +409,7 @@ def verify_source_checks(checks: Iterable[Callable[[], None]]) -> None:
     full = _FULL_PROOF.get()
     digests = open_stage_digests()  # each check joins the stage's digests and source reads
     acquired = open_source_role_acquisition()
+    observations = _SOURCE_OBSERVATIONS.get()
     source_build = _VERIFIED_SOURCE_BUILD.get()
     owner = _VERIFIED_SOURCE_CHECK_OWNER.get()
     if full is None and owner is None:
@@ -359,6 +420,7 @@ def verify_source_checks(checks: Iterable[Callable[[], None]]) -> None:
         _VERIFIED_SOURCE_CHECK_OWNER.set(owner)
         _VERIFIED_SOURCE_BUILD.set(source_build)
         _FULL_PROOF.set(full)
+        _SOURCE_OBSERVATIONS.set(observations)
         with (
             stage_digests(digests),
             source_role_acquisition(shared=acquired),
@@ -440,7 +502,8 @@ def verified_array_read_scope() -> Iterator[None]:
     )
     proof_token = _VERIFIED_PROOF_SCOPE.set(proofs)
     try:
-        yield
+        with verified_source_observations(published_only=True):
+            yield
     finally:
         with _VERIFIED_ARRAY_CACHE_LOCK:
             scope.clear()
@@ -1665,22 +1728,60 @@ class CommittedIndex:
         )
 
 
-_SOURCE_OBSERVATIONS: ContextVar[BoundedMemo[Path, tuple[object, ...] | None] | None] = ContextVar(
+@dataclass(frozen=True, slots=True)
+class _PublishedObservation:
+    path: Path
+    fact: tuple[object, ...] | None
+    descriptor: bool
+
+
+class _SourceObservations(BoundedMemo[object, tuple[object, ...] | _PublishedObservation | None]):
+    def __init__(self, *, published_only: bool) -> None:
+        super().__init__(owner_lifetime=True)
+        self.published_only = published_only
+
+    def published(self, path: Path) -> _PublishedObservation:
+        """Share the first stamp under this request's observation memo lock."""
+        key = ("published", os.path.normcase(os.path.abspath(path)))
+        with self._lock:
+            held = self.get(key)
+            if isinstance(held, _PublishedObservation):
+                return held
+            named = FileDigestTrust.version_by_name(path)
+            descriptor = named is None
+            if named is None:
+                named = FileDigestTrust.version_from_descriptor(path)
+            held = _PublishedObservation(path, _observe_source_facts(path, named=named), descriptor)
+            self[key] = held
+            return held
+
+
+_SOURCE_OBSERVATIONS: ContextVar[_SourceObservations | None] = ContextVar(
     "content_store_source_observations", default=None
 )
 
 
 @contextmanager
-def verified_source_observations() -> Iterator[None]:
+def verified_source_observations(*, published_only: bool = False) -> Iterator[None]:
     """Name shared immutable sources once in this acquisition of related proofs."""
-    token = _SOURCE_OBSERVATIONS.set(BoundedMemo())
+    if published_only and _SOURCE_OBSERVATIONS.get() is not None:
+        yield
+        return
+    observations = _SourceObservations(published_only=published_only)
+    token = _SOURCE_OBSERVATIONS.set(observations)
     try:
         yield
     finally:
         _SOURCE_OBSERVATIONS.reset(token)
+        observations.close()
 
 
-def _stamped(path: Path, identity: tuple[object, ...] | None) -> tuple[object, ...] | None:
+def _stamped(
+    path: Path,
+    identity: tuple[object, ...] | None,
+    *,
+    named: tuple[bool, Stamp | None] | None = None,
+) -> tuple[object, ...] | None:
     """What a value kept from a source is bound to: the file now at its path (`identity`), its
     change stamp and whether the proof owner holds that stamp settled (RACY_SECONDS). A replaced
     file, or one rewritten in place, reads again from its current bytes; a stamp that cannot be
@@ -1690,22 +1791,51 @@ def _stamped(path: Path, identity: tuple[object, ...] | None) -> tuple[object, .
     (EV2)."""
     if identity is None:
         return None
-    present, stamp, settled = file_proof_observation(path)
+    present, stamp, settled = file_proof_observation(path, named=named)
     return (*identity, stamp, settled) if present and stamp is not None else None
 
 
-def _observe_source_facts(sources: tuple[Path, ...]) -> tuple[tuple[object, ...] | None, ...]:
+def _observe_source_facts(
+    path: Path,
+    *,
+    named: tuple[bool, Stamp | None] | None = None,
+    expected: _PublishedObservation | None = None,
+) -> tuple[object, ...] | None:
+    """Observe the source at its name or confirm an earlier exact observation still holds."""
+    identity = FileDigestTrust.identity(path)
+    if expected is None:
+        return _stamped(path, identity, named=named)
+    fact = expected.fact
+    if identity is None or fact is None or identity != fact[:-2]:
+        return None
+    stamp = cast(Stamp, fact[-2])
+    if expected.descriptor and stamp[:2] != identity[:2]:
+        return None  # the fallback did not open the named file
+    if not FileDigestTrust.published_version_holds(path, stamp, descriptor=expected.descriptor):
+        return None
+    return fact
+
+
+def _source_facts(sources: tuple[Path, ...]) -> tuple[tuple[object, ...] | None, ...]:
     observed = _SOURCE_OBSERVATIONS.get()
-    if observed is None:
-        return tuple(_stamped(path, FileDigestTrust.identity(path)) for path in sources)
+    if observed is None or observed.published_only:
+        return tuple(_observe_source_facts(path) for path in sources)
     facts = []
     for path in sources:
         try:
-            fact = observed[path]
+            fact = cast(tuple[object, ...] | None, observed[path])
         except KeyError:
-            fact = observed[path] = _stamped(path, FileDigestTrust.identity(path))
+            fact = observed[path] = _observe_source_facts(path)
         facts.append(fact)
     return tuple(facts)
+
+
+def _source_versions_hold(sources: tuple[_PublishedObservation, ...]) -> bool:
+    # An unnameable source is never kept. Its builder reads the bytes and names the failure.
+    return all(
+        source.fact is None or _observe_source_facts(source.path, expected=source) is not None
+        for source in sources
+    )
 
 
 __all__ = [

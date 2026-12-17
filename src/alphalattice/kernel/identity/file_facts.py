@@ -38,7 +38,8 @@ if os.name == "nt":
     from ctypes import wintypes
 
     # Bind the Windows function once. Each stamp still queries the same open file.
-    _file_information = ctypes.WinDLL("kernel32", use_last_error=True).GetFileInformationByHandleEx
+    _kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    _file_information = _kernel32.GetFileInformationByHandleEx
     _file_information.argtypes = (
         wintypes.HANDLE,
         ctypes.c_int,
@@ -47,6 +48,111 @@ if os.name == "nt":
     )
     _file_information.restype = wintypes.BOOL
     _FILE_BASIC_INFO = ctypes.c_longlong * 5
+    _file_information_by_name = getattr(_kernel32, "GetFileInformationByName", None)
+    if _file_information_by_name is not None:
+        _file_information_by_name.argtypes = (
+            wintypes.LPCWSTR,
+            ctypes.c_int,
+            ctypes.c_void_p,
+            wintypes.ULONG,
+        )
+        _file_information_by_name.restype = wintypes.BOOL
+
+    class _FileStatBasicInfo(ctypes.Structure):
+        _fields_ = (
+            ("file_id", ctypes.c_ulonglong),
+            ("created", ctypes.c_longlong),
+            ("accessed", ctypes.c_longlong),
+            ("written", ctypes.c_longlong),
+            ("changed", ctypes.c_longlong),
+            ("allocated", ctypes.c_longlong),
+            ("size", ctypes.c_longlong),
+            ("attributes", wintypes.ULONG),
+            ("reparse_tag", wintypes.ULONG),
+            ("links", wintypes.ULONG),
+            ("device_type", wintypes.ULONG),
+            ("device_characteristics", wintypes.ULONG),
+            ("reserved", wintypes.ULONG),
+            ("volume", ctypes.c_ulonglong),
+            ("file_id128", ctypes.c_ubyte * 16),
+        )
+
+    def _windows_stamp_by_name(path: Path) -> tuple[bool, Stamp | None] | None:
+        """Use FileStatBasicByNameInfo for the current native stamp without a descriptor."""
+        if _file_information_by_name is None:
+            return None
+        info = _FileStatBasicInfo()
+        if not _file_information_by_name(
+            os.fspath(path), 3, ctypes.byref(info), ctypes.sizeof(info)
+        ):
+            return (False, None) if ctypes.get_last_error() in (2, 3) else None
+        if info.attributes & 0x400:  # a reparse point needs the followed file's stamp
+            return None
+        if info.attributes & 0x10:  # FILE_ATTRIBUTE_DIRECTORY
+            return False, None
+        inode = int.from_bytes(info.file_id128, "little") or info.file_id
+        changed = (info.changed - 116444736000000000) * 100
+        if not inode or changed <= 0:
+            return None
+        modified = (info.written - 116444736000000000) * 100
+        return True, (info.volume, inode, info.size, modified, changed)
+
+    class _UnicodeString(ctypes.Structure):
+        _fields_ = (
+            ("length", wintypes.USHORT),
+            ("capacity", wintypes.USHORT),
+            ("buffer", wintypes.LPWSTR),
+        )
+
+    class _ObjectAttributes(ctypes.Structure):
+        _fields_ = (
+            ("size", wintypes.ULONG),
+            ("root", wintypes.HANDLE),
+            ("name", ctypes.POINTER(_UnicodeString)),
+            ("flags", wintypes.ULONG),
+            ("security", ctypes.c_void_p),
+            ("quality", ctypes.c_void_p),
+        )
+
+    _ntdll = ctypes.WinDLL("ntdll")
+    _nt_path = getattr(_ntdll, "RtlDosPathNameToNtPathName_U_WithStatus", None)
+    _query_path_attributes = getattr(_ntdll, "NtQueryFullAttributesFile", None)
+    _free_nt_path = _ntdll.RtlFreeUnicodeString
+    _free_nt_path.argtypes = (ctypes.POINTER(_UnicodeString),)
+    _free_nt_path.restype = None
+    if _nt_path is not None and _query_path_attributes is not None:
+        _nt_path.argtypes = (
+            wintypes.LPCWSTR,
+            ctypes.POINTER(_UnicodeString),
+            ctypes.c_void_p,
+            ctypes.c_void_p,
+        )
+        _nt_path.restype = wintypes.LONG
+        _query_path_attributes.argtypes = (ctypes.POINTER(_ObjectAttributes), ctypes.c_void_p)
+        _query_path_attributes.restype = wintypes.LONG
+
+    def _windows_version_matches(path: Path, stamp: Stamp) -> bool:
+        """Recheck the legacy descriptor's version by name without retaining an open file."""
+        if _nt_path is None or _query_path_attributes is None:
+            return False
+        name = _UnicodeString()
+        if _nt_path(os.fspath(path), ctypes.byref(name), None, None) < 0:
+            return False
+        try:
+            attributes = _ObjectAttributes(
+                ctypes.sizeof(_ObjectAttributes), None, ctypes.pointer(name), 0x40, None, None
+            )
+            # FILE_NETWORK_OPEN_INFORMATION: six LARGE_INTEGERs and aligned file attributes.
+            info = (ctypes.c_longlong * 7)()
+            if _query_path_attributes(ctypes.byref(attributes), ctypes.byref(info)) != 0:
+                return False
+            if info[6] & 0x10:  # FILE_ATTRIBUTE_DIRECTORY
+                return False
+            modified, changed = ((clock - 116444736000000000) * 100 for clock in info[2:4])
+            return stamp[2:] == (info[5], modified, changed)
+        finally:
+            _free_nt_path(ctypes.byref(name))
+
 
 RACY_SECONDS = 2.0
 """How old the newest modification or change time must be before a digest is kept."""
@@ -531,21 +637,10 @@ class FileDigestTrust:
         return (facts.st_dev, facts.st_ino) if facts.st_ino else None
 
     @staticmethod
-    def version(path: Path) -> tuple[bool, Stamp | None]:
-        """Whether a regular file is present and the change stamp that supports its proof."""
+    def version_by_name(path: Path) -> tuple[bool, Stamp | None] | None:
+        """Read a named version without a descriptor, or defer to the Windows fallback."""
         if os.name == "nt":
-            # Python's path stat reports creation time as st_ctime on Windows.
-            try:
-                descriptor = os.open(path, os.O_RDONLY | os.O_BINARY)
-                try:
-                    stamp = _descriptor_stamp(descriptor)
-                finally:
-                    os.close(descriptor)
-            except (FileNotFoundError, NotADirectoryError):
-                return False, None
-            except OSError:
-                return path.is_file(), None
-            return True, stamp if stamp[1] else None
+            return _windows_stamp_by_name(path)
         try:
             facts = path.stat()
         except (FileNotFoundError, NotADirectoryError):
@@ -561,6 +656,35 @@ class FileDigestTrust:
             facts.st_mtime_ns,
             facts.st_ctime_ns,
         )
+
+    @staticmethod
+    def version_from_descriptor(path: Path) -> tuple[bool, Stamp | None]:
+        """Observe the Windows fallback's exact stamp and release the descriptor."""
+        try:
+            descriptor = os.open(path, os.O_RDONLY | os.O_BINARY)
+            try:
+                stamp = _descriptor_stamp(descriptor)
+            finally:
+                os.close(descriptor)
+        except (FileNotFoundError, NotADirectoryError):
+            return False, None
+        except OSError:
+            return path.is_file(), None
+        return True, stamp if stamp[1] else None
+
+    @staticmethod
+    def published_version_holds(path: Path, stamp: Stamp, *, descriptor: bool) -> bool:
+        """Match the version chosen at acquisition without opening a second descriptor."""
+        if descriptor and os.name == "nt":
+            return _windows_version_matches(path, stamp)
+        return FileDigestTrust.version_by_name(path) == (True, stamp)
+
+    @staticmethod
+    def version(path: Path) -> tuple[bool, Stamp | None]:
+        """Whether a regular file is present and the change stamp that supports its proof."""
+        if (named := FileDigestTrust.version_by_name(path)) is not None:
+            return named
+        return FileDigestTrust.version_from_descriptor(path)
 
     @staticmethod
     def stamp(path: Path, *, handle: BinaryIO | None = None) -> Stamp:
@@ -635,10 +759,16 @@ class FileDigestTrust:
         return stamp if stamp[1] and self._settled(stamp) else None
 
     def proof_observation(
-        self, path: Path, *, handle: BinaryIO | None = None
+        self,
+        path: Path,
+        *,
+        handle: BinaryIO | None = None,
+        named: tuple[bool, Stamp | None] | None = None,
     ) -> tuple[bool, Stamp | None, bool]:
         """Observe the version and settlement of a file, off its held handle when supplied."""
-        if handle is None:
+        if named is not None:
+            present, stamp = named
+        elif handle is None:
             present, stamp = self.version(path)
         else:
             present = True

@@ -1,0 +1,104 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "alpha_research.model_lifecycle_replay",
+   "predecessor": "blake3:8095a59816c45dcaa382c2e9097268d258669da718bc98e1046df46a7dda972b",
+   "successor": "blake3:ed2f1040251753770f2cafb66212e1d2bc9a9147bf7a5c039b6eda44a85bb2c3",
+   "change": "Bind file verification to its version and lifetime",
+   "reason": "Published source proofs share one observation and are handed out only while their version and lifetime match. The development replay preserves the same persisted values."
+  },
+  {
+   "role": "product_host.conditional_decision_advancement",
+   "predecessor": "blake3:51108e71af1193f16427ef40e4ca8d93b7c96eb5ebb962d863a5afcd1672ac22",
+   "successor": "blake3:088623ee9a76842e560d9070fa80178bf54c46e5a51a924cbbdc25e417f7a441",
+   "change": "Bind file verification to its version and lifetime",
+   "reason": "Published source proofs share one observation and are handed out only while their version and lifetime match. The development replay preserves the same persisted values."
+  },
+  {
+   "role": "product_host.portfolio_updates",
+   "predecessor": "blake3:ccab0173cd0c2432abfe498eb3e30eed8594b1c26cc5bdc838d9f947e554da13",
+   "successor": "blake3:0094ac820a860d707c2187dd214133fc606af4a1fcf9b3f0782fdddd955fe9d4",
+   "change": "Bind file verification to its version and lifetime",
+   "reason": "Published source proofs share one observation and are handed out only while their version and lifetime match. The development replay preserves the same persisted values."
+  },
+  {
+   "role": "product_host.research_component_training_input",
+   "predecessor": "blake3:6144f70cd910253a56eeee53b25de06ac7894da6325746f0716ba55f3f0ca07a",
+   "successor": "blake3:6bba7a9bbee03ba20bccd34f1d15e5c3d9519dff672249f4750619d9d078558e",
+   "change": "Bind file verification to its version and lifetime",
+   "reason": "Published source proofs share one observation and are handed out only while their version and lifetime match. The development replay preserves the same persisted values."
+  },
+  {
+   "role": "product_host.research_feature_materialization.prepared",
+   "predecessor": "blake3:8a382bd33f61aa5876a10a05030f0511aa608c6c8c886ab1b55da413fe777588",
+   "successor": "blake3:7abb09f3e3e9f67f45cb3b6d401cdbbd92388c4e23992bb8a90b825cd977edda",
+   "change": "Bind file verification to its version and lifetime",
+   "reason": "Published source proofs share one observation and are handed out only while their version and lifetime match. The development replay preserves the same persisted values."
+  },
+  {
+   "role": "product_host.research_input_materializer",
+   "predecessor": "blake3:5d3d43369c2364a352e1195f8ea872d6c2623dbbbf1a71daea0d9de907819695",
+   "successor": "blake3:310526c4488dcae27062959cbe1e0d2ae8e6ad1a8b394887256a2130e19fdd90",
+   "change": "Bind file verification to its version and lifetime",
+   "reason": "Published source proofs share one observation and are handed out only while their version and lifetime match. The development replay preserves the same persisted values."
+  },
+  {
+   "role": "product_host.research_strategy_preparation",
+   "predecessor": "blake3:9b129f3e2698769998e341bc20a5f9fbf4d4b62da9314d4ee8e9cd8aeb1d0f83",
+   "successor": "blake3:633f8827e6561d0622d68f55548f0d589954cbeeeb085643b74b8ba9b57c0b6c",
+   "change": "Bind file verification to its version and lifetime",
+   "reason": "Published source proofs share one observation and are handed out only while their version and lifetime match. The development replay preserves the same persisted values."
+  },
+  {
+   "role": "product_host.strategy_calibration",
+   "predecessor": "blake3:5d3ed916c72932e18da7d7dbff6dcb072c0ed0df76f5c452fe2492bfa5837da3",
+   "successor": "blake3:10eed30a4ead642e4cdb03ed965fb48dd244c587f89eea45f2e6c8dcc0eff0c5",
+   "change": "Bind file verification to its version and lifetime",
+   "reason": "Published source proofs share one observation and are handed out only while their version and lifetime match. The development replay preserves the same persisted values."
+  },
+  {
+   "role": "product_host.strategy_scoring",
+   "predecessor": "blake3:e2b83928c5c1ecaef22a7642e1063a63683dc74bf2c335e7219bb6945c603f93",
+   "successor": "blake3:55514308a6e572476f3af314f833dc8bd97380c2344cd47ec639d6d6e0d70635",
+   "change": "Bind file verification to its version and lifetime",
+   "reason": "Published source proofs share one observation and are handed out only while their version and lifetime match. The development replay preserves the same persisted values."
+  },
+  {
+   "role": "product_host.workspace_preparation",
+   "predecessor": "blake3:a7cd7106cabf1cc9d3289c5a8bcc7dfedeef7889b9bccab358fd817428afdd13",
+   "successor": "blake3:1471ee0c796a69f83165c79f4eb3b05190d04b58bbf19407f3cf4b35165d62d1",
+   "change": "Bind file verification to its version and lifetime",
+   "reason": "Published source proofs share one observation and are handed out only while their version and lifetime match. The development replay preserves the same persisted values."
+  },
+  {
+   "role": "research_experiment.alpha.model-development.implementation",
+   "predecessor": "blake3:577038b5907be5958f2da14be907f97e515245f451763fd2502442e8cbb04ad8",
+   "successor": "blake3:6b91059779138f1844754b318d5788f5b07bd46f5c48a44c99fe1499abb075a7",
+   "change": "Bind file verification to its version and lifetime",
+   "reason": "Published source proofs share one observation and are handed out only while their version and lifetime match. The development replay preserves the same persisted values."
+  },
+  {
+   "role": "research_experiment.alpha.model-development.lifecycle.implementation",
+   "predecessor": "blake3:577038b5907be5958f2da14be907f97e515245f451763fd2502442e8cbb04ad8",
+   "successor": "blake3:6b91059779138f1844754b318d5788f5b07bd46f5c48a44c99fe1499abb075a7",
+   "change": "Bind file verification to its version and lifetime",
+   "reason": "Published source proofs share one observation and are handed out only while their version and lifetime match. The development replay preserves the same persisted values."
+  },
+  {
+   "role": "research_experiment.alpha.qualification.implementation",
+   "predecessor": "blake3:41188b7f38c0937ec2f09120f7adbe0fe3fb0826d703d1ea778717f6ba60e148",
+   "successor": "blake3:89da2af87632dabaaeb947afe14fd03e0e85acb1d9bc99b77f4492f41f102be4",
+   "change": "Bind file verification to its version and lifetime",
+   "reason": "Published source proofs share one observation and are handed out only while their version and lifetime match. The development replay preserves the same persisted values."
+  },
+  {
+   "role": "research_experiment.portfolio.policy-development.implementation",
+   "predecessor": "blake3:2bc99abaf3a2be6dc76a9813a71a8d88fd90104804c83162ef324c3d59c1a570",
+   "successor": "blake3:daf71481110bdaec61a32bba5a9e5088039773ffed9162b429f239f961c305cb",
+   "change": "Bind file verification to its version and lifetime",
+   "reason": "Published source proofs share one observation and are handed out only while their version and lifetime match. The development replay preserves the same persisted values."
+  }
+ ]
+}

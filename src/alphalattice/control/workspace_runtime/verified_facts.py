@@ -1419,10 +1419,10 @@ def file_proof_version(path: Path) -> tuple[bool, Stamp | None]:
 
 
 def file_proof_observation(
-    path: Path, *, handle: BinaryIO | None = None
+    path: Path, *, handle: BinaryIO | None = None, named: tuple[bool, Stamp | None] | None = None
 ) -> tuple[bool, Stamp | None, bool]:
     """Read the proof owner's stamp and settlement decision without reading bytes."""
-    return _DIGEST_TRUST.proof_observation(path, handle=handle)
+    return _DIGEST_TRUST.proof_observation(path, handle=handle, named=named)
 
 
 def verified_bytes(path: Path) -> tuple[bytes, str]:

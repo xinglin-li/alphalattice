@@ -1113,6 +1113,9 @@ class AlphaDevelopmentArtifactStore:
             (target,),
             verify,
             nbytes=lambda value: len(value[0]),
+            published_change=lambda: AlphaDevelopmentArtifactReadbackError(
+                "Alpha JSON artifact changed during read"
+            ),
         )
 
     def _read_identity_json_with_identity(

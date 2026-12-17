@@ -564,6 +564,7 @@ def read_factor_bundle(
             (manifest,),
             _manifest,
             nbytes=lambda held: len(held[0]),
+            published_change=_bundle_source_changed,
         )
     except FileNotFoundError as error:
         raise FileNotFoundError(
@@ -607,10 +608,15 @@ def read_factor_bundle(
             (*targets.values(), *((database,) if database is not None else ())),
             lambda: _verify_sealed_files(bundle, targets, database),
             nbytes=0,
+            published_change=_bundle_source_changed,
         )
         if bundle.market_index_hash is not None:
             carry_sealed_file_digest(index_path, dict(bundle.files)["market-data.duckdb"])
     return bundle
+
+
+def _bundle_source_changed() -> AuthoringError:
+    return AuthoringError("research_experiment.input_file_replaced_during_verification")
 
 
 def _verify_sealed_files(
