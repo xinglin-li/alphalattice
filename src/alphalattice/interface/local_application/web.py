@@ -96,6 +96,11 @@ from alphalattice.interface.local_application.failure_codes import (
     public_failure,
 )
 from alphalattice.interface.local_application.message_catalog import catalog_words
+from alphalattice.interface.local_application.native_usage import (
+    HOST_CLAUDE_CODE,
+    NativeHostProfileReader,
+    native_host_scope,
+)
 from alphalattice.kernel.config import consume_secret
 from alphalattice.kernel.door import (
     CLI_OPERATION,
@@ -352,6 +357,7 @@ class LocalWebApplication:
     request_scope: Callable[[], AbstractContextManager[None]] = field(
         default=nullcontext, repr=False
     )
+    native_hosts: NativeHostProfileReader | None = field(default=None, repr=False)
     wake_delivery: Callable[[str], dict[str, object] | None] | None = field(
         default=None, repr=False
     )
@@ -683,6 +689,10 @@ class LocalWebApplication:
 
     def dispatch(self, admitted: AdmittedRequest, body: bytes) -> LocalWebResponse:
         """Run the route that preflight authorised, over the body it bounded."""
+        with nullcontext() if self.native_hosts is None else native_host_scope(self.native_hosts):
+            return self._dispatch(admitted, body)
+
+    def _dispatch(self, admitted: AdmittedRequest, body: bytes) -> LocalWebResponse:
         if admitted.launch:
             return LocalWebResponse(
                 HTTPStatus.SEE_OTHER,
@@ -704,12 +714,16 @@ class LocalWebApplication:
             from alphalattice.foundation.data_layer.telemetry import decode  # lazy: Host ingest
 
             try:
+                profile = None if self.native_hosts is None else self.native_hosts(HOST_CLAUDE_CODE)
                 payload = {
                     "rows": decode(
                         route.otlp[0],
                         body,
                         admitted.otlp_type,
                         workspace_id=route.otlp[1],
+                        native_hosts=None
+                        if profile is None
+                        else {profile.host_id: profile.telemetry},
                         encoding=admitted.otlp_encoding,
                         maximum=MAXIMUM_REQUEST_BODY_BYTES,
                     ),

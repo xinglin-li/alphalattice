@@ -2,6 +2,25 @@
   "schema": "alphalattice.playpen.registry.caches",
   "note": "Source-declared cache keys, bounds and rebuild conditions. Unbounded is literal; per-context limits are not aggregate quotas. Drop safety is conditional documentation, not deletion authority. Fixed successors name their own commits when this base predates them.",
   "entries": {
+    "src/alphalattice/control/product_host/plugins/registry.py::_product_agent_hosts": {
+      "owner": "alphalattice.control.product_host.plugins",
+      "defined_by": [
+        "src/alphalattice/control/product_host/plugins/registry.py::_product_agent_hosts"
+      ],
+      "definition_line": 806,
+      "key": "One installed agent-host catalog for the process",
+      "dependency_coverage": "Installed agent-host entry points, packaged manifests and verified registrations",
+      "invalidation_rule": "A new process reads the installed catalog again",
+      "size_bound": "1 entry",
+      "bound_scope": "1 entry per process",
+      "eviction": "Process exit",
+      "safe_to_drop": "Yes. Recompose the installed entry points and verify the selected registration.",
+      "location": {
+        "scope": "Process",
+        "path_expression": "In-memory product agent-host registrations"
+      },
+      "description": "Holds the installed entry points and each selected host's verified record."
+    },
     "src/alphalattice/foundation/data_layer/risk_history.py::<module>._covariance_orders::risk-covariance-order": {
       "owner": "alphalattice.foundation.data_layer",
       "defined_by": [

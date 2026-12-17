@@ -17,6 +17,7 @@ from alphalattice.control.product_host.composition.research_workspace import (
     ResearchWorkspaceError,
     read_research_workspace_manifest,
 )
+from alphalattice.control.product_host.plugins.registry import BUILTIN_NATIVE_HOSTS
 from alphalattice.control.product_host.publication.goals import GoalStore, first_use_review_road
 from alphalattice.interface.local_application.cli_contract import (
     client_refusal,
@@ -37,6 +38,7 @@ from alphalattice.interface.local_application.native_bridge import (
     NativeResearchBinding,
     session_project,
 )
+from alphalattice.interface.local_application.native_usage import native_host_scope
 
 if TYPE_CHECKING:
     from .roads import RoadLedger, UpdateRoad
@@ -68,13 +70,14 @@ def _candidates(selected: Path) -> Iterator[Path]:
     Then each workspace the project's sessions are bound to, and each under its `workspaces/`.
     """
     yield selected
-    try:  # the project up from the workspace, else the folder the Host serves from
-        project = session_project(selected, None)
-    except NativeBridgeError:
-        try:
-            project = session_project(Path.cwd(), None)
+    with native_host_scope(BUILTIN_NATIVE_HOSTS):
+        try:  # the project up from the workspace, else the folder the Host serves from
+            project = session_project(selected, None)
         except NativeBridgeError:
-            return
+            try:
+                project = session_project(Path.cwd(), None)
+            except NativeBridgeError:
+                return
     with_errors = NativeResearchBinding.binding_entries(project)[0]
     yield from (binding.workspace for binding in with_errors)
     folder = project / "workspaces"

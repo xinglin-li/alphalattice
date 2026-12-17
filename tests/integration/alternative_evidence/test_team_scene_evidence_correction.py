@@ -527,7 +527,7 @@ def test_scene_shows_the_same_context_refusals_correction_and_owner_readback(
 
 
 def test_the_two_commands_carry_each_specialist_from_its_bundle_to_a_receipt(
-    service, tmp_path, capsys, monkeypatch
+    service, tmp_path, capsys, monkeypatch, native_host_services
 ):
     """A served specialist correction-and-acceptance loop reopens its exact sealed answer."""
 

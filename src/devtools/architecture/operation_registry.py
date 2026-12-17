@@ -24,6 +24,7 @@ import tomllib
 from collections.abc import Iterable
 from dataclasses import fields as dataclass_fields
 from pathlib import Path
+from runpy import run_path
 from typing import Any, Final, cast, get_args
 from unittest import mock
 
@@ -1581,7 +1582,10 @@ def main() -> int:
         from alphalattice.interface.local_application.operations import TABLE, table_text
 
         TABLE.write_bytes(table_text().encode("utf-8"))
-    found = problems(root) + walk(root)
+    # The checkout command composes the same walk the gate uses. Its other
+    # checks are selected only by the gate itself.
+    compose_walk = run_path(str(root / "scripts/check_playpen.py"))["_walk_operation_registry"]
+    found = problems(root) + compose_walk(walk)
     for line in found:
         print(line)
     return 1 if found else 0

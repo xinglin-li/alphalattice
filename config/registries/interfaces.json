@@ -5,6 +5,7 @@
       "consumers": [
         "alternative_evidence",
         "data_layer",
+        "local_application",
         "product_host",
         "task_control"
       ],

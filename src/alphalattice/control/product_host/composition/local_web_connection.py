@@ -8,6 +8,7 @@ from tempfile import NamedTemporaryFile
 
 from alphalattice.capabilities.domain_contracts import spawn
 from alphalattice.capabilities.domain_contracts.persistence import replace_with_retry
+from alphalattice.control.product_host.plugins.registry import verified_agent_host_profiles
 from alphalattice.interface.local_application.cli_contract import WORKBENCH_LINK_PATH
 from alphalattice.interface.local_application.client import (
     LocalResearchClientError,
@@ -85,7 +86,9 @@ def remove_client_connection(connection: LocalResearchConnection) -> None:
 def workspace_web(workspace: Path, instance: str | None) -> LocalWebApplication:
     """Bind discovery identity and closing recovery to the actual workspace."""
     web = LocalWebApplication(
-        external_workspace_id=workspace_connection_key(workspace), workspace=workspace
+        external_workspace_id=workspace_connection_key(workspace),
+        workspace=workspace,
+        native_hosts=verified_agent_host_profiles(),
     )
     if instance is not None:
         web.external_instance = instance

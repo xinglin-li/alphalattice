@@ -524,7 +524,9 @@ def test_an_invalid_strategy_declaration_offers_its_real_repair_route(live):
 
 @pytest.mark.proves("product_host.plugin_activation_answers_share_person_authority")
 @pytest.mark.parametrize("surface", ["cli", "host", "workbench"])
-def test_each_answer_surface_resolves_the_same_plugin_decision(live, surface, capsys, monkeypatch):
+def test_each_answer_surface_resolves_the_same_plugin_decision(
+    live, surface, capsys, monkeypatch, native_host_services
+):
     """A person answers the exact question once through any existing surface."""
     from alphalattice.interface.local_application.cli import main
     from alphalattice.interface.local_application.portfolio_research import (

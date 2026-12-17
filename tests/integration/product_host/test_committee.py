@@ -109,6 +109,8 @@ from tests._support.identity_fixtures import fixture_digest
 from tests.portfolio_strategy_lab.local_web_support import _manifest, _resolved, _Resolver
 from tests.portfolio_strategy_lab.node_runner import run_node
 
+pytestmark = pytest.mark.usefixtures("native_host_services")
+
 TASK = str(UUID(int=11))
 NOW = datetime(2026, 9, 9, 12, 0, tzinfo=UTC)
 
@@ -1356,8 +1358,13 @@ def _assert_readme_routes(
                 assert "agent_type" not in current
             agent_type = current.get("agent_type", committee.REVIEWERS[role])
             card = role_cards / f"{agent_type}.md"
-            render = native_setup._guidance_renderer(installed, "claude-code")
-            permissions = render(card.read_bytes(), card.relative_to(project).as_posix())
+            relative = card.relative_to(project).as_posix()
+            render = native_setup._installed_command_renderer(installed, "claude-code")
+            roles = {relative: render(card.read_bytes(), relative)}
+            bundle_launch = native_setup.bundle_tool_command()
+            permissions = native_setup._project_role_tools(installed, (bundle_launch,), roles)[
+                bundle_launch
+            ][relative]
             frontmatter = permissions.decode("utf-8").split("---\n", 2)[1]
             tools = yaml.safe_load(frontmatter)["tools"]
             allowed = re.findall(r"Bash\(([^()]+):\*\)", tools)

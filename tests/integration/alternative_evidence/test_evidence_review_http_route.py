@@ -1962,7 +1962,7 @@ def test_two_answers_to_one_bundle_sent_at_once_are_numbered_one_and_two_and_bot
 
 
 def test_no_analyst_is_credited_with_another_bundles_answer(
-    service: _Service, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    service: _Service, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, native_host_services: None
 ) -> None:
     """Analysts keep their own prepared bundle and answer on the serving Host."""
 

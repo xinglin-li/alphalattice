@@ -479,7 +479,7 @@ def _cli(arguments: list[str], capsys) -> dict:  # type: ignore[no-untyped-def,t
 
 
 def test_a_goal_wake_is_refused_and_offers_each_unfinished_task_its_own(
-    live, codex, monkeypatch, capsys
+    live, codex, monkeypatch, capsys, native_host_services
 ) -> None:
     """requirement (WAKE ruling 2): a wake follows a Task. `--goal` with `--notify` is refused
     by name and offers each of the goal's unfinished Tasks its registration; `--each-stage`
@@ -529,7 +529,7 @@ instead (test_evidence_road)."""
 
 @pytest.mark.parametrize("verb", _TASK_WAKE_VERBS, ids=str)
 def test_an_agent_verb_registers_its_running_task_and_its_rerun_keeps_every_answer(
-    live, codex, tmp_path, monkeypatch, capsys, verb, setup_done
+    live, codex, tmp_path, monkeypatch, capsys, verb, setup_done, native_host_services
 ) -> None:
     """An agent verb registers its running task and its rerun keeps every answer."""
     (Path(setup_done["CODEX_HOME"]) / THREAD).touch()
@@ -601,7 +601,7 @@ def test_an_agent_verb_registers_its_running_task_and_its_rerun_keeps_every_answ
 
 @pytest.mark.parametrize("verb", sorted(_VERB_ARGUMENTS), ids=str)
 def test_an_agent_verb_refuses_unavailable_wakes_before_any_work(
-    live, codex, monkeypatch, capsys, tmp_path, verb
+    live, codex, monkeypatch, capsys, tmp_path, verb, native_host_services
 ):
     """An unavailable wake stops an agent verb before it changes the workspace."""
     folder = tmp_path / "answer bundles"

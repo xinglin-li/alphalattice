@@ -40,6 +40,8 @@ from tests.portfolio_strategy_lab.cli_support import _agent_project, _session_cl
 from tests.portfolio_strategy_lab.host_requests import _json, _request
 from tests.portfolio_strategy_lab.local_web_support import _manifest, _resolved, _Resolver
 
+pytestmark = pytest.mark.usefixtures("native_host_services")
+
 ROOT = Path(__file__).resolve().parents[3]
 
 
@@ -673,8 +675,15 @@ def _usage_observation(live, host: str, session: str, *, output_tokens: int | No
         ],
     }
     payload = {"resourceLogs": [{"scopeLogs": [{"logRecords": [record]}]}]}
+    from alphalattice.interface.local_application.native_usage import claude_profile
+
+    profile = claude_profile()
     rows = decode(
-        "logs", json.dumps(payload).encode(), "application/json", workspace_id=live.workspace_id
+        "logs",
+        json.dumps(payload).encode(),
+        "application/json",
+        workspace_id=live.workspace_id,
+        native_hosts={profile.host_id: profile.telemetry},
     )
     history.receive_agent_telemetry(rows)
 

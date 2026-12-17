@@ -110,6 +110,8 @@ from tests._support.identity_fixtures import fixture_digest
 from tests.portfolio_strategy_lab.host_requests import _json
 from tests.workspace_task_runner.task_control_support import task_contract
 
+pytestmark = pytest.mark.usefixtures("native_host_services")
+
 JUDGMENT_ROLES = {
     "ALPHA": ("alphalattice_alpha",),
     "ANALYST": ("alphalattice_evidence_analyst",),

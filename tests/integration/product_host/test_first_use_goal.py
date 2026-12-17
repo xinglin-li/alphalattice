@@ -201,7 +201,11 @@ def test_a_reopened_first_use_only_asks_while_the_daily_answer_is_missing(
 
 @pytest.mark.proves("local_application.each_command_is_one_call_span")
 def test_a_first_use_goal_lets_its_agent_take_the_first_steps_and_ends_with_them(
-    live: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    live: Any,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    native_host_services: None,
 ) -> None:
     """A first use goal lets its agent take the first steps and ends with them; each command is
     one call span, the root of its own trace, live before it ends, over its Host steps, acting

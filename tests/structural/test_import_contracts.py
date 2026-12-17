@@ -1380,6 +1380,32 @@ def test_recorded_source_edges_stay_behind_the_guarded_entry() -> None:
     assert import_contract_violations(admitted, registry=policy) == ()
 
 
+@pytest.mark.proves("architecture.import_law_refuses_higher_levels_and_retired_names")
+def test_claude_host_edges_stay_behind_the_guarded_entry() -> None:
+    policy = load_package_architecture_registry(
+        Path(__file__).resolve().parents[2] / "config/package-architecture.json"
+    )
+    hosts = "alphalattice.control.product_host.plugins"
+    vendor = f"{hosts}.claude_code"
+    core = "alphalattice.interface.local_application"
+    planted = {
+        f"{core}.native_setup": f"from {hosts} import claude_code",
+        vendor: f"from {core}.native_bridge import NativeResearchBinding",
+    }
+    assert import_contract_violations(planted, registry=policy) == (
+        f"{vendor}:1: guarded-source-import {core}.native_bridge.NativeResearchBinding",
+        f"{core}.native_setup:1: owned-import {vendor}; "
+        "use alphalattice.control.task_control.plugin_guard",
+    )
+    assert (
+        import_contract_violations(
+            {vendor: "from alphalattice.protocols.plugin_contract.agent_host import HostRequest"},
+            registry=policy,
+        )
+        == ()
+    )
+
+
 @pytest.mark.proves("architecture.converged_owners_refuse_a_new_bypass")
 def test_a_named_bypass_only_shrinks() -> None:
     """A named unit above its parent's count, or one the parent did not name, is a new bypass;

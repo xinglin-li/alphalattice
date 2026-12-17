@@ -13,10 +13,13 @@ import re
 import zlib
 from collections.abc import Mapping
 from datetime import UTC, datetime
-from typing import Any, Final
+from typing import TYPE_CHECKING, Any, Final
 
 from alphalattice.capabilities.domain_contracts import telemetry_names as telemetry
 from alphalattice.foundation.data_layer.chain import canonical, digest
+
+if TYPE_CHECKING:
+    from alphalattice.protocols.plugin_contract.agent_host import HostTelemetry
 
 FIELDS: Final = {
     "conversation_id": ("conversation.id", telemetry.GEN_AI_CONVERSATION_ID),
@@ -47,13 +50,9 @@ _EVENT_NAMES: Final = frozenset(
         "codex.tool_decision",
         "codex.tool_result",
         "codex.agent_communication",
-        "claude_code.api_request",
-        "claude_code.tool_result",
-        "claude_code.subagent_completed",
     }
 )
 """The literal native event identifiers admitted from every OTLP name slot."""
-_METRIC_NAMES: Final = frozenset({"claude_code.token.usage"})
 _IDS: Final = {"traceId": 16, "spanId": 8, "parentSpanId": 8}
 
 
@@ -91,6 +90,7 @@ def decode(
     content_type: str,
     *,
     workspace_id: str,
+    native_hosts: Mapping[str, HostTelemetry] | None = None,
     encoding: str = "identity",
     maximum: int = 4 * 1024 * 1024,
 ) -> list[dict[str, Any]]:
@@ -153,6 +153,7 @@ def decode(
     except Exception:
         raise ValueError("agent_telemetry.payload_invalid") from None
     rows = []
+    formats = {} if native_hosts is None else native_hosts
     for resource in document.get(resources, []):
         attrs = _attributes(resource.get("resource", {}).get("attributes", []))
         for scope in resource.get(scopes, []):
@@ -175,7 +176,7 @@ def decode(
                     )
                     points = data.get("dataPoints", [])
                 for point in points:
-                    row = _row(signal, record, point, attrs)
+                    row = _row(signal, record, point, attrs, formats)
                     row["workspace_id"] = workspace_id
                     # Identical exports have one identity. Ordinal preserves repeated records
                     # within a batch; raw discarded content never participates in identity.
@@ -184,7 +185,13 @@ def decode(
     return rows
 
 
-def _row(signal: str, record: Mapping[str, Any], point: Mapping[str, Any], resource: dict) -> dict:
+def _row(
+    signal: str,
+    record: Mapping[str, Any],
+    point: Mapping[str, Any],
+    resource: dict,
+    native_hosts: Mapping[str, HostTelemetry],
+) -> dict:
     attrs = resource | _attributes(point.get("attributes", []))
     service = _text(attrs.get("service.name"))
     names = (
@@ -197,23 +204,37 @@ def _row(signal: str, record: Mapping[str, Any], point: Mapping[str, Any], resou
             record.get("body", {}).get("stringValue"),
         )
     )
-    admitted = _METRIC_NAMES if signal == "metrics" else _EVENT_NAMES
+    metric = signal == "metrics"
+    service_host = next(
+        (host for host, rules in native_hosts.items() if service in rules.services), None
+    )
     name = "unplaced"
+    matched_host = None
+    service_rules = None if service_host is None else native_hosts[service_host]
     for candidate in names:
         if not isinstance(candidate, str):
             continue
-        if service in {"claude-code", "claude_code"} and not candidate.startswith("claude_code."):
-            candidate = "claude_code." + candidate
-        if candidate in admitted:
+        if service_rules is not None:
+            candidate, admitted = service_rules.project_name(candidate, service, metric=metric)
+            if admitted:
+                name = candidate
+                break
+        matched_host = next(
+            (
+                host
+                for host, rules in native_hosts.items()
+                if host != service_host and rules.project_name(candidate, None, metric=metric)[1]
+            ),
+            None,
+        )
+        if matched_host is not None or (not metric and candidate in _EVENT_NAMES):
             name = candidate
             break
-    vendor = (
-        "claude-code"
-        if service in {"claude-code", "claude_code"} or name.startswith("claude_code.")
-        else "codex"
-        if service == "codex" or name.startswith("codex.") or "conversation.id" in attrs
-        else None
-    )
+    vendor = service_host or matched_host
+    if vendor is None and (
+        service == "codex" or name.startswith("codex.") or "conversation.id" in attrs
+    ):
+        vendor = "codex"
     row: dict[str, Any] = {"vendor": vendor, "signal": signal, "name": name}
     for field, keys in FIELDS.items():
         value = next((attrs[key] for key in keys if key in attrs), None)

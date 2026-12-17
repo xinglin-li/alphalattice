@@ -1316,11 +1316,18 @@ def _lead(
 ) -> dict[str, Any]:
     """One command a lead with no history runs as the skill words it, through the real CLI and
     the Host's HTTP door, while the Host's own Tasks and wakes run, and `during` once it runs."""
+    from alphalattice.control.product_host.plugins.registry import BUILTIN_NATIVE_HOSTS
     from alphalattice.interface.local_application.cli import main
+    from alphalattice.interface.local_application.native_usage import native_host_scope
 
     line = ["--workspace", str(workspace or service.session.workspace), "--view", view, *words]
     ended: list[int] = []
-    worker = threading.Thread(target=lambda: ended.append(main(line, serve=lambda _: 99)))
+
+    def run() -> None:
+        with native_host_scope(BUILTIN_NATIVE_HOSTS):
+            ended.append(main(line, serve=lambda _: 99))
+
+    worker = threading.Thread(target=run)
     worker.start()
     if during is not None:
         during()

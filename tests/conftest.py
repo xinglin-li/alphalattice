@@ -143,6 +143,16 @@ def _seeds_read_in_place(request: pytest.FixtureRequest) -> Iterator[None]:
 _machines = itertools.count()
 
 
+@pytest.fixture
+def native_host_services() -> Iterator[None]:
+    """Compose the installed host for tests calling native owners directly."""
+    from alphalattice.control.product_host.plugins.registry import BUILTIN_NATIVE_HOSTS
+    from alphalattice.interface.local_application.native_usage import native_host_scope
+
+    with native_host_scope(BUILTIN_NATIVE_HOSTS):
+        yield
+
+
 @pytest.fixture(autouse=True)
 def _one_machine_per_test(request: pytest.FixtureRequest) -> Iterator[None]:
     """Each test is one machine: its data root is made the first time it opens a workspace, a

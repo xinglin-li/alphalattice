@@ -13,9 +13,11 @@ from typing import Any, get_args
 import pytest
 
 from alphalattice.capabilities.domain_contracts import spawn
+from alphalattice.control.product_host.plugins.registry import BUILTIN_NATIVE_HOSTS
 from alphalattice.interface.local_application import cli
 from alphalattice.interface.local_application.cli import request_of
 from alphalattice.interface.local_application.native_setup import declare_project
+from alphalattice.interface.local_application.native_usage import native_host_scope
 from alphalattice.interface.local_application.portfolio_research import (
     PortfolioResearchOperation,
     PortfolioResearchOperationRequest,
@@ -88,7 +90,8 @@ def _agent_project(tmp_path: Path, *, project: Path | None = None) -> Path:
     shutil.copyfile(checkout / ".claude/settings.json", project / ".claude/settings.json")
     card = ".claude/agents/alphalattice_cro.md"
     shutil.copyfile(checkout / card, project / card)
-    declare_project(project, "claude-code")
+    with native_host_scope(BUILTIN_NATIVE_HOSTS):
+        declare_project(project, "claude-code")
     return project
 
 
@@ -102,7 +105,8 @@ def _session_cli(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[
         else:
             monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", session)
         try:
-            code = cli.main(list(line), serve=lambda _arguments: 0)
+            with native_host_scope(BUILTIN_NATIVE_HOSTS):
+                code = cli.main(list(line), serve=lambda _arguments: 0)
         except SystemExit as stop:
             code = int(stop.code or 0)
         return code, dict(json.loads(capsys.readouterr().out.strip().splitlines()[-1]))
@@ -115,9 +119,10 @@ def _inprocess_cli(
 ) -> tuple[int, dict[str, Any], str]:
     """The real CLI entry answers in process with the same argv and full envelope."""
     try:
-        code = cli.main(
-            ["--workspace", str(workspace), "--view", "full", *arguments], serve=lambda _: 99
-        )
+        with native_host_scope(BUILTIN_NATIVE_HOSTS):
+            code = cli.main(
+                ["--workspace", str(workspace), "--view", "full", *arguments], serve=lambda _: 99
+            )
     except SystemExit as stopped:
         code = int(stopped.code or 0)
     stdout = capsys.readouterr().out

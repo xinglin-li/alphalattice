@@ -4326,6 +4326,13 @@
       "layer": "unit",
       "seconds": 1
     },
+    "plugin_contract.agent_host_dispatch_keeps_the_admitted_native_scope": {
+      "description": "The native host profile and typed calls are bound to one verified installation and the guarded child cannot claim a different host or session.",
+      "owner": "alphalattice.protocols.plugin_contract",
+      "layer": "contract",
+      "seconds": 15,
+      "lower_layer": "The real guarded child executes the installation's admitted closure."
+    },
     "plugin_contract.every_capability_keeps_the_contract": {
       "description": "Every capability, the suite's sample and each one the seam's entry-point group declares, round-trips its spec strictly, keys each run by its inputs alone and refuses inadmissible runs by name.",
       "owner": "alphalattice.protocols.plugin_contract",

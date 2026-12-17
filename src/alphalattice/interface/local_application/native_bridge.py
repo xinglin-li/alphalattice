@@ -46,8 +46,11 @@ from alphalattice.interface.local_application.failure_codes import (
     safe_failure_code,
 )
 from alphalattice.interface.local_application.native_usage import (
+    HOST_CLAUDE_CODE,
     ModelUsage,
+    claude_profile,
     codex_thread_spawn,
+    native_configuration,
 )
 from alphalattice.kernel.clock import utc_now
 from alphalattice.kernel.config import current as process_config
@@ -267,9 +270,7 @@ class NativeBridgeError(ValueError):
 
 def declares_product(folder: Path, host: str) -> bool:
     """Read the bounded configure-owned project declaration, never hook configuration."""
-    declaration = folder / (
-        ".claude/settings.json" if host == "claude-code" else ".codex/config.toml"
-    )
+    declaration = folder / native_configuration(host)
     marker = declaration.parent / PROJECT_DECLARATION_NAME
     if any(
         path.is_symlink() or (os.name == "nt" and path.is_junction())
@@ -649,11 +650,9 @@ def role_pin(project: Path, host: str, role: str) -> dict[str, str]:
     pins: dict[str, object]
     try:
         if host == "claude-code":
-            card = (project / ".claude" / "agents" / f"{role}.md").read_text("utf-8")
-            lines = card.split("\n")
-            head = lines[1 : lines.index("---", 1)] if lines[0].strip() == "---" else []
-            fields = {k.strip(): v.strip() for k, _, v in (line.partition(":") for line in head)}
-            pins = {"role_model": fields.get("model"), "role_effort": fields.get("effort")}
+            profile = claude_profile()
+            card = (project / profile.roles / (role + profile.role_suffix)).read_text("utf-8")
+            pins = dict(profile.role_pins(card))
         else:
             with (project / ".codex" / "agents" / f"{role}.toml").open("rb") as stream:
                 config = tomllib.load(stream)
@@ -1335,7 +1334,10 @@ def readiness(
     host = binding.host if binding is not None else host or "codex"
     missing: list[str] = []
     failure: str | None = None
+    profile = None
     try:
+        if host == HOST_CLAUDE_CODE:
+            profile = claude_profile()
         declared = session_project(project, host)
         if declared.resolve() != project.resolve():
             raise ValueError("native_bridge.project_mismatch")
@@ -1346,11 +1348,17 @@ def readiness(
             if isinstance(error, ValueError)
             else "native_bridge.configuration_path_invalid"
         )
+    declaration = failure is None
     if binding is None:
         missing.append("native_session_binding")
         failure = failure or "native_bridge.not_bound"
+    ready = (
+        profile.probe_ready(declaration=declaration, session_bound=binding is not None)
+        if profile is not None
+        else not missing
+    )
     return {
-        "status": "READY" if not missing else "REFUSED",
+        "status": "READY" if ready else "REFUSED",
         "failure_code": failure,
         "host": host,
         "session_id": None if binding is None else binding.session_id,

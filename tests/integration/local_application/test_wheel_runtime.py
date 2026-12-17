@@ -52,6 +52,8 @@ from alphalattice.interface.local_application import (
 from alphalattice.kernel.config import DATA_ROOT_ENV, Change, override
 from tests.portfolio_strategy_lab.cli_support import _agent_project
 
+pytestmark = pytest.mark.usefixtures("native_host_services")
+
 ROOT = Path(__file__).resolve().parents[3]
 MANIFEST = ROOT / "config/release/runtime-resources.json"
 REACHED_BY = (entry,)
@@ -1597,11 +1599,17 @@ def test_installed_configure_copies_guidance_unchanged_and_refuses_an_overwrite(
         with monkeypatch.context() as ephemeral:
             launch = ("uvx", "--isolated", "--from", "alphalattice", "alphalattice")
             ephemeral.setattr(project_layout, "own_launch", lambda: launch)
-            render_previous = native_setup._guidance_renderer((launcher,), host, launch=launch)
+            ordinary = native_setup._installed_command_renderer((launcher,), host)
+            originals = {role.relative_to(project).as_posix(): role for role in (analyst, cro)}
+            versions = native_setup._project_role_tools(
+                (launcher,),
+                (launch,),
+                {name: ordinary((installed / name).read_bytes(), name) for name in originals},
+            )
             previous = {}
             for role in (analyst, cro):
                 relative = role.relative_to(project).as_posix()
-                legacy = render_previous((installed / relative).read_bytes(), relative)
+                legacy = versions[launch][relative]
                 assert (
                     b"Bash(uvx --isolated --from alphalattice alphalattice bundle submit:*)"
                     in legacy

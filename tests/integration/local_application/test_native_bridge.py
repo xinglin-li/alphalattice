@@ -47,6 +47,8 @@ from alphalattice.interface.local_application.native_setup import (
 )
 from tests.portfolio_strategy_lab.host_requests import _json
 
+pytestmark = pytest.mark.usefixtures("native_host_services")
+
 ROOT = Path(__file__).resolve().parents[3]
 READINESS_KEYS = (
     "python",
@@ -84,7 +86,9 @@ def _usage(host: str, **changes: object) -> dict[str, object]:
 
 
 @pytest.mark.parametrize("host", ("codex", "claude-code"))
-def test_complete_usage_snapshot_fits_public_event_subject_and_files_once(live, tmp_path, host):
+def test_complete_usage_snapshot_fits_public_event_subject_and_files_once(
+    live, tmp_path, host, capsys
+):
     """A Host-read snapshot fits the event contract, and the same snapshot files one row: its
     sequence is its own content's, so no stored counter or lock is needed."""
     project = tmp_path / "usage-project"
@@ -143,10 +147,18 @@ def test_complete_usage_snapshot_fits_public_event_subject_and_files_once(live, 
     assert stored["payload"]["subject"] == subject
 
     # The native exporter uses this same authenticated Host socket and writer.
+    from alphalattice.control.product_host.composition import entry
     from alphalattice.foundation.data_layer import history
+    from alphalattice.interface.local_application.native_usage import native_host_scope
 
     connection = LocalResearchConnection.read(live.workspace)
-    exporters = setup.agent_exporters(project, connection)
+
+    def uncomposed(_name):
+        pytest.fail("CLI entry did not bind the native host profile reader")
+
+    with native_host_scope(uncomposed):
+        assert entry.main(["--workspace", str(live.workspace), "session", "exporters"]) == 0
+    exporters = json.loads(capsys.readouterr().out.splitlines()[-1])["data"]
     exporter_headers = tomllib.loads(exporters["codex_config"])["otel"]["exporter"]["otlp-http"][
         "headers"
     ]
@@ -666,6 +678,14 @@ def test_ordinary_project_setup_validates_local_declarations_without_trust(
 def test_claude_host_configures_binds_and_inspects_without_the_codex_files(
     tmp_path, monkeypatch, capsys
 ):
+    from alphalattice.control.task_control.plugin_child import GuardedPlugin
+
+    def guarded_setup(*_args, **_kwargs):
+        pytest.fail(
+            "Claude setup opened a plugin child instead of applying its verified descriptor"
+        )
+
+    monkeypatch.setattr(GuardedPlugin, "guarded", guarded_setup)
     # A Claude-only tree ships the bridge, the Claude cards and settings, and no Codex file.
     project = tmp_path / "project"
     (project / ".claude/agents").mkdir(parents=True)

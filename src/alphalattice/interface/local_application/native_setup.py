@@ -97,7 +97,12 @@ from alphalattice.interface.local_application.native_bridge import (
     session_project,
     tool_setup,
 )
-from alphalattice.interface.local_application.native_usage import codex_thread_spawn
+from alphalattice.interface.local_application.native_usage import (
+    HOST_CLAUDE_CODE,
+    claude_profile,
+    codex_thread_spawn,
+    native_configuration,
+)
 from alphalattice.interface.local_application.questions import person_question
 from alphalattice.interface.local_application.read_views import emit_owner
 from alphalattice.interface.local_application.request_offers import bundle_command
@@ -997,9 +1002,7 @@ def admitted_session_project(workspace: Path, requested: Path, host: str) -> Pat
         project = requested.resolve()
     if requested.resolve() != project.resolve():
         raise NativeBridgeError("native_bridge.project_mismatch")
-    declaration = project / (
-        ".claude/settings.json" if host == "claude-code" else ".codex/config.toml"
-    )
+    declaration = project / native_configuration(host)
     if any(path.is_symlink() for path in (project, declaration.parent, declaration)):
         raise NativeBridgeError("native_bridge.configuration_path_invalid")
     return project.resolve()
@@ -1030,7 +1033,7 @@ def files_unavailable(
                 if candidate == project / ".codex" / BINDING_NAME
                 else "HOST_DECLARATIONS"
                 if candidate.is_relative_to(project / ".codex")
-                or candidate.is_relative_to(project / ".claude")
+                or candidate.is_relative_to(project / Path(claude_profile().configuration).parent)
                 else "PROJECT_FILES"
             )
         elif workspace is not None and candidate.is_relative_to(workspace):
@@ -1051,52 +1054,28 @@ def _declarations() -> Path:
         RESOURCE_ROOT
         if INSTALLED
         and not (ROOT / ".codex/config.toml").is_file()
-        and not (ROOT / ".claude/settings.json").is_file()
+        and not (ROOT / claude_profile().configuration).is_file()
         else ROOT
     )
 
 
-def _guidance_renderer(
+def _project_role_tools(
     prefix: tuple[str, ...],
-    host: str,
-    *,
-    ordinary: Callable[[bytes, str], bytes] | None = None,
-    launch: tuple[str, ...] | None = None,
-) -> Callable[[bytes, str], bytes]:
-    """Use the bundle launch for its exact actions in Claude role permissions."""
-    render = ordinary if ordinary is not None else _installed_command_renderer(prefix, host)
-    if host != "claude-code":
-        return render
-    installed = join(list(prefix), "posix").encode("utf-8")
-    launcher = bundle_command(launch if launch is not None else bundle_tool_command()).encode(
-        "utf-8"
-    )
-    if launcher == installed:
-        return render
-    action = re.compile(
-        rb"(?<=Bash\()"
-        + re.escape(installed)
-        + rb"(?= (?:bundle submit|committee (?:submit|wait)):\*)"
-    )
-
-    def render_role(data: bytes, relative: str) -> bytes:
-        data = render(data, relative)
-        if not relative.startswith(".claude/agents/") or not data.startswith(b"---\n"):
-            return data
-        field = b"\ntools:"
-        start = data.find(field, 3, data.find(b"\n---", 4))
-        if start == -1:
-            return data
-        end = data.find(b"\n", start + 1)
-        tools, replaced = action.subn(lambda _: launcher, data[start + len(field) : end].strip())
-        if not replaced:
-            return data
-        # JSON's double-quoted string form is also a YAML scalar. Shell quoting alone
-        # leaves spaces followed by # (and other YAML syntax) significant here.
-        encoded = json.dumps(tools.decode("utf-8"), ensure_ascii=False).encode("utf-8")
-        return data[:start] + field + b" " + encoded + data[end:]
-
-    return render_role
+    launches: tuple[tuple[str, ...], ...],
+    roles: dict[str, bytes],
+) -> dict[tuple[str, ...], dict[str, bytes]]:
+    """Apply the verified role rules to the admitted templates and launches."""
+    installed = join(list(prefix), "posix")
+    launchers = {launch: bundle_command(launch) for launch in launches}
+    changed = tuple(dict.fromkeys(value for value in launchers.values() if value != installed))
+    projected: dict[str, dict[str, bytes]] = {installed: roles}
+    if roles and changed:
+        rules = claude_profile().setup
+        templates = {name: data.decode("utf-8") for name, data in roles.items()}
+        for launcher in changed:
+            version = rules.render_role_tools(templates, installed, launcher)
+            projected[launcher] = {name: data.encode("utf-8") for name, data in version.items()}
+    return {launch: projected.get(value, roles) for launch, value in launchers.items()}
 
 
 def _installed_command_renderer(
@@ -1160,32 +1139,26 @@ def _installed_command_renderer(
 def _guidance_document(
     relative: str,
     host: str,
-    render: Callable[[bytes, str], bytes],
-    previous_renders: tuple[Callable[[bytes, str], bytes], ...],
+    original: bytes,
+    data: bytes,
+    earlier: tuple[bytes, ...],
+    role: bool,
 ) -> tuple[Path, bytes, bytes | None]:
     """Plan one guidance write after checking its project path and existing owner bytes."""
     path = ROOT / relative
     if path.is_symlink() or not path.resolve().is_relative_to(ROOT):
         raise NativeBridgeError("native_bridge.configuration_path_invalid")
-    original = (RESOURCE_ROOT / relative).read_bytes()
-    data = render(original, relative)
     previous = original if ROOT == RESOURCE_ROOT else path.read_bytes() if path.exists() else None
-    declaration = ".claude/settings.json" if host == "claude-code" else ".codex/config.toml"
+    declaration = native_configuration(host)
     if relative == declaration and previous is not None:
         data = _merge_installed_declaration(data, previous, host)
     elif (
         previous is not None
         and previous != data
         and ROOT != RESOURCE_ROOT
-        and not (
-            host == "claude-code"
-            and relative.startswith(".claude/agents/")
-            and any(previous == earlier(original, relative) for earlier in previous_renders)
-        )
+        and previous not in earlier
     ):
-        field = (
-            "roles" if relative.startswith((".claude/agents/", ".codex/agents/")) else "guidance"
-        )
+        field = "roles" if role else "guidance"
         raise _ConfigurationDiffers(field, relative)
     return path, data, previous
 
@@ -1200,20 +1173,16 @@ def _install_declarations(host: str) -> None:
     if not INSTALLED and (ROOT != RESOURCE_ROOT or prefix == command_prefix(portable=True)):
         return
     ordinary = _installed_command_renderer(prefix, host)
-    render = _guidance_renderer(prefix, host, ordinary=ordinary)
-    previous_renders: tuple[Callable[[bytes, str], bytes], ...] = (
-        ordinary,
-        _guidance_renderer(prefix, host, ordinary=ordinary, launch=prefix),
-    )
-    if host == "claude-code" and (recorded := project_layout.own_launch()) is not None:
-        previous_renders += (_guidance_renderer(prefix, host, ordinary=ordinary, launch=recorded),)
     manifest = json.loads(
         (RESOURCE_ROOT / "config/release/runtime-resources.json").read_text(encoding="utf-8")
     )
-    host_directory = ".claude" if host == "claude-code" else ".codex"
+    profile = claude_profile() if host == HOST_CLAUDE_CODE else None
+    declaration = native_configuration(host)
+    host_directory = Path(declaration).parent.as_posix()
+    role_directory = profile.roles if profile else ".codex/agents"
     inputs = ["AGENTS.md"]
-    if host == "claude-code":
-        inputs.append("CLAUDE.md")
+    if profile:
+        inputs.append(profile.guide)
     for directory in manifest["directories"]:
         if directory.startswith(host_directory + "/") or directory.startswith(".agents/"):
             inputs.extend(
@@ -1221,12 +1190,32 @@ def _install_declarations(host: str) -> None:
                 for path in (RESOURCE_ROOT / directory).rglob("*")
                 if path.is_file()
             )
-    declaration = ".claude/settings.json" if host == "claude-code" else ".codex/config.toml"
     inputs.append(declaration)
+    originals = {name: (RESOURCE_ROOT / name).read_bytes() for name in sorted(set(inputs))}
+    rendered = {name: ordinary(data, name) for name, data in originals.items()}
+    role_inputs = {
+        name: data for name, data in rendered.items() if name.startswith(role_directory + "/")
+    }
+    current: dict[str, bytes] = {}
+    prior: tuple[dict[str, bytes], ...] = ()
+    if profile:
+        launch = bundle_tool_command()
+        recorded = project_layout.own_launch()
+        previous_launches = (prefix, recorded) if recorded is not None else (prefix,)
+        versions = _project_role_tools(prefix, (launch, *previous_launches), role_inputs)
+        current = versions[launch]
+        prior = (role_inputs, *(versions[version] for version in previous_launches))
     documents: dict[Path, tuple[bytes, bytes | None]] = {}
-    for relative in sorted(set(inputs)):
-        path, data, previous = _guidance_document(relative, host, render, previous_renders)
-        documents[path] = data, previous
+    for name, original in originals.items():
+        path, data, before = _guidance_document(
+            name,
+            host,
+            original,
+            current.get(name, rendered[name]),
+            tuple(version[name] for version in prior if name in version),
+            name in role_inputs,
+        )
+        documents[path] = data, before
     for path, (data, previous) in documents.items():
         path.parent.mkdir(parents=True, exist_ok=True)
         if previous is None:
@@ -1289,25 +1278,29 @@ def strip_product_hooks(project: Path, host: str) -> int:
     Raises:
         NativeBridgeError: The declaration is a link or not the expected document.
     """
-    path = project / (".claude/settings.json" if host == "claude-code" else ".codex/config.toml")
+    path = project / native_configuration(host)
     if path.is_symlink() or path.parent.is_symlink():
         raise NativeBridgeError("native_bridge.configuration_path_invalid")
     if not path.is_file():
         return 0
     removed = 0
     if host == "claude-code":
+        rules = claude_profile().setup
         document = json.loads(path.read_text(encoding="utf-8"))
-        hooks = document.get("hooks") if isinstance(document, dict) else None
+        hooks = document.get(rules.hooks_key) if isinstance(document, dict) else None
         if not isinstance(hooks, dict):
             return 0
-        for event in PRODUCT_HOOK_EVENTS:
+        for event in rules.retired_hook_events:
             groups = hooks.get(event)
             if not isinstance(groups, list):
                 continue
             kept = [
                 group
                 for group in groups
-                if not (isinstance(group, dict) and group.get("matcher") == PRODUCT_HOOK_MATCHER)
+                if not (
+                    isinstance(group, dict)
+                    and group.get(rules.hook_matcher_key) == rules.retired_hook_matcher
+                )
             ]
             removed += len(groups) - len(kept)
             if kept:
@@ -1316,7 +1309,7 @@ def strip_product_hooks(project: Path, host: str) -> int:
                 hooks.pop(event, None)
         if removed:
             if not hooks:
-                document.pop("hooks", None)
+                document.pop(rules.hooks_key, None)
             path.write_text(json.dumps(document, indent=2) + "\n", encoding="utf-8", newline="\n")
         return removed
     text = path.read_text(encoding="utf-8")
@@ -1354,11 +1347,11 @@ def strip_product_hooks(project: Path, host: str) -> int:
 
 def _roles(host: str = "codex", root: Path | None = None) -> list[str]:
     declarations = _declarations() if root is None else root
-    if host == "claude-code":
-        # The Claude host's own cards (scripts/materialize_claude_host.py derives them), with
-        # the medium-effort card of each evidence specialist; no Codex file is read.
+    if host == HOST_CLAUDE_CODE:
+        profile = claude_profile()
         return sorted(
-            path.stem for path in (declarations / ".claude/agents").glob("alphalattice_*.md")
+            path.stem
+            for path in (declarations / profile.roles).glob("alphalattice_*" + profile.role_suffix)
         )
     with (declarations / ".codex/config.toml").open("rb") as stream:
         agents = tomllib.load(stream).get("agents", {})
@@ -1373,15 +1366,15 @@ def continue_here(project: Path, host: str) -> dict[str, Any]:
     `open_session` names the configured project where a fresh host session can load the role.
     """
     folder = project.resolve()
-    claude = host == "claude-code"
+    profile = claude_profile() if host == HOST_CLAUDE_CODE else None
     quoting = shell()
     directory = folder.as_posix() if quoting == "posix" else str(folder)
     prompt = (
         "Report which shipped AlphaLattice specialist roles this session can start, "
         "then return without starting work."
     )
-    if claude:
-        launch = join(["claude", "--print", "--output-format", "json", "--", prompt], quoting)
+    if profile:
+        launch = join(list(profile.continuation), quoting)
         if quoting == "powershell":
             enter = join(
                 ["Set-Location", "-LiteralPath", directory, "-ErrorAction", "Stop"], quoting
@@ -1395,10 +1388,10 @@ def continue_here(project: Path, host: str) -> dict[str, Any]:
             ["codex", "exec", "--json", "--skip-git-repo-check", "-C", directory, "--", prompt],
             quoting,
         )
-    skill = folder / (".claude" if claude else ".agents") / "skills/alphalattice-research"
+    skill = profile.skill if profile else ".agents/skills/alphalattice-research/SKILL.md"
     return {
-        "read": [str(folder / "AGENTS.md"), str(skill / "SKILL.md")],
-        "specialists": str(folder / (".claude/agents" if claude else ".codex/agents")),
+        "read": [str(folder / "AGENTS.md"), str(folder / skill)],
+        "specialists": str(folder / (profile.roles if profile else ".codex/agents")),
         "open_session": command,
         "disclosure": str(worded("native_setup.specialist_route")).replace("{command}", command),
     }
@@ -1412,7 +1405,7 @@ def declare_project(project: Path, host: str) -> None:
         PROJECT_DECLARATION_NAME,
         {"schema": PROJECT_DECLARATION_SCHEMA, "host": host},
         project,
-        directory=".claude" if host == "claude-code" else ".codex",
+        directory=Path(native_configuration(host)).parent.as_posix(),
     )
 
 
@@ -1740,8 +1733,8 @@ def _merge_local_claude_settings(
     the project's own, never a link, and the new document is staged under a fresh name created
     there exclusively, so no link waiting at a fixed name can take the write elsewhere."""
     root = project.resolve()
-    directory = root / ".claude"
-    path = directory / "settings.local.json"
+    path = root / claude_profile().local_settings
+    directory = path.parent
     directory.mkdir(exist_ok=True)
     if (
         directory.is_symlink()
@@ -1804,11 +1797,16 @@ def grant_workspace_directories(project: Path, selected: Path | None = None) -> 
         }
     )
     added: list[str] = []
+    if not outside:
+        return added
+    rules = claude_profile().setup
 
     def granted(document: dict[str, Any]) -> dict[str, Any] | None:
-        permissions = document.get("permissions", {})
+        permissions = document.get(rules.permissions_key, {})
         directories = (
-            permissions.get("additionalDirectories", []) if isinstance(permissions, dict) else None
+            permissions.get(rules.workspace_directories_key, [])
+            if isinstance(permissions, dict)
+            else None
         )
         if not isinstance(directories, list):
             raise NativeBridgeError("native_bridge.configuration_path_invalid")
@@ -1816,11 +1814,11 @@ def grant_workspace_directories(project: Path, selected: Path | None = None) -> 
         if not added:
             return None
         return document | {
-            "permissions": permissions | {"additionalDirectories": [*directories, *added]}
+            rules.permissions_key: permissions
+            | {rules.workspace_directories_key: [*directories, *added]}
         }
 
-    if outside:
-        _merge_local_claude_settings(root, granted)
+    _merge_local_claude_settings(root, granted)
     return added
 
 
@@ -1839,20 +1837,10 @@ def agent_exporters(
         INSTANCE_HEADER: connection.instance,
         WORKSPACE_HEADER: client.workspace_connection_key(Path(connection.workspace)),
     }
-    environment = {
-        "CLAUDE_CODE_ENABLE_TELEMETRY": "1",
-        "OTEL_LOGS_EXPORTER": "otlp",
-        "OTEL_METRICS_EXPORTER": "otlp",
-        "OTEL_EXPORTER_OTLP_PROTOCOL": "http/protobuf",
-        "OTEL_EXPORTER_OTLP_ENDPOINT": endpoint,
-        "OTEL_EXPORTER_OTLP_HEADERS": urlencode(headers),
-        "OTEL_LOG_USER_PROMPTS": "0",
-        "OTEL_LOG_TOOL_DETAILS": "0",
-    }
     # OTLP uses comma-separated percent-encoded key/value pairs, unlike a URL query.
-    environment["OTEL_EXPORTER_OTLP_HEADERS"] = environment["OTEL_EXPORTER_OTLP_HEADERS"].replace(
-        "&", ","
-    )
+    values = {"{endpoint}": endpoint, "{headers}": urlencode(headers).replace("&", ",")}
+    profile = claude_profile()
+    environment = {key: values.get(value, value) for key, value in profile.exporter_fields}
     lines = ["[otel]", "log_user_prompt = false"]
     for name, signal in (("exporter", "logs"), ("trace_exporter", "traces")):
         table = f"otel.{name}.otlp-http"
@@ -1865,11 +1853,12 @@ def agent_exporters(
         ]
         lines += [f"{json.dumps(key)} = {json.dumps(value)}" for key, value in headers.items()]
     if configure_claude:
+        section = profile.setup.exporter_environment_key
 
         def exported(document: dict[str, Any]) -> dict[str, Any] | None:
-            if not isinstance(document.get("env", {}), dict):
+            if not isinstance(document.get(section, {}), dict):
                 raise NativeBridgeError("native_bridge.configuration_path_invalid")
-            return document | {"env": document.get("env", {}) | environment}
+            return document | {section: document.get(section, {}) | environment}
 
         _merge_local_claude_settings(project, exported)
     return {
@@ -2244,4 +2233,10 @@ def _doctor_command() -> dict[str, list[str]]:
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    # Keep the installed module command as a launcher for its composition root.
+    import runpy
+
+    runpy.run_module(
+        "alphalattice.control.product_host.composition.native_setup_entry",
+        run_name="__main__",
+    )

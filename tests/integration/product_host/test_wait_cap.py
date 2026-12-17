@@ -126,7 +126,9 @@ class _Host:
         pytest.param(None, 3600.5, id="past-the-hour-is-refused"),
     ],
 )
-def test_every_cli_wait_reads_at_its_cap(tmp_path, monkeypatch, capsys, kind, arrival, cap) -> None:
+def test_every_cli_wait_reads_at_its_cap(
+    tmp_path, monkeypatch, capsys, kind, arrival, cap, native_host_services
+) -> None:
     """every wait reaches its cap, sees the final interval and never extends it; a wait with no
     --max-wait has the hour every wait is capped at, and one past the hour is refused unread."""
     limit = cap or 3600.0

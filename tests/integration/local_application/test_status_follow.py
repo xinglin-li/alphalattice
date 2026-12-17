@@ -74,7 +74,9 @@ def test_a_status_wait_outside_zero_to_twenty_seconds_is_refused(wait: Any) -> N
 
 
 @pytest.mark.proves("local_application.one_command_prints_within_an_agents_inline_read")
-def test_the_follow_asks_the_host_to_wait_instead_of_polling(capsys, monkeypatch, tmp_path) -> None:
+def test_the_follow_asks_the_host_to_wait_instead_of_polling(
+    capsys, monkeypatch, tmp_path, native_host_services
+) -> None:
     monkeypatch.setenv("ALPHALATTICE_SHELL", "posix")  # shlex replays the printed line
     monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "session-1")
     monkeypatch.delenv("CODEX_THREAD_ID", raising=False)

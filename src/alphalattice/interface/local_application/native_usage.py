@@ -8,15 +8,50 @@ no conversation body, token record or member-key command is read here.
 from __future__ import annotations
 
 import json
-from collections.abc import Mapping
+from collections.abc import Callable, Iterator, Mapping
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from alphalattice.kernel.config import current as process_config
+
+if TYPE_CHECKING:
+    from alphalattice.protocols.plugin_contract.agent_host import HostProfile
 
 HOST_CLAUDE_CODE = "claude-code"
 HOST_CODEX = "codex"
 FIRST_RECORD_BYTES = 1_048_576
+
+
+type NativeHostProfileReader = Callable[[str], HostProfile]
+
+
+_NATIVE_HOSTS: ContextVar[NativeHostProfileReader | None] = ContextVar("native_hosts", default=None)
+
+
+@contextmanager
+def native_host_scope(reader: NativeHostProfileReader) -> Iterator[None]:
+    """Bind the composed native host profile reader for an admitted request."""
+    token = _NATIVE_HOSTS.set(reader)
+    try:
+        yield
+    finally:
+        _NATIVE_HOSTS.reset(token)
+
+
+def claude_profile() -> HostProfile:
+    """Read the registered native profile when a Claude operation needs it."""
+    reader = _NATIVE_HOSTS.get()
+    if reader is None:
+        raise ValueError("native_bridge.configuration_path_invalid")
+    return reader(HOST_CLAUDE_CODE)
+
+
+def native_configuration(host: str) -> str:
+    """The declaration path relative to an admitted native project."""
+    return claude_profile().configuration if host == HOST_CLAUDE_CODE else ".codex/config.toml"
 
 
 @dataclass(frozen=True, slots=True)
@@ -47,30 +82,32 @@ def session_root(
     Returns:
         The root directory; Claude Code honours ``CLAUDE_CONFIG_DIR`` and Codex ``CODEX_HOME``.
     """
-    environ = process_config().public if environ is None else environ
     if host == HOST_CLAUDE_CODE:
-        return (
-            Path(home or environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude") / "projects"
-        )
+        profile = claude_profile()
+        if not home:
+            environ = process_config().public if environ is None else environ
+            home = environ.get(profile.home_variable) or Path.home() / profile.default_home
+        # Reuse the caller's already constructed native path. The ordinary
+        # Path constructor still normalizes strings and other PurePath forms.
+        root: Path = home if isinstance(home, Path) else Path(home)
+        directory: str = profile.session_directory
+        return root / directory
+    environ = process_config().public if environ is None else environ
     return Path(home or environ.get("CODEX_HOME") or Path.home() / ".codex") / "sessions"
 
 
 def admitted_session_file(
     path: object,
     *,
-    host: str,
     stem: str,
-    environ: Mapping[str, str] | None = None,
-    home: str | Path | None = None,
+    root: Path,
 ) -> Path | None:
     """The session file a hook named, when it is that host's file of that session or agent.
 
     Args:
         path: The path the hook's payload carried.
-        host: The host whose session root admits it.
         stem: The file name the session or agent id gives it, without ``.jsonl``.
-        environ: The environment whose home applies; this process's own when None.
-        home: The same explicitly owned home used to discover this file.
+        root: The already selected native session root that owns this file.
 
     Returns:
         The resolved file, or ``None`` for another name, a link, a path outside the root or
@@ -85,7 +122,7 @@ def admitted_session_file(
         if not candidate.is_absolute() or candidate.is_symlink():
             return None
         resolved = candidate.resolve()
-        root = session_root(host, environ, home=home).resolve()
+        root = root.resolve()
     except (OSError, RuntimeError, ValueError):
         return None
     return resolved if resolved.is_relative_to(root) and resolved.is_file() else None
@@ -103,10 +140,11 @@ def codex_session_file(thread_id: str, *, home: str | Path | None = None) -> Pat
     """
     if not 0 < len(thread_id) <= 128 or not all(c.isalnum() or c == "-" for c in thread_id):
         return None
-    files = sorted(session_root(HOST_CODEX, home=home).glob(f"*/*/*/rollout-*{thread_id}.jsonl"))
+    root = session_root(HOST_CODEX, home=home)
+    files = sorted(root.glob(f"*/*/*/rollout-*{thread_id}.jsonl"))
     if not files:
         return None
-    return admitted_session_file(str(files[-1]), host=HOST_CODEX, stem=files[-1].stem, home=home)
+    return admitted_session_file(str(files[-1]), stem=files[-1].stem, root=root)
 
 
 @dataclass(frozen=True, slots=True)

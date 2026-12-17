@@ -189,7 +189,7 @@ def _launched_lines(tmp_path, monkeypatch, capsys, environ, language):
     ],
 )
 def test_a_no_browser_launch_offers_the_workbench_step_only_to_an_agent(
-    environ, step, tmp_path, monkeypatch, capsys
+    environ, step, tmp_path, monkeypatch, capsys, native_host_services
 ):
     """A person who runs `serve` reads the link and the stop line; an agent session reads its
     next action, OPEN_THE_WORKBENCH, after them, in the language its launcher was given."""

@@ -145,7 +145,7 @@ def test_a_test_that_leaves_history_recording_fails_at_its_own_teardown(tmp_path
     ids=str,
 )
 def test_a_test_that_leaks_its_interpreter_or_reaches_a_person_root_fails_by_name(
-    case, tmp_path, monkeypatch
+    case, tmp_path, monkeypatch, request
 ):
     """A leaking body fails at its own teardown, by name, with the state put back; a resolver's
     default outside the run's roots fails before it reads, its resolved result after; a helper a
@@ -197,6 +197,8 @@ assert store == Path(sys.argv[2]).resolve(), "child resolved a different model s
         from alphalattice.interface.local_application import native_usage
 
         host, variable = HOMES[case]
+        if host == native_usage.HOST_CLAUDE_CODE:
+            request.getfixturevalue("native_host_services")
         assert environment._owned(Path(os.environ[variable]), environment.OWNED_ROOTS)
         assert native_usage.session_root in environment.GUARDED.values()
         assert native_usage.session_root(host, home=str(tmp_path)).parent == tmp_path
