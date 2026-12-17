@@ -702,6 +702,13 @@
         "decided": "2026-11-19: admitted nightly-only as the floors' single holder."
       }
     },
+    "composition.a_decision_record_is_hashed_once_in_its_stage": {
+      "description": "If a decision record were hashed again where it was just made or read, each Daily stage would hash its plan, steps and own moves twice.",
+      "owner": "alphalattice.control.product_host.composition",
+      "layer": "integration",
+      "seconds": 1,
+      "lower_layer": "The records belong to a Host composition module, which the unit layer's import contract keeps out of unit tests; the test runs them in memory."
+    },
     "composition.a_network_stopped_update_resumes_by_its_stop": {
       "description": "An activated book's update stopped on the network resumes by the way its stop names, whichever switch holds it.",
       "owner": "alphalattice.control.product_host.composition",

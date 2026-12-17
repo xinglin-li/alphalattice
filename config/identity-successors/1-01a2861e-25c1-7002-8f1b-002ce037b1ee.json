@@ -1,0 +1,13 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "product_host.conditional_decision_advancement",
+   "predecessor": "blake3:5d62c63838fad3c81fee6bf96a05a553bed86946bb16d26baaf735fb9637b28a",
+   "successor": "blake3:ad4e8ee604c183ebeef4325169251c0076ccaee2ac652283f456f81ef746ae79",
+   "change": "Decision records are hashed once in each stage that makes or reads them",
+   "reason": "Decision records are now hashed once per stage instead of repeatedly; every stored record and published result stays byte-equal, a changed record is still refused with the same code, and a full first use and two Dailies complete unchanged"
+  }
+ ]
+}

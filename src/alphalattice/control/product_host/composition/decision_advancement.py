@@ -30,6 +30,10 @@ from alphalattice.capabilities.domain_contracts.project_layout import (
     resolve_playpen_root,
     runtime_json,
 )
+from alphalattice.capabilities.domain_contracts.sealing import (
+    scoped_model_digest,
+    seal_model_from_dump,
+)
 from alphalattice.capabilities.domain_contracts.source_identity import (
     source_role_acquisition,
     source_rule_closure_hash,
@@ -261,19 +265,19 @@ compares its source with every prior plan it weighs, and reads the input status 
 
 
 class _Sealed(BaseModel):  # type: ignore[misc]
+    """A record sealed by the canonical hash of its JSON: hashed once in its stage, where it is
+    made or read, and checked again in full when read anywhere else."""
+
     model_config = ConfigDict(extra="forbid", frozen=True)
     content_hash: str
 
     @classmethod
     def create(cls, **values: object) -> Self:
-        payload = cls.model_construct(**values).model_dump(mode="json", exclude={"content_hash"})
-        return cls(**payload, content_hash=canonical_hash(payload))
+        return seal_model_from_dump(cls, values, field="content_hash")
 
     @model_validator(mode="after")  # type: ignore[untyped-decorator]
     def identity(self) -> Self:
-        if self.content_hash != canonical_hash(
-            self.model_dump(mode="json", exclude={"content_hash"})
-        ):
+        if self.content_hash != scoped_model_digest(self, "content_hash", digest=canonical_hash):
             raise ValueError("research_update.identity_invalid")
         return self
 
