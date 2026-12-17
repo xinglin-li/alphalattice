@@ -2606,6 +2606,12 @@
       "seconds": 30,
       "lower_layer": "The task runs Inspect AI's evaluation loop and a leg process, which the unit layer cannot load."
     },
+    "evaluation.sample_index_groups_stay_in_one_split": {
+      "description": "The versioned evaluation index materializes only the selected split, keeps each declared group and recorded run together and holds samples awaiting replay or target placement.",
+      "owner": "devtools.evaluation",
+      "layer": "unit",
+      "seconds": 1
+    },
     "evaluation.scenario_person_answers_and_grades_asking": {
       "description": "The scenario person answers from the script, the fact sheet or a bounded ask, says it does not know past the bound, stops by name only on a Host question not named nonblocking, and records every question when asked.",
       "owner": "devtools.evaluation",

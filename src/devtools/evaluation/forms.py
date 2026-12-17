@@ -4,13 +4,17 @@ from __future__ import annotations
 
 import json
 import re
-from collections.abc import Iterable
+from collections.abc import Iterable, Iterator
 from dataclasses import MISSING, asdict, dataclass, fields
 from datetime import date, datetime
 from math import isfinite
-from typing import Any, Literal, Protocol, TypedDict, cast
+from pathlib import Path
+from typing import TYPE_CHECKING, Any, Literal, Protocol, TypedDict, cast
 
 import yaml
+
+if TYPE_CHECKING:
+    from inspect_ai.dataset import Sample
 
 Environment = Literal["harness", "simulated", "real"]
 Decider = Literal["agent", "person", "not_offered"]
@@ -430,6 +434,89 @@ class EvaluationDataset:
         if self.runner is not None:
             body["runner"] = asdict(self.runner)
         return yaml.safe_dump(body, allow_unicode=True, sort_keys=False)
+
+
+def _index_rows(path: Path) -> Iterator[tuple[int, dict[str, Any]]]:
+    try:
+        with path.open(encoding="utf-8") as stream:
+            for number, line in enumerate(stream, start=1):
+                if not line.strip():
+                    continue
+                try:
+                    row = json.loads(line)
+                except ValueError:
+                    raise ValueError(f"evaluation.index_unreadable: {path}:{number}") from None
+                if not isinstance(row, dict):
+                    raise ValueError(f"evaluation.index_row_invalid: {path}:{number}")
+                yield number, row
+    except (OSError, UnicodeError) as error:
+        raise ValueError(f"evaluation.index_unreadable: {path}: {error}") from error
+
+
+def _index_split(path: Path, split: str) -> Iterator[tuple[str, dict[str, Any]]]:
+    splits = {"development", "held-out"}
+    if split not in splits:
+        raise ValueError(f"evaluation.index_split_unknown: {split}")
+    groups: dict[str, str] = {}
+    origins: dict[str, str] = {}
+    ids: set[str] = set()
+    for number, row in _index_rows(path):
+        sample_id = row.get("id")
+        if not isinstance(sample_id, str) or not sample_id or sample_id in ids:
+            raise ValueError(f"evaluation.index_id_invalid: {path}:{number}")
+        ids.add(sample_id)
+        label = f"{path}:{sample_id}"
+        metadata = row.get("metadata")
+        if not isinstance(metadata, dict):
+            raise ValueError(f"evaluation.index_metadata_invalid: {label}")
+        version = metadata.get("dataset_version")
+        group, assigned = metadata.get("split_group"), metadata.get("split")
+        if type(version) is not int or version != 1:
+            raise ValueError(f"evaluation.index_version_unknown: {label}")
+        if (
+            not isinstance(group, str)
+            or not group
+            or not isinstance(assigned, str)
+            or assigned not in splits
+        ):
+            raise ValueError(f"evaluation.index_group_invalid: {label}")
+        if groups.setdefault(group, assigned) != assigned:
+            raise ValueError(f"evaluation.index_group_split: {group} in {label}")
+        if metadata.get("source") in ("recorded", "promoted"):
+            origin = metadata.get("origin_run")
+            if not isinstance(origin, str) or not origin.strip():
+                raise ValueError(f"evaluation.index_origin_invalid: {label}")
+            if origins.setdefault(origin, assigned) != assigned:
+                raise ValueError(f"evaluation.index_origin_split: {origin} in {label}")
+        if assigned == split:
+            yield label, row
+
+
+def indexed_samples(path: Path, *, split: Literal["development", "held-out"]) -> tuple[Sample, ...]:
+    """Read the runnable samples in one split of the version-one index."""
+    from inspect_ai.dataset import Sample  # lazy: Inspect is dev-only
+
+    selected: list[Sample] = []
+    for label, row in _index_split(path, split):
+        metadata = row["metadata"]
+        source, level = metadata.get("source"), metadata.get("level")
+        target = row.get("target")
+        if source == "recorded" and level == "step" and not target:
+            continue  # Version one has no host with a proved replay prefix.
+        if source != "designed" or level not in ("journey", "segment", "step"):
+            raise ValueError(f"evaluation.index_capture_unproved: {label}")
+        pending = metadata.get("pending_target")
+        if pending is not None:
+            if not isinstance(pending, str) or not pending or target:
+                raise ValueError(f"evaluation.index_pending_target_invalid: {label}")
+            continue
+        if not row.get("input") or not target:
+            raise ValueError(f"evaluation.index_sample_incomplete: {label}")
+        try:
+            selected.append(Sample.model_validate(row))
+        except (TypeError, ValueError):
+            raise ValueError(f"evaluation.index_sample_invalid: {label}") from None
+    return tuple(selected)
 
 
 def _timestamp(value: object) -> datetime:

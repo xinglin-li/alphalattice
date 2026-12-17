@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 
 import pytest
+from inspect_ai.dataset import Sample
 
 from devtools.evaluation import (
     EvaluationDataset,
@@ -15,6 +16,83 @@ from devtools.evaluation import (
     TraceEvent,
     grade,
 )
+from devtools.evaluation.forms import indexed_samples
+
+
+@pytest.mark.proves("evaluation.sample_index_groups_stay_in_one_split")
+def test_indexed_samples_keep_recorded_calls_together_until_capture(tmp_path):
+    """Keep candidate steps together and admit only the requested executable split."""
+    path = tmp_path / "index.jsonl"
+    recorded = {
+        "dataset_version": 1,
+        "level": "step",
+        "source": "recorded",
+        "origin_run": "origin-1",
+        "split": "development",
+        "split_group": "recorded-run",
+    }
+    first = {"id": "call-1", "input": "trace:run#step=1", "target": "", "metadata": recorded}
+    second = {
+        "id": "call-2",
+        "input": "trace:run#step=2",
+        "target": "",
+        "metadata": dict(recorded),
+    }
+    journey = {
+        "id": "seeded-journey",
+        "input": "Review the seeded book.",
+        "target": "evaluation/seeded-journey.json",
+        "metadata": {
+            "dataset_version": 1,
+            "level": "journey",
+            "source": "designed",
+            "split": "held-out",
+            "split_group": "seeded-review",
+            "setup": {"kind": "qa-workspace"},
+        },
+    }
+
+    def write_index(*rows):
+        path.write_text("".join(json.dumps(row) + "\n" for row in rows), encoding="utf-8")
+
+    write_index(first, second, journey)
+    assert indexed_samples(path, split="development") == ()
+    (sample,) = indexed_samples(path, split="held-out")
+    assert isinstance(sample, Sample)
+    assert sample.id == journey["id"] and sample.target == journey["target"]
+    assert sample.metadata["setup"]["kind"] == "qa-workspace" and sample.setup is None
+
+    write_index(first, second, journey | {"input": ""})
+    assert indexed_samples(path, split="development") == ()
+    with pytest.raises(ValueError, match=r"evaluation\.index_sample_incomplete: .*seeded-journey"):
+        indexed_samples(path, split="held-out")
+
+    journey["metadata"]["pending_target"] = journey["target"]
+    write_index(journey)
+    with pytest.raises(
+        ValueError, match=r"evaluation\.index_pending_target_invalid: .*seeded-journey"
+    ):
+        indexed_samples(path, split="held-out")
+    journey["target"] = ""
+    write_index(first, second, journey)
+    assert indexed_samples(path, split="held-out") == ()
+
+    second["metadata"]["split"] = "held-out"
+    write_index(first, second)
+    with pytest.raises(ValueError, match=r"evaluation\.index_group_split: recorded-run"):
+        indexed_samples(path, split="development")
+    second["metadata"]["split_group"] = "other-group"
+    write_index(first, second)
+    with pytest.raises(ValueError, match=r"evaluation\.index_origin_split: origin-1"):
+        indexed_samples(path, split="development")
+    second["metadata"]["origin_run"] = "origin-2"
+    write_index(first, second)
+    assert indexed_samples(path, split="development") == ()
+
+    first["metadata"]["source"] = "promoted"
+    write_index(first)
+    with pytest.raises(ValueError, match=r"evaluation\.index_capture_unproved: .*call-1"):
+        indexed_samples(path, split="development")
 
 
 def test_acquisition_protocol_rejects_missing_nonfinite_and_contradictory_fields():
