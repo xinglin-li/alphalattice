@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import argparse
 import json
+from types import SimpleNamespace
 from typing import Any
+from uuid import UUID
 
 import pytest
 
@@ -221,9 +223,14 @@ def test_book_controls_update_readback_and_first_use_prepare_are_the_bounded_rea
 
 
 @pytest.mark.proves("local_application.a_summary_names_each_part_it_leaves_out")
-def test_a_bounded_first_use_keeps_how_its_next_command_runs_whole() -> None:
+@pytest.mark.parametrize("case", ["answer", "preview-overflow", "malformed-update", "total-room"])
+def test_a_bounded_first_use_keeps_how_its_next_command_runs_whole(case: str, capsys) -> None:
     """regression: a first use's compact answer cut its launch words (how the next command runs
     and waits) to an omission when little of its print was left; they show whole at any budget."""
+    if case != "answer":
+        _assert_first_use_print_allowance(case, capsys)
+        return
+
     body: dict[str, Any] = {
         "status": "ALREADY_PREPARED",
         "next_action": "READ_THE_STRATEGY_BOOK_CONTROLS",
@@ -245,3 +252,83 @@ def test_a_bounded_first_use_keeps_how_its_next_command_runs_whole() -> None:
 
         assert shown["data"]["next_command_launch"] == FIRST_USE_LAUNCH, budget
         assert shown["omitted_sections"], budget
+
+
+def _assert_first_use_print_allowance(case, capsys):
+    """Use in-memory events and the live step owner to check the reserved progress room."""
+    allowance = client._PrintAllowance(client.BOUNDED_READ_BYTES, first_use=True)
+    token = client._PRINT.set(allowance)
+    sent = []
+
+    def request(document, *, timeout):
+        sent.append(document)
+        return {"status": "REFUSED", "failure_code": "local_client.request_invalid"}
+
+    chain = client._Chain(
+        SimpleNamespace(request=request),
+        "first_use",
+        client._deadline(None),
+        receipt=lambda *_: None,
+    )
+    reference = str(UUID(int=1))
+    oversized = "\u96ea" * 6_000
+    try:
+        if case == "preview-overflow":
+            small_prompt = {
+                "prompt": "Use these inputs?",
+                "prompt_zh": "\u4f7f\u7528\u8fd9\u4e9b\u8f93\u5165\u5417\uff1f",
+            }
+            client._write_progress(
+                {"flow": "first_use", "step": "ask_now", "ask_now": [small_prompt]}
+            )
+            chain.progress("prepared", "WORKSPACE_PREPARE_PLAN", None)
+            for part in ("universe", "market"):
+                client._write_progress({"preview": {part: "p" * 16_000}})
+            client._write_progress({"ask_now": [oversized]})
+            chain.progress("activate", "STRATEGY_ACTIVATE_RUN", reference)
+        elif case == "malformed-update":
+            for task in (oversized, reference):
+                chain.send("update", {"operation": "STATUS", "task_id": task})
+        else:
+            chain.progress("update", "STATUS", reference)
+            whole_steps = client._PROGRESS_ROOM // allowance.spent
+            for _ in range(whole_steps - 1):
+                chain.progress("update", "STATUS", reference)
+            with pytest.raises(
+                client.LocalResearchClientError, match=r"^local_client\.first_use_progress_full$"
+            ):
+                chain.progress("update", "STATUS", reference)
+        remaining = client.answer_budget()
+    finally:
+        client._PRINT.reset(token)
+
+    summary = allowance.summary()
+    raw = capsys.readouterr().err
+    lines = list(map(json.loads, raw.splitlines()))
+    if case == "preview-overflow":
+        assert [line.get("step") for line in lines if "step" in line] == [
+            "ask_now",
+            "prepared",
+            "activate",
+        ], "A step disappeared when previews filled the detail room"
+    assert len(raw.encode()) + (len(summary) + 1 if summary else 0) + remaining <= PRINTED_BYTES
+    assert remaining >= 6 * 1024
+    if case == "preview-overflow":
+        ask, prepared, activate = lines
+        assert ask["ask_now"] == [small_prompt]
+        assert (prepared["step"], activate["step"], activate["task_id"]) == (
+            "prepared",
+            "activate",
+            reference,
+        )
+        assert json.loads(summary) == {
+            "progress": "WITHHELD",
+            "withheld": {"preview": 2, "prompt": 1},
+        }
+    elif case == "malformed-update":
+        assert [row["task_id"] for row in lines] == [None, reference]
+        assert [row["task_id"] for row in sent] == [oversized, reference]
+        assert all(row["step"] == "update" and row["operation"] == "STATUS" for row in lines)
+    else:
+        assert summary is None and len(lines) == whole_steps
+        assert all(row["step"] == "update" and row["operation"] == "STATUS" for row in lines)

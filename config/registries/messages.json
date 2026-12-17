@@ -327,6 +327,15 @@
         "zh-CN": "任务的停止期限已到，但仍有子进程在运行。请查看任务恢复视图，确认子进程已退出后再恢复任务。"
       }
     },
+    "local_client.first_use_progress_full": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "First use ran out of room to show another whole step. Inspect the Tasks it already started before continuing.",
+        "zh-CN": "首次使用的输出空间已用完，无法完整显示下一步。请先查看已启动的任务，再继续。"
+      }
+    },
     "local_client.flow_deadline": {
       "owner": "alphalattice.interface.local_application",
       "kind": "MESSAGE",

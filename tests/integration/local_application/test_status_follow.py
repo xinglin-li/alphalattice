@@ -2651,7 +2651,27 @@ def test_one_first_use_call_carries_the_road_to_the_reviews_preparation(
     host = _RoadHost(tmp_path / "workspace")
     # The installed two in their shipped order: the road takes the one the installation names.
     host.packages, host.first_use = ["pkg-2", "pkg"], "pkg"
-    answer = _first_use(host, bundle_root=tmp_path / "analysts")
+    request = host.request
+    before_wait = []
+
+    def read_session(document, timeout=None):
+        if document["operation"] == "ROAD_RUN":
+            before_wait.extend(map(json.loads, capsys.readouterr().err.splitlines()))
+            announced = [line for line in before_wait if line.get("step") == "review_road"]
+            assert len(announced) == 1, (
+                "The first-use session did not name the road before the wait"
+            )
+            assert announced[0]["road_id"] == document["road_id"]
+            assert announced[0]["next_requests"] == {
+                "run": {"operation": "ROAD_RUN", "road_id": "r-1"}
+            }
+        return request(document, timeout)
+
+    with monkeypatch.context() as codex:
+        codex.setenv("CODEX_THREAD_ID", "first-use-fixture")
+        codex.delenv("CLAUDE_CODE_SESSION_ID", raising=False)
+        codex.setattr(host, "request", read_session)
+        answer = _first_use(host, bundle_root=tmp_path / "analysts")
 
     sent = [d["operation"] for d in host.sent]
     road = ("RESEARCH_STRATEGY_INSTALL", "RUN", "STRATEGY_ACTIVATE_RUN", "ROAD_RUN")
@@ -2677,7 +2697,7 @@ def test_one_first_use_call_carries_the_road_to_the_reviews_preparation(
     assert codes == ["network.daily_updates", "review.analyst_reads", "committee.daily"]
     book = {"operation": "RUN", "spec": {"strategy_package_id": "pkg-2"}}
     assert answer["first_use"]["other_packages"] == [{"strategy_package_id": "pkg-2", "book": book}]
-    said = [json.loads(line) for line in capsys.readouterr().err.splitlines()]
+    said = [*before_wait, *map(json.loads, capsys.readouterr().err.splitlines())]
     asks = [line for line in said if line.get("step") == "ask_now"]
     assert len(asks) == 1 and asks[0]["person_questions"][0]["code"] == "network.daily_updates"
     assert said.index(asks[0]) < next(
@@ -3276,9 +3296,18 @@ def _exercise_first_use_launcher(
         ("0001-01-01", "local_client.first_use_date_outside_calendar"),
         ("2099-01-02", "local_client.first_use_date_outside_calendar"),
     ],
+    ids=[
+        "exchange-holiday",
+        "far-past-holiday",
+        "before-history",
+        "exchange-session",
+        "invalid-date",
+        "before-calendar",
+        "after-calendar",
+    ],
 )
 def test_a_first_use_reads_the_named_date_by_the_exchange_calendars(
-    tmp_path: Path, setup_done: dict[str, str], named: str, read: object
+    tmp_path: Path, setup_done: dict[str, str], named: str, read: object, capsys
 ) -> None:
     """Preparation refuses non-session dates before opening a Goal and names its nearest entry."""
     host = _FirstUseHost(tmp_path / "workspace", prepared=True)
@@ -3288,6 +3317,8 @@ def test_a_first_use_reads_the_named_date_by_the_exchange_calendars(
         assert answer["failure_code"] == read and answer["detail"], answer
         assert all(d["operation"] == "GOAL_OPEN" for d in host.sent)
         assert host.goals.first_use() is None
+        if read.startswith("local_client.first_use_date_"):
+            assert not host.sent and not capsys.readouterr().err
         nearest = {"2026-09-07": "2026-09-08", "2025-01-01": "2025-01-02"}.get(named)
         if read == "first_use.date_not_session":
             assert answer["target_date"] == named and answer["nearest_date"] == nearest

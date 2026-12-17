@@ -226,8 +226,10 @@ paths in `omitted_sections`; `--section <dotted-path>` selects one for display,
 while `--output` still saves the full answer. `--view full` preserves an ordinary
 answer's full body; Goal profiles keep a compact display and save their full body
 with `--output`.
-Long workflows announce request steps on stderr; Task waits report changes in
-`current_stage` without adding requests. Stdout remains one answer envelope.
+Long workflows announce request steps on stderr. Task waits report changes in
+`current_stage` without adding requests. First use keeps its step lines whole and
+names the review road and its continuation as soon as the road is known.
+Stdout remains one answer envelope.
 The compact update readback keeps the positive-position count, five largest
 holdings, dates and current review standing. Raw publications, history, HTML,
 labels and full position rows are named in `omitted_sections` for `--section`.
@@ -288,7 +290,8 @@ Reads accept `summary`, `compact` and `full`. In the bounded views, `summary` an
 command's whole print, its progress lines and its envelope together, stays within 29,000 bytes
 (the answer within 12,000 for `strategy-book controls`, `research-update show` and
 `first-use prepare`):
-progress past its share ends in one `WITHHELD` line, and the envelope keeps at least 6 KiB, with a
+Progress past its share is reported in one `WITHHELD` line. First use counts omitted
+detail lines by kind in that line. The envelope keeps at least 6 KiB, with a
 `full_answer` pointer and `omitted_sections`
 naming each part of `data` it leaves out, read with `--section <path>` (`omitted_left`
 counts any more; `next_page` counts the offers left and gives the option that lists

@@ -1230,6 +1230,10 @@ _CLIENT_REFUSALS: Final[tuple[tuple[str, ClientRefusal], ...]] = (
         ClientRefusal("REFUSED", _INSPECT, "local_client.flow_deadline"),
     ),
     (
+        "local_client.first_use_progress_full",
+        ClientRefusal("REFUSED", _INSPECT, "local_client.first_use_progress_full"),
+    ),
+    (
         "data_layer.host_running",
         ClientRefusal(
             "REFUSED",
@@ -2096,7 +2100,7 @@ def client_failure(
         package = code.partition(":")[2]
         last = {"history_kind": "CRO_REVIEW", "history_limit": 1, "strategy_package_id": package}
         known = {"next_requests": {"last_review": {"operation": "RESEARCH_HISTORY", **last}}}
-    elif code == "local_client.flow_deadline":
+    elif code in {"local_client.flow_deadline", "local_client.first_use_progress_full"}:
         known = {"next_requests": {"read": _task_read_after_delivery(document)}}
     elif code in {HOST_ABORTED, TREE_MEMORY_LIMIT}:
         known = {

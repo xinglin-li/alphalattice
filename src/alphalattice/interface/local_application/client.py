@@ -1537,6 +1537,9 @@ _WITHHELD = json.dumps(
     }
 )
 _PROGRESS_ROOM = PRINTED_BYTES - _ANSWER_FLOOR_BYTES - len(_WITHHELD) - 1
+_FIRST_USE_DETAIL_ROOM = 15 * 1024
+"""First use's optional lines can spend this much of the existing room. The rest stays
+available for its request and road steps and the withholding count."""
 BOUNDED_READ_BYTES = 12_000
 """What the compact and summary answers of `BOUNDED_READS` print at most: the parts their next
 command reads, their offered commands and the --section path of each part left to the full
@@ -1557,22 +1560,47 @@ def read_bound(args: argparse.Namespace) -> int:
 
 
 class _PrintAllowance:
-    """One command's print (`PRINTED_BYTES`, or ``bound`` for a bounded read): what its progress
-    lines spent, so its answer keeps the rest. Its lines print while they leave the answer
-    `_ANSWER_FLOOR_BYTES`; past that, one line says the rest are left out and none prints. A
-    timer's thread writes through the same allowance."""
+    """One command's shared print allowance, including the timer's progress.
 
-    def __init__(self, bound: int = PRINTED_BYTES) -> None:
+    First use reserves room for the flow's own short steps and exact road offer. The optional
+    lines can use only their share. Other commands retain their existing progress cut.
+    """
+
+    def __init__(self, bound: int = PRINTED_BYTES, *, first_use: bool = False) -> None:
         self.bound, self.spent, self._withheld, self._lock = bound, 0, False, Lock()
+        self.first_use = first_use
+        self.detail_spent = 0
+        self.withheld: dict[str, int] = {}
 
-    def emit(self, line: str, output: TextIO) -> None:
+    def emit(self, line: str, output: TextIO, *, kind: str) -> None:
         with self._lock:
-            if self._withheld:
-                return
-            if self.spent + len(line) + 1 > _PROGRESS_ROOM:
-                self._withheld, line = True, _WITHHELD
-            self.spent += len(line) + 1
+            size = len(line.encode("utf-8")) + 1
+            available = _PROGRESS_ROOM - self.spent
+            if self.first_use:
+                if kind == "step":
+                    if size > available:
+                        raise LocalResearchClientError("local_client.first_use_progress_full")
+                elif size > available or self.detail_spent + size > _FIRST_USE_DETAIL_ROOM:
+                    self.withheld[kind] = self.withheld.get(kind, 0) + 1
+                    return
+                else:
+                    self.detail_spent += size
+            else:
+                if self._withheld:
+                    return
+                if size > available:
+                    self._withheld, line, size = True, _WITHHELD, len(_WITHHELD) + 1
+            self.spent += size
             print(line, file=output, flush=True)
+
+    def summary(self) -> str | None:
+        """The exact count, on one existing progress line once the command stops."""
+        with self._lock:
+            return (
+                json.dumps({"progress": "WITHHELD", "withheld": self.withheld})
+                if self.withheld
+                else None
+            )
 
 
 _PRINT: ContextVar[_PrintAllowance | None] = ContextVar("command_print", default=None)
@@ -1611,7 +1639,9 @@ def answer_budget() -> int:
     allowance = _PRINT.get()
     if allowance is None:
         return min(COMPACT_ANSWER_BYTES, PRINTED_BYTES)
-    return min(COMPACT_ANSWER_BYTES, allowance.bound, PRINTED_BYTES - allowance.spent)
+    summary = allowance.summary()
+    reserved = len(summary) + 1 if summary is not None else 0
+    return min(COMPACT_ANSWER_BYTES, allowance.bound, PRINTED_BYTES - allowance.spent - reserved)
 
 
 _MARK_BYTES = 192
@@ -2491,13 +2521,27 @@ _FollowReceipt = Callable[[LocalResearchClient, dict[str, Any] | None, dict[str,
 def _write_progress(body: dict[str, Any], allowance: _PrintAllowance | None = None) -> None:
     """One progress line on the command's stderr, within its print allowance (`_PRINT`, or
     ``allowance``, the one a timer's thread carries)."""
+    if "ask_now" in body:
+        kind = "prompt"
+    elif "preview" in body:
+        kind = "preview"
+    elif body.get("flow") == "first_use" and "step" in body:
+        kind = "step"
+    else:
+        kind = "task"
+    _progress_line(json.dumps(body), allowance=allowance or _PRINT.get(), kind=kind)
+
+
+def _progress_line(
+    line: str, *, allowance: _PrintAllowance | None = None, kind: str = "task"
+) -> None:
+    """Flush a progress line, spending from its allowance when present."""
     output = cli_invocation.stream(error=True)
-    allowance = allowance or _PRINT.get()
     try:
         if allowance is None:
-            print(json.dumps(body), file=output, flush=True)
+            print(line, file=output, flush=True)
         else:
-            allowance.emit(json.dumps(body), output)
+            allowance.emit(line, output, kind=kind)
     except OSError as error:
         if not cli_invocation.closed_output_pipe(error, output):
             raise
@@ -2877,6 +2921,14 @@ def _flow_allowance(deadline: float, document: dict[str, Any]) -> float:
     return remaining
 
 
+_PROGRESS_REFERENCE: Final = re.compile(r"[A-Za-z0-9_:-]{1,64}")
+
+
+def _progress_reference(value: object) -> str | None:
+    """An issued Task or road selector safe to show whole on a short progress line."""
+    return value if isinstance(value, str) and _PROGRESS_REFERENCE.fullmatch(value) else None
+
+
 @dataclass
 class _Chain:
     """One verb's requests and Task waits under one deadline, until its first stop."""
@@ -2892,18 +2944,25 @@ class _Chain:
     receipt: _FollowReceipt = _follow_receipt
     followed_answer: dict[str, Any] | None = None
 
-    def send(self, step: str, document: dict[str, Any]) -> dict[str, Any]:
-        _flow_allowance(self.deadline, document)
-        if document.get("task_id"):
-            self.receipt(self.client, None, {"operation": "STATUS", "task_id": document["task_id"]})
+    def progress(
+        self, step: str, operation: str, task_id: object, *, outcome: Outcome | None = None
+    ) -> None:
+        """Print this flow's change without echoing an unbounded first-use selector."""
         _write_progress(
             {
                 "flow": self.name,
                 "step": step,
-                "operation": document["operation"],
-                "task_id": document.get("task_id"),
+                "operation": operation,
+                "task_id": _progress_reference(task_id) if self.name == "first_use" else task_id,
+                **({"outcome": outcome} if outcome is not None else {}),
             }
         )
+
+    def send(self, step: str, document: dict[str, Any]) -> dict[str, Any]:
+        _flow_allowance(self.deadline, document)
+        if document.get("task_id"):
+            self.receipt(self.client, None, {"operation": "STATUS", "task_id": document["task_id"]})
+        self.progress(step, document["operation"], document.get("task_id"))
         body = self.client.request(document, timeout=_flow_allowance(self.deadline, document))
         sent = {"step": step, "sent": document.get("operation"), "outcome": outcome_of(body)}
         self.steps.append(sent | ({"task_id": body["task_id"]} if body.get("task_id") else {}))
@@ -2951,11 +3010,14 @@ class _Chain:
             rebind=self._rebind,
             until_offer=until_offer,
         )
-        self.steps.append({"step": step + "_task", "sent": "STATUS", "outcome": outcome_of(ended)})
+        finished, outcome = step + "_task", outcome_of(ended)
+        self.steps.append({"step": finished, "sent": "STATUS", "outcome": outcome})
+        if self.name == "first_use":
+            self.progress(finished, "STATUS", body.get("task_id"), outcome=outcome)
         self.followed_answer = ended
-        if outcome_of(ended) == "OK" or (
+        if outcome == "OK" or (
             until_offer is not None
-            and outcome_of(ended) == "PENDING"
+            and outcome == "PENDING"
             and until_offer in offered_requests(ended)
         ):
             return None
@@ -3147,6 +3209,7 @@ def road_run(
     deadline: float,
     *,
     wake_thread: str | None = None,
+    flow: str | None = None,
 ) -> dict[str, Any]:
     """`road run`: the road's answer at its next checkpoint, read in bounded reads.
 
@@ -3154,9 +3217,35 @@ def road_run(
     road as the last answer's run request does, through a Host restart, until an answer other
     than STILL_RUNNING or the wait's cap. With a Codex `wake_thread`, the Host holds the road's
     wake for it and the one read returns at once."""
+    announced = None
+
+    def announce(run: dict[str, Any]) -> None:
+        nonlocal announced
+        road = _progress_reference(run.get("road_id"))
+        if flow is None or road is None or road == announced:
+            return
+        resume: dict[str, Any] = {"operation": "ROAD_RUN", "road_id": road}
+        checkpoint = run.get("road_checkpoint")
+        if type(checkpoint) is int and 0 < checkpoint < 2**63:
+            resume["road_checkpoint"] = checkpoint
+        _write_progress(
+            {
+                "flow": flow,
+                "step": "review_road",
+                "operation": "ROAD_RUN",
+                "road_id": road,
+                "next_requests": {"run": resume},
+            }
+        )
+        announced = road
+
+    announce(document)
     if wake_thread is not None:
         wake = {**document, "wake_thread": wake_thread}
-        return client.request(wake, timeout=_flow_allowance(deadline, wake))
+        reply = client.request(wake, timeout=_flow_allowance(deadline, wake))
+        if flow is not None and (run := _Chain.offered(reply, "run")):
+            announce(run)
+        return reply
     if (bound := document.pop("wait_seconds", None)) is not None:  # `--wait-seconds`: its own cap
         deadline = min(deadline, time.monotonic() + float(bound))
     body: dict[str, Any] | None = None
@@ -3176,6 +3265,8 @@ def road_run(
         if read.get("failure_code") == "local_client.connection_lost_task_may_still_run":
             return read
         body = read
+        if flow is not None and (run := _Chain.offered(body, "run")):
+            announce(run)
         if body.get("status") != "STILL_RUNNING":
             return body
         document = dict(body["next_requests"]["run"])
@@ -4303,7 +4394,9 @@ def _activated_review(
     if outcome_of(located) != "OK" or not located.get("road_id"):
         return None
     joined = {"operation": "ROAD_RUN", "road_id": str(located["road_id"])}
-    return road_run(chain.client, joined, chain.deadline, wake_thread=_thread(chain))
+    return road_run(
+        chain.client, joined, chain.deadline, wake_thread=_thread(chain), flow=chain.name
+    )
 
 
 def _thread(chain: _Chain) -> str | None:
@@ -4330,7 +4423,9 @@ def _booked(
         named = (located.get("road_inputs") or {}).get("update_task_id")
         if outcome_of(located) == "OK" and located.get("road_id") and named == update:
             joined = {"operation": "ROAD_RUN", "road_id": str(located["road_id"])}
-            return road_run(chain.client, joined, chain.deadline, wake_thread=_thread(chain))
+            return road_run(
+                chain.client, joined, chain.deadline, wake_thread=_thread(chain), flow=chain.name
+            )
     if update is None:
         if status == "NO_BOOK_YET":
             _bundle_output(root, {})  # a folder the review cannot take is refused before the book
@@ -4360,12 +4455,16 @@ def _booked(
             activated = chain.followed_answer["activation_result"]
         run = (activated.get("update") or {}).get("run") or {}
         if run.get("task_id"):  # the date's update the activation admitted, named for its reader
+            task_id = str(run["task_id"])
             dated = {"step": "dated_update", "sent": "STRATEGY_ACTIVATE_RUN", "outcome": "OK"}
-            chain.steps.append(dated | {"task_id": str(run["task_id"])})
+            chain.steps.append(dated | {"task_id": task_id})
+            chain.progress("dated_update", "STRATEGY_ACTIVATE_RUN", task_id, outcome="OK")
         if outcome_of(activated) != "REFUSED" and (
             review := chain.offered(activated, "review")
         ):  # the Host's road on the activated book: its briefs come before the update ends
-            return road_run(chain.client, review, chain.deadline, wake_thread=_thread(chain))
+            return road_run(
+                chain.client, review, chain.deadline, wake_thread=_thread(chain), flow=chain.name
+            )
         if outcome_of(activated) == "REFUSED" or not run.get("task_id"):
             return chain.stop("activate", activated)  # refused, or its date's update held
         update = str(run["task_id"])
@@ -4379,7 +4478,9 @@ def _booked(
         return ended
     # The Host started no road: the agent's own review on the date's update.
     document = first_use_review(package, str(root), update=update)
-    return road_run(chain.client, document, chain.deadline, wake_thread=_thread(chain))
+    return road_run(
+        chain.client, document, chain.deadline, wake_thread=_thread(chain), flow=chain.name
+    )
 
 
 _ROUNDS: Final = 4
@@ -4946,7 +5047,8 @@ def run(
 ) -> int:
     """Print the envelope; lazy documents share errors, before/after_send observe transport."""
     started = time.perf_counter()
-    counted = _PRINT.set(_PrintAllowance(read_bound(args)))  # this command's print, from line 1
+    allowance = _PrintAllowance(read_bound(args), first_use=args.command == "first-use")
+    counted = _PRINT.set(allowance)  # this command's print, from line 1
     body: dict[str, Any] | None = None
     raw_body: bytes | None = None
     saved_output: list[Path | None] = [None]
@@ -5303,3 +5405,5 @@ def run(
     finally:
         _SENT_WORK.reset(sent_token)
         _PRINT.reset(counted)
+        if (summary := allowance.summary()) is not None:
+            _progress_line(summary)
