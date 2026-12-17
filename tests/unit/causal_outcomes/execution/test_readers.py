@@ -3,11 +3,13 @@
 from datetime import UTC, date, datetime, timedelta
 
 import pytest
+from pydantic import ValidationError
 
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
 from alphalattice.foundation.causal_outcomes.execution.contracts import (
     CapturedMarketBar,
     CausalExecutionSchedulePoint,
+    LocalQAMarketSnapshot,
     LocalQAOutcomePreparationSourcePrefix,
 )
 from alphalattice.foundation.causal_outcomes.execution.methods import build_one_session_recipe
@@ -73,3 +75,29 @@ def test_each_cutoffs_prefix_proof_is_its_own_contract_hash() -> None:
             actions=actions,
             recipe_hash=recipe,
         ) == tuple(contract_hash(cutoff) for cutoff in cutoffs)
+
+
+@pytest.mark.proves("causal_outcomes.a_captured_bar_is_validated_where_it_is_made")
+def test_a_captured_bar_is_validated_where_it_is_made() -> None:
+    """regression: a bar is validated when it is made, so a snapshot that holds it as given
+    never seals an invalid observation."""
+    with pytest.raises(ValidationError):
+        CapturedMarketBar("A", "synthetic", "not-a-date", 10.0, 11.0, 9.0, 10.5, 100)
+    # A snapshot read back from its JSON refuses a bar holding a field the bar does not know.
+    snapshot = LocalQAMarketSnapshot.create(
+        source_hash="blake3:" + "0" * 64,
+        through=DAYS[4],
+        ordered_listing_ids=LISTINGS,
+        schedule=tuple(_point(sequence) for sequence in range(1, 6)),
+        bars=tuple(
+            CapturedMarketBar(listing, "synthetic", day, 10.0, 11.0, 9.0, 10.5, 100)
+            for day in DAYS[:5]
+            for listing in LISTINGS
+        ),
+        actions=(),
+    )
+    stored = snapshot.model_dump(mode="json")
+    assert LocalQAMarketSnapshot.model_validate(stored) == snapshot
+    stored["bars"][0]["split_ratio"] = 2
+    with pytest.raises(ValidationError, match="split_ratio"):
+        LocalQAMarketSnapshot.model_validate(stored)

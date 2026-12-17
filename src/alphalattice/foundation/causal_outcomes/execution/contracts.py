@@ -3,11 +3,16 @@
 from __future__ import annotations
 
 import json
-from dataclasses import asdict, dataclass
+from dataclasses import asdict
 from datetime import date, datetime
-from typing import Annotated, Literal, Self, cast
+from typing import TYPE_CHECKING, Annotated, Literal, Self, cast
 
 from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, model_validator
+
+if TYPE_CHECKING:  # the type checker does not follow pydantic: it reads the same dataclass
+    from dataclasses import dataclass as validated_dataclass
+else:
+    from pydantic.dataclasses import dataclass as validated_dataclass
 
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
 from alphalattice.capabilities.domain_contracts.sealing import (
@@ -42,10 +47,13 @@ class CausalExecutionSchedulePoint(_Contract):
     actual_session_span: int = Field(ge=2)
 
 
-@dataclass(frozen=True, slots=True)
+@validated_dataclass(frozen=True, slots=True)
 class CapturedMarketBar:
-    """The existing sealed QA JSON representation of one market observation."""
+    """The existing sealed QA JSON representation of one market observation, validated where
+    it is made, so a snapshot holding it need not validate it again; a bar with a field it
+    does not know is refused."""
 
+    __pydantic_config__ = ConfigDict(extra="forbid")
     listing_id: str
     provider: str
     session_date: date
@@ -85,7 +93,10 @@ class LocalQAMarketSnapshot(_Contract):
         bars = values.get("bars")
         if isinstance(bars, tuple):
             values["bars"] = tuple(_captured_bar(bar) for bar in bars)
-        return seal_scoped_model(cls, values, field="content_hash", digest=canonical_hash)
+        # Its bars, schedule points and actions are validated where they are made.
+        return seal_scoped_model(
+            cls, values, field="content_hash", digest=canonical_hash, validated=True
+        )
 
     @model_validator(mode="after")  # type: ignore[untyped-decorator]
     def validate_snapshot(self) -> Self:

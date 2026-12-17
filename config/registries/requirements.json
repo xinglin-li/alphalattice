@@ -651,6 +651,12 @@
       "layer": "unit",
       "seconds": 1
     },
+    "causal_outcomes.a_captured_bar_is_validated_where_it_is_made": {
+      "description": "If a captured market bar were not validated when made, a snapshot holding its bars as given would seal an invalid observation.",
+      "owner": "alphalattice.foundation.causal_outcomes",
+      "layer": "unit",
+      "seconds": 1
+    },
     "causal_outcomes.a_prefix_proof_at_each_cutoff_is_the_contracts_hash": {
       "description": "Each cutoff's source prefix hash, joined from one encoding of the widest prefix, equals that cutoff's own prefix contract hash.",
       "owner": "alphalattice.foundation.causal_outcomes",
@@ -2086,6 +2092,12 @@
       "owner": "alphalattice.control.data_platform",
       "layer": "integration",
       "seconds": 2
+    },
+    "domain_contracts.a_declared_record_is_validated_once": {
+      "description": "If a record declared validated were validated again from its dump, every snapshot would be validated twice; a changed or invalid value is still refused.",
+      "owner": "alphalattice.capabilities.domain_contracts",
+      "layer": "unit",
+      "seconds": 1
     },
     "domain_contracts.a_failed_memory_watch_releases_its_pipe": {
       "description": "When a memory watch cannot start, both descriptors of its wake pipe close and the start failure remains the cause.",
