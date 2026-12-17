@@ -1,12 +1,12 @@
 # AlphaLattice: guide for your research agent
-Last checked: 2026-11-29 against 0.2.14
+Last checked: 2026-12-17 against 0.2.14 at develop `044c516ec58c78468e9ba151e10b3518815640ff`
 
 **Once a session, at its start:** run `Get-Content
 .alphalattice/user/memory/MEMORY.md, .alphalattice/user/guide.md` (or `cat`),
 then open each memory the request touches; Claude Code imports both files.
 Missing files mean no personal instructions yet. Reopen a file only after it
-changes; a checkpoint opens only its new role's instructions. On Codex give a
-command `max_output_tokens` 8000: a print cut short is read again.
+changes. A checkpoint opens only its new role's instructions. On Codex, set
+`max_output_tokens` to 10000 on a product command so its answer arrives whole.
 
 AlphaLattice computes and records local quantitative research. State the question,
 follow its `next_action` and `next_requests`, and explain the evidence. A nested
@@ -425,9 +425,10 @@ about each item it hands them in one line, and relay their words as a
 PERSON_ANSWER. Then export the report: run the `report` command that your verdict's answer,
 or your keyed read of the closed floor, prints.
 
-The first use's opening includes the daily committee choice. Complete its goal
-from the report's COMPLETE_THE_FIRST_USE_GOAL offer, sending each attach it gives.
-The person can change the setting later with `committee daily --enabled true|false`.
+The first use asks about later Daily committees and convenes its own. After
+its floor closes, follow the report's `COMPLETE_THE_FIRST_USE_GOAL` offer and
+send its attaches. The person can change the Daily setting with
+`committee daily --enabled true|false`.
 
 ## Run an installed strategy forward
 
@@ -438,17 +439,15 @@ the offer's `review_holdings`: the book's last sealed holdings, not next positio
 Before activating, read `strategy_dates.information_cutoff` and the conditional
 `strategy_dates.first_actionable_session`. Activation admits the first update in
 the same act, for the first use's date while its goal is open: follow it at once,
-then review its published positions on their own publication. A reviewed date runs
-through Evidence and the CRO; with the person's daily committee setting on, its
-published review convenes the committee and its report, as the first use does. With
-the setting off, follow `COMPLETE_THE_GOAL` and its offered goal read when the
-Session has an open goal. Include your PM view in the final message. With no open
-goal, `GIVE_THE_PM_VIEW` delivers that view directly. Draw on the reviewed positions,
-the date's Risk and the CRO's review. Use the findings to suggest changes for the
-person to decide. Offer a committee only if the answer or the person asks
-(`committee open --update <task>`). Complete a goal that the committee's report
-offers as you would the first use's. For a date the
-person names, plan `research-update plan --date <date>`: as
+then review its published positions on their own publication through Evidence
+and the CRO. The first-use date follows `CONVENE_THE_COMMITTEE` and completes
+after its floor closes. Later dates follow the published review's offer. With
+Daily off and no floor, a later date offers `COMPLETE_THE_GOAL` for an open
+Session goal or `GIVE_THE_PM_VIEW` without one. An open floor continues to its
+report. Give the PM view from the positions, Risk and CRO review, and suggest
+changes for the person to decide. On request, convene a later date with
+`committee open --update <task>`. Complete from the offered read or report.
+For a date the person names, plan `research-update plan --date <date>`: as
 in the first use, the date is the trade date its positions are entered on, decided
 at the close before it, and the plan's `positions_for` names that date. With no
 date it plans the latest settled close (about two hours after the close), whose

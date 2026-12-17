@@ -1,5 +1,5 @@
 # Use the CLI
-Last checked: 2026-11-29 against 0.2.14
+Last checked: 2026-12-17 against 0.2.14 at develop `044c516ec58c78468e9ba151e10b3518815640ff`
 
 Use `alphalattice <noun> <verb>`. Global `--workspace`, `--view`,
 `--goal` and `--lang` options work before the noun or after the action. Most
@@ -363,8 +363,18 @@ The first-use opening includes the daily committee question. Its two relays use
 `alphalattice committee daily --enabled true` or `alphalattice committee daily --enabled false`,
 with `--person-said`, `--question-code committee.daily` and the offered `--question-id`.
 Once the person has answered it, a later relay is refused and the setting keeps its value;
-a change is the person's own command. The report offers the
-Goal's completion. Unanswered, the setting is off. A published Daily review with the setting off offers `COMPLETE_THE_GOAL` when the Session has an open goal. Follow the offered goal read and include the portfolio manager's view in the final message. With no open goal, `GIVE_THE_PM_VIEW` delivers that view directly. While the setting is unanswered, that answer also offers the date's committee as optional. Once the person sets it off, no committee is offered: it convenes for a date only when the person asks for it (`alphalattice committee open --update <task>`). `alphalattice workspace show` reads the setting as `committee_daily`.
+a change is the person's own command. The setting applies to later dates.
+After its review publishes, first use follows `CONVENE_THE_COMMITTEE` and
+completes its goal after the floor closes. The report offers completion.
+
+On a later date, an existing floor continues to its report. With the Daily
+setting off and no floor, a published review offers `COMPLETE_THE_GOAL` when
+the Session has an open goal. Follow the goal read and include the portfolio
+manager's view in the final message. With no open goal, `GIVE_THE_PM_VIEW`
+delivers that view directly. While the setting is unanswered, the answer also
+offers the committee as optional. A person can ask to convene on a particular
+date with `alphalattice committee open --update <task>`.
+`alphalattice workspace show` reads the setting as `committee_daily`.
 
 ## Installed capabilities
 

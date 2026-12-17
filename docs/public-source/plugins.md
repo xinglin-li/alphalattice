@@ -1,9 +1,15 @@
 # Write and verify a plugin
-Last checked: 2026-11-29 against 0.2.14
+Last checked: 2026-12-17 against 0.2.14 at develop `044c516ec58c78468e9ba151e10b3518815640ff`
 
-Use the installed AlphaLattice CLI to write a workspace plugin. This guide
-walks through a custom research factor that multiplies each session's
-provider-adjusted close by its raw volume. Replace `<dir>` with your workspace directory.
+AlphaLattice supports workspace factor plugins and installed Evidence source
+plugins. This guide uses the installed CLI to build a custom factor that
+multiplies each session's provider-adjusted close by its raw volume. Replace
+`<dir>` with your workspace directory.
+
+Evidence sources use the `alphalattice.evidence_sources` entry-point group.
+The bundled `evidence.recorded` source reads the admitted library through the
+Host. Factor scaffolding and fingerprint approval below apply to workspace
+factors.
 
 ## Scaffold and verify
 

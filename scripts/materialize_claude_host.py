@@ -509,9 +509,11 @@ _PROCEED = {
     "PENDING": "follow the admitted Task or answer its decision; never resubmit queued or "
     "running work; use the answer's offered deferral resume after its retry time",
     "NO_HOST": (
-        "Follow the recovery named in the answer. If it offers a start and retry, use the "
-        "named launcher and workspace. If it offers a Task read, inspect the work already "
-        "sent. If your role cannot use the route, give the lead the refusal."
+        "Use an offered start and retry when nothing was submitted. Keep the launcher, workspace "
+        "and `--data-root` in the offered retry prefix. If it offers a Task read, "
+        "inspect that Task. "
+        "Follow an explicitly offered keyed resend with the same key and unchanged answer file. "
+        "If your role cannot use the route, give the lead the refusal."
     ),
 }
 """What each outcome asks of an agent (docs/public-source/cli.md); its exit code is the CLI's."""

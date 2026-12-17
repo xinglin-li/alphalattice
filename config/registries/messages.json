@@ -680,8 +680,8 @@
     "committee.daily.off": {
       "owner": "alphalattice.control.product_host.composition", "kind": "MESSAGE", "arguments": [],
       "words": {
-        "en": "A daily update's published review gets the PM's view on the reviewed positions; the committee convenes for a date only when the person asks for it.",
-        "zh-CN": "每日更新的审阅发布后，由 PM 对已审阅的持仓给出看法；只有当本人为某个日期提出要求时，才会召集委员会。"
+        "en": "For a later Daily without a committee floor, the PM gives its view on the reviewed positions. You can ask to convene on a date. An existing floor continues to its report. First use convenes its own committee.",
+        "zh-CN": "后续每日更新的日期尚未召开委员会时，由组合经理给出对已审阅持仓的看法。你可以请求在某个日期召开委员会，已经召开的委员会会继续到报告。首次使用会召开自己的委员会。"
       }
     },
     "analyst_reads.label.setting": {

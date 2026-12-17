@@ -1,5 +1,5 @@
 # Downloads, data sources and terms
-Last checked: 2026-11-29 against 0.2.14
+Last checked: 2026-12-17 against 0.2.14 at develop `044c516ec58c78468e9ba151e10b3518815640ff`
 
 AlphaLattice is Apache-2.0. Software, models and data retain their terms; [NOTICE](../../NOTICE) lists included material and separately installed model licenses.
 

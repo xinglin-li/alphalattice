@@ -1,5 +1,5 @@
 # AlphaLattice research workstation
-Last checked: 2026-11-29 against 0.2.14
+Last checked: 2026-12-17 against 0.2.14 at develop `044c516ec58c78468e9ba151e10b3518815640ff`
 
 Give your Claude Code or Codex agent one research intent and the repository link.
 It installs AlphaLattice and continues in the same session. You can follow Tasks,

@@ -209,8 +209,8 @@ DAILY_OFF: Final = "committee.daily.off"
 """The person's daily no, worded from the message catalog."""
 DAILY_VIEW: Final = {
     False: "The committee is optional.",
-    True: "The person set the daily committee off: neither offer nor convene it; it convenes for "
-    "a date only when the person asks for it.",
+    True: "Daily committee is off and this date has no floor. Give the PM's view. The person "
+    "can ask to convene the committee for this date.",
 }
 """Added to the PM's view, by whether the person declined the daily committee."""
 

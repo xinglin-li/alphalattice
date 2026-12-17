@@ -1,5 +1,5 @@
 # Getting started
-Last checked: 2026-12-08 against 0.2.14
+Last checked: 2026-12-17 against 0.2.14 at develop `044c516ec58c78468e9ba151e10b3518815640ff`
 
 For the versioned wheel command and Claude Code plugin, see
 [Install and start](install.md) / [安装并启动](install.md).
@@ -168,10 +168,11 @@ both supported uses:
   It asks once whether daily updates may keep the network on for market data and
   SEC filings within the default budget (3 per issuer, 600 documents and 3 GB
   overall). First use continues without waiting for your answer. Your yes is a
-  continuing setting until you tell it to stop. At the first-use report, the
-  agent also asks whether daily updates should convene the investment committee;
-  without that setting, later updates get the portfolio manager's view on the
-  reviewed positions.
+  continuing setting until you tell it to stop. First use convenes its own
+  committee and completes after the floor closes. The agent also asks whether
+  to convene for later daily updates. With that setting off, a later date gives
+  the portfolio manager's view when it has no committee floor. You can ask to
+  convene on a particular date.
 - **Daily update:** open a new session in the same folder and say
   `Positions for <next session>, reviewed.` It uses the installed strategy and
   standing network yes to update data and produce that session's reviewed research

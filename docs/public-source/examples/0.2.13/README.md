@@ -28,4 +28,4 @@ Download the HTML file and open it in a browser. These are research positions fo
 - **What they share.** Both books hold the same largest positions, led by ADI at 2.85%, and the next-day Daily exited the same eight names in both.
 - **Where the books differ.** The largest weight differences are in MRK (0.47% against 1.43%), PANW, CF, WSM, VLO and GLW.
 - **Depth of review.** Haiku's review went deeper, with more findings and a graded risk list.
-- **Two errors in the Luna Daily.** Luna's agent turned the daily committee on after the person had declined it. It also reported 99% of the book reviewed, where its own risk record shows 61%. Both are being corrected in 0.2.14.
+- **Two errors in the Luna Daily.** Luna's agent turned the daily committee on after the person had declined it. It also reported 99% of the book reviewed, where its own risk record shows 61%. These are observations from the 0.2.13 run. For current committee behavior, see [The daily committee](../../cli.md#the-daily-committee).

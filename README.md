@@ -44,13 +44,14 @@ locally and is open source.
    network use is disclosed, including for automated updates. Activity records it
    when available and names observation gaps.
 
-   At the first-use report, the agent also asks whether daily updates should
-   convene the investment committee. Decide it in the conversation, then or at any
-   later time, and change it the same way, for example "Stop convening the
-   committee on daily updates." Until you answer, later updates get the portfolio
-   manager's view on the reviewed positions, with the option to convene the
-   committee. Once you say no, the committee is not offered; ask for it on a date
-   when you want one. The first use does not wait for this answer.
+   First use convenes its own committee and completes after its discussion closes.
+   The agent also asks whether to convene the committee for later daily updates.
+   You can decide or change that setting in the conversation, for example "Stop
+   convening the committee on daily updates." Until you answer, later updates give
+   the portfolio manager's view with the option to convene. With the setting off,
+   a later date without a committee floor gives the manager's view by default.
+   You can still ask to convene on a date, and a committee already open continues
+   to its report. First use can proceed while you consider the daily setting.
 
 2. **Daily update, in a new session in the same folder.** Say
    `Positions for <next session>, reviewed.` The agent uses the installed strategy
@@ -337,7 +338,7 @@ For a security vulnerability, report privately as described in [SECURITY](SECURI
 
 ## About
 
-Last checked: 2026-12-02 against 0.2.14
+Last checked: 2026-12-17 against 0.2.14 at develop `044c516ec58c78468e9ba151e10b3518815640ff`
 
 The [design principles](docs/public-source/design-principles.md) explain how the
 agent, the software and the person share the work.

@@ -1,5 +1,5 @@
 # Operating the CLI
-Last checked: 2026-11-29 against 0.2.14
+Last checked: 2026-12-17 against 0.2.14 at develop `044c516ec58c78468e9ba151e10b3518815640ff`
 
 ## Report a problem
 
@@ -117,7 +117,7 @@ The grammar is `alphalattice <object> <action>`, then any id and flags; `request
 | 1 | INVALID_INPUT | correct the named command, document or field within scope |
 | 2 | REFUSED | request refused or work blocked, cancelled or stopped: read `failure_code`, `fields`, `detail` and `next_requests`; take only an authorized continuation, else report the stop |
 | 3 | PENDING | follow the admitted Task or answer its decision; never resubmit queued or running work; use the answer's offered deferral resume after its retry time |
-| 4 | NO_HOST | Follow the recovery named in the answer. If it offers a start and retry, use the named launcher and workspace. If it offers a Task read, inspect the work already sent. If your role cannot use the route, give the lead the refusal. |
+| 4 | NO_HOST | Use an offered start and retry when nothing was submitted. Keep the launcher, workspace and `--data-root` in the offered retry prefix. If it offers a Task read, inspect that Task. Follow an explicitly offered keyed resend with the same key and unchanged answer file. If your role cannot use the route, give the lead the refusal. |
 
 An accepted bundle submission exits 0; its `task_lifecycle` and offered Task read name the continuing review. Compact answers lead with `status`, `next_action` and `task_id`, repeated from the owner without removing its fields.
 
