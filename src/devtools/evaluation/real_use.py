@@ -386,6 +386,39 @@ def workspaces(folder: Path, depth: int = 4) -> list[Path]:
     return sorted(found)
 
 
+def journey_data_roots(journey: Path, errors: list[str]) -> set[Path]:
+    """Read the release's own default and workspace-declared data roots for teardown."""
+    release = journey / "alphalattice-release"
+    if release.resolve() != release:
+        errors.append(f"{release}: release folder escaped its journey")
+        return set()
+    roots = {release / "alphalattice-data"}
+
+    def unreadable(error: OSError) -> None:
+        if not isinstance(error, FileNotFoundError) or error.filename != str(release):
+            errors.append(f"{error.filename}: {type(error).__name__}: {error.strerror}")
+
+    for place, names, files in os.walk(release, onerror=unreadable):
+        directory = Path(place)
+        names[:] = [name for name in names if not _linked(directory / name)]
+        if "research-workspace.json" not in files:
+            continue
+        manifest = directory / "research-workspace.json"
+        try:
+            if manifest.resolve() != manifest:
+                raise ValueError("workspace manifest is linked")
+            recorded = json.loads(manifest.read_bytes()).get("data_root")
+            if recorded is None:
+                continue
+            root = Path(recorded)
+            if not root.is_relative_to(journey) or root.resolve() != root:
+                raise ValueError(f"data root escaped its journey: {root}")
+            roots.add(root)
+        except (OSError, ValueError, TypeError, AttributeError) as error:
+            errors.append(f"{manifest}: {type(error).__name__}: {error}")
+    return roots
+
+
 def claude_flags(
     journey: Path, home: Path | str | None, *, environment: Mapping[str, str] | None = None
 ) -> list[str]:
