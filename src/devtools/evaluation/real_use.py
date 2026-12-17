@@ -24,6 +24,7 @@ from uuid import UUID
 import yaml
 
 from devtools.evaluation.host_resource import host_tree_members
+from devtools.evaluation.real_use_report import task_lines as task_lines
 from devtools.evaluation.real_use_report import write_files
 from devtools.evaluation.request_replay import RAW_BODIES, CaptureError, configure_capture
 
@@ -383,35 +384,6 @@ def workspaces(folder: Path, depth: int = 4) -> list[Path]:
         if (Path(place) / "runtime" / "execution" / "tasks.jsonl").is_file():
             found.append(Path(place))
     return sorted(found)
-
-
-def task_lines(spaces: Iterable[Path], start: str, end: str) -> list[str]:
-    """Each Host Task started in [start, end), as the report reads it: started, released, kind
-    and id, tab-separated. A Task runs from its last start to its release, or to `end` when not
-    yet released; a Task started again (its Host restarted) keeps a line for each earlier start
-    that ends where it began, since no record observes when that attempt stopped."""
-    lines = []
-    for space in spaces:
-        execution = space / "runtime" / "execution"
-        released = {}
-        memory = execution / "memory.jsonl"
-        for line in memory.open(encoding="utf-8") if memory.is_file() else ():
-            if line.strip():
-                row = json.loads(line)
-                released[row["task_id"]] = row["at"]
-        starts: dict[str, list[dict[str, Any]]] = {}
-        for line in (execution / "tasks.jsonl").open(encoding="utf-8"):
-            if line.strip():
-                task = json.loads(line)
-                if start <= task["started_at"] < end:
-                    starts.setdefault(task["task_id"], []).append(task)
-        for task_id, began in starts.items():
-            began.sort(key=lambda task: task["started_at"])
-            for task in began:
-                last = task is began[-1]
-                release = released.get(task_id, end) if last else task["started_at"]
-                lines.append(f"{task['started_at']}\t{release}\t{task['task_kind']}\t{task_id}")
-    return sorted(lines)
 
 
 def claude_flags(

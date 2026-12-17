@@ -18,6 +18,10 @@ Writes report.json and README.md:
 - the span laid on the lead's own thread (`critical_path`): what the lead waited on in each
   interval, each owner's seconds summing to the wall, and the three largest levers outside the
   lead's model calls with the work behind each;
+- agent surface measures and calls by cause from the same thread, with estimated removals
+  beside observed counts. From the checkout with PYTHONPATH=src, run the read-only command
+  python -m devtools.evaluation.real_use_report --transcript FILE --tasks TASKS_TSV.
+  Pass --workspace instead of --tasks when the original workspace holds the Task ledger.
 - model calls, and tokens and cost by role and model at the named list prices (`PRICES`). A
   spawned subagent with no reading is counted as not kept, never estimated;
 - defects: refusals, stalls with their spans, interventions and observed Host exits and restarts;
@@ -29,6 +33,7 @@ Writes report.json and README.md:
 
 from __future__ import annotations
 
+import argparse
 import json
 import os
 import re
@@ -50,11 +55,14 @@ from devtools.evaluation.critical_path import (
     claude_lead,
     codex_lead,
     kept_children,
+    kept_records,
     verb,
 )
 from devtools.evaluation.critical_path import lines as path_lines
 from devtools.evaluation.critical_path import path as lead_path
 from devtools.evaluation.host_resource import host_tree_members
+from devtools.evaluation.journey_calls import journey_calls
+from devtools.evaluation.journey_calls import lines as journey_call_lines
 
 PRICES: dict[str, dict[str, float]] = {
     "claude-haiku-5-5": {
@@ -125,18 +133,37 @@ def _read(transcript: Path) -> tuple[list[dict[str, Any]], Lead]:
     """The transcript read once for its report, with a Codex rollout's kept children: the
     split's rows and the lead's own thread, both from the same records; nothing else builds the
     thread."""
-    records = [json.loads(line) for line in transcript.open(encoding="utf-8") if line.strip()]
-    if records and records[0].get("type") == "session_meta":  # a Codex rollout
+    records = kept_records(transcript)
+    if records[0].get("type") == "session_meta":  # a Codex rollout
         children = kept_children(transcript.parent, _threads(records))
-        spans = {thread: (first, last) for thread, (first, last, _) in children.items()}
+        spans = {thread: (child.first, child.last) for thread, child in children.items()}
         rows = _ordered(codex_rows(records, spans))
         return rows, codex_lead(records, children)
     rows = _ordered(records)
-    return rows, claude_lead(rows)
+    durations = [
+        record["duration_api_ms"]
+        for record in records
+        if record.get("type") == "result"
+        and type(record.get("duration_api_ms")) is int
+        and record["duration_api_ms"] >= 0
+    ]
+    boundaries = [
+        record | {"timestamp": record["written_at"]}
+        for record in records
+        if record.get("type") == "result"
+        and not record.get("timestamp")
+        and isinstance(record.get("written_at"), str)
+        and isinstance(record.get("result_index"), int)
+    ]
+    return rows, claude_lead(
+        _ordered([*rows, *boundaries]),
+        api_seconds=durations[-1] / 1000 if durations else None,
+        stream=bool(boundaries),
+    )
 
 
 def _ordered(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    return sorted((r for r in rows if "timestamp" in r), key=lambda r: r["timestamp"])
+    return sorted((r for r in rows if r.get("timestamp")), key=lambda r: r["timestamp"])
 
 
 def _stamp(milliseconds: int) -> str:
@@ -860,6 +887,80 @@ class SeededReview:
         }
 
 
+def task_lines(spaces: Iterable[Path], start: str, end: str) -> list[str]:
+    """Each Host Task started in [start, end), as the report reads it: started, released, kind
+    and id, tab-separated. A Task runs from its last start to its release, or to `end` when not
+    yet released; a Task started again (its Host restarted) keeps a line for each earlier start
+    that ends where it began, since no record observes when that attempt stopped."""
+    lines = []
+    for space in spaces:
+        execution = space / "runtime" / "execution"
+        released = {}
+        memory = execution / "memory.jsonl"
+        for line in memory.open(encoding="utf-8") if memory.is_file() else ():
+            if line.strip():
+                row = json.loads(line)
+                released[row["task_id"]] = row["at"]
+        starts: dict[str, list[dict[str, Any]]] = {}
+        for line in (execution / "tasks.jsonl").open(encoding="utf-8"):
+            if line.strip():
+                task = json.loads(line)
+                if start <= task["started_at"] < end:
+                    starts.setdefault(task["task_id"], []).append(task)
+        for task_id, began in starts.items():
+            began.sort(key=lambda task: task["started_at"])
+            for task in began:
+                last = task is began[-1]
+                release = released.get(task_id, end) if last else task["started_at"]
+                lines.append(f"{task['started_at']}\t{release}\t{task['task_kind']}\t{task_id}")
+    return sorted(lines)
+
+
+def _task_lines(lines: Iterable[str]) -> list[tuple[float, float, str, str | None]]:
+    spans = []
+    for line in lines:
+        if line.strip():
+            a, b, kind, *task = line.rstrip("\n").split("\t")
+            spans.append((_t(a), _t(b), kind, task[0] if task else None))
+    return spans
+
+
+def _task_rows(tasks: Path | None) -> list[tuple[float, float, str, str | None]]:
+    if tasks is None:
+        return []
+    try:
+        with tasks.open(encoding="utf-8") as stream:
+            return _task_lines(stream)
+    except (OSError, ValueError) as error:
+        raise ValueError(f"real_use_report.ledger_unreadable: {tasks}: {error}") from error
+
+
+def observe_run(
+    transcript: Path | None,
+    *,
+    tasks: Path | None = None,
+    workspace: Path | None = None,
+    host: str | None = None,
+) -> dict[str, Any]:
+    """Project the retained transcript and Task ledger without writing into the run."""
+    if transcript is None:
+        return {"unmeasured": f"{host or 'Host'} has no kept transcript."}
+    rows, lead = _read(transcript)
+    if host is not None and host != lead.host:
+        raise ValueError(
+            f"real_use_report.host_mismatch: {transcript} is {lead.host}, expected {host}"
+        )
+    if workspace is None:
+        return journey_calls(lead, _task_rows(tasks))
+    try:
+        if not rows:
+            raise ValueError("the transcript has no timestamped rows")
+        spans = _task_lines(task_lines((workspace,), rows[0]["timestamp"], rows[-1]["timestamp"]))
+    except (OSError, ValueError) as error:
+        raise ValueError(f"real_use_report.ledger_unreadable: {workspace}: {error}") from error
+    return journey_calls(lead, spans)
+
+
 def report(
     *,
     transcript: Path | None,
@@ -885,17 +986,14 @@ def report(
         stop = _t(end)
         return seeded.outcome(stop) | {
             "usage_unmeasured": "The lead transcript was not retained in this leg",
+            "agent_observations": {
+                "unmeasured": "The lead transcript was not retained in this leg."
+            },
             "cost": cost((), _t(seeded.started_at), stop)
             | {"usd_total": None, "subagents_spawned": None, "incomplete_usage_records": 1},
         }
     rows, lead = _read(transcript)
-    task_rows = []
-    if tasks is not None:
-        with tasks.open(encoding="utf-8") as stream:
-            for line in stream:
-                if line.strip():
-                    a, b, kind, *task = line.rstrip("\n").split("\t")
-                    task_rows.append((_t(a), _t(b), kind, task[0] if task else None))
+    task_rows = _task_rows(tasks)
     ended = [
         r
         for r in rows
@@ -985,6 +1083,7 @@ def report(
         },
         "stage_minutes": {k: round(v / 60, 2) for k, v in stages["buckets_s"].items()},
         "model_calls": stages["model_calls"],
+        "agent_observations": journey_calls(lead, task_rows),
         "final_report": said[-1] if said else None,
         "cost": {
             **cost(readings, cost_start, stop),
@@ -1111,7 +1210,9 @@ def readme(result: dict[str, Any]) -> str:
         else f"- Journey **COMPLETE**. Minutes to the report: **{r['minutes_to_report']}**."
     )
     if reason := r.get("usage_unmeasured"):
-        return f"# Real use report\n\n{headline}\n- Usage unmeasured. {reason}.\n"
+        lines = ["# Real use report", "", headline, f"- Usage unmeasured. {reason}."]
+        lines += journey_call_lines(r.get("agent_observations", {"unmeasured": reason}))
+        return "\n".join(lines) + "\n"
     cost_row, defects = r["cost"], r["defects"]
     span, idle, load_row = r["span"], r["idle_minutes"], r["load"]
     unpriced = cost_row["unpriced_models"]
@@ -1164,6 +1265,8 @@ def readme(result: dict[str, Any]) -> str:
     lines += [f"| {k} | {v} |" for k, v in r["stage_minutes"].items()]
     if "critical_path" in r:  # a report written before the path was read has none
         lines += path_lines(r["critical_path"])
+    if "agent_observations" in r:
+        lines += journey_call_lines(r["agent_observations"])
     lines += storage_lines(r.get("storage"))
     return "\n".join(lines) + "\n"
 
@@ -1189,3 +1292,37 @@ def write_files(out: Path, texts: dict[str, str]) -> Path:
             handle.write(text.encode("utf-8"))
         replace_with_retry(staged, out / name, delays=DURABLE_REPLACE_DELAYS)
     return out
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(
+        description="Read agent calls and causes from a kept real use."
+    )
+    parser.add_argument("--transcript", type=Path, help="kept Codex rollout or Claude Code JSONL")
+    parser.add_argument(
+        "--host", choices=("codex", "claude-code"), help="host when no transcript was kept"
+    )
+    ledger = parser.add_mutually_exclusive_group()
+    ledger.add_argument("--tasks", type=Path, help="the run's Task ledger projection (tasks.tsv)")
+    ledger.add_argument(
+        "--workspace", type=Path, help="the recorded workspace that holds the Task ledger"
+    )
+    parser.add_argument(
+        "--json", action="store_true", help="emit the table and call identities as JSON"
+    )
+    args = parser.parse_args()
+    try:
+        result = observe_run(
+            args.transcript, tasks=args.tasks, workspace=args.workspace, host=args.host
+        )
+    except ValueError as error:
+        parser.exit(2, f"{error}\n")
+    print(
+        json.dumps(result, indent=2)
+        if args.json
+        else "\n".join(journey_call_lines(result)).lstrip()
+    )
+
+
+if __name__ == "__main__":
+    main()

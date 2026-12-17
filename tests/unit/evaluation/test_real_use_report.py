@@ -8,8 +8,9 @@ from types import SimpleNamespace
 
 import pytest
 
-from devtools.evaluation.critical_path import claude_lead, path, verb
-from devtools.evaluation.real_use_report import _price, readme, report, split
+from devtools.evaluation.critical_path import Response, claude_lead, path, verb
+from devtools.evaluation.journey_calls import Action, Frame, _detour
+from devtools.evaluation.real_use_report import _price, observe_run, readme, report, split
 
 TEST_SOURCE = "src/devtools/evaluation/real_use_report.py"
 pytestmark = pytest.mark.proves("evaluation.a_real_use_report_reads_its_kept_run")
@@ -291,6 +292,15 @@ def test_the_report_reads_its_turn_its_cost_by_role_and_unscripted_words(tmp_pat
     )
     assert result["defects"]["interventions"] == ["17:01:00"]
     assert result["final_report"] == "The book\n\nis built."  # every block of the message
+    observed = result["agent_observations"]
+    assert observed == observe_run(transcript, tasks=tasks)
+    assert observed["surface"]["product_calls"] == 2
+    assert observed["surface"]["refusals"] == {"x": 1}
+    unplaced = observed["calls_by_cause"]["unplaced"]
+    assert unplaced["observed_calls"] == 4
+    assert unplaced["estimated_removals"] is None
+    assert unplaced["calls"][1] == {"number": 2, "turn": at(0), "timestamp": at(50)}
+    assert "## Calls by cause" in readme(result)
     assert "**0.8**" in readme(result)
     cut = write(tmp_path / "cut.jsonl", day()[:-1])  # stopped during the second turn
     for kept, target in ((transcript, 3), (cut, 2)):
@@ -488,7 +498,11 @@ def test_a_codex_rollout_reads_as_the_same_report(tmp_path, command):
     lead = write(tmp_path / f"rollout-2026-12-08T17-00-00-{THREAD}.jsonl", rollout(command))
     child = {"source": {"subagent": {"thread_spawn": {"agent_role": "evidence_analyst"}}}}
     first = {"timestamp": at(31), "type": "session_meta", "payload": {"id": CHILD, **child}}
-    write(tmp_path / f"rollout-2026-12-08T17-00-31-{CHILD}.jsonl", [first, {"timestamp": at(46)}])
+    child_usage = {"type": "token_usage_record", "payload": {"response_id": "child-response"}}
+    write(
+        tmp_path / f"rollout-2026-12-08T17-00-31-{CHILD}.jsonl",
+        [first, child_usage | {"timestamp": at(40)}, child_usage | {"timestamp": at(46)}],
+    )
     tasks = tmp_path / "tasks.tsv"
     tasks.write_text("", encoding="utf-8")
 
@@ -497,6 +511,8 @@ def test_a_codex_rollout_reads_as_the_same_report(tmp_path, command):
     turns = [["2026-12-08T17:00:00Z", "2026-12-08T17:00:48Z"]]  # its own end; a wake ends none
     assert result["span"]["turns"] == turns and result["span"]["end"] == "2026-12-08T17:01:10Z"
     assert (result["minutes_to_report"], result["model_calls"]) == (0.8, 3)
+    surface = result["agent_observations"]["surface"]
+    assert (surface["model_calls"], surface["specialist_model_calls"]) == (3, 1)
     assert result["final_report"] == "The report."
     stages = result["split"]["buckets_s"]
     assert stages == {
@@ -774,10 +790,143 @@ def test_a_claude_reports_lead_thread_is_built_once_and_its_session_read_from_me
     tasks = write(tmp_path / "tasks.tsv", [])
     built = []
     monkeypatch.setattr(
-        real_use_report, "claude_lead", lambda rows: built.append(len(rows)) or claude_lead(rows)
+        real_use_report,
+        "claude_lead",
+        lambda rows, **kwargs: built.append(len(rows)) or claude_lead(rows, **kwargs),
     )
 
     assert real_use_report.session_of(transcript) == SESSION
     assert built == []
     report(transcript=transcript, tasks=tasks, report_turn=1)
     assert built == [len(day())]
+
+
+def test_observations_name_absent_and_unreadable_transcripts(tmp_path):
+    assert observe_run(None, host="claude-code") == {
+        "unmeasured": "claude-code has no kept transcript."
+    }
+    missing = tmp_path / "missing.jsonl"
+    with pytest.raises(ValueError, match=r"transcript_unreadable: .*missing\.jsonl"):
+        observe_run(missing)
+
+
+def test_saved_answer_reads_use_the_recorded_output_path(tmp_path):
+    saved = tmp_path / "saved.json"
+    unrelated = tmp_path / "unrelated.json"
+    transcript = write(
+        tmp_path / "lead.jsonl",
+        [
+            person(0, "Read the saved task answer"),
+            assistant(1, tool_use("write", f"alphalattice task show --output '{saved}'")),
+            tool_result(2, "write"),
+            assistant(3, tool_use("read", f"Get-Content -Raw '{saved}'")),
+            tool_result(4, "read"),
+            assistant(5, tool_use("other", f"Get-Content -Raw '{unrelated}'")),
+            tool_result(6, "other"),
+        ],
+    )
+    rows = observe_run(transcript)["calls_by_cause"]
+    assert [call["timestamp"] for call in rows["saved_answer_read"]["calls"]] == [at(3)]
+    assert [call["timestamp"] for call in rows["unplaced"]["calls"]] == [at(1), at(5)]
+    assert not saved.exists()
+
+
+def test_surface_counts_only_the_lead_and_labels_whole_journey_api_time(tmp_path):
+    transcript = write(
+        tmp_path / "stream.jsonl",
+        [
+            person(0, "Read a task"),
+            assistant(1, tool_use("lead", "alphalattice task show lead-task")),
+            assistant(2, tool_use("other", "alphalattice task show specialist-task"))
+            | {"parent_tool_use_id": "delegate"},
+            tool_result(3, "other", '{"outcome":"REFUSED","failure_code":"specialist_refusal"}'),
+            tool_result(4, "lead", '{"outcome":"OK"}'),
+            {"type": "result", "duration_api_ms": 90_000, "result_index": 0, "written_at": at(5)},
+        ],
+    )
+    result = observe_run(transcript)
+    surface = result["surface"]
+    assert (surface["model_calls"], surface["tool_calls"], surface["product_calls"]) == (1, 1, 1)
+    assert surface["specialist_model_calls"] == 1
+    assert surface["refusals"] == {}
+    assert surface["agent_minutes"] == 1.5
+    assert "across lead and specialists" in surface["agent_minutes_basis"]
+    assert result["calls_by_cause"]["unplaced"]["observed_calls"] == 1
+
+
+def test_recovery_requires_a_changed_repeat_of_the_refused_request(tmp_path):
+    command = "alphalattice committee daily --goal a-goal --question-id q-1"
+    transcript = write(
+        tmp_path / "lead.jsonl",
+        [
+            person(0, "Answer the committee question"),
+            assistant(1, tool_use("invalid", command)),
+            tool_result(
+                2, "invalid", '{"status":"REFUSED","failure_code":"local_client.usage_invalid"}'
+            ),
+            assistant(3, tool_use("bootstrap", command + " --question-code committee")),
+            tool_result(
+                4, "bootstrap", '{"status":"REFUSED","failure_code":"host_start_in_agent_sandbox"}'
+            ),
+            assistant(5, tool_use("unrelated", command.replace("q-1", "q-2"))),
+            tool_result(6, "unrelated", '{"outcome":"OK"}'),
+            assistant(7, tool_use("same", command + " --question-code committee")),
+            tool_result(
+                8, "same", '{"status":"REFUSED","failure_code":"host_start_in_agent_sandbox"}'
+            ),
+            assistant(
+                9, tool_use("fixed", command + " --question-code committee --output new.json")
+            ),
+            tool_result(10, "fixed", '{"outcome":"OK"}'),
+        ],
+    )
+    surface = observe_run(transcript)["surface"]
+    assert surface["recovery_calls"] == 2
+    assert surface["recovery_after"] == {
+        "local_client.usage_invalid": 1,
+        "host_start_in_agent_sandbox": 1,
+    }
+    assert surface["recovered_calls"] == 1
+    assert surface["refusals"] == {
+        "local_client.usage_invalid": 1,
+        "host_start_in_agent_sandbox": 2,
+    }
+
+
+def test_first_use_detour_requires_the_installed_book_and_a_running_task():
+    def frame(i, product="", arguments="", reply=""):
+        action = Action(
+            "exec", "", f"alphalattice --goal g {product} {arguments}", "", product, reply
+        )
+        return Frame(Response("turn", at(i), []), ts(i), ts(i) + 0.5, 0.5, (action,))
+
+    admission = '{"operation":"RUN","outcome":"PENDING","task_id":"book-task"}'
+    frames = [
+        frame(0),
+        frame(
+            1,
+            "strategy-book controls",
+            "--package installed",
+            '{"operation":"CONTROLS","outcome":"OK"}',
+        ),
+        frame(
+            2,
+            "strategy-book controls",
+            "--package other",
+            '{"operation":"CONTROLS","outcome":"OK"}',
+        ),
+        frame(3, "strategy-book controls", "", '{"outcome":"REFUSED"}'),
+        frame(
+            4, "request", """'{"operation":"RUN","strategy_package_id":"installed"}'""", admission
+        ),
+        frame(
+            5, "request", """'{"operation":"RUN","strategy_package_id":"installed"}'""", admission
+        ),
+        frame(6),
+    ]
+    tasks = [(ts(4) + 0.25, ts(4) + 0.5, "portfolio_public_development_replay", "book-task")]
+    assert _detour(frames, tasks, 0, 6, "g", "installed") == {
+        1: "first_use_wake",
+        2: "other-book",
+        4: "first_use_wake",
+    }

@@ -23,7 +23,7 @@ import json
 import os
 import re
 from collections.abc import Iterable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 from itertools import pairwise
 from pathlib import Path
@@ -51,20 +51,32 @@ VALUED = {
 }
 WAITERS = {"activity wait", "committee wait"}
 """Product waiters: the Host does no work while they block."""
+CLI_ASSIGNMENT = re.compile(
+    r"""(?i)\b(\w+)\s*=\s*(?:"[^"\n]*alphalattice(?:\.exe)?"|"""
+    r"""'[^'\n]*alphalattice(?:\.exe)?'|[^"'\s;]*alphalattice(?:\.exe)?)(?=[\s;]|$)"""
+)
 
 
-def verb(command: str) -> str | None:
-    """The product command's first two words, or None when the command runs no AlphaLattice CLI."""
-    for name in re.findall(r"(\w+)=[\"']?[^\"'\s]*alphalattice(?:\.exe)?[\"']?", command, re.I):
-        command = re.sub(r"[\"']?\$\{?" + name + r"\}?[\"']?", "alphalattice", command)
+def product_words(command: str) -> tuple[str, ...]:
+    """The recorded product CLI arguments up to the next shell separator."""
+    for name in CLI_ASSIGNMENT.findall(command):
+        command = re.sub(r"[\"']?\$\{?" + name + r"\}?(?![\w])[\"']?", "alphalattice", command)
     m = re.search(r"alphalattice(?:\.exe)?\"?'?\s+(-.*|[a-z].*)", command, re.I)
     if not m:
-        return None
-    words, skip = [], False
+        return ()
+    words = []
     # A quoted value is one word, and the command ends at the shell's next separator.
     for w in re.findall(r"'[^']*'|\"[^\"]*\"|[|;&)}]|[^\s|;&)}'\"]+", m.group(1)):
         if w in "|;&)}":
             break
+        words.append(w)
+    return tuple(words)
+
+
+def verb(command: str) -> str | None:
+    """The product command's first two words, or None when the command runs no AlphaLattice CLI."""
+    words, skip = [], False
+    for w in product_words(command):
         if skip:
             skip = False
             continue
@@ -85,6 +97,18 @@ def _rollouts(folder: Path, thread: str) -> list[Path]:
     with os.scandir(folder) as entries:
         named = [e.name for e in entries if e.name.startswith("rollout-") and thread in e.name]
     return [folder / name for name in sorted(named) if name.endswith(".jsonl")]
+
+
+def kept_records(transcript: Path) -> list[dict[str, Any]]:
+    """Read and name a bad or missing kept transcript at the same input boundary."""
+    try:
+        with transcript.open(encoding="utf-8") as stream:
+            records = [json.loads(line) for line in stream if line.strip()]
+        if not records or not all(isinstance(record, dict) for record in records):
+            raise ValueError("expected kept JSON object records")
+    except (OSError, ValueError) as error:
+        raise ValueError(f"real_use_report.transcript_unreadable: {transcript}: {error}") from error
+    return records
 
 
 SHELL_FLAGS = {"-command", "-c", "/c"}
@@ -121,6 +145,28 @@ class Call:
     tools: tuple[str, ...] = ()
 
 
+@dataclass
+class Exchange:
+    """A recorded tool request and its kept answer, if any."""
+
+    name: str
+    arguments: Any
+    started: float
+    output: Any = None
+    ended: float | None = None
+    lead: bool = True
+
+
+@dataclass
+class Response:
+    """A model response, keyed by its native turn and timestamp in the report."""
+
+    turn: str | None
+    timestamp: str
+    tools: list[Exchange]
+    lead: bool = True
+
+
 @dataclass(frozen=True)
 class Lead:
     """The lead's thread, read from its transcript: its turns (start, end, whether a person
@@ -131,6 +177,11 @@ class Lead:
     calls: list[Call]
     commands: list[tuple[float, float, str]]
     children: list[tuple[float, float, str]]
+    host: str = ""
+    responses: list[Response] = field(default_factory=list)
+    exchanges: list[Exchange] = field(default_factory=list)
+    api_seconds: float | None = None
+    kept_child_model_calls: int = 0
 
 
 def _ms(value: Any) -> float:
@@ -144,18 +195,35 @@ def _cell_tools(code: str) -> tuple[tuple[str, ...], str | None]:
     return names, task[1] if task else None
 
 
-def kept_children(folder: Path, threads: Iterable[str]) -> dict[str, tuple[str, str, str]]:
-    """Each subagent's first and last record and its role, read once from its own rollout kept
-    beside the lead's; a thread with no kept rollout is left out."""
+@dataclass(frozen=True)
+class KeptChild:
+    first: str
+    last: str
+    role: str
+    model_calls: int
+
+
+def _codex_response_id(record: Mapping[str, Any]) -> str:
+    return str((record.get("payload") or {}).get("response_id") or record["timestamp"])
+
+
+def kept_children(folder: Path, threads: Iterable[str]) -> dict[str, KeptChild]:
+    """Each subagent's span, role and distinct responses from its kept rollout."""
     found = {}
     for thread in threads:
         for kept in _rollouts(folder, thread)[:1]:
-            records = [json.loads(line) for line in kept.open(encoding="utf-8") if line.strip()]
-            stamps = [r["timestamp"] for r in records if r.get("timestamp")]
+            records = kept_records(kept)
+            stamps = []
+            responses = set()
+            for record in records:
+                if stamp := record.get("timestamp"):
+                    stamps.append(stamp)
+                    if record.get("type") == "token_usage_record":
+                        responses.add(_codex_response_id(record))
             meta = (records[0].get("payload") or {}) if records else {}
             role = meta.get("agent_role") or _spawn_role(meta.get("source")) or "subagent"
             if stamps:
-                found[thread] = (min(stamps), max(stamps), str(role))
+                found[thread] = KeptChild(min(stamps), max(stamps), str(role), len(responses))
     return found
 
 
@@ -164,9 +232,7 @@ def _spawn_role(source: Any) -> str | None:
     return (spawn.get("thread_spawn") or {}).get("agent_role")
 
 
-def codex_lead(
-    records: Sequence[dict[str, Any]], children: Mapping[str, tuple[str, str, str]]
-) -> Lead:
+def codex_lead(records: Sequence[dict[str, Any]], children: Mapping[str, KeptChild]) -> Lead:
     """A Codex lead's thread from its rollout's records: a turn from `task_started` to
     `task_complete`, opened by a person unless the Host's queue started it; a model call from the
     input it answers (the turn's start, a call's output, the previous response) to its first
@@ -178,6 +244,9 @@ def codex_lead(
     issued: dict[str, tuple[float, str, str, tuple[str, ...], str | None]] = {}
     cells: dict[str, tuple[str, tuple[str, ...], str | None]] = {}
     responses: set[str] = set()
+    observations: list[Response] = []
+    exchanges: dict[str, Exchange] = {}
+    requested: list[Exchange] = []
     opened: tuple[float, bool] | None = None
     ready: float | None = None
     for r in records:
@@ -188,30 +257,45 @@ def codex_lead(
         if kind == ("event_msg", "task_started"):
             trigger = (payload.get("turn_attribution") or {}).get("turn_trigger")
             opened, ready = (at, trigger != "queue"), at
+            requested = []
         elif kind == ("event_msg", "task_complete") and opened:
             turns.append((opened[0], at, opened[1]))
             opened = None
         elif kind[0] == "token_usage_record":
-            if str(payload.get("response_id")) not in responses:
-                responses.add(str(payload.get("response_id")))
+            stamp = r["timestamp"]
+            response_id = _codex_response_id(r)
+            if response_id not in responses:
+                responses.add(response_id)
                 model.append((ready if ready is not None else at, at))
+                observations.append(Response(payload.get("turn_id"), stamp, requested))
+                requested = []
             ready = at
-        elif kind == ("response_item", "custom_tool_call"):
-            tools, task = _cell_tools(str(payload.get("input") or ""))
-            issued[str(payload.get("call_id"))] = (at, "cell", "", tools, task)
-        elif kind == ("response_item", "function_call"):
+        elif kind[0] == "response_item" and kind[1] in ("custom_tool_call", "function_call"):
             name = str(payload.get("name"))
-            args = _arguments(payload.get("arguments"))
-            if name == "wait" and str(args.get("cell_id")) in cells:
+            call_id = str(payload.get("call_id"))
+            arguments = (
+                payload.get("input") if kind[1] == "custom_tool_call" else payload.get("arguments")
+            )
+            if call_id not in exchanges:
+                exchange = exchanges[call_id] = Exchange(name, arguments, at)
+                requested.append(exchange)
+            args = _arguments(arguments)
+            if kind[1] == "custom_tool_call":
+                tools, task = _cell_tools(str(arguments or ""))
+                issued[call_id] = (at, "cell", "", tools, task)
+            elif name == "wait" and str(args.get("cell_id")) in cells:
                 text, tools, task = cells[str(args.get("cell_id"))]
-                issued[str(payload.get("call_id"))] = (at, "cell", text, tools, task)
+                issued[call_id] = (at, "cell", text, tools, task)
             elif name == "wait_agent":
-                issued[str(payload.get("call_id"))] = (at, "subagents", "", (), None)
+                issued[call_id] = (at, "subagents", "", (), None)
             else:
-                issued[str(payload.get("call_id"))] = (at, "tool", name, (), None)
+                issued[call_id] = (at, "tool", name, (), None)
         elif kind[1] in ("custom_tool_call_output", "function_call_output"):
             ready = at
-            if (call := issued.pop(str(payload.get("call_id")), None)) is not None:
+            call_id = str(payload.get("call_id"))
+            if (exchange := exchanges.get(call_id)) is not None:
+                exchange.output, exchange.ended = payload.get("output"), at
+            if (call := issued.pop(call_id, None)) is not None:
                 start, what, text, tools, task = call
                 calls.append(Call(start, at, what, text, task, tools))
                 cell = re.search(r"cell ID (\w+)", json.dumps(payload.get("output")))
@@ -225,8 +309,18 @@ def codex_lead(
                     commands.append((_ms(started), _ms(ended), _shell_text(item.get("command"))))
             elif item.get("type") == "UserMessage":
                 ready = at
-    spawned = [(_t(a), _t(b), role) for a, b, role in children.values()]
-    return Lead(turns, model, calls, commands, spawned)
+    spawned = [(_t(child.first), _t(child.last), child.role) for child in children.values()]
+    return Lead(
+        turns,
+        model,
+        calls,
+        commands,
+        spawned,
+        "codex",
+        observations,
+        list(exchanges.values()),
+        kept_child_model_calls=sum(child.model_calls for child in children.values()),
+    )
 
 
 def _arguments(value: Any) -> dict[str, Any]:
@@ -239,7 +333,9 @@ def _arguments(value: Any) -> dict[str, Any]:
     return parsed if isinstance(parsed, dict) else {}
 
 
-def claude_lead(rows: Sequence[dict[str, Any]]) -> Lead:
+def claude_lead(
+    rows: Sequence[dict[str, Any]], *, api_seconds: float | None = None, stream: bool = False
+) -> Lead:
     """A Claude Code lead's thread from its transcript's rows: a turn from a person message to
     its last `end_turn`; a model call from its request to its response; a foreground call from
     its `tool_use` to its `tool_result` (a background one blocks nothing); a foreground subagent
@@ -257,26 +353,46 @@ def claude_lead(rows: Sequence[dict[str, Any]]) -> Lead:
     uses: dict[str, tuple[float, str, Any]] = {}
     ends: list[float] = []
     request: float | None = None
+    responses: dict[str, Response] = {}
+    exchanges: dict[str, Exchange] = {}
+    turn = "1" if stream else None
     for r in rows:
         at = _t(r["timestamp"])
         message = r.get("message") or {}
         parts = message.get("content") if isinstance(message.get("content"), list) else []
-        if r.get("type") == "api-request":
+        if r.get("type") == "queue-operation" and r.get("operation") == "enqueue":
+            if "<task-" not in str(r.get("content", "")):
+                turn = r.get("uuid") or r["timestamp"]
+        elif r.get("type") == "result" and isinstance(r.get("result_index"), int):
+            turn = str(r["result_index"] + 2)
+        elif r.get("type") == "api-request" and not r.get("parent_tool_use_id"):
             request = at
         elif r.get("type") == "assistant":
-            if request is not None:
+            is_lead = not r.get("parent_tool_use_id")
+            if is_lead and request is not None:
                 model.append((request, at))
                 request = None
-            if message.get("stop_reason") == "end_turn":
+            if is_lead and message.get("stop_reason") == "end_turn":
                 ends.append(at)
+            stamp = r["timestamp"]
+            response_id = str(message.get("id") or r.get("request_id") or stamp)
+            response = responses.setdefault(response_id, Response(turn, stamp, [], is_lead))
             for part in parts:
                 if part.get("type") == "tool_use":
-                    uses[str(part.get("id"))] = (at, str(part.get("name")), part.get("input"))
+                    key, name, args = str(part.get("id")), str(part.get("name")), part.get("input")
+                    if key not in exchanges:
+                        exchange = exchanges[key] = Exchange(name, args, at, lead=response.lead)
+                        response.tools.append(exchange)
+                    uses[key] = (at, name, args)
         elif r.get("type") == "user":
             for part in parts:
-                use = uses.pop(str(part.get("tool_use_id")), None)
-                if part.get("type") != "tool_result" or use is None:
+                if part.get("type") != "tool_result":
                     continue
+                key = str(part.get("tool_use_id"))
+                use = uses.pop(key, None)
+                if use is None:
+                    continue
+                exchanges[key].output, exchanges[key].ended = part.get("content"), at
                 start, name, args = use
                 args = args if isinstance(args, dict) else {}
                 if args.get("run_in_background"):
@@ -293,7 +409,17 @@ def claude_lead(rows: Sequence[dict[str, Any]]) -> Lead:
     for i, began in enumerate(people):
         closed = [e for e in ends if began < e < bounds[i + 1]]
         turns.append((began, max(closed) if closed else bounds[i + 1], True))
-    return Lead(turns, model, calls, [], children)
+    return Lead(
+        turns,
+        model,
+        calls,
+        [],
+        children,
+        "claude-code",
+        list(responses.values()),
+        list(exchanges.values()),
+        api_seconds,
+    )
 
 
 def _covering(spans: Iterable[Sequence[Any]], x: float) -> list[Any]:
