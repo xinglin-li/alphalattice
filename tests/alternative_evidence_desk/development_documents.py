@@ -9,6 +9,7 @@ named: `REVISED` is one document's later revision, and `RETIRED` is one the sour
 from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 
 from alphalattice.evidence.alternative_evidence.contracts import (
     AlternativeEvidenceClass,
@@ -20,8 +21,10 @@ from alphalattice.evidence.alternative_evidence.contracts import (
 from alphalattice.evidence.alternative_evidence.sources.contracts import AcquiredEvidenceDocument
 from alphalattice.evidence.alternative_evidence.sources.recorded import (
     RecordedEvidenceDocument,
-    RecordedEvidenceSource,
+    materialize_recorded_documents,
 )
+from tests.alternative_evidence_desk.document_intelligence_support import _registry
+from tests.alternative_evidence_desk.planted_corpus import recorded_fixture_source
 
 NOW = datetime(2026, 8, 12, 16, 0, tzinfo=UTC)
 ENTITIES = ("AAPL", "MSFT")
@@ -111,7 +114,7 @@ def offered(at: datetime) -> tuple[RecordedEvidenceDocument, ...]:
     return (*kept, REVISED) if at >= REVISED.available_at else kept
 
 
-def acquired(at: datetime) -> tuple[AcquiredEvidenceDocument, ...]:
+def acquired(at: datetime, workspace: Path) -> tuple[AcquiredEvidenceDocument, ...]:
     """What the recorded source acquires from the offer at `at`, for a request read at `NOW`."""
     request = seal_contract(
         AlternativeEvidenceRequest,
@@ -124,4 +127,7 @@ def acquired(at: datetime) -> tuple[AcquiredEvidenceDocument, ...]:
         ttl_seconds=86_400,
         mode=AlternativeEvidenceMode.RECORDED,
     )
-    return RecordedEvidenceSource().acquire_documents(request=request, documents=offered(at))
+    selected, _ = recorded_fixture_source(workspace)(
+        request, _registry(ENTITIES), offered(at), None
+    )
+    return materialize_recorded_documents(selected)

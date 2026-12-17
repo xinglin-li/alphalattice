@@ -3,6 +3,7 @@
     "extension-point:plugin_action": {
       "conformance_suite": [],
       "consumers": [
+        "alternative_evidence",
         "data_layer",
         "product_host",
         "task_control"

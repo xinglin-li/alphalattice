@@ -31,7 +31,13 @@ from alphalattice.control.product_host.composition.research_workspace import (
 from alphalattice.control.product_host.composition.task_kinds import (
     EVIDENCE_INSTALL_TASK_KIND as EVIDENCE_INSTALL_TASK_KIND,
 )
-from alphalattice.control.workspace_runtime.verified_facts import verified_file_digest
+from alphalattice.control.product_host.plugins.recorded_source import RecordedSourceAdmission
+from alphalattice.control.product_host.plugins.registry import PluginRegistry
+from alphalattice.control.workspace_runtime.verified_facts import (
+    SourceManifestIdentityMismatch,
+    verified_file_digest,
+    verified_source_manifest,
+)
 from alphalattice.evidence.alternative_evidence.contracts import (
     WHOLE_FILING_BYTES,
     AlternativeEvidenceClass,
@@ -402,6 +408,7 @@ def admit_evidence_review_workspace(
     *,
     workspace: Path,
     binding: ResearchWorkspaceEvidenceReview,
+    plugins: PluginRegistry | None = None,
     semantic_capability_reader: SemanticCapabilityReader | None = None,
 ) -> AdmittedEvidenceReviewWorkspace:
     """Compose one verified local Evidence review package.
@@ -417,6 +424,7 @@ def admit_evidence_review_workspace(
     verified = verify_evidence_review_workspace(
         workspace=workspace,
         binding=binding,
+        plugins=PluginRegistry(workspace) if plugins is None else plugins,
         semantic_capability_reader=semantic_capability_reader,
     )
     manifest = verified.manifest
@@ -468,6 +476,7 @@ def verify_evidence_review_workspace(
     *,
     workspace: Path,
     binding: ResearchWorkspaceEvidenceReview,
+    plugins: PluginRegistry | None = None,
     semantic_capability_reader: SemanticCapabilityReader | None = None,
 ) -> VerifiedEvidenceReviewWorkspace:
     """Open and verify local authority children without claiming a Provider."""
@@ -482,12 +491,28 @@ def verify_evidence_review_workspace(
     listing = _read_bound(
         root, manifest.listing_authority, AdmittedListingTickerAuthority, "authority_hash"
     )
-    documents = _read_bound(
-        root, manifest.recorded_documents, RecordedEvidenceDocumentBundle, "bundle_hash"
-    )
+    bundle_binding = manifest.recorded_documents
+    bundle_path = _confined(root, bundle_binding.relative_path)
+    try:
+        recorded = verified_source_manifest(
+            bundle_path,
+            stable_key=bundle_binding.relative_path,
+            identity=bundle_binding.file_digest,
+            version=bundle_binding.content_hash,
+            decode=RecordedEvidenceDocumentBundle.model_validate_json,
+            version_of=lambda bundle: bundle.bundle_hash,
+        )
+    except SourceManifestIdentityMismatch as error:
+        field = "file" if error.file_identity else "contract"
+        raise ResearchWorkspaceError(f"evidence_review.child_{field}_identity_invalid") from error
+    except (OSError, ValueError) as error:
+        raise ResearchWorkspaceError("evidence_review.artifact_unreadable") from error
     runtime = AlternativeEvidenceDocumentIntelligenceRuntime(
         artifact_root=root / "runtime" / "artifacts",
         workspace_root=root / "runtime" / "evidence-knowledge",
+        read_recorded_source=(
+            None if plugins is None else RecordedSourceAdmission(root, recorded, plugins)
+        ),
     )
     try:
         capability_hash = (
@@ -501,7 +526,7 @@ def verify_evidence_review_workspace(
             manifest=manifest,
             registry=registry,
             listing_authority=listing,
-            documents=documents,
+            documents=recorded.value,
             runtime=runtime,
         )
     except BaseException:

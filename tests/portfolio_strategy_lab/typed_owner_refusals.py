@@ -52,6 +52,10 @@ EXCLUDED_POSITIVE = {
     "alphalattice.control.task_control.registry.TaskNotFoundError": (
         "registry.py:99-105; typed UUID absence in KeyError.args, no owner-code field or text"
     ),
+    "alphalattice.control.workspace_runtime.verified_facts.SourceManifestIdentityMismatch": (
+        "verify_evidence_review_workspace translates the byte or generation mismatch to "
+        "ResearchWorkspaceError before the Web handler sees it."
+    ),
     (
         "alphalattice.control.product_host.composition.research_workspace."
         "PublishedManifestReadbackMemoryError"

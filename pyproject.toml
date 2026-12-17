@@ -60,6 +60,9 @@ alphalattice-mcp = "alphalattice.control.product_host.composition.mcp_entry:main
 [project.entry-points."alphalattice.capabilities"]
 "factor.session_dollar_volume" = "alphalattice.control.product_host.plugins.session_dollar_volume:run"
 
+[project.entry-points."alphalattice.evidence_sources"]
+"evidence.recorded" = "alphalattice.evidence.alternative_evidence.sources.recorded_plugin:read"
+
 # Each adapter kind's built-ins, one group per kind and the family list's one home: which module
 # serves an id. Setuptools writes a group sorted by name, so a catalog states its own order, the
 # order inside its hash, by id.

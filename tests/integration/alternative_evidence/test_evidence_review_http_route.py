@@ -1219,10 +1219,12 @@ def test_the_real_composition_starts_and_refuses_without_a_provider_credential(
     workspace = http_book[0]
 
     # The manifest must declare the capability the real reader computes.
+    from alphalattice.control.product_host.plugins.registry import PluginRegistry
     from alphalattice.evidence.alternative_evidence.runtime.service import (
         AlternativeEvidenceDocumentIntelligenceRuntime,
     )
     from tests._support.portfolio_strategy_lab_fixtures import _write_package
+    from tests.alternative_evidence_desk.document_intelligence_support import _request
 
     probe = AlternativeEvidenceDocumentIntelligenceRuntime(
         artifact_root=workspace / "runtime" / "artifacts",
@@ -1312,6 +1314,23 @@ def test_the_real_composition_starts_and_refuses_without_a_provider_credential(
         service.drain()
         assert len(service.registry.tasks()) == tasks
         assert attempts == []
+
+        dispatches = []
+        dispatch = PluginRegistry.run_evidence_source
+
+        def record_dispatch(plugins, *args, **kwargs):
+            dispatches.append(plugins)
+            return dispatch(plugins, *args, **kwargs)
+
+        monkeypatch.setattr(PluginRegistry, "run_evidence_source", record_dispatch)
+        request = _request()
+        admitted.evidence_runtime.acquire_recorded(
+            request=request,
+            registry=admitted.registry,
+            documents=admitted.evidence_resources.recorded_documents,
+            published_at=request.evidence_as_of,
+        )
+        assert dispatches == [session.plugins]
     finally:
         session.stop()
 

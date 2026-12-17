@@ -160,7 +160,9 @@ def alternative_acquisition_binding_hash(playpen_root: Path) -> str:
 
     The acquisition service's module is an entry of the closure (its admission, its recorded
     and live builds and its snapshot seal), not the text of four of its methods read at
-    runtime, so a comment moves nothing. Installed library versions are provenance
+    runtime, so a comment moves nothing. The recorded library's selection is in this role;
+    the guarded entry and its wire contract have the registry's independent closure binding.
+    Installed library versions are provenance
     (LAWS.md ID6), recorded beside a result and never here.
     """
     return str(
@@ -171,6 +173,7 @@ def alternative_acquisition_binding_hash(playpen_root: Path) -> str:
                     (
                         "src/alphalattice/evidence/alternative_evidence/sources/acquisition.py",
                         "src/alphalattice/evidence/alternative_evidence/sources/recorded.py",
+                        "src/alphalattice/evidence/alternative_evidence/sources/recorded_library.py",
                         "src/alphalattice/evidence/alternative_evidence/sources/sec_edgar.py",
                     ),
                 ),

@@ -1346,6 +1346,40 @@ def test_each_converged_owner_refuses_a_new_bypass_by_name(module, source, refus
     assert sorted(found) == refusals
 
 
+@pytest.mark.proves("architecture.import_law_refuses_higher_levels_and_retired_names")
+def test_recorded_source_edges_stay_behind_the_guarded_entry() -> None:
+    """Refuse direct recorded-source edges and Host imports in the guarded closure."""
+    policy = load_package_architecture_registry(
+        Path(__file__).resolve().parents[2] / "config/package-architecture.json"
+    )
+    sources = "alphalattice.evidence.alternative_evidence.sources"
+    plugin = f"{sources}.recorded_plugin"
+    library = f"{sources}.recorded_library"
+    acquisition = f"{sources}.acquisition"
+    old_owner = f"{sources}.recorded.RecordedEvidenceSource"
+    host = "alphalattice.control.product_host.plugins"
+    runtime = "alphalattice.control.workspace_runtime.core"
+    planted = {
+        acquisition: "from .recorded import RecordedEvidenceDocument, RecordedEvidenceSource",
+        f"{host}.recorded_source": f"from {sources} import recorded_plugin",
+        library: f"from {runtime} import Workspace",
+        plugin: f"from {host}.registry import PluginRegistry",
+    }
+    assert import_contract_violations(planted, registry=policy) == (
+        f"{host}.recorded_source:1: owned-import {plugin}; "
+        "use alphalattice.control.task_control.plugin_guard",
+        f"{acquisition}:1: owned-import {old_owner}; "
+        "use alphalattice.control.task_control.plugin_guard",
+        f"{library}:1: guarded-source-import {runtime}.Workspace",
+        f"{plugin}:1: guarded-source-import {host}.registry.PluginRegistry",
+    )
+    admitted = {
+        acquisition: "from .recorded import RecordedEvidenceDocument",
+        plugin: f"from {sources}.recorded_library import select_library_documents",
+    }
+    assert import_contract_violations(admitted, registry=policy) == ()
+
+
 @pytest.mark.proves("architecture.converged_owners_refuse_a_new_bypass")
 def test_a_named_bypass_only_shrinks() -> None:
     """A named unit above its parent's count, or one the parent did not name, is a new bypass;

@@ -100,7 +100,7 @@ issuers share it by their own selections: each issuer's selection is
 planned under its policy budget alone, the unit is packed from those
 selections (`runtime.coverage.coverage_units`), and a unit whose selections
 still exceed the set defers event filings by name (`sec_edgar.apply_unit_capacity`,
-`recorded.RecordedEvidenceSource.select_documents`) -- so a document the
+`recorded_plugin.read`) -- so a document the
 canonicalizer would reject for capacity is never acquired, and adding an
 issuer to a batch never removes another issuer's filing from its plan."""
 

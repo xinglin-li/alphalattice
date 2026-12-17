@@ -1449,6 +1449,45 @@ def verified_bytes(path: Path) -> tuple[bytes, str]:
         return body, digest
 
 
+@dataclass(frozen=True, slots=True)
+class VerifiedSourceManifest[T]:
+    """A read's verified file identity and the precise value decoded from those bytes."""
+
+    value: T
+    stable_key: str
+    identity: str
+    version: str
+
+
+class SourceManifestIdentityMismatch(ValueError):
+    """A held source manifest's byte or contract identity disagreed with its binding."""
+
+    def __init__(self, *, file_identity: bool) -> None:
+        """Name whether the observed bytes or the decoded generation mismatched."""
+        self.file_identity = file_identity
+        key = "source_file_identity" if file_identity else "source_generation"
+        super().__init__(f"verification.{key}_mismatch")
+
+
+def verified_source_manifest[T](
+    path: Path,
+    *,
+    stable_key: str,
+    identity: str,
+    version: str,
+    decode: Callable[[bytes], T],
+    version_of: Callable[[T], str],
+) -> VerifiedSourceManifest[T]:
+    """Read one bound source manifest, comparing its file and contract identities."""
+    body, observed = verified_bytes(path)
+    if observed != identity:
+        raise SourceManifestIdentityMismatch(file_identity=True)
+    value = decode(body)
+    if version_of(value) != version:
+        raise SourceManifestIdentityMismatch(file_identity=False)
+    return VerifiedSourceManifest(value, stable_key, observed, version)
+
+
 def _verified(path: Path) -> str:
     """The trust record's digest of `path`, its bytes read outside the engine
     (`storage.outside`): a workspace database instance that would refuse the read is let go."""

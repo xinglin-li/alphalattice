@@ -33,7 +33,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from threading import Lock
 from typing import Any
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 from jsonschema import exceptions as schema_errors
 from jsonschema import validators
@@ -167,45 +167,21 @@ class PluginStaging:
                 "task_control.plugin_not_staging_write",
                 "run a capability that stages its output through its own effect's owner",
             )
-        if (invocation.capability_id, invocation.code_role_hash) != (
-            spec.capability_id,
-            spec.code_role_hash,
-        ):
-            raise StagingRefused(
-                "task_control.plugin_role_hash_mismatch",
-                "invoke the capability's current code again",
-            )
-        read = self._catalog(spec.inputs, invocation.catalog_snapshot_id)
-        if (read.snapshot_id, read.input_versions) != (
-            invocation.catalog_snapshot_id,
-            invocation.input_versions,
-        ):
-            raise StagingRefused(
-                "task_control.plugin_read_unbound",
-                "invoke the capability again from one catalog read",
-            )
+        _check_read(spec, invocation, self._catalog)
 
     def _run(self, spec: ActionSpec, invocation: ActionInvocation, plugin: Plugin) -> StagedCommit:
         invocation_id = uuid4()
         run = f"staging/plugin-runs/{invocation_id}"
         arrow = spec.execution_mode is ExecutionMode.TRUSTED_POOL
         answer = ARROW_OUTPUT if arrow else OUTPUT
-        try:  # each folder from the workspace root down, checked as it is created
-            folder = make_confined_parents(self._workspace, f"{run}/{OUTPUT}").parent
-        except (OSError, WorkspaceSecurityError) as error:
-            raise StagingRefused(
-                "task_control.plugin_staging_unproved",
-                "replace the link in the workspace's staging folder with a folder and rerun",
-            ) from error
-        running = ExitStack()
+        with _staging_folder(self._workspace, run) as folder, ExitStack() as running:
 
-        @contextmanager
-        def publication() -> Iterator[None]:
-            with execution_publication():
-                yield
-                running.close()
+            @contextmanager
+            def publication() -> Iterator[None]:
+                with execution_publication():
+                    yield
+                    running.close()
 
-        try:
             context = ExecutionContext(
                 invocation_id=invocation_id,
                 catalog_snapshot_id=invocation.catalog_snapshot_id,
@@ -220,21 +196,9 @@ class PluginStaging:
                 if isinstance(answer_scope, ActionReceipt)
                 else running.enter_context(answer_scope)
             )
-            if (
-                receipt.status is not ReceiptStatus.OK
-                or receipt.invocation_id != context.invocation_id
-                or receipt.idempotency_key != invocation.idempotency_key
-            ):
-                raise StagingRefused(
-                    "task_control.plugin_provenance_mismatch", "rerun the invocation"
-                )
-            staged = _staged_files(self._workspace, run)
-            if PROVENANCE in staged or answer not in staged or (arrow and OUTPUT in staged):
-                raise StagingRefused(
-                    "task_control.plugin_staged_entry_invalid",
-                    f"stage {answer} and leave the Host's output names to the Host",
-                )
-            staged_answer = resolve_confined(self._workspace, f"{run}/{answer}")
+            staged_answer = _checked_entry(
+                self._workspace, run, answer, invocation, context, receipt
+            )
             output = checked_plugin_output(staged_answer, spec)
             if arrow:
                 # Release the map before replacing the folder on Windows.
@@ -254,11 +218,7 @@ class PluginStaging:
                     sort_keys=True,
                 )
             with self._gate.hold():
-                if self._catalog(spec.inputs, None).input_versions != invocation.input_versions:
-                    raise StagingRefused(
-                        "task_control.plugin_inputs_changed",
-                        "rerun the invocation against the current catalog",
-                    )
+                _check_current(spec, invocation, self._catalog)
                 artifact = self._resolver.publish_plugin_result(
                     folder, invocation.idempotency_key, publication=publication()
                 )
@@ -269,12 +229,121 @@ class PluginStaging:
             recorded = json.loads((committed / PROVENANCE).read_text(encoding="utf-8"))
             receipt = ActionReceipt.model_validate_json(json.dumps(recorded["receipt"]))
             return StagedCommit(invocation.idempotency_key, artifact, output, receipt)
-        finally:
-            try:
-                running.close()
-            finally:
-                if folder.exists():
-                    shutil.rmtree(folder)
+
+
+def read_guarded_output(
+    workspace: Path,
+    spec: ActionSpec,
+    invocation: ActionInvocation,
+    plugin: Callable[[ExecutionContext], ActionReceipt],
+    *,
+    catalog: Callable[[Collection[str], str | None], CatalogRead],
+    invocation_id: UUID,
+) -> tuple[object, ActionReceipt]:
+    """Check a guarded reply for an admission owner that publishes its own results."""
+    if spec.execution_mode is not ExecutionMode.SANDBOX_SUBPROCESS or spec.lease.network:
+        raise StagingRefused("task_control.plugin_read_unbound", "use a confined offline action")
+    _check_read(spec, invocation, catalog)
+    check_plugin_input(invocation, spec)
+    run = f"staging/plugin-runs/{invocation_id}"
+    with _staging_folder(workspace, run) as folder:
+        context = ExecutionContext(
+            invocation_id=invocation_id,
+            catalog_snapshot_id=invocation.catalog_snapshot_id,
+            readonly_data_root=folder,
+            staging_dir=folder,
+            lease=spec.lease,
+            is_speculative=False,
+        )
+        receipt = plugin(context)
+        answer = _checked_entry(
+            workspace, run, OUTPUT, invocation, context, receipt, reply_only=True
+        )
+        output = checked_plugin_output(answer, spec)
+        _check_current(spec, invocation, catalog)
+        return output, receipt
+
+
+def _check_read(
+    spec: ActionSpec,
+    invocation: ActionInvocation,
+    catalog: Callable[[Collection[str], str | None], CatalogRead],
+) -> None:
+    if (invocation.capability_id, invocation.code_role_hash) != (
+        spec.capability_id,
+        spec.code_role_hash,
+    ):
+        raise StagingRefused(
+            "task_control.plugin_role_hash_mismatch",
+            "invoke the capability's current code again",
+        )
+    read = catalog(spec.inputs, invocation.catalog_snapshot_id)
+    if (read.snapshot_id, read.input_versions) != (
+        invocation.catalog_snapshot_id,
+        invocation.input_versions,
+    ):
+        raise StagingRefused(
+            "task_control.plugin_read_unbound",
+            "invoke the capability again from one catalog read",
+        )
+
+
+def _check_current(
+    spec: ActionSpec,
+    invocation: ActionInvocation,
+    catalog: Callable[[Collection[str], str | None], CatalogRead],
+) -> None:
+    if catalog(spec.inputs, None).input_versions != invocation.input_versions:
+        raise StagingRefused(
+            "task_control.plugin_inputs_changed",
+            "rerun the invocation against the current catalog",
+        )
+
+
+@contextmanager
+def _staging_folder(workspace: Path, run: str) -> Iterator[Path]:
+    try:
+        folder = make_confined_parents(workspace, f"{run}/{OUTPUT}").parent
+    except (OSError, WorkspaceSecurityError) as error:
+        raise StagingRefused(
+            "task_control.plugin_staging_unproved",
+            "replace the link in the workspace's staging folder with a folder and rerun",
+        ) from error
+    try:
+        yield folder
+    finally:
+        if folder.exists():
+            shutil.rmtree(folder)
+
+
+def _checked_entry(
+    workspace: Path,
+    run: str,
+    answer: str,
+    invocation: ActionInvocation,
+    context: ExecutionContext,
+    receipt: ActionReceipt,
+    *,
+    reply_only: bool = False,
+) -> Path:
+    if (
+        receipt.status is not ReceiptStatus.OK
+        or receipt.invocation_id != context.invocation_id
+        or receipt.idempotency_key != invocation.idempotency_key
+    ):
+        raise StagingRefused("task_control.plugin_provenance_mismatch", "rerun the invocation")
+    staged = _staged_files(workspace, run)
+    if (
+        PROVENANCE in staged
+        or answer not in staged
+        or (answer == ARROW_OUTPUT and OUTPUT in staged)
+        or (reply_only and staged != {answer})
+    ):
+        raise StagingRefused(
+            "task_control.plugin_staged_entry_invalid",
+            f"stage {answer} and leave the Host's output names to the Host",
+        )
+    return resolve_confined(workspace, f"{run}/{answer}")
 
 
 def _staged_files(workspace: Path, run: str) -> set[str]:

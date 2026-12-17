@@ -368,7 +368,8 @@
       "description": "If a workspace installed an Evidence runtime whose semantic capability differs, its reviews would run on a model its identity never named.",
       "owner": "alphalattice.evidence.alternative_evidence",
       "layer": "integration",
-      "seconds": 5
+      "seconds": 5,
+      "lower_layer": "The workspace binding follows real manifest paths and verifies the recorded bundle before opening its retrieval capability."
     },
     "alternative_evidence.runtime_refuses_without_retrieval": {
       "description": "A workspace with verified evidence authority refuses when its retrieval runtime is unavailable.",
@@ -570,7 +571,8 @@
       "description": "The import law built from the package registry refuses a package importing a higher level or an undeclared peer, and any file importing a retired owner, direct or relative; an import downward or of a lookalike name passes.",
       "owner": "devtools.architecture",
       "layer": "integration",
-      "seconds": 5
+      "seconds": 5,
+      "lower_layer": "The check resolves planted imports through the product package registry and uses actual module and import ownership rules."
     },
     "architecture.input_schema_unions_preserve_frozen_branches": {
       "description": "The compatibility check accepts inclusive unions with an unchanged frozen branch for request fields only.",
@@ -4304,6 +4306,13 @@
       "owner": "alphalattice.protocols.plugin_contract",
       "layer": "contract",
       "seconds": 1
+    },
+    "plugin_contract.every_evidence_source_keeps_each_review_unit_in_scope": {
+      "description": "The guarded Evidence source returns each admitted review unit in order, and a foreign reference refuses only its unit.",
+      "owner": "alphalattice.protocols.plugin_contract",
+      "layer": "contract",
+      "seconds": 20,
+      "lower_layer": "The held proof and source closure cross the real guarded child boundary."
     },
     "plugin_contract.records_are_strict_and_keyed_by_their_four_inputs": {
       "description": "The plugin contract's records round-trip, stay frozen and refuse a wrong type or field by name; the idempotency key ignores parameter order and changes with each of its four inputs.",

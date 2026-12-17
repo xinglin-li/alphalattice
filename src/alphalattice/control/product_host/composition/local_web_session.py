@@ -964,8 +964,15 @@ class LocalPortfolioWebSession:
             self._upgrading.join(timeout)
         return self.operations is not None
 
+    def _plugin_registry(self) -> PluginRegistry:
+        """Share one registry across early Evidence admission and full composition."""
+        if self.plugins is None:
+            from ..plugins.registry import PluginRegistry  # lazy: workspace startup
+
+            self.plugins = PluginRegistry(self.workspace)
+        return self.plugins
+
     def _compose(self) -> str:
-        from ..plugins.registry import PluginRegistry  # lazy: full Host only
         from .native_usage_reader import attach_native_usage  # lazy: full Host only
         from .operation_route_families import host_door  # lazy: full Host only
         from .portfolio_research_operations import (  # lazy: full Host only
@@ -975,7 +982,7 @@ class LocalPortfolioWebSession:
 
         instance = self.host_instance
         assert instance is not None
-        self.plugins = PluginRegistry(self.workspace)
+        plugins = self._plugin_registry()
         session = WorkspaceApplicationSession.acquire(
             self.workspace, self.upgrade, host_instance=instance
         ).__enter__()
@@ -1130,7 +1137,7 @@ class LocalPortfolioWebSession:
             ),
             data_update_factory=open_data_update,
             timers=self._timers,
-            plugins=self.plugins,
+            plugins=plugins,
         )
         self.operations.start_file_scrub()
         # The activity observer is composed after every owner it reads and before the socket opens,
@@ -1285,7 +1292,9 @@ class LocalPortfolioWebSession:
             admit_evidence_review_workspace,
         )
 
-        admitted = admit_evidence_review_workspace(workspace=self.workspace, binding=binding)
+        admitted = admit_evidence_review_workspace(
+            workspace=self.workspace, binding=binding, plugins=self._plugin_registry()
+        )
         return EvidenceReviewAuthority(
             registry=admitted.registry,
             listing_authority=admitted.listing_authority,

@@ -97,7 +97,7 @@ from ..sources.contracts import (
     AcquiredEvidenceSourceSet,
     SecFilingInventoryEntry,
 )
-from ..sources.recorded import RecordedEvidenceDocument
+from ..sources.recorded import RecordedAcquisitionScope, RecordedEvidenceDocument
 from ..sources.sec_edgar import SecEdgarSource
 from ..storage import world as evidence_world
 from ..storage import world_reads
@@ -134,6 +134,7 @@ if TYPE_CHECKING:
     from ..analysis.submissions import AlternativeEvidenceHostPolicyBinding
     from ..documents.workspace import AlternativeEvidenceDocumentPublisher
     from ..publication.analysis import AlternativeEvidenceAnalysisPublicationService
+    from ..sources.acquisition import RecordedSourceRead
     from .execution import CpuBudgetStore
 
 
@@ -714,6 +715,7 @@ class AlternativeEvidenceDocumentIntelligenceRuntime:
         *,
         artifact_root: Path,
         workspace_root: Path,
+        read_recorded_source: RecordedSourceRead | None = None,
     ) -> None:
         """Compose acquisition, documents, retrieval, and sealed reuse owners."""
         from ..documents.workspace import AlternativeEvidenceDocumentPublisher  # lazy: not at start
@@ -723,7 +725,9 @@ class AlternativeEvidenceDocumentIntelligenceRuntime:
         )
 
         self.playpen_root = alternative_evidence_playpen_root(Path(__file__))
-        self.acquisition = AlternativeEvidenceAcquisitionService(artifact_root=artifact_root)
+        self.acquisition = AlternativeEvidenceAcquisitionService(
+            artifact_root=artifact_root, read_recorded_source=read_recorded_source
+        )
         self.artifacts = self.acquisition.artifacts
         self.document_binding_hash = alternative_document_binding_hash(self.playpen_root)
         self.retrieval_binding_hash = alternative_retrieval_binding_hash(self.playpen_root)
@@ -905,6 +909,7 @@ class AlternativeEvidenceDocumentIntelligenceRuntime:
         registry: SecIssuerRegistrySnapshot,
         documents: tuple[RecordedEvidenceDocument, ...],
         published_at: datetime,
+        scope: RecordedAcquisitionScope | None = None,
     ) -> tuple[AlternativeEvidenceSnapshot, AcquiredEvidenceSourceReferenceSet]:
         """Acquire recorded documents and seal their source references."""
 
@@ -914,6 +919,7 @@ class AlternativeEvidenceDocumentIntelligenceRuntime:
             registry=registry,
             documents=documents,
             published_at=published_at,
+            scope=scope,
         )
         self.record_days[SNAPSHOT_CATEGORY].note(snapshot.snapshot_hash, snapshot.published_at)
         source_set = self._publish_source_set(

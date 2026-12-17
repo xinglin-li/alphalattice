@@ -1363,17 +1363,73 @@ def test_workspace_authority_installs_the_existing_runtime_and_no_model_actor(
         admitted.runtime.close()
 
 
-def test_child_tampering_refuses_before_capability_or_model_work(tmp_path: Path) -> None:
+@pytest.mark.proves("alternative_evidence.runtime_identity_refuses_a_changed_capability")
+@pytest.mark.parametrize(
+    ("tamper", "refusal"),
+    [
+        ("registry bytes", "child_file_identity_invalid"),
+        ("bundle bytes", "child_file_identity_invalid"),
+        ("bundle generation", "child_contract_identity_invalid"),
+    ],
+)
+def test_child_tampering_refuses_before_capability_or_model_work(
+    tmp_path: Path, tamper: str, refusal: str
+) -> None:
+    """Reject altered workspace authority before loading the model capability."""
     binding, registry_path = _package(tmp_path)
-    registry_path.write_bytes(registry_path.read_bytes() + b" ")
+    if tamper == "registry bytes":
+        registry_path.write_bytes(registry_path.read_bytes() + b" ")
+    elif tamper == "bundle bytes":
+        from alphalattice.control.product_host.composition.evidence_review_workspace import (
+            EvidenceReviewWorkspaceManifest,
+        )
+
+        manifest_path = tmp_path / binding.relative_path
+        manifest = EvidenceReviewWorkspaceManifest.model_validate_json(manifest_path.read_bytes())
+        bundle_path = tmp_path / manifest.recorded_documents.relative_path
+        bundle_path.write_bytes(bundle_path.read_bytes() + b" ")
+    else:
+        binding = _replace_recorded_generation(tmp_path, binding)
     calls: list[str] = []
-    with pytest.raises(ResearchWorkspaceError, match="child_file_identity_invalid"):
-        admit_evidence_review_workspace(
+    with pytest.raises(ResearchWorkspaceError, match=refusal):
+        verify_evidence_review_workspace(
             workspace=tmp_path,
             binding=binding,
             semantic_capability_reader=lambda _runtime: calls.append("semantic") or CAPABILITY_HASH,
         )
     assert calls == []
+
+
+def _replace_recorded_generation(tmp_path: Path, binding):
+    """Keep the previous logical binding while replacing the bundle by a new valid generation."""
+    from alphalattice.control.product_host.composition.evidence_review_workspace import (
+        EvidenceReviewWorkspaceManifest,
+        RecordedEvidenceDocumentBundle,
+    )
+    from alphalattice.kernel.identity import blake3_digest
+
+    manifest_path = tmp_path / binding.relative_path
+    manifest = EvidenceReviewWorkspaceManifest.model_validate_json(manifest_path.read_bytes())
+    bundle_path = tmp_path / manifest.recorded_documents.relative_path
+    bundle = RecordedEvidenceDocumentBundle.model_validate_json(bundle_path.read_bytes())
+    changed = RecordedEvidenceDocumentBundle.create(
+        (bundle.documents[0].model_copy(update={"text": "A changed recorded filing."}),)
+    )
+    assert changed.bundle_hash != bundle.bundle_hash
+    body = changed.model_dump_json().encode("utf-8")
+    bundle_path.write_bytes(body)
+    values = manifest.model_dump(
+        exclude={"kind", "manifest_schema", "authority_hash", "recorded_documents"}
+    )
+    current = EvidenceReviewWorkspaceManifest.create(
+        **values,
+        recorded_documents=manifest.recorded_documents.model_copy(
+            update={"file_digest": blake3_digest(body)}
+        ),
+    )
+    manifest_body = current.model_dump_json().encode("utf-8")
+    manifest_path.write_bytes(manifest_body)
+    return binding.model_copy(update={"file_digest": blake3_digest(manifest_body)})
 
 
 @pytest.mark.proves("alternative_evidence.runtime_identity_refuses_a_changed_capability")

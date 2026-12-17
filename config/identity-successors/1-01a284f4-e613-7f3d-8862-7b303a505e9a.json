@@ -1,0 +1,13 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "alternative_evidence.acquisition_binding",
+   "predecessor": "blake3:65843ff0cc6eacf4d3a49e64f3d54f0c4e24248c6baff12ede734437bc70c00a",
+   "successor": "blake3:4f3b8c0118a17b4ae90b259542ca81448f8d3c9563999a13253920b8144d3bdf",
+   "change": "Recorded Evidence reviews use one guarded source invocation",
+   "reason": "Equal values: the older workspace replays ALL EQUAL for 47,380 records, 11 listing families and the keyed file seals with no added seal; the acquisition binding's role moves because its implementation moved behind the Evidence source seam, by design."
+  }
+ ]
+}

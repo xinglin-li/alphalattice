@@ -35,7 +35,13 @@ from .contracts import (
     SecFilingSelectionPlan,
     inventory_read_key,
 )
-from .recorded import RecordedEvidenceDocument, RecordedEvidenceSource
+from .recorded import (
+    RecordedAcquisitionScope,
+    RecordedEvidenceDocument,
+    RecordedSelection,
+    cite_recorded_documents,
+    materialize_recorded_documents,
+)
 from .sec_edgar import (
     AlternativeEvidenceCommitRefused,
     LocalSourceLookup,
@@ -59,6 +65,17 @@ class AlternativeEvidenceTaskCancelled(RuntimeError):
     pass
 
 
+RecordedSourceRead = Callable[
+    [
+        AlternativeEvidenceRequest,
+        SecIssuerRegistrySnapshot,
+        tuple[RecordedEvidenceDocument, ...],
+        RecordedAcquisitionScope | None,
+    ],
+    RecordedSelection,
+]
+
+
 class AlternativeEvidenceAcquisitionService:
     """Acquire and freeze source evidence without review or current authority."""
 
@@ -66,12 +83,13 @@ class AlternativeEvidenceAcquisitionService:
         self,
         *,
         artifact_root: Path,
+        read_recorded_source: RecordedSourceRead | None = None,
     ) -> None:
         """Bind the artifact store and recorded source resolver."""
         playpen_root = alternative_evidence_playpen_root(Path(__file__))
         self.acquisition_binding_hash = alternative_acquisition_binding_hash(playpen_root)
         self.artifacts = AlternativeEvidenceArtifactStore(artifact_root)
-        self.recorded = RecordedEvidenceSource()
+        self._read_recorded_source = read_recorded_source
 
     def admit(
         self,
@@ -109,13 +127,18 @@ class AlternativeEvidenceAcquisitionService:
         registry: SecIssuerRegistrySnapshot,
         documents: tuple[RecordedEvidenceDocument, ...],
         published_at: datetime,
+        scope: RecordedAcquisitionScope | None = None,
     ) -> tuple[AlternativeEvidenceSnapshot, tuple[AcquiredEvidenceDocument, ...]]:
         """Freeze selected recorded documents and publish their citations."""
         if request.mode is not AlternativeEvidenceMode.RECORDED:
             raise AlternativeEvidenceAcquisitionError("alternative_evidence.recorded_mode_required")
-        acquired = self.recorded.acquire_documents(request=request, documents=documents)
-        citations = self.recorded.resolve(request=request, documents=documents)
-        _selected, deferrals = self.recorded.select_documents(request=request, documents=documents)
+        if self._read_recorded_source is None:
+            raise AlternativeEvidenceAcquisitionError(
+                "alternative_evidence.recorded_source_unbound"
+            )
+        selected, deferrals = self._read_recorded_source(request, registry, documents, scope)
+        acquired = materialize_recorded_documents(selected)
+        citations = cite_recorded_documents(acquired)
         snapshot = self._snapshot(
             request=request,
             registry=registry,

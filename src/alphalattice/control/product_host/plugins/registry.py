@@ -10,8 +10,8 @@ import re
 import sys
 import time
 import tomllib
-from collections.abc import Callable, Iterator, Mapping
-from contextlib import contextmanager
+from collections.abc import Callable, Collection, Iterator, Mapping
+from contextlib import contextmanager, nullcontext
 from dataclasses import dataclass, field
 from enum import StrEnum
 from importlib import import_module, metadata
@@ -28,6 +28,7 @@ from pydantic import JsonValue, StringConstraints, ValidationError
 
 from alphalattice.capabilities.domain_contracts.adapter_families import product_entry_points
 from alphalattice.capabilities.domain_contracts.domain.base import DomainModel, ShortString
+from alphalattice.capabilities.domain_contracts.spans import active_ledger, span
 from alphalattice.kernel.door import DECISIONS_DATABASE, Decision, Decisions
 from alphalattice.kernel.identity import integrity_blake3_canonical, is_blake3
 from alphalattice.protocols.plugin_contract import (
@@ -45,10 +46,12 @@ from alphalattice.protocols.plugin_contract.contracts import JsonObject
 if TYPE_CHECKING:
     from datetime import date
     from importlib.machinery import ModuleSpec
+    from uuid import UUID
 
     from alphalattice.control.task_control.plugin_staging import PluginStaging
 
 _GROUP: Final = "alphalattice.capabilities"
+_EVIDENCE_GROUP: Final = "alphalattice.evidence_sources"
 _PACKAGE: Final = Path(__file__).resolve().parents[3]
 _NAME = re.compile(r"[a-z][a-z0-9_-]*(?:\.[a-z0-9_-]+)*")
 _ENTRY = re.compile(r"[a-zA-Z_]\w*(?:\.[a-zA-Z_]\w*)*:[a-zA-Z_]\w*", re.ASCII)
@@ -135,6 +138,7 @@ class _Registration:
     manifest: _Manifest
     manifest_bytes: bytes
     expected_hash: str | None
+    source_package: str | None
 
     def verify(self) -> VerifiedPlugin:
         """Bind the same bytes the worker gets to the manifest checked at discovery."""
@@ -144,7 +148,7 @@ class _Registration:
         )
 
         try:
-            with full_content_proof():
+            with full_content_proof() if self.source_package is None else nullcontext():
                 manifest, manifest_digest = verified_bytes(
                     confined_file(self.folder, self.manifest_path)
                 )
@@ -174,13 +178,16 @@ class _Registration:
             effect_mode=self.manifest.effect_mode,
             execution_mode=(
                 ExecutionMode.TRUSTED_POOL
-                if self.expected_hash is None
+                if self.expected_hash is None and self.source_package is None
                 else ExecutionMode.SANDBOX_SUBPROCESS
             ),
             **self.manifest.model_dump(exclude={"schema_version", "effect_mode", "entry", "files"}),
         )
+        prefix = "" if self.source_package is None else self.source_package + "/"
         return VerifiedPlugin(
-            spec, self.entry, MappingProxyType({path: body for path, (body, _) in sources.items()})
+            spec,
+            self.entry,
+            MappingProxyType({prefix + path: body for path, (body, _) in sources.items()}),
         )
 
 
@@ -205,6 +212,9 @@ class PluginRegistry:
     def __init__(self, workspace: Path) -> None:
         """Read the installed group and only the workspace's enabled manifests."""
         root = workspace.resolve()
+        self._root = root
+        self._source_lock = Lock()
+        self._sources: dict[str, _Activation] | None = None
         self._decisions = Decisions(root / DECISIONS_DATABASE, uuid7)
         self._actions: dict[str, _Activation] = {}
         self._refusals: dict[str, PluginRefused] = {}
@@ -345,6 +355,56 @@ class PluginRegistry:
             verified = self._verify(action)
             self._confirm(verified.spec, attended=attended, records_result=records_result)
         return verified
+
+    def run_evidence_source(
+        self,
+        name: str,
+        params: Mapping[str, JsonValue],
+        *,
+        catalog: Callable[[Collection[str], str | None], CatalogRead],
+        invocation_id: UUID,
+        attended: bool = False,
+    ) -> tuple[object, ActionReceipt]:
+        """Run an Evidence source from its registered closure in the offline guarded child."""
+        from alphalattice.control.task_control.plugin_child import GuardedPlugin  # lazy: dispatch
+        from alphalattice.control.task_control.plugin_staging import (  # lazy: dispatch
+            read_guarded_output,
+        )
+
+        with span("read", "evidence_source_discovery"), self._source_lock:
+            if self._sources is None:
+                self._sources = _evidence_sources(self._root)
+            action = self._sources.get(name)
+        if action is None:
+            raise PluginRefused("plugin_registry.capability_unlisted", name)
+        with span("verify", "evidence_source_closure"), action.lock:
+            verified = self._verify(action)
+            if action.registration.expected_hash is not None:
+                self._confirm(verified.spec, attended=attended, records_result=True)
+        spec = verified.spec
+        invocation = spec.invoke(params, catalog(spec.inputs, None))
+        plugin: Callable[[ExecutionContext], ActionReceipt] = GuardedPlugin(
+            verified.entry, verified.sources, invocation
+        )
+
+        def dispatch(context: ExecutionContext) -> ActionReceipt:
+            with span("wait", "evidence_source_dispatch"):
+                return plugin(context)
+
+        output, receipt = read_guarded_output(
+            self._root, spec, invocation, dispatch, catalog=catalog, invocation_id=invocation_id
+        )
+        if (ledger := active_ledger()) is not None:
+            seconds = receipt.wall_ms / 1000
+            ledger.add(
+                "compute",
+                "evidence_source_child",
+                origin="worker",
+                count=1,
+                inclusive=seconds,
+                exclusive=seconds,
+            )
+        return output, receipt
 
     def workspace_plugins(self) -> dict[str, VerifiedPlugin | PluginRefused]:
         """Each plugin plugins.toml enables, by name: its pinned closure, verified, or the
@@ -644,6 +704,71 @@ def _builtin_entries() -> metadata.EntryPoints:
     return product_entry_points().select(group=_GROUP)
 
 
+def _evidence_sources(workspace: Path) -> dict[str, _Activation]:
+    """Discover packaged Evidence sources without importing their modules."""
+    builtin = product_entry_points().select(group=_EVIDENCE_GROUP)
+    installed = metadata.entry_points(group=_EVIDENCE_GROUP)
+    entries = [
+        *builtin,
+        *(entry for entry in installed if entry not in builtin or not _product_entry(entry)),
+    ]
+    names: set[str] = set()
+    for entry in entries:
+        if entry.name in names:
+            raise PluginRefused("plugin_registry.capability_conflict", entry.name)
+        names.add(entry.name)
+    enabled = _enabled(workspace)
+    sources: dict[str, _Activation] = {}
+    for entry in entries:
+        if entry in builtin and (entry.dist is None or _product_entry(entry)):
+            registration = _registration(
+                entry.name,
+                _PACKAGE,
+                Path("control/product_host/plugins") / f"{entry.name}.json",
+                entry=entry.value,
+                source_package="alphalattice",
+            )
+        elif entry.name in enabled:
+            registration = _installed_evidence_source(entry, enabled[entry.name])
+        else:
+            continue
+        sources[entry.name] = _Activation(registration)
+    return sources
+
+
+def _product_entry(entry: metadata.EntryPoint) -> bool:
+    return entry.dist is not None and entry.dist.name.lower() == "alphalattice"
+
+
+def _installed_evidence_source(entry: metadata.EntryPoint, pinned: str) -> _Registration:
+    """Check that a user's manifest and closure belong to the registering distribution."""
+    distribution = entry.dist
+    if distribution is None or not _ENTRY.fullmatch(entry.value):
+        raise PluginRefused("plugin_registry.manifest_invalid", entry.name)
+    module = entry.value.partition(":")[0]
+    package, dot, relative = module.partition(".")
+    if not dot:
+        raise PluginRefused("plugin_registry.manifest_invalid", entry.name)
+    files = {path.as_posix() for path in distribution.files or ()}
+    manifest = f"{package}/plugin.json"
+    folder = distribution.locate_file(package)
+    if manifest not in files or not isinstance(folder, Path) or folder.resolve() != folder:
+        raise PluginRefused("plugin_registry.manifest_invalid", entry.name)
+    registration = _registration(
+        entry.name,
+        folder,
+        Path("plugin.json"),
+        entry=entry.value,
+        expected_hash=pinned,
+        source_package=package,
+    )
+    if relative.replace(".", "/") + ".py" not in registration.manifest.files or any(
+        f"{package}/{path}" not in files for path in registration.manifest.files
+    ):
+        raise PluginRefused("plugin_registry.manifest_invalid", entry.name)
+    return registration
+
+
 def confined_file(root: Path, relative: Path) -> Path:
     """`root / relative`, refused when a link on the way, or `..`, would leave `root`.
 
@@ -690,6 +815,7 @@ def _registration(
     *,
     entry: str | None = None,
     expected_hash: str | None = None,
+    source_package: str | None = None,
 ) -> _Registration:
     try:
         if not _NAME.fullmatch(name) or PureWindowsPath(name).is_reserved():
@@ -725,7 +851,17 @@ def _registration(
             if any(PureWindowsPath(part).is_reserved() for part in pure.parts):
                 raise ValueError
         folder, manifest_path = (root, path) if entry else (root / path.parent, Path(path.name))
-        return _Registration(name, target, folder, manifest_path, manifest, body, expected_hash)
+        if source_package is not None and (
+            manifest.lease.network
+            or manifest.effect_mode is EffectMode.LEDGER_COMMIT
+            or not target.startswith(source_package + ".")
+            or target.partition(":")[0][len(source_package) + 1 :].replace(".", "/") + ".py"
+            not in manifest.files
+        ):
+            raise ValueError
+        return _Registration(
+            name, target, folder, manifest_path, manifest, body, expected_hash, source_package
+        )
     except PluginRefused:
         raise
     except (OSError, ValueError) as error:
