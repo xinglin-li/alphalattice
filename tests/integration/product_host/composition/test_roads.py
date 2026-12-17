@@ -304,6 +304,9 @@ def table_road(tmp_path: Path) -> Iterator[tuple[Roads, list[bool]]]:
         ("a walk advancing", "HOST"),
         ("a named approval without a checkpoint", "HOST"),
         ("an ended road", "NOBODY"),
+        pytest.param("a Daily road ended", "NOBODY", id="daily-ended"),
+        pytest.param("a first-use road ended", "NOBODY", id="first-use-ended"),
+        pytest.param("a road cancelled", "NOBODY", id="cancelled"),
     ],
 )
 def test_each_road_status_waits_only_where_the_host_moves_it_next(
@@ -311,7 +314,7 @@ def test_each_road_status_waits_only_where_the_host_moves_it_next(
 ) -> None:
     """Each checkpoint whose next move is its caller's answers within a second with the steps
     owed, and a call naming it again answers the stall `road.caller_step_owed` with them; one the
-    Host moves next is waited on to the call's bound, as today; an ended road answers ENDED."""
+    Host moves next is waited on to the call's bound. An ended road offers its recorded step."""
     roads, walking = table_road
     inputs = bound_inputs(_TABLE, {"x": "1"})
 
@@ -395,6 +398,9 @@ def test_each_road_status_waits_only_where_the_host_moves_it_next(
         "briefs with every answer in": ("JUDGEMENT", "briefs", {}),
         "a walk advancing": ("JUDGEMENT", "briefs", {}),
         "an ended road": ("JUDGEMENT", "briefs", {}),
+        "a Daily road ended": ("JUDGEMENT", "briefs", {}),
+        "a first-use road ended": ("JUDGEMENT", "briefs", {}),
+        "a road cancelled": ("JUDGEMENT", "briefs", {}),
     }[row]
     seq = roads.ledger.checkpoint(road_id, kind, step, {**refs, "answer_folders": [str(folder)]})
     if row == "briefs with every answer in":
@@ -411,13 +417,35 @@ def test_each_road_status_waits_only_where_the_host_moves_it_next(
             advancing=True,
             road_id=road_id,
         )
-    if row == "an ended road":
-        roads.ledger.ended(road_id, "ENDED", {"step": "analyses"})
+    if mover == "NOBODY":
+        outcome = "CANCELLED" if row == "a road cancelled" else "ENDED"
+        terminal = {"step": "analyses"} if outcome == "ENDED" else {}
+        action = {
+            "a Daily road ended": "COMPLETE_THE_GOAL",
+            "a first-use road ended": "COMPLETE_THE_FIRST_USE_GOAL",
+        }.get(row)
+        offer = {}
+        if action:
+            offer = {
+                "next_action": action,
+                "detail": "Complete the open goal using the offered request.",
+                "next_requests": {
+                    "complete": {"operation": "GOAL_SUBMIT", "goal_id": "g1", "attach": ["review"]}
+                },
+            }
+        terminal.update(offer)
+        roads.ledger.ended(road_id, outcome, terminal)
         for named in (None, seq):
             ended, seconds = run(named)
             assert seconds < 1, (row, seconds, ended)
-            assert (ended["status"], ended["outcome"]) == ("ENDED", "ENDED"), ended
-            assert "next_requests" not in ended, ended  # nobody moves it: nothing is owed
+            assert (ended["status"], ended["outcome"]) == ("ENDED", outcome), ended
+            assert ended["checkpoint"] == terminal, ended
+            lifted = {
+                key: ended[key]
+                for key in ("next_action", "detail", "next_requests")
+                if key in ended
+            }
+            assert lifted == offer, ended
         return
     owed = {"PERSON_DECISION": "relay"}.get(kind, "answer_1")
     again, seconds = run(seq)

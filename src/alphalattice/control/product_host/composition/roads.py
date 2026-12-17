@@ -1639,6 +1639,7 @@ class Roads:
         refs = state.ended_refs or {}
         answer: dict[str, Any] = {
             "status": "ENDED",
+            **_checkpoint_offer(refs),
             "road_id": state.road_id,
             "road": state.road,
             "outcome": state.ended,
@@ -1856,6 +1857,15 @@ def _analyst_checkpoint(checkpoint: dict[str, Any]) -> dict[str, Any]:
     return checkpoint
 
 
+def _checkpoint_offer(checkpoint: dict[str, Any]) -> dict[str, Any]:
+    """Lift the step the checkpoint recorded so it leads the answer."""
+    return {
+        key: checkpoint[key]
+        for key in ("next_action", "detail", "next_requests")
+        if checkpoint.get(key)
+    }
+
+
 def _answer(
     state: RoadState,
     held_at: tuple[int, str, str, dict[str, Any] | None],
@@ -1872,8 +1882,7 @@ def _answer(
         checkpoint = _analyst_checkpoint(checkpoint)
     answer: dict[str, Any] = {
         "status": kind,
-        # The step its checkpoint names leads the answer, so the agent acts on it unparsed.
-        **{key: checkpoint[key] for key in ("next_action", "detail") if checkpoint.get(key)},
+        **_checkpoint_offer(checkpoint),
         "road_id": state.road_id,
         "road": state.road,
         "step": step,
