@@ -28,8 +28,8 @@ from pydantic import AnyUrl, ValidationError
 from alphalattice.capabilities.domain_contracts.environment import package_versions
 from alphalattice.capabilities.domain_contracts.project_layout import (
     WorkspaceDataRootRefusal,
-    project_data_root,
-    recorded_data_root,
+    held_serve_data_root,
+    workspace_in_project,
 )
 from alphalattice.control.workspace_runtime.verified_facts import write_sealed_file
 from alphalattice.kernel.execution import ThreadWork, execution_port
@@ -478,7 +478,7 @@ def serve_target(
     """The workspace `serve_workspace` starts and the data root it gives a new one, or the
     refusal: the agent names only a workspace, inside the folder it opened (``cwd``); the root
     is the workspace's recorded one, refused when missing, or for a new workspace the one the
-    data-root owner gives it (`project_data_root`).
+    data-root owner gives it (`held_serve_data_root`).
 
     An ``installation`` inside the opened folder is refused first: the turn can write that
     code, and the held start would run it with the person's own token."""
@@ -493,7 +493,7 @@ def serve_target(
             "detail": str(words["detail"]).format(installation=installation, project=project),
         }
     workspace = (project / arguments["workspace"]).resolve()
-    if workspace == project or not workspace.is_relative_to(project):
+    if not workspace_in_project(workspace, project):
         words = refusal_words(WORKSPACE_OUTSIDE_PROJECT)
         return {
             "status": "REFUSED",
@@ -503,16 +503,9 @@ def serve_target(
             "detail": str(words["detail"]).format(project=project),
         }
     try:
-        recorded = recorded_data_root(workspace)
-        if recorded is not None and not Path(recorded).is_dir():
-            # Refused before the serve, whose resolution would relocate a missing root to any
-            # override it inherits: the recorded binding is the only root this start uses.
-            raise WorkspaceDataRootRefusal("research_workspace.data_root_missing", recorded)
+        return workspace, held_serve_data_root(workspace, project)
     except WorkspaceDataRootRefusal as error:
         return workspace_data_root_refusal(error)
-    if recorded is not None:
-        return workspace, Path(recorded)
-    return workspace, project_data_root(workspace, project)
 
 
 def served_answer(workspace: Path, status: int, printed: str) -> dict[str, Any]:

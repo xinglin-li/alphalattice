@@ -470,8 +470,11 @@ class LocalResearchClient:
                 progress.start()
             except (RuntimeError, OSError):
                 progress = None
+        sent = _SENT_WORK.get() if data is not None and operation not in READ_OPERATIONS else None
         try:
             exchange.request("GET" if data is None else "POST", path, body=data, headers=headers)
+            if sent is not None and sent.latest is None:
+                sent.latest = {}
             response = exchange.getresponse()
             status_code = response.status
             raw = response.read()
@@ -504,6 +507,10 @@ class LocalResearchClient:
             raise LocalResearchClientError("local_client.response_not_object")
         if status_code >= 300 and not body.get("refused") and body.get("status") != "REFUSED":
             raise LocalResearchClientError(f"local_client.http_refused:{status_code}")
+        if sent is not None and not refused(body):
+            task = body.get("task_id")
+            if isinstance(task, str):
+                sent.latest = {"task_id": task}
         offer = body.get("workbench")
         if WORKBENCH_OFFER.get() is not None and isinstance(offer, dict):
             WORKBENCH_OFFER.set(offer)
@@ -1569,6 +1576,16 @@ class _PrintAllowance:
 
 
 _PRINT: ContextVar[_PrintAllowance | None] = ContextVar("command_print", default=None)
+
+
+@dataclass
+class _SentWork:
+    """A command's work sent through any of its client attachments."""
+
+    latest: dict[str, str] | None = None
+
+
+_SENT_WORK: ContextVar[_SentWork | None] = ContextVar("command_sent_work", default=None)
 """The running command's print allowance (`run`); none outside a command."""
 _STILL_RUNNING: Final = {
     "status": "STILL_RUNNING",
@@ -5075,6 +5092,8 @@ def run(
         print(json.dumps(shown, default=_json_value))
         return EXIT_CODES[answer["outcome"]]
 
+    sent_work = _SentWork()
+    sent_token = _SENT_WORK.set(sent_work)
     try:
         if not 0 < args.request_timeout <= 600:
             raise LocalResearchClientError("local_client.request_timeout_outside_0_600")
@@ -5209,7 +5228,9 @@ def run(
             args.request_timeout if error.transport_timeout is None else error.transport_timeout
         )
         failed = (code, failed_document, error.__cause__, actual_timeout, body is not None)
-        refusal, transport = failure_with_hosts(*failed, Path(args.workspace))
+        refusal, transport = failure_with_hosts(
+            *failed, Path(args.workspace), sent_work=sent_work.latest
+        )
         if body is not None:
             # A local failure preserves the owner's outcome and admitted Task's receipt
             # , so the agent inspects it without resending admitted work.
@@ -5280,4 +5301,5 @@ def run(
         )
         return EXIT_CODES[refusal.outcome]
     finally:
+        _SENT_WORK.reset(sent_token)
         _PRINT.reset(counted)

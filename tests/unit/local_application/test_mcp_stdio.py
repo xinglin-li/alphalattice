@@ -238,7 +238,10 @@ def test_the_tools_are_the_registrys_journey_each_named_by_its_command(
     # A bound workspace keeps its recorded root, named to the start, and a missing one is
     # refused before the serve, whose resolution would relocate it to an inherited override.
     recorded = tmp_path / "recorded"
-    monkeypatch.setattr(mcp_stdio, "recorded_data_root", lambda _workspace: str(recorded))
+    workspace.mkdir(parents=True)
+    (workspace / "research-workspace.json").write_text(
+        json.dumps({"data_root": str(recorded)}), encoding="utf-8"
+    )
     missing = mcp_stdio.serve_target({"workspace": str(workspace)}, cwd=project)
     assert isinstance(missing, dict)
     assert missing["failure_code"] == "research_workspace.data_root_missing"

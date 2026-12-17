@@ -32,8 +32,11 @@ from uuid import UUID
 from alphalattice.capabilities.domain_contracts.environment import package_versions
 from alphalattice.capabilities.domain_contracts.project_layout import (
     REFUSAL_WORDS_RESOURCE,
+    WorkspaceDataRootRefusal,
+    held_serve_data_root,
     resolve_playpen_root,
     runtime_json,
+    workspace_in_project,
 )
 from alphalattice.interface.local_application import cli_invocation
 from alphalattice.interface.local_application.cli_invocation import command_prefix
@@ -73,6 +76,7 @@ from alphalattice.interface.local_application.thin_cli import (
 from alphalattice.interface.local_application.thin_cli import (
     WORKSPACE_HEADER as WORKSPACE_HEADER,
 )
+from alphalattice.kernel.config import data_root
 from alphalattice.kernel.door import (
     SCHEMA_VERSION as SCHEMA_VERSION,
 )
@@ -2007,6 +2011,56 @@ def host_checked(detail: str, workspace: Path) -> str:
     return f"{worded(detail)} {words}"
 
 
+def _no_host_recovery(
+    refusal: ClientRefusal, workspace: Path, project: Path | None
+) -> tuple[ClientRefusal, dict[str, Any]]:
+    """Offer the existing start and keep the same launcher and binding for the retry."""
+    checked = workspace.resolve()
+    root = data_root().resolve()
+    prefix = list(entry(checked, ("--data-root", str(root)), full=True, recover_host=True))
+    retry = str(worded("cli.host_retry_with_launcher")).format(prefix=join(prefix, shell()))
+    argv = [*prefix, "serve", "--no-browser", "--detach"]
+    session = agent_session(cli_invocation.environment())
+    requests: dict[str, Any] = {"retry": {"prefix": prefix}}
+    facts: dict[str, Any] = {"next_requests": requests}
+    if os.name == "nt" and session is not None and session[0] == "codex":
+        project = project if project is not None else cli_invocation.cwd().resolve()
+        if _held_start_uses_root(checked, project, root):
+            action = "SERVE_WITH_THE_MCP_TOOL"
+            requests["serve"] = {
+                "mcp_tool": {
+                    "server": "alphalattice",
+                    "name": "serve_workspace",
+                    "arguments": {"workspace": str(checked)},
+                }
+            }
+            detail = str(worded("host.start.codex_mcp"))
+        else:
+            action = "RUN_TERMINAL_COMMAND_FROM_ANOTHER_TERMINAL"
+            facts["terminal_command"] = argv
+            detail = str(worded("cli.host_start_in_person_terminal")).format(
+                command=join(argv, shell()), project=project
+            )
+    else:
+        action = refusal.next_action
+        requests["serve"] = {"argv": argv}
+        detail = str(worded("cli.host_start_with_launcher")).format(command=join(argv, shell()))
+    if (bound := BOUND_WORKSPACE.get()) not in {None, checked}:
+        detail += " " + str(worded(OTHER_BOUND)).replace("{subject}", str(bound))
+    return refusal._replace(detail=f"{detail} {retry}", next_action=action), facts
+
+
+def _held_start_uses_root(workspace: Path, project: Path, root: Path) -> bool:
+    """Offer a held start only when it can serve the same workspace and data root."""
+    if not workspace_in_project(workspace, project):
+        return False
+    try:
+        held = held_serve_data_root(workspace, project)
+        return held is not None and held.is_absolute() and held.resolve() == root
+    except (WorkspaceDataRootRefusal, OSError, RuntimeError):
+        return False
+
+
 def _task_read_after_delivery(document: Mapping[str, Any]) -> dict[str, Any]:
     task = document.get("task_id")
     return {"operation": "STATUS", "task_id": task} if task else {"operation": "TASKS"}
@@ -2019,6 +2073,9 @@ def client_failure(
     request_timeout: float,
     answered: bool,
     workspace: Path | None = None,
+    *,
+    sent_work: Mapping[str, Any] | None = None,
+    project: Path | None = None,
 ) -> tuple[ClientRefusal, dict[str, Any]]:
     """Offer a lost read or keyed member submit again; inspect other work before resending."""
     known: dict[str, Any] = {}
@@ -2085,6 +2142,15 @@ def client_failure(
             if bound not in {None, checked}:
                 detail += " " + str(worded(OTHER_BOUND)).replace("{subject}", str(bound))
             refusal = refusal._replace(detail=detail)
+    elif code == "local_client.service_not_running" and (answered or sent_work is not None):
+        refusal = refusal._replace(
+            next_action=_INSPECT, detail=str(worded("cli.host_inspect_work"))
+        )
+        known["next_requests"] = {
+            "read": _task_read_after_delivery(document if sent_work is None else sent_work)
+        }
+    elif workspace is not None and code == "local_client.service_not_running":
+        refusal, known = _no_host_recovery(refusal, workspace, project)
     elif workspace is not None and refusal.outcome == "NO_HOST":
         refusal = refusal._replace(detail=host_checked(refusal.detail, workspace))
     return refusal, known
@@ -2560,6 +2626,7 @@ def entry(
     *,
     full: bool = False,
     action: tuple[str, ...] = (),
+    recover_host: bool = False,
 ) -> tuple[str, ...]:
     """The client's own root command for one workspace, as a printed command starts.
 
@@ -2573,11 +2640,12 @@ def entry(
         options: The global options the caller gave besides the workspace.
         full: Keep the explicit as-given workspace for another workspace's initial phase.
         action: A bundle's command with the role's tool and the Host's workspace.
+        recover_host: Use the tool installation when a checkout shadows it.
 
     Returns:
         The command, the workspace flag with its value unless bound, and the options.
     """
-    prefix = command_prefix(action=action)
+    prefix = command_prefix(recover_host=True) if recover_host else command_prefix(action=action)
     if full:
         return (*prefix, "--workspace", str(workspace), *options)
     resolved = Path(workspace).resolve()

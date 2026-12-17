@@ -344,7 +344,7 @@ def _run(argv: list[str] | None) -> int:
                 refuse_host_contact,
             )
 
-            return refuse_host_contact(arguments, error.contact)
+            return refuse_host_contact(arguments, error.contact, error.workspace)
         print(json.dumps(error.answer), flush=True)
         return 2
     except WorkspaceDataRootRefusal as error:

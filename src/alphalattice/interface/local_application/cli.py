@@ -106,7 +106,7 @@ from alphalattice.interface.local_application.failure_codes import (
     public_failure,
     safe_failure_code,
 )
-from alphalattice.interface.local_application.host_lookup import serving_workspace_notice
+from alphalattice.interface.local_application.host_lookup import failure_with_hosts
 from alphalattice.interface.local_application.read_views import summary_display
 from alphalattice.interface.local_application.thin_cli import (
     DEFAULT_HTTP_WAIT_SECONDS,
@@ -1817,7 +1817,8 @@ def _command_line(
                 parser, args, started, serve=serve, restore=restore, sandbox=sandbox, plugin=plugin
             )
         except LocalResearchClientError as error:
-            return _refused(error, started, line=arguments)
+            workspace = Path(args.workspace) if args.workspace is not None else None
+            return _refused(error, started, line=arguments, workspace=workspace)
         finally:
             WORKSPACE_FROM.reset(chosen_token)
             BOUND_WORKSPACE.reset(bound_token)
@@ -2104,14 +2105,12 @@ def _refused(
         error.occupied_host or {} if isinstance(error, LocalResearchClientError) else {}
     )
     detail = str(worded(refusal.detail))
-    if workspace is not None and refusal.outcome == "NO_HOST":
+    recovery: dict[str, Any] = {}
+    if workspace is not None and code == "local_client.service_not_running":
+        refusal, recovery = failure_with_hosts(code, {}, None, 0, False, workspace)
+        detail = refusal.detail
+    elif workspace is not None and refusal.outcome == "NO_HOST":
         detail = host_checked(detail, workspace)
-        if code == "local_client.service_not_running":
-            from alphalattice.interface.local_application import client  # lazy: recovery context
-
-            note_loaded(client.__name__)
-
-            detail += serving_workspace_notice(cli_invocation.cwd())
     if line and code == "local_client.workspace_unbound":
         again = join([*command_prefix(), "--workspace", "<dir>", *line], shell())
         detail += " " + str(worded("This line with its workspace named: {subject}.")).replace(
@@ -2136,6 +2135,7 @@ def _refused(
                 detail=detail,
                 next_action=refusal.next_action,
                 next_commands=getattr(error, "next_commands", None),
+                **recovery,
                 **holder,
                 **(
                     {"binding_context": context}
@@ -2148,11 +2148,15 @@ def _refused(
     return EXIT_CODES[refusal.outcome]
 
 
-def refuse_host_contact(arguments: list[str], contact: HostContact) -> int:
-    """Use the CLI refusal wording for a refusal before thin dispatch."""
+def refuse_host_contact(
+    arguments: list[str], contact: HostContact, workspace: Path | None = None
+) -> int:
+    """Use the CLI refusal wording with the workspace selected before thin dispatch."""
     language = ANSWER_LANGUAGE.set(_line_context(arguments))
     try:
-        return _refused(host_contact_error(contact), time.perf_counter(), line=arguments)
+        return _refused(
+            host_contact_error(contact), time.perf_counter(), line=arguments, workspace=workspace
+        )
     finally:
         ANSWER_LANGUAGE.reset(language)
 

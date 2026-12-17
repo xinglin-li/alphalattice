@@ -1843,6 +1843,42 @@
       },
       "description": "Names why serve refused a folder before any launch, with the workspaces that recover it."
     },
+    "cli.host_start_with_launcher": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": ["command"],
+      "words": {
+        "en": "No Host answered on the selected data root. Start or reuse it with `{command}`.",
+        "zh-CN": "所选数据根目录下没有 Host 应答。请用 `{command}` 启动或连接已有的 Host。"
+      }
+    },
+    "cli.host_retry_with_launcher": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": ["prefix"],
+      "words": {
+        "en": "When the Host answers, use `{prefix}` to retry the original operation with its own arguments.",
+        "zh-CN": "Host 应答后，请用 `{prefix}` 重新运行原操作，并保留该操作的参数。"
+      }
+    },
+    "cli.host_start_in_person_terminal": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": ["command", "project"],
+      "words": {
+        "en": "The Codex MCP start in {project} cannot serve this workspace on the selected data root. Ask the person to run `{command}` in their terminal and wait for them to confirm the Host is up.",
+        "zh-CN": "Codex ???{project}?? MCP ??????????????????????????????????? `{command}`??????? Host ????"
+      }
+    },
+    "cli.host_inspect_work": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "The Host stopped answering after this command sent work. Reconnect and inspect that work before sending it again.",
+        "zh-CN": "???????????? Host ????????????????????????????"
+      }
+    },
     "host.start.codex_mcp": {
       "owner": "alphalattice.control.product_host.composition",
       "kind": "MESSAGE",

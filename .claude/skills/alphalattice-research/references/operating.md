@@ -117,7 +117,7 @@ The grammar is `alphalattice <object> <action>`, then any id and flags; `request
 | 1 | INVALID_INPUT | correct the named command, document or field within scope |
 | 2 | REFUSED | request refused or work blocked, cancelled or stopped: read `failure_code`, `fields`, `detail` and `next_requests`; take only an authorized continuation, else report the stop |
 | 3 | PENDING | follow the admitted Task or answer its decision; never resubmit queued or running work; use the answer's offered deferral resume after its retry time |
-| 4 | NO_HOST | report it: the lead starts or reconnects the Host |
+| 4 | NO_HOST | Follow the recovery named in the answer. If it offers a start and retry, use the named launcher and workspace. If it offers a Task read, inspect the work already sent. If your role cannot use the route, give the lead the refusal. |
 
 An accepted bundle submission exits 0; its `task_lifecycle` and offered Task read name the continuing review. Compact answers lead with `status`, `next_action` and `task_id`, repeated from the owner without removing its fields.
 

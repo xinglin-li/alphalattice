@@ -57,13 +57,17 @@ def environment() -> Mapping[str, str]:
     return process_config().public if call is None else call.environment
 
 
-def command_prefix(*, portable: bool = False, action: tuple[str, ...] = ()) -> tuple[str, ...]:
+def command_prefix(
+    *, portable: bool = False, action: tuple[str, ...] = (), recover_host: bool = False
+) -> tuple[str, ...]:
     """Name the command as the full CLI would in the command's shell: a forwarded command's from
     the settings and directory it carried. A bundled action uses its role's installed tool."""
     call = CLI_CALL.get()
     if call is None or action:
-        return layout_command_prefix(portable=portable, action=action)
-    return layout_command_prefix(portable=portable, environment=call.environment, cwd=call.cwd)
+        return layout_command_prefix(portable=portable, action=action, recover_host=recover_host)
+    return layout_command_prefix(
+        portable=portable, environment=call.environment, cwd=call.cwd, recover_host=recover_host
+    )
 
 
 def cwd() -> Path:

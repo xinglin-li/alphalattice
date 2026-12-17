@@ -36,6 +36,7 @@ from alphalattice.interface.local_application.cli_contract import (
     AGENT_SESSION_VARIABLES,
     SCHEMA_VERSION,
     Outcome,
+    client_failure,
     client_refusal,
     command_table,
     host_checked,
@@ -1474,7 +1475,16 @@ def _unexpected_diagnostic_path(
     if isinstance(context, dict) and context.get("workspace") == empty:
         checked["context"] = {k: v for k, v in context.items() if k != "workspace"}
     failure_code = answer.get("failure_code")
-    if outcome == "NO_HOST" and isinstance(failure_code, str):
+    if outcome == "NO_HOST" and failure_code == "local_client.service_not_running":
+        refusal, recovery = client_failure(failure_code, {}, None, 0, False, Path(empty))
+        if (
+            answer.get("detail") == refusal.detail
+            and answer.get("next_action") == refusal.next_action
+            and answer.get("next_requests") == recovery.get("next_requests")
+        ):
+            checked.pop("detail")
+            checked.pop("next_requests")
+    elif outcome == "NO_HOST" and isinstance(failure_code, str):
         detail = host_checked(str(worded(client_refusal(failure_code).detail)), Path(empty))
         if answer.get("detail") == detail:
             checked["detail"] = ""

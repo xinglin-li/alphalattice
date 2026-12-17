@@ -508,7 +508,11 @@ _PROCEED = {
     "continuation, else report the stop",
     "PENDING": "follow the admitted Task or answer its decision; never resubmit queued or "
     "running work; use the answer's offered deferral resume after its retry time",
-    "NO_HOST": "report it: the lead starts or reconnects the Host",
+    "NO_HOST": (
+        "Follow the recovery named in the answer. If it offers a start and retry, use the "
+        "named launcher and workspace. If it offers a Task read, inspect the work already "
+        "sent. If your role cannot use the route, give the lead the refusal."
+    ),
 }
 """What each outcome asks of an agent (docs/public-source/cli.md); its exit code is the CLI's."""
 

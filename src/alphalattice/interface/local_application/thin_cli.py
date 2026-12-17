@@ -768,8 +768,11 @@ def configured_residency() -> bool | None:
 class HostStartRefusal(RuntimeError):
     """The Host launcher supplied a typed refusal for the original CLI caller."""
 
-    def __init__(self, answer: dict[str, object] | HostContact) -> None:
-        """Preserve a launcher answer or a contact refusal for the CLI."""
+    def __init__(
+        self, answer: dict[str, object] | HostContact, *, workspace: Path | None = None
+    ) -> None:
+        """Preserve a launcher answer or a contact refusal with its selected workspace."""
+        self.workspace = workspace
         if isinstance(answer, HostContact):
             self.contact: HostContact | None = answer
             self.answer: dict[str, object] = {}
@@ -928,7 +931,7 @@ def _serving(selected: Invocation) -> tuple[dict[str, str], http.client.HTTPConn
         selected.workspace, selected.timeout, mode="start" if selected.starts else "observe"
     )
     if contact.status in {"OCCUPIED", "REFUSED"}:
-        raise HostStartRefusal(contact)
+        raise HostStartRefusal(contact, workspace=selected.workspace)
     return contact.serving
 
 

@@ -2052,13 +2052,17 @@ def _continue_args(root: Path, **fields: Any) -> SimpleNamespace:
     )
 
 
-@pytest.mark.parametrize("partial", [False, True], ids=["complete", "partial"])
+@pytest.mark.parametrize("case", ["complete", "partial", "before-work", "after-acceptance"])
 def test_review_continue_submits_the_analysts_and_writes_the_cros_bundle(
-    tmp_path: Path, partial: bool
+    tmp_path: Path, monkeypatch, capsys, case: str
 ) -> None:
     """requirement: one call submits every Analyst answer within the Host's
     waiting places, follows each publication, and writes the CRO's offered bundle with its
     answer path and submit command."""
+    if case in {"before-work", "after-acceptance"}:
+        _assert_review_continue_host_loss(tmp_path, monkeypatch, capsys, case == "after-acceptance")
+        return
+    partial = case == "partial"
     host = _ReviewHost(tmp_path / "workspace", places=1)
     root = _answers(tmp_path / "analysts", "analyst-u1", *(() if partial else ("analyst-u2",)))
     if partial:
@@ -2186,6 +2190,59 @@ def _link_directory(link: Path, target: Path) -> None:
         _winapi.CreateJunction(str(target), str(link))
         return
     link.symlink_to(target, target_is_directory=True)
+
+
+def _assert_review_continue_host_loss(tmp_path, monkeypatch, capsys, accepted):
+    """The full CLI may have filed an answer even though the review verb has returned no body."""
+    from alphalattice.interface.local_application.thin_cli import HostContact
+
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    collection = _answers(tmp_path / "answers", "analyst-u1", "analyst-u2")
+    task = str(uuid4())
+    connection = client_module.LocalResearchConnection(
+        workspace=str(workspace),
+        workspace_id="test",
+        url="http://127.0.0.1:40003",
+        instance="0" * 32,
+        token="0" * 32,
+    )
+    admitted = []
+
+    class Exchange:
+        def request(self, _verb, _path, *, body, headers):
+            document = json.loads(body)
+            if document["operation"] == "ROAD_PROPOSE":
+                self.body = {}
+                return
+            assert document["operation"] == "AGENT_ANSWER_SUBMIT"
+            if len(admitted) == accepted:
+                raise ConnectionRefusedError
+            admitted.append(document["bundle_directory"])
+            self.body = {"status": "ACCEPTED", "agent_role": "ANALYST", "task_id": task}
+
+        def getresponse(self):
+            return SimpleNamespace(status=200, read=lambda: json.dumps(self.body).encode("utf-8"))
+
+        def close(self):
+            pass
+
+    monkeypatch.setattr(
+        client_module,
+        "connect_current_host",
+        lambda *args, **kwargs: HostContact("SERVING", json.loads(connection.to_json())),
+    )
+    monkeypatch.setattr(client_module, "loopback_connection", lambda *_args: Exchange())
+    line = ["--workspace", str(workspace), "review", "continue", "--dir", str(collection)]
+    assert main(line, serve=lambda _: pytest.fail("no serve")) == 4
+    answer = json.loads(capsys.readouterr().out)
+    assert answer["failure_code"] == "local_client.service_not_running"
+    assert len(admitted) == accepted
+    if accepted:
+        assert answer["next_action"] == "RECONNECT_AND_INSPECT_SAME_TASK"
+        assert answer["next_requests"] == {"read": {"operation": "STATUS", "task_id": task}}
+    else:
+        assert answer["next_requests"]["retry"]["prefix"]
 
 
 def test_review_continue_names_each_correction_and_goes_no_further(tmp_path: Path) -> None:

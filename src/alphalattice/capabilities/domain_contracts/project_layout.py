@@ -317,6 +317,11 @@ def _refuse_redirected_appdata() -> None:
     )
 
 
+def workspace_in_project(workspace: Path, project: Path) -> bool:
+    """Whether the resolved workspace is strictly inside the resolved agent project."""
+    return workspace != project and workspace.is_relative_to(project)
+
+
 def project_data_root(workspace: Path, project: Path) -> Path | None:
     """The data root a Windows Codex start gives a workspace not yet bound to one: the opened
     project's own `alphalattice-data`, when the workspace sits inside the project (neither the
@@ -326,13 +331,24 @@ def project_data_root(workspace: Path, project: Path) -> Path | None:
     target = workspace.resolve()
     local = project / "alphalattice-data"
     if (
-        target != project
-        and target.is_relative_to(project)
+        workspace_in_project(target, project)
         and not target.is_relative_to(local)
         and local.resolve() == local
     ):
         return local
     return None
+
+
+def held_serve_data_root(workspace: Path, project: Path) -> Path | None:
+    """Select the data root a held start uses, preserving an existing workspace's binding."""
+    recorded = recorded_data_root(workspace)
+    if recorded is None:
+        return project_data_root(workspace, project)
+    root = Path(recorded)
+    if not root.is_dir():
+        # Refuse before serve, whose ordinary resolution can relocate a missing root.
+        raise WorkspaceDataRootRefusal("research_workspace.data_root_missing", recorded)
+    return root
 
 
 def resolve_workspace_data_root(
@@ -408,6 +424,7 @@ def command_prefix(
     environment: Mapping[str, str] | None = None,
     cwd: Path | None = None,
     action: tuple[str, ...] = (),
+    recover_host: bool = False,
 ) -> tuple[str, ...]:
     """Return the tool-installed command, available in every host's fresh shell, as this
     process's shell finds it, or the shell whose `environment` and `cwd` a forwarded command
@@ -425,7 +442,7 @@ def command_prefix(
     if launch is None and kind == "uvx":  # a uvx line not repeated: its environment's command
         found = shutil.which("alphalattice", path=search)
         launch = (str(Path(found).absolute()),) if found else None
-    return launch or _tool(values, search, cwd)
+    return launch or _tool(values, search, cwd, prefer_tool=recover_host and kind == "checkout")
 
 
 class BundleLauncherUnavailable(ValueError):
@@ -500,14 +517,21 @@ def tool_command() -> tuple[str, ...]:
     return _tool(process_config().public, None, None)
 
 
-def _tool(values: Mapping[str, str], search: str | None, cwd: Path | None) -> tuple[str, ...]:
-    if "UV_RUN_RECURSION_DEPTH" not in values and shutil.which("alphalattice", path=search):
+def _tool(
+    values: Mapping[str, str], search: str | None, cwd: Path | None, *, prefer_tool: bool = False
+) -> tuple[str, ...]:
+    # A checked-out CLI may be first on PATH. Its recovery should use the tool installation
+    # for both serve and retry when one is present.
+    if (
+        not prefer_tool
+        and "UV_RUN_RECURSION_DEPTH" not in values
+        and shutil.which("alphalattice", path=search)
+    ):
         return ("alphalattice",)
-    if shutil.which("uv", path=search) is None:
-        return ("alphalattice",)
-    command = shutil.which("alphalattice", path=str(tool_bin(values, cwd or Path.cwd())))
-    if command:
-        return (str(Path(command).absolute()),)
+    if prefer_tool or shutil.which("uv", path=search) is not None:
+        command = shutil.which("alphalattice", path=str(tool_bin(values, cwd or Path.cwd())))
+        if command:
+            return (str(Path(command).absolute()),)
     return ("alphalattice",)
 
 

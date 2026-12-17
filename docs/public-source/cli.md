@@ -182,7 +182,7 @@ references and follow that continuation.
 | `INVALID_INPUT` | 1 | Correct the named request or declaration. |
 | `REFUSED` | 2 | Read the allowed continuation or person decision. |
 | `PENDING` | 3 | Follow admitted work or its decision. |
-| `NO_HOST` | 4 | No Host answers and none could start; follow the named connection route. |
+| `NO_HOST` | 4 | The Host did not answer. Follow the recovery named in the answer. If it offers a start and retry, use the named launcher and workspace. If it offers a Task read, inspect the work already sent. |
 
 Analyst and committee bundle READMEs use the verified command from the installation running the Host. The managed role's permission matches the bundle command.
 
