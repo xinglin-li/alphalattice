@@ -9,7 +9,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
-from typing import Literal
+from typing import ClassVar, Literal
 
 from .contracts import CorporateActionEvent, ProviderAdjustedClosePoint
 from .providers import ProviderFetchError
@@ -35,6 +35,7 @@ _FILE_ACTIONS: tuple[tuple[str, Literal["SPLIT", "CASH_DIVIDEND", "CAPITAL_GAIN"
 class LocalFileMarketDataProvider:
     """Replay a named source's recorded bars from an already resolved capture directory."""
 
+    fetches_locally: ClassVar[bool] = True
     root: Path
     name: str
 

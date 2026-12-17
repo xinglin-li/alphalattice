@@ -153,6 +153,15 @@ def current_universe_maintenance_id(
 
 _Chunk = list[CurrentUniverseMaintenanceListing]
 _Job = tuple[CurrentUniverseMaintenanceListing, ManifestListing, pa.Table, date]
+
+
+def chunk_apply_at(provider: object, chunk_size: int) -> int:
+    """The arrivals a fetch chunk applies at. A network fetch writes its first half while the
+    rest arrive; a provider that declares `fetches_locally` delivers the whole chunk sooner than
+    a batch's fixed write cost, so its chunk applies as one transaction."""
+    return chunk_size if getattr(provider, "fetches_locally", False) else (chunk_size + 1) // 2
+
+
 _Ready = tuple[
     CurrentUniverseMaintenanceListing, ManifestListing, pa.Table, date, HydrationEvidence
 ]
@@ -400,9 +409,9 @@ class CurrentUniverseMaintenance:
                     futures[future] = item, listing, existing, audit_start
                 pending = set(futures)
                 ready: list[_Ready] = []
-                # Start writing halfway through the retained fetch chunk so writes can overlap
-                # its remaining fetches. Apply an already finished chunk together.
-                apply_at = (self.chunk_size + 1) // 2
+                # A network chunk starts writing halfway so the write overlaps its remaining
+                # fetches; a local one, and an already finished chunk, apply together.
+                apply_at = chunk_apply_at(self.provider, self.chunk_size)
                 with ExitStack() as retained:
                     held = False
 

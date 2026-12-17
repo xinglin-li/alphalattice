@@ -94,6 +94,7 @@ from alphalattice.foundation.market_data_ops.runtime.refresh import (
 from alphalattice.foundation.market_data_ops.runtime.universe_maintenance import (
     CurrentUniverseMaintenance,
     CurrentUniverseMaintenanceStatus,
+    chunk_apply_at,
     current_universe_maintenance_id,
 )
 from alphalattice.foundation.market_data_ops.sources.contracts import (
@@ -1701,6 +1702,10 @@ def test_daily_transport_workers_fetch_only_and_main_thread_persists(
             )
 
     provider = ConcurrentFixtureProvider()
+    # A network chunk writes its first half while the rest arrive; a provider that reads local
+    # data applies its whole chunk as one transaction, and one that does not say is a network one.
+    local = type("Local", (), {"fetches_locally": True})()
+    assert [chunk_apply_at(each, 25) for each in (provider, local)] == [13, 25]
     main_thread = get_ident()
 
     def next_arrival(futures):
