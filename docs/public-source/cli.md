@@ -339,7 +339,10 @@ exact words for yes, no, or their chosen reading method. For daily network acces
 and each relay names it with `--question-id`; a relay under a registered code without it is
 refused (`person_confirmation.question_id_required`). The Host admits the answer only to the
 question it issued in this session and still holds open, settles that question in the same
-step, and records the words you showed (`--asked`) beside the registered words. The daily
+step, and records the words you showed (`--asked`) beside the registered words. The first
+use's daily committee question stays open after that first use completes: the person's answer,
+given after its report and relayed from the same session without `--goal`, sets the
+workspace's committee setting once; an abandoned first use's question stays withdrawn. The daily
 network yes is one answer sent as two commands: its second command, with the same words,
 belongs to that answer and is admitted once. Any other answer to a question already answered,
 or one the Host never offered, is refused (`person_confirmation.question_answered`,

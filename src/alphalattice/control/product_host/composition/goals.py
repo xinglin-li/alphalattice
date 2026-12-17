@@ -6,6 +6,7 @@ computes research.
 
 from __future__ import annotations
 
+import json
 from collections.abc import Callable, Mapping, Sequence
 from contextlib import ExitStack, suppress
 from dataclasses import dataclass, fields, replace
@@ -107,6 +108,7 @@ from alphalattice.interface.local_application.portfolio_research import (
 )
 from alphalattice.interface.local_application.questions import (
     ANALYST_READS_QUESTION,
+    CODED_ONLY,
     FIRST_USE_ANALYST_SCOPE,
     AnalystReadLimit,
     PersonConfirmation,
@@ -1159,7 +1161,8 @@ class GoalApplication:
                 confirmation,
                 frozenset(
                     question_key(code, asked_for, held_by) for asked_for in (str(goal.goal_id), "")
-                ),
+                )
+                | self._completed_goal_key(confirmation.question_id, code, held_by),
                 decision,
             )
             road_binding = {"question_id": claim.question_id}
@@ -1194,6 +1197,27 @@ class GoalApplication:
         if used is not None:
             raise ValueError(f"person_confirmation.already_used:{used['nonce']}")
         return {**record, "key": key, **road_binding}
+
+    def _completed_goal_key(
+        self, question_id: str | None, code: str, session: str
+    ) -> frozenset[str]:
+        """The key the first use's daily committee question was issued under in this session,
+        once that first use has completed: the person's answer, given after its report, sets
+        the workspace's own setting, never the closed goal, once. No other question outlives
+        its goal; an abandoned first use's stays withdrawn, and another session's or
+        workspace's is not this relay's."""
+        if code != CODED_ONLY["COMMITTEE_DAILY_SET"] or question_id is None:
+            return frozenset()
+        issued = self.store.decisions.issued_key(question_id)
+        try:
+            kind, asked_code, goal_id, asked_session = json.loads(issued or "[]")
+            head = self.store.head(UUID(goal_id))
+        except (TypeError, ValueError):  # unissued, or issued outside a goal or on a road
+            return frozenset()
+        if (kind, asked_code, asked_session) != ("question", code, session) or head is None:
+            return frozenset()
+        first_use = head.declaration.kind == "FIRST_USE" and head.state == "COMPLETE"
+        return frozenset({str(issued)}) if first_use else frozenset()
 
     @staticmethod
     def _issued_question(

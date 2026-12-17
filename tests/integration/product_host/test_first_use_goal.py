@@ -55,8 +55,12 @@ from alphalattice.interface.local_application.cli_contract import (
 from alphalattice.interface.local_application.goals import (
     DAILY_NETWORK_ASK,
     FIRST_USE_HOURS,
+    Goal,
+    GoalCompletion,
+    GoalSubmission,
     target_sessions,
 )
+from alphalattice.kernel.door.decisions import question_key
 from tests._support.history_fixtures import native_first_use
 from tests._support.identity_fixtures import fixture_digest
 from tests.portfolio_strategy_lab.host_requests import _json, _request
@@ -729,17 +733,24 @@ def _named(question: dict[str, Any]) -> tuple[str, ...]:
         ("another_answers_request", "person_confirmation.question_answered"),
         ("held", "person_confirmation.question_answered"),
         ("analyst_reads", None),
+        ("after_its_report", None),
+        ("abandoned", "person_confirmation.question_not_issued"),
+        ("another_session", "person_confirmation.question_not_issued"),
+        ("another_workspace", "person_confirmation.question_not_issued"),
+        ("another_question", "person_confirmation.question_not_issued"),
     ],
 )
 def test_a_coded_answer_is_admitted_only_against_the_hosts_open_question(
     live: Any,
     monkeypatch: pytest.MonkeyPatch,
     setup_done: dict[str, str],
+    tmp_path: Path,
     case: str,
     refusal: str | None,
 ) -> None:
-    """A coded answer is admitted only against the Host's open question and recorded with the
-    words shown beside the registered words; any other is refused by name, the setting kept."""
+    """A coded answer is admitted only against the Host's open question, the committee question
+    of its session's completed first use included, and recorded with the words shown beside
+    the registered words; any other is refused by name, the setting kept."""
     from alphalattice.control.product_host.composition.committee import committee_daily, set_daily
 
     monkeypatch.chdir(live.workspace.parent)  # isolate the Host's project discovery from dogfood
@@ -749,13 +760,71 @@ def test_a_coded_answer_is_admitted_only_against_the_hosts_open_question(
     _, answer = _cli(live, "first-use", "prepare", "--sentence", "A book.", "--date", "2026-10-09")
     offered = {item["kind"]: item for item in answer["first_use"]["ask_now"]}
 
-    def relay(kind: str, option: int, words: str, *more: str) -> tuple[int, dict[str, Any]]:
+    def relay(
+        kind: str, option: int, words: str, *more: str, goal: bool = True, session: str = SESSION
+    ) -> tuple[int, dict[str, Any]]:
         line = [
             words if arg == "<their words>" else arg for arg in offered[kind]["relay"][option][0]
-        ]
-        return _cli(live, *line[1:], *more)
+        ][1:]
+        if not goal:  # a closed goal's refusal names this retry: under the session's own
+            named = line.index("--goal")
+            line = line[:named] + line[named + 2 :]
+        return _cli(live, *line, *more, session=session)
 
     asked = {q["code"]: q for q in answer["first_use"]["person_questions"]}
+    late = {"after_its_report", "abandoned", "another_session", "another_workspace"}
+    if case in late | {"another_question"}:
+        goals = live.operations.goals
+        first = goals.first_use()
+        if case == "abandoned":
+            assert _cli(live, "goal", "abandon", str(first.goal_id), "--reason", "Stopped")[0] == 0
+        else:  # its report is delivered and its goal completed before the person answers
+            now = goals.clock()
+            submitted = GoalSubmission(
+                outcome="NOT_ACHIEVED",
+                summary="Reported.",
+                criteria=tuple(
+                    {"criterion_id": c.criterion_id, "answer": "NOT_ASSESSED", "note": "Reported."}
+                    for c in first.declaration.criteria
+                ),
+            )
+            completed = {k: getattr(first, k) for k in type(first).model_fields if k != "goal_hash"}
+            completed |= {
+                "parent_hash": first.goal_hash,
+                "revision": first.revision + 1,
+                "recorded_at": now,
+                "change_reason": "Completed with its report.",
+                "state": "COMPLETE",
+                "submission": submitted,
+                "completion": GoalCompletion(checked_at=now, request_count=0),
+            }
+            goals.store.publish(Goal.seal(**completed), first.goal_hash)
+        if case == "another_question":  # the opening's network question does not outlive it
+            code, kept = relay("network.daily_updates", 1, "否", goal=False)
+            assert (code, _code(kept)) == (2, refusal), kept
+            assert not _network(live)
+            return
+        code, closed = relay("committee.daily", 1, "否")  # as offered, naming the closed goal
+        assert (code, _code(closed)) == (2, "goal.closed_open_a_follow_up"), closed
+        elsewhere: tuple[str, ...] = ()
+        if case == "another_workspace":  # issued there under this session and first use's key:
+            # only the workspace fence refuses it, and it stays open there
+            other = GoalStore(tmp_path / "elsewhere" / "artifacts", "elsewhere").decisions
+            key = question_key("committee.daily", str(first.goal_id), SESSION)
+            issued = other.ask(
+                "question", "GOAL_OPEN", asked["committee.daily"], attended=True, key=key
+            )
+            elsewhere = ("--question-id", str(issued.id))
+        session = OTHER_SESSION if case == "another_session" else SESSION
+        code, kept = relay("committee.daily", 1, "否", *elsewhere, goal=False, session=session)
+        assert (code, _code(kept)) == ((0, None) if refusal is None else (2, refusal)), kept
+        assert committee_daily(live.workspace) is (False if refusal is None else None)
+        if case == "another_workspace":
+            assert other.pending_question(key, "GOAL_OPEN") is not None
+        if refusal is None:  # recorded once: a second answer to it is refused by name
+            code, again = relay("committee.daily", 0, "还是召集吧", goal=False)
+            assert (code, _code(again)) == (2, "person_confirmation.question_answered"), again
+        return
     if case == "held":  # a second relay of one question, before the first one's decision runs
         from alphalattice.interface.local_application.questions import PersonConfirmation
 

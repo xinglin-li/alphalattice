@@ -3038,7 +3038,7 @@
       "lower_layer": "The offer is the CLI entry's printed command, parsed and run again through the command parser; the Host is a stub, so no process or socket runs."
     },
     "local_application.a_coded_answer_matches_an_open_host_question": {
-      "description": "A relayed answer under a registered question code is admitted only against the question the Host issued and still holds open for its goal and session, else refused by name.",
+      "description": "A relayed coded answer is admitted only against an open question the Host issued for its goal and session, or the committee question of that session's completed first use; else refused by name.",
       "owner": "alphalattice.interface.local_application",
       "layer": "integration",
       "seconds": 20,

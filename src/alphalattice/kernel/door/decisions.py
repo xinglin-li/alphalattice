@@ -467,6 +467,25 @@ class Decisions:
             raise DoorRefusal("door.decisions_unavailable", operation) from error
         return None if row is None else (row[0], json.loads(row[1]))
 
+    def issued_key(self, question_id: str) -> str | None:
+        """The key a catalog question was issued under, in any state; None for a question this
+        workspace never issued."""
+        from sqlite3 import Error, connect  # lazy: most workspaces never read a question
+
+        if not self.path.is_file():
+            return None
+        try:
+            with closing(
+                connect(self.path.resolve().as_uri() + "?mode=ro", uri=True)
+            ) as connection:
+                row = connection.execute(
+                    "SELECT external_key FROM decision WHERE id = ? AND kind = 'question'",
+                    (question_id,),
+                ).fetchone()
+        except (Error, OSError) as error:
+            raise DoorRefusal("door.decisions_unavailable", "question") from error
+        return None if row is None or row[0] is None else str(row[0])
+
     def settle_question(
         self,
         key: str,
