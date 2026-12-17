@@ -3303,8 +3303,10 @@ class _BuildHost:
         failing: frozenset[str] = frozenset(),
         refused: frozenset[str] = frozenset(),
         return_timing: str | None = None,
+        unreachable: bool = False,
     ):
         self.workspace, self.goal, self.risk_template = workspace, None, risk_template
+        self.unreachable = unreachable  # the Host cannot queue a wake to the Codex thread
         self.covers, self.missing, self.failing = covers, missing, failing
         self.refused = refused  # a study whose run is refused before any Task
         self.done: set[str] = set(done)
@@ -3457,6 +3459,12 @@ class _BuildHost:
                 }
             case "EXPERIMENT_READBACK":
                 return {"status": "REFUSED", "failure_code": "research_experiment.not_published"}
+            case "WAKE_REGISTER" if self.unreachable:
+                return {
+                    "status": "REFUSED",
+                    "failure_code": "local_client.codex_unreachable",
+                    "next_action": "WAIT_IN_THE_TURN",
+                }
             case "WAKE_REGISTER":
                 self.wake_read = document["wake_read"]
                 self.wake_awaited = document.get("awaited_request")
@@ -3507,6 +3515,7 @@ def _build(host: _BuildHost, studies: list[str] | None = None) -> dict[str, Any]
         "notify-deadline",
         "terminal-deadline",
         "all-carried",
+        "wake-unreachable",
     ],
 )
 def test_a_strategy_build_takes_each_offered_step_as_its_owner_admits_it_and_installs(
@@ -3544,6 +3553,16 @@ def test_a_strategy_build_takes_each_offered_step_as_its_owner_admits_it_and_ins
             )
             assert client_module._built(chain, [])["task_id"] == "t-risk"
             assert host.wake_awaited == "strategy_controls"
+        return
+    if case == "wake-unreachable":  # the Host cannot queue to the thread: the turn waits, once
+        host = _BuildHost(tmp_path / "workspace", unreachable=True)
+        chain = client_module._Chain(
+            host, "strategy_build", float("inf"), wake=("thread", "rerun"), receipt=lambda *_: None
+        )
+        assert client_module._built(chain, [])["status"] == "STRATEGY_INSTALLED"
+        assert chain.wake is None
+        refused = [s["outcome"] for s in chain.steps if s["sent"] == "WAKE_REGISTER"]
+        assert refused == ["REFUSED"]
         return
     if case == "all-carried":  # a wake's last rerun: each study ran in a turn before, as carried
         done = {"t-train-G2", "t-train-G6", "t-alpha-G6", "t-risk", "t-alpha-G2"}

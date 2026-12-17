@@ -702,8 +702,8 @@
       "kind": "MESSAGE",
       "arguments": ["subject"],
       "words": {
-        "en": "If you choose to record experience, start alphalattice_maintainer in RECORD mode with this goal (goal show {subject}), the person's corrections in their own words, and the Tasks' readbacks; then tell the person in one line what was added, merged or deleted.",
-        "zh-CN": "如果你选择记录经验，请以 `RECORD` 模式启动 `alphalattice_maintainer`，提供此目标（`goal show {subject}`）、用户的纠正原话和任务回读。然后用一句话告知用户新增、合并或删除了什么。"
+        "en": "If you choose to record experience, start alphalattice_maintainer in RECORD mode with this goal (goal show {subject}), the person's corrections in their own words, and the Tasks' readbacks; record the verified lesson it gives you with `alphalattice experience record --reviews goal:{subject} --verdict <success|failure|inconclusive> --file <note>`, the note holding its hypothesis, method, conclusion and lessons; then tell the person in one line what was added, merged or deleted.",
+        "zh-CN": "如果你选择记录经验，请以 `RECORD` 模式启动 `alphalattice_maintainer`，提供此目标（`goal show {subject}`）、用户的纠正原话和任务回读；用 `alphalattice experience record --reviews goal:{subject} --verdict <success|failure|inconclusive> --file <note>` 记录它交回的已核实经验，笔记写明假设、方法、结论和经验。然后用一句话告知用户新增、合并或删除了什么。"
       }
     },
     "goal.schema.refusal_action": {

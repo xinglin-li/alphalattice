@@ -224,9 +224,11 @@ def delegated_network(answer: dict[str, Any], goal: str | None) -> dict[str, Any
 FIRST_USE_LAUNCH: Final = (
     "On Claude Code, run the command in the foreground with --max-wait 540 and the Bash call's "
     "timeout at 600000, and act on its printed answer; an answer at its cap offers the same "
-    "command again. On Codex, start the shell call with a short yield and keep its session for "
-    "the result. For first-use prepare without an "
-    "active Codex goal, use --notify codex-queue so the Host wakes you."
+    "command again. On Codex, start it with exec_command's yield_time_ms at 30000 and read its "
+    "session with one write_stdin (chars empty, yield_time_ms 300000) at a time; in code mode, "
+    "wait on a running cell once with yield_time_ms 600000. For first-use prepare without an "
+    "active Codex goal, use --notify codex-queue so the Host wakes you; where it cannot, the "
+    "command goes on in the turn."
 )
 
 

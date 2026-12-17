@@ -2838,7 +2838,8 @@ class _Chain:
     steps: list[dict[str, Any]] = field(default_factory=list)
     person_questions: list[dict[str, Any]] = field(default_factory=list)
     wake: tuple[str, str] | None = None
-    """The Codex thread and this verb's rerun, sent when its first running Task ends."""
+    """The Codex thread and this verb's rerun, sent when its first running Task ends; None once
+    the Host answers that it cannot queue to that thread, and the chain waits in the turn."""
     receipt: _FollowReceipt = _follow_receipt
     followed_answer: dict[str, Any] | None = None
 
@@ -2886,7 +2887,11 @@ class _Chain:
                     **({"awaited_request": until_offer} if until_offer else {}),
                 },
             )
-            return self.stop(step, registered)
+            if registered.get("next_action") != "WAIT_IN_THE_TURN":
+                return self.stop(step, registered)
+            # The Host cannot queue to this thread: this Task and every later step are waited in
+            # the turn, as its answer says, so the verb goes on to its own first stop.
+            self.wake = None
         # The chain's own deadline bounds the follow; no --max-wait is re-derived from it.
         ended = _follow(
             self.client,
@@ -4236,7 +4241,7 @@ def _forward(
 
 
 def _activated_review(
-    chain: _Chain, package: str, root: Path, book: object, wake: str | None
+    chain: _Chain, package: str, root: Path, book: object
 ) -> dict[str, Any] | None:
     """The review road the Host approved at `package`'s activation on its book in `root`, still
     unended, joined to its next checkpoint, as the activation's own answer joins it; None where
@@ -4249,7 +4254,12 @@ def _activated_review(
     if outcome_of(located) != "OK" or not located.get("road_id"):
         return None
     joined = {"operation": "ROAD_RUN", "road_id": str(located["road_id"])}
-    return road_run(chain.client, joined, chain.deadline, wake_thread=wake)
+    return road_run(chain.client, joined, chain.deadline, wake_thread=_thread(chain))
+
+
+def _thread(chain: _Chain) -> str | None:
+    """The Codex thread a road's wake goes to, while the chain still holds its wake."""
+    return None if chain.wake is None else chain.wake[0]
 
 
 def _booked(
@@ -4261,7 +4271,6 @@ def _booked(
     runs or is held. Where the Host started none, the date's update is followed to its end and
     the agent's own review road runs on it. Both prepare in `root`."""
     update = getattr(args, "update_task_id", None)
-    wake = None if chain.wake is None else chain.wake[0]
     if update is not None:  # a rerun: the Host's road on this update, by its folder, else its own
         locate = {
             "operation": "ROAD_PROPOSE",
@@ -4272,7 +4281,7 @@ def _booked(
         named = (located.get("road_inputs") or {}).get("update_task_id")
         if outcome_of(located) == "OK" and located.get("road_id") and named == update:
             joined = {"operation": "ROAD_RUN", "road_id": str(located["road_id"])}
-            return road_run(chain.client, joined, chain.deadline, wake_thread=wake)
+            return road_run(chain.client, joined, chain.deadline, wake_thread=_thread(chain))
     if update is None:
         if status == "NO_BOOK_YET":
             _bundle_output(root, {})  # a folder the review cannot take is refused before the book
@@ -4285,7 +4294,7 @@ def _booked(
         activation = controls.get("activation") or {}
         if activation.get("status") == "ACTIVE":  # a rerun past an activation its wait outlived:
             # its road may have written its briefs in the folder already
-            return _activated_review(chain, package, root, activation.get("book_task_id"), wake)
+            return _activated_review(chain, package, root, activation.get("book_task_id"))
         if status != "NO_BOOK_YET":
             _bundle_output(root, {})  # a folder the review cannot take is refused before activation
         activate = chain.offered(activation, "activate")
@@ -4307,7 +4316,7 @@ def _booked(
         if outcome_of(activated) != "REFUSED" and (
             review := chain.offered(activated, "review")
         ):  # the Host's road on the activated book: its briefs come before the update ends
-            return road_run(chain.client, review, chain.deadline, wake_thread=wake)
+            return road_run(chain.client, review, chain.deadline, wake_thread=_thread(chain))
         if outcome_of(activated) == "REFUSED" or not run.get("task_id"):
             return chain.stop("activate", activated)  # refused, or its date's update held
         update = str(run["task_id"])
@@ -4321,7 +4330,7 @@ def _booked(
         return ended
     # The Host started no road: the agent's own review on the date's update.
     document = first_use_review(package, str(root), update=update)
-    return road_run(chain.client, document, chain.deadline, wake_thread=wake)
+    return road_run(chain.client, document, chain.deadline, wake_thread=_thread(chain))
 
 
 _ROUNDS: Final = 4
