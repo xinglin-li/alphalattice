@@ -2483,6 +2483,13 @@
       "layer": "integration",
       "seconds": 1
     },
+    "evaluation.historical_launchers_are_recorded": {
+      "description": "A historical replay serves each archived source through the launcher recorded by its installed project, and refuses an archive without a console entry.",
+      "owner": "devtools.evaluation",
+      "layer": "integration",
+      "seconds": 15,
+      "lower_layer": "The proof runs the offline package installer and checks the generated console launcher against its installed RECORD."
+    },
     "evaluation.in_place_upgrade_requires_terminal_task_evidence": {
       "description": "An in-place upgrade refuses evidence of unfinished Tasks or missing Task record versions.",
       "owner": "devtools.evaluation",
@@ -2637,6 +2644,12 @@
       "layer": "integration",
       "seconds": 30,
       "lower_layer": "The task runs Inspect AI's evaluation loop and a leg process, which the unit layer cannot load."
+    },
+    "evaluation.replay_backups_follow_maintenance_receipts": {
+      "description": "A measured replay leg proves each new maintenance receipt with its own automatic backup generation and carries existing generations when it publishes no receipt.",
+      "owner": "devtools.evaluation",
+      "layer": "unit",
+      "seconds": 1
     },
     "evaluation.sample_index_groups_stay_in_one_split": {
       "description": "The versioned evaluation index materializes only the selected split, keeps each declared group and recorded run together and holds samples awaiting replay or target placement.",

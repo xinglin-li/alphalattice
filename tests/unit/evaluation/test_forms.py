@@ -19,6 +19,56 @@ from devtools.evaluation import (
 from devtools.evaluation.forms import indexed_samples
 
 
+@pytest.mark.proves("evaluation.replay_backups_follow_maintenance_receipts")
+@pytest.mark.parametrize(
+    "receipt, generation, expected",
+    [
+        pytest.param(True, "new", True, id="receipt-with-backup"),
+        pytest.param(True, "old", False, id="receipt-without-backup"),
+        pytest.param(False, None, True, id="no-receipt-no-backup"),
+        pytest.param(False, "new", False, id="unsolicited-backup"),
+    ],
+)
+def test_replay_backup_follows_its_maintenance_receipt(receipt, generation, expected):
+    """An automatic backup proves only the maintenance receipt published in its measured leg."""
+    from devtools.evaluation.forms import admit_replay_backups
+
+    first = "2026-08-12T23:00:00+00:00"
+    second = "2026-08-13T23:00:00+00:00"
+    old_generation = dict(generation_hash="old", reason="DATA_UPDATE", created_at=first)
+    new_generation = dict(generation_hash="new", reason="DATA_UPDATE", created_at=second)
+
+    def leg(publication, generations):
+        return dict(
+            data_update_receipt=publication,
+            backup=dict(
+                generations=generations,
+                last_automatic_attempt={"status": "BACKED_UP"} if generations else None,
+            ),
+        )
+
+    by_name = {"old": [old_generation], "new": [old_generation, new_generation]}
+    generations = by_name.get(generation, [])
+    first_use = (
+        leg(dict(content_hash="old", completed_at=first), [old_generation])
+        if generation
+        else leg(None, [])
+    )
+    publication = dict(content_hash="new", completed_at=second) if receipt else None
+    unchanged = leg(None, generations)
+    measured = dict(
+        first_use=first_use,
+        daily=leg(publication, generations),
+        second_daily=unchanged,
+        retry=unchanged,
+    )
+    if expected:
+        admit_replay_backups(measured)
+    else:
+        with pytest.raises(ValueError, match=r"^replay\.control_or_backup_incomplete$"):
+            admit_replay_backups(measured)
+
+
 @pytest.mark.proves("evaluation.sample_index_groups_stay_in_one_split")
 def test_indexed_samples_keep_recorded_calls_together_until_capture(tmp_path):
     """Keep candidate steps together and admit only the requested executable split."""

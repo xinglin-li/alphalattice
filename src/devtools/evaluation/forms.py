@@ -140,6 +140,48 @@ def _check_replay_profile(profile: dict[str, Any]) -> dict[str, Any]:
     return coverage
 
 
+def admit_replay_backups(measured: dict[str, Any]) -> None:
+    """Admit automatic backup evidence only when this leg published a maintenance receipt."""
+    refusal = "replay.control_or_backup_incomplete"
+    prior_generations: set[str] = set()
+    has_receipts = any("data_update_receipt" in leg for leg in measured.values())
+    try:
+        # The retry runs before the second Daily even though it is stored under controls.
+        for name in ("first_use", "daily", "retry", "second_daily"):
+            if not has_receipts and name not in measured:
+                continue
+            leg = measured[name]
+            backup = leg["backup"]
+            if backup.get("refusals"):
+                raise ValueError(refusal)
+            attempt = backup.get("last_automatic_attempt") or {}
+            if not has_receipts:
+                # Historical workers did not publish the maintenance witness.
+                if not backup.get("generations") or attempt.get("status") != "BACKED_UP":
+                    raise ValueError(refusal)
+                continue
+            receipt = leg["data_update_receipt"]
+            published = receipt is not None
+            generations = {
+                generation["generation_hash"]: generation
+                for generation in backup["generations"]
+                if generation["reason"] == "DATA_UPDATE"
+            }
+            new = generations.keys() - prior_generations
+            if bool(new) != published:
+                raise ValueError(refusal)
+            if published:
+                completed = datetime.fromisoformat(receipt["completed_at"])
+                if attempt.get("status") != "BACKED_UP" or not any(
+                    datetime.fromisoformat(generations[key]["created_at"]) >= completed
+                    for key in new
+                ):
+                    raise ValueError(refusal)
+            prior_generations = set(generations)
+    except (KeyError, TypeError, ValueError) as error:
+        raise ValueError(refusal) from error
+
+
 def admit_replay_measurement(value: Any, source: str) -> dict[str, Any]:
     """Admit source-bound replay profiles and sampled peaks; validate any declared interval."""
     if not isinstance(value, dict):
