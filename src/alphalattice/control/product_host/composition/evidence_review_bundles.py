@@ -842,12 +842,6 @@ def analyst_reading_record(workspace: Path) -> dict[str, Any] | None:
     return record
 
 
-def analyst_answer_for(record: dict[str, Any], review: str) -> dict[str, Any] | None:
-    """Find the person's answer for one review in the existing answer file."""
-    answers = record.get("review_answers", {})
-    return answers.get(review) or (record if record.get("review") == review else None)
-
-
 def _analyst_question(
     bundles: int,
     bundle_bytes: int | None,
@@ -891,23 +885,28 @@ def _analyst_question(
             "估算阅读时间超出先前的同意范围。",
         ),
     }
-    return question | {
-        "analyst_review": review,
-        "analyst_reads_bundles": bundles,
-        "analyst_reads_estimated_minutes": parallel,
-        **({"analyst_reads_changes": list(changes)} if changes else {}),
-        "words": (
-            "".join(reason[change][0] for change in changes)
-            + f"This review has {bundles} Analyst bundles ({size}). "
-            f"In-session reading is offered when the total fits {bound} bytes. "
-            f"{estimates} {offer}"
-        ),
-        "words_zh": "".join(reason[change][1] for change in changes)
-        + f"本次审核有 {bundles} 份分析师材料。{size_zh}。"
-        f"总大小在 {bound} 字节以内才提供本会话阅读。"
-        f"{estimates_zh}{offer_zh}",
-        "choices": choices,
-    }
+    return (
+        question
+        | {
+            "analyst_review": review,
+            "analyst_reads_bundles": bundles,
+            "analyst_reads_estimated_minutes": parallel,
+            "analyst_reads_standing": True,  # its words say the answer stands within its limits
+            **({"analyst_reads_changes": list(changes)} if changes else {}),
+            "words": (
+                "".join(reason[change][0] for change in changes)
+                + f"This review has {bundles} Analyst bundles ({size}). "
+                f"In-session reading is offered when the total fits {bound} bytes. "
+                f"{estimates} Your answer also stands for later reviews in this workspace within "
+                f"these limits. {offer}"
+            ),
+            "words_zh": "".join(reason[change][1] for change in changes)
+            + f"本次审核有 {bundles} 份分析师材料。{size_zh}。"
+            f"总大小在 {bound} 字节以内才提供本会话阅读。"
+            f"{estimates_zh}你的答复也适用于此工作区之后在这些上限内的审核。{offer_zh}",
+            "choices": choices,
+        }
+    )
 
 
 def analyst_reads_offer(question: dict[str, Any]) -> dict[str, object]:
@@ -960,12 +959,11 @@ def analyst_reads_answer(
         if bundle_directory
         else ""
     )
-    record = latest
-    if bundles is not None and latest:
-        issued = analyst_answer_for(latest, review)
-        if issued is None and first_use:
-            issued = analyst_answer_for(latest, f"first-use:{first_use}")
-        record = issued or latest
+    record = (
+        analyst_consent_for(latest, review, f"first-use:{first_use}" if first_use else "")
+        if bundles is not None
+        else latest
+    )
     kept = (record["mode"], record["answered_for"]) if record else None
     road_choice = step.analyst_reads if bundles is not None and step else None
     if road_choice and road_choice[0] == "IN_SESSION":
@@ -988,18 +986,26 @@ def analyst_reads_answer(
     }
     if bundles is None:
         return answer
+    if record and analyst_answer_stands(record):
+        answer["standing_choice"] = analyst_standing_words(record)
     fits = bundle_bytes is not None and bundle_bytes <= ANALYST_SESSION_BYTES
     modes = ANALYST_READS_MODES if fits else ("SUBAGENTS",)
-    if mode == "IN_SESSION" and fits and (count or 0) >= bundles:
+    scoped = (road_choice is not None and kept == road_choice) or (
+        record is not None
+        and analyst_answer_scoped(record, review, f"first-use:{first_use}" if first_use else "")
+    )  # the road's own choice, a standing answer, or one issued for this review
+    if mode == "IN_SESSION" and scoped and fits and (count or 0) >= bundles:
         return answer
     changes: tuple[str, ...] = ()
-    if record and record["mode"] == "SUBAGENTS":
+    if record and mode == "IN_SESSION" and not scoped:
+        changes = ("review",)  # an in-session answer for another review covers none here
+    elif record and record["mode"] == "SUBAGENTS":
         offered = AnalystReadLimit(
             review,
             bundles,
             None if bundle_bytes is None else analyst_subagent_minutes(bundle_bytes),
         )
-        changes = analyst_consent_changes(record, offered, first_use)
+        changes = analyst_consent_changes(record, offered)
         if not changes:
             return answer
     if (
@@ -1009,7 +1015,11 @@ def analyst_reads_answer(
         and (fits or bundle_bytes is None)
     ):
         return answer
-    if kept == ("IN_SESSION", FIRST_USE_ANALYST_BUNDLES) and bundles <= FIRST_USE_ANALYST_BUNDLES:
+    if (
+        scoped
+        and kept == ("IN_SESSION", FIRST_USE_ANALYST_BUNDLES)
+        and bundles <= FIRST_USE_ANALYST_BUNDLES
+    ):
         # The opening offers a standing choice for the whole review, with this size limit.
         # A sized offer for fewer bundles only stands while its method remains available.
         return {
@@ -1033,20 +1043,80 @@ def analyst_reads_answer(
     return answer | ({"person_questions": [question]} if step else analyst_reads_offer(question))
 
 
-def analyst_consent_changes(
-    record: dict[str, Any], offered: AnalystReadLimit, first_use: str | None
-) -> tuple[str, ...]:
-    """Compare a prepared offer to the limits in the person's answer."""
-    scope = record.get("review")
-    opening = first_use is not None and scope == f"first-use:{first_use}"
-    review = offered.review if opening else scope
-    if not review:
+def analyst_answer_stands(record: dict[str, Any]) -> bool:
+    """An answer that stands for the workspace: one given to a question that said so, or the
+    person's own setting, which names no review."""
+    return record.get("standing") is True or not record.get("review")
+
+
+def analyst_answer_scoped(record: dict[str, Any], *reviews: str) -> bool:
+    """Whether an answer applies to one of these reviews: it stands for the workspace, or the
+    question it answered was issued for one of them."""
+    return analyst_answer_stands(record) or record.get("review") in {r for r in reviews if r}
+
+
+def analyst_answer_for(record: dict[str, Any], review: str) -> dict[str, Any] | None:
+    """Find the person's answer for one review in the existing answer file."""
+    answers = record.get("review_answers", {})
+    return answers.get(review) or (record if record.get("review") == review else None)
+
+
+def analyst_consent_for(latest: dict[str, Any] | None, *reviews: str) -> dict[str, Any] | None:
+    """The answer a review reads: the workspace's latest when it stands for the workspace, else
+    one of these reviews' own answers, else the latest, read in its own review."""
+    if latest is None or analyst_answer_stands(latest):
+        return latest
+    own = (analyst_answer_for(latest, review) for review in reviews if review)
+    return next((answer for answer in own if answer), latest)
+
+
+def analyst_consent_changes(record: dict[str, Any], offered: AnalystReadLimit) -> tuple[str, ...]:
+    """Compare a prepared offer to the limits in the person's answer.
+
+    An answer given to a question that said it stands for the workspace covers any review within
+    its bundle count and measured reading time; any other answer covers only its own review.
+    """
+    scope = str(record.get("review") or "")
+    if not scope:
         return ("estimated reading time",) if offered.minutes is not None else ("review",)
+    if record.get("standing") is not True and scope != offered.review:
+        return ("review",)
     minutes = record.get("estimated_minutes")
     bound = AnalystReadLimit(
-        review, record["answered_for"], minutes if type(minutes) is int else None
+        scope, record["answered_for"], minutes if type(minutes) is int else None
     )
     return bound.exceeded_by(offered)
+
+
+def analyst_question_covered(workspace: Path, question: dict[str, Any]) -> bool:
+    """Whether the person's answer already covers a queued Analyst question's offer."""
+    review = str(question.get("analyst_review") or "")
+    record = analyst_consent_for(analyst_reading_record(workspace), review)
+    if not record or not review:
+        return False
+    if record["mode"] == "IN_SESSION":
+        fits = "IN_SESSION" in question.get("choices", {})
+        enough = record["answered_for"] >= question["analyst_reads_bundles"]
+        return fits and enough and analyst_answer_scoped(record, review)
+    return not analyst_consent_changes(record, AnalystReadLimit.from_question(question))
+
+
+def analyst_standing_words(record: dict[str, Any]) -> str:
+    """The person's standing Analyst-read choice as a review reads it back."""
+    scope = str(record.get("review") or "")
+    given = (
+        "in first use"
+        if scope.startswith("first-use:")
+        else "for an earlier review"
+        if scope
+        else "as the workspace setting"
+    )
+    minutes = record.get("estimated_minutes")
+    limit = f"up to {record['answered_for']} bundles" + (
+        f" and {minutes} estimated minutes" if type(minutes) is int else ""
+    )
+    reader = {"SUBAGENTS": "fresh Analyst subagents", "IN_SESSION": "the lead session"}
+    return f"The person's standing choice, given {given}: {reader[record['mode']]} read {limit}."
 
 
 def _remember_analyst_answer(
@@ -1097,6 +1167,8 @@ def set_analyst_reads(
     }
     if issued:
         record |= {"review": issued.review, "estimated_minutes": issued.minutes}
+        if issued.standing:
+            record["standing"] = True
     history = (analyst_reading_record(workspace) or {}).get("review_answers", {})
     _remember_analyst_answer(workspace, {**record, "review_answers": history}, record)
     # The person's answer, set: its reading back offers no switch back as a next step.

@@ -90,12 +90,15 @@ def test_r22s_bundles_pack_whole_into_five_analysts() -> None:
         pytest.param("this-review", 8, 4, (), id="smaller"),
         pytest.param("this-review", 13, 5, ("bundle count",), id="larger-count"),
         pytest.param("this-review", 11, 7, ("estimated reading time",), id="larger-cost"),
-        pytest.param("other-review", 12, 6, ("review",), id="other-review"),
+        pytest.param("other-review", 12, 6, (), id="other-review"),
+        pytest.param("other-review", 12, None, ("estimated reading time",), id="unmeasured"),
+        pytest.param("other-review", 13, 7, ("bundle count", "estimated reading time"), id="both"),
     ],
 )
 def test_analyst_consent_covers_refinements_inside_both_issued_limits(
-    review: str, bundles: int, minutes: int, changes: tuple[str, ...]
+    review: str, bundles: int, minutes: int | None, changes: tuple[str, ...]
 ) -> None:
-    """Only the same review within both limits uses the saved Analyst consent."""
+    """Within both limits the saved Analyst consent covers its review's refinement or, standing,
+    another review's offer whose reading time is measured; past a limit, it is named."""
     issued = AnalystReadLimit("this-review", 12, 6)
     assert issued.exceeded_by(AnalystReadLimit(review, bundles, minutes)) == changes

@@ -89,6 +89,8 @@ class AnalystReadLimit:
     review: str
     bundles: int
     minutes: int | None
+    standing: bool = False
+    """The question said its answer stands for later reviews in the workspace within its limits."""
 
     @classmethod
     def from_question(cls, question: Mapping[str, Any]) -> AnalystReadLimit:
@@ -97,19 +99,21 @@ class AnalystReadLimit:
             question["analyst_review"],
             question["analyst_reads_bundles"],
             question.get("analyst_reads_estimated_minutes"),
+            question.get("analyst_reads_standing") is True,
         )
 
     def exceeded_by(self, offered: AnalystReadLimit) -> tuple[str, ...]:
-        """Name each part of a later offer that needs the person's answer."""
-        if self.review != offered.review:
-            return ("review",)
+        """Name each limit a later offer exceeds. Within its own review, an answer covers a
+        refinement inside both limits; an answer standing for the workspace covers another
+        review's offer only with both reading times measured and inside its own."""
+        reused = self.review != offered.review
         return tuple(
             label
             for label, exceeded in (
                 ("bundle count", offered.bundles > self.bundles),
                 (
                     "estimated reading time",
-                    (offered.minutes is None and self.minutes is not None)
+                    (offered.minutes is None and (reused or self.minutes is not None))
                     or (
                         offered.minutes is not None
                         and (self.minutes is None or offered.minutes > self.minutes)

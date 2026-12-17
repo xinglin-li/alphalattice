@@ -980,7 +980,17 @@ def test_only_a_person_turns_usage_reading_off_and_then_nothing_is_read(
     assert (question, words) in question_rows
     assert (other, None) in question_rows
     other_again = client.request({**other_offer, "analyst_reads_bytes": 300_001})
-    assert other_again["person_questions"][0]["analyst_reads_changes"] == ["review"]
+    # The answer stands for the workspace: another review within its limits asks nothing.
+    assert "person_questions" not in other_again and other_again["analyst_reads"] == "SUBAGENTS"
+    standing = other_again["standing_choice"]
+    assert standing.startswith("The person's standing choice, given for an earlier review"), (
+        standing
+    )
+    # Its question queued before the answer is covered too: the folder's read asks nothing.
+    queued = client.request(
+        {"operation": "ANALYST_READS", "bundle_directory": other_offer["bundle_directory"]}
+    )
+    assert "pending_analyst_reads" not in queued, queued
     reading = client.request({"operation": "ANALYST_READS"})
     assert (reading["analyst_reads"], reading["answered_for"]) == ("SUBAGENTS", 3)
     assert "pending_analyst_reads" not in reading

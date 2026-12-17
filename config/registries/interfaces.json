@@ -736,7 +736,7 @@
       "consumers": [
         "cli:analyst-reads set"
       ],
-      "description": "Relays the person's answer on who reads this review's Analyst bundles within the limits of the question they answered.",
+      "description": "Relays the person's answer on who reads a review's Analyst bundles; it stands for later reviews within the limits of the question they answered.",
       "implementations": [
         "alphalattice.control.product_host.composition.portfolio_research_operations:route_client"
       ],

@@ -174,7 +174,8 @@ def analyst_bundle_actions(
         )
         if outcome_of(kept) != "OK":
             return cast(dict[str, Any], chain.stop("analyst_reads", kept))
-        reads = {k: kept[k] for k in ("analyst_reads", "ask_now", "person_questions") if k in kept}
+        named = ("analyst_reads", "standing_choice", "ask_now", "person_questions")
+        reads = {k: kept[k] for k in named if k in kept}
     # The person's answer decides who reads; while it is asked, no Analyst starts.
     if "ask_now" in reads:
         action = "ASK_THE_PERSON_ONCE"

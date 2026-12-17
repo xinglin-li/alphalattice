@@ -668,10 +668,11 @@ def test_the_daily_yes_relayed_as_offered_outlives_the_first_use(
     assert str(saved["estimated_minutes"]) in asked[1]["words"]
     goal = live.operations.goals.first_use()
     if network_yes:
-        # This standalone collection shares the first-use session and goal, but not its road.
-        code, unrelated = _cli(live, *review)
-        assert code == 0 and unrelated.get("person_questions"), unrelated
-        assert unrelated["person_questions"][0]["analyst_reads_changes"] == ["review"]
+        # A later collection within the answer's limits reads it as the workspace's standing
+        # choice: nothing is asked, and its answer names the choice it read.
+        code, later = _cli(live, *review)
+        assert code == 0 and "person_questions" not in later, later
+        assert later["standing_choice"].startswith("The person's standing choice, given in first")
     from alphalattice.control.product_host.composition.roads import ROAD_STEP, RoadStepContext
 
     road_id = "first-use-review-road"

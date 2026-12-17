@@ -1821,16 +1821,19 @@ def test_a_book_review_runs_the_book_prepares_evidence_and_writes_each_analyst_b
         "review": {"operation": "EVIDENCE_CRO", "result_hash": "b" * 64}
     }
     offered = next(d for d in host.sent if d["operation"] == "ANALYST_READS")
-    bound = AnalystReadLimit(
+    bound = AnalystReadLimit(  # the issued question's limits: its answer stands within them
         f"bundles:{bundle_slot(offered['bundle_directory'])}",
         2,
         analyst_subagent_minutes(offered["analyst_reads_bytes"]),
+        standing=True,
     )
     set_analyst_reads(host.workspace, mode="SUBAGENTS", bundles=2, relayed_by=None, issued=bound)
-    for index in range(2):
+    for index in range(2):  # the answer stands for later reviews within its limits
         repeated = _chained_review(host, _review_args(tmp_path / f"repeat-{index}"))
-        assert repeated["next_action"] == "ASK_THE_PERSON_ONCE"
-        assert repeated["person_questions"][0]["analyst_reads_changes"] == ["review"]
+        assert repeated["next_action"] == "DISPATCH_ANALYSTS", repeated
+        assert "ask_now" not in repeated and repeated["analyst_reads"] == "SUBAGENTS"
+        said = repeated["standing_choice"]
+        assert said.startswith("The person's standing choice, given for an earlier review"), said
         assert repeated["evidence"]["prepared_task_id"] == "t-evidence"
         assert host.prepares == 1
     set_analyst_reads(host.workspace, mode="IN_SESSION", bundles=2, relayed_by=None)

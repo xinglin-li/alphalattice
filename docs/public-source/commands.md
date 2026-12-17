@@ -651,7 +651,7 @@ Runs an installed strategy's book from its controls, or reuses an identical save
 
 ### analyst-reads set
 
-Relays the person's answer on who reads this review's Analyst bundles within the limits of the question they answered.
+Relays the person's answer on who reads a review's Analyst bundles; it stands for later reviews within the limits of the question they answered.
 
 - Required `--bundles`, `--mode`.
 - Optional `--person-said`.

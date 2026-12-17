@@ -3139,7 +3139,7 @@
       "lower_layer": "The id is issued by a served Host's decision store when it offers the question, and the relay is checked against the agent session's binding; a unit test has neither."
     },
     "local_application.analyst_consent_covers_the_issued_review_bounds": {
-      "description": "An Analyst subagent answer covers its own review up to the bundle and estimated time limits shown in the issued question.",
+      "description": "An Analyst subagent answer stands for the workspace: any later review within the bundle and estimated time limits shown in the issued question uses it, and one past a limit names it.",
       "owner": "alphalattice.interface.local_application",
       "layer": "unit",
       "seconds": 1
@@ -4707,6 +4707,13 @@
       "layer": "integration",
       "seconds": 1,
       "lower_layer": "It reads the scrub cycle's own thread priority in the trust table holder, whose cases run the real file facts."
+    },
+    "product_host.analyst_reads_stand_for_the_workspace": {
+      "description": "An Analyst-read answer to a question that said it stands covers a later review within its limits; past a limit it asks once, an older answer covers only its own review.",
+      "owner": "alphalattice.control.product_host",
+      "layer": "integration",
+      "lower_layer": "It reads the Host composition's saved reading record, which the unit layer contract keeps out of unit tests.",
+      "seconds": 1
     },
     "product_host.backup_listing_read_creates_no_generation": {
       "description": "The live backup listing reads the held root and generations without adding a generation.",

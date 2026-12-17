@@ -467,7 +467,10 @@ class PortfolioOperationsSettings(_PortfolioOperationsCore):
                         ),
                         operation,
                     )
-                    if pending is not None:
+                    workspace = self.workspace_session.workspace
+                    if pending is not None and not (
+                        evidence_review_bundles.analyst_question_covered(workspace, pending[1])
+                    ):  # a queued offer the person's standing answer now covers asks nothing
                         qid, question = pending
                         reading["pending_analyst_reads"] = (
                             evidence_review_bundles.analyst_reads_offer(

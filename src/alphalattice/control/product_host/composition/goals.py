@@ -1735,26 +1735,26 @@ class GoalApplication:
             return answer
         from .committee import committee_daily  # lazy: a first use's open
         from .evidence_review_bundles import (  # lazy: first-use settings only
-            analyst_answer_for,
+            analyst_answer_scoped,
+            analyst_consent_changes,
+            analyst_consent_for,
             analyst_reading_record,
         )
 
-        latest = analyst_reading_record(self.workspace)
         asked_for = f"first-use:{answer['goal_id']}"
-        kept = (analyst_answer_for(latest, asked_for) or latest) if latest else None
+        kept = analyst_consent_for(analyst_reading_record(self.workspace), asked_for)
+        opening = AnalystReadLimit(asked_for, FIRST_USE_ANALYST_BUNDLES, FIRST_USE_ANALYST_MINUTES)
         return opened_goal(
             answer,
             declaration,
             daily_answered=first_use_answered(self.workspace, self.clock),
             analysts_answered=bool(
                 kept
-                and kept["answered_for"] == FIRST_USE_ANALYST_BUNDLES
                 and (
-                    kept["mode"] == "IN_SESSION"
-                    or (
-                        kept.get("review") == asked_for
-                        and kept.get("estimated_minutes") == FIRST_USE_ANALYST_MINUTES
-                    )
+                    kept["answered_for"] == FIRST_USE_ANALYST_BUNDLES
+                    and analyst_answer_scoped(kept, asked_for)
+                    if kept["mode"] == "IN_SESSION"
+                    else not analyst_consent_changes(kept, opening)
                 )
             ),
             committee_answered=committee_daily(self.workspace) is not None,
@@ -1765,8 +1765,9 @@ class GoalApplication:
     ) -> tuple[str, int] | None:
         """Use the first-use answer when it covers the prepared road's offer."""
         from .evidence_review_bundles import (  # lazy: a first-use road awaiting consent
-            analyst_answer_for,
+            analyst_answer_scoped,
             analyst_consent_changes,
+            analyst_consent_for,
             analyst_reading_record,
         )
 
@@ -1777,18 +1778,19 @@ class GoalApplication:
             or first_use_review_road(self.store.attributed(goal_id)) != road_id
         ):
             return None
-        latest = analyst_reading_record(self.workspace)
         scope = f"first-use:{goal_id}"
-        kept = (analyst_answer_for(latest, scope) or latest) if latest else None
+        kept = analyst_consent_for(analyst_reading_record(self.workspace), scope)
         if not kept:
             return None
         mode, count = kept["mode"], kept["answered_for"]
         if mode == "IN_SESSION":
-            return (mode, count) if count == FIRST_USE_ANALYST_BUNDLES else None
-        if kept.get("review") != scope or question.get("analyst_review") != f"road:{road_id}":
+            scoped = analyst_answer_scoped(kept, scope)
+            return (mode, count) if scoped and count == FIRST_USE_ANALYST_BUNDLES else None
+        if question.get("analyst_review") != f"road:{road_id}":
             return None
-        offered = AnalystReadLimit.from_question(question)
-        changes = analyst_consent_changes(kept, offered, str(goal_id))
+        # The first use's own road is the review its opening answer was given for.
+        offered = replace(AnalystReadLimit.from_question(question), review=scope)
+        changes = analyst_consent_changes(kept, offered)
         if not changes:
             return mode, count
         return None

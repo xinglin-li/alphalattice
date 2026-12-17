@@ -3245,7 +3245,7 @@
   "AGENT_ANSWER_SUBMIT": "Submits an agent's answer to its bundle; the Host accepts it or names each problem.",
   "AGENT_BUNDLE_PREPARE": "Writes or continues a specialist's complete bundle in its own directory; names its answer file.",
   "ANALYST_READS": "Shows how the lead reads a review's Analyst bundles, the person's standing answer, and the bundle count it covers.",
-  "ANALYST_READS_SET": "Relays the person's answer on who reads this review's Analyst bundles within the limits of the question they answered.",
+  "ANALYST_READS_SET": "Relays the person's answer on who reads a review's Analyst bundles; it stands for later reviews within the limits of the question they answered.",
   "CANCEL": "Requests cancellation of a Task, optionally against the Task version you read.",
   "COMMITTEE_DAILY_SET": "Sets, on the person's relayed answer, whether each daily update's published review convenes the committee; off, the PM gives its view and the committee convenes for a date only when the person asks.",
   "COMMITTEE_OPEN": "Opens the investment committee on a date's published positions, or reads the one open; offers each member's bundle, which `bundle prepare` writes into a new, empty or matching directory.",

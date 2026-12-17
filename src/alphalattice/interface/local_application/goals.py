@@ -149,6 +149,7 @@ def first_use_analyst_question() -> dict[str, Any]:
         "analyst_reads_bundles": FIRST_USE_ANALYST_BUNDLES,
         "analyst_reads_estimated_minutes": FIRST_USE_ANALYST_MINUTES,
         "first_use_analyst_question": True,
+        "analyst_reads_standing": True,  # its words say the answer stands within its limits
         "words": FIRST_USE_ANALYST_ASK,
         "words_zh": _ANALYST_ASK["zh-CN"].format(**_FIRST_USE_ANALYST_LIMITS),
     }

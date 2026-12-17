@@ -1987,6 +1987,92 @@ def test_the_daily_committee_is_the_persons_and_the_first_use_asks_it_once(
     assert reads.analyst_reads_answer(tmp_path, 2)["analyst_reads"] == "UNANSWERED"  # not its own
 
 
+_FIRST_USE_ANSWER = {"mode": "SUBAGENTS", "answered_for": 4, "estimated_minutes": 2}
+_STANDING = "The person's standing choice, given "
+
+
+@pytest.mark.proves("product_host.analyst_reads_stand_for_the_workspace")
+@pytest.mark.parametrize(
+    ("before", "bundles", "size", "changes", "reads", "standing"),
+    [
+        ("first-use", 3, 400_000, None, "SUBAGENTS", "in first use: fresh Analyst subagents"),
+        ("first-use", 5, 400_000, ["bundle count"], "SUBAGENTS", "in first use"),
+        ("first-use", 3, 800_000, ["estimated reading time"], "SUBAGENTS", "in first use"),
+        ("first-use", 3, None, ["estimated reading time"], "SUBAGENTS", "in first use"),
+        ("renewed", 5, 400_000, None, "SUBAGENTS", "for an earlier review: fresh Analyst"),
+        ("withdrawn", 2, 100_000, None, "IN_SESSION", "as the workspace setting: the lead"),
+        ("sealed-before", 3, 400_000, ["review"], "SUBAGENTS", None),
+        ("sealed-own-review", 3, 400_000, None, "SUBAGENTS", None),
+        ("sealed-in-session-before", 3, 100_000, ["review"], "IN_SESSION", None),
+        ("sealed-in-session-own-review", 3, 100_000, None, "IN_SESSION", None),
+    ],
+    ids=[
+        "within-limits",
+        "past-bundle-count",
+        "past-reading-time",
+        "unmeasured",
+        "renewed-past-a-limit",
+        "withdrawn",
+        "sealed-before",
+        "sealed-own-review",
+        "sealed-in-session-before",
+        "sealed-in-session-own-review",
+    ],
+)
+def test_a_later_review_reads_the_standing_analyst_answer_within_its_limits(
+    tmp_path: Path,
+    before: str,
+    bundles: int,
+    size: int | None,
+    changes: list[str] | None,
+    reads: str,
+    standing: str | None,
+) -> None:
+    """A standing Analyst-read answer covers a later review within its measured limits, and
+    past one it asks once, naming it."""
+    from alphalattice.control.product_host.composition import evidence_review_bundles as kept
+    from alphalattice.interface.local_application.questions import AnalystReadLimit
+
+    opening, daily = f"first-use:{UUID(int=5)}", str(tmp_path / "daily-review")
+    own = f"bundles:{committee.bundle_slot(daily)}"
+    if before.startswith("sealed"):  # the earlier format: answered for one review, no standing
+        sealed = {"schema": "review-analyst-reads", "version": 1, "relayed_by": "c:s-1"}
+        earlier = before in {"sealed-before", "sealed-in-session-before"}
+        sealed |= _FIRST_USE_ANSWER | {"review": opening if earlier else own}
+        if "in-session" in before:
+            sealed["mode"] = "IN_SESSION"
+        sealed["review_answers"] = {sealed["review"]: dict(sealed)}
+        (tmp_path / kept.ANALYST_READS_PATH).parent.mkdir(parents=True)
+        (tmp_path / kept.ANALYST_READS_PATH).write_text(json.dumps(sealed), encoding="utf-8")
+    else:
+        question = {"analyst_review": opening, "analyst_reads_bundles": 4}
+        question |= {"analyst_reads_estimated_minutes": 2, "analyst_reads_standing": True}
+        limit = AnalystReadLimit.from_question(question)  # as the first-use question issues it
+        kept.set_analyst_reads(tmp_path, mode="SUBAGENTS", bundles=4, relayed_by="c", issued=limit)
+    if before == "renewed":  # the person says yes to a renewal past the bundle count
+        renewal = kept.analyst_reads_answer(
+            tmp_path, 5, bundle_bytes=400_000, bundle_directory=str(tmp_path / "earlier")
+        )["person_questions"][0]
+        assert renewal["analyst_reads_standing"] is True, renewal
+        assert "stands for later reviews" in renewal["words"], renewal["words"]
+        issued = AnalystReadLimit.from_question(renewal)
+        kept.set_analyst_reads(tmp_path, mode="SUBAGENTS", bundles=5, relayed_by="c", issued=issued)
+    if before == "withdrawn":  # the person turns it through its setting
+        kept.set_analyst_reads(tmp_path, mode="IN_SESSION", bundles=2, relayed_by="c:s-1")
+    answer = kept.analyst_reads_answer(tmp_path, bundles, bundle_bytes=size, bundle_directory=daily)
+    assert answer["analyst_reads"] == reads, answer
+    if changes is None:
+        assert "ask_now" not in answer and "person_questions" not in answer, answer
+    else:
+        (asked,) = answer["person_questions"]  # once, naming the limit the offer passes
+        assert asked["analyst_reads_changes"] == changes, asked
+        assert not kept.analyst_question_covered(tmp_path, asked)  # the folder's read asks it
+    if standing is None:  # an answer for one review is no standing choice
+        assert "standing_choice" not in answer, answer
+    else:
+        assert answer["standing_choice"].startswith(_STANDING + standing), answer
+
+
 def test_a_silent_member_reads_not_addressed_when_the_time_boxes_end(
     tmp_path: Path, readback: dict[str, Any], monkeypatch: pytest.MonkeyPatch
 ) -> None:

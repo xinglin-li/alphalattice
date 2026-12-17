@@ -11163,6 +11163,12 @@
     "kind": "array",
     "required": false,
     "meaning": "With `ask_now`: the registered question `review.analyst_reads`, the bundle set size, estimated minutes and the offered choices."
+   },
+   {
+    "name": "standing_choice",
+    "kind": "string",
+    "required": false,
+    "meaning": "When a review reads the person's standing answer: the choice it read, in words, with where it was given and its bundle and estimated-minute limits. An answer stands for the workspace when its question said so, or when the person set it; an offer past a limit, or with an unmeasured reading time, asks once, naming what it exceeds. An answer given for one review is no standing choice."
    }
   ]
  },

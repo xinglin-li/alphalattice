@@ -269,9 +269,9 @@ command per step, each answer names its next action, and `first_use.setup` names
 anything this session's setup still lacks, with its way on. Tell the person the
 delegated steps in `before_first_use`. Send the returned `ask_now` prompts for daily
 network access, Analyst reading and the daily committee in one native question call.
-The Analyst subagent choice covers that review within both limits shown: its bundle count
-and estimated reading time. Ask again when the Host names a different review or a limit
-the prepared offer exceeds.
+The Analyst subagent choice stands for the workspace within both limits shown: its bundle
+count and estimated reading time. A later review, a Daily's included, reads it and names it
+as `standing_choice`; ask again only when the Host names a limit the prepared offer exceeds.
 Use each answer's own offered relay, including no, with the person's exact words.
 At `RELAY_FIRST_USE_ANSWERS`, use that opening ask and resume with the offered command.
 On each step whose answer carries `network_use`, say its `words` in one line. A relayed
