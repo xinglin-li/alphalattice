@@ -46,10 +46,19 @@ ROLLOUT_RECORDS = {
     "compacted",
 }
 WIRE_FIELDS = {"request", "request_body", "raw_request", "body_ref", "http_request"}
+RUN_NOT_OWNED = "native_leg.run_not_owned: name an active run from tools/run_dir.py"
 
 
 class CaptureError(ValueError):
     """A named refusal safe to report without a body, credentials or provider response."""
+
+
+def workshop_run_root(path: Path) -> Path:
+    """Find run-artifacts through the workshop marker above a checkout or source file."""
+    for parent in path.resolve().parents:
+        if (parent / "tools/container-roots.json").is_file():
+            return parent / "run-artifacts"
+    raise SystemExit(RUN_NOT_OWNED)
 
 
 def owned_folder(run: Path, name: str, run_root: Path) -> Path:
@@ -62,7 +71,7 @@ def owned_folder(run: Path, name: str, run_root: Path) -> Path:
         and "State: active" in readme.read_text("utf-8")
         and (not out.exists() or out.resolve() == out.absolute())
     ):
-        raise SystemExit("native_leg.run_not_owned: name an active run from tools/run_dir.py")
+        raise SystemExit(RUN_NOT_OWNED)
     return out
 
 
@@ -81,17 +90,10 @@ def requests_directory(run: Path) -> Path:
 def admit_paid_replay(run: Path, session: str, *, run_root: Path | None = None) -> None:
     """Bind a paid request to the capture named by a native launch manifest."""
     run = run.absolute()
-    if run_root is None:
-        run_root = next(
-            (
-                parent / "run-artifacts"
-                for parent in Path(__file__).resolve().parents
-                if (parent / "tools/container-roots.json").is_file()
-            ),
-            None,
-        )
     try:
-        if run_root is None or run == run_root:
+        if run_root is None:
+            run_root = workshop_run_root(Path(__file__))
+        if run == run_root:
             raise ValueError
         owned_folder(run, "requests", run_root)
         leg = json.loads(_inside(run, "leg.json").read_bytes())
