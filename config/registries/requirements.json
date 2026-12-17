@@ -3996,6 +3996,13 @@
       "layer": "integration",
       "seconds": 5
     },
+    "pipeline.a_card_records_its_visible_changes": {
+      "description": "A card that changes a shipped answer, CLI contract, skill source or role card carries its own release note with the updated guides or an explicit no-guide statement.",
+      "owner": "devtools.pipeline",
+      "layer": "integration",
+      "seconds": 2,
+      "lower_layer": "The gate binds changed paths and the card fragment to the same committed Git diff."
+    },
     "pipeline.a_change_that_would_conflict_with_develop_is_refused_at_commit": {
       "description": "If a change that conflicts with develop passed the commit, the merge queue would refuse it only after review; the commit refuses it at once by name, as the harness's commit does with main.",
       "owner": "devtools.pipeline",
@@ -4033,6 +4040,13 @@
       "layer": "integration",
       "lower_layer": "It proves the shipped AGENTS.md's own bytes, a checkout file the unit layer contract refuses to open outside a temporary directory.",
       "seconds": 1
+    },
+    "pipeline.agent_guide_stamps_cover_project_release": {
+      "description": "A stamped shipped agent guide is checked against at least the current project version.",
+      "owner": "devtools.pipeline",
+      "layer": "integration",
+      "seconds": 2,
+      "lower_layer": "The check reads the shipped guide files for both agent hosts against the tracked project version."
     },
     "pipeline.code_health_reports_every_row": {
       "description": "The daily code-health report reads sizes, boundaries, growers, dead code, dependencies and complexity from the tree, reuses an unchanged tree's rows, and reads a failed row as unmeasured, never zero.",

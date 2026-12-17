@@ -80,6 +80,7 @@ RULES = [
         "rule": "PRIVATE_RECORD",
         "kind": "PRIVATE",
         "patterns": [
+            "changes/**",
             "product-design/**",
             "implemented-plans/**",
             "experience/**",
