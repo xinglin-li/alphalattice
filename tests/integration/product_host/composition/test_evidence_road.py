@@ -2785,6 +2785,7 @@ def test_a_dates_question_is_read_with_its_positions_never_kept_in_its_checkpoin
     [
         "inside",
         "recorded-whole-at-its-old-place",
+        "recorded-outside",
         "outside",
         "the-workspace-itself",
         "linked-outside",
@@ -2804,8 +2805,9 @@ def test_a_road_records_its_folders_inside_its_workspace_and_reads_them_where_it
         assert refused["failure_code"] == "road.folder_outside_workspace", refused
         assert roads.ledger.unended() == [] and not host.briefed
         return
-    if given in {"linked-outside", "held-at-its-old-place"}:  # as a copied workspace holds them
-        given_in = {"strategy_package_id": "BAL", "bundle_directory": "review"}
+    if given in {"linked-outside", "held-at-its-old-place", "recorded-outside"}:
+        stored = str(elsewhere / "review") if given == "recorded-outside" else "review"
+        given_in = {"strategy_package_id": "BAL", "bundle_directory": stored}
         road = roads.ledger.approve(
             spec, given_in | {"book_task_id": host.book}, caller="EXTERNAL_AUTOMATION",
             wake=None, requester={}, advancing=given == "linked-outside",
@@ -2816,15 +2818,16 @@ def test_a_road_records_its_folders_inside_its_workspace_and_reads_them_where_it
             assert roads.given(road, {"update_task_id": host.update}) is None
             host.states[host.update] = "SUCCEEDED"
             roads.task_moved(host.update)
-        else:  # held at briefs, its bundles briefed at the workspace's old place
-            bundles = [{"unit": "u01", "bundle_directory": str(old / "analyst-u01")}]
+        else:  # an older road held absolute bundle paths at its briefs checkpoint
+            folder = elsewhere / "review" if given == "recorded-outside" else old
+            bundles = [{"unit": "u01", "bundle_directory": str(folder / "analyst-u01")}]
             refs = {"analyst_bundles": bundles, "answer_folders": [bundles[0]["bundle_directory"]]}
             roads.ledger.checkpoint(
-                road, "JUDGEMENT", "briefs", refs | {"analyst_collection": str(old)}
+                road, "JUDGEMENT", "briefs", refs | {"analyst_collection": str(folder)}
             )
         answer = _ran(roads, road, None)
         assert answer["failure_code"] == "road.folder_outside_workspace", answer
-        if given == "held-at-its-old-place":  # nothing handed out; its cancel starts it again
+        if given != "linked-outside":
             assert "checkpoint" not in answer and answer["next_requests"] == {
                 "cancel": {"operation": "ROAD_CANCEL", "road_id": road}
             }
