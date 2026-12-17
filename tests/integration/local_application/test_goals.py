@@ -25,8 +25,10 @@ from alphalattice.capabilities.domain_contracts import project_layout, spawn
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
 from alphalattice.control.product_host.composition import goals as composition
 from alphalattice.control.product_host.composition.goals import GoalApplication
+from alphalattice.control.product_host.composition.roads import UpdateRoad
 from alphalattice.control.product_host.publication.goals import GoalStore, session_work_declaration
 from alphalattice.interface.local_application.activity import ExternalActivityEventDocument
+from alphalattice.interface.local_application.answers import declaration_problem
 from alphalattice.interface.local_application.cli_contract import RequestProvenance
 from alphalattice.interface.local_application.failure_codes import located_failure
 from alphalattice.interface.local_application.goals import (
@@ -162,6 +164,11 @@ def test_an_achieved_first_use_without_a_declared_slot_still_delivers(goal_app):
     opened = app.operate(Request(operation="GOAL_OPEN", goal_declaration=declaration), "HUMAN")
     _attach(app, opened)
     goal = app.store.head(UUID(str(opened["goal_id"])))
+    road_id = str(UUID(int=19))
+    app.store.attribute(goal.goal_id, {"review_road": road_id})
+    app.roads = lambda: SimpleNamespace(
+        update_road=lambda *_, **_kw: UpdateRoad(road_id, "ENDED", "REVIEW_PUBLISHED")
+    )
     assert 'deliverable_id: "result"' in completion_template(goal)
     bare = GoalSubmission.model_validate(
         _submission(
@@ -2626,7 +2633,6 @@ def test_one_bound_offer_selects_the_inline_refs_and_reuses_recovery_reads(goal_
             return exported
         return answer
 
-    app.read = read
     app.attribute(
         app.store.head(goal_id),
         Request(operation="RESEARCH_UPDATE_RUN", update_plan_hash=fixture_digest("d")),
@@ -2640,7 +2646,20 @@ def test_one_bound_offer_selects_the_inline_refs_and_reuses_recovery_reads(goal_
             caller,
         )
 
+    road_id = str(UUID(int=19))
+    app.store.attribute(goal_id, {"review_road": road_id})
+    open_road = UpdateRoad(road_id, None)
+    active = open_road
+    app.roads = lambda: SimpleNamespace(update_road=lambda *_, **_kw: active)
     show = Request(operation="GOAL_SHOW", goal_id=goal_id)
+    before = app.operate(show, caller)
+    assert before.get("next_action") == "RUN_THE_ROAD"
+    assert declaration_problem("GOAL_SHOW", before) is None
+    assert not {"submit", "complete"} & before["next_requests"].keys()
+    assert before["next_requests"]["review"] == {"operation": "ROAD_RUN", "road_id": road_id}
+    published_road = UpdateRoad(road_id, "ENDED", "REVIEW_PUBLISHED")
+    active = published_road
+    app.read = read
     calls.clear()
     offered = app.operate(show, caller)["next_requests"]
     assert calls == [("RESEARCH_UPDATE_READBACK", caller)]
@@ -2667,6 +2686,14 @@ def test_one_bound_offer_selects_the_inline_refs_and_reuses_recovery_reads(goal_
     submission = request["goal_submission"]
     submission.update(outcome="NOT_ACHIEVED", summary="Fixture")
     submission["criteria"][0].update(answer="NOT_ASSESSED", note="Fixture")
+
+    active = open_road
+    denied = send(request)
+    assert denied["status"] == "REFUSED", denied
+    assert denied["failure_code"] == "goal.first_use_review_pending"
+    assert denied["next_requests"]["review"]["road_id"] == road_id
+    assert app.store.head(goal_id).state == "OPEN"
+    active = published_road
 
     if repair:
         submission["references"] = []

@@ -1822,15 +1822,170 @@ _CALLER = "EXTERNAL_AUTOMATION"
 
 
 @pytest.mark.proves("product_host.a_roads_end_offers_its_goals_completion_whole")
+@pytest.mark.parametrize(
+    ("operation", "road_state", "inside"),
+    [
+        pytest.param("readback", "OPEN", False, id="held-readback"),
+        pytest.param("readback", None, False, id="unheld-readback"),
+        pytest.param("readback", "CANCELLED", False, id="ended-readback"),
+        pytest.param("readback", "REVIEW_PUBLISHED", False, id="published-readback"),
+        pytest.param("prepare", "OPEN", False, id="held-prepare"),
+        pytest.param("prepare", "OPEN", True, id="holders-own-prepare"),
+        pytest.param("prepare", None, False, id="unheld-prepare"),
+        pytest.param("prepare", "REVIEW_PUBLISHED", False, id="ended-prepare"),
+        pytest.param("export", "OPEN", False, id="open-road-export"),
+        pytest.param("export", "CANCELLED", False, id="cancelled-road-export"),
+        pytest.param("export", "REVIEW_PUBLISHED", False, id="published-road-export"),
+        pytest.param("export", None, False, id="no-road-export"),
+    ],
+)
+def test_the_update_follows_the_recorded_road(
+    readback: dict[str, Any],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    operation: str,
+    road_state: str | None,
+    inside: bool,
+) -> None:
+    """Replay the first-use update, preparation and export against its handoff and end."""
+    from alphalattice.control.product_host.composition.evidence_road import EVIDENCE_REVIEW
+    from alphalattice.control.product_host.composition.roads import RoadLedger
+    from alphalattice.foundation.data_layer import create_data_root
+    from alphalattice.foundation.data_layer.log import HostLog
+
+    store, _ = _floor(tmp_path, readback)
+    first = store.head(UUID(int=7))
+    assert first is not None
+    first = first.model_copy(
+        update={"declaration": first.declaration.model_copy(update={"kind": "FIRST_USE"})}
+    )
+    store.attribute(first.goal_id, {"operation": "RESEARCH_UPDATE_RUN", "task_id": TASK})
+    root = tmp_path / "road-log"
+    create_data_root(root)
+    with HostLog.open(root) as log:
+        ledger = RoadLedger("workspace", log=lambda: log)
+        road = None
+        if road_state is not None:
+            inputs = {"book_task_id": str(UUID(int=19))}
+            road = ledger.approve(EVIDENCE_REVIEW, inputs, caller=_CALLER, wake=None, requester={})
+            store.attribute(first.goal_id, {"review_road": road})
+            ledger.amended(road, {**inputs, "update_task_id": TASK})
+            if road_state == "REVIEW_PUBLISHED":
+                ledger.ended(road, "ENDED", {"status": "REVIEW_PUBLISHED"})
+            elif road_state is not None and road_state != "OPEN":
+                ledger.ended(road, road_state)
+        run = {"operation": "ROAD_RUN", "road_id": road}
+        app = SimpleNamespace(
+            roads=SimpleNamespace(ledger=ledger),
+            review=None,
+            dispatcher=SimpleNamespace(clock=lambda: NOW),
+            goals=SimpleNamespace(
+                store=store,
+                first_use=lambda: first,
+                attributed_goal=lambda _: None,
+                roads=lambda: ledger,
+            ),
+            _date_risk=lambda *_: {},
+        )
+
+        def completion_view(goal, caller, *, delivery_task):
+            hold = GoalApplication._review_completion_hold(app.goals, goal, delivery_task)
+            return None if hold else {"next_requests": {}}
+
+        app.goals.completion_view = completion_view
+        _assert_update_road_answer(operation, road_state, inside, app, readback, run, monkeypatch)
+
+
+def _assert_update_road_answer(
+    operation: str,
+    road_state: str | None,
+    inside: bool,
+    app: Any,
+    readback: dict[str, Any],
+    run: dict[str, Any],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Observe the Host's routing and completion at the delivery and acquisition seams."""
+    from alphalattice.control.product_host.composition import research_delivery
+    from alphalattice.control.product_host.composition.evidence_review_application import (
+        ReviewOutcome,
+    )
+    from alphalattice.control.product_host.composition.roads import ROAD_STEP, RoadStepContext
+
+    host = PortfolioResearchOperations
+    selector = readback["review_selector"]
+    if operation == "readback":
+        result = host._positions(app, dict(readback), "HUMAN")["next_requests"]
+        if road_state == "OPEN":
+            assert result == {"review": run}
+        else:
+            assert result["review"] == {"operation": "EVIDENCE_CRO", **selector}
+            assert result["evidence_preview"] == {"operation": "EVIDENCE_PREVIEW", **selector}
+        return
+    if operation == "prepare":
+        scope = ROAD_STEP.set(RoadStepContext(run["road_id"], None) if inside else None)
+        try:
+            if inside:
+                requests = host._positions(app, dict(readback), _CALLER)["next_requests"]
+                assert requests.get("evidence_preview") == {
+                    "operation": "EVIDENCE_PREVIEW",
+                    **selector,
+                }
+                selector = {key: requests["evidence_preview"][key] for key in selector}
+            app.review = SimpleNamespace(
+                refresh_evidence=lambda **_: ReviewOutcome("ADMITTED", "The source was admitted.")
+            )
+            result = review_operations.execute(
+                app,
+                Request(operation="EVIDENCE_PREPARE", **selector),
+                caller=_CALLER,
+                read_files=None,
+                agent_run=None,
+                accepted_bundle=None,
+            )
+        finally:
+            ROAD_STEP.reset(scope)
+        if road_state == "OPEN" and not inside:
+            assert result.get("status") == "REFUSED", result
+            assert result["failure_code"] == "road.update_held"
+            assert result["next_requests"] == {"holding_road": run}
+        else:
+            assert result["disposition"] == "ADMITTED"
+        return
+    app._file_floor = lambda *_: None
+    app._read_review_update = lambda *_: dict(readback)
+    app._positions = lambda body, **_: body
+    app.data_issues = SimpleNamespace(rule_decisions=lambda **_: {})
+    exported = {"status": "EXPORTED"}
+    monkeypatch.setattr(research_delivery, "export_update_delivery", lambda **_: exported)
+    request = Request(operation="EXPERIMENT_DELIVERY_EXPORT", **selector)
+    result = host._delivery_export(app, request, _CALLER)
+    if road_state == "REVIEW_PUBLISHED":
+        assert result["next_action"] == "COMPLETE_THE_FIRST_USE_GOAL"
+        assert result["next_requests"]["goal"]["goal_id"] == str(UUID(int=7))
+    else:
+        assert result == exported
+
+
+@pytest.mark.proves("product_host.a_roads_end_offers_its_goals_completion_whole")
 @pytest.mark.parametrize("enabled", [False, True])
 def test_the_daily_committee_is_the_persons_and_the_first_use_asks_it_once(
     tmp_path: Path, readback: dict[str, Any], enabled: bool
 ) -> None:
     """The first use asks at opening. Daily readback keeps the choice the person relayed."""
     from alphalattice.control.product_host.composition.committee_words import DAILY_ASK
+    from alphalattice.control.product_host.composition.roads import UpdateRoad
 
     store, now = _floor(tmp_path, readback)
     first = store.head(UUID(int=7))
+    assert first is not None
+    first = first.model_copy(
+        update={"declaration": first.declaration.model_copy(update={"kind": "FIRST_USE"})}
+    )
+    road_id = str(UUID(int=19))
+    roads = SimpleNamespace(
+        update_road=lambda *_args, **_keywords: UpdateRoad(road_id, "ENDED", "REVIEW_PUBLISHED")
+    )
     complete = {"operation": "GOAL_SUBMIT", "goal_id": str(first.goal_id), "goal_submission": {}}
     shown: list[tuple[str, str, str]] = []
 
@@ -1838,11 +1993,23 @@ def test_the_daily_committee_is_the_persons_and_the_first_use_asks_it_once(
         shown.append((request.operation, str(request.goal_id), caller))
         return {"next_requests": {"show": {}, "complete": complete}}
 
+    def completion_view(goal, caller, *, delivery_task):
+        hold = GoalApplication._review_completion_hold(goals, goal, delivery_task)
+        if hold:
+            return None
+        return goals.operate(Request(operation="GOAL_SHOW", goal_id=goal.goal_id), caller)
+
     goals = SimpleNamespace(
-        store=store, first_use=lambda: first, attributed_goal=lambda _: None, operate=operate
+        store=store,
+        first_use=lambda: first,
+        attributed_goal=lambda _: None,
+        operate=operate,
+        roads=lambda: roads,
+        completion_view=completion_view,
     )
-    assert committee.delivery_completed(goals, TASK, {}, _CALLER) == {}  # not its date
+    assert committee.delivery_completed(goals, TASK, {}, _CALLER) == {}
     store.attribute(first.goal_id, {"operation": "RESEARCH_UPDATE_RUN", "task_id": TASK})
+    store.attribute(first.goal_id, {"review_road": road_id})
     asked = committee.delivery_completed(goals, TASK, {"status": "EXPORTED"}, _CALLER)
     assert "ask_now" not in asked and "person_questions" not in asked
     from alphalattice.interface.local_application.goals import relayed_decision
@@ -1906,6 +2073,7 @@ def test_the_daily_committee_is_the_persons_and_the_first_use_asks_it_once(
             file_floor=lambda: None,
             caller=caller,
             workspace=tmp_path,
+            roads=roads,
         )
 
     assert "human" in str(setting("EXTERNAL_AUTOMATION")["failure_code"])
@@ -1922,6 +2090,9 @@ def test_the_daily_committee_is_the_persons_and_the_first_use_asks_it_once(
     assert [q["words"] for q in opening["person_questions"] if q["code"] == "committee.daily"] == [
         DAILY_ASK
     ]
+    before_review = setting("HUMAN")
+    assert "goal" not in before_review["next_requests"]
+    store.attribute(UUID(goal_id), {"review_road": road_id})
     answered = setting("HUMAN")
     assert answered["committee_daily"] == ("ON" if enabled else "OFF")
     assert answered["next_action"] == "COMPLETE_THE_FIRST_USE_GOAL"
@@ -2728,7 +2899,8 @@ def test_a_dates_delivery_carries_the_closed_floor_as_its_commentary(
         setattr(app, name, partial(getattr(host, name), app))
     names = (publication.get("publication_hash"), publication["content_hash"])
     assert names[0] == request.update_publication_hash and names[1] != names[0]
-    with patch.object(committee, "delivery_completed", lambda _g, _t, answer, _c: answer):
+    app.roads = SimpleNamespace(ledger=None)
+    with patch.object(committee, "delivery_completed", lambda _g, _t, answer, _c, **_: answer):
         exports = [
             host._delivery_export(app, replace(request, update_publication_hash=name), "HUMAN")
             for name in names
@@ -2798,7 +2970,7 @@ def test_a_dates_delivery_carries_the_closed_floor_as_its_commentary(
             "review_standing",
             return_value={"status": "REVIEWED", "review_publication_hash": review_hash},
         ),
-        patch.object(committee, "delivery_completed", lambda _g, _t, answer, _c: answer),
+        patch.object(committee, "delivery_completed", lambda _g, _t, answer, _c, **_: answer),
     ):
         report = host._delivery_export(
             app, replace(request, review_publication_hash=review_hash), "HUMAN"

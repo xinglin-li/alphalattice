@@ -12,6 +12,8 @@
 "road.caller_step_owed": {"owner": "product_host", "category": "FAILED_PRECONDITION", "classification_note": "The road waits on the caller's own step at the checkpoint it names; send the owed steps, then run it."},
 "road.version_retired": {"owner": "product_host", "category": "FAILED_PRECONDITION", "classification_note": "Approve the road again on the registered version; its finished steps are reused."},
 "road.briefs_holder_ended": {"owner": "product_host", "category": "FAILED_PRECONDITION", "classification_note": "The road that briefed a date's carried book findings is no longer open; the person decides whether the update's review starts again."},
+"goal.first_use_review_pending": {"owner": "product_host", "category": "FAILED_PRECONDITION", "classification_note": "The first-use goal requires its recorded review road to publish."},
+"road.update_held": {"owner": "product_host", "category": "FAILED_PRECONDITION", "classification_note": "An open road holds this update. Continue from its offered run."},
 "road.folder_outside_workspace": {"owner": "product_host", "category": "INVALID_ARGUMENT", "classification_note": "A road folder lies outside the workspace the road reviews; name one inside it."},
 "road.step_stopped": {"owner": "product_host", "category": "FAILED_PRECONDITION", "classification_note": "A step's request stopped without a code; read the step's answer and run the road again."},
 "road.no_answer": {"owner": "product_host", "category": "FAILED_PRECONDITION", "classification_note": "Every step went on and none answered; the road's registration is incomplete."},

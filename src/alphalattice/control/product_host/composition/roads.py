@@ -395,6 +395,24 @@ class RoadState:
     """The references of its latest checkpoint, decided or not."""
 
 
+@dataclass(frozen=True, slots=True)
+class UpdateRoad:
+    """A road's recorded hold on an update and the outcome that ended it."""
+
+    road_id: str
+    ended: str | None
+    end_status: str | None = None
+
+    @property
+    def review_published(self) -> bool:
+        """The successful end's checkpoint records publication."""
+        return self.ended == "ENDED" and self.end_status == "REVIEW_PUBLISHED"
+
+    def run_request(self) -> dict[str, str]:
+        """Continue the recorded road."""
+        return {"operation": "ROAD_RUN", "road_id": self.road_id}
+
+
 class RoadLedger:
     """The road events in the Host's log, read back by the road's id."""
 
@@ -616,6 +634,53 @@ class RoadLedger:
             advancing=state.get("advancing", False),
             kept=state.get("kept", {}),
             last=state.get("last", {}),
+        )
+
+    def update_road(self, task: str | None, *, road_id: str | None = None) -> UpdateRoad | None:
+        """Read a given update and its road's end together, preferring an open holder.
+
+        A named road restricts the read to that road's latest approval. A named Task
+        restricts the read to the update in that approval's inputs.
+        """
+        rows = self._log().read(
+            """
+            SELECT approval.subject_id, json_extract(ended.attrs, '$.outcome'),
+                json_extract(final.text, '$.status')
+            FROM event approval
+            JOIN event_text given ON given.seq = approval.seq
+            LEFT JOIN event ended
+                ON ended.workspace_id = approval.workspace_id
+                AND ended.subject_kind = approval.subject_kind
+                AND ended.subject_id = approval.subject_id AND ended.type = 'road.ended'
+            LEFT JOIN event_text final ON final.seq = ended.seq
+            WHERE approval.workspace_id = ? AND approval.subject_kind = ?
+                AND approval.type = 'road.approved'
+                AND (? IS NULL OR approval.subject_id = ?)
+                AND json_extract(given.text, '$.inputs.update_task_id') IS NOT NULL
+                AND (? IS NULL OR json_extract(given.text, '$.inputs.update_task_id') = ?)
+                AND NOT EXISTS (
+                    SELECT 1 FROM event newer
+                    WHERE newer.workspace_id = approval.workspace_id
+                        AND newer.subject_kind = approval.subject_kind
+                        AND newer.subject_id = approval.subject_id
+                        AND newer.type = approval.type AND newer.seq > approval.seq
+                )
+            ORDER BY ended.seq IS NOT NULL, approval.seq DESC, ended.seq DESC LIMIT 1
+            """,
+            (self.workspace_id, _SUBJECT, road_id, road_id, task, task),
+        )
+        return UpdateRoad(*rows[0]) if rows else None
+
+    def outside_update_holder(self, task: str) -> UpdateRoad | None:
+        """The open holder, when the caller is outside that road's own step."""
+        road = self.update_road(task)
+        step = ROAD_STEP.get()
+        return (
+            road
+            if road is not None
+            and road.ended is None
+            and (step is None or step.road_id != road.road_id)
+            else None
         )
 
     def located(self, road: str, folder: str) -> str | None:

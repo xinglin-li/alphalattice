@@ -148,7 +148,7 @@ TURN_IN: Final = (
 )
 """A specialist's words once it passed: it has nothing to add, so its part ends with no wait."""
 
-COMPLETE_FIRST_USE: Final = "The first use's road ends here: complete its goal."
+COMPLETE_FIRST_USE: Final = "The first use's review is published. Complete its goal."
 """What the first use's last answer says while its goal stands open."""
 
 COMPLETE_DATE: Final = (

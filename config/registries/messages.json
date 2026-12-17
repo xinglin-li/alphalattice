@@ -216,6 +216,14 @@
       "owner": "alphalattice.control.product_host", "kind": "MESSAGE", "arguments": [],
       "words": {"en": "The road needs an input this request does not give; `road propose` lists the inputs it binds.", "zh-CN": "该路线需要本请求未提供的输入；`road propose` 会列出它绑定的输入。"}
     },
+    "goal.first_use_review_pending": {
+      "owner": "alphalattice.control.product_host", "kind": "MESSAGE", "arguments": [],
+      "words": {"en": "Complete first use after its review road publishes the review. If this answer offers a road, continue it first.", "zh-CN": "请在初次使用的审查路线发布审查结果后完成目标。如果答复提供了路线，请先继续该路线。"}
+    },
+    "road.update_held": {
+      "owner": "alphalattice.control.product_host", "kind": "MESSAGE", "arguments": [],
+      "words": {"en": "An open review road holds this update. Continue from the offered `holding_road` request.", "zh-CN": "此更新已有一条尚未结束的审查路线。请使用答复中的 `holding_road` 请求继续。"}
+    },
     "road.no_answer": {
       "owner": "alphalattice.control.product_host", "kind": "MESSAGE", "arguments": [],
       "words": {"en": "The road's steps all ran without an answer to stop at. Run the road again; tell your lead if it repeats.", "zh-CN": "路线的各步骤都已运行，但没有可停下的答复。请再次运行路线；若再次出现，请告知你的负责人。"}

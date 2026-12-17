@@ -16,7 +16,7 @@ from functools import partial
 from pathlib import Path
 from secrets import token_hex
 from time import monotonic
-from typing import Any, Self
+from typing import TYPE_CHECKING, Any, Self
 from uuid import UUID, uuid5
 
 import yaml  # type: ignore[import-untyped]
@@ -39,6 +39,7 @@ from alphalattice.control.data_platform.data_decision_rule import attach as atta
 from alphalattice.control.product_host.composition.first_use_road import (
     daily_road,
     first_use_command,
+    first_use_update_road,
     undated,
 )
 from alphalattice.control.product_host.composition.goal_check import (
@@ -538,6 +539,13 @@ _SESSION_GOAL_OPERATIONS = frozenset(
 write without its hash applies to the goal's current revision."""
 
 
+if TYPE_CHECKING:
+    from .roads import RoadLedger
+
+
+_FIRST_USE_REVIEW_PENDING = "goal.first_use_review_pending"
+
+
 class GoalApplication:
     """The goal ledger's owner: its operations, its record and its check (LAWS OP13)."""
 
@@ -551,11 +559,13 @@ class GoalApplication:
         *,
         workspace: Path,
         preparation_completed: Callable[[], bool] = lambda: False,
+        roads: Callable[[], RoadLedger] | None = None,
     ) -> None:
         """Bind the store, clock, owners' reader, Task facts; handoffs name `workspace`."""
         self.store, self.clock, self.read = store, clock, read
         self.admitted_at, self.task_facts = admitted_at, task_facts
         self.workspace, self.preparation_completed = workspace, preparation_completed
+        self.roads = roads
         self.profile: Callable[[Goal], dict[str, Any]] = lambda _: {
             "status": "REFUSED",
             "failure_code": "activity.storage_unavailable",
@@ -1606,19 +1616,18 @@ class GoalApplication:
         }
         if request.operation in readers:
             return readers[request.operation](goal)
-        if request.operation in {"GOAL_SHOW", "GOAL_EXPORT", "GOAL_REFERENCE"}:
+        if request.operation == "GOAL_SHOW":
+            view = self.completion_view(goal, caller)
+            assert view is not None
+            return view
+        if request.operation in {"GOAL_EXPORT", "GOAL_REFERENCE"}:
             with GoalReferenceReadScope() as scope:
                 if request.operation == "GOAL_REFERENCE":
                     reference_id = request.goal_reference_id
                     assert reference_id is not None
                     return self.reference_readback(goal, reference_id, caller, scope=scope)
                 body = self.readback(goal, caller, scope=scope)
-                if request.operation == "GOAL_EXPORT":
-                    return self.export(goal, body, caller, scope=scope)
-                if goal.state == "OPEN":
-                    offer_completion(goal, body, partial(self._resolve, caller=caller, scope=scope))
-                body["verification_counts"] = scope.counts()
-                return body
+                return self.export(goal, body, caller, scope=scope)
         if request.operation == "GOAL_CONTINUE":
             if not any(
                 str(request.task_id) == ref.request.get("task_id") for ref in goal.references
@@ -1887,6 +1896,45 @@ class GoalApplication:
             }
         return answer
 
+    def _review_completion_hold(self, goal: Goal, task: str | None = None) -> dict[str, Any] | None:
+        if goal.declaration.kind != "FIRST_USE":
+            return None
+        road = (
+            None
+            if self.roads is None
+            else first_use_update_road(self.store, goal, self.roads, task)
+        )
+        if road is not None and road.review_published:
+            return None
+        hold: dict[str, Any] = {
+            "failure_code": _FIRST_USE_REVIEW_PENDING,
+            "detail": worded(_FIRST_USE_REVIEW_PENDING),
+            "next_action": "CONTINUE_FIRST_USE",
+        }
+        if road is not None and road.ended is None:
+            hold.update(next_action="RUN_THE_ROAD", next_requests={"review": road.run_request()})
+        return hold
+
+    def completion_view(
+        self, goal: Goal, caller: str, *, delivery_task: str | None = None
+    ) -> dict[str, Any] | None:
+        """Read an offer, or withhold it from an ineligible delivery."""
+        hold = self._review_completion_hold(goal, delivery_task) if goal.state == "OPEN" else None
+        if delivery_task is not None and hold is not None:
+            return None
+        with GoalReferenceReadScope() as scope:
+            body = self.readback(goal, caller, scope=scope)
+            if goal.state == "OPEN":
+                if hold is None:
+                    if goal.declaration.kind == "FIRST_USE":
+                        body["next_requests"]["submit"] = self._submit_request(goal)
+                    offer_completion(goal, body, partial(self._resolve, caller=caller, scope=scope))
+                else:
+                    body.update(detail=hold["detail"], next_action=hold["next_action"])
+                    body["next_requests"].update(hold.get("next_requests", {}))
+            body["verification_counts"] = scope.counts()
+            return body
+
     def _submit(self, request: PortfolioResearchOperationRequest, caller: str) -> dict[str, Any]:
         """Seal once; a failed render still discloses the completed record."""
         assert request.goal_submission is not None
@@ -1895,6 +1943,8 @@ class GoalApplication:
             raise ValueError("goal.revision_conflict_read_latest")
         if goal.state != "OPEN":
             raise ValueError("goal.closed_open_a_follow_up")
+        if hold := self._review_completion_hold(goal):
+            return {"status": "REFUSED", **self._identity_of(goal), **hold}
         submission = GoalSubmission.model_validate(request.goal_submission)
         clash = self._reference_clash(goal, submission)
         if clash is not None:
@@ -2369,33 +2419,29 @@ class GoalApplication:
         }
         if goal.state != "OPEN":
             return base
-        # A first use keeps the person's sentence: nothing revises it.
-        revise = (
-            {}
-            if goal.declaration.kind == "FIRST_USE"
-            else {
-                "revise": {
-                    "operation": "GOAL_REVISE",
-                    **identity,
-                    "goal_hash": goal.goal_hash,
-                    "goal_declaration": None,
-                    "change_reason": None,
-                }
-            }
-        )
+        base["take"] = {"operation": "GOAL_TAKE", **identity}
+        # First use keeps the person's sentence and offers submission from its verified read.
+        if goal.declaration.kind == "FIRST_USE":
+            return base
         return {
             **base,
-            "take": {"operation": "GOAL_TAKE", **identity},
-            "submit": {
-                "operation": "GOAL_SUBMIT",
+            "submit": GoalApplication._submit_request(goal),
+            "revise": {
+                "operation": "GOAL_REVISE",
                 **identity,
                 "goal_hash": goal.goal_hash,
-                # Each open field is None, a choice the client leaves to its reader; the
-                # goal and its revision stay bound. `goal show --save-declaration`
-                # writes the completion, and the declaration reads in `show`.
-                "goal_submission": None,
+                "goal_declaration": None,
+                "change_reason": None,
             },
-            **revise,
+        }
+
+    @staticmethod
+    def _submit_request(goal: Goal) -> dict[str, Any]:
+        return {
+            "operation": "GOAL_SUBMIT",
+            "goal_id": str(goal.goal_id),
+            "goal_hash": goal.goal_hash,
+            "goal_submission": None,
         }
 
     def _saved(

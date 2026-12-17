@@ -2358,6 +2358,16 @@
   "detail": "road.briefs_holder_ended",
   "next_action": "ASK_THE_PERSON"
  },
+ "goal.first_use_review_pending": {
+  "message_id": "goal.first_use_review_pending",
+  "detail": "goal.first_use_review_pending",
+  "next_action": "CONTINUE_FIRST_USE"
+ },
+ "road.update_held": {
+  "message_id": "road.update_held",
+  "detail": "road.update_held",
+  "next_action": "RUN_THE_ROAD"
+ },
  "road.folder_outside_workspace": {
   "message_id": "road.folder_outside_workspace",
   "detail": "road.folder_outside_workspace",

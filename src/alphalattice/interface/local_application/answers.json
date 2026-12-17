@@ -267,7 +267,7 @@
     "name": "next_requests",
     "kind": "object",
     "required": true,
-    "meaning": "The requests that go on from this revision, each ready to send: show, narrative, export and, for an open goal, take, submit and revise."
+    "meaning": "The requests that go on from this revision, each ready to send. First use offers submission after its recorded review road publishes, and offers the review road while it is open."
    },
    {
     "name": "references",
@@ -300,10 +300,16 @@
     "meaning": "What this read proves: reference integrity is verified; interpretations and registration timing are caller-attributed; no approval or retention pin is implied."
    },
    {
+    "name": "next_action",
+    "kind": "string",
+    "required": false,
+    "meaning": "While first use is waiting for review publication, continue first use or run its offered review road."
+   },
+   {
     "name": "yaml",
     "kind": "string",
     "required": false,
-    "meaning": "The completion document to fill in, as YAML text. Only for an open goal."
+    "meaning": "The completion document an open goal offers once it can accept a submission."
    }
   ],
   "declaration_exceptions": [
@@ -314,6 +320,14 @@
      "ABANDONED"
     ],
     "reason": "A closed goal has no completion to edit; goal export saves its original declaration."
+   },
+   {
+    "field": "next_action",
+    "values": [
+     "CONTINUE_FIRST_USE",
+     "RUN_THE_ROAD"
+    ],
+    "reason": "First use offers an editable completion after its recorded road publishes the review."
    }
   ]
  },
@@ -809,7 +823,7 @@
     "name": "status",
     "kind": "string",
     "required": true,
-    "meaning": "`COMPLETE` when the Host found the record complete and sealed the goal; `INCOMPLETE` when it lists what is missing."
+    "meaning": "`COMPLETE` when the Host seals the goal, `INCOMPLETE` when the record still needs something, or `REFUSED` when the first-use review has yet to publish. An open review road is offered as `review`."
    },
    {
     "name": "goal_id",
@@ -1161,7 +1175,7 @@
     "name": "next_action",
     "kind": "string",
     "required": false,
-    "meaning": "On the first use's own report, `COMPLETE_THE_FIRST_USE_GOAL` while its goal stands open, whether or not the daily committee question is answered (`ASK_THE_PERSON_ONCE` once the goal is closed and the question still stands). On a later date's report, `COMPLETE_THE_GOAL` while the Session's goal stands open: give the person the report, then complete the goal."
+    "meaning": "On the first use's own report, `COMPLETE_THE_FIRST_USE_GOAL` while its goal stands open after its review road ends in `REVIEW_PUBLISHED`. The daily committee question can still be answered later. On a later date's report, `COMPLETE_THE_GOAL` while the Session's goal stands open: give the person the report, then complete the goal."
    },
    {
     "name": "ask_now",
@@ -7644,7 +7658,7 @@
     "name": "next_requests",
     "kind": "object",
     "required": false,
-    "meaning": "The requests that read the prepared packets, each ready to send: `packet` and `analyst_bundle`, or `packet_<unit>` and `analyst_bundle_<unit>` for each coverage unit."
+    "meaning": "For an update held by an open review road, the refusal offers `holding_road` with that road's `ROAD_RUN` request. When preparation returns packets, the answer offers `packet` and `analyst_bundle`, or `packet_<unit>` and `analyst_bundle_<unit>` for each coverage unit."
    },
    {
     "name": "review_key",
@@ -10310,7 +10324,7 @@
     "name": "next_requests",
     "kind": "object",
     "required": false,
-    "meaning": "The requests that read these positions' own current Evidence state and preparation preview: `review` and `evidence_preview`, only with a publication. The current Evidence answer offers its ordered continuation or CRO requests. For a Task stopped where its plan's rerun resumes it, or deferred, `resume`, that rerun, a deferred one's once `retry_after_at` has passed. On an agent's read of the Task's own publication whose review stands published, with no stop of its own, the date's `committee`, or `committee_report` once its floor has closed. Where it ends a date's road, `goal`: the open goal's read, which writes its completion to fill."
+    "meaning": "With a publication held by an open review road, `review` offers only that road's `ROAD_RUN` request. An unheld publication offers `review` and `evidence_preview` for its Evidence state and preparation. For a Task stopped where its plan's rerun resumes it, or deferred, `resume`, that rerun, a deferred one's once `retry_after_at` has passed. After the review is published, the agent's read can offer the date's `committee`, its `committee_report` once the floor has closed, or the open goal's `goal` read when it ends the date's road."
    },
    {
     "name": "review_standing",
@@ -12019,13 +12033,13 @@
     "name": "next_action",
     "kind": "string",
     "required": false,
-    "meaning": "`COMPLETE_THE_FIRST_USE_GOAL` while the first use's goal stands open: this answer is its road's last step, so complete the goal from the offered `goal` read."
+    "meaning": "`COMPLETE_THE_FIRST_USE_GOAL` while the first use's goal stands open and its review road ended in `REVIEW_PUBLISHED`."
    },
    {
     "name": "next_requests",
     "kind": "object",
     "required": true,
-    "meaning": "The request that turns the setting the other way, as `set`; only a person's relayed answer sends it. While the first use's goal stands open, `goal`: its read, which writes the completion to fill."
+    "meaning": "The request that turns the setting the other way, as `set`; only a person's relayed answer sends it. An open first-use goal whose review road ended in `REVIEW_PUBLISHED` offers its `goal` read, which writes the completion to fill."
    },
    {
     "name": "attributed_goal_id",

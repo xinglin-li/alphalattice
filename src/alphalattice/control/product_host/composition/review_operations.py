@@ -210,6 +210,13 @@ def execute(
         case "EVIDENCE_REFRESH":
             return operations.evidence_refresh(selector, caller=caller)
         case "EVIDENCE_PREPARE":
+            if selector is not None and selector.update_task_id is not None:
+                holder = operations.roads.ledger.outside_update_holder(str(selector.update_task_id))
+                if holder is not None:
+                    return {
+                        **refused("road.update_held"),
+                        "next_requests": {"holding_road": holder.run_request()},
+                    }
             outcome = operations.review.refresh_evidence(
                 dispatcher=operations.dispatcher,
                 selector=selector,

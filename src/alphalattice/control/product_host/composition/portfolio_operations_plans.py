@@ -452,8 +452,14 @@ class PortfolioOperationsPlans(_PortfolioOperationsCore):
             position_rows,
         )
 
+        holder = (
+            self.roads.ledger.outside_update_holder(str(body["task_id"]))
+            if caller is not None and isinstance(body.get("publication"), dict)
+            else None
+        )
         body = position_rows(
             body,
+            holding_road=holder.run_request() if holder is not None else None,
             review=(
                 partial(
                     EvidenceReviewDelivery(self.review).review_standing,
@@ -476,7 +482,11 @@ class PortfolioOperationsPlans(_PortfolioOperationsCore):
         )
         if floor is not None and floor.opened["selector"] == body.get("review_selector"):
             body["committee_context"] = committee.context(floor, self.dispatcher.clock())
-        return body if caller is None else committee.update_offer(self, body, caller)
+        return (
+            body
+            if caller is None or holder is not None
+            else committee.update_offer(self, body, caller)
+        )
 
     def _research_update_way(self, task_id: UUID, read: dict[str, Any]) -> dict[str, Any]:
         """Read the owner's stop or timed deferral; cancellation retains its stop and Task."""

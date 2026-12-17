@@ -90,6 +90,7 @@ from alphalattice.control.product_host.composition.committee_words import (
     WAIT_REVEAL,
     WAIT_TURNS,
 )
+from alphalattice.control.product_host.composition.first_use_road import first_use_update_road
 from alphalattice.control.product_host.composition.goal_check import READING_GOAL_REFERENCE
 from alphalattice.control.product_host.composition.plain_refusals import explain
 from alphalattice.control.product_host.publication.goals import GoalStore
@@ -125,6 +126,7 @@ from alphalattice.protocols.actor_execution.bundles import (
 )
 
 if TYPE_CHECKING:
+    from alphalattice.control.product_host.composition.roads import RoadLedger
     from alphalattice.interface.local_application.portfolio_request_fields.goals import (
         CommitteeMessage,
     )
@@ -497,15 +499,30 @@ def _first_use_update(goals: Any, task: str) -> Any:
 
 
 def delivery_completed(
-    goals: Any, task: str, answer: dict[str, object], caller: str
+    goals: Any,
+    task: str,
+    answer: dict[str, object],
+    caller: str,
 ) -> dict[str, object]:
     """Offer the current Goal's completion beside a dated delivery."""
     shown = partial(_completion, goals, caller)
     dated = _date_goal(goals)
     if dated is not None:
         return _complete(dated, answer, "COMPLETE_THE_GOAL", COMPLETE_DATE, shown)
-    first = _first_use_update(goals, task)
-    return _complete(first, answer, "COMPLETE_THE_FIRST_USE_GOAL", COMPLETE_FIRST_USE, shown)
+    first = goals.first_use()
+    if (
+        first is None
+        or first.state != "OPEN"
+        or answer.get("status") == "REFUSED"
+        or READING_GOAL_REFERENCE.get()
+    ):
+        return answer
+    view = goals.completion_view(first, caller, delivery_task=task)
+    if view is None:
+        return answer
+    return _complete(
+        first, answer, "COMPLETE_THE_FIRST_USE_GOAL", COMPLETE_FIRST_USE, lambda _: view
+    )
 
 
 def _set_daily(
@@ -804,6 +821,7 @@ def operate(
     agenda_limit: int = AGENDA_LIMIT,
     caller: str = "HUMAN",
     workspace: Path | None = None,
+    roads: RoadLedger | None = None,
 ) -> dict[str, object]:
     """Open, speak on or read an update's floor (`committee`), as the CLI answers it.
 
@@ -814,9 +832,12 @@ def operate(
     if request.operation == "COMMITTEE_DAILY_SET":
         assert workspace is not None
         answer = _set_daily(request, caller, workspace, provenance)
-        return _complete(
-            _first_use(store), answer, "COMPLETE_THE_FIRST_USE_GOAL", COMPLETE_FIRST_USE
-        )
+        first = _first_use(store)
+        if first is not None and first.state == "OPEN" and roads is not None:
+            road = first_use_update_road(store, first, lambda: roads)
+            if road is not None and road.review_published:
+                return _complete(first, answer, "COMPLETE_THE_FIRST_USE_GOAL", COMPLETE_FIRST_USE)
+        return answer
     task, role = str(request.update_task_id), request.committee_role
     try:
         if request.operation == "COMMITTEE_SUBMIT":
