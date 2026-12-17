@@ -285,7 +285,9 @@ profile. Missing observations stay unobserved; unattributed elapsed time is not
 agent time, and incomplete clocks do not establish a critical path. The
 [0.2.3 release notes](release-notes.md#023) describe the scope of these diagnostics.
 Reads accept `summary`, `compact` and `full`. In the bounded views, `summary` and `compact`, a
-command's whole print, its progress lines and its envelope together, stays within 29,000 bytes:
+command's whole print, its progress lines and its envelope together, stays within 29,000 bytes
+(the answer within 12,000 for `strategy-book controls`, `research-update show` and
+`first-use prepare`):
 progress past its share ends in one `WITHHELD` line, and the envelope keeps at least 6 KiB, with a
 `full_answer` pointer and `omitted_sections`
 naming each part of `data` it leaves out, read with `--section <path>` (`omitted_left`

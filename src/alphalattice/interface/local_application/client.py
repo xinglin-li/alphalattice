@@ -1530,16 +1530,33 @@ _WITHHELD = json.dumps(
     }
 )
 _PROGRESS_ROOM = PRINTED_BYTES - _ANSWER_FLOOR_BYTES - len(_WITHHELD) - 1
+BOUNDED_READ_BYTES = 12_000
+"""What the compact and summary answers of `BOUNDED_READS` print at most: the parts their next
+command reads, their offered commands and the --section path of each part left to the full
+answer, which --view full and --output keep."""
+BOUNDED_READS: Final = frozenset(
+    {("first-use", "prepare"), ("research-update", "show"), ("strategy-book", "controls")}
+)
+"""The reads, by noun and verb, whose whole answer runs past `BOUNDED_READ_BYTES` while their
+next command reads a part of it: an agent read 12,000 to 26,000 characters of each, on every
+first use."""
+
+
+def read_bound(args: argparse.Namespace) -> int:
+    """What a command's answer prints at most, by the noun and verb it was typed with
+    (`command_words`): `BOUNDED_READ_BYTES` for a bounded read, else `PRINTED_BYTES`."""
+    bounded = getattr(args, "command_words", None) in BOUNDED_READS
+    return BOUNDED_READ_BYTES if bounded else PRINTED_BYTES
 
 
 class _PrintAllowance:
-    """One command's print (`PRINTED_BYTES`): what its progress lines spent, so its answer keeps
-    the rest. Its lines print while they leave the answer `_ANSWER_FLOOR_BYTES`; past that, one
-    line says the rest are left out and none prints. A timer's thread writes through the same
-    allowance."""
+    """One command's print (`PRINTED_BYTES`, or ``bound`` for a bounded read): what its progress
+    lines spent, so its answer keeps the rest. Its lines print while they leave the answer
+    `_ANSWER_FLOOR_BYTES`; past that, one line says the rest are left out and none prints. A
+    timer's thread writes through the same allowance."""
 
-    def __init__(self) -> None:
-        self.spent, self._withheld, self._lock = 0, False, Lock()
+    def __init__(self, bound: int = PRINTED_BYTES) -> None:
+        self.bound, self.spent, self._withheld, self._lock = bound, 0, False, Lock()
 
     def emit(self, line: str, output: TextIO) -> None:
         with self._lock:
@@ -1573,9 +1590,11 @@ def _capped(body: dict[str, Any]) -> dict[str, Any]:
 def answer_budget() -> int:
     """A compact or summary answer's bound, its envelope, offers and data together: what
     `PRINTED_BYTES` leaves after this command's progress lines (at least `_ANSWER_FLOOR_BYTES`,
-    which they never spend), at most `COMPACT_ANSWER_BYTES`."""
+    which they never spend), at most `COMPACT_ANSWER_BYTES` and the command's own bound."""
     allowance = _PRINT.get()
-    return min(COMPACT_ANSWER_BYTES, PRINTED_BYTES - (allowance.spent if allowance else 0))
+    if allowance is None:
+        return min(COMPACT_ANSWER_BYTES, PRINTED_BYTES)
+    return min(COMPACT_ANSWER_BYTES, allowance.bound, PRINTED_BYTES - allowance.spent)
 
 
 _MARK_BYTES = 192
@@ -1804,13 +1823,21 @@ STEP_PAYLOAD: Final = (
     "facts",
     "points",
     "activation",
+    "schedule",
+    "review_selector",
     "report",
+    "first_use",
 )
 """What an answer's next move reads (`step_payload`): items a Goal submission lacks, a road's
 checkpoint (its next action, each Analyst bundle and its route), the PM's route, the owner's own
 digest (a report's positions and the committee's verdict), the floor messages addressed to the
 reader, the floor's citable facts and its points, each with the holdings it targets, a book's
-activation (its request and standing) and a completed Goal's report (its proof)."""
+activation (its request and standing), an update's schedule (its formation close and entry open)
+and its positions' basis (`review_selector`), a completed Goal's report (its proof) and a first
+use's own part (its date's sessions and data-ready time, its steps and setup)."""
+STEP_SECTIONS: Final = {"first_use": "road"}
+"""A step part's bulk member, which the step names by its --section path instead of drawing: a
+first use's road, whose next step its `next_command` already gives."""
 
 
 def step_payload(body: Mapping[str, Any], budget: int) -> tuple[dict[str, Any], list[str]]:
@@ -1831,7 +1858,9 @@ def step_payload(body: Mapping[str, Any], budget: int) -> tuple[dict[str, Any], 
     for key in STEP_PAYLOAD:
         if key not in body:
             continue
-        part = body[key]
+        part, left = body[key], []
+        if isinstance(part, Mapping) and (bulk := STEP_SECTIONS.get(key)) in part:
+            part, left = {k: v for k, v in part.items() if k != bulk}, [f"{key}.{bulk}"]
         sized: list[tuple[Any, list[str], int]]
         if key == "messages":
             addressed = set(body.get("for_you") or ())
@@ -1852,6 +1881,7 @@ def step_payload(body: Mapping[str, Any], budget: int) -> tuple[dict[str, Any], 
                 sized = [(shown, marks, spent + _size(marks))]
         else:
             sized = [(part, [], _size(part))]
+        sized = [(value, [*left, *marks], size + _size(left)) for value, marks, size in sized]
         if sized[0][2] <= room:
             drawn[key], room = sized, room - sized[0][2]
     if len(messages := drawn.get("messages", [])) > 1:
@@ -2039,7 +2069,8 @@ def _compact(body: Any, budget: int, section: str, omissions: list[str]) -> dict
     # What a result can claim and what its flow needs next, which an agent reads first, are
     # bounded by their owners (five studies of each result at most), so they show whole and
     # spend only their own size. So do the page links an agent gives the person,
-    # which callers read back from saved answers.
+    # which callers read back from saved answers, and the fixed words on how a first use's
+    # next command runs and waits.
     kept = (
         {
             key: body[key]
@@ -2049,6 +2080,7 @@ def _compact(body: Any, budget: int, section: str, omissions: list[str]) -> dict
                 "prerequisites",
                 "local_web_url",
                 "navigation",
+                "next_command_launch",
             )
             if key in body
         }
@@ -4897,7 +4929,7 @@ def run(
 ) -> int:
     """Print the envelope; lazy documents share errors, before/after_send observe transport."""
     started = time.perf_counter()
-    counted = _PRINT.set(_PrintAllowance())  # this command's print, from its first line
+    counted = _PRINT.set(_PrintAllowance(read_bound(args)))  # this command's print, from line 1
     body: dict[str, Any] | None = None
     raw_body: bytes | None = None
     saved_output: list[Path | None] = [None]

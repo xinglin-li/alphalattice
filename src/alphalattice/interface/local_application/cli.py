@@ -2562,6 +2562,7 @@ def _command(
         "goal": args.goal,
         "output": args.output,
         "command_line": args.command_line,
+        "command_words": (args.noun, getattr(args, "verb", None)),  # its print's bound
     }
     if getattr(args, "client_command", None) == ("backup", "restore"):
         return _restore(args, started, restore)

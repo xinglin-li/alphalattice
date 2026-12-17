@@ -3078,7 +3078,7 @@
       "seconds": 1
     },
     "local_application.a_summary_names_each_part_it_leaves_out": {
-      "description": "A summary keeps the most parts whole within its bound, a readback's tables first, and names each part it leaves out.",
+      "description": "A summary keeps the most parts whole within its bound, 12,000 bytes for the three large reads, what the next move reads and a readback's tables first, and names each part it leaves out.",
       "owner": "alphalattice.interface.local_application",
       "layer": "unit",
       "seconds": 1

@@ -21,7 +21,7 @@ Count review work by subject, not attempt. One CRO assessment binds one subject:
 
 ## Reading the dates
 
-`alphalattice strategy-book controls` returns `strategy_dates`: `IF_ACTIVATED` before activation, measured against the current clock, and `ACTIVE` after it, against the activation time. Take a daily book whose sealed formations end on Thursday 2026-10-01, whose component records run through Friday 2026-10-02, and which the person activates on Tuesday 2026-10-06 at 02:30:51 EDT (06:30:51Z), before the open.
+`alphalattice strategy-book controls` returns `strategy_dates`, which its summary carries as `activation.strategy_dates`: `IF_ACTIVATED` before activation, measured against the current clock, and `ACTIVE` after it, against the activation time. Take a daily book whose sealed formations end on Thursday 2026-10-01, whose component records run through Friday 2026-10-02, and which the person activates on Tuesday 2026-10-06 at 02:30:51 EDT (06:30:51Z), before the open.
 
 | Field | Value | Why |
 | --- | --- | --- |

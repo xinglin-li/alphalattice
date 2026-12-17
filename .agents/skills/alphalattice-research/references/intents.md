@@ -11,7 +11,7 @@ For a person-only request that needs a decision now, complete its reads, prepare
 
 | The person asks | Route | Cost, change and authority |
 | --- | --- | --- |
-| Build a reviewed book for the date I named. | `alphalattice first-use prepare --help` | Follow `first_use.road` through the date's positions, Risk, Evidence and CRO review, committee and delivery report; the [lead's flow](research-lead.md) holds the order. Reserved decisions still ask. |
+| Build a reviewed book for the date I named. | `alphalattice first-use prepare --help` | Follow `first_use.road` (`--section first_use.road` when the printed answer leaves it out) through the date's positions, Risk, Evidence and CRO review, committee and delivery report; the [lead's flow](research-lead.md) holds the order. Reserved decisions still ask. |
 | What can I do with this workspace? | `alphalattice workspace show --help` | Read only; its intents offer the next requests. |
 | Report a problem. | `alphalattice problem report --output "<workspace>/output/<session>/report.json"` | Writes a redacted local report; show it and ask before sending as the “Report a problem” section of the [operating contract](operating.md) says. |
 | Open the local workstation. | `alphalattice serve --help` | Starts the workspace Host; prepares no research data and grants no network authority. |
