@@ -61,7 +61,9 @@ if TYPE_CHECKING:
 
     from .operation_route_families import WorkspaceOperationCall
 
-AnswerKind = Literal["JUDGEMENT", "PERSON_DECISION", "REFUSED", "ENDED", "STILL_RUNNING"]
+AnswerKind = Literal[
+    "JUDGEMENT", "PERSON_DECISION", "REFUSED", "ENDED", "STILL_RUNNING", "CARRIED_FORWARD"
+]
 StepKind = Literal["task", "read", "judgement", "person", "answers"]
 WayOn = Literal["WAIT_FOR_A_PLACE", "WAIT_FOR_THE_GATE", "WALK_AGAIN", "STOP"]
 Mover = Literal["CALLER", "HOST", "NOBODY"]
@@ -345,10 +347,13 @@ def answer_of(final: Mapping[str, Any]) -> tuple[AnswerKind, str | None]:
     A question the person answers is PERSON_DECISION; briefs for Analysts or the CRO to read are
     JUDGEMENT; a published review, or prepared Evidence with nothing to read, is ENDED; answers an
     owner asks to correct, a refusal, or a Task stopped for a request (one left for recovery), are
-    REFUSED."""
+    REFUSED. A carried review still owes its publication proof before it can end."""
     action, status = final.get("next_action"), final.get("status")
     if status == "REVIEW_PUBLISHED":
         return "ENDED", None
+    code = final.get("failure_code")
+    if final.get("disposition") == "REVIEW_CARRIED_FORWARD" and status != "REFUSED" and not code:
+        return "CARRIED_FORWARD", None
     if status == "REVIEW_ANSWERS_NEED_CORRECTION":
         return "REFUSED", _CORRECTIONS
     if action == "ASK_THE_PERSON_ONCE":
@@ -357,7 +362,6 @@ def answer_of(final: Mapping[str, Any]) -> tuple[AnswerKind, str | None]:
         return "JUDGEMENT", None
     if action == "READ_EVIDENCE":
         return "ENDED", None
-    code = final.get("failure_code")
     return "REFUSED", str(code) if code else "road.step_stopped"
 
 
@@ -792,8 +796,9 @@ class Roads:
         self.ledger = RoadLedger(registry.workspace_id)
         self._lock = Lock()
         self._road_locks: dict[str, Lock] = {}
-        self._waiting: dict[str, tuple[str, str]] = {}
-        """Each road stopped at a running Task: the Task it waits on and the step that Task's
+        self._waiting: dict[str, tuple[str, str, dict[str, Any] | None]] = {}
+        """Each road stopped at a running Task: the Task, its step and any carried review's
+    answer to finish when the Task ends. The Task's
         end answers if it fails."""
         self._placeless: set[str] = set()
         """Each road the queue refused for want of a place."""
@@ -1221,7 +1226,7 @@ class Roads:
         else:
             with self._lock:
                 waiting = [
-                    road for road, (task, _) in self._waiting.items() if task == str(task_id)
+                    road for road, (task, _, _) in self._waiting.items() if task == str(task_id)
                 ]
                 placeless = sorted(self._placeless - set(waiting))
             # A road waiting on its own Task goes on at that Task's end; a road the queue
@@ -1327,7 +1332,7 @@ class Roads:
         if state is None or state.ended is not None:
             return None if state is None else self._ended(state)
         with self._lock:
-            stopped_at, at_step = self._waiting.get(road_id) or (None, None)
+            stopped_at, at_step, carried = self._waiting.get(road_id) or (None, None, None)
         if stopped_at is not None and self._running(stopped_at):
             return None
         spec = self.specs.get(state.road)
@@ -1342,6 +1347,7 @@ class Roads:
         if (
             stopped_at is not None
             and at_step is not None
+            and carried is None
             and (failed := self._failed(state, spec, stopped_at, at_step)) is not None
         ):
             return failed
@@ -1361,22 +1367,30 @@ class Roads:
             )
             token = ROAD_STEP.set(RoadStepContext(road_id, state.analyst_reads))
             try:
-                final = _walk_steps(spec, walk, start or 0)
+                if carried is None:
+                    final = _walk_steps(spec, walk, start or 0)
+                else:
+                    walk.state["step"] = at_step
+                    final = carried
+                kind, code = answer_of(final)
+                if kind == "CARRIED_FORWARD":
+                    carried = final
+                    final = walk.chain.carried_review(final)
+                    kind, code = answer_of(final)
             finally:
                 ROAD_STEP.reset(token)
             if final.get("status") == WAITING:
                 if final.get("waiting_task_id") is None:  # its inbox waits: an answer moves it
                     # Nothing runs for it: a call is answered its checkpoint at once.
                     return None if held is None else _answer(state, held, spec)
-                task = str(final["waiting_task_id"])
+                task, at_step = str(final["waiting_task_id"]), str(walk.state["step"])
                 with self._lock:
-                    self._waiting[road_id] = (task, str(walk.state["step"]))
+                    self._waiting[road_id] = (task, at_step, carried)
                 if self._running(task):  # its end continues the road
                     return None
-                if (failed := self._failed(state, spec, task, str(walk.state["step"]))) is not None:
+                if carried is None and (failed := self._failed(state, spec, task, at_step)):
                     return failed
                 continue
-            kind, code = answer_of(final)
             reaction = None if code is None else spec.way_on.get(code.partition(":")[0])
             if kind == "REFUSED" and reaction in ("WAIT_FOR_A_PLACE", "WAIT_FOR_THE_GATE"):
                 with self._lock:

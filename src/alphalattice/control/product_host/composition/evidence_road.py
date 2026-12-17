@@ -189,6 +189,64 @@ class _HostChain(_Chain):
         self.followed_answer = status
         return None if outcome_of(status) == "OK" else self.stop(step, status)
 
+    def carried_review(self, body: dict[str, Any]) -> dict[str, Any]:
+        """Finish the admitted review and prove its publication on the exact offered book."""
+        refs = {"disposition": body["disposition"]}
+        self.followed_answer = None
+        if (stopped := self.followed("cro_bundle", body)) is not None:
+            return (
+                stopped
+                if stopped.get("status") == WAITING
+                else {**stopped, **refs, "status": "REFUSED"}
+            )
+        task = self.followed_answer
+        if task is None and body.get("task_id"):
+            task = self.send("cro_bundle_task", {"operation": "STATUS", "task_id": body["task_id"]})
+        if task is not None and outcome_of(task) != "OK":
+            return self.stop("cro_bundle", {**task, **refs, "status": "REFUSED"})
+        published = (
+            (task.get("artifact") or {}).get("artifact_hash")
+            if task is not None
+            else body.get("review_publication_hash")
+        )
+        book = self.offered(body, "book") or {}
+        view = (
+            self.send("publication_read", {**book, "review_publication_hash": published})
+            if book and published
+            else {}
+        )
+        if (
+            view.get("state") != "REVIEW_PUBLISHED"
+            or view.get("review_publication_hash") != published
+        ):
+            return self.stop(
+                "publication_read",
+                {
+                    **view,
+                    **refs,
+                    "status": "REFUSED",
+                    "detail": view.get("detail")
+                    or "The carried review has no publication for this book.",
+                },
+            )
+        # Only the current view can offer a committee, and only for the publication proved.
+        current = self.send("publication_offers", book)
+        if (
+            current.get("state") == "REVIEW_PUBLISHED"
+            and current.get("review_publication_hash") == published
+        ):
+            view = current
+        return {
+            **view,
+            **refs,
+            "status": "REVIEW_PUBLISHED",
+            "publication": {
+                "review_publication_hash": published,
+                "subject": {key: value for key, value in book.items() if key != "operation"},
+                "state": view["state"],
+            },
+        }
+
 
 def _chain(
     operations: Any,
@@ -922,6 +980,7 @@ def _prepared(walk: RoadWalk, root: Path, *, ask: bool = True) -> dict[str, Any]
 
 _KEPT: Final = (
     "status",
+    "disposition",
     "next_action",
     "failure_code",
     "detail",
@@ -1107,6 +1166,7 @@ EVIDENCE_REVIEW = RoadSpec(
                 "EVIDENCE",
                 "EVIDENCE_DOSSIER",
                 "AGENT_BUNDLE_PREPARE",
+                "EVIDENCE_CRO",
             ),
             _analyses,
             after=("briefs",),
@@ -1132,6 +1192,7 @@ EVIDENCE_REVIEW = RoadSpec(
                 "ANALYST_READS",
                 "EVIDENCE",
                 "EVIDENCE_DOSSIER",
+                "EVIDENCE_CRO",
             ),
             _date,
             after=("publication",),

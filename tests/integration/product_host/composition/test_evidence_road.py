@@ -2428,6 +2428,150 @@ def _ran(
     )  # fmt: skip
 
 
+@pytest.mark.proves("product_host.a_lead_drives_a_review_in_three_road_runs")
+@pytest.mark.parametrize(
+    ("case", "expected", "code"),
+    [
+        ("carried-published", "ENDED", None),
+        ("carried-published-current", "ENDED", None),
+        ("carried-published-other-current", "ENDED", None),
+        ("carried-task-failed", "REFUSED", "chief_risk_officer.external_review_binding_changed"),
+        ("carried-date-absent", "REFUSED", "road.step_stopped"),
+        ("fresh-review", "JUDGEMENT", None),
+        ("coded-refusal", "REFUSED", "chief_risk_officer.external_review_binding_changed"),
+    ],
+)
+def test_a_dated_review_answers_from_its_cro_bundle(
+    scripted: Any, case: str, expected: str, code: str | None
+) -> None:
+    """Replay the second Daily at the dated CRO bundle and the Task it admitted."""
+    from alphalattice.control.product_host.composition.roads import RoadStep, RoadWalk
+
+    host, roads = scripted(set(), set())
+    folder = host.workspace_session.workspace / "review"
+    task, publication = str(uuid4()), "blake3:" + "c" * 64
+    book = {"operation": "EVIDENCE_CRO", **host.dated}
+    failure = "chief_risk_officer.external_review_binding_changed"
+    committee = {"operation": "COMMITTEE", **host.dated}
+    prepares: list[str] = []
+    reads: list[tuple[UUID | None, str | None, str | None]] = []
+    statuses: list[str] = []
+    carried = case.startswith("carried-")
+    host.states[task] = "QUEUED"
+    roads._live |= {TaskLifecycle.QUEUED}
+    execute_original = host.execute
+
+    def execute(request: PortfolioResearchOperationRequest, **kwargs: Any) -> dict[str, Any]:
+        match request.operation:
+            case "AGENT_BUNDLE_PREPARE":
+                prepares.append(request.operation)
+                if carried:
+                    return {
+                        "disposition": "REVIEW_CARRIED_FORWARD",
+                        "task_id": task,
+                        "lifecycle": "QUEUED",
+                        "next_requests": {
+                            "task": {"operation": "STATUS", "task_id": task},
+                            "book": book,
+                        },
+                    }
+                if case == "coded-refusal":
+                    return {"status": "REFUSED", "failure_code": failure}
+            case "STATUS":
+                statuses.append(str(request.task_id))
+                state = host.states[task]
+                return {
+                    "status": "STATUS",
+                    "task_id": task,
+                    "lifecycle": state,
+                    **({"failure_code": failure} if state == "BLOCKED" else {}),
+                    **(
+                        {"artifact": {"artifact_hash": publication}} if state == "SUCCEEDED" else {}
+                    ),
+                }
+            case "EVIDENCE_CRO":
+                reads.append(
+                    (
+                        request.update_task_id,
+                        request.update_publication_hash,
+                        request.review_publication_hash,
+                    )
+                )
+                if request.review_publication_hash is None:
+                    if case == "carried-published":
+                        return {"status": "EVIDENCE_CRO", "state": "EVIDENCE_REFRESH_IN_PROGRESS"}
+                    return {
+                        "status": "EVIDENCE_CRO",
+                        "state": "REVIEW_PUBLISHED",
+                        "review_publication_hash": (
+                            "blake3:" + "e" * 64
+                            if case == "carried-published-other-current"
+                            else publication
+                        ),
+                        "next_requests": {"committee": committee},
+                    }
+                return {
+                    "status": "EVIDENCE_CRO",
+                    "state": "REVIEW_PUBLISHED",
+                    "review_publication_hash": (
+                        "blake3:" + "e" * 64 if case == "carried-date-absent" else publication
+                    ),
+                }
+        return execute_original(request, **kwargs)
+
+    def read_bundle(walk: RoadWalk) -> dict[str, Any]:
+        return client.review_read(
+            walk.chain, "BAL",
+            {"next_requests": {"dossier": {"operation": "CRO_REVIEW_DOSSIER", **host.dated}}},
+            [], roles=set(), root=folder, folders=[], cro_root=folder / "cro",
+        )  # fmt: skip
+
+    host.execute = execute
+    spec = roads.specs["evidence-review"]
+    step = RoadStep(
+        "analyses",
+        "answers",
+        ("CRO_REVIEW_DOSSIER", "AGENT_BUNDLE_PREPARE", "STATUS", "EVIDENCE_CRO"),
+        read_bundle,
+    )
+    roads.specs[spec.name] = spec = dataclasses.replace(spec, steps=(step,), handed={})
+    given = {
+        "strategy_package_id": "BAL",
+        "bundle_directory": str(folder),
+        "update_task_id": host.update,
+    }
+    road = roads.ledger.approve(spec, given, caller="HUMAN", wake=None, requester={})
+    answer = roads.advance(road)
+    if carried:
+        assert answer is None, answer
+        assert statuses == [task]
+        assert reads == []
+        host.states[task] = "BLOCKED" if case == "carried-task-failed" else "SUCCEEDED"
+        answer = roads.advance(road)
+
+    assert answer is not None
+    assert answer["status"] == expected, answer
+    assert answer.get("failure_code") == code
+    assert prepares == ["AGENT_BUNDLE_PREPARE"]
+    assert statuses == ([task, task] if carried else [])
+    if expected == "JUDGEMENT":
+        assert answer["next_action"] == "DISPATCH_CRO"
+    if carried:
+        assert answer["checkpoint"]["disposition"] == "REVIEW_CARRIED_FORWARD"
+    date = (UUID(host.update), host.dated["update_publication_hash"])
+    exact_read = (*date, publication)
+    if expected == "ENDED":
+        assert reads == [exact_read, (*date, None)]
+        assert answer["checkpoint"]["status"] == "REVIEW_PUBLISHED"
+        assert answer["checkpoint"]["publication"]["review_publication_hash"] == publication
+        offered = (answer.get("next_requests") or {}).get("committee")
+        assert offered == (committee if case == "carried-published-current" else None)
+    elif case == "carried-date-absent":
+        assert reads == [exact_read]
+    else:
+        assert reads == []
+
+
 def _first_use_at_its_book(scripted: Any, folder: Path, **more: str) -> tuple[Any, Roads, str]:
     """A first use approved with its install still running, then handed its date's update: the
     road holds at its install, with nothing briefed."""
