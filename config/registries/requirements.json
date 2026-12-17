@@ -2533,6 +2533,18 @@
       "seconds": 5,
       "lower_layer": "Its behaviour is a real child process, its loopback read and the process records the monitor samples."
     },
+    "evaluation.native_request_capture_stays_in_its_run": {
+      "description": "Native request bodies are captured by Claude Code only for admitted evaluation data, with the person folder and an external capture path refused by name.",
+      "owner": "devtools.evaluation",
+      "layer": "unit",
+      "seconds": 1
+    },
+    "evaluation.native_request_replay_uses_exact_capture": {
+      "description": "The offline native request replay compares captured bytes and reports a retained Codex rollout without an exact request as unproved.",
+      "owner": "devtools.evaluation",
+      "layer": "unit",
+      "seconds": 1
+    },
     "evaluation.native_snapshot_tolerates_process_exit": {
       "description": "A native activity snapshot continues when an observed process exits or becomes inaccessible before sampling, preserving other observed processes.",
       "owner": "devtools.evaluation",

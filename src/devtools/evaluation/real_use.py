@@ -25,6 +25,7 @@ import yaml
 
 from devtools.evaluation.host_resource import host_tree_members
 from devtools.evaluation.real_use_report import write_files
+from devtools.evaluation.request_replay import RAW_BODIES, CaptureError, configure_capture
 
 ROOTS = (
     "ALPHALATTICE_DATA_ROOT",
@@ -413,10 +414,26 @@ def task_lines(spaces: Iterable[Path], start: str, end: str) -> list[str]:
     return sorted(lines)
 
 
-def claude_flags(journey: Path, home: Path | str | None) -> list[str]:
+def claude_flags(
+    journey: Path, home: Path | str | None, *, environment: Mapping[str, str] | None = None
+) -> list[str]:
     """The agent CLI's flags beside its launch: only the project's and local settings load, the
     candidate plugin loads from beside the folder, and only its pinned MCP server is loaded.
     Writes into the CLI's own home and its plugin and config commands are denied."""
+    folder = release_folder(journey)
+    configure_capture(dict(environment or {}), journey, admitted=False, person=folder)
+    for name in ("settings.json", "settings.local.json"):
+        settings = folder / ".claude" / name
+        try:
+            configured = json.loads(settings.read_text(encoding="utf-8")).get("env", {})
+        except FileNotFoundError:
+            configured = {}  # this optional settings scope contributes no environment
+        except (OSError, ValueError, AttributeError):
+            raise CaptureError(f"request_capture.unreadable: {settings}") from None
+        if not isinstance(configured, dict):
+            raise CaptureError(f"request_capture.unreadable: {settings}")
+        if RAW_BODIES in configured:
+            raise CaptureError(f"request_capture.person_folder: {folder} from {settings.name}")
     plugin = journey / "plugin-candidate"
     manifest = json.loads((plugin / ".claude-plugin/plugin.json").read_bytes())
     server = manifest["mcpServers"]["alphalattice"]

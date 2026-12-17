@@ -827,9 +827,9 @@ def _maintainer_entries_without_roots(root: Path) -> list[Path]:
             "testing/telemetry.py",
         )
     }
-    # The release gates require a run and give the product children to the native leg's
-    # owned-root launcher.
-    owned_run_modules = {modules / "evaluation/gates.py"}
+    # The gates launch product children through the native leg's owned roots.
+    # Replay reads named files under its run and never opens the product's roots.
+    owned_run_modules = {modules / "evaluation/gates.py", modules / "evaluation/request_replay.py"}
 
     def unreadable(error: OSError) -> None:
         raise error
