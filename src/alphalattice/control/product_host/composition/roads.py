@@ -402,6 +402,8 @@ class UpdateRoad:
     road_id: str
     ended: str | None
     end_status: str | None = None
+    committee_request: dict[str, str] | None = None
+    update_publication_hash: str | None = None
 
     @property
     def review_published(self) -> bool:
@@ -645,7 +647,9 @@ class RoadLedger:
         rows = self._log().read(
             """
             SELECT approval.subject_id, json_extract(ended.attrs, '$.outcome'),
-                json_extract(final.text, '$.status')
+                json_extract(final.text, '$.status'),
+                json_extract(final.text, '$.next_requests.committee'),
+                json_extract(final.text, '$.publication.subject.update_publication_hash')
             FROM event approval
             JOIN event_text given ON given.seq = approval.seq
             LEFT JOIN event ended
@@ -669,7 +673,12 @@ class RoadLedger:
             """,
             (self.workspace_id, _SUBJECT, road_id, road_id, task, task),
         )
-        return UpdateRoad(*rows[0]) if rows else None
+        if not rows:
+            return None
+        road, outcome, status, committee, publication = rows[0]
+        return UpdateRoad(
+            road, outcome, status, json.loads(committee) if committee else None, publication
+        )
 
     def outside_update_holder(self, task: str) -> UpdateRoad | None:
         """The open holder, when the caller is outside that road's own step."""

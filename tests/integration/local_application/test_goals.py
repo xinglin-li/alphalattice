@@ -147,11 +147,21 @@ def test_decision_attribution_preserves_the_named_corruption_refusal(goal_app, m
 
 
 @pytest.mark.proves("composition.achieved_goal_has_a_deliverable")
-def test_an_achieved_first_use_without_a_declared_slot_still_delivers(goal_app):
+@pytest.mark.parametrize(
+    "daily", [None, False, True], ids=["no-committee-offered", "daily-off", "daily-on"]
+)
+def test_an_achieved_first_use_without_a_declared_slot_still_delivers(goal_app, daily, request):
+    from contextlib import ExitStack
+
+    from alphalattice.control.product_host.composition import committee
+    from alphalattice.control.product_host.composition.evidence_road import EVIDENCE_REVIEW
     from alphalattice.control.product_host.composition.goal_check import (
         completion_template,
         resubmit,
     )
+    from alphalattice.control.product_host.composition.roads import RoadLedger
+    from alphalattice.foundation.data_layer import create_data_root
+    from alphalattice.foundation.data_layer.log import HostLog
     from alphalattice.interface.local_application.goals import GoalSubmission
 
     app = goal_app[0]
@@ -164,11 +174,68 @@ def test_an_achieved_first_use_without_a_declared_slot_still_delivers(goal_app):
     opened = app.operate(Request(operation="GOAL_OPEN", goal_declaration=declaration), "HUMAN")
     _attach(app, opened)
     goal = app.store.head(UUID(str(opened["goal_id"])))
-    road_id = str(UUID(int=19))
-    app.store.attribute(goal.goal_id, {"review_road": road_id})
-    app.roads = lambda: SimpleNamespace(
-        update_road=lambda *_, **_kw: UpdateRoad(road_id, "ENDED", "REVIEW_PUBLISHED")
+    task = str(UUID(int=19))
+    root = app.workspace / "road-log"
+    create_data_root(root)
+    resources = ExitStack()
+    request.addfinalizer(resources.close)
+    log = resources.enter_context(HostLog.open(root))
+    roads = RoadLedger("workspace", log=lambda: log)
+    app.roads = lambda: roads
+    inputs = {"book_task_id": str(UUID(int=20)), "update_task_id": task}
+    road = roads.approve(
+        EVIDENCE_REVIEW, inputs, caller="EXTERNAL_AUTOMATION", wake=None, requester={}
     )
+    app.store.attribute(goal.goal_id, {"review_road": road})
+    terminal = {"status": "REVIEW_PUBLISHED"}
+    if daily is not None:
+        committee.set_daily(app.workspace, enabled=daily, relayed_by="claude-code:fixture")
+        selector = {
+            "update_task_id": task,
+            "update_publication_hash": fixture_digest("e"),
+            "position_basis": "CONDITIONAL_ESTIMATE",
+        }
+        offered = {"operation": "COMMITTEE_OPEN", "update_task_id": task}
+        terminal.update(
+            next_action="CONVENE_THE_COMMITTEE",
+            next_requests={"committee": offered},
+            publication={"subject": selector, "review_publication_hash": fixture_digest("d")},
+        )
+    roads.ended(road, "ENDED", terminal)
+    if daily is not None:
+        valid = Request(
+            operation="GOAL_SUBMIT",
+            goal_id=goal.goal_id,
+            goal_submission=_submission(
+                deliverables=[{"deliverable_id": "result", "references": ["alpha"]}]
+            ),
+        )
+        held = app.operate(valid, "HUMAN")
+        assert held.get("next_action") == "CONVENE_THE_COMMITTEE", held
+        assert held["status"] == "REFUSED"
+        assert held["next_requests"] == {"committee": offered}
+        assert app.store.head(goal.goal_id).state == "OPEN"
+        shown = app.operate(Request(operation="GOAL_SHOW", goal_id=goal.goal_id), "HUMAN")
+        assert declaration_problem("GOAL_SHOW", shown) is None
+        assert shown["next_requests"]["committee"] == offered
+        assert not {"submit", "complete"} & shown["next_requests"].keys()
+        assert app.first_use_ready_to_complete() is None
+        app.store.committee(task, goal.goal_id)
+        app.store.attribute(
+            goal.goal_id,
+            {
+                "committee_open": {
+                    "update_task_id": task,
+                    "selector": selector,
+                    "closes_at": (NOW + timedelta(minutes=1)).isoformat(),
+                }
+            },
+        )
+        assert app.operate(valid, "HUMAN")["next_requests"] == {"committee": offered}
+        app.store.attribute(
+            goal.goal_id, {"committee_message": {"update_task_id": task, "kind": "VERDICT"}}
+        )
+        assert app.first_use_ready_to_complete() == app.store.head(goal.goal_id)
     assert 'deliverable_id: "result"' in completion_template(goal)
     bare = GoalSubmission.model_validate(
         _submission(

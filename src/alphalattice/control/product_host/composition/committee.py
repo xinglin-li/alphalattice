@@ -90,7 +90,6 @@ from alphalattice.control.product_host.composition.committee_words import (
     WAIT_REVEAL,
     WAIT_TURNS,
 )
-from alphalattice.control.product_host.composition.first_use_road import first_use_update_road
 from alphalattice.control.product_host.composition.goal_check import READING_GOAL_REFERENCE
 from alphalattice.control.product_host.composition.plain_refusals import explain
 from alphalattice.control.product_host.publication.goals import GoalStore
@@ -126,7 +125,7 @@ from alphalattice.protocols.actor_execution.bundles import (
 )
 
 if TYPE_CHECKING:
-    from alphalattice.control.product_host.composition.roads import RoadLedger
+    from alphalattice.interface.local_application.goals import Goal
     from alphalattice.interface.local_application.portfolio_request_fields.goals import (
         CommitteeMessage,
     )
@@ -574,12 +573,6 @@ def _completion(goals: Any, caller: str, goal: Any) -> dict[str, Any]:
     return cast(dict[str, Any], goals.operate(show, caller))
 
 
-def _first_use(store: GoalStore) -> Any:
-    """The workspace's one first-use goal, once opened."""
-    heads = (store.head(goal_id) for goal_id in store.goal_ids())
-    return next((h for h in heads if h and h.declaration.kind == "FIRST_USE"), None)
-
-
 def _date_goal(goals: Any) -> Any:
     """The Session's Goal a date's road counts toward, except for the first use."""
     with suppress(ValueError):
@@ -821,7 +814,7 @@ def operate(
     agenda_limit: int = AGENDA_LIMIT,
     caller: str = "HUMAN",
     workspace: Path | None = None,
-    roads: RoadLedger | None = None,
+    first_use_ready: Callable[[], Goal | None] | None = None,
 ) -> dict[str, object]:
     """Open, speak on or read an update's floor (`committee`), as the CLI answers it.
 
@@ -832,11 +825,10 @@ def operate(
     if request.operation == "COMMITTEE_DAILY_SET":
         assert workspace is not None
         answer = _set_daily(request, caller, workspace, provenance)
-        first = _first_use(store)
-        if first is not None and first.state == "OPEN" and roads is not None:
-            road = first_use_update_road(store, first, lambda: roads)
-            if road is not None and road.review_published:
-                return _complete(first, answer, "COMPLETE_THE_FIRST_USE_GOAL", COMPLETE_FIRST_USE)
+        if first_use_ready is not None and answer.get("status") != "REFUSED":
+            return _complete(
+                first_use_ready(), answer, "COMPLETE_THE_FIRST_USE_GOAL", COMPLETE_FIRST_USE
+            )
         return answer
     task, role = str(request.update_task_id), request.committee_role
     try:

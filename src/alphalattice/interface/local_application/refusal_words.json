@@ -2358,6 +2358,11 @@
   "detail": "road.briefs_holder_ended",
   "next_action": "ASK_THE_PERSON"
  },
+ "goal.first_use_committee_pending": {
+  "message_id": "goal.first_use_committee_pending",
+  "detail": "goal.first_use_committee_pending",
+  "next_action": "CONVENE_THE_COMMITTEE"
+ },
  "goal.first_use_review_pending": {
   "message_id": "goal.first_use_review_pending",
   "detail": "goal.first_use_review_pending",

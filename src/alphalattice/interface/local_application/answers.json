@@ -267,7 +267,7 @@
     "name": "next_requests",
     "kind": "object",
     "required": true,
-    "meaning": "The requests that go on from this revision, each ready to send. First use offers submission after its recorded review road publishes, and offers the review road while it is open."
+    "meaning": "The requests that go on from this revision, each ready to send. First use offers the recorded road or committee while either is owed. It offers submission once both are complete."
    },
    {
     "name": "references",
@@ -303,7 +303,7 @@
     "name": "next_action",
     "kind": "string",
     "required": false,
-    "meaning": "While first use is waiting for review publication, continue first use or run its offered review road."
+    "meaning": "While first use is held, continue first use, run its offered review road, or convene its committee."
    },
    {
     "name": "yaml",
@@ -325,9 +325,10 @@
     "field": "next_action",
     "values": [
      "CONTINUE_FIRST_USE",
-     "RUN_THE_ROAD"
+     "RUN_THE_ROAD",
+     "CONVENE_THE_COMMITTEE"
     ],
-    "reason": "First use offers an editable completion after its recorded road publishes the review."
+    "reason": "First use offers an editable completion after its road publishes the review and its offered committee closes."
    }
   ]
  },
@@ -823,7 +824,7 @@
     "name": "status",
     "kind": "string",
     "required": true,
-    "meaning": "`COMPLETE` when the Host seals the goal, `INCOMPLETE` when the record still needs something, or `REFUSED` when the first-use review has yet to publish. An open review road is offered as `review`."
+    "meaning": "`COMPLETE` when the Host seals the goal, `INCOMPLETE` when the record still needs something, or `REFUSED` while first-use review or committee work remains. A review road is offered as `review` and a committee as `committee`."
    },
    {
     "name": "goal_id",

@@ -1905,7 +1905,26 @@ class GoalApplication:
             else first_use_update_road(self.store, goal, self.roads, task)
         )
         if road is not None and road.review_published:
-            return None
+            offered = road.committee_request
+            if offered is None:
+                return None
+            from .committee import published_floor  # lazy: the first-use committee owner
+
+            publication = road.update_publication_hash
+            floor = (
+                published_floor(self.store, offered["update_task_id"], publication)
+                if publication is not None
+                else None
+            )
+            if floor is not None and floor.stage(self.clock()) == "CLOSED":
+                return None
+            code = "goal.first_use_committee_pending"
+            return {
+                "failure_code": code,
+                "detail": worded(code),
+                "next_action": "CONVENE_THE_COMMITTEE",
+                "next_requests": {"committee": offered},
+            }
         hold: dict[str, Any] = {
             "failure_code": _FIRST_USE_REVIEW_PENDING,
             "detail": worded(_FIRST_USE_REVIEW_PENDING),
@@ -1914,6 +1933,13 @@ class GoalApplication:
         if road is not None and road.ended is None:
             hold.update(next_action="RUN_THE_ROAD", next_requests={"review": road.run_request()})
         return hold
+
+    def first_use_ready_to_complete(self) -> Goal | None:
+        """The first-use Goal, once its review and any offered committee are complete."""
+        goal = self.first_use()
+        if goal is not None and goal.state == "OPEN" and self._review_completion_hold(goal) is None:
+            return goal
+        return None
 
     def completion_view(
         self, goal: Goal, caller: str, *, delivery_task: str | None = None

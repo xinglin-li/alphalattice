@@ -2073,7 +2073,7 @@ def test_the_daily_committee_is_the_persons_and_the_first_use_asks_it_once(
             file_floor=lambda: None,
             caller=caller,
             workspace=tmp_path,
-            roads=roads,
+            first_use_ready=lambda: app.first_use_ready_to_complete(),
         )
 
     assert "human" in str(setting("EXTERNAL_AUTOMATION")["failure_code"])
@@ -2082,7 +2082,13 @@ def test_the_daily_committee_is_the_persons_and_the_first_use_asks_it_once(
     declared = {"title": "First use", "objective": "Positions.", "kind": "FIRST_USE"}
     declared["criteria"] = [{"criterion_id": "positions", "text": "The positions stand."}]
     app = GoalApplication(
-        store, lambda: now[0], lambda *_: {}, lambda _: now[0], {}.get, workspace=tmp_path
+        store,
+        lambda: now[0],
+        lambda *_: {},
+        lambda _: now[0],
+        {}.get,
+        workspace=tmp_path,
+        roads=lambda: roads,
     )
     opened = Request(operation="GOAL_OPEN", goal_declaration=declared, change_reason="Said")
     opening = app.operate(opened, "EXTERNAL_AUTOMATION")

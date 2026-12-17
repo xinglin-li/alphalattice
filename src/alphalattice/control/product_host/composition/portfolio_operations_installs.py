@@ -417,7 +417,7 @@ class PortfolioOperationsInstalls(_PortfolioOperationsCore):
                 or committee.AGENDA_LIMIT,
                 caller=caller,
                 workspace=self.workspace_session.workspace,
-                roads=self.roads.ledger,
+                first_use_ready=lambda: self.goals.first_use_ready_to_complete(),
             )
 
         if request.operation != "COMMITTEE_READ" or request.wait_seconds is None:
