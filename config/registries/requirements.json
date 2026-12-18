@@ -2447,6 +2447,13 @@
       "seconds": 10,
       "lower_layer": "Its behaviour is pytest's own fixture scopes, a real Host's construction and the wrapped operation door the root conftest installs."
     },
+    "evaluation.cited_precision_adjudicates_only_cited_text": {
+      "description": "The precision grader admits only cited finding text to a three-model panel and counts unsupported or overstated findings separately from proved answer-key errors.",
+      "owner": "devtools.evaluation",
+      "layer": "integration",
+      "seconds": 5,
+      "lower_layer": "This proof drives Inspect's evaluator and log end to end, including the event loop's local socket pair even when every model is mocked."
+    },
     "evaluation.codex_real_use_removes_only_its_own_sign_in": {
       "description": "A sign-in copy is removed only by the take that created it, in a Codex turn or a fresh run; a pre-existing copy survives a fileless, missing or refused take, and none lands on its source or the person's Codex.",
       "owner": "devtools.evaluation",

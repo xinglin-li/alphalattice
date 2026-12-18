@@ -19,14 +19,13 @@ from pathlib import Path
 from typing import Any
 
 from inspect_ai import Task
-from inspect_ai import eval as inspect_eval
-from inspect_ai._util import appdirs  # Inspect's traces and sample buffer stay in the run
 from inspect_ai.dataset import Sample
 from inspect_ai.log import transcript
 from inspect_ai.scorer import Score, accuracy, scorer
 from inspect_ai.solver import solver
 from inspect_ai.util import subprocess
 
+from devtools.evaluation.inspect_task import run_inspect_task
 from devtools.evaluation.leg_report import gate_verdicts
 from devtools.evaluation.scenario_person import EVENTS, asking
 
@@ -101,19 +100,9 @@ def release_gates(
 
 def run_gates(source: str, run: Path, **options: Any) -> dict[str, Any]:
     """Run both hosts' legs at once and return each gate's verdict and evidence."""
-    # contract: replace with Inspect's own setting for its data directory once it has one
-    kept = appdirs.user_data_path, appdirs.user_cache_path
-    appdirs.user_data_path = lambda name: run / "inspect-data" / name
-    appdirs.user_cache_path = lambda name: run / "inspect-cache" / name
-    try:
-        (log,) = inspect_eval(
-            release_gates(source, run, **options),
-            model="none",
-            log_dir=str(run / "inspect"),
-            display="none",
-        )
-    finally:
-        appdirs.user_data_path, appdirs.user_cache_path = kept
+    (log,) = run_inspect_task(
+        release_gates(source, run, **options), run, log_dir=run / "inspect", model="none"
+    )
     found = {
         str(sample.id): next(iter((sample.scores or {}).values())).metadata
         for sample in log.samples or []
