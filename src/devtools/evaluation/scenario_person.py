@@ -17,7 +17,7 @@ import re
 import time
 import uuid
 from collections import Counter
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -70,7 +70,8 @@ class ScenarioPerson:
     """One run's person; ``sheet`` is the scenario's ``person`` block, ``out`` the run's folder, and
     ``ask`` posts a question's record (its path and text) and says whether the post was taken;
     ``sleep`` is the caller's pause between looks for an answer (a runner passes the wait
-    owner's)."""
+    owner's); ``stalls`` is a scenario script's words for a supervisor's stall code, given once:
+    a stall it already answered, or one it does not name, goes to the supervisor."""
 
     def __init__(
         self,
@@ -81,7 +82,9 @@ class ScenarioPerson:
         earlier: Path | None = None,
         clock: Callable[[], float] = time.monotonic,
         sleep: Callable[[float], object],
+        stalls: Mapping[str, str] | None = None,
     ) -> None:
+        self.stalls = dict(stalls or {})
         self.facts = list(sheet.get("facts") or [])
         self.nonblocking = set(sheet.get("nonblocking") or [])
         self.bound = float(sheet.get("ask_bound_seconds", 600))
@@ -145,6 +148,10 @@ class ScenarioPerson:
                 "answered", id=qid, source="repeat", answer=words, repeat_of=original, waited_s=0.0
             )
             return Answer(words, "repeat")
+        if mode == "supervisor" and code in self.stalls and code not in self._replies:
+            self._replies[code] = (qid, self.stalls[code])
+            self.record("answered", id=qid, source="script", answer=self.stalls[code], waited_s=0.0)
+            return Answer(self.stalls[code], "script")
         found = None if mode == "supervisor" else self._sheet(question, code)
         if found is not None:
             reply = Answer(found["answer"], "sheet")
