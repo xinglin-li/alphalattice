@@ -979,7 +979,9 @@ def test_a_malformed_character_range_refuses() -> None:
 
 
 @pytest.mark.proves("alternative_evidence.recorded_documents_are_admitted_in_every_language")
-def test_document_quality_admits_every_language_and_rejects_empty_and_duplicate_revisions() -> None:
+def test_document_quality_admits_every_language_and_rejects_empty_and_duplicate_revisions(
+    tmp_path: Path,
+) -> None:
     def source(handle: str, content: bytes, *, revision: str) -> AcquiredEvidenceDocument:
         return AcquiredEvidenceDocument(
             semantic_handle=handle,
@@ -1024,7 +1026,7 @@ def test_document_quality_admits_every_language_and_rejects_empty_and_duplicate_
     # The development set: both languages admitted alike, a revision beside its original, and a
     # retired document admitted only while its source still offers it.
     for at, count in ((development.RETIRED_AT - timedelta(days=1), 21), (development.NOW, 20)):
-        admitted, rejected = canonicalize_source_documents(development.acquired(at))
+        admitted, rejected = canonicalize_source_documents(development.acquired(at, tmp_path))
         labels = {value.revision for value in admitted}
         assert not rejected and len(admitted) == count, rejected
         assert {"aapl-en-03", development.REVISED.revision} <= labels

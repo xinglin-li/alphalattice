@@ -53,6 +53,7 @@ from alphalattice.control.workspace_runtime.database import (
     open_workspace_database,
     table_info,
 )
+from alphalattice.control.workspace_runtime.reader_threads import sql_row_hashes
 from alphalattice.control.workspace_runtime.storage.readiness import (
     WorkspaceReadinessRecord,
     WorkspaceReadinessRepository,
@@ -68,12 +69,12 @@ from alphalattice.foundation.market_data_ops.publication.projection import (
     ADJUSTED_CLOSE_DIAGNOSTIC_POLICY_HASH,
     _canonical_hash,
     action_set_hash,
-    adjusted_close_observation_sql,
+    adjusted_close_observation_wire,
     provider_adjusted_close_column_wire,
-    raw_bar_observation_sql,
-    raw_bar_revision_sql,
+    raw_bar_observation_wire,
+    raw_bar_revision_wire,
     raw_bar_wire_overrides,
-    retracted_action_revision_sql,
+    retracted_action_revision_wire,
 )
 from alphalattice.foundation.market_data_ops.sources.contracts import (
     CorporateActionEvent,
@@ -104,6 +105,7 @@ from alphalattice.foundation.market_data_ops.storage import world as world_table
 from alphalattice.foundation.market_data_ops.storage.action_audit import (
     ActionAuditObservation,
     ActionAuditScopeInsufficient,
+    AdjustedAppendScale,
     AdjustedHistory,
     adjusted_return_changes,
     adjusted_stage,
@@ -877,6 +879,7 @@ class _AdjustedRefresh:
     actions: Iterable[date] = ()
     implied: Mapping[date, float] = field(default_factory=dict)
     """Each cash dividend's implied adjustment factor, by its ex-date (`_implied_factors`)."""
+    append_scale: AdjustedAppendScale | None = None
 
 
 ADJUSTED_YEAR = "adjusted_year"
@@ -5217,8 +5220,21 @@ class MarketDataRepository(WorkspaceRepository):
             return counts
         retracted = pa.concat_tables(parts)
         name = "retracted_market_actions"
+        revisions = (
+            "retracted_market_action_revisions"  # each retraction's revision id, hashed once
+        )
         connection.register(name, retracted)
         try:
+            connection.register(
+                revisions,
+                sql_row_hashes(
+                    connection,
+                    f"SELECT {retracted_action_revision_wire('retracted')} AS revision_id, item,"
+                    " listing_id, provider, effective_date, action_kind, payload_hash, observed_at"
+                    f" FROM {name} AS retracted",
+                    hashed=("revision_id",),
+                ),
+            )
             connection.execute(
                 f"""
                 INSERT OR REPLACE INTO {target}
@@ -5235,10 +5251,10 @@ class MarketDataRepository(WorkspaceRepository):
                         revision_id, listing_id, provider, effective_date, action_kind,
                         revision_kind, prior_payload_hash, next_payload_hash, observed_at
                     )
-                    SELECT {retracted_action_revision_sql("retracted")}, listing_id, provider,
+                    SELECT revision_id, listing_id, provider,
                            effective_date, action_kind, 'RETRACTED', payload_hash, NULL,
                            observed_at
-                    FROM {name} AS retracted
+                    FROM {revisions}
                     ORDER BY item, effective_date, action_kind
                     ON CONFLICT DO NOTHING
                     RETURNING revision_id, observed_at
@@ -5256,7 +5272,6 @@ class MarketDataRepository(WorkspaceRepository):
                     appended.column("revision_id"),
                     appended.column("observed_at"),
                 )
-                revision = retracted_action_revision_sql("retracted")
                 with _staged_rows(
                     connection,
                     "new_retractions",
@@ -5265,8 +5280,7 @@ class MarketDataRepository(WorkspaceRepository):
                     _record_reapplications(
                         connection,
                         "corporate_action_revision",
-                        f"SELECT revision_id FROM (SELECT {revision}"
-                        f" AS revision_id FROM {name} AS retracted)"
+                        f"SELECT revision_id FROM {revisions}"
                         f" ANTI JOIN {written} USING (revision_id)",
                         [],
                     )
@@ -5280,6 +5294,8 @@ class MarketDataRepository(WorkspaceRepository):
                 revisions=None if reapplied else appended,
             )
         finally:
+            with suppress(duckdb.Error):
+                connection.unregister(revisions)
             connection.unregister(name)
         return counts
 
@@ -5585,10 +5601,12 @@ class MarketDataRepository(WorkspaceRepository):
                     ),
                 )
                 with _staged_rows(connection, "unsealed_raw_bar_stage", bar_rows) as source:
-                    payload_hash = raw_bar_observation_sql("s", bar_rows.column_names)
-                    sealed_bars = connection.sql(
-                        f"SELECT s.*, {payload_hash} AS payload_hash FROM {source} s"
-                    ).to_arrow_table()
+                    payload = raw_bar_observation_wire("s", bar_rows.column_names)
+                    sealed_bars = sql_row_hashes(
+                        connection,
+                        f"SELECT s.*, {payload} AS payload_hash FROM {source} s",
+                        hashed=("payload_hash",),
+                    )
                 connection.register(stage_name, sealed_bars)
                 changed_counts = connection.execute(
                     f"""
@@ -5652,6 +5670,17 @@ class MarketDataRepository(WorkspaceRepository):
                                 admitted["item"], admitted["corrected"], strict=True
                             ):
                                 counts[index]["corrected"] = int(corrected)
+                        revisions = "unrebased_raw_bar_revisions"  # each id, hashed once
+                        connection.register(
+                            revisions,
+                            sql_row_hashes(
+                                connection,
+                                f"SELECT {raw_bar_revision_wire('changed')} AS revision_id, item,"
+                                " listing_id, provider, session_date, prior_hash, next_hash"
+                                f" FROM {name} AS changed",
+                                hashed=("revision_id",),
+                            ),
+                        )
                         with closing(
                             connection.sql(
                                 f"""
@@ -5659,10 +5688,10 @@ class MarketDataRepository(WorkspaceRepository):
                                     revision_id, listing_id, provider, session_date,
                                     prior_payload_hash, next_payload_hash, observed_at, reason
                                 )
-                                SELECT {raw_bar_revision_sql("changed")},
+                                SELECT revision_id,
                                        listing_id, provider, session_date, prior_hash, next_hash,
                                        write_observed_at, 'provider_fact_correction'
-                                FROM {name} AS changed JOIN {times} USING (item)
+                                FROM {revisions} JOIN {times} USING (item)
                                 ORDER BY item, listing_id, provider, session_date
                                 ON CONFLICT DO NOTHING
                                 RETURNING revision_id, observed_at
@@ -5680,7 +5709,6 @@ class MarketDataRepository(WorkspaceRepository):
                                 appended.column("observed_at"),
                             )
                             corrections = None
-                            revision = raw_bar_revision_sql("changed")
                             with _staged_rows(
                                 connection,
                                 "new_bar_revisions",
@@ -5689,13 +5717,13 @@ class MarketDataRepository(WorkspaceRepository):
                                 _record_reapplications(
                                     connection,
                                     "bar_revision",
-                                    "SELECT revision_id FROM "
-                                    f"(SELECT {revision} AS revision_id FROM {name} AS changed)"
-                                    f" ANTI JOIN {written}"
-                                    " USING (revision_id)",
+                                    f"SELECT revision_id FROM {revisions}"
+                                    f" ANTI JOIN {written} USING (revision_id)",
                                     [],
                                 )
                     finally:
+                        with suppress(duckdb.Error):
+                            connection.unregister("unrebased_raw_bar_revisions")
                         with suppress(duckdb.Error):
                             connection.execute(f"DROP TABLE {name}").complete()
                 changed_raw = (
@@ -6382,7 +6410,20 @@ class MarketDataRepository(WorkspaceRepository):
                 if prior and not full_history and refresh.implied
                 else None
             )
-            if factor is not None:
+            append_scale = (
+                refresh.append_scale(prior, observed)
+                if factor is None
+                and refresh.append_scale is not None
+                and not full_history
+                and adds_after_prior
+                else None
+            )
+            if append_scale is not None:
+                new = observed.take(observed.sessions > prior.sessions[-1])
+                observed = AdjustedHistory(new.sessions, new.closes / append_scale)
+                next_values = prior.overlay(observed)
+                disclosed = {"tail_append": True, "provider_append_scale": append_scale}
+            elif factor is not None:
                 # A new dividend's rescale of the whole stored series is the store's own: its
                 # closed years too are read and rewritten, and no fetch or audit is asked.
                 if held:
@@ -6485,11 +6526,18 @@ class MarketDataRepository(WorkspaceRepository):
             # closes are found, and so hashed, once for both.
             try:
                 connection.register(
+                    "provider_adjusted_close_hashed",
+                    sql_row_hashes(
+                        connection,
+                        f"SELECT *, {adjusted_close_observation_wire('a')} AS payload_hash"
+                        " FROM provider_adjusted_close_stage AS a",
+                        hashed=("payload_hash",),
+                    ),
+                )
+                connection.register(
                     "provider_adjusted_close_changed",
                     connection.sql(
-                        "SELECT s.* FROM (SELECT *,"
-                        f" {adjusted_close_observation_sql('a')} AS payload_hash"
-                        " FROM provider_adjusted_close_stage AS a) AS s"
+                        "SELECT s.* FROM provider_adjusted_close_hashed AS s"
                         " LEFT JOIN provider_adjusted_close_current AS current"
                         " USING (listing_id, provider, session_date)"
                         " WHERE current.payload_hash IS DISTINCT FROM s.payload_hash"
@@ -6505,6 +6553,8 @@ class MarketDataRepository(WorkspaceRepository):
                     f" FROM ({changed})"
                 )
             finally:
+                with suppress(duckdb.Error):
+                    connection.unregister("provider_adjusted_close_hashed")
                 connection.unregister("provider_adjusted_close_stage")
                 connection.unregister("provider_adjusted_close_changed")
         # A full refresh's replaced years and a rolling one's unrenewed years end before the
@@ -7098,7 +7148,7 @@ class MarketDataRepository(WorkspaceRepository):
                     connection, observations
                 )
                 refreshes = []
-                for item in observations:
+                for item, count in zip(observations, counts, strict=True):
                     listing = item.listing_id
                     action_rows = actions.pop(listing, ())
                     active = _active_actions(action_rows, listing, item.provider)
@@ -7135,6 +7185,7 @@ class MarketDataRepository(WorkspaceRepository):
                             tolerance=item.adjusted_tolerance,
                             actions={action.effective_date for action in item.actions},
                             implied=_implied_factors(item.actions, bars[listing]),
+                            append_scale=item.append_scale if not any(count.values()) else None,
                         )
                     )
                 receipts = [

@@ -2,6 +2,25 @@
   "schema": "alphalattice.playpen.registry.caches",
   "note": "Source-declared cache keys, bounds and rebuild conditions. Unbounded is literal; per-context limits are not aggregate quotas. Drop safety is conditional documentation, not deletion authority. Fixed successors name their own commits when this base predates them.",
   "entries": {
+    "src/alphalattice/control/product_host/plugins/registry.py::_product_agent_hosts": {
+      "owner": "alphalattice.control.product_host.plugins",
+      "defined_by": [
+        "src/alphalattice/control/product_host/plugins/registry.py::_product_agent_hosts"
+      ],
+      "definition_line": 806,
+      "key": "One installed agent-host catalog for the process",
+      "dependency_coverage": "Installed agent-host entry points, packaged manifests and verified registrations",
+      "invalidation_rule": "A new process reads the installed catalog again",
+      "size_bound": "1 entry",
+      "bound_scope": "1 entry per process",
+      "eviction": "Process exit",
+      "safe_to_drop": "Yes. Recompose the installed entry points and verify the selected registration.",
+      "location": {
+        "scope": "Process",
+        "path_expression": "In-memory product agent-host registrations"
+      },
+      "description": "Holds the installed entry points and each selected host's verified record."
+    },
     "src/alphalattice/foundation/data_layer/risk_history.py::<module>._covariance_orders::risk-covariance-order": {
       "owner": "alphalattice.foundation.data_layer",
       "defined_by": [
@@ -3990,6 +4009,46 @@
       "source_commit": "4e29de787036643360b3448d9cddba114f06d739",
       "description": "Caches the person's uvx launch line, read once per process from its parents or the launch it was handed."
     },
+    "src/alphalattice/capabilities/domain_contracts/project_layout.py::_install_record::installed-launcher-record": {
+      "owner": "alphalattice.capabilities.domain_contracts",
+      "defined_by": [
+        "src/alphalattice/capabilities/domain_contracts/project_layout.py::_install_record"
+      ],
+      "definition_line": 437,
+      "key": "the serving interpreter's launcher path",
+      "dependency_coverage": "The serving installation's recorded launcher size and checksum for the process lifetime",
+      "invalidation_rule": "A different launcher path misses. Restart the Host after repairing its installation",
+      "size_bound": "1 entry",
+      "bound_scope": "1 entry",
+      "eviction": "Least recently used when another launcher path is read",
+      "safe_to_drop": "Yes: read the installation's recorded size and checksum again",
+      "location": {
+        "scope": "process",
+        "path_expression": "In-memory installation record comparison inputs"
+      },
+      "source_commit": "848bf761c2e46b31fc3b82e97490879e936083c5",
+      "description": "Caches the launcher size and checksum recorded by the installation that runs the Host."
+    },
+    "src/alphalattice/kernel/identity/file_facts.py::_matches_install_file::installed-launcher-proof": {
+      "owner": "alphalattice.kernel.identity",
+      "defined_by": [
+        "src/alphalattice/kernel/identity/file_facts.py::_matches_install_file"
+      ],
+      "definition_line": 108,
+      "key": "file path, native file identity, size, modification and change times, and expected SHA-256",
+      "dependency_coverage": "The current file observation and the outside checksum used for its comparison",
+      "invalidation_rule": "A changed file observation or expected checksum requires a fresh comparison",
+      "size_bound": "1 entry",
+      "bound_scope": "1 entry",
+      "eviction": "Least recently used when another comparison is made",
+      "safe_to_drop": "Yes: verify the file against the recorded checksum again",
+      "location": {
+        "scope": "process",
+        "path_expression": "In-memory result of the installed launcher checksum comparison"
+      },
+      "source_commit": "848bf761c2e46b31fc3b82e97490879e936083c5",
+      "description": "Caches a comparison only for the recorded checksum and the same stamped launcher file."
+    },
     "src/alphalattice/foundation/feature_engine/panels/sector_classification.py::_names::world-sector-names-at-cutoff": {
       "owner": "alphalattice.foundation.feature_engine",
       "defined_by": [
@@ -4181,12 +4240,12 @@
       },
       "description": "Keeps each verified update readback for one review request, verifying it again after an eviction at capacity."
     },
-    "src/alphalattice/control/workspace_runtime/verified_facts.py::<module>._FULL_PROOF::full-proof-proved-values": {
-      "owner": "alphalattice.control.workspace_runtime",
+    "src/alphalattice/capabilities/domain_contracts/bounded_memo.py::<module>.FULL_PROOF::full-proof-proved-values": {
+      "owner": "alphalattice.capabilities.domain_contracts",
       "defined_by": [
-        "src/alphalattice/control/workspace_runtime/verified_facts.py::_FULL_PROOF"
+        "src/alphalattice/capabilities/domain_contracts/bounded_memo.py::FULL_PROOF"
       ],
-      "definition_line": 59,
+      "definition_line": 209,
       "key": "kind and identity of each sealed value or request the proof checked",
       "dependency_coverage": "Yes: the key names every input the held value is derived from",
       "invalidation_rule": "proof end",
@@ -4196,7 +4255,7 @@
       "safe_to_drop": "Yes: an evicted entry is derived or verified again",
       "location": {
         "scope": "proof",
-        "path_expression": "In-memory _FULL_PROOF in its module, instance, or call namespace"
+        "path_expression": "In-memory FULL_PROOF in its module, instance, or call namespace"
       },
       "description": "Shares what one full content proof has proved among its reads, proving a value again from its bytes after an eviction at capacity."
     },

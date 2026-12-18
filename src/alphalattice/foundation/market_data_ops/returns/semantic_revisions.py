@@ -127,15 +127,21 @@ class AdjustedReturnSemanticRevisionPublisher:
     def refresh(self) -> AdjustedReturnSemanticRevision:
         """Publish the current semantic ledger as an immutable revision."""
         try:
-            published: AdjustedReturnSemanticRevision | None = self.load()
+            previous = self.resolver.read_adjusted_return_semantic_revision_head()
         except FileNotFoundError:
-            published = None
+            previous = None
+        published = (
+            AdjustedReturnSemanticRevision.model_validate(previous[0])
+            if previous is not None
+            else None
+        )
         revision = build_adjusted_return_semantic_revision(
             self.store.provider_adjusted_semantic_ledger(), published=published
         )
         self.resolver.publish_adjusted_return_semantic_revision(
             payload=revision.model_dump(mode="json"),
             chain_hash=revision.chain_hash,
+            previous=previous,
         )
         return revision
 

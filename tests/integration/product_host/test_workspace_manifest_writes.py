@@ -55,6 +55,7 @@ from alphalattice.investment.portfolio_strategy_lab.policies.lifecycle_research 
 )
 from alphalattice.kernel.identity import blake3_filename
 from tests._support.identity_fixtures import fixture_digest
+from tests.alternative_evidence_desk.planted_corpus import recorded_fixture_source
 
 
 def _input(input_id: str, digit: str) -> ResearchWorkspaceExperimentInput:
@@ -190,7 +191,9 @@ def _recorded_setup_source(root: Path) -> tuple[Path, str, Path]:
         ttl_seconds=86_400,
         mode=AlternativeEvidenceMode.RECORDED,
     )
-    acquisition = AlternativeEvidenceAcquisitionService(artifact_root=root / "artifacts")
+    acquisition = AlternativeEvidenceAcquisitionService(
+        artifact_root=root / "artifacts", read_recorded_source=recorded_fixture_source(root)
+    )
     snapshot, documents = acquisition.build_recorded_evidence(
         request=request,
         registry=registry,

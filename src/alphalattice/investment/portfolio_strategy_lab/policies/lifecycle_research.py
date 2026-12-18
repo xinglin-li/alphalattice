@@ -18,7 +18,6 @@ import numpy.typing as npt
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from alphalattice.capabilities.domain_contracts.bounded_memo import stage_canonical_digest
-from alphalattice.capabilities.domain_contracts.identity import canonical_hash
 from alphalattice.capabilities.portfolio_backtesting.contracts import (
     MARKED_TO_MARKET_AT_CLOSE_T,
     PortfolioStateTransitionBinding,
@@ -183,7 +182,9 @@ class LocalQAOutcomeBinding(BaseModel):  # type: ignore[misc]
         draft = cls.model_construct(**values, content_hash="0" * 64)
         return cls(
             **values,
-            content_hash=canonical_hash(draft.model_dump(mode="json", exclude={"content_hash"})),
+            content_hash=stage_canonical_digest(
+                draft.model_dump(mode="json", exclude={"content_hash"})
+            ),
         )
 
     @model_validator(mode="after")  # type: ignore[untyped-decorator]
@@ -199,7 +200,7 @@ class LocalQAOutcomeBinding(BaseModel):  # type: ignore[misc]
         """
         if (
             self.content_hash
-            != canonical_hash(self.model_dump(mode="json", exclude={"content_hash"}))
+            != stage_canonical_digest(self.model_dump(mode="json", exclude={"content_hash"}))
             or not self.formation_sessions
             or self.formation_sessions != tuple(sorted(set(self.formation_sessions)))
             or self.formation_sessions[-1] >= self.through
@@ -262,7 +263,7 @@ class LifecyclePortfolioAuthority(BaseModel):  # type: ignore[misc]
         draft = cls.model_construct(**values, authority_hash="0" * 64)
         return cls(
             **values,
-            authority_hash=canonical_hash(
+            authority_hash=stage_canonical_digest(
                 draft.model_dump(mode="json", exclude={"authority_hash"})
             ),
         )
@@ -281,7 +282,7 @@ class LifecyclePortfolioAuthority(BaseModel):  # type: ignore[misc]
         """
         if (
             self.authority_hash
-            != canonical_hash(self.model_dump(mode="json", exclude={"authority_hash"}))
+            != stage_canonical_digest(self.model_dump(mode="json", exclude={"authority_hash"}))
             or not self.formation_sessions
             or self.formation_sessions != tuple(sorted(set(self.formation_sessions)))
             or not self.ordered_listing_ids

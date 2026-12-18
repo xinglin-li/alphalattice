@@ -206,6 +206,12 @@ class BoundedMemo[K: Hashable, V](MutableMapping[K, V]):
             self._task_resource.close()
 
 
+FULL_PROOF: ContextVar[BoundedMemo[tuple[object, ...], object] | None] = ContextVar(
+    "content_store_full_proof", default=None
+)
+"""Open inside the verification center's ``full_content_proof()``: what a proof has shown,
+shared by its reads. The work census names a check made inside it as that edge's own proof
+(LAWS.md EV2), never a repeat of the same content's earlier check."""
 StageDigests = BoundedMemo[tuple[object, ...], tuple[object, str]]
 _CANONICAL_CONTENT_STAGE_BYTES = 16_777_216
 STAGE_WIRE_BYTES: Final = 2_097_152

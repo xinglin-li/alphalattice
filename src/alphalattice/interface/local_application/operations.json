@@ -27,6 +27,16 @@
    [
     "experiment_document"
    ]
+  ],
+  "RESEARCH_UPDATE_AUTOMATION_CONFIGURE": [
+   [
+    "automation_enabled",
+    "automation_package_ids"
+   ],
+   [
+    "strategy_package_id",
+    "declared_capital_usd"
+   ]
   ]
  },
  "collections": [
@@ -661,6 +671,7 @@
   "data_issue_option_id": "The option chosen for the data issue, one of those it offered.",
   "decision_answer": "The person's choice for this pending activation.",
   "decision_id": "The exact decision ID the workspace asked the person to answer.",
+  "declared_capital_usd": "The named package's capital in USD for the committee liquidity read.",
   "delivery_budget_bytes": "The most bytes one delivered part may hold.",
   "delivery_commentary": "The researcher's comments a delivery carries, each on the part it names.",
   "delivery_part": "Which part of an answer delivered in parts to read, from 1.",
@@ -713,6 +724,7 @@
   "goal_statement": "A note for the goal's record, written by the agent working for it.",
   "goal_submission": "The completion document claiming the goal is met, naming its evidence.",
   "handoff_hash": "The research handoff a book comes from.",
+  "history_as_of": "Read instead what the workspace knew, tried and decided by this ISO-8601 time with its offset, or by the end of this date in UTC; a later time reads as now.",
   "history_cursor": "Where a list reads on: the `next_cursor` its previous page answered.",
   "history_entry_id": "One research history entry, by the id the history listed.",
   "history_kind": "Only the history entries of this kind.",
@@ -752,7 +764,7 @@
   "result_hash": "A Portfolio result, by its hash; for a book, names the book with the other book fields, as a book's offered requests fill them.",
   "review_answer": "The schema is the answer's, so capabilities describe it; an answer the schema would refuse is still carried, as written, for the Host to name each problem by item.",
   "review_dossier_hash": "The CRO dossier a review answers, by its hash.",
-  "review_note": "The note: its hypothesis, method and conclusion, each a sentence, its lessons, and for a review task the `trials` it reviewed.",
+  "review_note": "The note: its hypothesis, method and conclusion, each a sentence, its lessons, each a sentence or `{\"lesson\": <sentence>, \"facts\": [<id>]}` citing the workspace's events by `event_id` or artifacts by `artifact_id` it was learned from, and for a review task the `trials` it reviewed.",
   "review_policy_hash": "The review policy the CRO answers under, as the dossier named it.",
   "review_publication_hash": "A published CRO review, by its hash.",
   "review_read_at": "When the review's dossier was read, as its bundle or first part sealed it.",
@@ -2146,6 +2158,7 @@
   },
   "RESEARCH_HISTORY": {
    "allowed": [
+    "history_as_of",
     "history_cursor",
     "history_entry_id",
     "history_kind",
@@ -2233,12 +2246,11 @@
    "allowed": [
     "automation_enabled",
     "automation_package_ids",
-    "person_confirmation"
+    "declared_capital_usd",
+    "person_confirmation",
+    "strategy_package_id"
    ],
-   "required": [
-    "automation_enabled",
-    "automation_package_ids"
-   ]
+   "required": []
   },
   "RESEARCH_UPDATE_AUTOMATION_READBACK": {
    "allowed": [],
@@ -2634,6 +2646,7 @@
   "data_issue_option_id": "option",
   "decision_answer": "answer",
   "decision_id": "decision",
+  "declared_capital_usd": "capital-usd",
   "delivery_budget_bytes": "budget",
   "delivery_commentary": "commentary",
   "delivery_part": "part",
@@ -2686,6 +2699,7 @@
   "goal_statement": "file",
   "goal_submission": "file",
   "handoff_hash": "handoff",
+  "history_as_of": "as-of",
   "history_cursor": "cursor",
   "history_entry_id": "entry",
   "history_kind": "kind",
@@ -3104,6 +3118,7 @@
   "committee_role": "one of PM, ALPHA, RISK, CRO",
   "committee_seen": "from 0 to 9999",
   "decision_answer": "one of approve, decline",
+  "declared_capital_usd": "from 0",
   "delivery_budget_bytes": "from 1",
   "delivery_part": "from 1 to 100000",
   "documents_page": "from 1 to 100000",
@@ -3230,9 +3245,9 @@
   "AGENT_ANSWER_SUBMIT": "Submits an agent's answer to its bundle; the Host accepts it or names each problem.",
   "AGENT_BUNDLE_PREPARE": "Writes or continues a specialist's complete bundle in its own directory; names its answer file.",
   "ANALYST_READS": "Shows how the lead reads a review's Analyst bundles, the person's standing answer, and the bundle count it covers.",
-  "ANALYST_READS_SET": "Sets, on the person's relayed answer, whether a review's Analyst bundles are read by subagents or in the lead session, for reviews of up to the given bundle count.",
+  "ANALYST_READS_SET": "Relays the person's answer on who reads a review's Analyst bundles; it stands for later reviews within the limits of the question they answered.",
   "CANCEL": "Requests cancellation of a Task, optionally against the Task version you read.",
-  "COMMITTEE_DAILY_SET": "Sets, on the person's relayed answer, whether each daily update's published review convenes the committee; off, the PM gives its view and the committee convenes for a date only when the person asks.",
+  "COMMITTEE_DAILY_SET": "Sets the person's relayed committee choice for later Daily dates without a floor, where off offers the PM's view and a committee on request, while existing floors continue to their reports and first use convenes its own committee.",
   "COMMITTEE_OPEN": "Opens the investment committee on a date's published positions, or reads the one open; offers each member's bundle, which `bundle prepare` writes into a new, empty or matching directory.",
   "COMMITTEE_READ": "Shows the committee's floor: its stage, members, tension points and the messages a member has not seen.",
   "COMMITTEE_SUBMIT": "Sends one member's message to the committee's floor, checked by its rules.",
@@ -3272,7 +3287,7 @@
   "EXPERIENCE_BRIEF": "Reads what to know before new work on a goal, as known at a time, fitted to a token budget in priority order: its current decisions, then lessons, then similar experiences.",
   "EXPERIENCE_CLASS": "Reads every trial of a trial's class, across goals, workspaces and agents, as known at a time: each member and its measures, each metric's spread and the search's size.",
   "EXPERIENCE_READ": "Reads recorded trials, their measures and conclusions.",
-  "EXPERIENCE_RECALL": "Recalls the experiences most like a query in a workspace, as known at a time, each with its text and its trials' classes; refused by name until the retrieval models are installed.",
+  "EXPERIENCE_RECALL": "Recalls the experiences best by relevance to a query, recency and importance in a workspace, as known at a time, each with its text, its trials' classes and any cited fact that no longer stands; until the retrieval models are installed, from its full-text half alone, naming the missing vector half and its install.",
   "EXPERIENCE_RECORD": "Records a review's note on an ended trial or Task, or on a goal, with its verdict; the Host renders the note into an experience.",
   "EXPERIENCE_SQL": "Answers one read-only SELECT over the history's views and their macros, at most 1,000 rows, with no table, file, network or path past them in reach; anything else is refused by name.",
   "EXPERIMENTS": "Lists every study Task with its kind, input and declared choices.",
@@ -3367,7 +3382,7 @@
   "RESEARCH_STRATEGY_PLAN": "Plans a strategy preparation from promoted Alpha and Risk studies; nothing runs.",
   "RESEARCH_STRATEGY_PREPARE": "Prepares the planned strategy's Portfolio inputs from its Alpha and Risk studies, as a Task.",
   "RESEARCH_STRATEGY_READBACK": "Shows a strategy preparation Task, what it prepared and what is still missing.",
-  "RESEARCH_UPDATE_AUTOMATION_CONFIGURE": "Turns the daily research update on or off for named packages.",
+  "RESEARCH_UPDATE_AUTOMATION_CONFIGURE": "Set --enabled with --packages to schedule updates, or --capital-usd with --package to declare one book's capital for the committee.",
   "RESEARCH_UPDATE_AUTOMATION_READBACK": "Shows whether the daily research update is on, its packages and next due time.",
   "RESEARCH_UPDATE_PLAN": "Plans a research update bringing data, scores, calibration and the book to the latest completed session, or to the close before --date, the trade date whose positions it yields, for the one strategy that runs forward unless --package names one of several.",
   "RESEARCH_UPDATE_READBACK": "Shows a research update Task, or a strategy's latest, with the book it published.",
@@ -3685,6 +3700,9 @@
   "decision_id": [
    "string"
   ],
+  "declared_capital_usd": [
+   "number"
+  ],
   "delivery_budget_bytes": [
    "integer"
   ],
@@ -3839,6 +3857,9 @@
    "object"
   ],
   "handoff_hash": [
+   "string"
+  ],
+  "history_as_of": [
    "string"
   ],
   "history_cursor": [

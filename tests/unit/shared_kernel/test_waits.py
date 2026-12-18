@@ -72,6 +72,56 @@ def test_a_pause_lasts_its_bound_or_ends_at_once_at_a_set_stop(monkeypatch):
     assert waits.pause(30, stop=stop) is True and slept == [2.5]
 
 
+class _Scripted:
+    """A Condition each of whose waits lasts its slice on the test's clock, then moves the work."""
+
+    def __init__(self, now: list[float], work: dict, moves: dict[int, dict]):
+        self.now, self.work, self.moves, self.slices = now, work, moves, []
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return False
+
+    def wait_for(self, predicate, timeout):
+        self.slices.append(timeout)
+        self.now[0] += timeout
+        self.work.update(self.moves.get(len(self.slices), {}))
+        return predicate()
+
+
+@pytest.mark.proves("domain_contracts.a_wait_on_moving_work_ends_only_once_it_stalls")
+def test_a_wait_on_moving_work_outlasts_its_bound_and_ends_at_a_stall(monkeypatch):
+    """regression: a test drain's bound was a fixed wall clock from its call, so a loaded
+    machine's slow work failed it (a full run's activation case, 300 s against 120 s)."""
+    now = [0.0]
+    monkeypatch.setattr(waits, "clock", lambda: now[0])
+    work = {"left": 1, "stage": 0}
+    done, progress = lambda: not work["left"], lambda: work["stage"]
+    # One attempt's stages land 10 s apart over 50 s, past its 12 s bound, read every 5 s.
+    moving = _Scripted(now, work, {2 * n: {"stage": n} for n in range(1, 6)} | {10: {"left": 0}})
+    assert waits.wait_while_moving(moving, done, progress, timeout=12, every=5) is True
+    assert now[0] == 50 and moving.slices == [5] * 10
+    work.update(left=1)
+    stalled = _Scripted(now, work, {})  # no move: it ends at its bound, never past it
+    assert waits.wait_while_moving(stalled, done, progress, timeout=12, every=5) is False
+    assert stalled.slices == [5, 5, 2]
+
+    def last_return_while_sampled():  # the last worker returns during the final read
+        if len(finishing.slices) == 3:
+            work.update(left=0)
+        return work["stage"]
+
+    work.update(left=1)
+    finishing = _Scripted(now, work, {})
+    sampled = last_return_while_sampled
+    assert waits.wait_while_moving(finishing, done, sampled, timeout=12, every=5) is True
+    assert finishing.slices == [5, 5, 2]
+    with pytest.raises(ValueError, match=r"wait\.bound_invalid"):
+        waits.wait_while_moving(stalled, done, progress, timeout=12, every=0)
+
+
 @pytest.mark.proves("domain_contracts.a_wait_ends_by_its_deadline_or_its_stop")
 @pytest.mark.parametrize(
     ("phase", "share"),

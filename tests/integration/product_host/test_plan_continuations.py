@@ -4,10 +4,14 @@ import json
 from contextlib import nullcontext
 from datetime import UTC, date, datetime, timedelta
 from types import SimpleNamespace
+from unittest.mock import Mock
 from uuid import UUID, uuid4
 
 import pytest
+from pydantic import ValidationError
 
+from alphalattice.capabilities.domain_contracts import sealing
+from alphalattice.capabilities.domain_contracts.bounded_memo import stage_digests
 from alphalattice.control.product_host.composition import (
     decision_advancement,
     portfolio_updates,
@@ -931,3 +935,32 @@ def test_recovery_provenance_is_paired_typed_and_worded() -> None:
         words = refusal_words(code)
         assert "recovery" in words["detail"]
         assert words["next_action"] == "READ_THE_TASK_AND_CONFIRM_AGAIN"
+
+
+@pytest.mark.proves("composition.a_decision_record_is_hashed_once_in_its_stage")
+def test_a_decision_record_is_hashed_once_in_its_stage(monkeypatch):
+    """requirement: a decision record made and read back in a stage is hashed once there, read
+    elsewhere in full, and refused by name when changed; its identity, its defaulted purpose
+    included, is the canonical hash of its JSON."""
+    from alphalattice.capabilities.domain_contracts.identity import canonical_hash
+
+    hashed = Mock(wraps=canonical_hash)
+    monkeypatch.setattr(sealing, "canonical_hash", hashed)
+    monkeypatch.setattr(decision_advancement, "canonical_hash", hashed)
+    model, refused = decision_advancement.OwnMoveSuccessor, r"research_update\.identity_invalid"
+    names = ("plan_hash", "from_checkpoint_hash", "to_checkpoint_hash", "cycle_id", "owner_task")
+    values = {name: name for name in names} | {"reason": "r", "added_listing_ids": ("L1",)}
+    with stage_digests():
+        record = model.create(**values)
+        assert model.model_validate_json(record.model_dump_json()) == record
+        assert hashed.call_count == 1
+        changed = record.model_dump(mode="json") | {"owner_task": "other"}
+        with pytest.raises(ValidationError, match=refused):
+            model.model_validate(changed)
+    draft = model.model_construct(**values).model_dump(mode="json", exclude={"content_hash"})
+    assert record.content_hash == canonical_hash(draft) and "purpose" in draft
+    hashed.reset_mock()
+    assert model.model_validate_json(record.model_dump_json()) == record
+    assert hashed.call_count == 1
+    with pytest.raises(ValidationError, match=refused):
+        model.model_validate(changed)

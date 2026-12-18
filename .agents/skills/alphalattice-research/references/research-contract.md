@@ -1,5 +1,5 @@
 # The research contract
-Date: 2026-10-03
+Last checked: 2026-12-17 against 0.2.14 at develop `044c516ec58c78468e9ba151e10b3518815640ff`
 
 Owner results set the claims:
 
@@ -25,7 +25,13 @@ For a requested window, universe, model or clock change, the [request index](int
 - Preserve declared ranges, cutoffs, held-out boundaries, failed candidates, claims and coverage gaps. Unavailable return is not zero. The explicitly authorized `quarantine_listings` policy keeps original inputs and reports the effective population; it is retrospective screening, not point-in-time validation. Strict mode remains available.
 - A comparison names no winner. Native evidence extraction needs admitted local sources and retrieval artifacts, not a managed DeepSeek credential.
 
-## Custom factor plugins
+## Plugins
+
+Workspace factors use the verified fingerprint and approval path below.
+Installed Evidence sources use `alphalattice.evidence_sources`. The Host owns
+their admission and publication, and a review uses the source it offers.
+
+### Custom factors
 
 Use the resolved CLI prefix and the assigned research workspace. For a plugin named
 `my-factor`, run `alphalattice plugin new my-factor` to scaffold the module,

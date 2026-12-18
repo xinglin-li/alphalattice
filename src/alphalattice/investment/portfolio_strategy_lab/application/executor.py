@@ -10,6 +10,7 @@ from typing import cast
 import numpy as np
 import numpy.typing as npt
 
+from alphalattice.capabilities.domain_contracts.bounded_memo import stage_canonical_digest
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
 from alphalattice.capabilities.portfolio_backtesting.active_metrics import (
     ActiveMetricsError,
@@ -442,7 +443,7 @@ class PortfolioResearchExecutor:
         ).model_dump(mode="json", exclude={"ledger_hash"})
         ledger = PortfolioExecutionLedger(
             **ledger_payload,
-            ledger_hash=canonical_hash(ledger_payload),
+            ledger_hash=stage_canonical_digest(ledger_payload),
         )
         self.store.publish_program(program)
         self.store.publish_execution(ledger)
@@ -554,7 +555,7 @@ class PortfolioResearchExecutor:
         }
         economics = PortfolioEconomicLedger(
             **economic_identity,
-            economic_ledger_hash=canonical_hash(economic_identity),
+            economic_ledger_hash=stage_canonical_digest(economic_identity),
         )
         # Only the SPY comparator is a spec-level choice rather than a property
         # of the path, so only it can still require the resolution.

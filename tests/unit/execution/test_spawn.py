@@ -164,3 +164,37 @@ def test_a_breach_names_each_members_commit_and_resident_bytes(tmp_path, caplog,
         (10, 50, 60),
     ]
     assert tree_members(processes, 10)[-1] == {"unread_members": 1}
+
+
+@pytest.mark.proves("execution.a_stop_past_its_bound_ends_work_and_closes_by_its_deadline")
+def test_a_stop_past_its_bound_ends_work_but_its_observer_and_closes_by_its_deadline():
+    """The sweep of a stop past its bound ends the Host's work and leaves its own observer, and
+    what the observer started, to retire by their own path; the tree it ended then holds the
+    stop's deadline, which bounds every wait of the serving scope's close."""
+    killed: list[int] = []
+
+    def member(pid: int) -> SimpleNamespace:
+        return SimpleNamespace(pid=pid, kill=lambda: killed.append(pid))
+
+    work, observer, reporter = member(11), member(12), member(13)
+    tree = {1: [work, observer, reporter], observer.pid: [reporter]}
+    processes = SimpleNamespace(
+        Process=lambda pid: SimpleNamespace(children=lambda *, recursive: tree[pid]),
+        NoSuchProcess=LookupError,
+        wait_procs=lambda members, *, timeout: (members, []),
+    )
+    memory = TreeMemory("host", None, "observe")
+    memory.end_members = lambda deadline: spawn._end_children(
+        processes, 1, deadline, own=observer.pid
+    )
+    deadline = spawn.time.monotonic() + 0.5
+    spawn._HELD.append(memory)
+    try:
+        assert spawn.end_current_tree(deadline=deadline) == [work.pid]
+    finally:
+        spawn._HELD.remove(memory)
+    assert killed == [work.pid]
+    assert memory.close_by == deadline
+    assert spawn._closing_time(6.0, memory.close_by) <= 0.5
+    assert spawn._closing_time(6.0, spawn.time.monotonic() - 1.0) == 0.0
+    assert spawn._closing_time(6.0, None) == 6.0

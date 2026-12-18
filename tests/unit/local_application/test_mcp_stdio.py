@@ -8,7 +8,7 @@ from unittest.mock import Mock
 from uuid import UUID
 
 import pytest
-from mcp.shared.exceptions import McpError
+from mcp import MCPError
 
 from alphalattice.interface.local_application import mcp_stdio
 from alphalattice.interface.local_application.cli_contract import command_table
@@ -145,7 +145,7 @@ def test_mcp_tool_arguments_bind_to_one_declared_read(name, arguments, expected)
             assert all(read.args[0]["task_id"] == expected["task_id"] for read in reads)
         return
 
-    with pytest.raises(McpError) as refused:
+    with pytest.raises(MCPError) as refused:
         tool_request(name, arguments)
     assert refused.value.error.code == -32602
 
@@ -182,7 +182,7 @@ def test_the_tools_are_the_registrys_journey_each_named_by_its_command(
     road = tool_request("road_run", {"road_id": str(UUID(int=9)), "wait_seconds": 20})
     assert road == {"operation": "ROAD_RUN", "road_id": str(UUID(int=9)), "wait_seconds": 20}
     for refused in ({"wait_seconds": 21}, {"road": "x", "workspace": "other"}):
-        with pytest.raises(McpError):
+        with pytest.raises(MCPError):
             tool_request("road_run", refused)
     assert "AGENT_BUNDLE_PREPARE" not in table["journey"]
     # A tool keeps its operation's selector groups: the export takes exactly one, whole.
@@ -192,7 +192,7 @@ def test_the_tools_are_the_registrys_journey_each_named_by_its_command(
     assert "operation" not in export["properties"]
     study = {"task_id": str(UUID(int=1)), "experiment_receipt_hash": "a" * 64}
     for arguments in ({}, study, {**study, "update_task_id": str(UUID(int=2))}):
-        with pytest.raises(McpError):
+        with pytest.raises(MCPError):
             tool_request("book_export", arguments)
     whole = {**study, "portfolio_session": "2026-12-04"}
     assert tool_request("book_export", whole)["operation"] == "EXPERIMENT_DELIVERY_EXPORT"
@@ -200,7 +200,7 @@ def test_the_tools_are_the_registrys_journey_each_named_by_its_command(
     # The start is offered to a Windows Codex client alone, and declares itself additive and
     # local, so Codex admits it with no approval of its own.
     start = mcp_stdio._ANNOTATIONS["serve_workspace"]
-    assert (start.destructiveHint, start.openWorldHint) == (False, False)
+    assert (start.destructive_hint, start.open_world_hint) == (False, False)
     windows = os.name == "nt"
     assert mcp_stdio.serves_from_here("codex-mcp-client") is windows
     assert not any(mcp_stdio.serves_from_here(client) for client in ("claude-code", None))
@@ -238,7 +238,10 @@ def test_the_tools_are_the_registrys_journey_each_named_by_its_command(
     # A bound workspace keeps its recorded root, named to the start, and a missing one is
     # refused before the serve, whose resolution would relocate it to an inherited override.
     recorded = tmp_path / "recorded"
-    monkeypatch.setattr(mcp_stdio, "recorded_data_root", lambda _workspace: str(recorded))
+    workspace.mkdir(parents=True)
+    (workspace / "research-workspace.json").write_text(
+        json.dumps({"data_root": str(recorded)}), encoding="utf-8"
+    )
     missing = mcp_stdio.serve_target({"workspace": str(workspace)}, cwd=project)
     assert isinstance(missing, dict)
     assert missing["failure_code"] == "research_workspace.data_root_missing"

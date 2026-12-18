@@ -126,6 +126,7 @@ from .strategy_activation import position_basis
 def position_rows(
     body: dict[str, object],
     *,
+    holding_road: dict[str, str] | None = None,
     review: Callable[[BookSelector], dict[str, object]] | None = None,
     risk: Callable[[dict[str, object], PortfolioUpdatePositions], dict[str, Any]] | None = None,
     now: datetime | None = None,
@@ -165,14 +166,18 @@ def position_rows(
             "update_publication_hash": value.review_name,
             "position_basis": positions.basis,
         }
-        body["next_requests"] = {
-            **cast(dict[str, object], body.get("next_requests") or {}),
-            **review_requests(cast(dict[str, str], body["review_selector"])),
-        }
+        body["next_requests"] = (
+            {"review": holding_road}
+            if holding_road is not None
+            else {
+                **cast(dict[str, object], body.get("next_requests") or {}),
+                **review_requests(cast(dict[str, str], body["review_selector"])),
+            }
+        )
         if risk is not None:
             # Report-only date Risk.
             body["date_risk"] = risk(body, positions)
-        if review is not None:
+        if review is not None and holding_road is None:
             try:
                 standing = review(
                     BookSelector(

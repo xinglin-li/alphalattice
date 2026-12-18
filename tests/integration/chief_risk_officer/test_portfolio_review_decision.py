@@ -19,6 +19,7 @@ import re
 from datetime import UTC, datetime, timedelta
 from importlib.util import resolve_name
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -594,7 +595,107 @@ def test_an_exited_issuer_retains_its_change_review_without_being_called_held() 
         evidence_cro_body,
         project_published_review,
     )
+    from alphalattice.oversight.chief_risk_officer.decision.book_evidence import (
+        PortfolioEvidenceReviewInputs,
+        SealedBook,
+        compile_portfolio_coverage_dossier,
+    )
     from alphalattice.oversight.chief_risk_officer.decision.views import render_review_bundle
+
+    rows = (BASE_ROWS[0], BASE_ROWS[2], ("TSLA-XNAS", "TSLA", 0.0, 0.15))
+    projection = _projection(rows)
+    scope = compile_portfolio_issuer_scope(projection=projection, registry=_registry())
+    book = SealedBook(
+        authority=projection.book_authority,
+        report=SimpleNamespace(report_hash=projection.report_hash),
+        result_hash=projection.result_hash,
+        candidate_hash=None,
+        handoff_hash=None,
+    )
+    inputs = PortfolioEvidenceReviewInputs(None, None, None, None, "/portfolio")
+
+    def child(
+        unit_id: str, entities: tuple[str, ...], *, exit_state: str = "SOURCE_MISSING"
+    ) -> tuple:
+        obligation = project_unit_obligation(
+            ordered_entity_ids=entities,
+            evidence_as_of=_NOW,
+            approved_source_families=APPROVED_SOURCES,
+        )
+        publication = SimpleNamespace(
+            obligation_hash=obligation.obligation_hash,
+            publication_hash=fixture_digest(f"{unit_id}-publication"),
+            analyst_brief_hash=fixture_digest(f"{unit_id}-brief"),
+            cro_package_hash=fixture_digest(f"{unit_id}-package"),
+            expires_at=_NOW + timedelta(days=1),
+        )
+        lineage = SimpleNamespace(
+            request=SimpleNamespace(ordered_entity_ids=entities, evidence_as_of=_NOW),
+            brief=SimpleNamespace(
+                completion=SimpleNamespace(
+                    state_of=lambda entity: {
+                        "NVDA": "EXECUTED_NO_FINDINGS",
+                        "TSLA": exit_state,
+                    }.get(entity, "SOURCE_MISSING")
+                ),
+                findings=(),
+                unresolved_questions=(),
+                requires_human_review=False,
+            ),
+            cro_package=SimpleNamespace(
+                verified_spans=(), missing_evidence=(), limitations=("Controlled evidence.",)
+            ),
+        )
+        return (
+            unit_id,
+            obligation,
+            SimpleNamespace(is_current=True, publication=publication, lineage=lineage),
+        )
+
+    for children, exit_state in (
+        ((child("u01", scope.ordered_entity_ids),), "SOURCE_MISSING"),
+        (
+            (
+                child("u01", ("AAPL", "TSLA"), exit_state="CHECKS_INCOMPLETE"),
+                child("u02", ("NVDA",)),
+            ),
+            "CHECKS_INCOMPLETE",
+        ),
+    ):
+        dossier = compile_portfolio_coverage_dossier(
+            inputs=inputs, book=book, projection=projection, scope=scope, children=children
+        )
+        held_gap = "AAPL is not reviewed: SOURCE_MISSING"
+        exit_context = f"Exit context (not held): TSLA is not reviewed: {exit_state}"
+        assert dossier.coverage.unavailable_reasons == (held_gap, exit_context)
+        assert dossier.coverage.reviewed_ending_weight_coverage == pytest.approx(0.20 / 0.50)
+        assert dossier.coverage.reviewed_absolute_change_coverage == pytest.approx(0.15 / 0.40)
+        exited = next(issuer for issuer in dossier.issuers if issuer.entity_id == "TSLA")
+        assert (exited.ending_weight, exited.signed_change, exited.transition) == (
+            0.0,
+            -0.15,
+            "EXITED",
+        )
+        document = render_review_bundle(dossier, task_procedure="").text("README.md")
+        assert f"- {held_gap}" in document
+        assert f"- {exit_context}" in document
+
+    for reason in (
+        "its analysis expired at 2024-06-05T00:00:00+00:00",
+        "its analysis was sealed under a superseded retrieval contract",
+    ):
+        dossier = compile_portfolio_coverage_dossier(
+            inputs=inputs,
+            book=book,
+            projection=projection,
+            scope=scope,
+            children=(child("u02", ("NVDA",)),),
+            unreviewed=(("u01", ("AAPL", "TSLA"), reason),),
+        )
+        assert dossier.coverage.unavailable_reasons == (
+            f"unit u01 (AAPL) is not reviewed: {reason}",
+            f"Exit context (not held): unit u01 (TSLA) is not reviewed: {reason}",
+        )
 
     for weight in (0.0, 0.06):
         issuer = _issuer().model_copy(

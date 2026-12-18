@@ -64056,6 +64056,8 @@
     "refusal:task_control.registry_database_not_canonical": {},
     "refusal:task_control.runtime_retirement_conflict": {},
     "refusal:task_control.start_version_stale": {},
+    "refusal:task_control.supersession_requires_blocked_task": {},
+    "refusal:task_control.supersession_version_stale": {},
     "refusal:task_control.task_not_found": {},
     "refusal:task_control.tasks_running_invalid": {},
     "refusal:task_control.tasks_waiting_invalid": {},
@@ -67637,6 +67639,13 @@
       "earliest_removal": "0.3.0",
       "reason": "The opt-in derived Panel reads are retired; Panel chunks are read from the workspace.",
       "replacement": "refusal:data_layer.history_unavailable",
+      "status": "Deprecated"
+    },
+    "refusal:experience.recall_models_missing": {
+      "announced": "0.2.14",
+      "earliest_removal": "0.3.0",
+      "reason": "Recall no longer refuses without its retrieval models: it answers from its full-text half and names the missing vector half.",
+      "replacement": "answer:EXPERIENCE_RECALL.vector_half",
       "status": "Deprecated"
     },
     "refusal:feature_panel.chunk_unserved": {

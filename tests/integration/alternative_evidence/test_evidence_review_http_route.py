@@ -1219,10 +1219,12 @@ def test_the_real_composition_starts_and_refuses_without_a_provider_credential(
     workspace = http_book[0]
 
     # The manifest must declare the capability the real reader computes.
+    from alphalattice.control.product_host.plugins.registry import PluginRegistry
     from alphalattice.evidence.alternative_evidence.runtime.service import (
         AlternativeEvidenceDocumentIntelligenceRuntime,
     )
     from tests._support.portfolio_strategy_lab_fixtures import _write_package
+    from tests.alternative_evidence_desk.document_intelligence_support import _request
 
     probe = AlternativeEvidenceDocumentIntelligenceRuntime(
         artifact_root=workspace / "runtime" / "artifacts",
@@ -1312,6 +1314,23 @@ def test_the_real_composition_starts_and_refuses_without_a_provider_credential(
         service.drain()
         assert len(service.registry.tasks()) == tasks
         assert attempts == []
+
+        dispatches = []
+        dispatch = PluginRegistry.run_evidence_source
+
+        def record_dispatch(plugins, *args, **kwargs):
+            dispatches.append(plugins)
+            return dispatch(plugins, *args, **kwargs)
+
+        monkeypatch.setattr(PluginRegistry, "run_evidence_source", record_dispatch)
+        request = _request()
+        admitted.evidence_runtime.acquire_recorded(
+            request=request,
+            registry=admitted.registry,
+            documents=admitted.evidence_resources.recorded_documents,
+            published_at=request.evidence_as_of,
+        )
+        assert dispatches == [session.plugins]
     finally:
         session.stop()
 
@@ -1943,7 +1962,7 @@ def test_two_answers_to_one_bundle_sent_at_once_are_numbered_one_and_two_and_bot
 
 
 def test_no_analyst_is_credited_with_another_bundles_answer(
-    service: _Service, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    service: _Service, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, native_host_services: None
 ) -> None:
     """Analysts keep their own prepared bundle and answer on the serving Host."""
 
@@ -2167,6 +2186,14 @@ def test_review_continue_carries_a_real_book_from_its_analyst_to_its_published_r
     assert code == 0 and published["status"] == "REVIEW_PUBLISHED", published
     assert [receipt["agent_role"] for receipt in published["receipts"]] == ["CRO"]
     assert published["evidence"]["state"]
+    # regression (a lead's Daily): the PM's view of the published review names the reviewed
+    # book's largest holdings at exact weights, as the read of that same book does
+    holdings = published["evidence"]["book"]["largest_holdings"]
+    book = client.request({"operation": "EVIDENCE_CRO", **selected})["book"]
+    assert holdings and holdings == book["largest_holdings"], (holdings, book)
+    assert [row["ending_weight"] for row in holdings] == sorted(
+        (row["ending_weight"] for row in holdings), reverse=True
+    )
 
     # An exact retry minutes later resumes the answered preparation: no Analyst is offered the
     # unit again, so the review reads one current analysis and stays the one published.

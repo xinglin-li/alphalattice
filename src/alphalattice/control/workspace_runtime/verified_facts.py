@@ -49,7 +49,11 @@ from uuid import uuid4
 
 import duckdb
 
-from alphalattice.capabilities.domain_contracts.bounded_memo import BoundedMemo
+from alphalattice.capabilities.domain_contracts.bounded_memo import (
+    FULL_PROOF,
+    BoundedMemo,
+    open_stage_digests,
+)
 from alphalattice.capabilities.domain_contracts.domain.errors import (
     WorkspaceConflictError,
     WorkspaceSecurityError,
@@ -100,9 +104,7 @@ _SCRUB_STARTED = '"scrub-start-v1"'
 _SCRUB_CHECKED = '"scrub-checked-v1"'
 _SCRUB_DISCARDED = '"scrub-discard-v1"'
 _CONTENT_KIND = "\x00content-v2:"
-_FULL_PROOF: ContextVar[BoundedMemo[tuple[object, ...], object] | None] = ContextVar(
-    "content_store_full_proof", default=None
-)
+_FULL_PROOF = FULL_PROOF
 """Open inside ``full_content_proof()``: what a proof has shown, shared by its reads."""
 _FILE_OBSERVATIONS: ContextVar[BoundedMemo[str, Stamp] | None] = ContextVar(
     "verified_file_observations", default=None
@@ -430,15 +432,53 @@ def _keep_data_root(absolute: Path) -> None:
 
 
 def held_digest(
-    path: Path, *, holding: Callable[[str], bool] | None = None, whole_file: bool = False
+    path: Path,
+    *,
+    holding: Callable[[str], bool] | None = None,
+    whole_file: bool = False,
+    observed: Stamp | None = None,
 ) -> str | None:
     """The digest the trust record holds for `path` while its stamp holds and is settled, of
     either the digest of its raw bytes or its writer's artifact identity. Never a hash.
     A recorded digest that `holding` refuses answers None before the file is stamped.
-    A caller asking for the digest of the whole file accepts only a raw proof."""
+    A caller asking for the digest of the whole file accepts only a raw proof.
+    `observed` is the stamp already read for this check."""
     if full_proof():
         return None
-    return _DIGEST_TRUST.held(path, holding=holding, whole_file=whole_file)
+    return _DIGEST_TRUST.held(path, holding=holding, whole_file=whole_file, observed=observed)
+
+
+def carry_sealed_file_digest(path: Path, digest: str | None) -> None:
+    """Pass an admitted immutable file's raw proof to its stage's internal readers."""
+    stage = open_stage_digests()
+    if stage is not None:
+        key = _sealed_file_slot(path)
+        if digest is None:
+            stage.pop(key, None)
+        elif not full_proof() and file_trust():
+            stage[key] = (path, digest)
+
+
+def _sealed_file_slot(path: Path) -> tuple[object, ...]:
+    return ("sealed-file-digest", os.path.normcase(os.path.abspath(path)))
+
+
+def stage_sealed_file_fact(path: Path, kind: str) -> str | None:
+    """Read an immutable input's fact under its raw seal, once per stage observation.
+
+    Without a usable seal, all reads in this stage use the existing unsealed path.
+    A fresh input admission discards that observation and can carry its new proof.
+    """
+    stage = open_stage_digests() if file_trust() and not full_proof() else None
+    key = _sealed_file_slot(path)
+    held = stage.get(key) if stage is not None else None
+    if held is None:
+        digest = held_digest(path, whole_file=True)
+        if stage is not None:
+            stage[key] = (path, digest or "")
+    else:
+        digest = held[1]
+    return file_fact(path, kind, _content=digest) if digest else None
 
 
 def named_digest(path: Path, observed: os.stat_result) -> str | None:
@@ -1379,10 +1419,10 @@ def file_proof_version(path: Path) -> tuple[bool, Stamp | None]:
 
 
 def file_proof_observation(
-    path: Path, *, handle: BinaryIO | None = None
+    path: Path, *, handle: BinaryIO | None = None, named: tuple[bool, Stamp | None] | None = None
 ) -> tuple[bool, Stamp | None, bool]:
     """Read the proof owner's stamp and settlement decision without reading bytes."""
-    return _DIGEST_TRUST.proof_observation(path, handle=handle)
+    return _DIGEST_TRUST.proof_observation(path, handle=handle, named=named)
 
 
 def verified_bytes(path: Path) -> tuple[bytes, str]:
@@ -1407,6 +1447,45 @@ def verified_bytes(path: Path) -> tuple[bytes, str]:
         if proofs is not None and stamp is not None and stamp == _DIGEST_TRUST.reuse_stamp(handle):
             proofs[key] = _BodyProof(None, body, digest)
         return body, digest
+
+
+@dataclass(frozen=True, slots=True)
+class VerifiedSourceManifest[T]:
+    """A read's verified file identity and the precise value decoded from those bytes."""
+
+    value: T
+    stable_key: str
+    identity: str
+    version: str
+
+
+class SourceManifestIdentityMismatch(ValueError):
+    """A held source manifest's byte or contract identity disagreed with its binding."""
+
+    def __init__(self, *, file_identity: bool) -> None:
+        """Name whether the observed bytes or the decoded generation mismatched."""
+        self.file_identity = file_identity
+        key = "source_file_identity" if file_identity else "source_generation"
+        super().__init__(f"verification.{key}_mismatch")
+
+
+def verified_source_manifest[T](
+    path: Path,
+    *,
+    stable_key: str,
+    identity: str,
+    version: str,
+    decode: Callable[[bytes], T],
+    version_of: Callable[[T], str],
+) -> VerifiedSourceManifest[T]:
+    """Read one bound source manifest, comparing its file and contract identities."""
+    body, observed = verified_bytes(path)
+    if observed != identity:
+        raise SourceManifestIdentityMismatch(file_identity=True)
+    value = decode(body)
+    if version_of(value) != version:
+        raise SourceManifestIdentityMismatch(file_identity=False)
+    return VerifiedSourceManifest(value, stable_key, observed, version)
 
 
 def _verified(path: Path) -> str:

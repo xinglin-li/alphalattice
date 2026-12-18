@@ -2040,7 +2040,17 @@ const LiveReview = (() => {
    * 7): a coverage line `<issuer> is not reviewed: <CODE>`, else a conclusion that says no review
    * (an evidence gap, not evaluated); the reason is that line's code, else the conclusion. */
   const NOT_REVIEWED=new Set(['EVIDENCE_GAP','NOT_EVALUATED']);
-  const unreviewedReason=(r)=>{ const line=(S.view?.gaps || []).map(String).find(x=>x.startsWith(r.entity_id+' is not reviewed: ')); return line ? line.slice(line.indexOf(': ')+2).trim() : NOT_REVIEWED.has(String(r.conclusion)) ? String(r.conclusion) : ''; };
+  const EXIT_GAP_PREFIX='Exit context (not held): ';
+  function reviewGap(line) {
+    const text=String(line), exit=text.startsWith(EXIT_GAP_PREFIX);
+    const body=exit ? text.slice(EXIT_GAP_PREFIX.length) : text;
+    const match=/^(?:u\d+:\s*)?(.+?) is not reviewed:\s*(.+)$/.exec(body);
+    return match ? {subject:match[1],reason:match[2].trim(),exit} : null;
+  }
+  function unreviewedReason(r) {
+    const gap=(S.view?.gaps || []).map(reviewGap).find(g=>g?.subject===r.entity_id);
+    return gap ? gap.reason : NOT_REVIEWED.has(String(r.conclusion)) ? String(r.conclusion) : '';
+  }
   const issuerReviewed=(r)=>!unreviewedReason(r);
   const issuerName=(r)=>entityNames(r.tickers) || r.entity_id;
   const byWeight=(a,b)=>(share(b.ending_weight) || 0)-(share(a.ending_weight) || 0);
@@ -2532,13 +2542,39 @@ const LiveReview = (() => {
   // Only the CRO's generated limits compose this counted suffix. A participant's
   // similar words in another reader remain exact, and a detail's semicolons stay
   // inside its entry: only the next named unreviewed unit/issuer starts a new one.
-  const reviewLimitWords=(s)=>{const words=String(s || ''),more=/^([\s\S]+); and (\d[\d,]*) more\.$/.exec(words),base=more ? more[1] : words,separator=I18N.zh ? '；' : '; ',read=base.split(/; (?=(?:unit [^();\n]+ \([^();\n]+\)|[^;\n]+) is not reviewed: )/).map(ownerWords).join(separator);return read+(more ? separator+t('and {n} more.',{n:more[2]}) : '');};
+  function reviewLimitWords(s) {
+    const words=String(s || ''), more=/^([\s\S]+); and (\d[\d,]*) more\.$/.exec(words);
+    const base=more ? more[1] : words, separator=I18N.zh ? '；' : '; ';
+    const read=base.split(/; (?=(?:unit [^();\n]+ \([^();\n]+\)|[^;\n]+) is not reviewed: )/).map(line=>{
+      const gap=reviewGap(line);
+      return gap?.exit ? exitGapWords(gap) : ownerWords(line);
+    }).join(separator);
+    return read+(more ? separator+t('and {n} more.',{n:more[2]}) : '');
+  }
   const gapWords=(why)=>String(why || '').split(/;\s*/).map(part=>{const m=/^([A-Z][A-Z_]+)$/.exec(part.trim()); return m ? codeWords(m[1]) : ownerWords(part.trim());}).filter(Boolean).join(' · ');
+  function exitGapWords({subject,reason}) {
+    const detail=said(subject+' is not reviewed: '+gapWords(reason));
+    return t('Exits (not held)')+': '+detail;
+  }
   // the owner's gap lines as words: `<issuer> <TOPIC>: <what>` and `<issuer> is not reviewed: <CODE>`; an issuer whose every listed topic misses the same thing is one line
   // the owner's gap lines, grouped by issuer; a book of several groups prefixes each with its group (u21:...)
   function gapLines(lines) {
     const names=issuerNames(), name=(id)=>names[id] || id, byIssuer=new Map(), out=[];
-    for(const line of lines || []){ const m=/^(?:u\d+:\s*)?([A-Z0-9.\-]+)\s+([A-Z_]+):\s*(.*)$/.exec(String(line)); if(m){ if(!byIssuer.has(m[1])) byIssuer.set(m[1],[]); byIssuer.get(m[1]).push([m[2],m[3]]); continue; } const n=/^(?:u\d+:\s*)?([A-Z0-9.\-]+) is not reviewed:\s*([A-Z_]+)$/.exec(String(line)); out.push(n ? html`${name(n[1])} ${t('is not reviewed')} · ${codeWords(n[2])}` : String(line)); }
+    for(const line of lines || []) {
+      const gap=reviewGap(line);
+      if(gap?.exit) {
+        out.push(exitGapWords(gap));
+        continue;
+      }
+      const m=/^(?:u\d+:\s*)?([A-Z0-9.\-]+)\s+([A-Z_]+):\s*(.*)$/.exec(String(line));
+      if(m) {
+        if(!byIssuer.has(m[1])) byIssuer.set(m[1],[]);
+        byIssuer.get(m[1]).push([m[2],m[3]]);
+        continue;
+      }
+      const issuerCode=gap && /^[A-Z0-9.\-]+$/.test(gap.subject) && /^[A-Z_]+$/.test(gap.reason);
+      out.push(issuerCode ? html`${name(gap.subject)} ${t('is not reviewed')} · ${codeWords(gap.reason)}` : String(line));
+    }
     for(const [id,list] of byIssuer){ const words=new Set(list.map(([,why])=>gapWords(why))); if(list.length>1 && words.size===1) out.unshift(html`${name(id)} · ${t('{n} topics',{n:count(list.length)})} · ${[...words][0]}`); else for(const [topic,why] of list) out.unshift(html`${name(id)} · ${codeWords(topic)} · ${gapWords(why)}`); }
     return out;
   }

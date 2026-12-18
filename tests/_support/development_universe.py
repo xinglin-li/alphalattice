@@ -254,6 +254,8 @@ class DevelopmentProvider:
     calendar is read. It refuses every fetch while `unavailable`.
     """
 
+    fetches_locally = True
+
     name = "yfinance"
 
     def __init__(

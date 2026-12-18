@@ -40,6 +40,8 @@ jobs:
         run: |
           uv export --locked --all-extras --no-emit-project --format requirements-txt --output-file "$RUNNER_TEMP/requirements.txt"
           uv run --no-sync pip-audit --disable-pip --strict --progress-spinner off --requirement "$RUNNER_TEMP/requirements.txt"
+          uv export --locked --project third_party/semgrep --no-emit-project --format requirements-txt --output-file "$RUNNER_TEMP/semgrep-requirements.txt"
+          uv run --no-sync pip-audit --disable-pip --strict --progress-spinner off --requirement "$RUNNER_TEMP/semgrep-requirements.txt"
 
   secrets:
     name: Secrets in the tree and the pushed commits

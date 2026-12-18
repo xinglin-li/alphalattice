@@ -37,6 +37,7 @@ from alphalattice.capabilities.domain_contracts.arrow_identity import (
     canonical_hash_with_row_lists,
     canonical_row_hashes,
 )
+from alphalattice.capabilities.domain_contracts.bounded_memo import stage_canonical_digest
 from alphalattice.capabilities.domain_contracts.persistence import replace_with_retry
 from alphalattice.capabilities.domain_contracts.spans import spanned
 from alphalattice.foundation.data_layer import history
@@ -190,7 +191,9 @@ class SessionMarkEpoch(BaseModel):  # type: ignore[misc]
         """Require a sorted listing axis and matching epoch hash."""
         if self.ordered_listing_ids != tuple(sorted(set(self.ordered_listing_ids))):
             raise SessionMarkError("market_data_ops.session_mark_listing_axis_invalid")
-        if self.epoch_hash != canonical_hash(self.model_dump(mode="json", exclude={"epoch_hash"})):
+        if self.epoch_hash != stage_canonical_digest(
+            self.model_dump(mode="json", exclude={"epoch_hash"})
+        ):
             raise SessionMarkError("market_data_ops.session_mark_epoch_identity_invalid")
         return self
 
@@ -319,7 +322,7 @@ class SessionMarkSurface(BaseModel):  # type: ignore[misc]
             raise SessionMarkError("market_data_ops.session_mark_chunk_coverage_incomplete")
         if len(set(value.content_hash for value in self.chunks)) != len(self.chunks):
             raise SessionMarkError("market_data_ops.session_mark_chunk_duplicated")
-        if self.surface_hash != canonical_hash(
+        if self.surface_hash != stage_canonical_digest(
             self.model_dump(mode="json", exclude={"surface_hash"})
         ):
             raise SessionMarkError("market_data_ops.session_mark_surface_identity_invalid")
@@ -345,7 +348,9 @@ def _seal[ContractT: BaseModel](
     draft = model.model_construct(**values, **{field: "0" * 64})
     identity = draft.model_dump(mode="json", exclude={field})
     payload = draft.model_dump(exclude={field})
-    return cast(ContractT, model.model_validate({**payload, field: canonical_hash(identity)}))
+    return cast(
+        ContractT, model.model_validate({**payload, field: stage_canonical_digest(identity)})
+    )
 
 
 _ROW_IDENTITY_COLUMNS: Final = (

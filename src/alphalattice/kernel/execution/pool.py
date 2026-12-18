@@ -131,7 +131,10 @@ class _ThreadWork:
 
     def _check_open(self) -> None:
         if self._closed:
-            raise ResourceLeftOpen(f"host.resource_left_open: closed pool {self._name}")
+            raise ResourceLeftOpen(
+                f"host.resource_left_open: closed pool {self._name}",
+                resource=f"closed pool {self._name}",
+            )
         if self.resource is not None:
             self.resource.check_owner()
 
@@ -292,7 +295,10 @@ class ExecutionPool:
         """Return a lazy, held pool for the current Task and admitted width."""
         lease = current_resource_lease()
         if lease is None or not active_task_resources():
-            raise ResourceLeftOpen(f"host.resource_left_open: no Task for pool {name}")
+            raise ResourceLeftOpen(
+                f"host.resource_left_open: no Task for pool {name}",
+                resource=f"pool {name} with no Task",
+            )
         return self._threads(name, workers, lease)
 
     def held_threads(self, name: str, *, workers: int | None = None) -> ThreadWork:

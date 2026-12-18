@@ -106,7 +106,7 @@ from alphalattice.interface.local_application.failure_codes import (
     public_failure,
     safe_failure_code,
 )
-from alphalattice.interface.local_application.host_lookup import serving_workspace_notice
+from alphalattice.interface.local_application.host_lookup import failure_with_hosts
 from alphalattice.interface.local_application.read_views import summary_display
 from alphalattice.interface.local_application.thin_cli import (
     DEFAULT_HTTP_WAIT_SECONDS,
@@ -881,8 +881,6 @@ def command_parser(named: frozenset[str] | None = None) -> _Parser:
             )
         if "person_confirmation" in others:
             _person_confirmation_options(child)
-            if operations == ("ANALYST_READS_SET",):
-                child.add_argument("--question-id", help="The id of the road's offered question.")
         child.add_argument(
             "--from",
             dest="from_answer",
@@ -931,7 +929,12 @@ def _person_confirmation_options(child: argparse.ArgumentParser) -> None:
         dest="person_asked",
         metavar="QUESTION",
         help="With --person-said: the one-line question you asked the person, as asked; "
-        "with --question-code, only its registered words.",
+        "with --question-code, the words you showed them, kept beside its registered words.",
+    )
+    child.add_argument(
+        "--question-id",
+        help="With --person-said: the id of the question the Host offered (a road's, or a "
+        "registered question's).",
     )
     child.add_argument(
         "--repeat",
@@ -1814,7 +1817,8 @@ def _command_line(
                 parser, args, started, serve=serve, restore=restore, sandbox=sandbox, plugin=plugin
             )
         except LocalResearchClientError as error:
-            return _refused(error, started, line=arguments)
+            workspace = Path(args.workspace) if args.workspace is not None else None
+            return _refused(error, started, line=arguments, workspace=workspace)
         finally:
             WORKSPACE_FROM.reset(chosen_token)
             BOUND_WORKSPACE.reset(bound_token)
@@ -2101,14 +2105,12 @@ def _refused(
         error.occupied_host or {} if isinstance(error, LocalResearchClientError) else {}
     )
     detail = str(worded(refusal.detail))
-    if workspace is not None and refusal.outcome == "NO_HOST":
+    recovery: dict[str, Any] = {}
+    if workspace is not None and code == "local_client.service_not_running":
+        refusal, recovery = failure_with_hosts(code, {}, None, 0, False, workspace)
+        detail = refusal.detail
+    elif workspace is not None and refusal.outcome == "NO_HOST":
         detail = host_checked(detail, workspace)
-        if code == "local_client.service_not_running":
-            from alphalattice.interface.local_application import client  # lazy: recovery context
-
-            note_loaded(client.__name__)
-
-            detail += serving_workspace_notice(cli_invocation.cwd())
     if line and code == "local_client.workspace_unbound":
         again = join([*command_prefix(), "--workspace", "<dir>", *line], shell())
         detail += " " + str(worded("This line with its workspace named: {subject}.")).replace(
@@ -2133,6 +2135,7 @@ def _refused(
                 detail=detail,
                 next_action=refusal.next_action,
                 next_commands=getattr(error, "next_commands", None),
+                **recovery,
                 **holder,
                 **(
                     {"binding_context": context}
@@ -2145,11 +2148,15 @@ def _refused(
     return EXIT_CODES[refusal.outcome]
 
 
-def refuse_host_contact(arguments: list[str], contact: HostContact) -> int:
-    """Use the CLI refusal wording for a refusal before thin dispatch."""
+def refuse_host_contact(
+    arguments: list[str], contact: HostContact, workspace: Path | None = None
+) -> int:
+    """Use the CLI refusal wording with the workspace selected before thin dispatch."""
     language = ANSWER_LANGUAGE.set(_line_context(arguments))
     try:
-        return _refused(host_contact_error(contact), time.perf_counter(), line=arguments)
+        return _refused(
+            host_contact_error(contact), time.perf_counter(), line=arguments, workspace=workspace
+        )
     finally:
         ANSWER_LANGUAGE.reset(language)
 
@@ -2509,9 +2516,7 @@ def _summary_source(parser: _Parser, args: argparse.Namespace) -> tuple[str, ...
         return ()
     if getattr(args, "output", None) is None and stdin:
         READ_VIEW.set(("summary", (), summary_display))
-        saved, number = Path("answer.json").resolve(), 1
-        while saved.exists():
-            saved, number = saved.with_name(f"answer-{number}.json"), number + 1
+        saved = cli_invocation.unused_answer()
         needs = str(worded("read.summary_only")).format(pointer="--output PATH")
         line = [*command_prefix(), *args.command_line, "--output", str(saved)]
         _SUMMARY_NEEDS_OUTPUT.set((needs, line))
@@ -2561,6 +2566,7 @@ def _command(
         "goal": args.goal,
         "output": args.output,
         "command_line": args.command_line,
+        "command_words": (args.noun, getattr(args, "verb", None)),  # its print's bound
     }
     if getattr(args, "client_command", None) == ("backup", "restore"):
         return _restore(args, started, restore)
@@ -2599,9 +2605,14 @@ def _command(
         )
         return EXIT_CODES[outcome]
     if hasattr(args, "client_command"):
-        return client.run(
-            argparse.Namespace(**common, format="json", **_client_fields(parser, args))
-        )
+        invocation = argparse.Namespace(**common, format="json", **_client_fields(parser, args))
+        if invocation.command == "first-use":
+            from alphalattice.interface.local_application.native_setup import (  # lazy: first use
+                agent_setup,
+            )
+
+            invocation.agent_setup = agent_setup
+        return client.run(invocation)
     if getattr(args, "operations", None) in SCHEMA_OPERATIONS:
         _schema_params(args)
     whole = args.noun == "request"
@@ -2729,7 +2740,9 @@ def _line_document(parser: _Parser, args: argparse.Namespace) -> Callable[[], di
     question_id = getattr(args, "question_id", None)
     if question_id is not None and said is None:
         parser.error("--question-id requires --person-said")
+    typed = asked  # beside a registered code, the words the agent says it showed the person
     asked = _relayed_asked(parser, operation, said, asked, question_code, repeat)
+    shown = typed if question_code is not None and typed != asked else None
 
     def document() -> dict[str, Any]:
         if (
@@ -2788,6 +2801,7 @@ def _line_document(parser: _Parser, args: argparse.Namespace) -> Callable[[], di
                 "decision_hash": decision_hash(line),
                 **({"question_code": question_code} if question_code is not None else {}),
                 **({"question_id": question_id} if question_id is not None else {}),
+                **({"shown": shown} if shown else {}),
                 **({"nonce": repeat} if repeat else {}),
             },
         }

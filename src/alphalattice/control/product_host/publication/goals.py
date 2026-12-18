@@ -37,7 +37,7 @@ from alphalattice.interface.local_application.goals import (
 )
 from alphalattice.interface.local_application.operations import GRAMMAR
 from alphalattice.interface.local_application.thin_cli import workspace_connection_key
-from alphalattice.kernel.door import DECISIONS_DATABASE, Decisions
+from alphalattice.kernel.door import DECISIONS_DATABASE, AnsweredQuestion, Decisions
 from alphalattice.kernel.execution import EVENTS
 from alphalattice.kernel.identity import (
     blake3_filename,
@@ -148,6 +148,11 @@ def _metadata(value: Goal) -> dict[str, object]:
         if value.completion is None
         else {"checked_at": value.completion.checked_at.isoformat()},
     }
+
+
+def first_use_review_road(entries: tuple[dict[str, object], ...]) -> str | None:
+    """The review road the Host recorded for this first use at activation."""
+    return next((str(e["review_road"]) for e in reversed(entries) if "review_road" in e), None)
 
 
 def sessions_of(entries: Iterable[Mapping[str, object]]) -> list[dict[str, str]]:
@@ -430,20 +435,30 @@ class GoalStore:
                 raise ValueError("goal.event_filing_invalid") from error
 
     def reserve_relay(
-        self, key: str, record: Mapping[str, object], *, operation: str
+        self,
+        key: str,
+        record: Mapping[str, object],
+        *,
+        operation: str,
+        question: AnsweredQuestion | None = None,
     ) -> dict[str, object] | None:
-        """Read legacy reservations and reserve new relays through the Door."""
+        """Read legacy reservations and reserve new relays through the Door; with `question`,
+        the same write admits and settles the catalog question it answers."""
         path = self.content.artifact_path(category="relays", content_hash=key)
         if path.is_file():  # contract: retained relays still refuse reuse after upgrade
             held: dict[str, object] = json.loads(path.read_bytes())
             return held
         return self.decisions.hold_relay(
-            key, operation, record, activation=operation.endswith(("_ACTIVATE", "_DEACTIVATE"))
+            key,
+            operation,
+            record,
+            activation=operation.endswith(("_ACTIVATE", "_DEACTIVATE")),
+            question=question,
         )
 
-    def release_relay(self, key: str) -> None:
-        """Give back a held yes whose decision was refused."""
-        self.decisions.release_relay(key)
+    def release_relay(self, key: str, question: AnsweredQuestion | None = None) -> None:
+        """Give back a held yes whose decision was refused, and its question's settlement."""
+        self.decisions.release_relay(key, question)
 
     def relay_nonce(self, nonce: str) -> dict[str, object] | None:
         """The used yes that issued this nonce, including retained pre-Door answers."""

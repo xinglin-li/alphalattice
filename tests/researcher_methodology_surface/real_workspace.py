@@ -175,6 +175,7 @@ class SeededWalkProvider:
     """Deterministic non-degenerate prices, plus the sector capability."""
 
     name = "yfinance"
+    fetches_locally = True
 
     def __init__(
         self, symbols: Sequence[str], sessions: Sequence[date], *, sector_size: int = 5

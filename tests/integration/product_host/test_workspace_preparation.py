@@ -36,6 +36,7 @@ from alphalattice.control.task_control.contracts import (
     WorkItemLifecycle,
 )
 from alphalattice.foundation.data_layer.panel_storage import PanelArtifactResolver, bind_panel_input
+from alphalattice.foundation.market_data_ops.storage.duckdb import MarketDataRepository
 from alphalattice.interface.local_application.cli_contract import refusal_words
 from alphalattice.interface.local_application.portfolio_research import (
     PortfolioResearchOperationRequest,
@@ -61,46 +62,39 @@ NO_READY = "data.current_universe_no_feature_ready_listings"
 
 
 def test_initialization_creates_real_factor_inputs_and_reopens_without_strategies(fresh_prepared):
-    root, _task_id, view = fresh_prepared
+    root, original_readiness, view = fresh_prepared
+    assert original_readiness == "RESEARCH_READY"
     manifest = read_research_workspace_manifest(root)
     assert manifest.strategy_installation == "NOT_INSTALLED"
     assert manifest.default_strategy_package_id is None
     assert manifest.data_update is not None and len(manifest.experiment_inputs) == 1
-    # This test is its own machine: the input goes with the workspace as a carried store, and
-    # the Host composed from it keeps the input here, as it would on another machine.
-    with LocalPortfolioWebSession.from_workspace(root, clock=lambda: OBSERVED_AT):
-        for binding in manifest.experiment_inputs:
-            bundle = read_factor_bundle(root, binding.binding_hash)
-            # The binding's keyed proofs came from the source Data root. Recompute them
-            # through the same reader on the receiving root, including original locator IDs.
-            _, artifacts = factor_input_paths(root, binding.binding_hash)
-            resolver = PanelArtifactResolver(artifacts)
-            panel = resolver.load_feature_panel_manifest(
-                resolver.feature_panel_manifest_uri(bundle.panel_snapshot_hash)
-            )
-            chunks = panel["chunks"]
-            assert isinstance(chunks, list)
-            assert bundle.panel_parts
-            assert bind_panel_input(resolver, chunks) == (
-                bundle.panel_source_workspace_id,
-                bundle.panel_parts,
-            )
-    # It binds the catalog selection it read, never a copy of the database (a version 3 binding).
-    assert bundle.binding_version == 3 and bundle.market_selection is not None
-    assert bundle.database_snapshot_hash is None
     with WorkspaceApplicationSession.acquire(root) as session:
         app = WorkspacePreparationApplication(session, clock=lambda: OBSERVED_AT)
         assert app.readback() == view
-        planned = app.plan()
-        assert planned["status"] == "ALREADY_PREPARED"
-        # With no research strategy installed, the first use goes on at its controls, the
-        # shortest way to a book that runs forward; a study on the input stays offered for
-        # exploration.
-        assert planned["next_action"] == view["next_action"] == "RESEARCH_STRATEGY_CONTROLS"
-        assert planned["next_requests"]["strategy_controls"] == {
-            "operation": "RESEARCH_STRATEGY_CONTROLS"
-        }
-        assert any(name.startswith("research_controls:") for name in planned["next_requests"])
+
+    # The recovered input goes with the workspace as a carried store. Recompute the
+    # sealed Panel's keyed proofs through the receiving reader, including its locator IDs.
+    with LocalPortfolioWebSession.from_workspace(root, clock=lambda: OBSERVED_AT):
+        (recovered,) = manifest.experiment_inputs
+        bundle = read_factor_bundle(root, recovered.binding_hash)
+        archived, artifacts = factor_input_paths(root, recovered.binding_hash)
+        readiness = MarketDataRepository(archived).readiness.load(
+            manifest.data_update.market_profile_id
+        )
+        assert readiness is not None and readiness.status == "RESEARCH_READY", readiness
+        resolver = PanelArtifactResolver(artifacts)
+        panel = resolver.load_feature_panel_manifest(
+            resolver.feature_panel_manifest_uri(bundle.panel_snapshot_hash)
+        )
+        chunks = panel["chunks"]
+        assert isinstance(chunks, list)
+        assert bundle.panel_parts
+        assert bind_panel_input(resolver, chunks) == (
+            bundle.panel_source_workspace_id,
+            bundle.panel_parts,
+        )
+    assert bundle.binding_version == 3 and bundle.market_selection is not None
+    assert bundle.database_snapshot_hash is None
 
 
 @pytest.mark.parametrize("at_cutoff", [False, True])

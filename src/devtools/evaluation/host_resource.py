@@ -1,5 +1,6 @@
 """Observe the bound workspace Host and its process tree."""
 
+import json
 import re
 import socket
 from pathlib import Path
@@ -7,6 +8,14 @@ from time import time
 from types import SimpleNamespace
 from typing import Any
 from urllib.parse import urlsplit
+
+
+def served(fresh: Path, legs: dict[str, Any]) -> dict[str, str]:
+    """The data root a native runner reads its leg's Host on, where that Host keeps its endpoint:
+    a seeded leg's own ``roots`` (its QA copy's data root), else the leg's fresh root. Read on
+    another root, a serving Host reads as gone and the runner ends a turn its helpers still run."""
+    name = "ALPHALATTICE_DATA_ROOT"
+    return {name: (legs.get("roots") or {}).get(name) or str(fresh)}
 
 
 def settle_host_read(read, facts, alive, liveness):
@@ -45,6 +54,36 @@ def host_is_alive(workspace, connection_type, connection_error):
     except Exception:
         return "unknown"
     return connection.instance
+
+
+def recorded_hosts(
+    tree: Path, roots: set[Path], connection_type, connection_error, errors: list[str]
+) -> set[tuple[Path, Path]]:
+    """Find each owned workspace's endpoint on each admitted data root."""
+    hosts = set()
+    for root in sorted(roots):
+        try:
+            if root.resolve() != root:
+                raise ValueError("data root is linked")
+            folder = connection_type.path(tree, root=root).parent
+            if folder.resolve() != folder:
+                raise ValueError("endpoint folder is linked")
+            paths = sorted(path for path in folder.iterdir() if path.suffix == ".json")
+        except FileNotFoundError:
+            paths = []
+        except (OSError, ValueError, connection_error) as error:
+            errors.append(f"{root}: {type(error).__name__}: {error}")
+            continue
+        for path in paths:
+            try:
+                if path.resolve() != path:
+                    raise ValueError("endpoint record is linked")
+                served = Path(json.loads(path.read_bytes())["workspace"]).resolve()
+                if served.is_relative_to(tree):
+                    hosts.add((served, root))
+            except (OSError, ValueError, TypeError, LookupError) as error:
+                errors.append(f"{path}: {type(error).__name__}: {error}")
+    return hosts
 
 
 def listener_bindings(

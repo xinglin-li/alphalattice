@@ -471,6 +471,7 @@ class HostLog:
         description = {
             "artifact.produced": "An artifact profile may carry its shape as machine text.",
             "admission": "An admission may carry its complete provider list as machine text.",
+            "road.answer": "A road's received answer may carry the answer its thread accepted.",
         }[kind]
         self.record(
             "definition.registered",

@@ -1,5 +1,5 @@
 # Research dependencies and results
-Last checked: 2026-11-29 against 0.2.13
+Last checked: 2026-12-17 against 0.2.14 at develop `044c516ec58c78468e9ba151e10b3518815640ff`
 
 State the question you want answered. A prepared workspace or installed strategy starts from its strategy controls; new Factor, Alpha, Risk or Portfolio exploration follows the dependencies below. The [research-agent guide](../../AGENTS.md#choose-the-path-by-intent) owns the steps your agent takes from `workspace show` and each answer's offered requests.
 
@@ -47,8 +47,9 @@ Risk can run in parallel on the same input. An allocation that reads Risk requir
 ## Reuse lessons from research
 
 Before planning a new study, use `experience recall` with its question in the
-served workspace. With the retrieval model packs installed, recall returns the
-text of similar experiences and their linked trial classes. Use what they show
+served workspace. Recall returns the text of similar experiences and their linked
+trial classes. Until the retrieval model packs are installed it matches words alone,
+and its `vector_half` names the missing models and the command that installs them. Use what they show
 about earlier methods, failures and lessons to decide what to test.
 
 ```powershell
@@ -57,7 +58,10 @@ alphalattice experience recall --query "momentum after costs" --limit 5
 
 Record an experience after reviewing an ended trial or Task, or after reviewing
 a goal. Use `experience record` for the hypothesis, method, conclusion,
-lessons and verdict. A sealed goal offers readbacks for optional experience
+lessons and verdict. A lesson can cite the facts it was learned from, by the
+`event_id` of an event or the `artifact_id` of an artifact in the workspace;
+the experience shows each lesson beside those facts, and marks a lesson that
+cites none as uncited. A sealed goal offers readbacks for optional experience
 recording. The [command reference](commands.md) also covers
 `experience list` and read-only `experience sql`.
 

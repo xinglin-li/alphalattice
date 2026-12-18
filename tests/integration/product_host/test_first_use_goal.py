@@ -4,12 +4,14 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import sqlite3
 import sys
 import time
 from argparse import Namespace
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing, contextmanager
+from dataclasses import fields as dataclass_fields
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -53,8 +55,12 @@ from alphalattice.interface.local_application.cli_contract import (
 from alphalattice.interface.local_application.goals import (
     DAILY_NETWORK_ASK,
     FIRST_USE_HOURS,
+    Goal,
+    GoalCompletion,
+    GoalSubmission,
     target_sessions,
 )
+from alphalattice.kernel.door.decisions import question_key
 from tests._support.history_fixtures import native_first_use
 from tests._support.identity_fixtures import fixture_digest
 from tests.portfolio_strategy_lab.host_requests import _json, _request
@@ -180,7 +186,9 @@ def test_a_reopened_first_use_only_asks_while_the_daily_answer_is_missing(
     answered = app.operate(request, "HUMAN")
     assert answered["status"] == "REUSED_EXACT" and not answered.get("person_questions")
     # Another goal's opening, and its reuse, neither ask who reads nor read the standing answer.
-    monkeypatch.setattr(evidence_review_bundles, "analyst_reads", lambda _: pytest.fail("read"))
+    monkeypatch.setattr(
+        evidence_review_bundles, "analyst_reading_record", lambda _: pytest.fail("read")
+    )
     research = Request(operation="GOAL_OPEN", goal_declaration={**FIRST_USE, "kind": "RESEARCH"})
     for _ in range(2):
         assert not app.operate(research, "HUMAN").get("person_questions")
@@ -193,7 +201,11 @@ def test_a_reopened_first_use_only_asks_while_the_daily_answer_is_missing(
 
 @pytest.mark.proves("local_application.each_command_is_one_call_span")
 def test_a_first_use_goal_lets_its_agent_take_the_first_steps_and_ends_with_them(
-    live: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    live: Any,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    native_host_services: None,
 ) -> None:
     """A first use goal lets its agent take the first steps and ends with them; each command is
     one call span, the root of its own trace, live before it ends, over its Host steps, acting
@@ -266,10 +278,18 @@ def test_a_first_use_goal_lets_its_agent_take_the_first_steps_and_ends_with_them
     assert code == 2 and refused["failure_code"] == "local_application.network_access_human_only"
     assert refused["person_questions"][0]["code"] == "network.workspace_access"
 
-    # Only owner-accepted replies count; delegation and refused attempts above do not.
-    for question_code, enabled in zip(
+    # Only owner-accepted replies count; delegation and refused attempts above do not. The daily
+    # question was issued under the goal that has ended, so its answer now is refused by name;
+    # each coded relay names the question its offer carried.
+    offered = {
+        q["code"]: q["question_id"]
+        for q in (*opened["person_questions"], *refused["person_questions"])
+        if "question_id" in q  # who reads keeps its own offer
+    }
+    for question_code, enabled, admitted in zip(
         ("network.daily_updates", "network.workspace_access", None),
         ("true", "false", "true"),
+        (False, True, True),
         strict=True,
     ):
         code, accepted = command(
@@ -283,9 +303,15 @@ def test_a_first_use_goal_lets_its_agent_take_the_first_steps_and_ends_with_them
             DAILY_NETWORK_ASK
             if question_code == "network.daily_updates"
             else refused["person_questions"][0]["words"],
-            *(("--question-code", question_code) if question_code else ()),
+            *(
+                ("--question-code", question_code, "--question-id", offered[question_code])
+                if question_code
+                else ()
+            ),
         )
-        assert code == 0, accepted
+        assert (code, _code(accepted)) == (
+            (0, None) if admitted else (2, "person_confirmation.question_not_issued")
+        ), accepted
     rows = _json(live, f"/api/activity?after={cursor}")["items"]
     records = [
         q
@@ -293,7 +319,6 @@ def test_a_first_use_goal_lets_its_agent_take_the_first_steps_and_ends_with_them
         for q in (row["payload"] or {}).get("subject", {}).get("person_questions", [])
     ]
     assert [q["code"] for q in records if q["state"] == "ANSWERED"] == [
-        "network.daily_updates",
         "network.workspace_access",
     ]
     assert [q["code"] for q in records if q["state"] == "LEGACY_UNCODED"] == [None]
@@ -604,7 +629,7 @@ def test_the_daily_yes_relayed_as_offered_outlives_the_first_use(
         assert "300,000" in codex["ask_now"][1][prompt]["options"][1]
     network_on, _consent = network["relay"][0]
     assert "workbench link" in watch and "http://" not in watch
-    code, delegated = _cli(live, *network_on[1:-6])
+    code, delegated = _cli(live, *network_on[1 : network_on.index("--person-said")])
     assert code == 0 and "daily_question" in delegated, delegated
     network_words = "Yes, keep it on." if network_yes else "No, keep daily network off."
     committee_words = "No, just the PM's view." if network_yes else "Yes, convene it."
@@ -627,8 +652,9 @@ def test_the_daily_yes_relayed_as_offered_outlives_the_first_use(
         json.dumps(
             {
                 "operation": "ANALYST_READS",
-                "analyst_reads_bundles": 17,
-                "analyst_reads_bytes": 1_769_607,
+                "analyst_reads_bundles": 12,
+                "analyst_reads_bytes": 1_775_004,
+                "bundle_directory": str(tmp_path / "review"),
             }
         ),
         encoding="utf-8",
@@ -639,18 +665,44 @@ def test_the_daily_yes_relayed_as_offered_outlives_the_first_use(
     relay = [
         words if arg == "<their words>" else arg for arg in analysts["relay"][not network_yes][0]
     ]
+    if network_yes:
+        # The real review can finish preparing its sized offer before the opening is answered.
+        assert _cli(live, *review)[1]["person_questions"][0]["analyst_reads_bundles"] == 12
     code, accepted = _cli(live, *relay[1:])  # the opening's own relay, as offered
-    assert code == 0 and (accepted["analyst_reads"], accepted["answered_for"]) == (mode, 512)
-    code, offered = _cli(live, *review)
+    assert code == 0, accepted
+    assert (accepted["analyst_reads"], accepted["answered_for"]) == (mode, 512)
+    saved = evidence_review_bundles.analyst_reading_record(live.workspace)
+    assert saved["estimated_minutes"] == asked[1]["analyst_reads_estimated_minutes"]
+    assert str(saved["estimated_minutes"]) in asked[1]["words"]
+    goal = live.operations.goals.first_use()
+    if network_yes:
+        # A later collection within the answer's limits reads it as the workspace's standing
+        # choice: nothing is asked, and its answer names the choice it read.
+        code, later = _cli(live, *review)
+        assert code == 0 and "person_questions" not in later, later
+        assert later["standing_choice"].startswith("The person's standing choice, given in first")
+    from alphalattice.control.product_host.composition.roads import ROAD_STEP, RoadStepContext
+
+    road_id = "first-use-review-road"
+    live.operations.goals.store.attribute(goal.goal_id, {"review_road": road_id})
+    road = ROAD_STEP.set(RoadStepContext(road_id, None))
+    sender = REQUEST_PROVENANCE.set(RequestProvenance("claude-code", SESSION, str(goal.goal_id)))
+    try:
+        offered = live.operations.execute(
+            Request(**json.loads(request.read_text(encoding="utf-8"))),
+            caller="EXTERNAL_AUTOMATION",
+        )
+    finally:
+        REQUEST_PROVENANCE.reset(sender)
+        ROAD_STEP.reset(road)
     if mode == "IN_SESSION":
-        assert (code, offered["next_action"]) == (2, "REPORT_ANALYST_READING_LIMIT"), offered
+        assert offered["next_action"] == "REPORT_ANALYST_READING_LIMIT", offered
         assert "300,000-byte" in offered["detail"]
         assert offered["next_requests"]["reading"] == {"operation": "ANALYST_READS"}
         assert _cli(live, "analyst-reads", "show")[1]["analyst_reads"] == mode
     else:
-        assert code == 0 and offered["analyst_reads"] == mode, offered
+        assert offered["analyst_reads"] == mode, offered
     assert "person_questions" not in offered and "ask_now" not in offered
-    goal = live.operations.goals.first_use()
     assert _cli(live, "goal", "abandon", str(goal.goal_id), "--reason", "Done")[0] == 0
     day_two = network_access(live.workspace, environment={}, now=live.clock() + timedelta(days=1))
     assert day_two.allowed is network_yes and day_two.persons
@@ -661,6 +713,234 @@ def test_the_daily_yes_relayed_as_offered_outlives_the_first_use(
     assert any(r["words"] == committee_words and r["question"] == asked[2]["words"] for r in relays)
     if network_yes:
         assert _cli(live, "evidence-consent", "show")[1]["consent"]["actor"] == "HUMAN"
+
+
+COMMITTEE_SHOWN = "你希望每日更新也召集委员会吗\uff1f"  # its fullwidth question mark
+"""The committee question in an agent's own words, as a 0.2.13 Daily asked it."""
+COMMITTEE_YES = ("committee", "daily", "--enabled", "true", "--person-said", "yes")
+"""That Daily's relay: a bare yes under the registered code, naming no question the Host issued."""
+
+
+def _named(question: dict[str, Any]) -> tuple[str, ...]:
+    """The relay's name for an offered question: its id, when the offer carries one."""
+    return ("--question-id", question["question_id"]) if "question_id" in question else ()
+
+
+@pytest.mark.proves("local_application.a_coded_answer_matches_an_open_host_question")
+@pytest.mark.parametrize(
+    ("case", "refusal"),
+    [
+        ("open", None),
+        ("unnamed", "person_confirmation.question_id_required"),
+        ("answered", "person_confirmation.question_answered"),
+        ("never_offered", "person_confirmation.question_not_issued"),
+        ("another_answers_request", "person_confirmation.question_answered"),
+        ("held", "person_confirmation.question_answered"),
+        ("analyst_reads", None),
+        ("after_its_report", None),
+        ("abandoned", "person_confirmation.question_not_issued"),
+        ("another_session", "person_confirmation.question_not_issued"),
+        ("another_workspace", "person_confirmation.question_not_issued"),
+        ("another_question", "person_confirmation.question_not_issued"),
+    ],
+)
+def test_a_coded_answer_is_admitted_only_against_the_hosts_open_question(
+    live: Any,
+    monkeypatch: pytest.MonkeyPatch,
+    setup_done: dict[str, str],
+    tmp_path: Path,
+    case: str,
+    refusal: str | None,
+) -> None:
+    """A coded answer is admitted only against the Host's open question, the committee question
+    of its session's completed first use included, and recorded with the words shown beside
+    the registered words; any other is refused by name, the setting kept."""
+    from alphalattice.control.product_host.composition.committee import committee_daily, set_daily
+
+    monkeypatch.chdir(live.workspace.parent)  # isolate the Host's project discovery from dogfood
+    monkeypatch.setenv("ALPHALATTICE_SHELL", "posix")
+    if case == "never_offered":  # the person said no before this goal opened, as in that Daily
+        set_daily(live.workspace, enabled=False, relayed_by=None)
+    _, answer = _cli(live, "first-use", "prepare", "--sentence", "A book.", "--date", "2026-10-09")
+    offered = {item["kind"]: item for item in answer["first_use"]["ask_now"]}
+
+    def relay(
+        kind: str, option: int, words: str, *more: str, goal: bool = True, session: str = SESSION
+    ) -> tuple[int, dict[str, Any]]:
+        line = [
+            words if arg == "<their words>" else arg for arg in offered[kind]["relay"][option][0]
+        ][1:]
+        if not goal:  # a closed goal's refusal names this retry: under the session's own
+            named = line.index("--goal")
+            line = line[:named] + line[named + 2 :]
+        return _cli(live, *line, *more, session=session)
+
+    asked = {q["code"]: q for q in answer["first_use"]["person_questions"]}
+    late = {"after_its_report", "abandoned", "another_session", "another_workspace"}
+    if case in late | {"another_question"}:
+        goals = live.operations.goals
+        first = goals.first_use()
+        if case == "abandoned":
+            assert _cli(live, "goal", "abandon", str(first.goal_id), "--reason", "Stopped")[0] == 0
+        else:  # its report is delivered and its goal completed before the person answers
+            now = goals.clock()
+            submitted = GoalSubmission(
+                outcome="NOT_ACHIEVED",
+                summary="Reported.",
+                criteria=tuple(
+                    {"criterion_id": c.criterion_id, "answer": "NOT_ASSESSED", "note": "Reported."}
+                    for c in first.declaration.criteria
+                ),
+            )
+            completed = {k: getattr(first, k) for k in type(first).model_fields if k != "goal_hash"}
+            completed |= {
+                "parent_hash": first.goal_hash,
+                "revision": first.revision + 1,
+                "recorded_at": now,
+                "change_reason": "Completed with its report.",
+                "state": "COMPLETE",
+                "submission": submitted,
+                "completion": GoalCompletion(checked_at=now, request_count=0),
+            }
+            goals.store.publish(Goal.seal(**completed), first.goal_hash)
+        if case == "another_question":  # the opening's network question does not outlive it
+            code, kept = relay("network.daily_updates", 1, "否", goal=False)
+            assert (code, _code(kept)) == (2, refusal), kept
+            assert not _network(live)
+            return
+        code, closed = relay("committee.daily", 1, "否")  # as offered, naming the closed goal
+        assert (code, _code(closed)) == (2, "goal.closed_open_a_follow_up"), closed
+        elsewhere: tuple[str, ...] = ()
+        if case == "another_workspace":  # issued there under this session and first use's key:
+            # only the workspace fence refuses it, and it stays open there
+            other = GoalStore(tmp_path / "elsewhere" / "artifacts", "elsewhere").decisions
+            key = question_key("committee.daily", str(first.goal_id), SESSION)
+            issued = other.ask(
+                "question", "GOAL_OPEN", asked["committee.daily"], attended=True, key=key
+            )
+            elsewhere = ("--question-id", str(issued.id))
+        session = OTHER_SESSION if case == "another_session" else SESSION
+        code, kept = relay("committee.daily", 1, "否", *elsewhere, goal=False, session=session)
+        assert (code, _code(kept)) == ((0, None) if refusal is None else (2, refusal)), kept
+        assert committee_daily(live.workspace) is (False if refusal is None else None)
+        if case == "another_workspace":
+            assert other.pending_question(key, "GOAL_OPEN") is not None
+        if refusal is None:  # recorded once: a second answer to it is refused by name
+            code, again = relay("committee.daily", 0, "还是召集吧", goal=False)
+            assert (code, _code(again)) == (2, "person_confirmation.question_answered"), again
+        return
+    if case == "held":  # a second relay of one question, before the first one's decision runs
+        from alphalattice.interface.local_application.questions import PersonConfirmation
+
+        goals, goal = live.operations.goals, live.operations.goals.first_use()
+        question = asked["committee.daily"]
+        held = RequestProvenance(vendor="claude-code", session=SESSION)
+
+        def admit(enabled: bool) -> dict[str, object]:
+            request = Request(operation="COMMITTEE_DAILY_SET", committee_daily_enabled=enabled)
+            said = PersonConfirmation(
+                question=question["words"],
+                words="Yes." if enabled else "No.",
+                question_code="committee.daily",
+                question_id=question.get("question_id"),
+                decision_hash=decision_hash(
+                    {f.name: getattr(request, f.name) for f in dataclass_fields(request)}
+                ),
+            )
+            admitted = goals.relayed(
+                replace(request, person_confirmation=said), "EXTERNAL_AUTOMATION", goal, held
+            )
+            assert admitted is not None
+            return admitted
+
+        first = admit(True)
+        with pytest.raises(ValueError, match=refusal):  # red before: both read it open
+            admit(False)
+        from alphalattice.kernel.door import AnsweredQuestion  # after the base's red, above
+
+        claim = AnsweredQuestion(str(first["question_id"]), str(first["decision_hash"]))
+        goals.store.release_relay(str(first["key"]), claim)
+        assert admit(False)  # a refused decision gave the question back
+        return
+    if case == "another_answers_request":  # the same words carried to the yes's request
+        no = "No, keep daily network off."
+        assert relay("network.daily_updates", 1, no)[0] == 0
+        code, refused = relay("network.daily_updates", 0, no)
+        assert (code, _code(refused)) == (2, refusal), refused
+        assert not _network(live)
+        return
+    if case == "analyst_reads":
+        code, read = relay("review.analyst_reads", 0, "Yes, use subagents.")
+        assert code == 0 and read["analyst_reads"] == "SUBAGENTS", read
+        return
+    if case == "open":
+        code, set_ = relay("committee.daily", 0, "Yes, convene it.", "--asked", COMMITTEE_SHOWN)
+        assert code == 0 and committee_daily(live.workspace) is True, set_
+        goal = live.operations.goals.first_use()
+        relayed = [
+            e["relayed"]
+            for e in live.operations.goals.store.attributed(goal.goal_id)
+            if "relayed" in e
+        ]
+        registered = asked["committee.daily"]["words"]
+        assert [
+            (r["question"], r.get("shown")) for r in relayed if r["words"] == "Yes, convene it."
+        ] == [(registered, COMMITTEE_SHOWN)], relayed
+        return
+    named: tuple[str, ...] = ()
+    if case == "answered":  # the person's no, then the offered yes again, naming its question
+        code, no = relay("committee.daily", 1, "No, just the PM's view.")
+        assert code == 0 and committee_daily(live.workspace) is False, no
+        named = _named(asked["committee.daily"])
+    elif case == "never_offered":  # an id the Host issued, for another question
+        assert "committee.daily" not in offered, offered
+        named = _named(asked["network.daily_updates"])
+    code, refused = _cli(live, *COMMITTEE_YES, "--question-code", "committee.daily", *named)
+    assert (code, _code(refused)) == (2, refusal), refused
+    assert not committee_daily(live.workspace)  # unanswered is off; the person's no stands
+
+
+@pytest.mark.proves("local_application.an_offered_question_gives_its_id_in_its_directions")
+@pytest.mark.parametrize(
+    ("code", "relay"),
+    [
+        ("network.workspace_access", ("network", "set", "--enabled", "true")),
+        ("network.daily_updates", ("network", "set", "--enabled", "true")),
+        ("committee.daily", ("committee", "daily", "--enabled", "true")),
+    ],
+    ids=["workspace-network", "daily-network", "committee"],
+)
+def test_each_offered_question_gives_its_id_in_its_directions(
+    live: Any,
+    monkeypatch: pytest.MonkeyPatch,
+    setup_done: dict[str, str],
+    code: str,
+    relay: tuple[str, ...],
+) -> None:
+    """An offered question's own directions give its id in English and Chinese, and the relay
+    they direct is admitted."""
+    monkeypatch.chdir(live.workspace.parent)  # isolate the Host's project discovery from dogfood
+    monkeypatch.setenv("ALPHALATTICE_SHELL", "posix")
+    if code == "network.workspace_access":  # the network stop's own offer, outside any goal
+        _, offer = _cli(live, *relay)
+        asked = offer["person_questions"]
+    else:
+        _, opened = _cli(
+            live, "first-use", "prepare", "--sentence", "A book.", "--date", "2026-10-09"
+        )
+        asked = opened["first_use"]["person_questions"]
+    question = next(q for q in asked if q["code"] == code)
+    named = {
+        language: found.group(1)
+        if (found := re.search(r"--question-id ([0-9a-f-]+)", text))
+        else None
+        for language, text in question["way_on"].items()
+    }
+    assert set(named) == {"en", "zh-CN"} and len(set(named.values())) == 1, question["way_on"]
+    assert named["en"] is not None, question["way_on"]  # red before: the directions omitted it
+    said = ("--person-said", "Yes.", "--asked", question["words"], "--question-code", code)
+    code_, admitted = _cli(live, *relay, *said, "--question-id", named["en"])
+    assert (code_, _code(admitted)) == (0, None), admitted
 
 
 def test_a_persons_yes_relayed_whole_completes_their_decision_once(
@@ -1264,7 +1544,7 @@ def _first_day(
             world.entries.append({"operation": "RUN", "task_id": world.send("book")})
             world.end("book")
             book = {"book_task_id": str(world.ids["book"])}
-            folder = {"bundle_directory": str(tmp_path / "named-review")}
+            folder = {"bundle_directory": str(tmp_path / "ws" / "named-review")}
             yield world, first_update(world, {"strategy_package_id": "BAL", **book, **folder}, None)
         finally:
             for gate in world.gates.values():
@@ -1285,7 +1565,7 @@ def test_the_first_days_review_reads_the_book_while_its_update_runs(
         assert road == {"operation": "ROAD_RUN", "road_id": road["road_id"]}
         assert {"review_road": road["road_id"]} in world.entries
         inputs = world.roads.ledger.read(road["road_id"]).inputs
-        assert inputs["bundle_directory"] == str(tmp_path / "named-review")
+        assert inputs["bundle_directory"] == "named-review"  # recorded inside its workspace
         assert inputs["evidence_install"] == str(world.ids["install"])
         assert inputs["book_task_id"] == str(world.ids["book"])
         world.end("install")
@@ -1342,6 +1622,8 @@ def test_a_person_who_stopped_the_network_keeps_the_review_the_agents_to_start(
     ("case", "raised"),
     [
         pytest.param("installed", None, id="installed"),
+        pytest.param("first_use", None, id="first_use"),
+        pytest.param("first_use_ended", None, id="first_use_ended"),
         pytest.param("no_consent", None, id="no_consent"),
         pytest.param(
             "network_stopped", "evidence_review.workspace_network_not_allowed", id="network_stopped"
@@ -1360,9 +1642,8 @@ def test_a_person_who_stopped_the_network_keeps_the_review_the_agents_to_start(
 def test_the_evidence_install_fetches_its_packs_only_under_its_own_network_authority(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, case: str, raised: str | None
 ) -> None:
-    """The install's model stage fetches the missing packs under its consent and the workspace's
-    network read as it runs, and a cancel stops the fetch. The SEC preflight requires the
-    runtime and can answer without fetching or claiming a model capability."""
+    """The install's model stage, and a first use's network step in the background, fetch the
+    missing packs only under their consent and the workspace's network, and a cancel stops it."""
     from alphalattice.capabilities.knowledge import model_store
     from alphalattice.control.product_host.composition import evidence_authority_setup as setup
     from alphalattice.control.product_host.composition import retrieval_pack_setup
@@ -1379,8 +1660,8 @@ def test_the_evidence_install_fetches_its_packs_only_under_its_own_network_autho
         status = model_store.PACK_INSTALLED if pack in fetched else initial[pack]
         return model_store.PackStatus(pack, status, None, tmp_path / pack.pack_id)
 
-    def install(_store: Path, pack: object, _fetch: object, **_: Any) -> None:
-        if case == "cancelled":
+    def install(_store: Path, pack: object, _fetch: object, **given: Any) -> None:
+        if case == "cancelled" or (case == "first_use_ended" and given["cancelled"]()):
             raise model_store.ModelStoreError("model_store.install_cancelled")
         fetched.append(pack)
 
@@ -1419,6 +1700,27 @@ def test_the_evidence_install_fetches_its_packs_only_under_its_own_network_autho
             if not preflight:
                 assert setup._step(cast(Any, owner), "model", {}, packs=True) == result
             return
+        if case.startswith("first_use"):  # its network step, in the background, under its goal
+            from alphalattice.control.product_host.composition import first_use_evidence
+
+            kept: list[object] = []
+            ended = Event()
+            monkeypatch.setattr(first_use_evidence, "network_access", lambda *_, **__: access)
+            monkeypatch.setattr(model_store, "default_store_root", lambda: tmp_path)
+            ledger = SimpleNamespace(
+                attribute=lambda _goal, entry: (kept.append(entry), ended.set()),
+                head=lambda goal_id: goal_id,
+            )
+            active = case == "first_use"  # first_use_ended: submitted, abandoned or expired
+            goals = SimpleNamespace(
+                store=ledger, first_use_delegation=lambda _goal: {"active": active}
+            )
+            packs = first_use_evidence.FirstUsePacks(tmp_path, lambda: datetime.now(UTC), goals)
+            assert packs.start(UUID(int=1)) and not packs.start(UUID(int=1))
+            assert ended.wait(30) and packs.close(timeout=30)
+            ended_by = {"retrieval_packs_failed": "alternative_evidence.current_task_cancelled"}
+            assert kept == [{"retrieval_packs": "INSTALLED"} if active else ended_by]
+            return
         if case == "preflight":  # the standalone setup's own steps, consented and allowed
             from alphalattice.control.product_host.composition import portfolio_result_context
 
@@ -1450,7 +1752,12 @@ def test_the_evidence_install_fetches_its_packs_only_under_its_own_network_autho
     else:
         with pytest.raises((ValueError, RuntimeError), match=raised):
             stage()
-    expected = {"installed": (encoder, reranker), "staged_install": (encoder,)}
+    expected = {
+        "installed": (encoder, reranker),
+        "first_use": (encoder, reranker),
+        "first_use_ended": (),
+        "staged_install": (encoder,),
+    }
     assert tuple(fetched) == expected.get(case, ())
 
 

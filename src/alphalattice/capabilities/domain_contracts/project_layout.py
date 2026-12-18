@@ -10,7 +10,10 @@ import re
 import shutil
 import sys
 from collections.abc import Mapping, Sequence
+from contextvars import ContextVar
+from dataclasses import dataclass
 from pathlib import Path, PurePosixPath, PureWindowsPath
+from sysconfig import get_path
 from typing import Any, Final
 from urllib.parse import urlsplit
 
@@ -37,7 +40,21 @@ from alphalattice.capabilities.domain_contracts.runtime_resources import (
 )
 from alphalattice.kernel.config import DATA_ROOT_ENV, Change, data_root, declare
 from alphalattice.kernel.config import current as process_config
+from alphalattice.kernel.identity import verified_install_file
 
+
+@dataclass(slots=True)
+class ResponseCommands:
+    """The command prefix carried between the formatters for one served response."""
+
+    agent: bool
+    launcher: tuple[str, ...] | None = None
+
+
+RELEASE_ROUTE_COMMANDS: ContextVar[ResponseCommands | None] = ContextVar(
+    "release_route_commands", default=None
+)
+"""Agent requests served by the Host receive routes from its own installation."""
 LAUNCH_SETTING: Final = "ALPHALATTICE_LAUNCH"
 INSTALLATION_SETTING: Final = "ALPHALATTICE_INSTALLATION"
 """The forwarded setting that names the caller's installation kind (`installation`)."""
@@ -300,6 +317,11 @@ def _refuse_redirected_appdata() -> None:
     )
 
 
+def workspace_in_project(workspace: Path, project: Path) -> bool:
+    """Whether the resolved workspace is strictly inside the resolved agent project."""
+    return workspace != project and workspace.is_relative_to(project)
+
+
 def project_data_root(workspace: Path, project: Path) -> Path | None:
     """The data root a Windows Codex start gives a workspace not yet bound to one: the opened
     project's own `alphalattice-data`, when the workspace sits inside the project (neither the
@@ -309,13 +331,24 @@ def project_data_root(workspace: Path, project: Path) -> Path | None:
     target = workspace.resolve()
     local = project / "alphalattice-data"
     if (
-        target != project
-        and target.is_relative_to(project)
+        workspace_in_project(target, project)
         and not target.is_relative_to(local)
         and local.resolve() == local
     ):
         return local
     return None
+
+
+def held_serve_data_root(workspace: Path, project: Path) -> Path | None:
+    """Select the data root a held start uses, preserving an existing workspace's binding."""
+    recorded = recorded_data_root(workspace)
+    if recorded is None:
+        return project_data_root(workspace, project)
+    root = Path(recorded)
+    if not root.is_dir():
+        # Refuse before serve, whose ordinary resolution can relocate a missing root.
+        raise WorkspaceDataRootRefusal("research_workspace.data_root_missing", recorded)
+    return root
 
 
 def resolve_workspace_data_root(
@@ -391,14 +424,16 @@ def command_prefix(
     environment: Mapping[str, str] | None = None,
     cwd: Path | None = None,
     action: tuple[str, ...] = (),
+    recover_host: bool = False,
 ) -> tuple[str, ...]:
     """Return the tool-installed command, available in every host's fresh shell, as this
     process's shell finds it, or the shell whose `environment` and `cwd` a forwarded command
     carries. A bundled action uses the same installed tool as its role's permission."""
     if portable:
         return ("alphalattice",)
-    if action:
-        return (*bundle_tool_command(), *action)
+    response = RELEASE_ROUTE_COMMANDS.get()
+    if action or (response is not None and response.agent):
+        return (*bundle_route_command(), *action)
     values = process_config().public if environment is None else environment
     search = None if environment is None else environment.get("PATH")
     forwarded = None if environment is None else _forwarded_launch(values.get(LAUNCH_SETTING))
@@ -407,12 +442,74 @@ def command_prefix(
     if launch is None and kind == "uvx":  # a uvx line not repeated: its environment's command
         found = shutil.which("alphalattice", path=search)
         launch = (str(Path(found).absolute()),) if found else None
-    return launch or _tool(values, search, cwd)
+    return launch or _tool(values, search, cwd, prefer_tool=recover_host and kind == "checkout")
 
 
-def bundle_tool_command(installed: tuple[str, ...] | None = None) -> tuple[str, ...]:
-    """The same launch for a bundle's command and its installed role permission."""
-    return own_launch() or installed or tool_command()
+class BundleLauncherUnavailable(ValueError):
+    """The installation's launcher path and the reason it could not be verified."""
+
+    def __init__(self, launcher: Path, reason: str) -> None:
+        """Name the installation's launcher and its failed check."""
+        super().__init__("local_client.bundle_launcher_unavailable")
+        self.launcher = launcher
+        self.reason = reason
+
+
+def bundle_route_command() -> tuple[str, ...]:
+    """Format bundled routes with the launcher already verified for this response."""
+    response = RELEASE_ROUTE_COMMANDS.get()
+    if response is None:
+        return bundle_tool_command()
+    if response.launcher is None:
+        response.launcher = bundle_tool_command()
+    return response.launcher
+
+
+def bundle_tool_command() -> tuple[str, ...]:
+    """Use only the console launcher proved by the serving installation's RECORD."""
+    interpreter = Path(sys.executable or "")
+    launcher = interpreter.parent / ("alphalattice.exe" if os.name == "nt" else "alphalattice")
+    if not interpreter.is_absolute() or not interpreter.is_file():
+        raise BundleLauncherUnavailable(launcher, "INTERPRETER_UNAVAILABLE")
+    try:
+        record = _install_record(launcher)
+        matches = record is not None and verified_install_file(launcher, *record)
+        if not matches:
+            launcher.lstat()  # distinguish a missing or unreadable file from a RECORD mismatch
+    except FileNotFoundError:
+        raise BundleLauncherUnavailable(launcher, "LAUNCHER_MISSING") from None
+    except OSError:
+        raise BundleLauncherUnavailable(launcher, "LAUNCHER_UNREADABLE") from None
+    except ValueError:
+        raise BundleLauncherUnavailable(launcher, "LAUNCHER_RECORD_UNAVAILABLE") from None
+    if record is None:
+        raise BundleLauncherUnavailable(launcher, "LAUNCHER_RECORD_UNAVAILABLE")
+    if not matches:
+        raise BundleLauncherUnavailable(launcher, "LAUNCHER_MISMATCH")
+    if not os.access(launcher, os.X_OK):
+        raise BundleLauncherUnavailable(launcher, "LAUNCHER_NOT_EXECUTABLE")
+    return (str(launcher),)
+
+
+@functools.lru_cache(maxsize=1)
+def _install_record(launcher: Path) -> tuple[str, int] | None:
+    """Read the serving interpreter's recorded launcher checksum and size."""
+    roots = list(dict.fromkeys((get_path("purelib"), get_path("platlib"))))
+    distribution = next(
+        iter(importlib.metadata.distributions(name="alphalattice", path=roots)), None
+    )
+    files = (distribution.files or ()) if distribution is not None else ()
+    record = next(
+        (
+            row
+            for row in files
+            if row.name == launcher.name and Path(os.path.abspath(row.locate())) == launcher
+        ),
+        None,
+    )
+    if record is None or record.hash is None or record.hash.mode != "sha256" or record.size is None:
+        return None
+    return record.hash.value, record.size
 
 
 def tool_command() -> tuple[str, ...]:
@@ -420,14 +517,21 @@ def tool_command() -> tuple[str, ...]:
     return _tool(process_config().public, None, None)
 
 
-def _tool(values: Mapping[str, str], search: str | None, cwd: Path | None) -> tuple[str, ...]:
-    if "UV_RUN_RECURSION_DEPTH" not in values and shutil.which("alphalattice", path=search):
+def _tool(
+    values: Mapping[str, str], search: str | None, cwd: Path | None, *, prefer_tool: bool = False
+) -> tuple[str, ...]:
+    # A checked-out CLI may be first on PATH. Its recovery should use the tool installation
+    # for both serve and retry when one is present.
+    if (
+        not prefer_tool
+        and "UV_RUN_RECURSION_DEPTH" not in values
+        and shutil.which("alphalattice", path=search)
+    ):
         return ("alphalattice",)
-    if shutil.which("uv", path=search) is None:
-        return ("alphalattice",)
-    command = shutil.which("alphalattice", path=str(tool_bin(values, cwd or Path.cwd())))
-    if command:
-        return (str(Path(command).absolute()),)
+    if prefer_tool or shutil.which("uv", path=search) is not None:
+        command = shutil.which("alphalattice", path=str(tool_bin(values, cwd or Path.cwd())))
+        if command:
+            return (str(Path(command).absolute()),)
     return ("alphalattice",)
 
 

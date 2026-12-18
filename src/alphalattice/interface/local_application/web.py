@@ -59,7 +59,11 @@ from typing import TYPE_CHECKING, Any, Final, Protocol, cast
 from urllib.parse import parse_qs, urlencode, urlsplit
 
 from alphalattice.capabilities.domain_contracts import telemetry_names as telemetry
-from alphalattice.capabilities.domain_contracts.project_layout import command_prefix
+from alphalattice.capabilities.domain_contracts.project_layout import (
+    RELEASE_ROUTE_COMMANDS,
+    ResponseCommands,
+    command_prefix,
+)
 from alphalattice.interface.local_application.call_span import (
     CALL_PATH,
     REQUEST_CALL,
@@ -92,6 +96,11 @@ from alphalattice.interface.local_application.failure_codes import (
     public_failure,
 )
 from alphalattice.interface.local_application.message_catalog import catalog_words
+from alphalattice.interface.local_application.native_usage import (
+    HOST_CLAUDE_CODE,
+    NativeHostProfileReader,
+    native_host_scope,
+)
 from alphalattice.kernel.config import consume_secret
 from alphalattice.kernel.door import (
     CLI_OPERATION,
@@ -348,6 +357,7 @@ class LocalWebApplication:
     request_scope: Callable[[], AbstractContextManager[None]] = field(
         default=nullcontext, repr=False
     )
+    native_hosts: NativeHostProfileReader | None = field(default=None, repr=False)
     wake_delivery: Callable[[str], dict[str, object] | None] | None = field(
         default=None, repr=False
     )
@@ -679,6 +689,10 @@ class LocalWebApplication:
 
     def dispatch(self, admitted: AdmittedRequest, body: bytes) -> LocalWebResponse:
         """Run the route that preflight authorised, over the body it bounded."""
+        with nullcontext() if self.native_hosts is None else native_host_scope(self.native_hosts):
+            return self._dispatch(admitted, body)
+
+    def _dispatch(self, admitted: AdmittedRequest, body: bytes) -> LocalWebResponse:
         if admitted.launch:
             return LocalWebResponse(
                 HTTPStatus.SEE_OTHER,
@@ -700,12 +714,16 @@ class LocalWebApplication:
             from alphalattice.foundation.data_layer.telemetry import decode  # lazy: Host ingest
 
             try:
+                profile = None if self.native_hosts is None else self.native_hosts(HOST_CLAUDE_CODE)
                 payload = {
                     "rows": decode(
                         route.otlp[0],
                         body,
                         admitted.otlp_type,
                         workspace_id=route.otlp[1],
+                        native_hosts=None
+                        if profile is None
+                        else {profile.host_id: profile.telemetry},
                         encoding=admitted.otlp_encoding,
                         maximum=MAXIMUM_REQUEST_BODY_BYTES,
                     ),
@@ -743,6 +761,11 @@ class LocalWebApplication:
     ) -> LocalWebResponse:
         scope = REQUEST_PROVENANCE.set(admitted.provenance)
         called = REQUEST_CALL.set(admitted.call)
+        route_commands = RELEASE_ROUTE_COMMANDS.set(
+            ResponseCommands(
+                agent=admitted.provenance is not None and admitted.provenance.vendor is not None
+            )
+        )
         notice = BINDING_NOTICE.set(None)
         wake_fields: dict[str, object] = {}
         try:
@@ -783,11 +806,15 @@ class LocalWebApplication:
             # Refusal identity belongs to the owner, not to ValueError's inheritance.
             code = owner_failure_code(error)
             if code is not None:
+                # An owner that names what it refused for (a resource left open) says so; its
+                # prose, which can hold paths, stays in the Host's log.
+                named = getattr(error, "resource", None)
+                resource = {"resource": named} if isinstance(named, str) else {}
                 return self._refuse(
                     HTTPStatus.BAD_REQUEST,
                     code,
                     door=error if isinstance(error, DoorRefusal) else None,
-                    fields=wake_fields,
+                    fields={**resource, **wake_fields},
                 )
             if isinstance(error, (ValueError, KeyError)):
                 code = public_failure(error, "local_application.request_refused")
@@ -802,12 +829,13 @@ class LocalWebApplication:
             # service that stopped. Its detail stays in the Host's log.
             return self._refuse(
                 HTTPStatus.INTERNAL_SERVER_ERROR,
-                public_failure(error, "local_web.handler_failed"),
+                public_failure(error, "local_web.handler_failed", traceback=True),
                 fields=wake_fields,
             )
         finally:
             REQUEST_PROVENANCE.reset(scope)
             REQUEST_CALL.reset(called)
+            RELEASE_ROUTE_COMMANDS.reset(route_commands)
             BINDING_NOTICE.reset(notice)
         self.served += 1
         if isinstance(answer, LocalWebResponse):
@@ -860,14 +888,19 @@ class LocalWebApplication:
                 next_action=next_action or words["next_action"],
             )
         if reason == "local_application.dispatcher_closed" and self.workspace is not None:
-            body["terminal_command"] = [
-                *command_prefix(),
-                "--workspace",
-                str(self.workspace),
-                "serve",
-                "--no-browser",
-                "--detach",
-            ]
+            try:
+                prefix = command_prefix()
+            except ValueError:
+                pass  # The refusal still applies if this Host cannot offer a verified command.
+            else:
+                body["terminal_command"] = [
+                    *prefix,
+                    "--workspace",
+                    str(self.workspace),
+                    "serve",
+                    "--no-browser",
+                    "--detach",
+                ]
         if "error_info" not in body:
             body.update(error_projection(body))
         return LocalWebResponse(

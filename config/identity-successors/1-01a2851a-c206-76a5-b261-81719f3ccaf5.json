@@ -1,0 +1,139 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "alpha_research.campaign_decision_policy",
+   "predecessor": "blake3:aadaabfca227e81063acb4165ae44f2a88286ff3752eb626445d2eb159ef3664",
+   "successor": "blake3:e4afda11f4f928eaecdcd2fe58e0b60f9a5ec7a9ce1deec9f73c1ad9e148f105",
+   "change": "A market snapshot's bars are validated once, where they are made",
+   "reason": "The development replay reads ALL EQUAL over 47,380 records at this head, and strategy120's offline first use with two Dailies succeeded on pc1 at this head; the moved roles are source fingerprints of the sealing template, not stored identities"
+  },
+  {
+   "role": "alpha_research.model_lifecycle_replay",
+   "predecessor": "blake3:d80ce23a83b347550e72c23c0bdc18b7e53b243d4d6deb0f573d9eaccb8406c8",
+   "successor": "blake3:dfe30b5882a2992334e382c333fe262552d279a7526ecb2bf91da4cdd8486e64",
+   "change": "A market snapshot's bars are validated once, where they are made",
+   "reason": "The development replay reads ALL EQUAL over 47,380 records at this head, and strategy120's offline first use with two Dailies succeeded on pc1 at this head; the moved roles are source fingerprints of the sealing template, not stored identities"
+  },
+  {
+   "role": "factor_research.review_decision_policy",
+   "predecessor": "blake3:dde3189bc3a6467a3294da75b2c78934a3767beb296eb2db5aba6f8b325dec2e",
+   "successor": "blake3:65bf62fadb0e25d51a60402bea02668af30f1a849e1b46aec44e66e5169d5a93",
+   "change": "A market snapshot's bars are validated once, where they are made",
+   "reason": "The development replay reads ALL EQUAL over 47,380 records at this head, and strategy120's offline first use with two Dailies succeeded on pc1 at this head; the moved roles are source fingerprints of the sealing template, not stored identities"
+  },
+  {
+   "role": "portfolio_strategy_lab.public_path",
+   "predecessor": "blake3:c71901d5c1fe4fbd23b14e812b5f126c1876d60efdead11415dd57fd6caf9a1d",
+   "successor": "blake3:749aac3179b9e41f8c0f7ae6592764051d41d94e8f9c36b402cf9d9cb44e637d",
+   "change": "A market snapshot's bars are validated once, where they are made",
+   "reason": "The development replay reads ALL EQUAL over 47,380 records at this head, and strategy120's offline first use with two Dailies succeeded on pc1 at this head; the moved roles are source fingerprints of the sealing template, not stored identities"
+  },
+  {
+   "role": "product_host.conditional_decision_advancement",
+   "predecessor": "blake3:2c0b26907e628a774857b3076a462f8da9204961454d25c54dc2a61b26e06ab7",
+   "successor": "blake3:5d62c63838fad3c81fee6bf96a05a553bed86946bb16d26baaf735fb9637b28a",
+   "change": "A market snapshot's bars are validated once, where they are made",
+   "reason": "The development replay reads ALL EQUAL over 47,380 records at this head, and strategy120's offline first use with two Dailies succeeded on pc1 at this head; the moved roles are source fingerprints of the sealing template, not stored identities"
+  },
+  {
+   "role": "product_host.portfolio_updates",
+   "predecessor": "blake3:59f64d6f916c64178f8c1b1e0af5aa99eda8036dadcd974208dc1b6e815f2797",
+   "successor": "blake3:3c8067c3c2b81779b18c7eff474dcd6e4d26a5696adff90dbbc759a1a5fa3e82",
+   "change": "A market snapshot's bars are validated once, where they are made",
+   "reason": "The development replay reads ALL EQUAL over 47,380 records at this head, and strategy120's offline first use with two Dailies succeeded on pc1 at this head; the moved roles are source fingerprints of the sealing template, not stored identities"
+  },
+  {
+   "role": "product_host.research_component_training_input",
+   "predecessor": "blake3:031bd93419c52e875862417e67d960335722a5b9b10957ae6bdcbe188ede06b0",
+   "successor": "blake3:de69d93ff835c67c99de2cb0d769d97412def4165b88bbaabd2efc0bee34bed4",
+   "change": "A market snapshot's bars are validated once, where they are made",
+   "reason": "The development replay reads ALL EQUAL over 47,380 records at this head, and strategy120's offline first use with two Dailies succeeded on pc1 at this head; the moved roles are source fingerprints of the sealing template, not stored identities"
+  },
+  {
+   "role": "product_host.research_feature_materialization.prepared",
+   "predecessor": "blake3:885bcfae47c42ab72998a97ad34af8da46837ff9b268e612beea4d3e7cc41ecc",
+   "successor": "blake3:4eda0f0e4e813089547783b84cf76179d56754fbee3e321163fa967cfc44c1cd",
+   "change": "A market snapshot's bars are validated once, where they are made",
+   "reason": "The development replay reads ALL EQUAL over 47,380 records at this head, and strategy120's offline first use with two Dailies succeeded on pc1 at this head; the moved roles are source fingerprints of the sealing template, not stored identities"
+  },
+  {
+   "role": "product_host.research_input_materializer",
+   "predecessor": "blake3:310526c4488dcae27062959cbe1e0d2ae8e6ad1a8b394887256a2130e19fdd90",
+   "successor": "blake3:1f70c1cd13022c4f83007d9dfa56b779e839b61737bffca65771a078595b1c3b",
+   "change": "A market snapshot's bars are validated once, where they are made",
+   "reason": "The development replay reads ALL EQUAL over 47,380 records at this head, and strategy120's offline first use with two Dailies succeeded on pc1 at this head; the moved roles are source fingerprints of the sealing template, not stored identities"
+  },
+  {
+   "role": "product_host.research_strategy_preparation",
+   "predecessor": "blake3:80c51b26797bc627aeaf8998d8223d172aa6a6004a99bcdd0450280c756ea930",
+   "successor": "blake3:f68eb2f16136d95635c412cc1ff69f34bb13656587fb83753b10ea08b11e9b62",
+   "change": "A market snapshot's bars are validated once, where they are made",
+   "reason": "The development replay reads ALL EQUAL over 47,380 records at this head, and strategy120's offline first use with two Dailies succeeded on pc1 at this head; the moved roles are source fingerprints of the sealing template, not stored identities"
+  },
+  {
+   "role": "product_host.strategy_calibration",
+   "predecessor": "blake3:25cd79f1dedc796552b1f42b006d1512a4ce2ae8a5a908097b99626299ea7647",
+   "successor": "blake3:70b576379d2ca0d5e91d4afecff87c2db882fb8b52f4afa6e097a6abc90ecee6",
+   "change": "A market snapshot's bars are validated once, where they are made",
+   "reason": "The development replay reads ALL EQUAL over 47,380 records at this head, and strategy120's offline first use with two Dailies succeeded on pc1 at this head; the moved roles are source fingerprints of the sealing template, not stored identities"
+  },
+  {
+   "role": "product_host.strategy_scoring",
+   "predecessor": "blake3:b2ca9a688a19af816c14a6387b014025fbdabebe705ba1bf49f160f2587c3e2b",
+   "successor": "blake3:f62e4e91041265ab439851b774971385bb37c8dcd192bd82ef8481723833f576",
+   "change": "A market snapshot's bars are validated once, where they are made",
+   "reason": "The development replay reads ALL EQUAL over 47,380 records at this head, and strategy120's offline first use with two Dailies succeeded on pc1 at this head; the moved roles are source fingerprints of the sealing template, not stored identities"
+  },
+  {
+   "role": "product_host.workspace_preparation",
+   "predecessor": "blake3:1471ee0c796a69f83165c79f4eb3b05190d04b58bbf19407f3cf4b35165d62d1",
+   "successor": "blake3:1cb858f404b926245ad73f20e2b6b65cf9c09f6d43d8b59a4caf0973150144b3",
+   "change": "A market snapshot's bars are validated once, where they are made",
+   "reason": "The development replay reads ALL EQUAL over 47,380 records at this head, and strategy120's offline first use with two Dailies succeeded on pc1 at this head; the moved roles are source fingerprints of the sealing template, not stored identities"
+  },
+  {
+   "role": "research_experiment.alpha.model-development.implementation",
+   "predecessor": "blake3:3d45de2aad80b0d2048f10ff0a9b8a4759de109b7f957ff30d8af88b801ae877",
+   "successor": "blake3:e9d719d5774c498e5dd77bf2a142f25803c97012658d04d7d7d1904eb3ec3ebb",
+   "change": "A market snapshot's bars are validated once, where they are made",
+   "reason": "The development replay reads ALL EQUAL over 47,380 records at this head, and strategy120's offline first use with two Dailies succeeded on pc1 at this head; the moved roles are source fingerprints of the sealing template, not stored identities"
+  },
+  {
+   "role": "research_experiment.alpha.model-development.lifecycle.implementation",
+   "predecessor": "blake3:3d45de2aad80b0d2048f10ff0a9b8a4759de109b7f957ff30d8af88b801ae877",
+   "successor": "blake3:e9d719d5774c498e5dd77bf2a142f25803c97012658d04d7d7d1904eb3ec3ebb",
+   "change": "A market snapshot's bars are validated once, where they are made",
+   "reason": "The development replay reads ALL EQUAL over 47,380 records at this head, and strategy120's offline first use with two Dailies succeeded on pc1 at this head; the moved roles are source fingerprints of the sealing template, not stored identities"
+  },
+  {
+   "role": "research_experiment.alpha.qualification.implementation",
+   "predecessor": "blake3:2e5865422fdd6b82f3e9e2772026a0de1b625e4fc841b5fd6ad39e2ebf86170c",
+   "successor": "blake3:8a8e79b9602598992762c5b31b14c43d66b8ac6c7ce49281f416b5123c9cac02",
+   "change": "A market snapshot's bars are validated once, where they are made",
+   "reason": "The development replay reads ALL EQUAL over 47,380 records at this head, and strategy120's offline first use with two Dailies succeeded on pc1 at this head; the moved roles are source fingerprints of the sealing template, not stored identities"
+  },
+  {
+   "role": "research_experiment.factor.screening-development.implementation",
+   "predecessor": "blake3:f41c66d74354807ef8b9b07d1858c78ec7effcfc238249e9de6e292e966e5fde",
+   "successor": "blake3:628c80bd295cac2bd7eb91ae5e50618227a7afca7ef4db93032c9daf69f1b010",
+   "change": "A market snapshot's bars are validated once, where they are made",
+   "reason": "The development replay reads ALL EQUAL over 47,380 records at this head, and strategy120's offline first use with two Dailies succeeded on pc1 at this head; the moved roles are source fingerprints of the sealing template, not stored identities"
+  },
+  {
+   "role": "research_experiment.portfolio.policy-development.implementation",
+   "predecessor": "blake3:22045deaf7f2f8d3ebdb06ddb7c89c2ce21e766ab9d4c919e5474960431907cc",
+   "successor": "blake3:d35e0e19d561f12d6dc05377e680f01bc9f7f801cc292197b074d1f592508e5a",
+   "change": "A market snapshot's bars are validated once, where they are made",
+   "reason": "The development replay reads ALL EQUAL over 47,380 records at this head, and strategy120's offline first use with two Dailies succeeded on pc1 at this head; the moved roles are source fingerprints of the sealing template, not stored identities"
+  },
+  {
+   "role": "sector_research.development_execution",
+   "predecessor": "blake3:2649583402d67ab9784baa4190f5b278aebe992a0af2767e4f827e58d10733da",
+   "successor": "blake3:da80b42135e6179497b36d71959f398531271a3f1c5c4b1f5d664f6e72b7e1f6",
+   "change": "A market snapshot's bars are validated once, where they are made",
+   "reason": "The development replay reads ALL EQUAL over 47,380 records at this head, and strategy120's offline first use with two Dailies succeeded on pc1 at this head; the moved roles are source fingerprints of the sealing template, not stored identities"
+  }
+ ]
+}

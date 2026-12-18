@@ -41,6 +41,7 @@ from alphalattice.interface.local_application.portfolio_research import (
 from alphalattice.interface.local_application.questions import (
     ANALYST_READS_QUESTION,
     ANALYST_SESSION_BYTES,
+    analyst_subagent_minutes,
     person_question,
     relayed_question,
 )
@@ -97,6 +98,16 @@ def daily_network_decisions() -> frozenset[str]:
     return frozenset(decision_hash(r) for _words, r in _DAILY_REQUESTS)
 
 
+def one_answer_requests() -> dict[str, tuple[frozenset[str], ...]]:
+    """Per registered question, the offered answers the Host sends as several requests, each the
+    set of their decision hashes: the daily network's yes is `network set --enabled true` and
+    `evidence-consent set --per-issuer 3`, relayed with the same words. A question answered by
+    one of a set admits the same words for the others; any other answer is one request."""
+    return {
+        "network.daily_updates": (frozenset(decision_hash(r) for _w, r in _DAILY_REQUESTS[:2]),)
+    }
+
+
 DAILY_NETWORK_RELAY: Final = tuple(
     (
         *words,
@@ -113,11 +124,16 @@ DAILY_NETWORK_RELAY: Final = tuple(
 Each names its question's code, so the Host records the answer as that question's."""
 
 FIRST_USE_ANALYST_BUNDLES: Final = 512
-"""The Analyst bundles a first use's answer on who reads covers: as many as one Evidence run
-prepares (`RUN_UNIT_LIMIT`), so its review never stops to ask again for a larger set."""
+"""The bundle ceiling shown in the opening, equal to one Evidence run's unit limit."""
 _ANALYST_ASK: Final = catalog_words()["first_use.analyst_reads_ask"]
-FIRST_USE_ANALYST_ASK: Final = _ANALYST_ASK["en"].format(bundles=FIRST_USE_ANALYST_BUNDLES)
-"""Who reads the review's Analyst bundles, with the standing scope the relay records."""
+FIRST_USE_ANALYST_MINUTES: Final = analyst_subagent_minutes(FIRST_USE_ANALYST_BUNDLES * 150_000)
+"""The opening estimates 150,000 bytes per bundle before the review prepares its actual files."""
+_FIRST_USE_ANALYST_LIMITS = {
+    "bundles": FIRST_USE_ANALYST_BUNDLES,
+    "minutes": FIRST_USE_ANALYST_MINUTES,
+}
+FIRST_USE_ANALYST_ASK: Final = _ANALYST_ASK["en"].format(**_FIRST_USE_ANALYST_LIMITS)
+"""Who reads this first-use review, with the bundle and time limits the relay records."""
 FIRST_USE_ANALYST_RELAY: Final = (
     *("analyst-reads", "set", "--mode", "<SUBAGENTS or IN_SESSION>"),
     *("--bundles", str(FIRST_USE_ANALYST_BUNDLES), "--person-said", "<their words>"),
@@ -131,8 +147,11 @@ def first_use_analyst_question() -> dict[str, Any]:
     question, for every bundle its review can hand out."""
     return person_question(ANALYST_READS_QUESTION) | {
         "analyst_reads_bundles": FIRST_USE_ANALYST_BUNDLES,
+        "analyst_reads_estimated_minutes": FIRST_USE_ANALYST_MINUTES,
+        "first_use_analyst_question": True,
+        "analyst_reads_standing": True,  # its words say the answer stands within its limits
         "words": FIRST_USE_ANALYST_ASK,
-        "words_zh": _ANALYST_ASK["zh-CN"].format(bundles=FIRST_USE_ANALYST_BUNDLES),
+        "words_zh": _ANALYST_ASK["zh-CN"].format(**_FIRST_USE_ANALYST_LIMITS),
     }
 
 
@@ -205,16 +224,20 @@ def delegated_network(answer: dict[str, Any], goal: str | None) -> dict[str, Any
 FIRST_USE_LAUNCH: Final = (
     "On Claude Code, run the command in the foreground with --max-wait 540 and the Bash call's "
     "timeout at 600000, and act on its printed answer; an answer at its cap offers the same "
-    "command again. On Codex, start the shell call with a short yield and keep its session for "
-    "the result. For first-use prepare without an "
-    "active Codex goal, use --notify codex-queue so the Host wakes you."
+    "command again. On Codex, start it with exec_command's yield_time_ms at 30000 and read its "
+    "session with one write_stdin (chars empty, yield_time_ms 300000) at a time; in code mode, "
+    "wait on a running cell once with yield_time_ms 600000. For first-use prepare without an "
+    "active Codex goal, use --notify codex-queue so the Host wakes you; where it cannot, the "
+    "command goes on in the turn."
 )
 
 
 def _first_use_prompt(
     question: dict[str, Any], prefix: Sequence[str], vendor: str
 ) -> dict[str, Any]:
-    """One registered question, with tool options and the commands for each answer."""
+    """One registered question, with tool options and the commands for each answer; each command
+    names the id the Host issued the question under, when it offered one."""
+    named = ("--question-id", str(question["question_id"])) if question.get("question_id") else ()
     choices: tuple[tuple[tuple[str, ...], ...], ...]
     details: tuple[tuple[str, str], ...]
     code = question["code"]
@@ -279,7 +302,7 @@ def _first_use_prompt(
         "kind": code,
         "prompt": prompt(0, question["words"]),
         "prompt_zh": prompt(1, question["words_zh"]),
-        "relay": [[[*prefix, *command] for command in option] for option in choices],
+        "relay": [[[*prefix, *command, *named] for command in option] for option in choices],
     }
 
 

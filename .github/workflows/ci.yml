@@ -47,6 +47,8 @@ jobs:
           node-version: "22"
       - name: Install the locked environment
         run: uv sync --locked --all-extras
+      - name: Install the locked source scanner
+        run: uv sync --locked --project third_party/semgrep
       - name: Install the locked clone detector
         env:
           npm_config_cache: ${{ runner.temp }}/jscpd-npm-cache
@@ -292,6 +294,8 @@ jobs:
           node-version: "22"
       - name: Install the locked environment
         run: uv sync --locked --all-extras
+      - name: Install the locked source scanner
+        run: uv sync --locked --project third_party/semgrep
       - name: Install the locked clone detector
         env:
           npm_config_cache: ${{ runner.temp }}/jscpd-npm-cache

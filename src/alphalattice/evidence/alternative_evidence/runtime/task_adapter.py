@@ -110,7 +110,16 @@ from ..sources.contracts import (
     SecFilingSelectionPlan,
     inventory_read_key,
 )
-from ..sources.recorded import RecordedEvidenceDocument, RecordedEvidenceSource
+from ..sources.recorded import (
+    RecordedAcquisitionScope,
+    RecordedEvidenceDocument,
+    count_recorded_library,
+)
+from ..sources.recorded_library import (
+    describe_recorded_deferrals,
+    select_library_documents,
+    select_recorded_unit,
+)
 from ..sources.sec_edgar import SecEdgarSource
 from .coverage import (
     COVERAGE_RUN_PURPOSE,
@@ -619,13 +628,15 @@ def recorded_deferred_by_capacity(
     if cutoff is None:
         return False
 
+    indexed = tuple(enumerate(documents, start=1))
+
     def select(at: datetime) -> tuple[frozenset[str], frozenset[str]]:
-        chosen, deferred = RecordedEvidenceSource.logical_selection(
+        chosen, deferred = select_library_documents(
             entity_id=entity,
-            documents=documents,
+            documents=indexed,
             evidence_as_of=at,
             evidence_classes=evidence_classes,
-            policy_budget=policy_budget,
+            capacity=min(policy_budget, ADMITTED_DOCUMENT_CAPACITY),
         )
         return (
             frozenset(value.revision for _, value in chosen),
@@ -1233,7 +1244,7 @@ class AlternativeEvidenceDocumentTaskAdapter:
         Each count reflects the issuer's selection under the policy budget,
         decided before units are packed. Return its basis and issuers with no
         filings in the window. In recorded mode, the library counts what no current analysis
-        read, all of it without `carry` (`RecordedEvidenceSource.logical_counts`). In live mode the
+        read, all of it without `carry` (`count_recorded_library`). In live mode the
         issuer's filing index read at this cutoff (`read_inventory`) when there is one:
         exact, and an empty plan is an issuer that filed nothing. What a current analysis at
         or before the cutoff read in the window is not counted: it is named as
@@ -1245,7 +1256,7 @@ class AlternativeEvidenceDocumentTaskAdapter:
         """
         if mode is AlternativeEvidenceMode.RECORDED:
             return recorded_counts(
-                lambda read_by: RecordedEvidenceSource.logical_counts(
+                lambda read_by: count_recorded_library(
                     entities=entities,
                     documents=self.resources.recorded_documents,
                     evidence_as_of=evidence_as_of,
@@ -2176,18 +2187,40 @@ class AlternativeEvidenceDocumentTaskAdapter:
         """
         if mode is not AlternativeEvidenceMode.RECORDED:
             return self.local_holdings(run, mode=mode, ciks=ciks)
-        source = self.runtime.acquisition.recorded
         issuers: list[dict[str, object]] = []
         units: list[dict[str, object]] = []
         without: list[str] = []
+        indexed = tuple(enumerate(recorded, 1))
         for unit in run.units:
-            selected, deferrals = source.select_documents(request=unit.request, documents=recorded)
+            request = unit.request
+            capacity = min(
+                request.source_policy.maximum_documents_per_issuer, ADMITTED_DOCUMENT_CAPACITY
+            )
+            selection = select_recorded_unit(
+                entities=request.ordered_entity_ids,
+                documents=indexed,
+                evidence_as_of=request.evidence_as_of,
+                evidence_classes=frozenset(request.evidence_classes),
+                issuer_budget=capacity,
+                unit_capacity=ADMITTED_DOCUMENT_CAPACITY,
+                read_revisions={
+                    entity: tuple(request.read_accessions(entity))
+                    for entity in request.ordered_entity_ids
+                },
+            )
+            selected = selection.selected
+            deferrals = describe_recorded_deferrals(
+                issuer_budget=capacity,
+                unit_capacity=ADMITTED_DOCUMENT_CAPACITY,
+                issuer_count=len(unit.ordered_entity_ids),
+                issuer_deferred=selection.issuer_deferred,
+                unit_deferred=selection.unit_deferred,
+            )
             by_entity: dict[str, list[RecordedEvidenceDocument]] = {
                 entity: [] for entity in unit.ordered_entity_ids
             }
             for _sequence, document in selected:
                 by_entity[document.entity_id].append(document)
-            capacity = source.capacity(unit.request)
             units.append(
                 {
                     "unit_id": unit.unit_id,
@@ -2689,6 +2722,20 @@ class AlternativeEvidenceDocumentTaskAdapter:
                 registry=registry,
                 documents=self.resources.recorded_documents,
                 published_at=now,
+                scope=RecordedAcquisitionScope(
+                    task_id=str(task.task_id),
+                    unit_id=unit_id,
+                    book_scope=(
+                        self._run(task).scope_hash
+                        if unit_id is not None
+                        else self._obligation(task).obligation_hash
+                    ),
+                    review_units=(
+                        None
+                        if unit_id is None
+                        else lambda: self._pending_recorded_units(task, unit_id)
+                    ),
+                ),
             )
         source = self.resources.live_source
         if source is None:
@@ -2706,6 +2753,26 @@ class AlternativeEvidenceDocumentTaskAdapter:
             fetched=fetched,
         )
         return snapshot, source_set
+
+    def _pending_recorded_units(
+        self, task: TaskRecord, current_unit: str
+    ) -> tuple[tuple[str, AlternativeEvidenceRequest], ...]:
+        """The recorded requests the current Task still owns at its first acquisition."""
+        completed = {
+            split_unit_stage(receipt.stage_id)[0]
+            for receipt in self._stage_receipts(task)
+            if split_unit_stage(receipt.stage_id)[1] == ACQUIRE
+            or (receipt.evidence and receipt.evidence[0].evidence_kind == UNIT_FAILURE_KIND)
+        }
+        return tuple(
+            (unit.unit_id, unit.request)
+            for unit in self._run(task).units
+            if unit.unit_id not in completed
+            and unit.request.mode is AlternativeEvidenceMode.RECORDED
+            and (
+                unit.unit_id == current_unit or task.updated_at <= unit.request.acquisition_deadline
+            )
+        )
 
     def _packet_inputs(
         self, task: TaskRecord, unit_id: str | None = None

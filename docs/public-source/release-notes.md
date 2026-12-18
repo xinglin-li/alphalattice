@@ -1,7 +1,73 @@
 # AlphaLattice release notes
-Last checked: 2026-12-15 against 0.2.13
+Last checked: 2026-12-17 against 0.2.14
 
-Latest released version: [0.2.13](#0213). Earlier measurements describe their own versions.
+Latest released version: [0.2.14](#0214). Earlier measurements describe their own versions.
+
+## 0.2.14
+
+**AlphaLattice 0.2.14 brings Codex with GPT-6 Luna up to Claude Code's pace. A new user's first use reaches the committee's report in 33.8 minutes for $0.29 of agent usage, against 0.2.13's 64.8 minutes, and the next-day Daily reaches reviewed positions in 12.1 minutes for $0.07, against 31.5. Claude Code with Haiku keeps its pace: 32.7 minutes to the first report for $1.92, and 11.9 minutes to the Daily's report for $0.42.**
+
+### Measured on one Windows desktop
+
+| | 0.2.14, Claude Code with Haiku | 0.2.14, Codex with GPT-6 Luna | 0.2.13, Claude Code with Haiku | 0.2.13, Codex with GPT-6 Luna |
+| --- | --- | --- | --- | --- |
+| First use, to the committee's report | 32.7 min | 33.8 min | 33.5 min | 64.8 min |
+| Agent usage, first use | $1.92 | $0.29 | $1.61 | $0.78 with the Daily |
+| The next-day Daily, to its report | 11.9 min, $0.42 | 12.1 min, $0.07 | 10.1 min, $0.31 | 31.5 min |
+| Peak resident memory, first use | 5.2 GB | 4.9 GB | 4.71 GB | not measured |
+
+These runs used release-candidate builds of 0.2.14, online, in a new folder, with no outside help, one host at a time on a machine also running other work (processors 29 to 38% busy on average). Both hosts keep their reasoning effort as shipped.
+
+AlphaLattice 0.2.14 opens a 0.2.13 or 0.2.12 data root and research workspace in place.
+See [Upgrading](upgrading.md#upgrade-from-0213) for the steps.
+
+### What changed for you
+
+**First use finishes what it starts.**
+- First use waits until research is ready before it saves its inputs, keeps its questions open until you answer them, and completes once the committee it convened has closed.
+- A review road no longer stops when several Analyst answers arrive together: it files each accepted answer once and never asks again for an answer it already accepted. A road an earlier version left waiting goes on after the upgrade, or names the one accepted answer to put back.
+- First use opens from a release folder with its verified launcher, and keeps its progress and final answer within what an agent reads inline.
+- On Codex, first use waits in one session instead of polling.
+
+**Fewer calls and less waiting.**
+- Each answer offers the next request whole, and three large reads print about half as much with the next step kept whole.
+- Evidence Analysts read a review in fewer, shorter packs, and their consent is reused within the bundles and time you approved.
+- The Daily reads your standing answers on network use and Analyst reading, reads stored prices per batch of listings, stores only new adjusted-return changes, and applies each batch of listings in one transaction.
+- Unchanged research inputs are verified once per request, decision records are hashed once per stage, and a market snapshot's bars are checked once, where they are made.
+- Data preparation no longer slows to a crawl beside busy Python work.
+
+**A Host you can stop and recover.**
+- Stopping the Host ends its work within its bound, and interrupted tasks resume on the next start.
+- When the Host is not running, the answer offers to start it with the installed launcher and your data root, and recovery keeps both.
+- The stdio server speaks MCP 2 and keeps older clients working.
+
+**Research that remembers.**
+- Ask what a workspace knew, tried and decided at a past date.
+- Each day's book, review and outcome is logged as it was known: a forward record.
+- Research lessons cite the facts they were learned from. Recall marks stale lessons, ranks by recency and importance, and answers from full text until its retrieval models are installed.
+- Alpha model files are shared across workspaces and restores.
+
+**The committee.**
+- The PM reads the entered book's overnight delay cost, and liquidity is read from the book's declared capital.
+- The committee reads the evidence of the study a book came from, and each member gets its own bundle.
+- Evidence gaps for issuers that left the market are reported separately.
+
+**Safer inputs and folders.**
+- A research input changed on disk is refused before any work, with the payload check's reason.
+- A review keeps its folders inside its workspace, even after the workspace moves, and Configure lets Claude Code edit a workspace on another drive.
+- In a downloaded release folder, the agent starts AlphaLattice by relative paths, so a folder path with a space works, and it writes nothing outside your project folder.
+
+**The Workbench.** Filings reviewed are shown apart from weight read or checked, and preparation progress explains superseded training tasks.
+
+### For integrators
+
+- Claude Code is described by a native agent host plugin, read from the plugin registry on every path, and Evidence reviews use one recorded source plugin.
+- Task scheduling and recovery rules live in their own modules.
+- AnyIO 4.16.0 and MCP 2.
+
+### Deprecated
+
+- `refusal:experience.recall_models_missing`. Recall no longer refuses without its retrieval models: it answers from its full-text half and names the missing vector half. Read `answer:EXPERIENCE_RECALL.vector_half`. Earliest removal is 0.3.0.
 
 ## 0.2.13
 
@@ -48,10 +114,6 @@ See [Upgrading](upgrading.md#upgrade-from-0212) for the steps.
 - The committee gives the PM every fact it cites by alias.
 - Reopening a completed review refuses a stale CRO folder.
 - The monthly refit writes its outputs durably.
-
-### Two example reports
-
-[Example reports](examples/0.2.13/README.md) holds the two measured runs' committee reports for the same trade date, 2026-12-08: Claude Code with Claude Haiku, and Codex with GPT-6 Luna. Each has its final positions, the committee's verdict and commentary, the chief risk officer's review and the Analysts' findings, with a comparison of the two.
 
 ### Corrected
 

@@ -16,7 +16,7 @@ from threading import RLock
 from typing import TYPE_CHECKING, Any, Final, Literal, Protocol, Self, cast
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, model_validator
+from pydantic import BaseModel, ConfigDict, Field, PositiveFloat, model_validator
 
 from alphalattice.capabilities.causal_inputs.availability import information_available_at
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
@@ -29,7 +29,7 @@ from alphalattice.control.product_host.maintenance.signals import (
     MaintenanceBackgroundHost,
     MaintenanceWakeController,
 )
-from alphalattice.control.product_host.publication.goals import sessions_of
+from alphalattice.control.product_host.publication.goals import first_use_review_road, sessions_of
 from alphalattice.control.workspace_runtime.content_store import CommittedIndex, CommittedKind
 from alphalattice.foundation.causal_outcomes.execution.readers import planned_local_qa_schedule
 from alphalattice.interface.local_application.cli_contract import (
@@ -59,6 +59,9 @@ class ResearchUpdateAutomationSettings(BaseModel):  # type: ignore[misc]
     previous_hash: str | None
     enabled: bool
     package_ids: tuple[str, ...]
+    capital_usd_by_package: dict[str, PositiveFloat] = Field(
+        default_factory=dict, exclude_if=lambda value: not value
+    )
     chosen_by: Literal["HUMAN", "INSTALLED_AGENT"]
     content_hash: str
 
@@ -76,6 +79,8 @@ class ResearchUpdateAutomationSettings(BaseModel):  # type: ignore[misc]
         Raises:
             pydantic.ValidationError: Fields or declared consistency violate the concrete model.
         """
+        if not values.get("capital_usd_by_package"):
+            values.pop("capital_usd_by_package", None)
         return cls(**values, content_hash=canonical_hash(values))
 
     @model_validator(mode="after")  # type: ignore[untyped-decorator]
@@ -173,6 +178,7 @@ class ResearchUpdateAutomation:
         self._closing = False
         self._next_due: datetime | None = None
         self._last_attempt: dict[str, object] | None = None
+        self._schedule_version = 0
         self._pending: list[str] = []  # Scheduling order only; Tasks remain durable elsewhere.
         self._round: date | None = None
         """The session whose data readiness last owed every package its cycle."""
@@ -276,10 +282,9 @@ class ResearchUpdateAutomation:
                     enabled=enabled,
                     package_ids=tuple(sorted(set(package_ids))),
                     chosen_by=chosen_by,
+                    capital_usd_by_package={} if old is None else old.capital_usd_by_package,
                 )
-                self.index.commit(
-                    _AUTOMATION_SETTINGS, canonical_hash(["SETTINGS", value.previous_hash]), value
-                )
+                self._commit_settings(value)
             elif self.host.last_error_code is None:
                 return self.readback()
             self._arm(self.clock() if enabled else None)
@@ -287,12 +292,45 @@ class ResearchUpdateAutomation:
             self._attend_afresh()
             return self.readback()
 
+    def set_capital(self, package: str, capital_usd: float) -> dict[str, object]:
+        """Change one installed book's liquidity input without arming or reapproving a schedule."""
+        with self._lock:
+            if self._closing:
+                raise ValueError("research_update.service_closing")
+            if package not in self.installed:
+                raise ValueError("research_update.automation_package_not_installed")
+            old = self.settings()
+            capitals = {} if old is None else dict(old.capital_usd_by_package)
+            if capitals.get(package, 0.0) != capital_usd:
+                if capital_usd:
+                    capitals[package] = float(capital_usd)
+                else:
+                    del capitals[package]
+                value = ResearchUpdateAutomationSettings.create(
+                    workspace_manifest_hash=self.manifest_hash
+                    if old is None
+                    else old.workspace_manifest_hash,
+                    previous_hash=None if old is None else old.content_hash,
+                    enabled=old is not None and old.enabled,
+                    package_ids=() if old is None else old.package_ids,
+                    chosen_by="HUMAN",
+                    capital_usd_by_package=capitals,
+                )
+                self._commit_settings(value)
+            return self.readback()
+
+    def _commit_settings(self, value: ResearchUpdateAutomationSettings) -> None:
+        self.index.commit(
+            _AUTOMATION_SETTINGS, canonical_hash(["SETTINGS", value.previous_hash]), value
+        )
+
     def _attend_afresh(self) -> None:
         """Forget what earlier cycles attended.
 
         The next cycle reads each package's update from its durable Tasks again, its plan
         answering one that waits.
         """
+        self._schedule_version += 1
         self._round = None
         self._watched.clear()
         self._retry.clear()
@@ -439,6 +477,7 @@ class ResearchUpdateAutomation:
                 self._arm(None)
                 return
             watched = dict(self._watched)
+            schedule_version = self._schedule_version
         # The updates earlier cycles admitted or resumed, read now the worker is idle.
         reads = {
             package: self.execute(
@@ -449,7 +488,7 @@ class ResearchUpdateAutomation:
             for package, task_id in watched.items()
         }
         with self._lock:
-            if self._closing or self.settings() != settings:
+            if self._closing or self._schedule_version != schedule_version:
                 return
             now = self.clock()
             # Data readiness already applies this operational two-hour Yahoo
@@ -487,7 +526,7 @@ class ResearchUpdateAutomation:
         )
         with self._lock:
             # Disabling while PLAN is opening artifacts prevents admission.
-            if self._closing or self.settings() != settings:
+            if self._closing or self._schedule_version != schedule_version:
                 return
             result = plan
             if plan.get("status") == "PLANNED":
@@ -735,7 +774,7 @@ def first_update(
         if live is not None:
             try:
                 road = (
-                    _goal_road(host, live.goal_id)
+                    first_use_review_road(host.goals.store.attributed(live.goal_id))
                     if held
                     else _review_road(host, activated, live.goal_id)
                 )
@@ -811,13 +850,6 @@ def _held_until(
         held["bundle_directory"] = str(folder)
     host.goals.store.attribute(live.goal_id, {"held_update": held})
     return {**plan, "held_until": at.isoformat(), "reading": dated.get("reading")}
-
-
-def _goal_road(host: _Host, goal_id: UUID) -> str | None:
-    """The review road the first use's goal already started, which a held update is handed."""
-    entries = host.goals.store.attributed(goal_id)
-    named = [str(e["review_road"]) for e in entries if "review_road" in e]
-    return named[-1] if named else None
 
 
 def _review_road(host: _Host, activated: dict[str, object], goal_id: UUID) -> str | None:

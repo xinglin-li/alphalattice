@@ -1,0 +1,153 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "alpha_research.campaign_decision_policy",
+   "predecessor": "blake3:e47350e84a01d065698f3ffa40f84240b5b785314e23389d365187a9382dab26",
+   "successor": "blake3:aadaabfca227e81063acb4165ae44f2a88286ff3752eb626445d2eb159ef3664",
+   "change": "SQL row hashes are computed on the calling thread instead of in DuckDB's threads",
+   "reason": "The development replay reads ALL EQUAL"
+  },
+  {
+   "role": "alpha_research.model_lifecycle_replay",
+   "predecessor": "blake3:b749b6b8289a525d886e083d45b2281e9295b2e379cde6babbd99ad24abf6bd6",
+   "successor": "blake3:5f1a04a69805fd857a6e3fd2d4a77a46cebe54878eca1174ff8e2a7fab2132ad",
+   "change": "SQL row hashes are computed on the calling thread instead of in DuckDB's threads",
+   "reason": "The development replay reads ALL EQUAL"
+  },
+  {
+   "role": "factor_research.review_decision_policy",
+   "predecessor": "blake3:e11a0a4d47f7b4210c5cb93eb83a1a700b6dbe7fc2734e11f6ddb5ef01eadc8f",
+   "successor": "blake3:dde3189bc3a6467a3294da75b2c78934a3767beb296eb2db5aba6f8b325dec2e",
+   "change": "SQL row hashes are computed on the calling thread instead of in DuckDB's threads",
+   "reason": "The development replay reads ALL EQUAL"
+  },
+  {
+   "role": "portfolio_strategy_lab.public_path",
+   "predecessor": "blake3:c2b7523fcc286d3efa70c5a6fa5b9ff5ecc5ca7b75f6591d60948b1bb9e7f343",
+   "successor": "blake3:770ad28244317cc3453b045769e20c64b4e36b13504198fe616b06c9d241d7c7",
+   "change": "SQL row hashes are computed on the calling thread instead of in DuckDB's threads",
+   "reason": "The development replay reads ALL EQUAL"
+  },
+  {
+   "role": "product_host.conditional_decision_advancement",
+   "predecessor": "blake3:17932a0c5076bcd1902dea5ca736ba209959f0a7731fa47534c9d14601104185",
+   "successor": "blake3:d6ac1cde114acfb079332a2993ea272dae761866fee92d14adfbb6c26f9f0fd7",
+   "change": "SQL row hashes are computed on the calling thread instead of in DuckDB's threads",
+   "reason": "The development replay reads ALL EQUAL"
+  },
+  {
+   "role": "product_host.portfolio_updates",
+   "predecessor": "blake3:b17a3c6ee6816843daca3fa5f489bd08d3e1f906d11b2bafba7c78491e81e793",
+   "successor": "blake3:4fb78375fa71b87fa033f42b656c0ad8f29a8b163a3a0dddc1f444bbf2500293",
+   "change": "SQL row hashes are computed on the calling thread instead of in DuckDB's threads",
+   "reason": "The development replay reads ALL EQUAL"
+  },
+  {
+   "role": "product_host.research_component_training_input",
+   "predecessor": "blake3:6105dddad499eb5a2b60c2755d672646e12dcadd3bf8c44270d9e0552b1f2ce4",
+   "successor": "blake3:c19c051eaa61dd38c4814e7ba661821733dd77a67327667d0330c49ce8a8bef1",
+   "change": "SQL row hashes are computed on the calling thread instead of in DuckDB's threads",
+   "reason": "The development replay reads ALL EQUAL"
+  },
+  {
+   "role": "product_host.research_feature_materialization",
+   "predecessor": "blake3:b14e30234e7dad8a6ce3358a3faedf0b14d70188bc28088173ad9e626b7c060f",
+   "successor": "blake3:81a681ac7a9b91be053d28e390bdd4cf8a7526c179d5b51e1ca5a98a521e52d5",
+   "change": "SQL row hashes are computed on the calling thread instead of in DuckDB's threads",
+   "reason": "The development replay reads ALL EQUAL"
+  },
+  {
+   "role": "product_host.research_feature_materialization.prepared",
+   "predecessor": "blake3:e074d86d34f7f3e171a2e365cec84381cbccbfd98d01a4baefe678f66fb43bc5",
+   "successor": "blake3:d137710c5cea379e82c0720e8a4f0bda987e5ffbc8b524ab5a48e43283a073c4",
+   "change": "SQL row hashes are computed on the calling thread instead of in DuckDB's threads",
+   "reason": "The development replay reads ALL EQUAL"
+  },
+  {
+   "role": "product_host.research_feature_source_projection",
+   "predecessor": "blake3:6bc38f401fa0ee0805cd309efe2c26083ffc1fe9398ae205ed835212ee78d069",
+   "successor": "blake3:de9943e0787a175f5c62e58a7b17ec712dc9088e89d1553b6362dfd5b7c3ef00",
+   "change": "SQL row hashes are computed on the calling thread instead of in DuckDB's threads",
+   "reason": "The development replay reads ALL EQUAL"
+  },
+  {
+   "role": "product_host.research_input_materializer",
+   "predecessor": "blake3:bbb45f2b8645d6a91805ca44d761c28740eff33f346799e4cc64fc786221b63f",
+   "successor": "blake3:6a001760d2c382a1293245480f535373114250e516b00750800b7e5e85c2e0f2",
+   "change": "SQL row hashes are computed on the calling thread instead of in DuckDB's threads",
+   "reason": "The development replay reads ALL EQUAL"
+  },
+  {
+   "role": "product_host.research_strategy_preparation",
+   "predecessor": "blake3:15b4d4d7658ac870c750e05dc12b466c92f1980e1610b3361d0e369f440c1bb7",
+   "successor": "blake3:1fcfa99f6622e0f51447127ac479c090d75f2c8fa3a08078b85c8cfc3b4b60ba",
+   "change": "SQL row hashes are computed on the calling thread instead of in DuckDB's threads",
+   "reason": "The development replay reads ALL EQUAL"
+  },
+  {
+   "role": "product_host.strategy_calibration",
+   "predecessor": "blake3:d422e6d8af6216a89c587f453e338fb62ca8d82737f6c709d20120ec7eaa1736",
+   "successor": "blake3:700d4c48787bdd6f398aa32355477741c2d7855151550c6d0090c71bfef9ed50",
+   "change": "SQL row hashes are computed on the calling thread instead of in DuckDB's threads",
+   "reason": "The development replay reads ALL EQUAL"
+  },
+  {
+   "role": "product_host.strategy_scoring",
+   "predecessor": "blake3:33015a5608f729b6dbd2e96f4d9d23fc88f94db9b9a0b452912caac77c2d77c8",
+   "successor": "blake3:50c9a890edde655358481e29664e9268401c16ecdc5bca9f02382131de723d68",
+   "change": "SQL row hashes are computed on the calling thread instead of in DuckDB's threads",
+   "reason": "The development replay reads ALL EQUAL"
+  },
+  {
+   "role": "product_host.workspace_preparation",
+   "predecessor": "blake3:3aab861992180e85b43985ad607ceb329cc8535448c0bd0f5277f970023320ba",
+   "successor": "blake3:644d4121d3f64a358bc766e522b699f9dadd6e2f5b07bb4f1378c1df79305a25",
+   "change": "SQL row hashes are computed on the calling thread instead of in DuckDB's threads",
+   "reason": "The development replay reads ALL EQUAL"
+  },
+  {
+   "role": "research_experiment.alpha.model-development.implementation",
+   "predecessor": "blake3:cb7cd92274e4c45dbbcb21467bcde3f5983332a68efadd1afaa96fe7d4974a74",
+   "successor": "blake3:f8871a0d56fbc843786e4913aa75cc03111918b8713c1b2deec9c1df0d84042c",
+   "change": "SQL row hashes are computed on the calling thread instead of in DuckDB's threads",
+   "reason": "The development replay reads ALL EQUAL"
+  },
+  {
+   "role": "research_experiment.alpha.model-development.lifecycle.implementation",
+   "predecessor": "blake3:cb7cd92274e4c45dbbcb21467bcde3f5983332a68efadd1afaa96fe7d4974a74",
+   "successor": "blake3:f8871a0d56fbc843786e4913aa75cc03111918b8713c1b2deec9c1df0d84042c",
+   "change": "SQL row hashes are computed on the calling thread instead of in DuckDB's threads",
+   "reason": "The development replay reads ALL EQUAL"
+  },
+  {
+   "role": "research_experiment.alpha.qualification.implementation",
+   "predecessor": "blake3:d6ddbab5ab599ff0a51c2a52af679ee8afdab84a9cb5ae8baa4a0508cd26bec6",
+   "successor": "blake3:8a148daf7660895e81acecc6316bcad7e83463ca7a390a76535cf614efde193e",
+   "change": "SQL row hashes are computed on the calling thread instead of in DuckDB's threads",
+   "reason": "The development replay reads ALL EQUAL"
+  },
+  {
+   "role": "research_experiment.factor.screening-development.implementation",
+   "predecessor": "blake3:80e0bb75cc6a60df61dfc2b2bef346aac37ae56637bd6b4a6f95bdd34b89e549",
+   "successor": "blake3:f41c66d74354807ef8b9b07d1858c78ec7effcfc238249e9de6e292e966e5fde",
+   "change": "SQL row hashes are computed on the calling thread instead of in DuckDB's threads",
+   "reason": "The development replay reads ALL EQUAL"
+  },
+  {
+   "role": "research_experiment.portfolio.policy-development.implementation",
+   "predecessor": "blake3:56dc3724eb34d4c5f39a47d983afc8e144e471b6a3a425076fb6e250e1c663b3",
+   "successor": "blake3:c2ddbc5e49f998004cd918631104b8f8232d7ebd645e4171fa79ffbe9a01ade6",
+   "change": "SQL row hashes are computed on the calling thread instead of in DuckDB's threads",
+   "reason": "The development replay reads ALL EQUAL"
+  },
+  {
+   "role": "research_experiment.risk.covariance-development.implementation",
+   "predecessor": "blake3:f666168049689ab35507f9a5bf800661f5d3217b6e4a057f758a4911c7f591da",
+   "successor": "blake3:74c70c001bf79d6d2bbbb294440059813fcb16c73df808761e10f10f7c99e47d",
+   "change": "SQL row hashes are computed on the calling thread instead of in DuckDB's threads",
+   "reason": "The development replay reads ALL EQUAL"
+  }
+ ]
+}

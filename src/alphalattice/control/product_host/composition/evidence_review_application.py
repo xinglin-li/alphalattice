@@ -164,6 +164,7 @@ from alphalattice.interface.local_application.evidence_cro import (
     EvidenceCroBook,
     EvidenceSelectionLabel,
     book_projection,
+    largest_holdings,
 )
 from alphalattice.interface.local_application.failure_codes import public_failure
 from alphalattice.investment.portfolio_strategy_lab.application.finalization import (
@@ -243,6 +244,7 @@ from alphalattice.oversight.chief_risk_officer.runtime.portfolio_review_task imp
     PortfolioReviewTaskResources,
     SubmittedPortfolioReviewActor,
     portfolio_review_task_contract,
+    record_reviewed_book,
 )
 from alphalattice.protocols.actor_execution import ActorKind
 from alphalattice.protocols.actor_execution.answers import (
@@ -3439,6 +3441,21 @@ class EvidenceReviewApplication:
         run = adapter.run_of(self.session.task_control_registry.task(task_id))
         return run is not None and any(value.briefed_by for value in run.read_filings)
 
+    def unfiled_briefs(self, subject: Mapping[str, str]) -> frozenset[str]:
+        """The packet requests whose analyses the review of this book or date still waits on: the
+        briefed filings of the run it reads that no analysis has filed since (`_filed_reads`)."""
+        update = subject.get("update_task_id")
+        selector = BookSelector(  # a road reviews a book by its result, or a date by its update
+            result_hash=subject.get("result_hash"),
+            update_task_id=None if update is None else UUID(update),
+            update_publication_hash=subject.get("update_publication_hash"),
+            position_basis=subject.get("position_basis"),
+        )
+        run = self._sealed_run(self.resolve_book(selector).scope, evidence_as_of=None)
+        if run is None:
+            return frozenset()
+        return frozenset(value.briefed_by for value in self._briefed_filed(run) if value.briefed_by)
+
     def briefed_by(self, task_id: str) -> BriefedReadings | None:
         """What the analyses of a preparation's packets will read once they are filed, for a
         preparation made before they are (`BRIEFED`); None for no such preparation, or one whose
@@ -4303,6 +4320,7 @@ class EvidenceReviewApplication:
         self.artifacts.publish("cro-review-dossiers", dossier.dossier_hash, dossier)
         existing = self.review_publications.find_for_review_key(envelope.input_hash)
         if existing is not None:
+            record_reviewed_book(existing.publication)
             return ReviewOutcome(
                 disposition="REUSED_EXACT",
                 detail="This exact review was already published.",
@@ -4736,6 +4754,12 @@ class EvidenceReviewApplication:
             if book.experiment_subject is None
             else book.experiment_subject.model_dump(mode="json"),
             committee_context=book.committee_context,
+            holdings=None
+            if mapped is None
+            else largest_holdings(
+                {p.listing_id: p.ending_weight for p in mapped.projection.positions},
+                {p.listing_id: p.ticker for p in mapped.projection.positions},
+            ),
         )
 
     # Publication and document readers.

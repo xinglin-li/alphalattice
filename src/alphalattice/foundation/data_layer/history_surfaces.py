@@ -18,6 +18,7 @@ import json
 import weakref
 from collections.abc import Callable, Mapping, Sequence
 from contextlib import ExitStack, closing
+from datetime import date
 from pathlib import Path
 from typing import Any, Final
 
@@ -350,6 +351,44 @@ def read_surface_chunk(kind: str, content_hash: str, columns: list[str] | None =
         )
         return table if columns is None else table.select(columns)
     return _rows(kind, artifact, columns)
+
+
+def held_adv20(formation: date, listings: Sequence[str]) -> tuple[date | None, dict[str, float]]:
+    """Read the latest causal ADV20 session through formation for the held listing set.
+
+    Agreement across overlapping chunks counts once. Missing, contradictory, and invalid values
+    leave a gap at that session.
+    """
+    from duckdb import CatalogException  # lazy: the optional data extra
+
+    query = """
+        WITH latest AS (
+            SELECT max(formation_session) AS session
+            FROM lake.results.tradability_decision
+            WHERE formation_session <= ? AND observed_through <= formation_session
+        )
+        SELECT latest.session, decision.listing_id,
+            CASE WHEN min(causal_adv20) = max(causal_adv20)
+                AND bool_and(causal_adv20 IS NOT NULL AND isfinite(causal_adv20)
+                    AND causal_adv20 > 0)
+                THEN min(causal_adv20) END AS adv20
+        FROM latest LEFT JOIN lake.results.tradability_decision AS decision
+          ON decision.formation_session = latest.session
+         AND decision.observed_through <= latest.session
+         AND decision.listing_id IN (SELECT unnest(?::VARCHAR[]))
+        GROUP BY latest.session, decision.listing_id
+    """
+    try:
+        with catalog_projection("held-adv20", query, (formation, list(listings))) as result:
+            if result is None:
+                return None, {}
+            table = result.to_arrow_table()
+    except CatalogException:  # older catalogs can lack this surface
+        return None, {}
+    measured = table.select(["listing_id", "adv20"]).drop_null()
+    return table["session"][0].as_py(), dict(
+        zip(measured["listing_id"].to_numpy(), measured["adv20"].to_numpy(), strict=True)
+    )
 
 
 def restore_alpha_publication_schema(table: Any, profile: Mapping[str, Any]) -> Any:

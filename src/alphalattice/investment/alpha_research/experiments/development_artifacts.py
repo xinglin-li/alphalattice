@@ -42,6 +42,8 @@ from alphalattice.capabilities.domain_contracts.identity import canonical_hash
 from alphalattice.capabilities.domain_contracts.persistence import replace_with_retry
 from alphalattice.capabilities.domain_contracts.project_layout import (
     RESEARCH_WORKSPACE_MANIFEST_NAME,
+    WorkspaceDataRootRefusal,
+    recorded_data_root,
 )
 from alphalattice.capabilities.domain_contracts.sealing import scoped_payload_digest
 from alphalattice.capabilities.domain_contracts.spans import span, spanned
@@ -60,6 +62,7 @@ from alphalattice.control.workspace_runtime.verified_facts import (
     file_read_stamp,
     record_sealed_file,
     verified_file_digest,
+    write_sealed_file,
 )
 from alphalattice.foundation.data_layer import arrays, history
 from alphalattice.foundation.data_layer.arrays import immutable_npz_arrays
@@ -418,6 +421,15 @@ def stage_alpha_development(
         _STAGED_DEVELOPMENT.reset(token)
 
 
+_SHARED_LIFECYCLE_JSON = frozenset(
+    {
+        "current/lifecycle-admissions",
+        "current/lifecycle-prepared-refits",
+        "current/model-estimator-content",
+    }
+)
+
+
 class AlphaDevelopmentArtifactStore:
     """Immutable development evidence in the established Alpha CAS namespace."""
 
@@ -486,27 +498,81 @@ class AlphaDevelopmentArtifactStore:
             else None
         )
         self._peers: tuple[Path, ...] | None = None
+        self._lifecycle_peers: tuple[Path, ...] | None = None
+
+    def _workspace(self) -> Path | None:
+        return self._sharing_workspace or next(
+            (p for p in self.root.parents if (p / RESEARCH_WORKSPACE_MANIFEST_NAME).is_file()),
+            None,
+        )
+
+    @staticmethod
+    def _workspace_alpha_roots(workspace: Path) -> Iterator[Path]:
+        yield workspace / "artifacts" / "alpha-research"
+        experiments = workspace / "research-experiments"
+        if experiments.is_dir() and experiments.resolve() == experiments:
+            for experiment in sorted(experiments.iterdir()):
+                if experiment.is_dir() and experiment.resolve() == experiment:
+                    for kind in sorted(experiment.iterdir()):
+                        yield kind / "alpha-research"
 
     def _held_identity(self, category: str, name: str) -> Path | None:
-        """An identity document another Alpha store of this workspace holds, to be named again
-        rather than written twice: the source first, then the workspace's current store and each
-        experiment's (`research-experiments/<id>/<kind>/alpha-research`)."""
+        """Find the first candidate body by name. Publication proves equality before linking."""
         if self._peers is None:
-            workspace = self._sharing_workspace or next(
-                (p for p in self.root.parents if (p / RESEARCH_WORKSPACE_MANIFEST_NAME).is_file()),
-                None,
+            workspace = self._workspace()
+            local_roots = () if workspace is None else self._workspace_alpha_roots(workspace)
+            self._peers = tuple(root for root in local_roots if root != self.root)
+        roots = (self._source.root, *self._peers) if self._source else self._peers
+        local = next((p for root in roots if (p := root / category / name).is_file()), None)
+        if local is not None or category not in _SHARED_LIFECYCLE_JSON:
+            return local
+        if self._lifecycle_peers is None:
+            workspace = self._workspace()
+            self._lifecycle_peers = (
+                () if workspace is None else self._active_lifecycle_peers(workspace)
             )
-            found = [] if workspace is None else [workspace / "artifacts" / "alpha-research"]
-            if workspace is not None:
-                experiments = workspace / "research-experiments"
-                for experiment in sorted(experiments.iterdir()) if experiments.is_dir() else []:
-                    kinds = sorted(experiment.iterdir()) if experiment.is_dir() else []
-                    found += [kind / "alpha-research" for kind in kinds]
-            self._peers = tuple(p for p in found if p != self.root)
-        roots = [self._source.root] if self._source else []
         return next(
-            (h for r in (*roots, *self._peers) if (h := r / category / name).is_file()), None
+            (
+                body
+                for root in self._lifecycle_peers
+                if (body := root / category / name).is_file() and body.resolve() == body
+            ),
+            None,
         )
+
+    @classmethod
+    def _active_lifecycle_peers(cls, workspace: Path) -> tuple[Path, ...]:
+        """Reuse only Alpha documents from the active folders of this workspace's data root."""
+        root = history.data_root().resolve()
+        return tuple(
+            candidate
+            for peer in history.active_workspace_peers(workspace)
+            if cls._peer_bound_to(peer, root)
+            for candidate in cls._workspace_alpha_roots(peer)
+        )
+
+    @staticmethod
+    def _peer_bound_to(peer: Path, root: Path) -> bool:
+        manifest = peer / RESEARCH_WORKSPACE_MANIFEST_NAME
+        if not manifest.is_file() or manifest.resolve() != manifest:
+            return False
+        try:
+            bound = recorded_data_root(peer)
+        except WorkspaceDataRootRefusal:
+            return False
+        return bound is None or Path(bound) == root
+
+    @staticmethod
+    def is_shared_lifecycle_json(member: Path) -> bool:
+        """Whether a workspace member names an immutable, shareable Alpha lifecycle body."""
+        match member.parts:
+            case [*_, "alpha-research", "current", category, _]:
+                return (
+                    f"current/{category}" in _SHARED_LIFECYCLE_JSON
+                    and member.suffix == ".json"
+                    and blake3_from_filename(member.stem) is not None
+                )
+        return False
 
     @staticmethod
     def _require_hash(value: str) -> None:
@@ -560,35 +626,57 @@ class AlphaDevelopmentArtifactStore:
     def publish_staged_documents(cls, documents: Mapping[Path, Path]) -> None:
         """Publish the documents in the child's order, after their bodies are durable."""
         for target, source in documents.items():
-            cls._write_identity_json(target, source.read_bytes(), origin=source)
+            cls._write_identity_json(
+                target,
+                source.read_bytes(),
+                origin=source,
+                prove_link=cls.is_shared_lifecycle_json(target),
+            )
 
     @classmethod
     def _write_identity_json(
-        cls, target: Path, serialized: bytes, origin: Path | None = None
+        cls,
+        target: Path,
+        serialized: bytes,
+        origin: Path | None = None,
+        *,
+        prove_link: bool = False,
     ) -> None:
         """One content, one body: an equal file held (`origin`) is named again, else written."""
         if target.exists():
             if target.read_bytes() != serialized:
                 raise ValueError("Alpha content identity was reused with different JSON")
             return
-        if (
-            origin is not None
-            and origin.is_file()
-            and link_body(origin, target, equal_to=serialized)
+        if prove_link:
+            cls._write_shared_identity_json(target, serialized, origin)
+        elif (
+            origin is None
+            or not origin.is_file()
+            or not link_body(origin, target, equal_to=serialized)
         ):
-            return  # a held file with other bytes is never named: the bytes are written below
-        cls._atomic_write(target, serialized)
+            cls._atomic_write(target, serialized)
+
+    @staticmethod
+    def _write_shared_identity_json(target: Path, serialized: bytes, origin: Path | None) -> None:
+        digest = tagged_blake3(integrity_blake3(serialized))
+        if origin is not None and link_body(
+            origin, target, equal_to=serialized, equal_to_digest=digest, reuse_only=True
+        ):
+            return
+        target.parent.mkdir(parents=True, exist_ok=True)
+        write_sealed_file(target, serialized, digest=digest, published=True)
 
     @classmethod
     def _write_document(cls, target: Path, serialized: bytes, origin: Path | None = None) -> None:
         staged = _STAGED_DEVELOPMENT.get()
+        prove_link = cls.is_shared_lifecycle_json(target)
         if staged is not None and not target.exists():
             output, _checkpoint = staged
             source = output.folder / f"alpha-document-{len(output.documents)}"
-            cls._write_identity_json(source, serialized, origin)
+            cls._write_identity_json(source, serialized, origin, prove_link=prove_link)
             output.documents[target] = source
         else:
-            cls._write_identity_json(target, serialized, origin)
+            cls._write_identity_json(target, serialized, origin, prove_link=prove_link)
 
     def _publish_identity_json(
         self,
@@ -1025,6 +1113,9 @@ class AlphaDevelopmentArtifactStore:
             (target,),
             verify,
             nbytes=lambda value: len(value[0]),
+            published_change=lambda: AlphaDevelopmentArtifactReadbackError(
+                "Alpha JSON artifact changed during read"
+            ),
         )
 
     def _read_identity_json_with_identity(

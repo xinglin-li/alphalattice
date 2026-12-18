@@ -2,8 +2,9 @@
 
 import inspect
 import json
+import threading
 from datetime import datetime, timedelta
-from unittest.mock import Mock
+from unittest.mock import DEFAULT, Mock
 from uuid import UUID, uuid4
 
 import pytest
@@ -250,14 +251,20 @@ def test_host_profile_scopes_unions_reads_once_and_writes_nothing(
     assert not answer.keys() & {"ask_now", "person_questions"}
 
 
-@pytest.mark.parametrize("live", [Mock(return_value=NOW)], indirect=True)
+@pytest.mark.parametrize(
+    "live", [pytest.param(Mock(return_value=NOW), id="fixed-clock")], indirect=True
+)
 def test_active_profile_window_keeps_background_work_after_the_last_rpc(live, monkeypatch):
-    """The read snapshot includes kept background phases after the last synchronous return."""
+    """The read snapshot includes kept background phases after the last synchronous return:
+    one clock read of its own, counted on its thread; the open Host's workers share the clock."""
     _, goal, _, _ = _profile_scene(live, monkeypatch, "OPERATIONS", "portfolio", close=False)
     held = live.operations.goals.store.head(UUID(goal))
-    reads = live.clock.call_count
+    readers: list[int] = []
+    monkeypatch.setattr(
+        live.clock, "side_effect", lambda: readers.append(threading.get_ident()) or DEFAULT
+    )
     answer = live.activity.goal_profile(held, live.operations.heartbeats.runtime_paths)
-    assert live.clock.call_count - reads == 1
+    assert readers.count(threading.get_ident()) == 1
     assert answer["window"]["end"] == (NOW + timedelta(seconds=12)).isoformat()
     assert answer["window"]["source"] == "HOST_READ_SNAPSHOT"
     assert answer["coverage"]["host_seconds"] == 9

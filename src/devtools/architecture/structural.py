@@ -287,6 +287,9 @@ class PackageArchitectureRegistry(_Contract):
     owned_imports: dict[str, tuple[str, ...]] = Field(default_factory=dict)
     """Product package paths and the external imports each owns."""
 
+    guarded_source_imports: dict[str, tuple[str, ...]] = Field(default_factory=dict)
+    """The pure product contracts and projections an isolated Evidence source may import."""
+
     worker_count_reads: dict[str, str] = Field(default_factory=dict)
 
     @model_validator(mode="after")  # type: ignore[untyped-decorator]
@@ -350,10 +353,9 @@ class PackageArchitectureRegistry(_Contract):
             if not re.fullmatch(r"alphalattice(?:\.[a-z_][a-z0-9_]*)+", owner):
                 raise ValueError("an import owner is a product package path")
             if not imports or any(
-                not re.fullmatch(r"[a-z_][a-z0-9_]*(?:\.[a-z_][a-z0-9_]*)*", name)
-                for name in imports
+                not all(part.isidentifier() for part in name.split(".")) for name in imports
             ):
-                raise ValueError("an owned import is a dotted module name")
+                raise ValueError("an owned import names a Python module or API")
         if any(not reason.strip() for reason in reasons):
             raise ValueError("package import declarations require their reason")
         return self
@@ -2442,6 +2444,9 @@ def import_contract_violations(
         name: owner for owner, imports in registry.owned_imports.items() for name in imports
     }
     seen: set[tuple[str, str]] = set()  # this module's private imports, per module
+    source_targets = registry.owned_imports.get(
+        "alphalattice.control.task_control.plugin_guard", ()
+    )
     eager: set[str] = set()  # this module's top-level imports, per module
 
     def imported_module(kind: str, target: str) -> str:  # _imported_module, from a kept site
@@ -2483,6 +2488,9 @@ def import_contract_violations(
                 )
                 if kind == "call":
                     check_kernel_load(module, located, deferred, target)
+                if kind == "call" or any(
+                    target == source or target.startswith(source + ".") for source in source_targets
+                ):
                     check_owned_import(module, located, target)
 
     def check_owner_sites(qualified: str, source: str) -> None:
@@ -2543,6 +2551,11 @@ def import_contract_violations(
             out.append(f"{located}: repeated-function-import {imported}")
         if not target.startswith(("alphalattice.", "devtools.")):
             return
+        source_inputs = registry.guarded_source_imports.get(module)
+        if source_inputs is not None and not any(
+            target == exposed or target.startswith(exposed + ".") for exposed in source_inputs
+        ):
+            out.append(f"{located}: guarded-source-import {target}")
         fence = registry.private_import_fences.get(module + "::" + scope, {})
         private = any(part.startswith("_") for part in target.split(".")) and owner(
             module

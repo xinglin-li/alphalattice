@@ -21,13 +21,14 @@ from uuid import UUID, uuid4, uuid5
 import pytest
 from pydantic import BaseModel, ConfigDict, ValidationError
 
-from alphalattice.capabilities.domain_contracts import spawn
+from alphalattice.capabilities.domain_contracts import project_layout, spawn
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
-from alphalattice.capabilities.domain_contracts.project_layout import command_prefix
 from alphalattice.control.product_host.composition import goals as composition
 from alphalattice.control.product_host.composition.goals import GoalApplication
+from alphalattice.control.product_host.composition.roads import UpdateRoad
 from alphalattice.control.product_host.publication.goals import GoalStore, session_work_declaration
 from alphalattice.interface.local_application.activity import ExternalActivityEventDocument
+from alphalattice.interface.local_application.answers import declaration_problem
 from alphalattice.interface.local_application.cli_contract import RequestProvenance
 from alphalattice.interface.local_application.failure_codes import located_failure
 from alphalattice.interface.local_application.goals import (
@@ -146,11 +147,21 @@ def test_decision_attribution_preserves_the_named_corruption_refusal(goal_app, m
 
 
 @pytest.mark.proves("composition.achieved_goal_has_a_deliverable")
-def test_an_achieved_first_use_without_a_declared_slot_still_delivers(goal_app):
+@pytest.mark.parametrize(
+    "daily", [None, False, True], ids=["no-committee-offered", "daily-off", "daily-on"]
+)
+def test_an_achieved_first_use_without_a_declared_slot_still_delivers(goal_app, daily, request):
+    from contextlib import ExitStack
+
+    from alphalattice.control.product_host.composition import committee
+    from alphalattice.control.product_host.composition.evidence_road import EVIDENCE_REVIEW
     from alphalattice.control.product_host.composition.goal_check import (
         completion_template,
         resubmit,
     )
+    from alphalattice.control.product_host.composition.roads import RoadLedger
+    from alphalattice.foundation.data_layer import create_data_root
+    from alphalattice.foundation.data_layer.log import HostLog
     from alphalattice.interface.local_application.goals import GoalSubmission
 
     app = goal_app[0]
@@ -163,6 +174,68 @@ def test_an_achieved_first_use_without_a_declared_slot_still_delivers(goal_app):
     opened = app.operate(Request(operation="GOAL_OPEN", goal_declaration=declaration), "HUMAN")
     _attach(app, opened)
     goal = app.store.head(UUID(str(opened["goal_id"])))
+    task = str(UUID(int=19))
+    root = app.workspace / "road-log"
+    create_data_root(root)
+    resources = ExitStack()
+    request.addfinalizer(resources.close)
+    log = resources.enter_context(HostLog.open(root))
+    roads = RoadLedger("workspace", log=lambda: log)
+    app.roads = lambda: roads
+    inputs = {"book_task_id": str(UUID(int=20)), "update_task_id": task}
+    road = roads.approve(
+        EVIDENCE_REVIEW, inputs, caller="EXTERNAL_AUTOMATION", wake=None, requester={}
+    )
+    app.store.attribute(goal.goal_id, {"review_road": road})
+    terminal = {"status": "REVIEW_PUBLISHED"}
+    if daily is not None:
+        committee.set_daily(app.workspace, enabled=daily, relayed_by="claude-code:fixture")
+        selector = {
+            "update_task_id": task,
+            "update_publication_hash": fixture_digest("e"),
+            "position_basis": "CONDITIONAL_ESTIMATE",
+        }
+        offered = {"operation": "COMMITTEE_OPEN", "update_task_id": task}
+        terminal.update(
+            next_action="CONVENE_THE_COMMITTEE",
+            next_requests={"committee": offered},
+            publication={"subject": selector, "review_publication_hash": fixture_digest("d")},
+        )
+    roads.ended(road, "ENDED", terminal)
+    if daily is not None:
+        valid = Request(
+            operation="GOAL_SUBMIT",
+            goal_id=goal.goal_id,
+            goal_submission=_submission(
+                deliverables=[{"deliverable_id": "result", "references": ["alpha"]}]
+            ),
+        )
+        held = app.operate(valid, "HUMAN")
+        assert held.get("next_action") == "CONVENE_THE_COMMITTEE", held
+        assert held["status"] == "REFUSED"
+        assert held["next_requests"] == {"committee": offered}
+        assert app.store.head(goal.goal_id).state == "OPEN"
+        shown = app.operate(Request(operation="GOAL_SHOW", goal_id=goal.goal_id), "HUMAN")
+        assert declaration_problem("GOAL_SHOW", shown) is None
+        assert shown["next_requests"]["committee"] == offered
+        assert not {"submit", "complete"} & shown["next_requests"].keys()
+        assert app.first_use_ready_to_complete() is None
+        app.store.committee(task, goal.goal_id)
+        app.store.attribute(
+            goal.goal_id,
+            {
+                "committee_open": {
+                    "update_task_id": task,
+                    "selector": selector,
+                    "closes_at": (NOW + timedelta(minutes=1)).isoformat(),
+                }
+            },
+        )
+        assert app.operate(valid, "HUMAN")["next_requests"] == {"committee": offered}
+        app.store.attribute(
+            goal.goal_id, {"committee_message": {"update_task_id": task, "kind": "VERDICT"}}
+        )
+        assert app.first_use_ready_to_complete() == app.store.head(goal.goal_id)
     assert 'deliverable_id: "result"' in completion_template(goal)
     bare = GoalSubmission.model_validate(
         _submission(
@@ -1135,12 +1208,13 @@ def test_goal_show_reuses_identical_owner_read_but_verifies_every_reference(goal
 def test_composed_goal_reads_answer_from_kept_sources_and_an_export_refuses_tamper(
     live, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, operation: str, kept_here: bool
 ):
-    """tamper: a Goal read answers from its sealed source kept since the attach, and a Goal export
-    proves it in full and refuses a change by name."""
+    """tamper: a Goal read answers from its sealed source kept since the attach until the file's
+    change stamp moves, and a Goal export proves it in full; both refuse a change by name."""
     from alphalattice.control.workspace_runtime.content_store import (
         ContentAddressedStore,
         verified_model_read_scope,
     )
+    from alphalattice.kernel.identity import file_stamp
     from tests.workspace_task_runner.task_control_support import task_contract
 
     envelope, task_goal, plan = task_contract(salt=f"goal-source-reuse-{operation}")
@@ -1250,7 +1324,7 @@ def test_composed_goal_reads_answer_from_kept_sources_and_an_export_refuses_tamp
         }
 
     original = path.read_bytes()
-    stat = path.stat()
+    stat, seen = path.stat(), file_stamp(path)
     changed = original.replace(b'"sealed"', b'"broken"')
     assert changed != original and len(changed) == len(original)
     path.write_bytes(changed)
@@ -1258,8 +1332,10 @@ def test_composed_goal_reads_answer_from_kept_sources_and_an_export_refuses_tamp
     assert (path.stat().st_size, path.stat().st_mtime_ns) == (stat.st_size, stat.st_mtime_ns)
     tampered = live.operations.execute(request)
     assert len(calls) == 4
-    # Where nothing is kept, a read takes the changed bytes at their name and refuses them by name.
-    if not exported and kept_here:
+    # A rewrite in place moves the change time even with its modification time put back, so a
+    # read takes the changed bytes and refuses them by name; only a rewrite inside the same tick
+    # of that clock leaves the stamp, and the kept value, as they were.
+    if not exported and kept_here and file_stamp(path) == seen:
         assert reference(tampered)["state"] == "VERIFIED_TASK_STATE"
         return
     assert reference(tampered)["state"] == "UNAVAILABLE"
@@ -1959,6 +2035,21 @@ def test_a_session_takes_a_goal_and_its_requests_are_recorded_under_it(
     assert refused["data"]["next_requests"]["goals"]["operation"] == "GOAL_LIST"
     monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", SESSION.session)
     monkeypatch.setenv("ALPHALATTICE_SHELL", "posix")
+    before = live.operations.goals.store.goal_ids()
+    with monkeypatch.context() as unavailable:
+        from unittest.mock import Mock
+
+        unavailable.setattr(
+            project_layout,
+            "bundle_tool_command",
+            Mock(side_effect=ValueError("local_client.bundle_launcher_unavailable")),
+        )
+        code, refused = _cli(live, "goal", "open", "--file", str(declaration))
+        assert (
+            code == 2
+            and refused["data"]["failure_code"] == "local_client.bundle_launcher_unavailable"
+        )
+        assert live.operations.goals.store.goal_ids() == before
     code, opened = _cli(live, "goal", "open", "--file", str(declaration))
     assert code == 0, opened
     goal_id = opened["data"]["goal_id"]
@@ -1973,7 +2064,7 @@ def test_a_session_takes_a_goal_and_its_requests_are_recorded_under_it(
 
     take = opened["data"]["goal_prompt"].split("First run `", 1)[1].split("`", 1)[0]
     assert shlex.split(take) == [
-        *command_prefix(),
+        Path(project_layout.bundle_tool_command()[0]).as_posix(),
         "--workspace",
         str(live.workspace),
         "goal",
@@ -2069,6 +2160,7 @@ def test_only_a_sealing_answer_offers_experience_with_sendable_owner_reads(live)
     offer = template.format(subject=gid)
     assert sealed["detail"] == offer
     assert gid in sealed["detail"] and "alphalattice_maintainer" in sealed["detail"]
+    assert f"experience record --reviews goal:{gid} --verdict" in sealed["detail"]  # its command
     words = read_in_chinese([sealed["detail"]], missing="UI Node unavailable", required=True)
     assert words["missing"] == [] and words["read"] != [sealed["detail"]]
     reads = sealed["next_requests"]
@@ -2550,6 +2642,8 @@ def test_dated_goal_lookup_shares_records_and_bounds_rule_disclosure(goal_app):
 @pytest.mark.parametrize("repair", [False, True])
 def test_one_bound_offer_selects_the_inline_refs_and_reuses_recovery_reads(goal_app, repair):
     """A ready offer binds references and revision; recovery reuses this request's owner read."""
+    from alphalattice.control.product_host.composition.committee import delivery_completed
+
     app, _, calls, body, tasks = goal_app
     declaration = {
         **DECLARATION,
@@ -2596,6 +2690,8 @@ def test_one_bound_offer_selects_the_inline_refs_and_reuses_recovery_reads(goal_
         if request.operation == "RESEARCH_UPDATE_READBACK":
             answer["status"] = "PROPOSAL_PUBLISHED"
             answer["next_requests"] = {} if caller == "HUMAN" else {"committee_report": delivery}
+            if caller != "HUMAN":
+                return delivery_completed(app, str(task), answer, caller)
         if request.operation == "EXPERIMENT_DELIVERY_EXPORT":
             assert request.update_task_id == task
             assert request.update_publication_hash == delivery["update_publication_hash"]
@@ -2604,7 +2700,6 @@ def test_one_bound_offer_selects_the_inline_refs_and_reuses_recovery_reads(goal_
             return exported
         return answer
 
-    app.read = read
     app.attribute(
         app.store.head(goal_id),
         Request(operation="RESEARCH_UPDATE_RUN", update_plan_hash=fixture_digest("d")),
@@ -2618,8 +2713,23 @@ def test_one_bound_offer_selects_the_inline_refs_and_reuses_recovery_reads(goal_
             caller,
         )
 
+    road_id = str(UUID(int=19))
+    app.store.attribute(goal_id, {"review_road": road_id})
+    open_road = UpdateRoad(road_id, None)
+    active = open_road
+    app.roads = lambda: SimpleNamespace(update_road=lambda *_, **_kw: active)
     show = Request(operation="GOAL_SHOW", goal_id=goal_id)
+    before = app.operate(show, caller)
+    assert before.get("next_action") == "RUN_THE_ROAD"
+    assert declaration_problem("GOAL_SHOW", before) is None
+    assert not {"submit", "complete"} & before["next_requests"].keys()
+    assert before["next_requests"]["review"] == {"operation": "ROAD_RUN", "road_id": road_id}
+    published_road = UpdateRoad(road_id, "ENDED", "REVIEW_PUBLISHED")
+    active = published_road
+    app.read = read
+    calls.clear()
     offered = app.operate(show, caller)["next_requests"]
+    assert calls == [("RESEARCH_UPDATE_READBACK", caller)]
     assert "complete" in offered
     request = offered["complete"]
     assert {v["stage"] for v in request["goal_submission"]["references"]} == {
@@ -2643,6 +2753,14 @@ def test_one_bound_offer_selects_the_inline_refs_and_reuses_recovery_reads(goal_
     submission = request["goal_submission"]
     submission.update(outcome="NOT_ACHIEVED", summary="Fixture")
     submission["criteria"][0].update(answer="NOT_ASSESSED", note="Fixture")
+
+    active = open_road
+    denied = send(request)
+    assert denied["status"] == "REFUSED", denied
+    assert denied["failure_code"] == "goal.first_use_review_pending"
+    assert denied["next_requests"]["review"]["road_id"] == road_id
+    assert app.store.head(goal_id).state == "OPEN"
+    active = published_road
 
     if repair:
         submission["references"] = []

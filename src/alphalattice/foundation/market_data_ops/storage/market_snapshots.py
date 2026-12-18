@@ -33,7 +33,11 @@ from alphalattice.control.workspace_runtime.database import (
     market_projection_owner,
     table_columns,
 )
-from alphalattice.control.workspace_runtime.verified_facts import file_fact, full_proof
+from alphalattice.control.workspace_runtime.verified_facts import (
+    file_fact,
+    full_proof,
+    stage_sealed_file_fact,
+)
 from alphalattice.foundation.data_layer import history
 from alphalattice.foundation.data_layer.root import attached_output
 from alphalattice.kernel import storage
@@ -844,16 +848,12 @@ def _selection_generation(connection: Any, database: Path) -> tuple[object, obje
         if values:
             return anchor, ("writer", tuple(values))
     proved = _PROVED_INDEX.get()
-    digest = (
-        proved[1]
+    sealed = (
+        file_fact(database, CONTENT_FACT, _content=proved[1])
         if proved is not None and proved[0] == database and file_trust()
-        else file_fact(database, "digest")
+        else stage_sealed_file_fact(database, CONTENT_FACT)
     )
-    if digest is not None:
-        sealed = file_fact(database, CONTENT_FACT, _content=digest)
-        if sealed is not None:
-            return anchor, ("sealed", sealed)
-    return anchor, None
+    return anchor, None if sealed is None else ("sealed", sealed)
 
 
 def _legacy_generation(connection: Any) -> object:

@@ -32,6 +32,7 @@ def test_each_role_card_becomes_one_subagent_with_its_sandbox_tools(materialize)
     assert set(cards) == {
         "alphalattice_alpha",
         "alphalattice_cro",
+        "alphalattice_committee_cro",
         "alphalattice_data",
         "alphalattice_evidence_analyst",
         "alphalattice_factor",
@@ -42,6 +43,8 @@ def test_each_role_card_becomes_one_subagent_with_its_sandbox_tools(materialize)
     # The plugin's own MCP server, launched as installed, for a client that approves its tools.
     plugin = json.loads((ROOT / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8"))
     assert plugin["mcpServers"] == {"alphalattice": {"command": "alphalattice-mcp", "args": []}}
+    # The plugin installs only the subagents its manifest lists, so every card is listed there.
+    assert {Path(entry).stem for entry in plugin["agents"]} == set(cards)
     scripts = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
     assert "alphalattice-mcp" in scripts["project"]["scripts"]
     agent_directory = ROOT / ".claude" / "agents"
@@ -69,8 +72,12 @@ def test_each_role_card_becomes_one_subagent_with_its_sandbox_tools(materialize)
             "Bash(alphalattice session unbind:*)",
             "Bash(alphalattice --workspace * session bind:*)",
         }
-        if name == "alphalattice_cro":  # it also sits on the committee: that route's commands
-            routed |= {f"Bash(alphalattice committee {verb}:*)" for verb in ("submit", "wait")}
+        if name == "alphalattice_committee_cro":
+            stage = {
+                "Read",
+                "Write",
+                *(f"Bash(alphalattice committee {verb}:*)" for verb in ("submit", "wait")),
+            }
         # No card offers an MCP tool: a background subagent cannot ask for its approval, so
         # its call is refused, and a member that stops there misses the committee's window.
         assert tools == (routed if evidence else stage)
@@ -235,6 +242,8 @@ def test_skill_copy_is_byte_exact(materialize):
 def test_every_shipped_guide_reads_the_persons_user_layer():
     """requirement (the user layer): the guide, its Claude import and each Skill read the
     person's own file beside them, which no release writes."""
+    from alphalattice.protocols.actor_execution.bundles import NATIVE_READ_TOKENS
+
     claude = (ROOT / "CLAUDE.md").read_text(encoding="utf-8")
     assert "@.alphalattice/user/memory/MEMORY.md" in claude
     assert "@.alphalattice/user/guide.md" in claude
@@ -244,7 +253,7 @@ def test_every_shipped_guide_reads_the_persons_user_layer():
     # print has room to arrive whole, so nothing already read is read again.
     once = " ".join(first.split())
     assert "Once" in once.partition(":**")[0] and "every session" not in once
-    assert "`max_output_tokens` 8000" in once
+    assert f"`max_output_tokens` to {NATIVE_READ_TOKENS}" in once
     for skill in (ROOT / ".agents" / "skills").iterdir():
         text = (skill / "SKILL.md").read_text(encoding="utf-8")
         assert f"`.alphalattice/user/skills/{skill.name}.md`" in text
@@ -405,3 +414,22 @@ def test_both_agent_guides_read_the_dates_before_activation_and_review_the_posit
         rule[0] in (skill / "references" / name).read_text(encoding="utf-8")
         for name in ("research-lead.md", "cro-handoff.md")
     )
+    for folder in (".agents", ".claude"):
+        guide = ROOT / folder / "skills/alphalattice-research/references/research-lead.md"
+        row = next(
+            line
+            for line in guide.read_text(encoding="utf-8").splitlines()
+            if line.startswith("| Delivered |")
+        )
+        _, _, reads, reports, _ = row.split("|")
+        assert all(
+            token in reads
+            for token in (
+                "`COMPLETE_THE_GOAL`",
+                "`GIVE_THE_PM_VIEW`",
+                "`coverage`",
+                "`REPORT_THE_COMMITTEE`",
+                "`summary.review_coverage`",
+            )
+        )
+        assert "`reviewed_ending_weight`" in reports and "`accounted_ending_weight`" in reports

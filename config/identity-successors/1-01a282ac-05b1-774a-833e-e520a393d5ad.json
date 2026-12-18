@@ -1,0 +1,90 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "alpha_research.model_lifecycle_replay",
+   "predecessor": "blake3:ed2f1040251753770f2cafb66212e1d2bc9a9147bf7a5c039b6eda44a85bb2c3",
+   "successor": "blake3:d80ce23a83b347550e72c23c0bdc18b7e53b243d4d6deb0f573d9eaccb8406c8",
+   "change": "Fix first-use preparation after a published file is linked.",
+   "reason": "The original seal or content identity must still hold after the change clock advances. The development replay retains the same records and keyed seals."
+  },
+  {
+   "role": "product_host.conditional_decision_advancement",
+   "predecessor": "blake3:088623ee9a76842e560d9070fa80178bf54c46e5a51a924cbbdc25e417f7a441",
+   "successor": "blake3:725665507419e611e5ecae077e4379b5bb4690a57c5fd933b4f22d1dfecc100b",
+   "change": "Fix first-use preparation after a published file is linked.",
+   "reason": "The original seal or content identity must still hold after the change clock advances. The development replay retains the same records and keyed seals."
+  },
+  {
+   "role": "product_host.portfolio_updates",
+   "predecessor": "blake3:0094ac820a860d707c2187dd214133fc606af4a1fcf9b3f0782fdddd955fe9d4",
+   "successor": "blake3:455b406e76471e1c8c35b5bcc63f1b41a8cc4e1782111eafcbebaa274bcb0e67",
+   "change": "Fix first-use preparation after a published file is linked.",
+   "reason": "The original seal or content identity must still hold after the change clock advances. The development replay retains the same records and keyed seals."
+  },
+  {
+   "role": "product_host.research_component_training_input",
+   "predecessor": "blake3:6bba7a9bbee03ba20bccd34f1d15e5c3d9519dff672249f4750619d9d078558e",
+   "successor": "blake3:031bd93419c52e875862417e67d960335722a5b9b10957ae6bdcbe188ede06b0",
+   "change": "Fix first-use preparation after a published file is linked.",
+   "reason": "The original seal or content identity must still hold after the change clock advances. The development replay retains the same records and keyed seals."
+  },
+  {
+   "role": "product_host.research_feature_materialization.prepared",
+   "predecessor": "blake3:7abb09f3e3e9f67f45cb3b6d401cdbbd92388c4e23992bb8a90b825cd977edda",
+   "successor": "blake3:885bcfae47c42ab72998a97ad34af8da46837ff9b268e612beea4d3e7cc41ecc",
+   "change": "Fix first-use preparation after a published file is linked.",
+   "reason": "The original seal or content identity must still hold after the change clock advances. The development replay retains the same records and keyed seals."
+  },
+  {
+   "role": "product_host.research_strategy_preparation",
+   "predecessor": "blake3:633f8827e6561d0622d68f55548f0d589954cbeeeb085643b74b8ba9b57c0b6c",
+   "successor": "blake3:80c51b26797bc627aeaf8998d8223d172aa6a6004a99bcdd0450280c756ea930",
+   "change": "Fix first-use preparation after a published file is linked.",
+   "reason": "The original seal or content identity must still hold after the change clock advances. The development replay retains the same records and keyed seals."
+  },
+  {
+   "role": "product_host.strategy_calibration",
+   "predecessor": "blake3:10eed30a4ead642e4cdb03ed965fb48dd244c587f89eea45f2e6c8dcc0eff0c5",
+   "successor": "blake3:fe8d47602204faf252f1dc40521b6b3d2c32979ea4e0793d7226cc66cc8e9aed",
+   "change": "Fix first-use preparation after a published file is linked.",
+   "reason": "The original seal or content identity must still hold after the change clock advances. The development replay retains the same records and keyed seals."
+  },
+  {
+   "role": "product_host.strategy_scoring",
+   "predecessor": "blake3:55514308a6e572476f3af314f833dc8bd97380c2344cd47ec639d6d6e0d70635",
+   "successor": "blake3:b2ca9a688a19af816c14a6387b014025fbdabebe705ba1bf49f160f2587c3e2b",
+   "change": "Fix first-use preparation after a published file is linked.",
+   "reason": "The original seal or content identity must still hold after the change clock advances. The development replay retains the same records and keyed seals."
+  },
+  {
+   "role": "research_experiment.alpha.model-development.implementation",
+   "predecessor": "blake3:6b91059779138f1844754b318d5788f5b07bd46f5c48a44c99fe1499abb075a7",
+   "successor": "blake3:3d45de2aad80b0d2048f10ff0a9b8a4759de109b7f957ff30d8af88b801ae877",
+   "change": "Fix first-use preparation after a published file is linked.",
+   "reason": "The original seal or content identity must still hold after the change clock advances. The development replay retains the same records and keyed seals."
+  },
+  {
+   "role": "research_experiment.alpha.model-development.lifecycle.implementation",
+   "predecessor": "blake3:6b91059779138f1844754b318d5788f5b07bd46f5c48a44c99fe1499abb075a7",
+   "successor": "blake3:3d45de2aad80b0d2048f10ff0a9b8a4759de109b7f957ff30d8af88b801ae877",
+   "change": "Fix first-use preparation after a published file is linked.",
+   "reason": "The original seal or content identity must still hold after the change clock advances. The development replay retains the same records and keyed seals."
+  },
+  {
+   "role": "research_experiment.alpha.qualification.implementation",
+   "predecessor": "blake3:89da2af87632dabaaeb947afe14fd03e0e85acb1d9bc99b77f4492f41f102be4",
+   "successor": "blake3:2e5865422fdd6b82f3e9e2772026a0de1b625e4fc841b5fd6ad39e2ebf86170c",
+   "change": "Fix first-use preparation after a published file is linked.",
+   "reason": "The original seal or content identity must still hold after the change clock advances. The development replay retains the same records and keyed seals."
+  },
+  {
+   "role": "research_experiment.portfolio.policy-development.implementation",
+   "predecessor": "blake3:daf71481110bdaec61a32bba5a9e5088039773ffed9162b429f239f961c305cb",
+   "successor": "blake3:22045deaf7f2f8d3ebdb06ddb7c89c2ce21e766ab9d4c919e5474960431907cc",
+   "change": "Fix first-use preparation after a published file is linked.",
+   "reason": "The original seal or content identity must still hold after the change clock advances. The development replay retains the same records and keyed seals."
+  }
+ ]
+}

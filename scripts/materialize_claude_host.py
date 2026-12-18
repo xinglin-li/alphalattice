@@ -35,6 +35,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 from alphalattice.control.product_host.composition.committee import MEMBER_COMMANDS  # noqa: E402
 from alphalattice.interface.local_application.failure_codes import setup_failure  # noqa: E402
+from alphalattice.protocols.actor_execution.bundles import CRO_COMMITTEE_AGENT  # noqa: E402
 
 SESSION = "<workspace>/output/<session>"
 """Where an agent saves what it writes: one folder per session in the workspace's `output/`."""
@@ -65,8 +66,8 @@ BUNDLE_TOOLS = (
 route's one submit with their key: no Grep or Glob (none of 27 measured runs used either), and
 Bash scoped to that one command. The Host admits only what the key covers, whatever shell the
 member holds; the Codex card's sandbox cannot scope it, so there the limit is its instruction."""
-COMMITTEE_TOOLS = "".join(f", Bash({COMMAND} {verb}:*)" for verb in MEMBER_COMMANDS)
-"""The CRO also sits on the committee: its route's own commands, from their one owner."""
+COMMITTEE_TOOLS = "Read, Write" + "".join(f", Bash({COMMAND} {verb}:*)" for verb in MEMBER_COMMANDS)
+"""The CRO seat reads its bundle and uses only the floor commands."""
 HOOK_MATCHER = "^alphalattice_.*$"
 HOOK_EVENTS = ("SubagentStart", "SubagentStop")
 
@@ -507,7 +508,13 @@ _PROCEED = {
     "continuation, else report the stop",
     "PENDING": "follow the admitted Task or answer its decision; never resubmit queued or "
     "running work; use the answer's offered deferral resume after its retry time",
-    "NO_HOST": "report it: the lead starts or reconnects the Host",
+    "NO_HOST": (
+        "Use an offered start and retry when nothing was submitted. Keep the launcher, workspace "
+        "and `--data-root` in the offered retry prefix. If it offers a Task read, "
+        "inspect that Task. "
+        "Follow an explicitly offered keyed resend with the same key and unchanged answer file. "
+        "If your role cannot use the route, give the lead the refusal."
+    ),
 }
 """What each outcome asks of an agent (docs/public-source/cli.md); its exit code is the CLI's."""
 
@@ -825,7 +832,7 @@ def card_text(path: Path) -> str:
         p for p in text[start:end].split("\n\n") if not p.lstrip("\n").startswith("# Local method")
     ]
     paragraphs[-1] = paragraphs[-1].rstrip("\n")
-    if path.stem in BUNDLE_ROLES:
+    if path.stem in BUNDLE_ROLES or path.stem == CRO_COMMITTEE_AGENT:
         local_method = BUNDLE_LOCAL_METHOD
     elif path.stem in ROLE_COMMANDS:
         local_method = BUNDLE_LOCAL_METHOD + " For other assignments, " + READ_LOCAL_METHOD
@@ -886,8 +893,13 @@ def agent_markdown(card: dict[str, str]) -> str:
         f"model: {CLAUDE_MODEL}",
         f"effort: {CLAUDE_EFFORT}",
         "tools: "
-        + (BUNDLE_TOOLS if card["name"] in BUNDLE_ROLES else CLAUDE_TOOLS[card["sandbox_mode"]])
-        + COMMITTEE_TOOLS * (card["name"] == "alphalattice_cro"),
+        + (
+            COMMITTEE_TOOLS
+            if name == CRO_COMMITTEE_AGENT
+            else BUNDLE_TOOLS
+            if name in BUNDLE_ROLES
+            else CLAUDE_TOOLS[card["sandbox_mode"]]
+        ),
         "---",
         f"<!-- Derived from .codex/agents/{card['name']}.toml"
         " by scripts/materialize_claude_host.py; edit the TOML, then rerun the script. -->",

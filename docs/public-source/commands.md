@@ -651,7 +651,7 @@ Runs an installed strategy's book from its controls, or reuses an identical save
 
 ### analyst-reads set
 
-Sets, on the person's relayed answer, whether a review's Analyst bundles are read by subagents or in the lead session, for reviews of up to the given bundle count.
+Relays the person's answer on who reads a review's Analyst bundles; it stands for later reviews within the limits of the question they answered.
 
 - Required `--bundles`, `--mode`.
 - Optional `--person-said`.
@@ -678,7 +678,7 @@ Submits an agent's answer to its bundle; the Host accepts it or names each probl
 
 ### committee daily
 
-Sets, on the person's relayed answer, whether each daily update's published review convenes the committee; off, the PM gives its view and the committee convenes for a date only when the person asks.
+Sets the person's relayed committee choice for later Daily dates without a floor, where off offers the PM's view and a committee on request, while existing floors continue to their reports and first use convenes its own committee.
 
 - Required `--enabled`.
 - Optional `--person-said`.
@@ -822,10 +822,10 @@ Submits a CRO's answer to its dossier; accepted risks publish as a Task.
 
 ### automation set
 
-Turns the daily research update on or off for named packages.
+Set --enabled with --packages to schedule updates, or --capital-usd with --package to declare one book's capital for the committee.
 
-- Required `--enabled`, `--packages`.
 - Optional `--person-said`.
+- Supply one set of arguments (`--enabled` and `--packages`) or (`--package` and `--capital-usd`).
 
 ### automation show
 
@@ -901,7 +901,7 @@ Reads recorded trials, their measures and conclusions.
 
 ### experience recall
 
-Recalls the experiences most like a query in a workspace, as known at a time, each with its text and its trials' classes; refused by name until the retrieval models are installed.
+Recalls the experiences best by relevance to a query, recency and importance in a workspace, as known at a time, each with its text, its trials' classes and any cited fact that no longer stands; until the retrieval models are installed, from its full-text half alone, naming the missing vector half and its install.
 
 - Required `--query`.
 - Optional `--known-at`, `--limit`, `--from-workspace`.
@@ -922,7 +922,7 @@ Answers one read-only SELECT over the history's views and their macros, at most 
 
 Lists past studies, installed results, updates and CRO reviews, a page at a time.
 
-- Optional `--cursor`, `--entry`, `--kind`, `--limit`, `--binding`, `--input`, `--package`.
+- Optional `--as-of`, `--cursor`, `--entry`, `--kind`, `--limit`, `--binding`, `--input`, `--package`.
 
 ### input confirm
 

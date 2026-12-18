@@ -9,8 +9,14 @@
 "road.input_used": {"owner": "product_host", "category": "FAILED_PRECONDITION", "classification_note": "The road's walk already took this input; it keeps that value, and its next checkpoint names it."},
 "road.subject_not_activated": {"owner": "product_host", "category": "FAILED_PRECONDITION", "classification_note": "A first use's review reads the book its strategy's activation names and that strategy's update only."},
 "road.checkpoint_moved": {"owner": "product_host", "category": "FAILED_PRECONDITION", "classification_note": "Run the road to read its current checkpoint, then decide on that one."},
+"road.accepted_answer_unkept": {"owner": "product_host", "category": "FAILED_PRECONDITION", "classification_note": "An accepted answer's folder now holds another answer and the Host kept only the accepted answer's digest; it is written back to its folder, then the road files it."},
 "road.caller_step_owed": {"owner": "product_host", "category": "FAILED_PRECONDITION", "classification_note": "The road waits on the caller's own step at the checkpoint it names; send the owed steps, then run it."},
 "road.version_retired": {"owner": "product_host", "category": "FAILED_PRECONDITION", "classification_note": "Approve the road again on the registered version; its finished steps are reused."},
+"road.briefs_holder_ended": {"owner": "product_host", "category": "FAILED_PRECONDITION", "classification_note": "The road that briefed a date's carried book findings is no longer open; the person decides whether the update's review starts again."},
+"goal.first_use_committee_pending": {"owner": "product_host", "category": "FAILED_PRECONDITION", "classification_note": "The first-use committee must close before the Goal can seal."},
+"goal.first_use_review_pending": {"owner": "product_host", "category": "FAILED_PRECONDITION", "classification_note": "The first-use goal requires its recorded review road to publish."},
+"road.update_held": {"owner": "product_host", "category": "FAILED_PRECONDITION", "classification_note": "An open road holds this update. Continue from its offered run."},
+"road.folder_outside_workspace": {"owner": "product_host", "category": "INVALID_ARGUMENT", "classification_note": "A road folder lies outside the workspace the road reviews; name one inside it."},
 "road.step_stopped": {"owner": "product_host", "category": "FAILED_PRECONDITION", "classification_note": "A step's request stopped without a code; read the step's answer and run the road again."},
 "road.no_answer": {"owner": "product_host", "category": "FAILED_PRECONDITION", "classification_note": "Every step went on and none answered; the road's registration is incomplete."},
 "road.operation_unknown": {"owner": "product_host", "category": "INVALID_ARGUMENT", "classification_note": "The roads family serves ROAD_PROPOSE, ROAD_RUN and ROAD_CANCEL alone."},
@@ -37,6 +43,7 @@
 "spawn.host_aborted": {"owner": "alphalattice.control.product_host", "category": "UNAVAILABLE", "classification_note": "The serving Host recorded a native abort before it stopped. Its successor keeps the interrupted Task available for recovery."},
 "task_control.child_stop_deadline": {"owner": "alphalattice.control.task_control", "category": "UNAVAILABLE", "classification_note": "A child still used the Task's resources when its settlement deadline passed."},
 "local_client.flow_deadline": {"owner": "alphalattice.interface.local_application", "category": "DEADLINE_EXCEEDED", "classification_note": "The command spent its wait allowance before sending its next operation."},
+"local_client.first_use_progress_full": {"owner": "alphalattice.interface.local_application", "category": "RESOURCE_EXHAUSTED", "classification_note": "First use cannot fit another whole step in its progress room. The read offer names the work to inspect before continuing."},
 "spawn.memory_mode_invalid": {"owner": "alphalattice.kernel.config", "category": "INVALID_ARGUMENT", "classification_note": "Set the process memory policy to observe or enforce."},
 "spawn.process_kind_unknown": {"owner": "alphalattice.kernel.execution", "category": "INVALID_ARGUMENT", "classification_note": "Use a production kind from the process budget registry."},
 "spawn.tree_memory_budget_invalid": {"owner": "alphalattice.kernel.execution", "category": "FAILED_PRECONDITION", "classification_note": "Repair the named registry row before launching its process tree."},
@@ -136,6 +143,21 @@
 "explorer.wall_deadline": {"owner": "devtools.evaluation", "category": "RESOURCE_EXHAUSTED", "classification_note": "The bounded explorer walk exceeded its wall deadline; inspect the trace before another walk."},
 "fresh_folder.output_inside_repository": {"owner": "devtools.evaluation", "category": "FAILED_PRECONDITION", "classification_note": "Use a person folder outside any Git repository."},
 "native_leg.journey_not_owned": {"owner": "devtools.evaluation", "category": "FAILED_PRECONDITION", "classification_note": "Use the original person folder recorded for this run allocation."},
+"native_leg.run_not_owned": {"owner": "devtools.evaluation", "category": "PERMISSION_DENIED", "classification_note": "Use an active run allocated by tools/run_dir.py and its own physical folder."},
+"request_capture.person_folder": {"owner": "devtools.evaluation", "category": "PERMISSION_DENIED", "classification_note": "Remove request-body capture from the environment of the named person folder."},
+"request_capture.data_unproved": {"owner": "devtools.evaluation", "category": "FAILED_PRECONDITION", "classification_note": "Use an admitted, run-owned evaluation dataset before enabling native request capture."},
+"request_capture.outside_run": {"owner": "devtools.evaluation", "category": "INVALID_ARGUMENT", "classification_note": "Use the named leg's physical requests directory and files within it."},
+"request_capture.missing": {"owner": "devtools.evaluation", "category": "NOT_FOUND", "classification_note": "Name an existing native capture file owned by this run."},
+"request_capture.unreadable": {"owner": "devtools.evaluation", "category": "FAILED_PRECONDITION", "classification_note": "Check the named capture or rollout before another replay."},
+"request_capture.step_unproved": {"owner": "devtools.evaluation", "category": "FAILED_PRECONDITION", "classification_note": "Use a lead step with both of its native capture files admitted by the session index."},
+"request_capture.action_unproved": {"owner": "devtools.evaluation", "category": "FAILED_PRECONDITION", "classification_note": "Use a recorded step whose response names a known next action."},
+"request_capture.rollout_unproved": {"owner": "devtools.evaluation", "category": "NOT_FOUND", "classification_note": "Name a session with one unique rollout in the leg's kept evidence."},
+"request_capture.rollout_format_unproved": {"owner": "devtools.evaluation", "category": "FAILED_PRECONDITION", "classification_note": "Inspect the named rollout and its format before claiming an exact request."},
+"request_capture.rollout_session_mismatch": {"owner": "devtools.evaluation", "category": "FAILED_PRECONDITION", "classification_note": "Use the rollout that belongs to the named session."},
+"request_capture.paid_run_unproved": {"owner": "devtools.evaluation", "category": "PERMISSION_DENIED", "classification_note": "Name the recorded Claude Code lead session of an active admitted seeded run before requesting a paid replay."},
+"request_capture.send_credential_missing": {"owner": "devtools.evaluation", "category": "FAILED_PRECONDITION", "classification_note": "A manually authorized paid Messages replay needs an Anthropic API key configured in its environment."},
+"request_capture.send_refused": {"owner": "devtools.evaluation", "category": "FAILED_PRECONDITION", "classification_note": "Read the offline or HTTP refusal before deciding whether to run another paid replay."},
+"request_capture.send_unproved": {"owner": "devtools.evaluation", "category": "UNAVAILABLE", "classification_note": "No usable response was received. Keep the step as a candidate."},
 "real_use.date_unsettled": {"owner": "devtools.evaluation", "category": "FAILED_PRECONDITION", "classification_note": "No market session has settled for a leg's date; pass --date with a settled session."},
 "real_use.as_of_unsettled": {"owner": "devtools.evaluation", "category": "FAILED_PRECONDITION", "classification_note": "A dated real use's Daily has not settled; pass a date whose next session has, as the refusal names."},
 "causal_outcomes.upgrade_path_invalid": {"owner": "alphalattice.foundation.causal_outcomes", "category": "FAILED_PRECONDITION", "classification_note": "The old outcome path leaves its backed-up workspace."},
@@ -201,6 +223,7 @@
 "experience.brief_budget_invalid": {"owner": "alphalattice.foundation.data_layer", "category": "INVALID_ARGUMENT", "classification_note": "A brief's budget was outside 100 to 32,000 tokens."},
 "experience.known_at_invalid": {"owner": "alphalattice.interface.local_application", "category": "INVALID_ARGUMENT", "classification_note": "A class read's known time was not an ISO-8601 time with its offset."},
 "experience.history_unavailable": {"owner": "alphalattice.foundation.data_layer", "category": "UNAVAILABLE", "classification_note": "The Host's history is not open, so it cannot answer or register the hypothesis."},
+"experience.recall_model_unreadable": {"owner": "alphalattice.control.product_host.composition", "category": "FAILED_PRECONDITION", "classification_note": "A retrieval-store model pack is in the model store but does not verify, so a recall cannot embed its query; nothing was read."},
 "experience.recall_models_missing": {"owner": "alphalattice.control.product_host.composition", "category": "FAILED_PRECONDITION", "classification_note": "The retrieval-store model packs are not installed, so a recall cannot embed its query; nothing was read."},
 "experience.sql_invalid": {"owner": "alphalattice.control.product_host.composition", "category": "INVALID_ARGUMENT", "classification_note": "An agent's statement was empty, over 8,192 characters, more than one statement, or not a SELECT by DuckDB's parser; nothing was read."},
 "experience.sql_names_a_path": {"owner": "alphalattice.control.product_host.composition", "category": "PERMISSION_DENIED", "classification_note": "An agent's SELECT answered with a path of this machine (a setting or an attached file); the answer was withheld."},
@@ -900,6 +923,22 @@
 "category": "INVALID_ARGUMENT"
 },
 "person_confirmation.analyst_offer_changed": {
+"owner": "person_confirmation",
+"category": "FAILED_PRECONDITION"
+},
+"person_confirmation.question_id_required": {
+"owner": "person_confirmation",
+"category": "INVALID_ARGUMENT"
+},
+"person_confirmation.question_not_issued": {
+"owner": "person_confirmation",
+"category": "FAILED_PRECONDITION"
+},
+"person_confirmation.question_answered": {
+"owner": "person_confirmation",
+"category": "FAILED_PRECONDITION"
+},
+"person_confirmation.question_closed": {
 "owner": "person_confirmation",
 "category": "FAILED_PRECONDITION"
 },
@@ -5871,6 +5910,10 @@
 "owner": "alternative_evidence",
 "category": "FAILED_PRECONDITION"
 },
+"alternative_evidence.recorded_source_unbound": {
+"owner": "alternative_evidence",
+"category": "FAILED_PRECONDITION"
+},
 "alternative_evidence.recorded_text_empty": {
 "owner": "alternative_evidence",
 "category": "INVALID_ARGUMENT"
@@ -6177,6 +6220,10 @@
 "owner": "alternative_evidence",
 "category": "INVALID_ARGUMENT"
 },
+"alternative_evidence.source_catalog_unbound": {
+"owner": "alternative_evidence",
+"category": "FAILED_PRECONDITION"
+},
 "alternative_evidence.source_cik_invalid": {
 "owner": "alternative_evidence",
 "category": "INVALID_ARGUMENT"
@@ -6213,6 +6260,10 @@
 "owner": "alternative_evidence",
 "category": "INVALID_ARGUMENT"
 },
+"alternative_evidence.source_material_unbound": {
+"owner": "alternative_evidence",
+"category": "FAILED_PRECONDITION"
+},
 "alternative_evidence.source_object_integrity": {
 "owner": "alternative_evidence",
 "category": "ALREADY_EXISTS"
@@ -6229,11 +6280,23 @@
 "owner": "alternative_evidence",
 "category": "FAILED_PRECONDITION"
 },
+"alternative_evidence.source_outcomes_incomplete": {
+"owner": "alternative_evidence",
+"category": "FAILED_PRECONDITION"
+},
 "alternative_evidence.source_policy_invalid": {
 "owner": "alternative_evidence",
 "category": "INVALID_ARGUMENT"
 },
 "alternative_evidence.source_policy_retired": {
+"owner": "alternative_evidence",
+"category": "FAILED_PRECONDITION"
+},
+"alternative_evidence.source_result_unbound": {
+"owner": "alternative_evidence",
+"category": "FAILED_PRECONDITION"
+},
+"alternative_evidence.source_selection_invalid": {
 "owner": "alternative_evidence",
 "category": "FAILED_PRECONDITION"
 },
@@ -9609,6 +9672,11 @@
 "category": "ALREADY_EXISTS",
 "classification_note": "The output directory already has incompatible content/type or links instead of an exactly matching reusable bundle; preserve it and choose a new/empty folder."
 },
+"local_client.bundle_launcher_unavailable": {
+"owner": "local_client",
+"category": "FAILED_PRECONDITION",
+"classification_note": "The active installation has no executable AlphaLattice launcher beside its interpreter. Switch to the serving release's complete installation."
+},
 "local_client.bundle_response_invalid": {
 "owner": "local_client",
 "category": "INTERNAL"
@@ -10196,6 +10264,11 @@
 "model_store.install_cancelled": {
 "owner": "model_store",
 "category": "CANCELLED"
+},
+"model_store.install_in_progress": {
+"owner": "model_store",
+"category": "ABORTED",
+"classification_note": "Another install holds the pack's write lease; nothing was written, and the next install reuses what that one published."
 },
 "model_store.retained_copy_in_use": {
 "owner": "model_store",
@@ -16084,6 +16157,11 @@
 "owner": "research_foundation",
 "category": "FAILED_PRECONDITION"
 },
+"history.workspace_unknown": {"owner": "alphalattice.foundation.data_layer", "category": "NOT_FOUND", "classification_note": "A date's read named a workspace the Host's history does not hold; nothing was read."},
+"history.before_first_fact": {"owner": "alphalattice.foundation.data_layer", "category": "INVALID_ARGUMENT", "classification_note": "A date's read asked for a time before the workspace's first fact, which the refusal names; ask at or after it."},
+"history.knowledge_time_missing": {"owner": "alphalattice.foundation.data_layer", "category": "FAILED_PRECONDITION", "classification_note": "Rows of the workspace imported with no knowledge time of their own; a date's read counts them and never shows them as known."},
+"research_history.as_of_invalid": {"owner": "research_history", "category": "INVALID_ARGUMENT", "classification_note": "Give history list --as-of an ISO-8601 time with its offset, or a date."},
+"research_history.as_of_takes_no_filters": {"owner": "research_history", "category": "INVALID_ARGUMENT", "classification_note": "A date's read takes no listing filter, page or entry; ask for it alone."},
 "research_history.cursor_entry_unavailable": {
 "owner": "research_history",
 "category": "NOT_FOUND"
@@ -18918,6 +18996,21 @@
 "owner": "task_control",
 "category": "ABORTED"
 },
+"task_control.supersession_requires_blocked_task": {
+"owner": "task_control",
+"category": "FAILED_PRECONDITION",
+"classification_note": "The replacement can retire only a stopped Task of the same kind. Read the Task before submitting its replacement."
+},
+"task_control.supersession_version_stale": {
+"owner": "task_control",
+"category": "ABORTED",
+"classification_note": "The Task changed before its replacement was admitted. Read its current state before submitting again."
+},
+"TASK_SUPERSEDED": {
+"owner": "task_control",
+"category": "FAILED_PRECONDITION",
+"classification_note": "Task Control retains the cancelled predecessor with the successor Task ID. Read the filled successor status request instead of resuming the predecessor."
+},
 "task_control.task_not_found": {
 "owner": "task_control",
 "category": "NOT_FOUND"
@@ -19802,6 +19895,17 @@
 "category": "FAILED_PRECONDITION",
 "classification_note": "The measurement proof is unqualified; execution and output faults also land under this reason. No retry authority is inferred."
 },
+"quality.adjudication_conflict": {"owner": "devtools.evaluation", "category": "FAILED_PRECONDITION", "classification_note": "Resolve conflicting historical judgments for the same cited filing before pooling precision."},
+"quality.precision_evidence_mismatch": {"owner": "devtools.evaluation", "category": "FAILED_PRECONDITION", "classification_note": "Grade the selected publication's exact finding and cited excerpts again before importing the judgment."},
+"quality.precision_evaluation_failed": {"owner": "devtools.evaluation", "category": "FAILED_PRECONDITION", "classification_note": "Inspect did not retain both completed epochs for each finding."},
+"quality.precision_finding_unknown": {"owner": "devtools.evaluation", "category": "NOT_FOUND", "classification_note": "Use judgments for findings actually present in the selected adverse review."},
+"quality.precision_input_requires_one_run": {"owner": "devtools.evaluation", "category": "INVALID_ARGUMENT", "classification_note": "Export cited-span inputs for one review at a separate output path."},
+"quality.precision_judgment_invalid": {"owner": "devtools.evaluation", "category": "INVALID_ARGUMENT", "classification_note": "Keep one supported judgment for each finding and clean-listed issuer."},
+"quality.precision_no_epoch_agreement": {"owner": "devtools.evaluation", "category": "FAILED_PRECONDITION", "classification_note": "The two panel decisions did not agree on a classification."},
+"quality.precision_publication_mismatch": {"owner": "devtools.evaluation", "category": "FAILED_PRECONDITION", "classification_note": "Use judgments bound to the selected review publication."},
+"quality.precision_span_unreadable": {"owner": "devtools.evaluation", "category": "FAILED_PRECONDITION", "classification_note": "Read every cited excerpt before classifying the finding."},
+"quality.precision_temperature_required": {"owner": "devtools.evaluation", "category": "INVALID_ARGUMENT", "classification_note": "Configure each grader with temperature zero."},
+"quality.precision_three_graders_required": {"owner": "devtools.evaluation", "category": "INVALID_ARGUMENT", "classification_note": "Bind exactly three models to the grader role."},
 "requirements.schema": {
 "owner": "devtools.testing",
 "category": "INVALID_ARGUMENT",

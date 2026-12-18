@@ -214,9 +214,9 @@ GRAMMAR: Final[dict[str, Command]] = {
     "COMMITTEE_DAILY_SET": Command(
         "committee",
         "daily",
-        "Sets, on the person's relayed answer, whether each daily update's published review "
-        "convenes the committee; off, the PM gives its view and the committee convenes for a date "
-        "only when the person asks.",
+        "Sets the person's relayed committee choice for later Daily dates without a floor, "
+        "where off offers the PM's view and a committee on request, while existing floors "
+        "continue to their reports and first use convenes its own committee.",
     ),
     "COMMITTEE_READ": Command(
         "committee",
@@ -291,8 +291,8 @@ GRAMMAR: Final[dict[str, Command]] = {
     "ANALYST_READS_SET": Command(
         "analyst-reads",
         "set",
-        "Sets, on the person's relayed answer, whether a review's Analyst bundles are read by "
-        "subagents or in the lead session, for reviews of up to the given bundle count.",
+        "Relays the person's answer on who reads a review's Analyst bundles; it stands for later "
+        "reviews within the limits of the question they answered.",
     ),
     "EVIDENCE_ANALYSIS_SUBMIT": Command(
         "evidence",
@@ -829,9 +829,10 @@ GRAMMAR: Final[dict[str, Command]] = {
     "EXPERIENCE_RECALL": Command(
         "experience",
         "recall",
-        "Recalls the experiences most like a query in a workspace, as known at a time, each with "
-        "its text and its trials' classes; refused by name until the retrieval models are "
-        "installed.",
+        "Recalls the experiences best by relevance to a query, recency and importance in a "
+        "workspace, as known at a time, each with its text, its trials' classes and any cited "
+        "fact that no longer stands; until the retrieval models are installed, from its full-text "
+        "half alone, naming the missing vector half and its install.",
     ),
     "EXPERIENCE_SQL": Command(
         "experience",
@@ -918,7 +919,8 @@ GRAMMAR: Final[dict[str, Command]] = {
     "RESEARCH_UPDATE_AUTOMATION_CONFIGURE": Command(
         "automation",
         "set",
-        "Turns the daily research update on or off for named packages.",
+        "Set --enabled with --packages to schedule updates, or --capital-usd with --package "
+        "to declare one book's capital for the committee.",
     ),
     "RESEARCH_UPDATE_AUTOMATION_READBACK": Command(
         "automation",
@@ -1141,6 +1143,7 @@ FLAGS: Final[dict[str, str]] = {
     "analyst_reads_mode": "mode",
     "automation_enabled": "enabled",
     "automation_package_ids": "packages",
+    "declared_capital_usd": "capital-usd",
     "backup_generations_kept": "keep",
     "bundle_directory": "dir",
     "committee_daily_enabled": "enabled",
@@ -1198,6 +1201,7 @@ FLAGS: Final[dict[str, str]] = {
     "history_cursor": "cursor",
     "history_entry_id": "entry",
     "history_kind": "kind",
+    "history_as_of": "as-of",
     "history_limit": "limit",
     "experience_hypothesis": "hypothesis",
     "experience_method": "method",
@@ -1574,6 +1578,10 @@ ALTERNATIVES: Final[dict[str, tuple[tuple[str, ...], ...]]] = {
     "EXPERIMENT_DELIVERY_EXPORT": (
         ("task_id", "experiment_receipt_hash", "portfolio_session"),
         ("update_task_id", "update_publication_hash", "position_basis"),
+    ),
+    "RESEARCH_UPDATE_AUTOMATION_CONFIGURE": (
+        ("automation_enabled", "automation_package_ids"),
+        ("strategy_package_id", "declared_capital_usd"),
     ),
 }
 """The requests whose owner takes exactly one of several field groups, which `schema show` states

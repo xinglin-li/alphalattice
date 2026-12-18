@@ -10,7 +10,7 @@ from typing import Any, Self
 from pydantic import BaseModel, ConfigDict, model_validator
 
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
-from alphalattice.capabilities.domain_contracts.sealing import seal_model
+from alphalattice.capabilities.domain_contracts.sealing import scoped_model_digest, seal_model
 from alphalattice.capabilities.domain_contracts.spans import span
 from alphalattice.control.product_host.composition.research_workspace import (
     ResearchWorkspaceModelTrainingInput,
@@ -104,8 +104,7 @@ class ComponentTrainingPreparationReceipt(BaseModel):  # type: ignore[misc]
                 differ.
         """
         if (
-            self.receipt_hash
-            != canonical_hash(self.model_dump(mode="json", exclude={"receipt_hash"}))
+            self.receipt_hash != scoped_model_digest(self, "receipt_hash", digest=canonical_hash)
             or canonical_hash(self.training_factor_ids) != FROZEN_TRAINING_FACTOR_AXIS_HASH
             or any(
                 v.input_binding_hash != self.input_binding_hash

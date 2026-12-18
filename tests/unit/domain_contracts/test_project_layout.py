@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import base64
 import json
 import os
+from hashlib import sha256
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -251,6 +253,66 @@ def test_a_uvx_caller_whose_line_is_not_repeated_is_offered_its_environments_com
         offered = command_prefix(environment=settings, cwd=tmp_path)
     assert Path(offered[0]).samefile(program) and Path(offered[0]).is_absolute()
     assert len(offered) == 1
+
+
+@pytest.mark.proves("domain_contracts.offered_commands_start_with_the_persons_launch")
+@pytest.mark.parametrize("state", ("paired launcher", "missing launcher", "replaced launcher"))
+def test_bundle_routes_use_the_serving_installations_launcher(tmp_path, monkeypatch, state):
+    """A wheel Host emits its own executable beside a stale discovered tool."""
+    from alphalattice.kernel.config import Change, override
+
+    script = "alphalattice.exe" if os.name == "nt" else "alphalattice"
+    tools = tmp_path / "old-tool"
+    scripts = tmp_path / "release" / "Scripts"
+    tools.mkdir()
+    scripts.mkdir(parents=True)
+    stale = tools / script
+    release = scripts / script
+    python = scripts / ("python.exe" if os.name == "nt" else "python")
+    for file in (stale, python):
+        file.touch()
+        file.chmod(0o755)
+    info = scripts.parent / "alphalattice-1.dist-info"
+    info.mkdir()
+    registered = b"#!/path/to/release/python\n"
+    digest = base64.urlsafe_b64encode(sha256(registered).digest()).decode("ascii").rstrip("=")
+    (info / "RECORD").write_text(
+        f"Scripts/{script},sha256={digest},{len(registered)}\n", encoding="utf-8"
+    )
+    if state != "missing launcher":
+        release.write_bytes(b"!" + registered[1:] if state == "replaced launcher" else registered)
+        release.chmod(0o755)
+
+    def discovered(name, *, path=None):
+        if name == "uv":
+            return str(tools / "uv")
+        return str(stale) if path == str(tools) else None
+
+    monkeypatch.setattr(layout.sys, "executable", str(python))
+    monkeypatch.setattr(
+        layout.importlib.metadata,
+        "distributions",
+        lambda **_: iter((layout.importlib.metadata.PathDistribution(info),)),
+    )
+    monkeypatch.setattr(layout, "installation", lambda: "wheel")
+    monkeypatch.setattr(layout, "launch_from_parents", lambda: None)
+    monkeypatch.setattr(layout.shutil, "which", discovered)
+    action = ("bundle", "submit")
+    with override(Change("test", {"UV_TOOL_BIN_DIR": str(tools)})):
+        assert command_prefix() == (str(stale),)
+        if state != "paired launcher":
+            with pytest.raises(ValueError, match=r"^local_client\.bundle_launcher_unavailable$"):
+                command_prefix(action=action)
+            return
+        assert command_prefix(action=action) == (str(release), *action)
+        token = layout.RELEASE_ROUTE_COMMANDS.set(layout.ResponseCommands(agent=True))
+        try:
+            assert command_prefix(environment={"PATH": str(tools)}) == (str(release),)
+        finally:
+            layout.RELEASE_ROUTE_COMMANDS.reset(token)
+        release.write_bytes(b"?" + registered[1:])
+        with pytest.raises(ValueError, match=r"^local_client\.bundle_launcher_unavailable$"):
+            command_prefix(action=action)
 
 
 @pytest.mark.proves("domain_contracts.offered_commands_start_with_the_persons_launch")

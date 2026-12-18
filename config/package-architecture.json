@@ -740,9 +740,10 @@
     "alphalattice.capabilities.data.errors": "Load typed data startup failures only for Host launch, beyond the thin CLI.",
     "alphalattice.evidence.alternative_evidence.runtime.execution": "Load the typed workspace CPU setting before numerical imports.",
     "alphalattice.control.workspace_runtime.content_store": "Load the file writer when native usage settings are written.",
-    "alphalattice.control.product_host.plugins.registry": "Read static plugin registrations only when the full Host composes.",
+    "alphalattice.control.product_host.plugins.registry": "Read static plugin registrations when the Host composes or a native host's setup or observations need its verified profile.",
     "alphalattice.control.product_host.plugins.authoring": "Write or verify a workspace plugin only when plugin new or plugin verify runs.",
     "alphalattice.control.task_control.child": "Take a kept worker only after the installed capability is verified for dispatch.",
+    "alphalattice.protocols.plugin_contract.evidence_source": "Project the verification center's held source manifest only for an admitted source read.",
     "alphalattice.control.task_control.plugin_child": "Start a guarded plugin child only when a plugin is run or verified.",
     "alphalattice.control.task_control.plugin_staging": "Read or write Arrow only during a verified capability invocation.",
     "alphalattice.control.task_control.scratch": "Open a scratch folder for a verified read-only capability.",
@@ -907,6 +908,7 @@
     "alphalattice.interface.local_application.mcp_stdio": "Load the MCP SDK and Host client after the protocol descriptor is isolated from startup diagnostics.",
     "alphalattice.interface.local_application.native_bridge": "Defer this numerical or optional implementation until its owner requests it; dependencies: numpy.",
     "alphalattice.interface.local_application.native_setup": "Defer this numerical or optional implementation until its owner requests it; dependencies: numpy.",
+    "alphalattice.interface.local_application.native_usage": "Resolve the native host profile only after the receiver admits an export.",
     "alphalattice.interface.local_application.operations": "Defer this numerical or optional implementation until its owner requests it; dependencies: numpy.",
     "alphalattice.interface.local_application.portfolio_research": "Defer this numerical or optional implementation until its owner requests it; dependencies: numpy.",
     "alphalattice.interface.local_application.questions": "Load the registered person questions for a relayed or requested decision.",
@@ -966,6 +968,7 @@
     "alphalattice.capabilities.knowledge.model_store": "Defer this numerical or optional implementation until its owner requests it; dependencies: torch.",
     "alphalattice.evidence.live_evidence.online_sources": "Defer this numerical or optional implementation until its owner requests it; dependencies: selected optional implementation.",
     "alphalattice.oversight.chief_risk_officer.decision.book_evidence": "Defer this numerical or optional implementation until its owner requests it; dependencies: numpy.",
+    "alphalattice.protocols.actor_execution.bundles": "Read the committee bundle role map only when the first-use command builds its native agent checkpoints.",
     "alphalattice.protocols.research_authoring.selection": "Read and write the declaration dialect for commands that use YAML documents.",
     "devtools.architecture.git_inputs": "Read exact Git identity only when historical test evidence is requested.",
     "alphalattice.foundation.data_layer.encoders": "Load the retrieval models only when a recall runs; dependencies: onnxruntime, tokenizers and the installed retrieval-store packs.",
@@ -1101,7 +1104,22 @@
     "time.time": "read wall time through alphalattice.kernel.clock",
     "time.time_ns": "read wall time through alphalattice.kernel.clock"
   },
+  "guarded_source_imports": {
+    "alphalattice.control.product_host.plugins.claude_code": [
+      "alphalattice.protocols.plugin_contract"
+    ],
+    "alphalattice.evidence.alternative_evidence.sources.recorded_library": [],
+    "alphalattice.evidence.alternative_evidence.sources.recorded_plugin": [
+      "alphalattice.evidence.alternative_evidence.sources.recorded_library",
+      "alphalattice.protocols.plugin_contract"
+    ]
+  },
   "owned_imports": {
+    "alphalattice.control.task_control.plugin_guard": [
+      "alphalattice.control.product_host.plugins.claude_code",
+      "alphalattice.evidence.alternative_evidence.sources.recorded.RecordedEvidenceSource",
+      "alphalattice.evidence.alternative_evidence.sources.recorded_plugin"
+    ],
     "alphalattice.kernel.config": ["os.environ", "os.getenv"],
     "alphalattice.kernel.egress": ["httpx", "requests", "urllib.request"]
   },

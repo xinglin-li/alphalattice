@@ -1789,7 +1789,14 @@ def _queue_wake(thread: str, message: str, path: str | None = None) -> dict[str,
             timeout=60,
         )
     except subprocess.CalledProcessError as error:
-        return {**result, "failure": "CODEX_QUEUE_FAILED", "detail": first_line(error.stderr)}
+        detail = first_line(error.stderr)
+        missing = f"no rollout found for thread id {thread}"
+        failure = (
+            "local_client.codex_thread_not_found"
+            if detail and detail.endswith((missing, f"{missing} (code -32603)"))
+            else "CODEX_QUEUE_FAILED"
+        )
+        return {**result, "failure": failure, "detail": detail}
     except subprocess.TimeoutExpired:
         return {**result, "failure": "CODEX_QUEUE_TIMED_OUT"}
     except OSError:

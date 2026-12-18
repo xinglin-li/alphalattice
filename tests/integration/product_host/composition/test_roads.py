@@ -38,6 +38,8 @@ from alphalattice.interface.local_application.questions import (
     ANALYST_READS_QUESTION,
     person_question,
 )
+from alphalattice.protocols.actor_execution.answers import answer_digest
+from alphalattice.protocols.actor_execution.bundles import answer_read
 
 _GIVEN = {"strategy_package_id": "s1", "bundle_directory": "bundles"}
 
@@ -273,7 +275,9 @@ def table_road(tmp_path: Path) -> Iterator[tuple[Roads, list[bool]]]:
 
     unsettled = SimpleNamespace(question_by_id=lambda *_args, **_kw: None)
     operations = SimpleNamespace(
-        workspace_session=SimpleNamespace(task_control_registry=SimpleNamespace(workspace_id="ws")),
+        workspace_session=SimpleNamespace(
+            workspace=tmp_path, task_control_registry=SimpleNamespace(workspace_id="ws")
+        ),
         observer=SimpleNamespace(
             queue_road_advance=queue_road_advance,
             queue_road_wake=lambda _thread, line: _INSTALLS.wakes.append(line),
@@ -302,6 +306,9 @@ def table_road(tmp_path: Path) -> Iterator[tuple[Roads, list[bool]]]:
         ("a walk advancing", "HOST"),
         ("a named approval without a checkpoint", "HOST"),
         ("an ended road", "NOBODY"),
+        pytest.param("a Daily road ended", "NOBODY", id="daily-ended"),
+        pytest.param("a first-use road ended", "NOBODY", id="first-use-ended"),
+        pytest.param("a road cancelled", "NOBODY", id="cancelled"),
     ],
 )
 def test_each_road_status_waits_only_where_the_host_moves_it_next(
@@ -309,7 +316,7 @@ def test_each_road_status_waits_only_where_the_host_moves_it_next(
 ) -> None:
     """Each checkpoint whose next move is its caller's answers within a second with the steps
     owed, and a call naming it again answers the stall `road.caller_step_owed` with them; one the
-    Host moves next is waited on to the call's bound, as today; an ended road answers ENDED."""
+    Host moves next is waited on to the call's bound. An ended road offers its recorded step."""
     roads, walking = table_road
     inputs = bound_inputs(_TABLE, {"x": "1"})
 
@@ -393,6 +400,9 @@ def test_each_road_status_waits_only_where_the_host_moves_it_next(
         "briefs with every answer in": ("JUDGEMENT", "briefs", {}),
         "a walk advancing": ("JUDGEMENT", "briefs", {}),
         "an ended road": ("JUDGEMENT", "briefs", {}),
+        "a Daily road ended": ("JUDGEMENT", "briefs", {}),
+        "a first-use road ended": ("JUDGEMENT", "briefs", {}),
+        "a road cancelled": ("JUDGEMENT", "briefs", {}),
     }[row]
     seq = roads.ledger.checkpoint(road_id, kind, step, {**refs, "answer_folders": [str(folder)]})
     if row == "briefs with every answer in":
@@ -409,13 +419,35 @@ def test_each_road_status_waits_only_where_the_host_moves_it_next(
             advancing=True,
             road_id=road_id,
         )
-    if row == "an ended road":
-        roads.ledger.ended(road_id, "ENDED", {"step": "analyses"})
+    if mover == "NOBODY":
+        outcome = "CANCELLED" if row == "a road cancelled" else "ENDED"
+        terminal = {"step": "analyses"} if outcome == "ENDED" else {}
+        action = {
+            "a Daily road ended": "COMPLETE_THE_GOAL",
+            "a first-use road ended": "COMPLETE_THE_FIRST_USE_GOAL",
+        }.get(row)
+        offer = {}
+        if action:
+            offer = {
+                "next_action": action,
+                "detail": "Complete the open goal using the offered request.",
+                "next_requests": {
+                    "complete": {"operation": "GOAL_SUBMIT", "goal_id": "g1", "attach": ["review"]}
+                },
+            }
+        terminal.update(offer)
+        roads.ledger.ended(road_id, outcome, terminal)
         for named in (None, seq):
             ended, seconds = run(named)
             assert seconds < 1, (row, seconds, ended)
-            assert (ended["status"], ended["outcome"]) == ("ENDED", "ENDED"), ended
-            assert "next_requests" not in ended, ended  # nobody moves it: nothing is owed
+            assert (ended["status"], ended["outcome"]) == ("ENDED", outcome), ended
+            assert ended["checkpoint"] == terminal, ended
+            lifted = {
+                key: ended[key]
+                for key in ("next_action", "detail", "next_requests")
+                if key in ended
+            }
+            assert lifted == offer, ended
         return
     owed = {"PERSON_DECISION": "relay"}.get(kind, "answer_1")
     again, seconds = run(seq)
@@ -513,3 +545,101 @@ def test_an_install_that_blocks_is_answered_once_and_never_admitted_again_on_its
     assert again["status"] == "STILL_RUNNING", again
     assert _INSTALLS.started.wait(30)
     assert len(_INSTALLS.admitted) == 2, _INSTALLS.admitted  # its own walk admits it once
+
+
+def _digest(answer: dict[str, Any]) -> str:
+    """An answer's digest as a road receives it: its own fields, never the files it read."""
+    return answer_digest(answer_read(answer)[0])
+
+
+def _legacy_road(tmp_path: Path, kept: bool, filed: list[Any]) -> tuple[RoadSpec, Path, Any]:
+    """A briefs-then-answers road whose one folder's accepted answer its owner keeps (`kept`) or
+    knows by digest alone; its answers step files what the road holds for the folder."""
+    folder, accepted = tmp_path / "ws" / "u01", {"read": [], "findings": ["accepted"]}
+    folder.mkdir(parents=True)
+
+    def file(walk: Any) -> dict[str, Any]:
+        key = os.path.normcase(os.path.abspath(folder))
+        now = folder_answer(str(folder))
+        held = now[0] if now is not None and now[1] == walk.inbox.get(key) else None
+        if (answer := walk.accepted.get(key) or held) is None:
+            return {"status": "ROAD_WAITING"}
+        filed.append(answer)
+        return {"status": "REVIEW_PUBLISHED"}
+
+    folders = [str(folder)]
+    briefs = {"status": "BRIEFS", "next_action": "DISPATCH_ANALYSTS", "answer_folders": folders}
+    spec = RoadSpec(
+        "legacy", 1, ("x",), ("x",),
+        (RoadStep("briefs", "judgement", ("STATUS",), lambda walk: briefs),
+         RoadStep("answers", "answers", ("STATUS",), file, after=("briefs",))),
+        {}, walk=lambda *_: None, refs=lambda end: {"answer_folders": end.get("answer_folders")},
+        accepted_answer=lambda _o, _f, d: (d == _digest(accepted), accepted if kept else None),
+    )  # fmt: skip
+    return spec, folder, accepted
+
+
+@pytest.mark.proves("product_host.a_road_never_waits_on_its_own_caller")
+@pytest.mark.parametrize("kept", [True, False], ids=["owner-kept", "digest-only"])
+def test_an_earlier_hosts_accepted_receipt_is_filed_or_refused_by_name(
+    tmp_path: Path, kept: bool
+) -> None:
+    """A receipt recorded with no answer, its folder rewritten after its key ended, is filed as
+    its owner kept it, or refused by name until that answer is written back, never owed."""
+    filed: list[Any] = []
+    spec, folder, accepted = _legacy_road(tmp_path, kept, filed)
+    registry = SimpleNamespace(workspace_id="ws")
+    session = SimpleNamespace(workspace=tmp_path, task_control_registry=registry)
+    create_data_root(tmp_path / "root")
+    with HostLog.open(tmp_path / "root") as log:
+        operations = SimpleNamespace(workspace_session=session, observer=None)
+        roads = Roads(operations, (spec,), frozenset())
+        roads.ledger = RoadLedger("ws", log=lambda: log)
+
+        def run(**call: Any) -> dict[str, Any]:
+            fields = {"road": None, "given": None, "road_id": None, "decision": None}
+            fields |= {"checkpoint": None, "wake": None, "wait_seconds": 5}
+            return roads.run(**{**fields, **call}, caller="EXTERNAL_AUTOMATION")
+
+        briefs = run(road="legacy", given={"x": "1"})
+        road, seq, key = briefs["road_id"], briefs["checkpoint_seq"], os.path.normcase(folder)
+        (folder / "answer.json").write_text(json.dumps(accepted), encoding="utf-8")
+        roads.ledger.answered(road, key, _digest(accepted), {})  # as an earlier Host did
+        rewritten = {"read": [], "findings": ["rewritten"]}
+        (folder / "answer.json").write_text(json.dumps(rewritten), encoding="utf-8")
+        answer = run(road_id=road, checkpoint=seq)
+        if not kept:  # its way on: the accepted answer written back, then the run files it
+            assert answer["failure_code"] == "road.accepted_answer_unkept", answer
+            assert answer["accepted_answers"] == [
+                {"bundle_directory": str(folder), "answer_digest": _digest(accepted)}
+            ]
+            (folder / "answer.json").write_text(json.dumps(accepted), encoding="utf-8")
+            answer = run(road_id=road, checkpoint=seq)
+    assert (answer["status"], filed) == ("ENDED", [accepted]), answer
+
+
+@pytest.mark.proves("product_host.a_road_keeps_accepted_answers_in_an_earlier_hosts_log")
+def test_an_earlier_hosts_log_takes_an_accepted_answer_and_reads_its_textless_ones(
+    tmp_path: Path,
+) -> None:
+    """A log whose road answers an earlier Host registered with no text takes an
+    accepted answer's text in its own version and still reads every textless receipt."""
+    spec, _folder, accepted = _legacy_road(tmp_path, True, [])
+    definition = {"family": "event_type", "name": "road.answer", "version": 1}
+    earlier = {"work": False, "subject": "road", "required": ["folder", "digest"], "text": "none"}
+    words = {"spec": earlier | {"durable": True}, "text": "A road's answer.", "status": "standard"}
+    create_data_root(tmp_path / "root")
+    with HostLog.open(tmp_path / "root") as log:
+        log.record(
+            "definition.registered", ("definition", "event_type/road.answer"), definition,
+            text=json.dumps(definition | words), node="host",
+        )  # fmt: skip
+        ledger = RoadLedger("ws", log=lambda: log)
+        inputs = bound_inputs(spec, {"x": "1"})
+        road = ledger.approve(spec, inputs, caller="EXTERNAL_AUTOMATION", wake=None, requester={})
+        ledger.answered(road, "textless", "blake3:" + "a" * 64, {})
+        ledger.answered(road, "accepted", _digest(accepted), {}, accepted)
+        ledger.answered(road, "later", "blake3:" + "b" * 64, {})
+        state = ledger.read(road)
+    assert state is not None and set(state.inbox) == {"textless", "accepted", "later"}
+    assert state.accepted == {"accepted": accepted}

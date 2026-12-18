@@ -8,7 +8,9 @@ from types import SimpleNamespace
 
 import pytest
 
-from devtools.evaluation.real_use_report import _price, readme, report, split
+from devtools.evaluation.critical_path import Response, claude_lead, path, verb
+from devtools.evaluation.journey_calls import Action, Frame, _detour
+from devtools.evaluation.real_use_report import _price, observe_run, readme, report, split
 
 TEST_SOURCE = "src/devtools/evaluation/real_use_report.py"
 pytestmark = pytest.mark.proves("evaluation.a_real_use_report_reads_its_kept_run")
@@ -237,6 +239,7 @@ def test_the_journey_requires_product_transitions_and_names_a_host_change(
     options = dict(records=records, daily=daily) if records else {}
     result = report(transcript=transcript, tasks=tasks, report_turn=1, samples=samples, **options)
     assert result["minutes_to_report"] == (None if missing else 0.8)
+    assert result["completed_review"] == (None if missing else _SELECTION)
     words = readme(result)
     assert result["first_missing_transition"] == missing
     if missing:
@@ -289,6 +292,15 @@ def test_the_report_reads_its_turn_its_cost_by_role_and_unscripted_words(tmp_pat
     )
     assert result["defects"]["interventions"] == ["17:01:00"]
     assert result["final_report"] == "The book\n\nis built."  # every block of the message
+    observed = result["agent_observations"]
+    assert observed == observe_run(transcript, tasks=tasks)
+    assert observed["surface"]["product_calls"] == 2
+    assert observed["surface"]["refusals"] == {"x": 1}
+    unplaced = observed["calls_by_cause"]["unplaced"]
+    assert unplaced["observed_calls"] == 4
+    assert unplaced["estimated_removals"] is None
+    assert unplaced["calls"][1] == {"number": 2, "turn": at(0), "timestamp": at(50)}
+    assert "## Calls by cause" in readme(result)
     assert "**0.8**" in readme(result)
     cut = write(tmp_path / "cut.jsonl", day()[:-1])  # stopped during the second turn
     for kept, target in ((transcript, 3), (cut, 2)):
@@ -486,7 +498,11 @@ def test_a_codex_rollout_reads_as_the_same_report(tmp_path, command):
     lead = write(tmp_path / f"rollout-2026-12-08T17-00-00-{THREAD}.jsonl", rollout(command))
     child = {"source": {"subagent": {"thread_spawn": {"agent_role": "evidence_analyst"}}}}
     first = {"timestamp": at(31), "type": "session_meta", "payload": {"id": CHILD, **child}}
-    write(tmp_path / f"rollout-2026-12-08T17-00-31-{CHILD}.jsonl", [first, {"timestamp": at(46)}])
+    child_usage = {"type": "token_usage_record", "payload": {"response_id": "child-response"}}
+    write(
+        tmp_path / f"rollout-2026-12-08T17-00-31-{CHILD}.jsonl",
+        [first, child_usage | {"timestamp": at(40)}, child_usage | {"timestamp": at(46)}],
+    )
     tasks = tmp_path / "tasks.tsv"
     tasks.write_text("", encoding="utf-8")
 
@@ -495,6 +511,8 @@ def test_a_codex_rollout_reads_as_the_same_report(tmp_path, command):
     turns = [["2026-12-08T17:00:00Z", "2026-12-08T17:00:48Z"]]  # its own end; a wake ends none
     assert result["span"]["turns"] == turns and result["span"]["end"] == "2026-12-08T17:01:10Z"
     assert (result["minutes_to_report"], result["model_calls"]) == (0.8, 3)
+    surface = result["agent_observations"]["surface"]
+    assert (surface["model_calls"], surface["specialist_model_calls"]) == (3, 1)
     assert result["final_report"] == "The report."
     stages = result["split"]["buckets_s"]
     assert stages == {
@@ -561,3 +579,354 @@ def test_the_report_carries_the_days_storage_audit_beside_its_stages(tmp_path):
     assert [(name in named[1]) for name in ("prices", "volumes")] == [True, True]
     unaudited = readme(report(transcript=transcript, tasks=tasks, report_turn=1))
     assert "not audited" in unaudited and "| Root |" not in unaudited
+
+
+def cell(second, call_id, code):
+    payload = {"type": "custom_tool_call", "call_id": call_id, "name": "exec", "input": code}
+    return {"timestamp": at(second), "type": "response_item", "payload": payload}
+
+
+def function(second, call_id, name, **arguments):
+    payload = {"type": "function_call", "call_id": call_id, "name": name}
+    payload["arguments"] = json.dumps(arguments)
+    return {"timestamp": at(second), "type": "response_item", "payload": payload}
+
+
+def output(second, call_id, text, kind="custom_tool_call_output"):
+    payload = {"type": kind, "call_id": call_id, "output": [{"type": "input_text", "text": text}]}
+    return {"timestamp": at(second), "type": "response_item", "payload": payload}
+
+
+def usage(second, response):
+    return {
+        "timestamp": at(second),
+        "type": "token_usage_record",
+        "payload": {"response_id": response},
+    }
+
+
+BUILD = (  # a person's folder with a space in its name, and the release beside it
+    "& 'C:\\a b\\alphalattice-release\\alphalattice.EXE'"
+    " --workspace 'C:\\a b\\alphalattice-release\\my-research' strategy build --book b"
+)
+
+
+def waited_rollout():
+    """A Codex first use as run 165221 waited: a code cell runs the product's build, yields at
+    30 s and a `wait` continues it; a cell waits on the Task it names while another runs; the
+    lead waits on two Analysts; the person answers between turns; each turn opens before its
+    message lands."""
+    person = {"turn_attribution": {"turn_trigger": "exec"}}
+    build = {"type": "CommandExecution", "id": "x1", "exit_code": 0, "aggregated_output": "{}"}
+    build["command"] = ["powershell.exe", "-Command", BUILD]
+    analysts = [
+        {"type": "SubAgentActivity", "id": f"s{n}", "agent_thread_id": t}
+        for n, t in enumerate(("child-a", "child-b"))
+    ]
+    return [
+        {"timestamp": at(0), "type": "session_meta", "payload": {"id": THREAD}},
+        event(0, "task_started", **person),
+        item(2, 2, {"type": "UserMessage", "id": "u1", "content": []}),
+        cell(9, "c1", "const r = await tools.exec_command({cmd: 'build'})"),
+        usage(10, "r1"),
+        output(40, "c1", "Script running with cell ID 3\n"),
+        function(44, "w1", "wait", cell_id="3"),
+        usage(45, "r2"),
+        item(70, 10, build),
+        output(72, "w1", "Script completed", "function_call_output"),
+        cell(79, "c2", 'await tools.mcp__alphalattice__wait_task({task_id:"tp"})'),
+        usage(80, "r3"),
+        output(110, "c2", "Script completed"),
+        *(item(112, 112, a) for a in analysts),
+        function(115, "a1", "wait_agent", timeout_ms=3_600_000),
+        usage(116, "r4"),
+        output(150, "a1", "Wait completed.", "function_call_output"),
+        usage(155, "r5"),
+        event(156, "task_complete", last_agent_message="The review."),
+        event(160, "task_started", **person),
+        item(160, 160, {"type": "UserMessage", "id": "u2", "content": []}),
+        usage(165, "r6"),
+        event(166, "task_complete", last_agent_message="Noted."),
+    ]
+
+
+def test_the_critical_path_lays_a_codex_first_use_on_what_the_lead_waited_on(tmp_path):
+    """requirement: a report lays its span on what the lead waited on, its intervals summing to
+    the wall, a Task credited only to the wait that names it, and three levers with their work."""
+    lead = write(tmp_path / f"rollout-2026-12-08T17-00-00-{THREAD}.jsonl", waited_rollout())
+    for thread, last in (("child-a", 140), ("child-b", 148)):
+        meta = {"id": thread, "agent_role": "alphalattice_evidence_analyst"}
+        first = {"timestamp": at(112), "type": "session_meta", "payload": meta}
+        write(
+            tmp_path / f"rollout-2026-12-08T17-01-52-{thread}.jsonl",
+            [first, {"timestamp": at(last)}],
+        )
+    tasks = tmp_path / "tasks.tsv"
+    rows = [(20, 60, "build", "tb"), (50, 50, "prep", "tp"), (85, 100, "other", "to")]
+    rows.append((90, 130, "prep", "tp"))  # its Host restarted: the earlier start's end unobserved
+    tasks.write_text("".join(f"{at(a)}\t{at(b)}\t{k}\t{i}\n" for a, b, k, i in rows), "utf-8")
+
+    result = report(transcript=lead, tasks=tasks, report_turn=1)
+
+    found = result["critical_path"]
+    assert found["owners_s"] == {
+        "host:command strategy build": 56.0,
+        "lead:model": 33.0,
+        "subagents:alphalattice_evidence_analyst": 33.0,
+        "host:task prep": 20.0,  # the wait names it: credited once its Task runs again
+        "host:wait_task": 11.0,  # before then, and never the other Task running beside it
+        "unattributed": 6.0,
+        "person": 4.0,
+        "lead:tool exec": 3.0,
+    }
+    assert sum(length for _, length, _ in found["intervals"]) == found["wall_s"] == 166.0
+    assert found["intervals"][:3] == [
+        [0.0, 2.0, "unattributed"],
+        [2.0, 7.0, "lead:model"],
+        [9.0, 1.0, "lead:tool exec"],
+    ]
+    assert found["levers"] == [
+        {
+            "owner": "host:command strategy build",
+            "waited_s": 56.0,
+            "waits": 2,
+            "runs": 1,
+            "tasks_beside_s": {"build": 36.0, "no Task": 20.0},
+        },
+        {
+            "owner": "subagents:alphalattice_evidence_analyst",
+            "waited_s": 33.0,
+            "waits": 1,
+            "spawned": 2,
+            "longest_s": 36.0,
+        },
+        {
+            "owner": "host:task prep",
+            "waited_s": 20.0,
+            "waits": 1,
+            "starts": 2,
+            "tasks": 1,
+            "restarts": 1,
+            "ran_s": 40.0,
+        },
+    ]
+    words = readme(result).splitlines()
+    assert next(w for w in words if w.startswith("| host:task prep |")).split("|")[2:4] == [
+        " 20.0 ",
+        " 12.0% ",
+    ]
+    assert words[-1].startswith("Storage:") and any(w.startswith("- Lever: ") for w in words)
+
+
+def test_the_critical_path_reads_a_claude_code_lead_and_names_its_unproved_wait():
+    """requirement: a Claude Code lead's span lays on the same path: its model calls, each
+    foreground command, the person between turns, and a wait inside a turn no call or response
+    covers named unattributed."""
+    found = path(claude_lead(day()), [(ts(20), ts(40), "build", None)], ts(0), ts(110))
+
+    assert found["owners_s"] == {
+        "lead:model": 35.0,
+        "host:command strategy build": 30.0,
+        "unattributed": 30.0,
+        "person": 10.0,
+        "host:command committee show": 5.0,
+    }
+    assert found["commands_beside_s"]["host:command strategy build"] == {
+        "build": 20.0,
+        "no Task": 10.0,
+    }
+
+
+@pytest.mark.parametrize(
+    ("command", "name"),
+    [
+        (BUILD, "strategy build"),
+        (
+            "& 'C:\\a b\\alphalattice.EXE' --workspace 'C:\\a b\\w' --goal g task show t",
+            "task show",
+        ),
+        ("Get-Command alphalattice -ErrorAction SilentlyContinue | Format-List Source", None),
+        ("alphalattice --workspace w request list; Get-ChildItem", "request list"),
+    ],
+    ids=["quoted-path", "quoted-workspace", "no-product-command", "separator"],
+)
+def test_a_product_command_is_named_past_quoted_paths_and_to_the_shells_separator(command, name):
+    """requirement: a product command is named by its first two command words: a quoted path is
+    one value, and the command ends at the shell's next separator."""
+    assert verb(command) == name
+
+
+def test_a_wait_credits_the_task_it_names_and_no_other():
+    """requirement: a product wait that names a running Task waits on that Task, and a wait that
+    names none is the command the Host serves, whatever Task runs beside it."""
+    day = [
+        person(0, "hello"),
+        {"type": "api-request", "timestamp": at(0)},
+        assistant(5, tool_use("u1", "alphalattice task wait tb")),
+        tool_result(25, "u1"),
+        assistant(30, tool_use("u2", "alphalattice --workspace w activity wait")),
+        tool_result(40, "u2"),
+        {"type": "api-request", "timestamp": at(40)},
+        assistant(45, stop="end_turn"),
+    ]
+    found = path(claude_lead(day), [(ts(0), ts(60), "build", "tb")], ts(0), ts(45))
+
+    assert found["owners_s"] == {
+        "host:task build": 20.0,
+        "lead:model": 10.0,
+        "host:command activity wait": 10.0,
+        "unattributed": 5.0,
+    }
+
+
+def test_a_claude_reports_lead_thread_is_built_once_and_its_session_read_from_metadata(
+    tmp_path, monkeypatch
+):
+    """requirement: a report builds the lead's thread once, and the session id its children are
+    found by is read from the transcript's metadata without building that thread again."""
+    from devtools.evaluation import real_use_report
+
+    transcript = write(tmp_path / "lead.jsonl", day())
+    tasks = write(tmp_path / "tasks.tsv", [])
+    built = []
+    monkeypatch.setattr(
+        real_use_report,
+        "claude_lead",
+        lambda rows, **kwargs: built.append(len(rows)) or claude_lead(rows, **kwargs),
+    )
+
+    assert real_use_report.session_of(transcript) == SESSION
+    assert built == []
+    report(transcript=transcript, tasks=tasks, report_turn=1)
+    assert built == [len(day())]
+
+
+def test_observations_name_absent_and_unreadable_transcripts(tmp_path):
+    assert observe_run(None, host="claude-code") == {
+        "unmeasured": "claude-code has no kept transcript."
+    }
+    missing = tmp_path / "missing.jsonl"
+    with pytest.raises(ValueError, match=r"transcript_unreadable: .*missing\.jsonl"):
+        observe_run(missing)
+
+
+def test_saved_answer_reads_use_the_recorded_output_path(tmp_path):
+    saved = tmp_path / "saved.json"
+    unrelated = tmp_path / "unrelated.json"
+    transcript = write(
+        tmp_path / "lead.jsonl",
+        [
+            person(0, "Read the saved task answer"),
+            assistant(1, tool_use("write", f"alphalattice task show --output '{saved}'")),
+            tool_result(2, "write"),
+            assistant(3, tool_use("read", f"Get-Content -Raw '{saved}'")),
+            tool_result(4, "read"),
+            assistant(5, tool_use("other", f"Get-Content -Raw '{unrelated}'")),
+            tool_result(6, "other"),
+        ],
+    )
+    rows = observe_run(transcript)["calls_by_cause"]
+    assert [call["timestamp"] for call in rows["saved_answer_read"]["calls"]] == [at(3)]
+    assert [call["timestamp"] for call in rows["unplaced"]["calls"]] == [at(1), at(5)]
+    assert not saved.exists()
+
+
+def test_surface_counts_only_the_lead_and_labels_whole_journey_api_time(tmp_path):
+    transcript = write(
+        tmp_path / "stream.jsonl",
+        [
+            person(0, "Read a task"),
+            assistant(1, tool_use("lead", "alphalattice task show lead-task")),
+            assistant(2, tool_use("other", "alphalattice task show specialist-task"))
+            | {"parent_tool_use_id": "delegate"},
+            tool_result(3, "other", '{"outcome":"REFUSED","failure_code":"specialist_refusal"}'),
+            tool_result(4, "lead", '{"outcome":"OK"}'),
+            {"type": "result", "duration_api_ms": 90_000, "result_index": 0, "written_at": at(5)},
+        ],
+    )
+    result = observe_run(transcript)
+    surface = result["surface"]
+    assert (surface["model_calls"], surface["tool_calls"], surface["product_calls"]) == (1, 1, 1)
+    assert surface["specialist_model_calls"] == 1
+    assert surface["refusals"] == {}
+    assert surface["agent_minutes"] == 1.5
+    assert "across lead and specialists" in surface["agent_minutes_basis"]
+    assert result["calls_by_cause"]["unplaced"]["observed_calls"] == 1
+
+
+def test_recovery_requires_a_changed_repeat_of_the_refused_request(tmp_path):
+    command = "alphalattice committee daily --goal a-goal --question-id q-1"
+    transcript = write(
+        tmp_path / "lead.jsonl",
+        [
+            person(0, "Answer the committee question"),
+            assistant(1, tool_use("invalid", command)),
+            tool_result(
+                2, "invalid", '{"status":"REFUSED","failure_code":"local_client.usage_invalid"}'
+            ),
+            assistant(3, tool_use("bootstrap", command + " --question-code committee")),
+            tool_result(
+                4, "bootstrap", '{"status":"REFUSED","failure_code":"host_start_in_agent_sandbox"}'
+            ),
+            assistant(5, tool_use("unrelated", command.replace("q-1", "q-2"))),
+            tool_result(6, "unrelated", '{"outcome":"OK"}'),
+            assistant(7, tool_use("same", command + " --question-code committee")),
+            tool_result(
+                8, "same", '{"status":"REFUSED","failure_code":"host_start_in_agent_sandbox"}'
+            ),
+            assistant(
+                9, tool_use("fixed", command + " --question-code committee --output new.json")
+            ),
+            tool_result(10, "fixed", '{"outcome":"OK"}'),
+        ],
+    )
+    surface = observe_run(transcript)["surface"]
+    assert surface["recovery_calls"] == 2
+    assert surface["recovery_after"] == {
+        "local_client.usage_invalid": 1,
+        "host_start_in_agent_sandbox": 1,
+    }
+    assert surface["recovered_calls"] == 1
+    assert surface["refusals"] == {
+        "local_client.usage_invalid": 1,
+        "host_start_in_agent_sandbox": 2,
+    }
+
+
+def test_first_use_detour_requires_the_installed_book_and_a_running_task():
+    def frame(i, product="", arguments="", reply=""):
+        action = Action(
+            "exec", "", f"alphalattice --goal g {product} {arguments}", "", product, reply
+        )
+        return Frame(Response("turn", at(i), []), ts(i), ts(i) + 0.5, 0.5, (action,))
+
+    admission = '{"operation":"RUN","outcome":"PENDING","task_id":"book-task"}'
+    frames = [
+        frame(0),
+        frame(
+            1,
+            "strategy-book controls",
+            "--package installed",
+            '{"operation":"CONTROLS","outcome":"OK"}',
+        ),
+        frame(
+            2,
+            "strategy-book controls",
+            "--package other",
+            '{"operation":"CONTROLS","outcome":"OK"}',
+        ),
+        frame(3, "strategy-book controls", "", '{"outcome":"REFUSED"}'),
+        frame(
+            4, "request", """'{"operation":"RUN","strategy_package_id":"installed"}'""", admission
+        ),
+        frame(
+            5, "request", """'{"operation":"RUN","strategy_package_id":"installed"}'""", admission
+        ),
+        frame(6),
+    ]
+    tasks = [(ts(4) + 0.25, ts(4) + 0.5, "portfolio_public_development_replay", "book-task")]
+    assert _detour(frames, tasks, 0, 6, "g", "installed") == {
+        1: "first_use_wake",
+        2: "other-book",
+        4: "first_use_wake",
+    }

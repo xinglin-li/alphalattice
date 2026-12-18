@@ -4,12 +4,15 @@ from __future__ import annotations
 
 import os
 from collections.abc import Mapping
+from contextlib import suppress
 from pathlib import Path
 from typing import Any, Final
 
 from alphalattice.capabilities.domain_contracts.project_layout import WorkspaceDataRootRefusal
+from alphalattice.interface.local_application import cli_invocation
 from alphalattice.interface.local_application.cli_contract import (
     ClientRefusal,
+    agent_session,
     client_failure,
     worded,
 )
@@ -91,9 +94,33 @@ def failure_with_hosts(
     request_timeout: float,
     answered: bool,
     workspace: Path,
+    *,
+    sent_work: Mapping[str, Any] | None = None,
 ) -> tuple[ClientRefusal, dict[str, Any]]:
     """Add authenticated Host discovery to the existing no-Host refusal."""
-    refusal, facts = client_failure(code, document, cause, request_timeout, answered, workspace)
-    if code == "local_client.service_not_running":
-        refusal = refusal._replace(detail=refusal.detail + serving_workspace_notice(Path.cwd()))
+    cwd = cli_invocation.cwd()
+    project = None
+    no_host = code == "local_client.service_not_running"
+    if no_host and not answered and sent_work is None and os.name == "nt":
+        session = agent_session(cli_invocation.environment())
+        if session is not None and session[0] == "codex":
+            from alphalattice.interface.local_application.native_bridge import (  # lazy: Windows
+                NativeBridgeError,
+                session_project,
+            )
+
+            with suppress(NativeBridgeError):
+                project = session_project(cwd.resolve(), "codex")
+    refusal, facts = client_failure(
+        code,
+        document,
+        cause,
+        request_timeout,
+        answered,
+        workspace,
+        sent_work=sent_work,
+        project=project,
+    )
+    if no_host:
+        refusal = refusal._replace(detail=refusal.detail + serving_workspace_notice(cwd))
     return refusal, facts

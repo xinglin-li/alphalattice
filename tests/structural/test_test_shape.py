@@ -357,6 +357,14 @@ SIZE_CASES = {  # changed file, parent text (None: new), its text; the refused r
         PATH + "::test-paid-agent::test_a",
         None,
     ),
+    "an-unclassed-codex-session-is-refused": (
+        PATH,
+        None,
+        "import subprocess\ndef test_a():\n    assert subprocess.run(['codex', 'app-server'],"
+        " timeout=9, input='', creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))\n",
+        PATH + "::test-paid-agent::test_a",
+        None,
+    ),
     "a-classed-model-turn-is-accepted": (
         PATH,
         None,

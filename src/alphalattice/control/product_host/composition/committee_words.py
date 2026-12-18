@@ -119,8 +119,13 @@ SEND_STANCE: Final = (
 )
 """Every member's words, the PM's included, while its own stance is the floor's next step,
 naming the stances that can still arrive."""
+MEMBER_START: Final = (
+    "Prepare the three members' bundles. Use each bundle answer's agent_type in Codex "
+    "spawn_agent or as subagent_type in Claude Code Agent. Start them together in their own "
+    "sessions. If the named agent is unavailable, report its name and stop at the checkpoint."
+)
 START_THEN_STANCE: Final = (
-    "Prepare the three members' bundles and start the three together; right after, before any "
+    MEMBER_START + " Right after starting them, before any "
     "wait and before you answer the person, send your own STANCE with its reason (the offered "
     "stance): the round is blind and reveals only once all four stances are in, so the members "
     "wait on yours. " + MESSAGE_TEMPLATE_RULES
@@ -143,7 +148,7 @@ TURN_IN: Final = (
 )
 """A specialist's words once it passed: it has nothing to add, so its part ends with no wait."""
 
-COMPLETE_FIRST_USE: Final = "The first use's road ends here: complete its goal."
+COMPLETE_FIRST_USE: Final = "The first use's review is published. Complete its goal."
 """What the first use's last answer says while its goal stands open."""
 
 COMPLETE_DATE: Final = (
@@ -204,8 +209,8 @@ DAILY_OFF: Final = "committee.daily.off"
 """The person's daily no, worded from the message catalog."""
 DAILY_VIEW: Final = {
     False: "The committee is optional.",
-    True: "The person set the daily committee off: neither offer nor convene it; it convenes for "
-    "a date only when the person asks for it.",
+    True: "Daily committee is off and this date has no floor. Give the PM's view. The person "
+    "can ask to convene the committee for this date.",
 }
 """Added to the PM's view, by whether the person declined the daily committee."""
 

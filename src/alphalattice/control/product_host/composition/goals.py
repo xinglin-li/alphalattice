@@ -6,6 +6,7 @@ computes research.
 
 from __future__ import annotations
 
+import json
 from collections.abc import Callable, Mapping, Sequence
 from contextlib import ExitStack, suppress
 from dataclasses import dataclass, fields, replace
@@ -15,7 +16,7 @@ from functools import partial
 from pathlib import Path
 from secrets import token_hex
 from time import monotonic
-from typing import Any, Self
+from typing import TYPE_CHECKING, Any, Self
 from uuid import UUID, uuid5
 
 import yaml  # type: ignore[import-untyped]
@@ -38,9 +39,11 @@ from alphalattice.control.data_platform.data_decision_rule import attach as atta
 from alphalattice.control.product_host.composition.first_use_road import (
     daily_road,
     first_use_command,
+    first_use_update_road,
     undated,
 )
 from alphalattice.control.product_host.composition.goal_check import (
+    READING_GOAL_REFERENCE,
     first_use_answered,
     goal_schema,
     missing_items,
@@ -56,6 +59,7 @@ from alphalattice.control.product_host.composition.research_workspace import (
 from alphalattice.control.product_host.publication.goals import (
     GoalRefusal,
     GoalStore,
+    first_use_review_road,
     session_work_operation,
     sessions_of,
 )
@@ -78,6 +82,7 @@ from alphalattice.interface.local_application.failure_codes import (
 )
 from alphalattice.interface.local_application.goals import (
     FIRST_USE_ANALYST_BUNDLES,
+    FIRST_USE_ANALYST_MINUTES,
     FIRST_USE_HOURS,
     Goal,
     GoalAcceptedAnswerContext,
@@ -91,6 +96,7 @@ from alphalattice.interface.local_application.goals import (
     GoalSubmission,
     GoalTaskFact,
     declaration_hash,
+    one_answer_requests,
     opened_goal,
     relayed_decision,
     target_sessions,
@@ -101,8 +107,16 @@ from alphalattice.interface.local_application.portfolio_research import (
     PortfolioResearchOperationRequest,
     validate_request_document,
 )
-from alphalattice.interface.local_application.questions import ANALYST_READS_QUESTION
-from alphalattice.kernel.door import question_key
+from alphalattice.interface.local_application.questions import (
+    ANALYST_READS_QUESTION,
+    CODED_ONLY,
+    FIRST_USE_ANALYST_SCOPE,
+    AnalystReadLimit,
+    PersonConfirmation,
+    analyst_question_scope,
+    person_question,
+)
+from alphalattice.kernel.door import AnsweredQuestion, question_key
 from alphalattice.kernel.execution import EVENTS, EventDeadline
 from alphalattice.kernel.identity import is_blake3
 from alphalattice.protocols.actor_execution import ActorKind
@@ -525,6 +539,13 @@ _SESSION_GOAL_OPERATIONS = frozenset(
 write without its hash applies to the goal's current revision."""
 
 
+if TYPE_CHECKING:
+    from .roads import RoadLedger
+
+
+_FIRST_USE_REVIEW_PENDING = "goal.first_use_review_pending"
+
+
 class GoalApplication:
     """The goal ledger's owner: its operations, its record and its check (LAWS OP13)."""
 
@@ -538,11 +559,13 @@ class GoalApplication:
         *,
         workspace: Path,
         preparation_completed: Callable[[], bool] = lambda: False,
+        roads: Callable[[], RoadLedger] | None = None,
     ) -> None:
         """Bind the store, clock, owners' reader, Task facts; handoffs name `workspace`."""
         self.store, self.clock, self.read = store, clock, read
         self.admitted_at, self.task_facts = admitted_at, task_facts
         self.workspace, self.preparation_completed = workspace, preparation_completed
+        self.roads = roads
         self.profile: Callable[[Goal], dict[str, Any]] = lambda _: {
             "status": "REFUSED",
             "failure_code": "activity.storage_unavailable",
@@ -1086,20 +1109,23 @@ class GoalApplication:
                     and request.analyst_reads_mode in question["choices"]
                 )
 
+            opening_key = question_key(*parts, road=FIRST_USE_ANALYST_SCOPE)
             question_id = confirmation.question_id
+            question: dict[str, Any] | None = None
             if question_id is None:
-                question = self.store.decisions.pending_question(
-                    question_key(*parts), request.operation
-                )
-                if question is None or not fits(question):
-                    # A review's later offer stands beside the goal's own under its road's key.
-                    # Only the one its road still asks (`asks`, the road owner's) that the
-                    # answer fits is the person's word on it, as if named by its id; with two,
-                    # nothing names one road, and each review's own relay names its id.
+                opening = self.store.decisions.pending_question(opening_key, request.operation)
+                if opening is not None and fits(opening[1]):
+                    question = opening[1]
+                    road_binding["question_key"] = opening_key
+                else:
+                    # Keep the older unnamed road relay only when one live offer fits it.
+                    # A standalone offer also counts toward ambiguity, but needs its own ID.
                     def live(qid: str, asked: dict[str, Any]) -> bool:
-                        return asks is not None and asks(str(asked.get("road_id")), qid)
+                        if road := asked.get("road_id"):
+                            return asks is not None and asks(str(road), qid)
+                        return bool(asked.get("analyst_review"))
 
-                    pending = self.store.decisions.pending_road_questions
+                    pending = self.store.decisions.pending_review_questions
                     fitting = pending(
                         question_key(*parts),
                         "ANALYST_READS",
@@ -1112,6 +1138,8 @@ class GoalApplication:
                         raise AnalystOfferChanged()
                     if asked:
                         question_id, question = asked[0]
+                        if not question.get("road_id"):
+                            raise AnalystOfferChanged(question, question_id)
             if question_id is not None:
                 selected = self.store.decisions.question_by_id(
                     question_id, "ANALYST_READS", settled=False
@@ -1120,27 +1148,53 @@ class GoalApplication:
                     raise AnalystOfferChanged()
                 queued_key, question = selected
                 road = question.get("road_id")
-                if not road or queued_key != question_key(*parts, road=road):
+                scope = analyst_question_scope(question)
+                if queued_key != question_key(*parts, road=scope):
                     raise AnalystOfferChanged()
-                road_binding = {
-                    "road_id": road,
-                    "question_key": queued_key,
-                    "question_id": question_id,
-                }
+                road_binding = {"question_key": queued_key, "question_id": question_id}
+                if road:
+                    road_binding["road_id"] = road
             if question is None:
                 raise AnalystOfferChanged()
             if not fits(question):
                 raise AnalystOfferChanged(question, question_id)
+            if question.get("first_use_analyst_question"):
+                question = {**question, "analyst_review": f"first-use:{goal.goal_id}"}
+            if question.get("analyst_review"):
+                road_binding["analyst_question"] = question
+        claim = None
+        if confirmation.question_code is not None and confirmation.question_code != (
+            ANALYST_READS_QUESTION
+        ):
+            code, held_by = confirmation.question_code, session.session_id
+            claim = self._issued_question(
+                confirmation,
+                frozenset(
+                    question_key(code, asked_for, held_by) for asked_for in (str(goal.goal_id), "")
+                )
+                | self._completed_goal_key(confirmation.question_id, code, held_by),
+                decision,
+            )
+            road_binding = {"question_id": claim.question_id}
         if confirmation.nonce is not None:
             earlier = self.store.relay_nonce(confirmation.nonce)
             if earlier is None or earlier.get("decision_hash") != decision:
                 raise ValueError("person_confirmation.repeat_unknown")
         binding = [decision, confirmation.words, confirmation.question, confirmation.nonce]
-        if road_binding:
-            binding.append(str(road_binding["question_id"]))
+        if bound_id := road_binding.get("question_id") or road_binding.get("question_key"):
+            binding.append(str(bound_id))
         key = canonical_hash(binding)
+        words, shown = confirmation.question, confirmation.shown
+        if claim is not None:
+            # A coded question's record holds its registered words, and beside them the words
+            # the relay says were shown, however it was sent.
+            registered = person_question(str(confirmation.question_code))
+            if words not in (registered["words"], registered["words_zh"]):
+                shown = shown or words
+            words = registered["words"]
         record: dict[str, object] = {
-            "question": confirmation.question,
+            "question": words,
+            **({"shown": shown} if shown else {}),
             "words": confirmation.words,
             "decision_hash": decision,
             "repeat_of": confirmation.nonce,
@@ -1149,10 +1203,56 @@ class GoalApplication:
             "agent_session": session.session_id,
             "nonce": token_hex(16),
         }
-        used = self.store.reserve_relay(key, record, operation=request.operation)
+        used = self.store.reserve_relay(key, record, operation=request.operation, question=claim)
         if used is not None:
             raise ValueError(f"person_confirmation.already_used:{used['nonce']}")
         return {**record, "key": key, **road_binding}
+
+    def _completed_goal_key(
+        self, question_id: str | None, code: str, session: str
+    ) -> frozenset[str]:
+        """The key the first use's daily committee question was issued under in this session,
+        once that first use has completed: the person's answer, given after its report, sets
+        the workspace's own setting, never the closed goal, once. No other question outlives
+        its goal; an abandoned first use's stays withdrawn, and another session's or
+        workspace's is not this relay's."""
+        if code != CODED_ONLY["COMMITTEE_DAILY_SET"] or question_id is None:
+            return frozenset()
+        issued = self.store.decisions.issued_key(question_id)
+        try:
+            kind, asked_code, goal_id, asked_session = json.loads(issued or "[]")
+            head = self.store.head(UUID(goal_id))
+        except (TypeError, ValueError):  # unissued, or issued outside a goal or on a road
+            return frozenset()
+        if (kind, asked_code, asked_session) != ("question", code, session) or head is None:
+            return frozenset()
+        first_use = head.declaration.kind == "FIRST_USE" and head.state == "COMPLETE"
+        return frozenset({str(issued)}) if first_use else frozenset()
+
+    @staticmethod
+    def _issued_question(
+        confirmation: PersonConfirmation, keys: frozenset[str], decision: str
+    ) -> AnsweredQuestion:
+        """The claim a coded answer makes on the exact question the Host issued under its code for
+        this session, in its goal or outside any goal (`keys`), which the relay names by id;
+        `reserve_relay` admits it only
+        while that question is open, or, for an answer the Host offers as several requests
+        (`one_answer_requests`), once for each other request of the answer that settled it.
+
+        Raises:
+            ValueError: `person_confirmation.question_id_required`: the relay names no question.
+        """
+        if confirmation.question_id is None:
+            raise ValueError("person_confirmation.question_id_required")
+        one_answer = next(
+            (
+                requests
+                for requests in one_answer_requests().get(str(confirmation.question_code), ())
+                if decision in requests
+            ),
+            frozenset(),
+        )
+        return AnsweredQuestion(confirmation.question_id, decision, keys, one_answer)
 
     def attribute(
         self,
@@ -1516,19 +1616,18 @@ class GoalApplication:
         }
         if request.operation in readers:
             return readers[request.operation](goal)
-        if request.operation in {"GOAL_SHOW", "GOAL_EXPORT", "GOAL_REFERENCE"}:
+        if request.operation == "GOAL_SHOW":
+            view = self.completion_view(goal, caller)
+            assert view is not None
+            return view
+        if request.operation in {"GOAL_EXPORT", "GOAL_REFERENCE"}:
             with GoalReferenceReadScope() as scope:
                 if request.operation == "GOAL_REFERENCE":
                     reference_id = request.goal_reference_id
                     assert reference_id is not None
                     return self.reference_readback(goal, reference_id, caller, scope=scope)
                 body = self.readback(goal, caller, scope=scope)
-                if request.operation == "GOAL_EXPORT":
-                    return self.export(goal, body, caller, scope=scope)
-                if goal.state == "OPEN":
-                    offer_completion(goal, body, partial(self._resolve, caller=caller, scope=scope))
-                body["verification_counts"] = scope.counts()
-                return body
+                return self.export(goal, body, caller, scope=scope)
         if request.operation == "GOAL_CONTINUE":
             if not any(
                 str(request.task_id) == ref.request.get("task_id") for ref in goal.references
@@ -1612,6 +1711,7 @@ class GoalApplication:
         opener = session.model_dump(mode="json") if session else caller
         if request.goal_id is not None and self.store.head(request.goal_id) is None:
             raise ValueError("goal.id_is_the_hosts")  # a new goal's id is the Host's to mint
+        prefix = command_prefix()
         # One open at a time per store, from its id through its first revision: two threads
         # opening one declaration both find no index otherwise, and publish two goals.
         with self.store.lock:
@@ -1645,7 +1745,7 @@ class GoalApplication:
         result = {
             **answer,
             **bound,
-            "goal_prompt": goal_prompt(saved, self.workspace),
+            "goal_prompt": goal_prompt(saved, self.workspace, prefix),
             # The goal's commands take it from the session: no id, no hash.
             **(
                 {
@@ -1667,29 +1767,66 @@ class GoalApplication:
         if (declaration or {}).get("kind") != "FIRST_USE":
             return answer
         from .committee import committee_daily  # lazy: a first use's open
+        from .evidence_review_bundles import (  # lazy: first-use settings only
+            analyst_answer_scoped,
+            analyst_consent_changes,
+            analyst_consent_for,
+            analyst_reading_record,
+        )
 
-        kept = self._standing_analyst_reading()
+        asked_for = f"first-use:{answer['goal_id']}"
+        kept = analyst_consent_for(analyst_reading_record(self.workspace), asked_for)
+        opening = AnalystReadLimit(asked_for, FIRST_USE_ANALYST_BUNDLES, FIRST_USE_ANALYST_MINUTES)
         return opened_goal(
             answer,
             declaration,
             daily_answered=first_use_answered(self.workspace, self.clock),
-            analysts_answered=kept is not None and kept[1] >= FIRST_USE_ANALYST_BUNDLES,
+            analysts_answered=bool(
+                kept
+                and (
+                    kept["answered_for"] == FIRST_USE_ANALYST_BUNDLES
+                    and analyst_answer_scoped(kept, asked_for)
+                    if kept["mode"] == "IN_SESSION"
+                    else not analyst_consent_changes(kept, opening)
+                )
+            ),
             committee_answered=committee_daily(self.workspace) is not None,
         )
 
-    def first_use_analyst_reading(self, goal_id: UUID) -> tuple[str, int] | None:
-        """A held first-use road can use the answer to the opening's full-scope question."""
+    def first_use_analyst_reading(
+        self, goal_id: UUID, road_id: str, question: dict[str, Any]
+    ) -> tuple[str, int] | None:
+        """Use the first-use answer when it covers the prepared road's offer."""
+        from .evidence_review_bundles import (  # lazy: a first-use road awaiting consent
+            analyst_answer_scoped,
+            analyst_consent_changes,
+            analyst_consent_for,
+            analyst_reading_record,
+        )
+
         goal = self.store.head(goal_id)
-        if goal is None or goal.declaration.kind != "FIRST_USE":
+        if (
+            goal is None
+            or goal.declaration.kind != "FIRST_USE"
+            or first_use_review_road(self.store.attributed(goal_id)) != road_id
+        ):
             return None
-        kept = self._standing_analyst_reading()
-        return kept if kept is not None and kept[1] == FIRST_USE_ANALYST_BUNDLES else None
-
-    def _standing_analyst_reading(self) -> tuple[str, int] | None:
-        """The Analyst setting owner reads the person's recorded choice."""
-        from .evidence_review_bundles import analyst_reads  # lazy: the first-use reading choice
-
-        return analyst_reads(self.workspace)
+        scope = f"first-use:{goal_id}"
+        kept = analyst_consent_for(analyst_reading_record(self.workspace), scope)
+        if not kept:
+            return None
+        mode, count = kept["mode"], kept["answered_for"]
+        if mode == "IN_SESSION":
+            scoped = analyst_answer_scoped(kept, scope)
+            return (mode, count) if scoped and count == FIRST_USE_ANALYST_BUNDLES else None
+        if question.get("analyst_review") != f"road:{road_id}":
+            return None
+        # The first use's own road is the review its opening answer was given for.
+        offered = replace(AnalystReadLimit.from_question(question), review=scope)
+        changes = analyst_consent_changes(kept, offered)
+        if not changes:
+            return mode, count
+        return None
 
     def _bind(self, goal: Goal, session: GoalSession | None) -> dict[str, Any]:
         if session is None:
@@ -1759,6 +1896,71 @@ class GoalApplication:
             }
         return answer
 
+    def _review_completion_hold(self, goal: Goal, task: str | None = None) -> dict[str, Any] | None:
+        if goal.declaration.kind != "FIRST_USE":
+            return None
+        road = (
+            None
+            if self.roads is None
+            else first_use_update_road(self.store, goal, self.roads, task)
+        )
+        if road is not None and road.review_published:
+            offered = road.committee_request
+            if offered is None:
+                return None
+            from .committee import published_floor  # lazy: the first-use committee owner
+
+            publication = road.update_publication_hash
+            floor = (
+                published_floor(self.store, offered["update_task_id"], publication)
+                if publication is not None
+                else None
+            )
+            if floor is not None and floor.stage(self.clock()) == "CLOSED":
+                return None
+            code = "goal.first_use_committee_pending"
+            return {
+                "failure_code": code,
+                "detail": worded(code),
+                "next_action": "CONVENE_THE_COMMITTEE",
+                "next_requests": {"committee": offered},
+            }
+        hold: dict[str, Any] = {
+            "failure_code": _FIRST_USE_REVIEW_PENDING,
+            "detail": worded(_FIRST_USE_REVIEW_PENDING),
+            "next_action": "CONTINUE_FIRST_USE",
+        }
+        if road is not None and road.ended is None:
+            hold.update(next_action="RUN_THE_ROAD", next_requests={"review": road.run_request()})
+        return hold
+
+    def first_use_ready_to_complete(self) -> Goal | None:
+        """The first-use Goal, once its review and any offered committee are complete."""
+        goal = self.first_use()
+        if goal is not None and goal.state == "OPEN" and self._review_completion_hold(goal) is None:
+            return goal
+        return None
+
+    def completion_view(
+        self, goal: Goal, caller: str, *, delivery_task: str | None = None
+    ) -> dict[str, Any] | None:
+        """Read an offer, or withhold it from an ineligible delivery."""
+        hold = self._review_completion_hold(goal, delivery_task) if goal.state == "OPEN" else None
+        if delivery_task is not None and hold is not None:
+            return None
+        with GoalReferenceReadScope() as scope:
+            body = self.readback(goal, caller, scope=scope)
+            if goal.state == "OPEN":
+                if hold is None:
+                    if goal.declaration.kind == "FIRST_USE":
+                        body["next_requests"]["submit"] = self._submit_request(goal)
+                    offer_completion(goal, body, partial(self._resolve, caller=caller, scope=scope))
+                else:
+                    body.update(detail=hold["detail"], next_action=hold["next_action"])
+                    body["next_requests"].update(hold.get("next_requests", {}))
+            body["verification_counts"] = scope.counts()
+            return body
+
     def _submit(self, request: PortfolioResearchOperationRequest, caller: str) -> dict[str, Any]:
         """Seal once; a failed render still discloses the completed record."""
         assert request.goal_submission is not None
@@ -1767,6 +1969,8 @@ class GoalApplication:
             raise ValueError("goal.revision_conflict_read_latest")
         if goal.state != "OPEN":
             raise ValueError("goal.closed_open_a_follow_up")
+        if hold := self._review_completion_hold(goal):
+            return {"status": "REFUSED", **self._identity_of(goal), **hold}
         submission = GoalSubmission.model_validate(request.goal_submission)
         clash = self._reference_clash(goal, submission)
         if clash is not None:
@@ -2029,6 +2233,7 @@ class GoalApplication:
                 request.update_publication_hash and request.position_basis
             ):
                 raise ValueError("goal.exact_review_required")
+        reading = READING_GOAL_REFERENCE.set(True)
         try:
             body = (
                 self.read(request, caller)
@@ -2047,6 +2252,8 @@ class GoalApplication:
                 "status": "REFUSED",
                 **located_failure(error, "goal.refused"),
             }
+        finally:
+            READING_GOAL_REFERENCE.reset(reading)
         if body.get("status") == "REFUSED" or body.get("refused"):
             if (
                 operation in {"COMPARE", "EXPERIMENT_COMPARE", "EXPERIMENT_ALPHA_COMPARE"}
@@ -2238,33 +2445,29 @@ class GoalApplication:
         }
         if goal.state != "OPEN":
             return base
-        # A first use keeps the person's sentence: nothing revises it.
-        revise = (
-            {}
-            if goal.declaration.kind == "FIRST_USE"
-            else {
-                "revise": {
-                    "operation": "GOAL_REVISE",
-                    **identity,
-                    "goal_hash": goal.goal_hash,
-                    "goal_declaration": None,
-                    "change_reason": None,
-                }
-            }
-        )
+        base["take"] = {"operation": "GOAL_TAKE", **identity}
+        # First use keeps the person's sentence and offers submission from its verified read.
+        if goal.declaration.kind == "FIRST_USE":
+            return base
         return {
             **base,
-            "take": {"operation": "GOAL_TAKE", **identity},
-            "submit": {
-                "operation": "GOAL_SUBMIT",
+            "submit": GoalApplication._submit_request(goal),
+            "revise": {
+                "operation": "GOAL_REVISE",
                 **identity,
                 "goal_hash": goal.goal_hash,
-                # Each open field is None, a choice the client leaves to its reader; the
-                # goal and its revision stay bound. `goal show --save-declaration`
-                # writes the completion, and the declaration reads in `show`.
-                "goal_submission": None,
+                "goal_declaration": None,
+                "change_reason": None,
             },
-            **revise,
+        }
+
+    @staticmethod
+    def _submit_request(goal: Goal) -> dict[str, Any]:
+        return {
+            "operation": "GOAL_SUBMIT",
+            "goal_id": str(goal.goal_id),
+            "goal_hash": goal.goal_hash,
+            "goal_submission": None,
         }
 
     def _saved(
@@ -2629,7 +2832,7 @@ class GoalApplication:
         }
 
 
-def goal_prompt(goal: Goal, workspace: Path) -> str:
+def goal_prompt(goal: Goal, workspace: Path, prefix: tuple[str, ...]) -> str:
     """The `/goal ` prompt that hands a goal to Claude or Codex, at most 4,000 characters.
 
     Its commands name the goal's workspace, which every command requires, quoted for the shell
@@ -2637,7 +2840,7 @@ def goal_prompt(goal: Goal, workspace: Path) -> str:
     """
 
     def command(*parts: str) -> str:
-        return join([*command_prefix(), "--workspace", str(workspace), *parts], shell())
+        return join([*prefix, "--workspace", str(workspace), *parts], shell())
 
     criteria = "; ".join(f"{c.criterion_id}: {c.text}" for c in goal.declaration.criteria)
     goal_id = str(goal.goal_id)

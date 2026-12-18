@@ -235,6 +235,9 @@ class EvidenceCroProjector:
                     committee_context=cast(
                         dict[str, object] | None, read_context.get("committee_context")
                     ),
+                    holdings=cast(
+                        list[dict[str, object]] | None, read_context.get("largest_holdings")
+                    ),
                 ),
             )
             # The older dossier did not seal the detailed position breakdown.

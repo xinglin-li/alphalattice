@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Iterable, Mapping
+from dataclasses import dataclass
 from datetime import datetime
 from functools import cache
 from pathlib import Path
@@ -12,6 +13,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
 from alphalattice.capabilities.domain_contracts.project_layout import runtime_json
+from alphalattice.interface.local_application.message_catalog import catalog_words
 from alphalattice.kernel.identity import BLAKE3_PATTERN, is_blake3
 
 
@@ -42,12 +44,86 @@ def person_question(code: str, *, operation: str | None = None) -> dict[str, Any
     }
 
 
+def offered_question(question: Mapping[str, Any], question_id: str) -> dict[str, Any]:
+    """An offered question with the id the Host issued it under, which its own directions give
+    for the relay (`--question-id`), in each language."""
+    named = catalog_words()["person_question.named_by_id"]
+    return {
+        **question,
+        "question_id": question_id,
+        "way_on": {
+            language: (" " if language == "en" else "").join(
+                (text, named[language].format(question_id=question_id))
+            )
+            for language, text in question["way_on"].items()
+        },
+    }
+
+
 NETWORK_QUESTION = "network.workspace_access"
 """The person's question for network access outside a delegation: put by every network stop and by
 an update plan whose provider work the workspace's network does not admit."""
 ANALYST_READS_QUESTION = "review.analyst_reads"
 ANALYST_SESSION_BYTES = 300_000
 """Maximum combined Analyst bundle bytes for a lead reading in its own session."""
+FIRST_USE_ANALYST_SCOPE = "first-use"
+
+
+def analyst_question_scope(question: Mapping[str, Any]) -> str | None:
+    """The issued opening, road, or standalone collection under this session's question key."""
+    if question.get("first_use_analyst_question"):
+        return FIRST_USE_ANALYST_SCOPE
+    scope = question.get("road_id") or question.get("analyst_review")
+    return scope if isinstance(scope, str) and scope else None
+
+
+def analyst_subagent_minutes(bundle_bytes: int) -> int:
+    """Estimate elapsed reading time with up to three Analyst subagents."""
+    return max(1, (bundle_bytes + 349_999) // 350_000)
+
+
+@dataclass(frozen=True, slots=True)
+class AnalystReadLimit:
+    """The review, bundle count and estimated subagent minutes shown in one issued question."""
+
+    review: str
+    bundles: int
+    minutes: int | None
+    standing: bool = False
+    """The question said its answer stands for later reviews in the workspace within its limits."""
+
+    @classmethod
+    def from_question(cls, question: Mapping[str, Any]) -> AnalystReadLimit:
+        """Read the limits carried by the Host's issued question."""
+        return cls(
+            question["analyst_review"],
+            question["analyst_reads_bundles"],
+            question.get("analyst_reads_estimated_minutes"),
+            question.get("analyst_reads_standing") is True,
+        )
+
+    def exceeded_by(self, offered: AnalystReadLimit) -> tuple[str, ...]:
+        """Name each limit a later offer exceeds. Within its own review, an answer covers a
+        refinement inside both limits; an answer standing for the workspace covers another
+        review's offer only with both reading times measured and inside its own."""
+        reused = self.review != offered.review
+        return tuple(
+            label
+            for label, exceeded in (
+                ("bundle count", offered.bundles > self.bundles),
+                (
+                    "estimated reading time",
+                    (offered.minutes is None and (reused or self.minutes is not None))
+                    or (
+                        offered.minutes is not None
+                        and (self.minutes is None or offered.minutes > self.minutes)
+                    ),
+                ),
+            )
+            if exceeded
+        )
+
+
 CODED_ONLY = {"COMMITTEE_DAILY_SET": "committee.daily", "ANALYST_READS_SET": ANALYST_READS_QUESTION}
 """Operations whose one question is a registered one: an uncoded relay of it can only be a
 retyped question, so it is refused with the code that carries the words."""
@@ -71,17 +147,19 @@ def network_question(workspace: Path | None, now: datetime | None) -> list[dict[
 
 
 def relayed_question(operation: str, code: str | None, asked: str | None) -> tuple[str, str | None]:
-    """The question a relay names: the registered words when a code names them, never a paraphrase.
+    """The question a relay names: the registered words when a code names them.
 
-    With a code its words are taken (or checked, when the agent typed them too); without one, an
-    operation that only questions asked as written decide takes their words alone, so a retyped
-    question (`CODED_ONLY`) is refused by name with the code that carries the words; an uncoded
-    relay of any other operation keeps its own one-line question. For the sized Analyst
+    With a code its registered words are the question, whatever the agent typed: what the agent
+    says it showed the person is kept beside them (`PersonConfirmation.shown`), and the Host
+    admits the answer only against the open question it issued under that code. Without a
+    code, an operation that only questions asked as written decide takes their words alone, so a
+    retyped question (`CODED_ONLY`) is refused by name with the code that carries the words; an
+    uncoded relay of any other operation keeps its own one-line question. For the sized Analyst
     question the relay carries the displayed line, which the Host checks against its pending offer.
 
     Raises:
         ValueError: `person_confirmation.question_unknown`, `.question_mismatch`,
-            `.question_words_differ` or `.question_code_required:<code>`.
+            `.question_missing` or `.question_code_required:<code>`.
     """
     if code is not None:
         question = person_question(code, operation=operation)
@@ -90,9 +168,7 @@ def relayed_question(operation: str, code: str | None, asked: str | None) -> tup
             if asked is None:
                 raise ValueError("person_confirmation.question_missing")
             return asked, code
-        if asked is not None and asked not in (question["words"], question["words_zh"]):
-            raise ValueError("person_confirmation.question_words_differ")
-        return asked or question["words"], code
+        return question["words"], code
     if asked is None:
         raise ValueError("person_confirmation.question_missing")
     if (only := CODED_ONLY.get(operation)) is not None:
@@ -269,4 +345,7 @@ class PersonConfirmation(BaseModel):  # type: ignore[misc]
     question_id: str | None = Field(
         default=None, pattern=r"^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$"
     )
-    """The exact question a held road offered."""
+    """The exact question the Host offered: a held road's, or a coded question's own id."""
+    shown: str | None = Field(default=None, min_length=1, max_length=600)
+    """Beside a registered code, the words the agent says it showed the person, as it gave
+    them; `question` then holds the registered words."""

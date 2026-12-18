@@ -81,6 +81,8 @@ def test_another_reader_reuses_the_encoded_chunks(
 
     monkeypatch.setattr(model_store, "default_store_root", lambda: tmp_path / "models")
     monkeypatch.setattr(model_store, "verify_directory", lambda _directory, _pack: None)
+    for pack in model_store.RETRIEVAL_STORE_PACKS:  # installed in shape; the stub verifies it
+        model_store.pack_directory(tmp_path / "models", pack).mkdir(parents=True)
     monkeypatch.setattr(encoders, "StaticEncoder", Encoder)
     monkeypatch.setattr(encoders, "Reranker", lambda _pack: None)
     monkeypatch.setattr(recall, "PRECISION", precision)

@@ -356,6 +356,11 @@ REGISTER: dict[tuple[str, str, str], str] = {
     ): "started and unended: the one active Task; a queued one is not started",
     (
         "control/task_control/registry.py",
+        "DuckDbTaskControlRegistry.pending_task_for_kind.select",
+        "QUEUED,RUNNING",
+    ): "the producer can still publish readiness; prefer running work to the earliest queued work",
+    (
+        "control/task_control/registry.py",
         "DuckDbTaskControlRegistry.publication_cancelled",
         "CANCELLED,CANCEL_REQUESTED",
     ): "an accepted or completed cancellation refuses artifact publication",

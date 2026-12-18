@@ -2390,6 +2390,11 @@
 "count": 1,
 "description": "The largest explicit processor budget the workspace setting admits."
 },
+"src/alphalattice/investment/portfolio_strategy_lab/reporting/liquidity.py::LIQUIDITY_PARTICIPATION::0.2": {
+"class": "METHOD",
+"count": 1,
+"description": "Liquidation time at 20% of causal daily dollar volume follows pyfolio's capacity measure."
+},
 "src/alphalattice/evidence/alternative_evidence/runtime/execution.py::_last::16384": {
 "class": "METHOD",
 "count": 1
@@ -4725,10 +4730,10 @@
 "class": "LIMIT",
 "count": 1
 },
-"src/alphalattice/foundation/market_data_ops/runtime/universe_maintenance.py::apply_at::2": {
+"src/alphalattice/foundation/market_data_ops/runtime/universe_maintenance.py::chunk_apply_at::2": {
 "class": "METHOD",
 "count": 1,
-"description": "Start applying after half the retained fetch chunk arrives so writes can overlap its remaining fetches."
+"description": "A network fetch chunk starts applying after half arrives so writes overlap its remaining fetches."
 },
 "src/alphalattice/foundation/market_data_ops/runtime/universe_onboarding.py::__post_init__::3": {
 "class": "METHOD",
@@ -13020,6 +13025,11 @@
 "count": 1,
 "description": "The power that squares each deviation from the mean, the second moment used in layer normalization's variance."
 },
+"src/alphalattice/foundation/data_layer/experiences.py::RENDERER_VERSION::2": {
+"class": "METHOD",
+"count": 1,
+"description": "The renderer's release: its second marks each lesson cited or uncited and shows a cited lesson beside its facts."
+},
 "src/alphalattice/foundation/data_layer/experiences.py::PLACES::16": {
 "class": "LIMIT",
 "count": 1,
@@ -13039,6 +13049,11 @@
 "class": "METHOD",
 "count": 1,
 "description": "Divides a note's microsecond time by one million to read the instant the note is known at."
+},
+"src/alphalattice/foundation/data_layer/experiences.py::when::1000000.0": {
+"class": "METHOD",
+"count": 1,
+"description": "Divides a cited fact's microsecond time by one million to read the instant it happened."
 },
 "src/alphalattice/foundation/data_layer/experiences.py::z::1e-12": {
 "class": "METHOD",
@@ -13084,6 +13099,16 @@
 "class": "METHOD",
 "count": 1,
 "description": "A stored file's name is a valid digest only at 64 lowercase hex characters, the length of a SHA-256 digest."
+},
+"src/alphalattice/foundation/data_layer/history_forward_record.py::SCORED_COST_BPS::5": {
+"class": "METHOD",
+"count": 1,
+"description": "The per-side cost lane, in basis points, a research book's outcome score carries; its outcome keeps every lane."
+},
+"src/alphalattice/foundation/data_layer/reading.py::YEAR_SESSIONS::252": {
+"class": "METHOD",
+"count": 1,
+"description": "The trading sessions in a year: a forward record's period held a year or more is annualized over them."
 },
 "src/alphalattice/foundation/data_layer/history_runtime.py::CALLS_KEPT::1024": {
 "class": "LIMIT",
@@ -13330,6 +13355,11 @@
 "count": 1,
 "description": "The artifact.produced version from which a stored profile's optional machine text is read as its JSON shape."
 },
+"src/alphalattice/foundation/data_layer/project.py::ROAD_ANSWER_TEXT_VERSION::2": {
+"class": "METHOD",
+"count": 1,
+"description": "The road.answer version from which a stored road answer's optional machine text is read as the answer its thread accepted."
+},
 "src/alphalattice/foundation/data_layer/project.py::_EPOCH::1970": {
 "class": "METHOD",
 "count": 1,
@@ -13490,10 +13520,30 @@
 "count": 1,
 "description": "The seconds to wait for the reader to end, and again for it to be killed, before giving up."
 },
+"src/alphalattice/foundation/data_layer/recall.py::CANDIDATES::20": {
+"class": "LIMIT",
+"count": 1,
+"description": "The fused order's best chunks the memory score ranks, which is also the most one recall may return."
+},
 "src/alphalattice/foundation/data_layer/recall.py::CAPACITY::512": {
 "class": "LIMIT",
 "count": 1,
 "description": "The most characters one retrieval chunk holds, using the splitter's own measure, so chunks never overlap."
+},
+"src/alphalattice/foundation/data_layer/recall.py::DECAY::0.995": {
+"class": "METHOD",
+"count": 1,
+"description": "Recency's factor per hour from an experience's known time to the cutoff, the Generative Agents memory score's decay."
+},
+"src/alphalattice/foundation/data_layer/recall.py::HOUR_US::3600000000": {
+"class": "METHOD",
+"count": 1,
+"description": "Microseconds in an hour, the unit recency decays over."
+},
+"src/alphalattice/foundation/data_layer/recall.py::VERDICT_WEIGHT::2.0": {
+"class": "METHOD",
+"count": 1,
+"description": "A failure note's importance in recall, above a success's 1 and an inconclusive note's 0: it keeps a mistake from repeating."
 },
 "src/alphalattice/foundation/data_layer/recall.py::_hold::512": {
 "class": "METHOD",

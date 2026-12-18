@@ -20,7 +20,9 @@ from typing import TYPE_CHECKING, Any, Final, NamedTuple
 import numpy as np
 from numpy.typing import NDArray
 
-from alphalattice.capabilities.alpha_modeling.contracts import alpha_model_array_content_hash
+from alphalattice.capabilities.alpha_modeling.contracts import (
+    alpha_model_array_content_hashes,
+)
 from alphalattice.capabilities.data.calendar import CalendarSchedule, load_calendar_schedule
 from alphalattice.capabilities.domain_contracts.environment import file_trust
 from alphalattice.capabilities.domain_contracts.host_stop import checkpoint
@@ -1704,8 +1706,13 @@ def _read_workspace_component_inputs(
                             listings,
                             tuple(spec.factor_id for spec in specifications),
                             tuple(
-                                (field, alpha_model_array_content_hash(frame_columns[field]))
-                                for field in fields
+                                zip(
+                                    fields,
+                                    alpha_model_array_content_hashes(
+                                        tuple(frame_columns[field] for field in fields)
+                                    ),
+                                    strict=True,
+                                )
                             ),
                         ),
                         freeze_extensions,

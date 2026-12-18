@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from contextlib import nullcontext, suppress
 from dataclasses import fields, replace
 from functools import partial
@@ -111,9 +111,13 @@ from alphalattice.interface.local_application.portfolio_research import (
 )
 from alphalattice.interface.local_application.questions import (
     ANALYST_READS_QUESTION,
+    AnalystReadLimit,
+    PersonConfirmation,
+    analyst_question_scope,
     asked_questions,
+    offered_question,
 )
-from alphalattice.kernel.door import DoorRefusal, question_key
+from alphalattice.kernel.door import AnsweredQuestion, DoorRefusal, question_key
 from alphalattice.protocols.actor_execution.answers import (
     AgentRun,
 )
@@ -171,7 +175,6 @@ class PortfolioOperationsDispatch(_PortfolioOperationsCore):
         # Interactive CLI and loopback requests can ask without an agent session.
         attended = caller != "SERVICE_AUTOMATION"
         queued: list[tuple[str, dict[str, Any], str | None]] = []
-        roads: list[tuple[str | None, dict[str, Any]]] = []
         for question in asked_questions(request.operation, proposed):
             road_id = None
             if question["code"] == ANALYST_READS_QUESTION:
@@ -183,20 +186,18 @@ class PortfolioOperationsDispatch(_PortfolioOperationsCore):
             attributed = answer.get("attributed_goal_id") or (
                 answer.get("goal_id") if request.operation == "GOAL_OPEN" else None
             )
+            kept = {**question, "road_id": road_id} if road_id else question
             key = question_key(
                 question["code"],
                 str(attributed) if attributed else (provenance.goal_id or "") if provenance else "",
                 (provenance.session or "") if provenance else "",
-                road=road_id,
+                road=analyst_question_scope(kept),
             )
-            # Who reads is the ANALYST_READS question wherever it is asked, a goal's opening
-            # included, so a review's later offer replaces it under its own key.
+            # The opening and the sized offer answer the same operation, under separate keys.
             operation = (
                 "ANALYST_READS" if question["code"] == ANALYST_READS_QUESTION else request.operation
             )
-            kept = {**question, "road_id": road_id} if road_id else question
             queued.append((operation, kept, key))
-            roads.append((road_id, question))
         if not queued:
             return answer
         try:  # one request's questions, in one write
@@ -207,15 +208,31 @@ class PortfolioOperationsDispatch(_PortfolioOperationsCore):
             if refusal_code(answer) is None:
                 raise
             return answer
-        for (road_id, question), decision in zip(roads, offered, strict=True):
-            if road_id:
+        for (_, question, _), decision in zip(queued, offered, strict=True):
+            if question["code"] == ANALYST_READS_QUESTION and not question.get(
+                "first_use_analyst_question"
+            ):
                 from .evidence_review_bundles import analyst_reads_offer  # lazy: a review offer
 
                 return {
                     **answer,
                     **analyst_reads_offer({**question, "question_id": str(decision.id)}),
                 }
-        return answer
+        # The opening's relay names the issued question even if a sized offer appears later.
+        issued = {
+            question["code"]: str(d.id) for (_, question, _), d in zip(queued, offered, strict=True)
+        }
+        if not issued or not isinstance(proposed, list):
+            return answer
+        return {
+            **answer,
+            "person_questions": [
+                offered_question(item, issued[item["code"]])
+                if isinstance(item, dict) and item.get("code") in issued
+                else item
+                for item in proposed
+            ],
+        }
 
     def _execute_request(
         self,
@@ -302,12 +319,18 @@ class PortfolioOperationsDispatch(_PortfolioOperationsCore):
                 self._name_goal(provenance, held)
             return answered
         delegation = None if relayed else self.goals.delegation(goal, request.operation, caller)
+        analyst_question = relayed.get("analyst_question") if relayed else None
         scope = REQUEST_PROVENANCE.set(
             replace(
                 provenance or RequestProvenance(),
                 goal_id=str(goal.goal_id),
                 delegation=delegation,
                 relayed=relayed is not None,
+                analyst_read_limit=(
+                    AnalystReadLimit.from_question(analyst_question)
+                    if isinstance(analyst_question, Mapping)
+                    else None
+                ),
             )
         )
         body: dict[str, object] = {"refused": "person_confirmation.refused"}
@@ -336,8 +359,8 @@ class PortfolioOperationsDispatch(_PortfolioOperationsCore):
                     relayed is not None
                     and refusal_code(body) is None
                     and confirmation is not None
-                    and confirmation.question_code is not None
-                ):
+                    and confirmation.question_code == ANALYST_READS_QUESTION
+                ):  # a coded question's relay was settled where it was admitted (`reserve_relay`)
                     assert provenance is not None
                     key = relayed.get("question_key") or question_key(
                         confirmation.question_code, str(goal.goal_id), provenance.session or ""
@@ -370,8 +393,8 @@ class PortfolioOperationsDispatch(_PortfolioOperationsCore):
         finally:
             REQUEST_PROVENANCE.reset(scope)
             if relayed is not None and refusal_code(body) is not None:
-                # A refused decision did not use the person's yes.
-                self.goals.store.release_relay(str(relayed["key"]))
+                # A refused decision did not use the person's yes, nor settle its question.
+                self.goals.store.release_relay(str(relayed["key"]), _claimed(relayed, confirmation))
         self._observe(
             lambda: self.goals.attribute(
                 goal, request, body, provenance, delegation=delegation, relayed=relayed
@@ -736,13 +759,17 @@ class PortfolioOperationsDispatch(_PortfolioOperationsCore):
             assert request.network_enabled is not None
             # A first-use goal's step holds only until its delegation ends (OP19).
             delegated = self._delegating_goal()
-            return set_workspace_network(
+            answer = set_workspace_network(
                 **self._network(),
                 enabled=request.network_enabled,
                 delegation=None if delegated is None else f"first-use-goal:{delegated.goal_id}",
                 until=None if delegated is None else self.goals.delegation_ends(delegated),
                 **self._relay(request.person_confirmation),
             ).body()
+            if delegated is not None and request.network_enabled:
+                # Recall's models, fetched beside the data preparation, never on its path.
+                self.start_first_use_packs(delegated.goal_id)
+            return answer
         if request.operation == "EVIDENCE_CONSENT":
             return self._evidence_consent(evidence_source_consent(self.workspace_session.workspace))
         if request.operation == "EVIDENCE_INSTALL":
@@ -785,6 +812,19 @@ class PortfolioOperationsDispatch(_PortfolioOperationsCore):
             )
 
             try:
+                if request.history_as_of is not None:  # a date's read: no listing beside it
+                    listed = (
+                        request.history_limit,
+                        request.history_cursor,
+                        request.history_entry_id,
+                        request.history_kind,
+                        request.strategy_package_id,
+                        request.research_input_id,
+                        request.input_binding_hash,
+                    )
+                    if any(value is not None for value in listed):
+                        raise ValueError("research_history.as_of_takes_no_filters")
+                    return ResearchHistory.as_of(request.history_as_of)
                 answer = ResearchHistory(
                     self.workspace_session,
                     lambda: self.experiments,
@@ -897,3 +937,18 @@ class PortfolioOperationsDispatch(_PortfolioOperationsCore):
             {"host": provenance.vendor, "session_id": provenance.session, "basis": "NOT_OBSERVED"}
         )
         return run
+
+
+def _claimed(
+    relayed: Mapping[str, object], confirmation: PersonConfirmation | None
+) -> AnsweredQuestion | None:
+    """The catalog question a coded relay settled when it was admitted; who reads and a road's
+    question settle after their decision instead."""
+    if (
+        confirmation is None
+        or confirmation.question_code in (None, ANALYST_READS_QUESTION)
+        or relayed.get("road_id")
+        or not relayed.get("question_id")
+    ):
+        return None
+    return AnsweredQuestion(str(relayed["question_id"]), str(relayed["decision_hash"]))

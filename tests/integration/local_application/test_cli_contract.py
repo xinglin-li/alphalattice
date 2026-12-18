@@ -41,6 +41,7 @@ from alphalattice.interface.local_application.cli_contract import (
     DECLARATION_OPERATION_EXCEPTIONS,
     MAXIMUM_REQUEST_BODY_BYTES,
     client_refusal,
+    command,
     command_table,
     entry,
     envelope,
@@ -105,10 +106,10 @@ def test_a_question_code_is_optional_and_cannot_expand_a_relayed_decision() -> N
     assert relayed_decision(request, legacy) == legacy.decision_hash
     from alphalattice.interface.local_application.goals import DAILY_NETWORK_ASK
 
-    with pytest.raises(ValueError, match=r"person_confirmation\.question_words_differ"):
-        relayed_decision(
-            request, legacy.model_copy(update={"question_code": "network.daily_updates"})
-        )
+    # Beside a code, other words are what the agent showed: the decision stands, and the Host
+    # records them beside the registered words.
+    shown = legacy.model_copy(update={"question_code": "network.daily_updates"})
+    assert relayed_decision(request, shown) == legacy.decision_hash
     coded = legacy.model_copy(
         update={"question_code": "network.daily_updates", "question": DAILY_NETWORK_ASK}
     )
@@ -830,6 +831,12 @@ def test_an_unknown_operation_is_answered_with_the_nearest_names(
         answer = json.loads(capsys.readouterr().out)
         tail = ["request", "--file", "-", "--output", str(tmp_path / "answer-1.json")]
         assert answer["next_commands"]["correct"].endswith(join(tail, shell())), answer
+        # regression (a lead's Daily): an offered request piped under the summary view named no
+        # --output, so the lead's next step was this refusal; it is offered corrected.
+        run = {"operation": "RUN", "spec": {"strategy_package_id": "P", "weight_rule": "ew"}}
+        prefix = ("alphalattice", "--workspace", str(tmp_path), "--view", "summary")
+        offered = str(command(run, prefix=prefix, quoting="powershell"))
+        assert offered.endswith(f"{join(tail, 'powershell')}; }}"), offered
         return
     if form == "duplicate":
         from alphalattice.interface.local_application.cli_profile import LocalCommand, compose
@@ -1286,6 +1293,9 @@ def test_every_field_schema_prints_is_described() -> None:
             if not spec.get("description")
         ]
         answer = shown["answer_schema"] or {}
+        if operation in {"DATA_UPDATE_PLAN", "RESEARCH_UPDATE_PLAN"}:
+            access = answer["properties"]["source_access"]["description"]
+            assert "WORKSPACE_NETWORK_ADMITTED" in access and "EXPLICIT_NETWORK_REQUIRED" in access
         for part in (answer, *answer.get("$defs", {}).values()):
             bare += [
                 f"{operation} answer {part.get('title')}.{name}"
@@ -2099,6 +2109,7 @@ def test_a_book_review_follows_the_real_book_and_stops_where_evidence_needs_its_
     package = LocalResearchClient(live.workspace).request({"operation": "CONTROLS"})[
         "strategy_package_id"
     ]
+    analysts = live.workspace / "output" / "analysts"  # a road's folders are its workspace's
     code, answer, _ = _cli(
         live.workspace,
         "strategy-book",
@@ -2106,7 +2117,7 @@ def test_a_book_review_follows_the_real_book_and_stops_where_evidence_needs_its_
         "--package",
         package,
         "--dir",
-        str(tmp_path / "analysts"),
+        str(analysts),
         "--max-wait",
         "100",
     )
@@ -2119,7 +2130,7 @@ def test_a_book_review_follows_the_real_book_and_stops_where_evidence_needs_its_
     assert data["next_action"] == "SELECT_A_BOOK_AND_ADMIT_ITS_LOCAL_EVIDENCE_PACKAGE"
     assert data["next_requests"]["workspace"]["operation"] == "WORKSPACE_SHOW"
     assert data["next_requests"]["run"]["road_id"] == data["road_id"]
-    assert not (tmp_path / "analysts").exists()
+    assert not analysts.exists()
 
 
 def test_a_command_schema_names_both_admitted_declaration_forms(

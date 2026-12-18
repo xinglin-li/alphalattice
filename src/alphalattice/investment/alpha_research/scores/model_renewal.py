@@ -39,12 +39,14 @@ from alphalattice.capabilities.alpha_modeling.contracts import (
     BoundAlphaModelFitInput,
     BoundAlphaTrainingInput,
     alpha_model_array_content_hash,
+    alpha_model_array_content_hashes,
 )
 from alphalattice.capabilities.alpha_modeling.extension import ALPHA_MODELS
 from alphalattice.capabilities.alpha_modeling.runtime.service import (
     AlphaModelFitExecutionResult,
     AlphaModelRuntimeService,
 )
+from alphalattice.capabilities.domain_contracts.bounded_memo import stage_canonical_digest
 from alphalattice.capabilities.domain_contracts.host_stop import checkpoint, stop_requested
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
 from alphalattice.capabilities.domain_contracts.spans import span, spanned
@@ -365,6 +367,10 @@ def resolve_panel_training_support(
         training.sector_context_values,
         training.market_context_values,
     )
+    # Each distinct content is hashed once: two arrays of a view can hold equal bytes.
+    hashes = alpha_model_array_content_hashes(
+        arrays if training.reference_eligible is None else (*arrays, training.reference_eligible)
+    )
     preflight, common_rows = verified_request_value(
         (
             "common-panel-training-support",
@@ -378,12 +384,8 @@ def resolve_panel_training_support(
             training.ordered_sector_ids,
             tuple(sorted(training.sector_by_listing_id.items())),
             getattr(training.sector_by_listing_id, "reclassifications", ()),
-            tuple(alpha_model_array_content_hash(value) for value in arrays),
-            (
-                None
-                if training.reference_eligible is None
-                else alpha_model_array_content_hash(training.reference_eligible)
-            ),
+            hashes[: len(arrays)],
+            None if training.reference_eligible is None else hashes[-1],
         ),
         lambda: preflight_panel_training_support(training),
         nbytes=lambda val: val[1].nbytes + len(val[0].model_dump_json()),
@@ -957,7 +959,7 @@ def verified_prepared_values(
 def _check_prepared_values(prepared: AlphaPreparedRefit, values: dict[str, FloatArray]) -> None:
     plan = prepared.plan
     features, targets = values["features"], values["targets"]
-    binding = canonical_hash(
+    binding = stage_canonical_digest(
         {
             "plan": plan.content_hash,
             "observations": prepared.observations_hash,

@@ -3,17 +3,21 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import asdict, dataclass
-from datetime import datetime
+from datetime import UTC, date, datetime, time, timedelta
 from typing import TYPE_CHECKING, Any
 from uuid import UUID
 
+from alphalattice.capabilities.data.errors import DataError
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
 from alphalattice.control.product_host.composition.application_session import (
     WorkspaceApplicationSession,
 )
-from alphalattice.control.product_host.composition.plain_refusals import task_record_refusal
+from alphalattice.control.product_host.composition.plain_refusals import (
+    refused,
+    task_record_refusal,
+)
 from alphalattice.control.product_host.composition.task_kinds import (
     DECISION_ADVANCEMENT_SCHEMA as UPDATE_SCHEMA,
 )
@@ -24,11 +28,14 @@ from alphalattice.control.product_host.publication.portfolio_research import (
     PortfolioResearchPipelineStore,
 )
 from alphalattice.control.task_control.contracts import TaskLifecycle, TaskRecord
+from alphalattice.foundation.data_layer import history
+from alphalattice.foundation.data_layer.reading import with_sealed_days
 from alphalattice.interface.local_application.failure_codes import public_failure
 from alphalattice.investment.portfolio_strategy_lab.application.task import (
     PORTFOLIO_PUBLIC_TASK_KIND,
     portfolio_research_task_input,
 )
+from alphalattice.kernel.clock import utc_now
 from alphalattice.kernel.identity import blake3_from_filename
 
 if TYPE_CHECKING:
@@ -119,6 +126,54 @@ def _review_metadata(
     return tuple(readable), tuple(refused)
 
 
+def sealed_record(
+    histories: Sequence[Sequence[PortfolioUpdatePublication]],
+    reviews: Sequence[PortfolioReviewPublication],
+) -> tuple[list[dict[str, Any]], dict[str, dict[str, Any]], list[dict[str, Any]]]:
+    """The published books, their settled outcomes by proposal and the reviews of updates, as
+    their sealed files hold them, for `reading.with_sealed_days`."""
+    books, outcomes = [], {}
+    for chain in histories:
+        for value in chain:
+            for event in value.events:
+                gross, five, ten = event.gross_return, event.net_return_5bps, event.net_return_10bps
+                if event.phase == "OUTCOME_SETTLED" and None not in (gross, five, ten):
+                    outcomes[event.proposal_hash] = {
+                        "settled_us": _epoch_us(value.published_at),
+                        "entry_session": event.entry.schedule.entry_session.isoformat(),
+                        "holding_end_session": event.entry.schedule.holding_end_session.isoformat(),
+                        "gross_return": gross,
+                        "net_returns": {"5": five, "10": ten},
+                    }
+            if value.pending_proposal is not None:
+                schedule = value.pending_proposal.schedule
+                books.append(
+                    {
+                        "chain": value.checkpoint_hash,
+                        "publication": value.review_name,
+                        "proposal": value.pending_proposal.content_hash,
+                        "formation_session": schedule.formation_session.isoformat(),
+                        "published_us": _epoch_us(value.published_at),
+                        "entry_open_us": _epoch_us(schedule.entry_open_at),
+                        "holding_end_open_us": _epoch_us(schedule.holding_end_open_at),
+                    }
+                )
+    reviewed = [
+        {
+            "publication": review.update_subject.update_publication_hash,
+            "review": review.publication_hash,
+            "published_us": _epoch_us(review.published_at),
+        }
+        for review in reviews
+        if review.update_subject is not None
+    ]
+    return books, outcomes, reviewed
+
+
+def _epoch_us(at: datetime) -> int:
+    return (at - datetime.fromtimestamp(0, UTC)) // timedelta(microseconds=1)
+
+
 @dataclass(frozen=True)
 class HistoryEntry:
     """Retain one metadata-only history row and its exact selected readback association."""
@@ -186,8 +241,75 @@ class HistoryEntry:
         return offered
 
 
+def as_of_us(value: str, now: datetime) -> int:
+    """The microsecond a date's read cuts at: an ISO-8601 time with its offset, or a date's last
+    instant in UTC; a time after `now` reads as now.
+
+    Raises:
+        ValueError: `value` is neither, or a time without its offset.
+    """
+    try:
+        if len(value) == 10:
+            cut = datetime.combine(date.fromisoformat(value), time.max, UTC)
+        else:
+            cut = datetime.fromisoformat(value)
+    except ValueError as error:
+        raise ValueError("research_history.as_of_invalid") from error
+    if cut.tzinfo is None:
+        raise ValueError("research_history.as_of_invalid")
+    return round(min(cut, now).timestamp() * 1_000_000)
+
+
 class ResearchHistory:
     """A read-only join, not a new registry, cache or publication authority."""
+
+    @staticmethod
+    def as_of(value: str) -> dict[str, object]:
+        """What the workspace knew, tried and decided by `value` (`as_of_us`), read by
+        `history.read_as_of`; the read's own refusal by its code, a time before the workspace's
+        first fact with that fact's time (`first_fact_at`) to ask again from."""
+        cutoff_us = as_of_us(value, utc_now())
+        try:
+            read = history.read_as_of(cutoff_us)
+        except DataError as error:  # the read's own code, or the history unavailable
+            return refused(public_failure(error, "data_layer.history_unavailable"))
+        if read is None:
+            return refused("data_layer.history_unavailable")
+        if "failure_code" in read:  # before the first fact, which it names
+            return refused(read["failure_code"]) | {"first_fact_at": read["first_fact_at"]}
+        page: dict[str, object] = {"entries": [], "blocked_entries": [], "next_cursor": None}
+        return {
+            "status": "AVAILABLE",
+            **page,
+            "verification": "LOG_AS_KNOWN_AT_ITS_CUT",
+            "as_of_us": cutoff_us,
+            **read,
+        }
+
+    def forward_record(self, value: str | None = None) -> dict[str, object]:
+        """The workspace's forward record as known at `value` (`as_of_us`), now when None: the
+        log's days (`history.read_forward_record`) and every day its sealed publications hold
+        that the log does not, BACKFILLED with its gaps named and never re-dated. A review file
+        that cannot be read is named in `unreadable_reviews`; nothing is imputed."""
+        cutoff_us = None if value is None else as_of_us(value, utc_now())
+        try:
+            logged = history.read_forward_record(cutoff_us)
+            updates = self.updates()
+            histories = () if updates is None else updates.store.decision_histories()
+        except (DataError, ValueError, OSError) as error:
+            return refused(public_failure(error, "data_layer.history_unavailable"))
+        if logged is None:
+            return refused("data_layer.history_unavailable")
+        reviews, unreadable = (
+            ((), ()) if self.review_artifacts is None else _review_metadata(self.review_artifacts)
+        )
+        return {
+            "status": "AVAILABLE",
+            **with_sealed_days(logged, *sealed_record(histories, reviews), cutoff_us),
+            "unreadable_reviews": [
+                {"review": identity, "failure_code": code} for identity, code in unreadable
+            ],
+        }
 
     @staticmethod
     def latest_update(owner: DecisionAdvancementApplication, task: TaskRecord) -> dict[str, object]:

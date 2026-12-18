@@ -498,7 +498,8 @@ class HistoryEntry(_Answer):
 
 
 class ResearchHistoryAnswer(_Answer):
-    """A page of the research history, newest first, and what could not be read."""
+    """A page of the research history, newest first, and what could not be read; given
+    `--as-of`, an empty page and what the workspace knew, tried and decided by that time."""
 
     status: str
     """The answer's status."""
@@ -512,8 +513,30 @@ class ResearchHistoryAnswer(_Answer):
     next_requests: dict[str, dict[str, Any]] = {}
     """The named entry's requests when one is selected, and `next_page` while more remain."""
     verification: str
-    """What this read checked: metadata only; reading an entry back verifies it and what it
-    names."""
+    """What this read checked: metadata only, reading an entry back verifies it and what it
+    names; with `--as-of`, the log read at one known time (`LOG_AS_KNOWN_AT_ITS_CUT`)."""
+    as_of_us: int | None = None
+    """With `--as-of`: the microsecond the date's read cut at, a later time read as now."""
+    workspace: str | None = None
+    """With `--as-of`: the workspace read, the Host's own."""
+    known_seq: int | None = None
+    """With `--as-of`: the last event recorded by then, the cut every set is read at."""
+    first_fact_at: str | None = None
+    """With `--as-of`: when the workspace's first fact happened."""
+    known: list[dict[str, Any]] | None = None
+    """With `--as-of`: the workspace's facts recorded and happened by then, by type and count."""
+    tried: dict[str, Any] | None = None
+    """With `--as-of`: its trials then, each in its state then (`items`), newest first, and how
+    many older ones the bound left out (`omitted`)."""
+    decided: dict[str, Any] | None = None
+    """With `--as-of`: its decisions then (`items`), newest first, and `omitted`."""
+    produced: dict[str, Any] | None = None
+    """With `--as-of`: the artifacts it had produced then and the inputs they used."""
+    machine_wide_facts: int | None = None
+    """With `--as-of`: the facts of no workspace by then, counted apart and never in its sets."""
+    refused_rows: list[dict[str, Any]] | None = None
+    """With `--as-of`: rows refused and never shown, by code and count: rows imported with no
+    knowledge time of their own (`history.knowledge_time_missing`)."""
 
 
 class ExperienceAnswer(_Answer):
@@ -597,11 +620,20 @@ class ExperienceRecallAnswer(_Answer):
 
     model_config = ConfigDict(extra="forbid")
     score_type: str
-    """How hits are scored: LINEAR_FUSION, the fused order of the full-text and vector channels;
-    recall calls no cross-encoder."""
+    """How hits are scored: MEMORY_SCORE, the sum of the full-text and vector channels' fused
+    relevance, recency and importance, each scaled to 0-1 over the candidates; recall calls no
+    cross-encoder."""
+    vector_half: dict[str, Any] | None
+    """None when both channels ran. Else the vector channel's state, NOT_INSTALLED: the relevance
+    is the full-text channel's alone, and it carries the words naming the missing model, the model
+    store, the pack install command and the consent it runs under."""
     hits: list[dict[str, Any]]
-    """Each hit, best first: its experience_id, version, score, text and classes, a mapping from
-    each trial the experience is on to that trial's class as known then (null when unknown)."""
+    """Each hit, best first: its experience_id, version, score, recency (0.995 per hour since it
+    was known), importance (its verdict, failure first, and its trials), standing (CURRENT, or
+    STALE after every current hit), stale (each fact a lesson cites that no longer stands: the
+    fact, its mark, one of fact_unresolved, fact_collected, workspace_missing, workspace_deleted
+    or experience_replaced, and the lesson), text and classes, a mapping from each trial the
+    experience is on to that trial's class as known then (null when unknown)."""
 
 
 class ExperienceRecordAnswer(_Answer):

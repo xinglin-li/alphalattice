@@ -1,0 +1,27 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "product_host.conditional_decision_advancement",
+   "predecessor": "blake3:725665507419e611e5ecae077e4379b5bb4690a57c5fd933b4f22d1dfecc100b",
+   "successor": "blake3:2c0b26907e628a774857b3076a462f8da9204961454d25c54dc2a61b26e06ab7",
+   "change": "Report the payload check's reason for a changed published file",
+   "reason": "The source verifier reads a stable rewrite's bytes and reports its own reason. The development replay preserves the records, listing families and keyed seals."
+  },
+  {
+   "role": "product_host.portfolio_updates",
+   "predecessor": "blake3:455b406e76471e1c8c35b5bcc63f1b41a8cc4e1782111eafcbebaa274bcb0e67",
+   "successor": "blake3:59f64d6f916c64178f8c1b1e0af5aa99eda8036dadcd974208dc1b6e815f2797",
+   "change": "Report the payload check's reason for a changed published file",
+   "reason": "The source verifier reads a stable rewrite's bytes and reports its own reason. The development replay preserves the records, listing families and keyed seals."
+  },
+  {
+   "role": "product_host.strategy_calibration",
+   "predecessor": "blake3:fe8d47602204faf252f1dc40521b6b3d2c32979ea4e0793d7226cc66cc8e9aed",
+   "successor": "blake3:25cd79f1dedc796552b1f42b006d1512a4ce2ae8a5a908097b99626299ea7647",
+   "change": "Report the payload check's reason for a changed published file",
+   "reason": "The source verifier reads a stable rewrite's bytes and reports its own reason. The development replay preserves the records, listing families and keyed seals."
+  }
+ ]
+}

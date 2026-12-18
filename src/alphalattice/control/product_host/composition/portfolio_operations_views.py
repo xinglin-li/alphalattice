@@ -252,6 +252,19 @@ class PortfolioOperationsViews(_PortfolioOperationsCore):
             strategy_package_id or self.workspace_manifest.default_strategy_package_id
         )
         rows, frozen = self._package_controls(package)
+        activation = (
+            {"status": "INACTIVE"}
+            if self.activations is None
+            else self._activation_offer(package.strategy_id)
+        )
+        offered: dict[str, object] = {
+            "preview": {"operation": "PLAN", "spec": {"strategy_package_id": package.strategy_id}}
+        }
+        if activation.get("status") == "ACTIVE":  # a date's positions come from its update
+            offered["update"] = {
+                "operation": "RESEARCH_UPDATE_PLAN",
+                "strategy_package_id": package.strategy_id,
+            }
         return {
             "catalog_hash": catalog.catalog_hash,
             "presentation_hash": catalog.presentation_hash,
@@ -272,12 +285,7 @@ class PortfolioOperationsViews(_PortfolioOperationsCore):
                 "score_source_mode": package.default_score_source_mode,
                 **{str(row["control_id"]): row["default_value"] for row in rows},
             },
-            "next_requests": {
-                "preview": {
-                    "operation": "PLAN",
-                    "spec": {"strategy_package_id": package.strategy_id},
-                }
-            },
+            "next_requests": offered,
             "refused": [
                 {
                     "control_id": refusal.control_id,
@@ -289,9 +297,7 @@ class PortfolioOperationsViews(_PortfolioOperationsCore):
             ],
             # Whether the package runs forward, from which book and through when, and what a
             # person can do with it (LS1).
-            "activation": {"status": "INACTIVE"}
-            if self.activations is None
-            else self._activation_offer(package.strategy_id),
+            "activation": activation,
         }
 
     def _strategy_task(

@@ -21,7 +21,7 @@ from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Literal, Self
+from typing import Final, Literal, Self
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
@@ -74,6 +74,8 @@ tier."""
 ANALYST_PACK_ROOM = ANALYST_CONTEXT - ANALYST_PROMPT_RESERVE
 """The reading one Analyst holds after its session's own prompt: the briefs of its pack, each
 with its answer's room, read one after another."""
+ANALYST_EXACT_BRIEFS: Final = 16
+"""The most shareable briefs packed by exact search; past it first fit packs them, as before."""
 ANALYST_NOTES_SEPARATOR = "\n\n"
 
 ANSWER_READ_FIELD = "read"
@@ -102,6 +104,14 @@ def moment_text(value: object) -> str:
 
 
 type AgentRole = Literal["ALPHA", "ANALYST", "CRO", "DATA", "FACTOR", "PORTFOLIO", "RISK"]
+
+CRO_COMMITTEE_AGENT: Final = "alphalattice_committee_cro"
+COMMITTEE_MEMBER_AGENTS: Final = {
+    "ALPHA": "alphalattice_alpha",
+    "RISK": "alphalattice_risk",
+    "CRO": CRO_COMMITTEE_AGENT,
+}
+"""Native agents for the committee role on a prepared bundle."""
 
 
 def bundle_directory_key(directory: str) -> str:
@@ -339,15 +349,77 @@ def split_analyst_bundle(
 
 
 def pack_analyst_briefs(tokens: Sequence[int]) -> tuple[tuple[int, ...], ...]:
-    """The briefs, by their index in `tokens` (each brief's tokens, every file counted), packed
-    into the fewest Analyst packs that hold them: each pack's briefs and their answers' room
-    within `ANALYST_PACK_ROOM`. First fit, largest brief first, so the largest briefs open the
-    first packs and start in the first wave; each pack lists its briefs in the given order.
-    A brief too large for a pack alone has its own pack, as it had its own Analyst."""
+    """The briefs, by their index in `tokens` (each brief's tokens, every file counted), in
+    Analyst packs, each pack's briefs and their answers' room within `ANALYST_PACK_ROOM`.
+
+    A brief too large for a pack, as one of unknown size is counted, takes a pack of its own
+    first. The others share: up to `ANALYST_EXACT_BRIEFS` of them by exact search, in the fewest
+    packs and then the smallest longest pack (`_fewest_shortest`); more by first fit. The packs
+    are listed the most reading first, so the dispatch's first wave holds the longest; the rounds
+    are the packs over the Analysts that read at once. Each pack lists its briefs in the given
+    order."""
+    need = [count + ANALYST_ANSWER_ROOM for count in tokens]
+    alone = [at for at in range(len(tokens)) if need[at] > ANALYST_PACK_ROOM]
+    shared = [at for at in range(len(tokens)) if need[at] <= ANALYST_PACK_ROOM]
+    packs: list[tuple[int, ...]] = [(at,) for at in alone]
+    if len(shared) <= ANALYST_EXACT_BRIEFS:
+        packs += _fewest_shortest(need, shared)
+    else:
+        packs += _fill(tokens, shared)
+    return tuple(sorted(packs, key=lambda pack: (-sum(need[at] for at in pack), pack[0])))
+
+
+def _fewest_shortest(need: Sequence[int], briefs: Sequence[int]) -> list[tuple[int, ...]]:
+    """`briefs` (each within the room) in the fewest packs within `ANALYST_PACK_ROOM`, and among
+    those the smallest longest pack: branch and bound, largest brief first. A brief goes into
+    each pack it fits, one of each load, or opens one new pack; a branch that cannot beat the
+    best found, by packs and then by its longest pack, is cut."""
+    order = sorted(briefs, key=lambda at: (-need[at], at))
+    room = ANALYST_PACK_ROOM
+    held: list[int] = []
+    placed: list[list[int]] = []
+    best: tuple[int, int] | None = None  # its packs, its longest pack
+    best_packs: list[list[int]] = []
+    left = [sum(need[at] for at in order[step:]) for step in range(len(order) + 1)]
+
+    def place(step: int) -> None:
+        nonlocal best, best_packs
+        free = sum(room - used for used in held)
+        fewest = len(held) + max(0, -(-(left[step] - free) // room))
+        longest = max(held, default=0)
+        if best is not None and (fewest, longest) >= best:
+            return
+        if step == len(order):
+            best, best_packs = (len(held), longest), [list(pack) for pack in placed]
+            return
+        brief = order[step]
+        tried: set[int] = set()
+        for at, used in enumerate(held):
+            if used in tried or used + need[brief] > room:
+                continue
+            tried.add(used)
+            held[at] += need[brief]
+            placed[at].append(brief)
+            place(step + 1)
+            placed[at].pop()
+            held[at] -= need[brief]
+        held.append(need[brief])
+        placed.append([brief])
+        place(step + 1)
+        placed.pop()
+        held.pop()
+
+    place(0)
+    return [tuple(sorted(pack)) for pack in best_packs]
+
+
+def _fill(tokens: Sequence[int], briefs: Iterable[int]) -> tuple[tuple[int, ...], ...]:
+    """`briefs` in the fewest packs that hold them within `ANALYST_PACK_ROOM`: first fit,
+    largest brief first, each pack's briefs in the given order."""
     room = ANALYST_PACK_ROOM
     packs: list[list[int]] = []
     held: list[int] = []
-    for index in sorted(range(len(tokens)), key=lambda at: (-tokens[at], at)):
+    for index in sorted(briefs, key=lambda at: (-tokens[at], at)):
         need = tokens[index] + ANALYST_ANSWER_ROOM
         place = next((at for at, used in enumerate(held) if used + need <= room), None)
         if place is None:

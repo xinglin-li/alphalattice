@@ -22,6 +22,7 @@ import numpy as np
 import numpy.typing as npt
 
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
+from alphalattice.capabilities.domain_contracts.sealing import seal_payload_digest
 from alphalattice.investment.portfolio_strategy_lab.application.advancement import (
     PortfolioLedgerCoverage,
     ordered_listing_axis_hash,
@@ -169,7 +170,10 @@ def project_declared_path_report(
     payload = PortfolioDeclaredPathReport.model_construct(
         **identity, report_hash="0" * 64
     ).model_dump(mode="json", exclude={"report_hash"})
-    return PortfolioDeclaredPathReport(**payload, report_hash=canonical_hash(payload))
+    # Its validator proves the same payload from the seal's slot, with no second hash.
+    return PortfolioDeclaredPathReport(
+        **payload, report_hash=seal_payload_digest("report_hash", payload, digest=canonical_hash)
+    )
 
 
 def _project_window_end_book(

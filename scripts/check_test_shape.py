@@ -180,6 +180,13 @@ ANTIPATTERN_PRIVATE = (
 ANTIPATTERN_SIDES = (ANTIPATTERN_BASELINE, ANTIPATTERN_PRIVATE)
 ANTIPATTERN_SEMGREP = "scripts/antipattern_rules.yml"
 ANTIPATTERN_CASES = "scripts/antipattern_examples.py.txt"
+SEMGREP_PROJECT = Path("third_party/semgrep")
+SEMGREP_SELFTEST_INPUTS = {
+    ANTIPATTERN_SEMGREP,
+    ANTIPATTERN_CASES,
+    (SEMGREP_PROJECT / "pyproject.toml").as_posix(),
+    (SEMGREP_PROJECT / "uv.lock").as_posix(),
+}
 TEST_ANTIPATTERN_RULES = "scripts/test_antipattern_rules.yml"  # ast-grep: milliseconds a file
 TEST_ANTIPATTERN_CASES = "scripts/test_antipattern_examples.py.txt"
 ANTIPATTERN_RULES = "PGH,G,LOG,C901,PLR0912,PLR0915,S112,S113,DTZ005,ASYNC"
@@ -369,8 +376,9 @@ def antipattern_growth(held: dict[str, int], found: dict[str, int]) -> list[str]
 # unknown, never finite and never data.
 #
 # ``paid_turns``: a model turn outside the ``paid_agent`` class: a command starting a model CLI for
-# a turn (``claude -p``, ``codex exec``) as a list, tuple or one string; any call reached through a
-# provider SDK's import, under whatever alias, or an import of one by name; or a provider API host.
+# a turn (``claude -p``, ``codex exec``, ``codex app-server``) as a list, tuple or one string; any
+# call reached through a provider SDK's import, under whatever alias, or an import of one by name;
+# or a provider API host.
 #
 # ``parametrized_children``: a parametrized test whose own body starts a child process (a
 # ``subprocess`` call, ``os.system`` or ``os.popen``, or an asyncio subprocess) runs that child once
@@ -388,7 +396,7 @@ PAID = "test-paid-agent"
 PARAMETRIZED = "test-parametrized-process"
 CHILD_CALLS = frozenset({"run", "check_output", "check_call", "call", "Popen"})
 WAIT_TIMEOUT_AT = {"wait": 0, "communicate": 1}  # Popen.wait(timeout), communicate(input, timeout)
-MODEL_TURNS = (("claude", "-p"), ("claude", "--print"), ("codex", "exec"))
+MODEL_TURNS = (("claude", "-p"), ("claude", "--print"), ("codex", "exec"), ("codex", "app-server"))
 MODEL_PACKAGES = frozenset({"anthropic", "openai", "claude_agent_sdk", "claude_code_sdk"})
 MODEL_HOSTS = ("api.anthropic.com", "api.openai.com")
 CHILD_REPAIRS = {
@@ -1093,7 +1101,25 @@ def _semgrep_environment(root: Path) -> dict[str, str]:
         "SEMGREP_SETTINGS_FILE": str(root / "settings.yml"),
         "SEMGREP_LOG_FILE": str(root / "semgrep.log"),
         "SEMGREP_VERSION_CACHE_PATH": str(root / "version"),
+        "UV_PROJECT_ENVIRONMENT": str(ROOT / SEMGREP_PROJECT / ".venv"),
     }
+
+
+def _semgrep_command() -> list[str]:
+    """Run the stock scanner on its own locked dependencies."""
+    return [
+        "uv",
+        "run",
+        "--project",
+        str(ROOT / SEMGREP_PROJECT),
+        "--python",
+        sys._base_executable,
+        "--locked",
+        "--offline",
+        "--no-env-file",
+        "--",
+        "semgrep",
+    ]
 
 
 def _semgrep_selftest(rules: str, cases: str) -> None:
@@ -1101,10 +1127,9 @@ def _semgrep_selftest(rules: str, cases: str) -> None:
         root = Path(folder)
         (root / "rules.yml").write_text(rules, encoding="utf-8")
         (root / "rules.py").write_text(cases, encoding="utf-8")
-        exe = Path(sys.executable).parent / ("semgrep.exe" if os.name == "nt" else "semgrep")
         result = spawn.run(
             [
-                str(exe),
+                *_semgrep_command(),
                 "--test",
                 "--config",
                 "rules.yml",
@@ -1152,9 +1177,7 @@ def semgrep_antipatterns(snapshots: dict[str, str], rules: str) -> dict[str, int
             target.write_text(text, encoding="utf-8", errors="surrogateescape", newline="\n")
         done = spawn.run(
             [
-                str(
-                    Path(sys.executable).parent / ("semgrep.exe" if os.name == "nt" else "semgrep")
-                ),
+                *_semgrep_command(),
                 "scan",
                 "--config",
                 str(config),
@@ -1435,7 +1458,7 @@ def _antipattern_problems(
         }
         measured.update(astgrep_antipatterns(tests, test_rules))
     if semgrep:
-        if ANTIPATTERN_SEMGREP in staged or ANTIPATTERN_CASES in staged:
+        if SEMGREP_SELFTEST_INPUTS.intersection(staged):
             _semgrep_selftest(texts[head + ANTIPATTERN_SEMGREP], texts[head + ANTIPATTERN_CASES])
         measured.update(
             semgrep_antipatterns(
@@ -2307,7 +2330,7 @@ def _semgrep_only(staged: list[str], sources: list[str], head: str) -> int:
             [head + path for path in (*python, *ANTIPATTERN_SIDES)]
             + [head + ANTIPATTERN_SEMGREP, head + ANTIPATTERN_CASES]
         )
-        if ANTIPATTERN_SEMGREP in staged or ANTIPATTERN_CASES in staged:
+        if SEMGREP_SELFTEST_INPUTS.intersection(staged):
             _semgrep_selftest(texts[head + ANTIPATTERN_SEMGREP], texts[head + ANTIPATTERN_CASES])
         measured = semgrep_antipatterns(
             {path: texts[head + path] for path in python}, texts[head + ANTIPATTERN_SEMGREP]

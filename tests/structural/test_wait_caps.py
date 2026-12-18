@@ -190,6 +190,9 @@ def test_every_host_deadline_owner_has_its_wait_or_nonwait_reviewed() -> None:
             # Shutdown spends one allowance across its owners. A live owner keeps the lease.
             ("control/product_host/composition/local_web_session.py", "stop"),
             ("control/product_host/composition/local_web_session.py", "_teardown"),
+            # A stop past its bound ends its child tree by the same deadline, its census read
+            # without waiting, so its end lands within the stop's allowance.
+            ("control/product_host/composition/local_web_session.py", "_end_what_still_runs"),
             # The socket constructor and HTTP factory pass along the deadline. Connecting
             # spends its remainder. Retiring an old Host also uses a single deadline.
             ("interface/local_application/thin_cli.py", "__init__"),

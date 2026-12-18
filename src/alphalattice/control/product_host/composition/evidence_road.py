@@ -49,6 +49,7 @@ from alphalattice.control.product_host.composition.roads import (
     RoadStep,
     RoadWalk,
     folder_answer,
+    inside_workspace,
     refused_at_start,
 )
 from alphalattice.interface.local_application.cli_contract import (
@@ -188,6 +189,64 @@ class _HostChain(_Chain):
         self.followed_answer = status
         return None if outcome_of(status) == "OK" else self.stop(step, status)
 
+    def carried_review(self, body: dict[str, Any]) -> dict[str, Any]:
+        """Finish the admitted review and prove its publication on the exact offered book."""
+        refs = {"disposition": body["disposition"]}
+        self.followed_answer = None
+        if (stopped := self.followed("cro_bundle", body)) is not None:
+            return (
+                stopped
+                if stopped.get("status") == WAITING
+                else {**stopped, **refs, "status": "REFUSED"}
+            )
+        task = self.followed_answer
+        if task is None and body.get("task_id"):
+            task = self.send("cro_bundle_task", {"operation": "STATUS", "task_id": body["task_id"]})
+        if task is not None and outcome_of(task) != "OK":
+            return self.stop("cro_bundle", {**task, **refs, "status": "REFUSED"})
+        published = (
+            (task.get("artifact") or {}).get("artifact_hash")
+            if task is not None
+            else body.get("review_publication_hash")
+        )
+        book = self.offered(body, "book") or {}
+        view = (
+            self.send("publication_read", {**book, "review_publication_hash": published})
+            if book and published
+            else {}
+        )
+        if (
+            view.get("state") != "REVIEW_PUBLISHED"
+            or view.get("review_publication_hash") != published
+        ):
+            return self.stop(
+                "publication_read",
+                {
+                    **view,
+                    **refs,
+                    "status": "REFUSED",
+                    "detail": view.get("detail")
+                    or "The carried review has no publication for this book.",
+                },
+            )
+        # Only the current view can offer a committee, and only for the publication proved.
+        current = self.send("publication_offers", book)
+        if (
+            current.get("state") == "REVIEW_PUBLISHED"
+            and current.get("review_publication_hash") == published
+        ):
+            view = current
+        return {
+            **view,
+            **refs,
+            "status": "REVIEW_PUBLISHED",
+            "publication": {
+                "review_publication_hash": published,
+                "subject": {key: value for key, value in book.items() if key != "operation"},
+                "state": view["state"],
+            },
+        }
+
 
 def _chain(
     operations: Any,
@@ -227,9 +286,23 @@ def _arguments(walk: RoadWalk, *, book: bool = False) -> argparse.Namespace:
     )
 
 
-def _root(walk: RoadWalk) -> Path:
+def _named_root(walk: RoadWalk) -> Path:
     named = Path(str(walk.inputs["bundle_directory"]))
     return named if named.is_absolute() else walk.chain.client.workspace / named
+
+
+def _root(walk: RoadWalk) -> Path:
+    """The collection the road's round is briefed in: the one named, or, once a first use's book
+    preparation replaced an earlier one, the fresh one beside it (`_round`), strictly inside the
+    workspace (`inside_workspace`)."""
+    return inside_workspace(walk.chain.client.workspace, _round(walk, _named_root(walk)))
+
+
+def _round(walk: RoadWalk, named: Path) -> Path:
+    """A folder of the road's round: as named, or beside it under the replacing preparation's
+    name (`_keep_round`), so no folder of the new round is one the earlier round wrote."""
+    kept = walk.kept.get("round")
+    return named.parent / f"{named.name}-{kept}" if kept else named
 
 
 def _date_root(walk: RoadWalk, *, again: bool = False) -> Path:
@@ -237,30 +310,54 @@ def _date_root(walk: RoadWalk, *, again: bool = False) -> Path:
     date briefed beside the book reads once its carry did not hold, so no bundle of the
     second round is one the first round's Analysts answered."""
     root = _root(walk)
-    return root.parent / f"{root.name}-positions{'-again' if again else ''}"
+    dated = root.parent / f"{root.name}-positions{'-again' if again else ''}"
+    return inside_workspace(walk.chain.client.workspace, dated)
 
 
 def _cro_root(walk: RoadWalk) -> Path:
     """The CRO's folder: the one named, else beside the Analysts' collection."""
-    named = walk.late("cro_directory")  # taken now: a folder given after this is refused
-    if named:
+    named, workspace = walk.late("cro_directory"), walk.chain.client.workspace
+    if named:  # taken now: a folder given after this is refused
         path = Path(str(named))
-        return path if path.is_absolute() else walk.chain.client.workspace / path
+        return inside_workspace(
+            workspace, _round(walk, path if path.is_absolute() else workspace / path)
+        )
     root = _root(walk)
-    return root.parent / f"{root.name}-cro"
+    return inside_workspace(workspace, root.parent / f"{root.name}-cro")
 
 
 def _received(walk: RoadWalk, folders: list[str]) -> dict[Path, dict[str, Any]] | None:
-    """Each folder's answer as it holds it now, read once, when every one is the answer the
-    road received for it; None until then: an answer rewritten after it was sent waits for its
-    own send. These exact answers are the ones the road files."""
+    """Each folder's answer once every one is in, the one the road files: an answer its thread
+    accepted as the road read it at receipt, whatever the folder holds now (its key ended, so a
+    rewrite is never admitted); any other as the folder holds it now, read once, when it is the
+    answer the road received. None until then: such an answer rewritten after it was sent waits
+    for its own send."""
     answers: dict[Path, dict[str, Any]] = {}
     for folder in folders:
-        digest = walk.inbox.get(_inbox_key(folder))
-        if digest is None or (now := folder_answer(folder)) is None or now[1] != digest:
+        key = _inbox_key(folder)
+        if (digest := walk.inbox.get(key)) is None:
             return None
-        answers[Path(folder)] = now[0]
+        if (kept := walk.accepted.get(key)) is not None:
+            answers[Path(folder)] = kept
+        elif (now := folder_answer(folder)) is not None and now[1] == digest:
+            answers[Path(folder)] = now[0]
+        else:
+            return None
     return answers
+
+
+def _accepted_answer(
+    operations: Any, folder: str, digest: str
+) -> tuple[bool, dict[str, Any] | None]:
+    """Whether a folder's answer, by the digest the road received, is the one its review
+    thread accepted, which ended its key (`committee.accepted_digest`). The review's owners keep
+    an Analyst's or the CRO's accepted answer by that digest alone, so none is given back: the
+    road refuses it by name, its way on that answer written back to its folder."""
+    from . import committee  # lazy: the review threads' owner
+
+    bundle = EvidenceReviewBundles(operations.review).agent_bundle(folder)
+    accepted = None if bundle is None else committee.accepted_digest(operations.goals.store, bundle)
+    return accepted == digest, None
 
 
 def _continued(
@@ -659,8 +756,58 @@ def _preparation(walk: RoadWalk) -> dict[str, Any] | None:
     except LocalResearchClientError as error:
         return _refused(error)
     if isinstance(ready, dict):
+        if found.update and not _first_use(walk) and ready.get("failure_code") == UNFILED:
+            return _carried_briefs(walk) or ready  # sealed with nothing to read, its carry unfiled
         return ready
     walk.state["ready"] = ready
+    if _first_use(walk) and not found.update:
+        _keep_round(walk, str(ready.prepared.get("task_id")))
+    return None
+
+
+def _keep_round(walk: RoadWalk, prepared: str) -> None:
+    """A first use's book round is briefed in the named collection, until its preparation
+    replaces the one the road recorded (one that stopped, a cancelled one included): that round
+    is briefed in a fresh collection beside it, named by the new preparation, never into or over
+    the earlier round's folder, whose bundles were written for another preparation."""
+    stopped = walk.last.get("task_id") if walk.last.get("stopped_at") == "preparation" else None
+    earlier = walk.kept.get("book_preparation") or stopped
+    walk.kept["book_preparation"] = prepared
+    if earlier and earlier != prepared:
+        walk.kept["round"] = prepared[-12:]
+
+
+UNFILED: Final = "alternative_evidence.briefed_reading_unfiled"
+HOLDER_ENDED: Final = "road.briefs_holder_ended"
+
+
+def _carried_briefs(walk: RoadWalk) -> dict[str, Any] | None:
+    """A date's road whose review reads filings a book's Analysts were briefed to file and have
+    not: refused before any Analyst reads, with the run of the open road whose book preparation
+    briefed them (`_briefs_holder`); with none open, by its own code, the person's choice to
+    start the update's review again. None when the review reads nothing unfiled."""
+    found: ReviewSubject = walk.state["found"]
+    selector = found.readback.get("review_selector")  # the date's review, as its update names it
+    unfiled = walk.chain.operations.review.unfiled_briefs(selector) if selector else frozenset()
+    if not unfiled:
+        return None
+    holder = _briefs_holder(walk, unfiled)
+    if holder is None:
+        return worded_refusal({"status": "REFUSED", "failure_code": HOLDER_ENDED})
+    run = {"holding_road": {"operation": "ROAD_RUN", "road_id": holder}}
+    return {**worded_refusal({"status": "REFUSED", "failure_code": UNFILED}), "next_requests": run}
+
+
+def _briefs_holder(walk: RoadWalk, unfiled: frozenset[str]) -> str | None:
+    """The open road whose kept book preparation briefed these packet requests (`_keep_round`):
+    the one whose run files their answers; None when no open road holds them."""
+    ledger, review = walk.chain.operations.roads.ledger, walk.chain.operations.review
+    for road_id in ledger.unended():
+        state = ledger.read(road_id)
+        book = None if state is None else state.kept.get("book_preparation")
+        briefed = None if book is None else review.briefed_by(str(book))
+        if briefed is not None and unfiled & set(briefed.requests.values()):
+            return road_id
     return None
 
 
@@ -670,7 +817,7 @@ def _briefs(walk: RoadWalk) -> dict[str, Any] | None:
     (`_book_listings`), and brief the date's positions beside the book's when they are
     published (`_early_date`): one pool of Analysts, the date's marked as the date's."""
     if not _first_use(walk):
-        return _prepared(walk, _root(walk))
+        return _carried_briefs(walk) or _prepared(walk, _root(walk))
     ready: ReviewPreparation = walk.state["ready"]
     issuers = _issuer_listings(ready.preview).values()
     listings = frozenset(one for held in issuers for one in held)
@@ -854,6 +1001,7 @@ def _prepared(walk: RoadWalk, root: Path, *, ask: bool = True) -> dict[str, Any]
 
 _KEPT: Final = (
     "status",
+    "disposition",
     "next_action",
     "failure_code",
     "detail",
@@ -1039,6 +1187,7 @@ EVIDENCE_REVIEW = RoadSpec(
                 "EVIDENCE",
                 "EVIDENCE_DOSSIER",
                 "AGENT_BUNDLE_PREPARE",
+                "EVIDENCE_CRO",
             ),
             _analyses,
             after=("briefs",),
@@ -1064,6 +1213,7 @@ EVIDENCE_REVIEW = RoadSpec(
                 "ANALYST_READS",
                 "EVIDENCE",
                 "EVIDENCE_DOSSIER",
+                "EVIDENCE_CRO",
             ),
             _date,
             after=("publication",),
@@ -1101,7 +1251,9 @@ EVIDENCE_REVIEW = RoadSpec(
     refs=_refs,
     asked=_asked,
     ended_folder_refusal=_ended_folder_refusal,
+    accepted_answer=_accepted_answer,
     late={"cro_directory": "analyses", "evidence_install": "evidence"},
+    folders=("bundle_directory", "cro_directory"),
     # New briefs take the update. Saved version-3 briefs could still be waiting for its handoff.
     handed={"update_task_id": ("book_task_id", "briefs", "date")},
     selectors=(

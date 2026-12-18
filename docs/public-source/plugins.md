@@ -1,9 +1,15 @@
 # Write and verify a plugin
-Last checked: 2026-11-29 against 0.2.13
+Last checked: 2026-12-17 against 0.2.14 at develop `044c516ec58c78468e9ba151e10b3518815640ff`
 
-Use the installed AlphaLattice CLI to write a workspace plugin. This guide
-walks through a custom research factor that multiplies each session's
-provider-adjusted close by its raw volume. Replace `<dir>` with your workspace directory.
+AlphaLattice supports workspace factor plugins and installed Evidence source
+plugins. This guide uses the installed CLI to build a custom factor that
+multiplies each session's provider-adjusted close by its raw volume. Replace
+`<dir>` with your workspace directory.
+
+Evidence sources use the `alphalattice.evidence_sources` entry-point group.
+The bundled `evidence.recorded` source reads the admitted library through the
+Host. Factor scaffolding and fingerprint approval below apply to workspace
+factors.
 
 ## Scaffold and verify
 
@@ -171,6 +177,30 @@ Edits to the manifest or any listed source file change the fingerprint. Run
 Verify again, update the pin, and have the person confirm the new fingerprint
 before recording results or using any other effect that needs approval.
 An approval covers only the effects it names.
+
+## Installed Evidence sources
+
+Register an installed source under the Evidence entry-point group in its
+distribution's `pyproject.toml`.
+
+```toml
+[project.entry-points."alphalattice.evidence_sources"]
+"acme.archive" = "acme_archive.source:read"
+```
+
+Ship `acme_archive/plugin.json` and all declared source files with the
+distribution. The entry point names the callable. The manifest supplies the
+schemas, offline lease and source paths relative to `acme_archive`.
+
+`read(params, context)` receives the review's ordered, versioned reads and
+the Host's admitted material for each unit. Select within each unit's
+issuer and cutoff bounds. Return one result per unit in the same order
+with that unit's supplied material references. The Host checks and
+publishes each unit through its Evidence owner. The installed recorded
+source uses this contract for local recorded documents.
+
+A user-installed entry needs a workspace fingerprint pin and the person's
+approval for recorded results. The Evidence lease keeps the network off.
 
 ## Imports and runtime guards
 

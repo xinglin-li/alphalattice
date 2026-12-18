@@ -147,7 +147,12 @@ def describe_archived_input_source(
     binding, value = read_archived_workspace_inputs(
         root, workspace=workspace, panel_hash=bundle.panel_snapshot_hash
     )
-    return _describe_input_source(root, binding, value)
+    try:
+        return _describe_input_source(root, binding, value)
+    except ValueError as error:
+        if str(error) != "research_input.qualified_data_update_required":
+            raise
+        raise ValueError(f"{error}:{value.readiness_status}") from error
 
 
 def _describe_input_source(

@@ -262,6 +262,21 @@ class VectorPort(Protocol):
         ...
 
 
+@dataclass(frozen=True)
+class NoVectors:
+    """The vector port of a search whose embedding model is not installed: its recipe, and no
+    vector to search."""
+
+    recipe_id: str
+
+    def search(self, *_query: object, **_bounds: object) -> tuple[SearchHit, ...]:
+        """No chunk: without its model the search holds no vector."""
+        return ()
+
+    def close(self) -> None:
+        """Nothing is held."""
+
+
 class WordCounts:
     """How many indexed chunks hold each word a query has asked for: a word at least half of them
     hold is common.
@@ -1142,13 +1157,18 @@ class KnowledgeStore:
         *,
         recipe_id: str,
         model_id: str,
-        encode: Callable[[list[str]], Matrix],
-    ) -> tuple[dict[str, tuple[Chunk, ...]], EmbeddingRead]:
-        """Prepare immutable sources under one recipe and model and publish chunks with vectors."""
+        encode: Callable[[list[str]], Matrix] | None,
+    ) -> tuple[dict[str, tuple[Chunk, ...]], EmbeddingRead | None]:
+        """Prepare immutable sources under one recipe and model and publish chunks with vectors;
+        without an encoder (its model not installed), the chunks and their lexical rows alone,
+        whose vectors a later write with the encoder completes."""
         plans = {
             name: self._chunk_write(version, recipe_id, body)
             for name, (version, body) in sources.items()
         }
+        if encode is None:
+            with self.log.knowledge_cache_lock:
+                return self._keep((), None, recipe_id, model_id, "", plans), None
         passages: dict[str, tuple[str, int, int]] = {}
         keys: list[str] = []
         for name, plan in plans.items():
@@ -2166,7 +2186,9 @@ class HybridSearch:
         source: Callable[[SearchHit, int], str],
     ) -> None:
         """Search `store`'s FTS and `vector`'s index, embed a query with `encoder`, rerank with
-        `reranker`, and verify each hit's text through `source`."""
+        `reranker`, and verify each hit's text through `source`. With no `encoder` (its model not
+        installed) the search reads the full-text channel alone, fused as the vector channel
+        found nothing."""
         self.store, self.vector, self.encoder, self.reranker, self.source = (
             store,
             vector,
@@ -2212,7 +2234,7 @@ class HybridSearch:
             )
         deadline = time.monotonic() + DEADLINE_SECONDS
         with RETRIEVAL_SPAN(query):
-            query_vector = self.encoder.embed_query(query)
+            query_vector = None if self.encoder is None else self.encoder.embed_query(query)
             scope = replace(
                 self.store.scope(
                     workspace=workspace, cutoff_us=cutoff_us, kind=kind, superseded=superseded
@@ -2228,7 +2250,10 @@ class HybridSearch:
                 limit=window,
                 per_source=per_source,
             )
-            if language == "zh" and isinstance(self.vector, NumpyVectorIndex) and cpu_width() > 1:
+            dense: Sequence[SearchHit]
+            if query_vector is None:
+                lexical, dense = read_lexical(), ()
+            elif language == "zh" and isinstance(self.vector, NumpyVectorIndex) and cpu_width() > 1:
                 lexical, dense = self.vector._with_lexical(
                     query_vector, scope, window, per_source, read_lexical
                 )

@@ -258,11 +258,16 @@ def fill_command(*, offline: bool = False) -> list[str]:
     return [sys.executable, "-m", module, *(["--offline"] if offline else [])]
 
 
+_LOADED: list[str] = []
+"""The site folders `load` added to this process's import path, which `release` takes back."""
+
+
 def load() -> bool:
     """Whether FastEmbed imports in this process, reading the declared environment it lacks.
 
     A Host started before the environment was filled reads it with no restart: its site
-    packages follow this interpreter's own, and only while it serves this Python version.
+    packages follow this interpreter's own, once a process and only while it serves this Python
+    version, until the Host stops (`release`).
     """
     importlib.invalidate_caches()
     running = str(recorded_environment()["python"]).split(".")
@@ -279,8 +284,19 @@ def load() -> bool:
         served = cfg.get("version_info") or cfg.get("version") or ""
         if (served == version or served.startswith(version + ".")) and str(site) not in sys.path:
             sys.path.append(str(site))
+            _LOADED.append(str(site))
             importlib.invalidate_caches()
     return importlib.util.find_spec("fastembed") is not None
+
+
+def release() -> None:
+    """Take back the site folders `load` added: the Host that read them has stopped. What they
+    already imported stays imported; a later `load` reads them again."""
+    while _LOADED:
+        site = _LOADED.pop()
+        if site in sys.path:
+            sys.path.remove(site)
+    importlib.invalidate_caches()
 
 
 @contextmanager

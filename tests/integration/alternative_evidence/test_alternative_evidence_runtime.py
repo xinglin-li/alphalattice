@@ -39,6 +39,7 @@ from alphalattice.evidence.alternative_evidence.sources.sec_edgar import (
 from tests._support.identity_fixtures import fixture_digest
 from tests._support.module_view import module_view
 from tests.alternative_evidence_desk.document_intelligence_support import live_admission
+from tests.alternative_evidence_desk.planted_corpus import recorded_fixture_source
 from tests.alternative_evidence_desk.sec_fixture_transport import NOW, SecFixtureTransport
 
 
@@ -94,7 +95,9 @@ def _document(entity_id: str, *, available_at: datetime = NOW) -> RecordedEviden
 
 
 def test_recorded_acquisition_freezes_source_evidence_only(tmp_path: Path) -> None:
-    service = AlternativeEvidenceAcquisitionService(artifact_root=tmp_path)
+    service = AlternativeEvidenceAcquisitionService(
+        artifact_root=tmp_path, read_recorded_source=recorded_fixture_source(tmp_path)
+    )
     request = _request()
     snapshot, documents = service.build_recorded_evidence(
         request=request,
@@ -108,13 +111,23 @@ def test_recorded_acquisition_freezes_source_evidence_only(tmp_path: Path) -> No
     assert len(documents) == 2
     assert not (tmp_path / "alternative-evidence" / "current" / "active.json").exists()
 
+    empty, acquired = service.build_recorded_evidence(
+        request=request,
+        registry=_registry(),
+        documents=(_document("AAPL", available_at=NOW + timedelta(days=1)),),
+        published_at=NOW,
+    )
+    assert (empty.available_source_count, empty.missing_source_count, acquired) == (0, 2, ())
+
 
 def test_recorded_material_beyond_an_issuers_capacity_is_deferred_and_named(
     tmp_path: Path,
 ) -> None:
     """Recorded material beyond an issuer's capacity is deferred and named."""
 
-    service = AlternativeEvidenceAcquisitionService(artifact_root=tmp_path)
+    service = AlternativeEvidenceAcquisitionService(
+        artifact_root=tmp_path, read_recorded_source=recorded_fixture_source(tmp_path)
+    )
     request = seal_contract(
         AlternativeEvidenceRequest,
         "request_hash",
@@ -202,6 +215,22 @@ def test_recorded_material_beyond_an_issuers_capacity_is_deferred_and_named(
         if "beyond the admitted document set's capacity of 24 for this unit of 8 issuers" in value
     ]
     assert len(unit_deferrals) == 8 and all("8-K-2" in value for value in unit_deferrals)
+
+    # Baselines alone cannot be dropped to fit a unit.
+    baselines = tuple(
+        document.model_copy(
+            update={
+                "document_type": "10-K/A"
+                if document.document_type == "8-K"
+                else document.document_type
+            }
+        )
+        for document in dense_library
+    )
+    with pytest.raises(ValueError, match=r"alternative_evidence\.unit_capacity_below_baselines"):
+        service.build_recorded_evidence(
+            request=request, registry=registry, documents=baselines, published_at=NOW
+        )
 
 
 class _PartiallyFailingSecTransport(SecFixtureTransport):

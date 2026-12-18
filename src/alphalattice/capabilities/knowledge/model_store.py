@@ -79,6 +79,7 @@ from alphalattice.kernel.identity import (
     seal_read,
     sealed_pack_proofs,
 )
+from alphalattice.kernel.storage import lock_byte
 
 
 @dataclass(frozen=True, slots=True)
@@ -409,6 +410,22 @@ def _staging_directory(store: Path, pack: PackDefinition) -> Path:
     return store / pack.directory_name / f".staging-{pack.revision_directory}"
 
 
+def _install_lease(store: Path, pack: PackDefinition) -> BinaryIO:
+    """The pack's one writer across processes: an exclusive lease on a file beside its staging
+    directory, held while the returned handle is open and let go at its holder's death. While
+    another install holds it this one is refused by name (`model_store.install_in_progress`)
+    and writes nothing; its next try reads the pack the other published and does no work."""
+    path = store / pack.directory_name / f".install-{pack.revision_directory}.lock"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    handle = path.open("a+b", buffering=0)
+    try:
+        lock_byte(handle)
+    except OSError:
+        handle.close()
+        raise ModelStoreError("model_store.install_in_progress") from None
+    return handle
+
+
 def _sha256(path: Path, *, handle: BinaryIO | None = None) -> str:
     """Read the pack's external hash from the file its caller already holds, when supplied."""
     with nullcontext(handle) if handle is not None else path.open("rb") as body:
@@ -613,57 +630,63 @@ def install_pack(
     current = pack_status(store, pack)
     if current.status == PACK_INSTALLED:
         return current
-    staging = _staging_directory(writable_store(store), pack)
-    staging.mkdir(parents=True, exist_ok=True)
-    expected = frozenset(name for name, _digest in pack.files)
-    for path in [p for p in staging.rglob("*") if p.is_file()]:
-        name = path.relative_to(staging).as_posix()
-        if name not in expected and name.removesuffix(PARTIAL_SUFFIX) not in expected:
-            path.unlink()
-    admitted: dict[str, tuple[Stamp, str]] = {}
-    for index, (name, digest) in enumerate(pack.files, start=1):
-        if cancelled is not None and cancelled():
-            raise ModelStoreError("model_store.install_cancelled")
-        if progress is not None:
-            progress(name, index, len(pack.files))
-        destination = staging / name
-        seal = _pin_seal(digest)
-        if (
-            destination.is_file()
-            and (stamp := _staged_stamp(destination, digest, seal=seal)) is not None
-        ):
+    writable = writable_store(store)
+    with _install_lease(writable, pack):
+        # Another writer may have published it before this one took the lease.
+        current = pack_status(store, pack)
+        if current.status == PACK_INSTALLED:
+            return current
+        staging = _staging_directory(writable, pack)
+        staging.mkdir(parents=True, exist_ok=True)
+        expected = frozenset(name for name, _digest in pack.files)
+        for path in [p for p in staging.rglob("*") if p.is_file()]:
+            name = path.relative_to(staging).as_posix()
+            if name not in expected and name.removesuffix(PARTIAL_SUFFIX) not in expected:
+                path.unlink()
+        admitted: dict[str, tuple[Stamp, str]] = {}
+        for index, (name, digest) in enumerate(pack.files, start=1):
+            if cancelled is not None and cancelled():
+                raise ModelStoreError("model_store.install_cancelled")
+            if progress is not None:
+                progress(name, index, len(pack.files))
+            destination = staging / name
+            seal = _pin_seal(digest)
+            if (
+                destination.is_file()
+                and (stamp := _staged_stamp(destination, digest, seal=seal)) is not None
+            ):
+                admitted[name] = stamp, seal
+                continue
+            fetched = fetch(pack, name, staging)
+            if fetched.resolve() != destination.resolve():
+                destination.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(fetched, destination)
+            with destination.open("rb") as handle:
+                stamp = _staged_stamp(destination, digest, handle=handle)
+                if stamp is not None:
+                    record_sealed(destination, seal, opened=stamp, handle=handle)
+            if stamp is None:
+                destination.unlink(missing_ok=True)
+                raise ModelStoreError(f"model_store.file_identity_invalid:{name}")
             admitted[name] = stamp, seal
-            continue
-        fetched = fetch(pack, name, staging)
-        if fetched.resolve() != destination.resolve():
-            destination.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copyfile(fetched, destination)
-        with destination.open("rb") as handle:
-            stamp = _staged_stamp(destination, digest, handle=handle)
-            if stamp is not None:
-                record_sealed(destination, seal, opened=stamp, handle=handle)
-        if stamp is None:
-            destination.unlink(missing_ok=True)
-            raise ModelStoreError(f"model_store.file_identity_invalid:{name}")
-        admitted[name] = stamp, seal
-    if problem := _pack_layout_problem(staging, expected):
-        raise ModelStoreError(f"model_store.pack_incomplete:{problem}")
-    for name, (stamp, _seal) in admitted.items():
-        if FileDigestTrust.stamp(staging / name) != stamp:
-            raise ModelStoreError(
-                f"model_store.pack_incomplete:pack changed before promotion: {name}"
-            )
-    final = pack_directory(store, pack)
-    if final.exists():
-        shutil.rmtree(final)
-    staging.rename(final)
-    try:
-        if problem := _verify_pack(final, pack, promoted=admitted):
+        if problem := _pack_layout_problem(staging, expected):
             raise ModelStoreError(f"model_store.pack_incomplete:{problem}")
-    except BaseException:
-        replace_with_retry(final, staging)
-        raise
-    return PackStatus(pack, PACK_INSTALLED, None, final)
+        for name, (stamp, _seal) in admitted.items():
+            if FileDigestTrust.stamp(staging / name) != stamp:
+                raise ModelStoreError(
+                    f"model_store.pack_incomplete:pack changed before promotion: {name}"
+                )
+        final = pack_directory(store, pack)
+        if final.exists():
+            shutil.rmtree(final)
+        staging.rename(final)
+        try:
+            if problem := _verify_pack(final, pack, promoted=admitted):
+                raise ModelStoreError(f"model_store.pack_incomplete:{problem}")
+        except BaseException:
+            replace_with_retry(final, staging)
+            raise
+        return PackStatus(pack, PACK_INSTALLED, None, final)
 
 
 def local_directory_fetcher(source: Path) -> Fetcher:

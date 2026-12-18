@@ -11,6 +11,10 @@ from typing import (
 )
 from uuid import UUID
 
+from alphalattice.control.product_host.composition.committee_materials import (
+    entry_night,
+    study_evidence,
+)
 from alphalattice.control.product_host.composition.plain_refusals import (
     explain,
     refused,
@@ -407,12 +411,13 @@ class PortfolioOperationsInstalls(_PortfolioOperationsCore):
                 request,
                 now,
                 provenance=provenance,
-                dated=lambda: self._dated(task),
+                dated=lambda: self._dated(task, night=True),
                 file_floor=lambda: self._file_floor(task, now),
                 agenda_limit=self.workspace_manifest.committee_agenda_limit
                 or committee.AGENDA_LIMIT,
                 caller=caller,
                 workspace=self.workspace_session.workspace,
+                first_use_ready=lambda: self.goals.first_use_ready_to_complete(),
             )
 
         if request.operation != "COMMITTEE_READ" or request.wait_seconds is None:
@@ -431,8 +436,11 @@ class PortfolioOperationsInstalls(_PortfolioOperationsCore):
         manifest = cast(ResearchWorkspaceManifestHolder, self.manifests).current
         return date_risk(self.workspace_session.workspace, manifest, body, positions)
 
-    def _dated(self, task: str) -> tuple[dict[str, Any], dict[str, Any]] | None:
-        """A research update's publication and the Evidence on it; None for another Task."""
+    def _dated(
+        self, task: str, *, night: bool = False
+    ) -> tuple[dict[str, Any], dict[str, Any]] | None:
+        """A research update's publication and the Evidence on it; None for another Task. Only a
+        floor's opening asks for the entered book's night, which its PM's facts read."""
         from . import committee  # lazy: this operation reads the committee
 
         if not committee.research_update(self.workspace_session.task_control_registry, task):
@@ -450,7 +458,57 @@ class PortfolioOperationsInstalls(_PortfolioOperationsCore):
                 {"operation": "EVIDENCE_CRO", **selector}
             ).to_operation_request()
         )
+        if night:
+            readback = readback | {"entry_night": self._entry_night(readback)}
+            readback |= {"study": self._study(readback)}
+            settings = self.automation.settings() if self.automation is not None else None
+            package = readback.get("strategy_package_id")
+            if (
+                settings is not None
+                and isinstance(package, str)
+                and (capital := settings.capital_usd_by_package.get(package)) is not None
+            ):
+                readback["declared_capital_usd"] = capital
         return readback, evidence
+
+    def _study(self, readback: dict[str, Any]) -> dict[str, Any] | None:
+        """The study the book was selected from, read from its sealed records through the
+        publication's own decision checkpoint; None for a book no study chose (an installed
+        strategy), and a checkpoint that cannot be read named, never taken for no study."""
+        updates, sealed = self.research_updates, readback["publication"].get("checkpoint_hash")
+        try:
+            if updates is None:
+                raise LookupError(sealed)
+            checkpoint = updates.updates.store.load_decision_checkpoint(sealed)
+        except (OSError, LookupError, TypeError, ValueError):
+            return {"unread": "the book's decision checkpoint"}
+        selected = checkpoint.selected_book
+        if selected is None:
+            return None
+        study: dict[str, Any] = study_evidence(selected, self.experiments.candidate_report)
+        return study
+
+    def _entry_night(self, readback: dict[str, Any]) -> dict[str, Any] | None:
+        """The entered book's night, from the snapshot its entry was decided on; None where the
+        entry cannot be read, and every entered name unmeasured where its snapshot cannot."""
+        active = readback["publication"].get("active_entry") or {}
+        entry, source = active.get("entry") or {}, active.get("source_snapshot_hash")
+        updates = self.research_updates
+        if not entry.get("schedule") or not source or updates is None:
+            return None
+        try:
+            weights = dict(zip(readback["listing_labels"], entry["weights"], strict=True))
+        except (LookupError, TypeError, ValueError):
+            return None
+        try:
+            snapshot = updates.updates.store.load_decision_observation(source)
+        except (OSError, LookupError, TypeError, ValueError):
+            snapshot = None
+        try:
+            night: dict[str, Any] = entry_night(snapshot, entry["schedule"], weights)
+        except (LookupError, TypeError, ValueError):
+            return None
+        return night
 
     def _file_floor(self, task: str, now: datetime) -> None:
         """File the floor's revealed messages, not yet filed, as rows of its goal's conversation

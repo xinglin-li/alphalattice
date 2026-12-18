@@ -1,12 +1,12 @@
 # AlphaLattice: guide for your research agent
-Last checked: 2026-11-29 against 0.2.13
+Last checked: 2026-12-17 against 0.2.14 at develop `044c516ec58c78468e9ba151e10b3518815640ff`
 
 **Once a session, at its start:** run `Get-Content
 .alphalattice/user/memory/MEMORY.md, .alphalattice/user/guide.md` (or `cat`),
 then open each memory the request touches; Claude Code imports both files.
 Missing files mean no personal instructions yet. Reopen a file only after it
-changes; a checkpoint opens only its new role's instructions. On Codex give a
-command `max_output_tokens` 8000: a print cut short is read again.
+changes. A checkpoint opens only its new role's instructions. On Codex, set
+`max_output_tokens` to 10000 on a product command so its answer arrives whole.
 
 AlphaLattice computes and records local quantitative research. State the question,
 follow its `next_action` and `next_requests`, and explain the evidence. A nested
@@ -125,23 +125,26 @@ request, repair the fields, and replan with the same research choices.
 
 ## Open the workspace
 
-In a Codex release folder, say in your first reply the server installed at session start.
-Skip `uv tool install`, `uv tool dir` and doctor there. On Windows, call `serve_workspace` with the workspace.
+In a downloaded release folder, run inside it, naming the wheel and both `.txt` files by
+relative path (uv splits an absolute `--overrides` path at spaces); write nothing outside it.
+On Codex, say in your first reply that the server launched at session start.
+Skip `uv tool install`, `uv tool dir` and doctor there. On Windows with Codex, call `serve_workspace` with the workspace.
 Take the prefix before `--workspace` from `STARTED`'s printed `host stop` or `ALREADY_SERVING`'s
 `workbench link` in `next_commands`. Replace only `alphalattice` in your command.
+Discover the launcher and the MCP tools once, at startup; read neither again.
 Elsewhere, run doctor at first use or on a dependency refusal. After checkout sync
 (`uv sync --locked --all-extras`), run
 `uv run python -m alphalattice.interface.local_application.native_setup doctor`.
 For a persistent wheel, use its Python under `uv tool dir`.
 
-In the pinned Claude Code launch folder, keep its data root and `uvx` options.
+For a pinned Claude Code launch outside a downloaded release folder, keep its data root and `uvx` options.
 Replace `alphalattice` through `--no-browser` as follows.
 
 ```text
 python -m alphalattice.interface.local_application.native_setup --project . doctor --host claude-code
 ```
 
-Outside Codex release folders, fill doctor's `host_readiness` by `who_decides`. Disclose locked installs
+Outside downloaded release folders, fill doctor's `host_readiness` by `who_decides`. Disclose locked installs
 and repairs. Use `--offline` only if asked for no network. Ask once before installing outside the lock.
 For a locked DuckLake or SQLite scanner refusal, use `uv sync --locked --extra data` in a checkout,
 `--reinstall` after `uvx` in its launch, or `uv tool install --reinstall` for a manual wheel.
@@ -159,8 +162,8 @@ Claude Code startup and network permission are separate. Declare a Terminal pane
 [operating](.agents/skills/alphalattice-research/references/operating.md) proves it, never from the host name.
 
 On Claude Code desktop, use `run_in_terminal`; after a refused detach, follow
-`terminal_routes`. Only without a Terminal panel route should Claude Code offer the
-command for the person's terminal. In other Windows Codex folders, use a serve refusal's
+`terminal_routes`. Only without a Terminal panel route, offer the command for the person's terminal.
+In other Windows Codex folders, use a serve refusal's
 `mcp_tool` arguments with `serve_workspace` to start outside the turn sandbox, then retry.
 If the tool is absent, tell the person and stop.
 
@@ -239,13 +242,14 @@ On Codex, add `--notify codex-queue` if no goal is active. With a goal, use the 
 alphalattice --workspace "workspaces/my-research" first-use prepare --sentence "Positions for 2026-10-09, reviewed." --date 2026-10-09 --output "<workspace>/output/<session>/first-use.json"
 ```
 
-First use opens nothing before setup: it checks the specialist command in fresh
-shells (absolute uv launcher off PATH) and the retrieval environment. Codex can
+First use opens after it checks the specialist launcher and the retrieval environment.
+In a release folder it checks the release's own launcher. Elsewhere it checks
+the command available to specialists in fresh shells. Codex can
 start and bind in an untrusted project. Check its live tool for each required role
 when that role's work is offered. Never edit the person's Codex settings.
 
-Read `local_client.first_use_setup_missing` for this installation (checkout, uvx or
-wheel). In a Codex release folder, report missing setup without installing. Elsewhere,
+Read `local_client.first_use_setup_missing` for this installation. In a release
+folder, report the missing setup, including the launcher and reason if listed. Elsewhere,
 run and disclose each `missing` item's `commands`. Ask a person's item once in one
 line. Use the offered locked retrieval setup (checkout lock or wheel requirements).
 Give `disclosure` in one line even with an empty cache. Ask for permission outside
@@ -266,6 +270,9 @@ command per step, each answer names its next action, and `first_use.setup` names
 anything this session's setup still lacks, with its way on. Tell the person the
 delegated steps in `before_first_use`. Send the returned `ask_now` prompts for daily
 network access, Analyst reading and the daily committee in one native question call.
+The Analyst subagent choice stands for the workspace within both limits shown: its bundle
+count and estimated reading time. A later review, a Daily's included, reads it and names it
+as `standing_choice`; ask again only when the Host names a limit the prepared offer exceeds.
 Use each answer's own offered relay, including no, with the person's exact words.
 At `RELAY_FIRST_USE_ANSWERS`, use that opening ask and resume with the offered command.
 On each step whose answer carries `network_use`, say its `words` in one line. A relayed
@@ -373,9 +380,9 @@ alphalattice bundle prepare --role ALPHA --task <task> --dir "<workspace>/output
 On a date's published positions, you, the PM, convene the investment committee
 with Alpha, Risk and the CRO. `alphalattice committee open` offers each specialist's bundle: its
 view of the date's positions and its `submit` and `wait` on the floor. Prepare the
-three (ALPHA, RISK, CRO), then in one turn start them using the role-selection rule above
-(each bundle's route runs two commands, which the registered CRO type's allowlist also covers),
-each with its bundle's path and, on Claude Code, with the Agent tool's `run_in_background`: a
+three (ALPHA, RISK, CRO). In one turn start each bundle answer's `agent_type` in Codex
+`spawn_agent` or as Claude Code Agent's `subagent_type`. Use the role availability rule above.
+Give each its bundle path and, on Claude Code, set `run_in_background`: a
 member started in the foreground holds your turn until the reveal, which waits for
 your stance. In that same turn send your stance from the open's template, argued from
 your published review. As PM you judge whether the book adds
@@ -419,9 +426,10 @@ about each item it hands them in one line, and relay their words as a
 PERSON_ANSWER. Then export the report: run the `report` command that your verdict's answer,
 or your keyed read of the closed floor, prints.
 
-The first use's opening includes the daily committee choice. Complete its goal
-from the report's COMPLETE_THE_FIRST_USE_GOAL offer, sending each attach it gives.
-The person can change the setting later with `committee daily --enabled true|false`.
+The first use asks about later Daily committees and convenes its own. After
+its floor closes, follow the report's `COMPLETE_THE_FIRST_USE_GOAL` offer and
+send its attaches. The person can change the Daily setting with
+`committee daily --enabled true|false`.
 
 ## Run an installed strategy forward
 
@@ -432,22 +440,22 @@ the offer's `review_holdings`: the book's last sealed holdings, not next positio
 Before activating, read `strategy_dates.information_cutoff` and the conditional
 `strategy_dates.first_actionable_session`. Activation admits the first update in
 the same act, for the first use's date while its goal is open: follow it at once,
-then review its published positions on their own publication. A reviewed date runs
-through Evidence and the CRO; with the person's daily committee setting on, its
-published review convenes the committee and its report, as the first use does. With
-the setting off, follow `COMPLETE_THE_GOAL` and its offered goal read when the
-Session has an open goal. Include your PM view in the final message. With no open
-goal, `GIVE_THE_PM_VIEW` delivers that view directly. Draw on the reviewed positions,
-the date's Risk and the CRO's review. Use the findings to suggest changes for the
-person to decide. Offer a committee only if the answer or the person asks
-(`committee open --update <task>`). Complete a goal that the committee's report
-offers as you would the first use's. For a date the
-person names, plan `research-update plan --date <date>`: as
+then review its published positions on their own publication through Evidence
+and the CRO. The first-use date follows `CONVENE_THE_COMMITTEE` and completes
+after its floor closes. Later dates follow the published review's offer. With
+Daily off and no floor, a later date offers `COMPLETE_THE_GOAL` for an open
+Session goal or `GIVE_THE_PM_VIEW` without one. An open floor continues to its
+report. Give the PM view from the positions, Risk and CRO review, and suggest
+changes for the person to decide. On request, convene a later date with
+`committee open --update <task>`. Complete from the offered read or report.
+For a date the person names, plan `research-update plan --date <date>`: as
 in the first use, the date is the trade date its positions are entered on, decided
 at the close before it, and the plan's `positions_for` names that date. With no
 date it plans the latest settled close (about two hours after the close), whose
 positions are the next session's, so tomorrow's positions after today's settled
-close need no other request. Hold positions only
+close need no other request. On a Daily plan, `WORKSPACE_NETWORK_ADMITTED` means
+the Host already has network permission for the offered work. Send the offered
+run without asking again. Hold positions only
 from the first actionable session; sessions before it are a causal replay, inside
 the research window where marked. Report each position with its basis, dates and
 the publication's `claim`

@@ -10,10 +10,11 @@ import re
 import sys
 import time
 import tomllib
-from collections.abc import Callable, Iterator, Mapping
-from contextlib import contextmanager
+from collections.abc import Callable, Collection, Iterator, Mapping
+from contextlib import contextmanager, nullcontext
 from dataclasses import dataclass, field
 from enum import StrEnum
+from functools import lru_cache
 from importlib import import_module, metadata
 from importlib.abc import Loader, MetaPathFinder
 from importlib.util import spec_from_loader
@@ -28,6 +29,11 @@ from pydantic import JsonValue, StringConstraints, ValidationError
 
 from alphalattice.capabilities.domain_contracts.adapter_families import product_entry_points
 from alphalattice.capabilities.domain_contracts.domain.base import DomainModel, ShortString
+from alphalattice.capabilities.domain_contracts.spans import active_ledger, span
+from alphalattice.interface.local_application.native_usage import (
+    NativeHostProfileReader,
+    install_native_hosts,
+)
 from alphalattice.kernel.door import DECISIONS_DATABASE, Decision, Decisions
 from alphalattice.kernel.identity import integrity_blake3_canonical, is_blake3
 from alphalattice.protocols.plugin_contract import (
@@ -40,15 +46,19 @@ from alphalattice.protocols.plugin_contract import (
     ExecutionMode,
     Lease,
 )
+from alphalattice.protocols.plugin_contract.agent_host import HostProfile, HostReply, HostRequest
 from alphalattice.protocols.plugin_contract.contracts import JsonObject
 
 if TYPE_CHECKING:
     from datetime import date
     from importlib.machinery import ModuleSpec
+    from uuid import UUID
 
     from alphalattice.control.task_control.plugin_staging import PluginStaging
 
 _GROUP: Final = "alphalattice.capabilities"
+_EVIDENCE_GROUP: Final = "alphalattice.evidence_sources"
+_AGENT_HOST_GROUP: Final = "alphalattice.agent_hosts"
 _PACKAGE: Final = Path(__file__).resolve().parents[3]
 _NAME = re.compile(r"[a-z][a-z0-9_-]*(?:\.[a-z0-9_-]+)*")
 _ENTRY = re.compile(r"[a-zA-Z_]\w*(?:\.[a-zA-Z_]\w*)*:[a-zA-Z_]\w*", re.ASCII)
@@ -95,6 +105,7 @@ class _Manifest(DomainModel):
     as_of_param: ShortString | None = None
     entry: str | None = None  # Only a workspace manifest supplies its own target.
     files: tuple[_SourcePath, ...]
+    host_profile: HostProfile | None = None
 
 
 class PluginWorker(Protocol):
@@ -135,6 +146,7 @@ class _Registration:
     manifest: _Manifest
     manifest_bytes: bytes
     expected_hash: str | None
+    source_package: str | None
 
     def verify(self) -> VerifiedPlugin:
         """Bind the same bytes the worker gets to the manifest checked at discovery."""
@@ -144,7 +156,7 @@ class _Registration:
         )
 
         try:
-            with full_content_proof():
+            with full_content_proof() if self.source_package is None else nullcontext():
                 manifest, manifest_digest = verified_bytes(
                     confined_file(self.folder, self.manifest_path)
                 )
@@ -174,13 +186,18 @@ class _Registration:
             effect_mode=self.manifest.effect_mode,
             execution_mode=(
                 ExecutionMode.TRUSTED_POOL
-                if self.expected_hash is None
+                if self.expected_hash is None and self.source_package is None
                 else ExecutionMode.SANDBOX_SUBPROCESS
             ),
-            **self.manifest.model_dump(exclude={"schema_version", "effect_mode", "entry", "files"}),
+            **self.manifest.model_dump(
+                exclude={"schema_version", "effect_mode", "entry", "files", "host_profile"}
+            ),
         )
+        prefix = "" if self.source_package is None else self.source_package + "/"
         return VerifiedPlugin(
-            spec, self.entry, MappingProxyType({path: body for path, (body, _) in sources.items()})
+            spec,
+            self.entry,
+            MappingProxyType({prefix + path: body for path, (body, _) in sources.items()}),
         )
 
 
@@ -190,6 +207,7 @@ class _Activation:
     state: PluginState = PluginState.DISCOVERED
     worker: PluginWorker | None = None
     trusted_role: str | None = None
+    verified_host: VerifiedPlugin | None = None
     lock: Lock = field(default_factory=Lock)
 
     def live_worker(self) -> PluginWorker | None:
@@ -205,6 +223,10 @@ class PluginRegistry:
     def __init__(self, workspace: Path) -> None:
         """Read the installed group and only the workspace's enabled manifests."""
         root = workspace.resolve()
+        self._root = root
+        self._source_lock = Lock()
+        self._sources: dict[str, _Activation] | None = None
+        self._hosts: dict[str, _Activation] | None = None
         self._decisions = Decisions(root / DECISIONS_DATABASE, uuid7)
         self._actions: dict[str, _Activation] = {}
         self._refusals: dict[str, PluginRefused] = {}
@@ -345,6 +367,80 @@ class PluginRegistry:
             verified = self._verify(action)
             self._confirm(verified.spec, attended=attended, records_result=records_result)
         return verified
+
+    def run_evidence_source(
+        self,
+        name: str,
+        params: Mapping[str, JsonValue],
+        *,
+        catalog: Callable[[Collection[str], str | None], CatalogRead],
+        invocation_id: UUID,
+        attended: bool = False,
+    ) -> tuple[object, ActionReceipt]:
+        """Run an Evidence source from its registered closure in the offline guarded child."""
+        from alphalattice.control.task_control.plugin_child import GuardedPlugin  # lazy: dispatch
+        from alphalattice.control.task_control.plugin_staging import (  # lazy: dispatch
+            read_guarded_output,
+        )
+
+        with span("read", "evidence_source_discovery"), self._source_lock:
+            if self._sources is None:
+                self._sources = _packaged_actions(_EVIDENCE_GROUP, self._root)
+            action = self._sources.get(name)
+        if action is None:
+            raise PluginRefused("plugin_registry.capability_unlisted", name)
+        with span("verify", "evidence_source_closure"), action.lock:
+            verified = self._verify(action)
+            if action.registration.expected_hash is not None:
+                self._confirm(verified.spec, attended=attended, records_result=True)
+        spec = verified.spec
+        invocation = spec.invoke(params, catalog(spec.inputs, None))
+        plugin: Callable[[ExecutionContext], ActionReceipt] = GuardedPlugin(
+            verified.entry, verified.sources, invocation
+        )
+
+        def dispatch(context: ExecutionContext) -> ActionReceipt:
+            with span("wait", "evidence_source_dispatch"):
+                return plugin(context)
+
+        output, receipt = read_guarded_output(
+            self._root, spec, invocation, dispatch, catalog=catalog, invocation_id=invocation_id
+        )
+        if (ledger := active_ledger()) is not None:
+            seconds = receipt.wall_ms / 1000
+            ledger.add(
+                "compute",
+                "evidence_source_child",
+                origin="worker",
+                count=1,
+                inclusive=seconds,
+                exclusive=seconds,
+            )
+        return output, receipt
+
+    def _host_actions(self) -> dict[str, _Activation]:
+        with self._source_lock:
+            if self._hosts is None:
+                self._hosts = _packaged_actions(_AGENT_HOST_GROUP, self._root)
+            return self._hosts
+
+    def agent_host_profile(self, name: str) -> HostProfile:
+        """Read an installed and enabled native descriptor without running the plugin."""
+        _, profile = _agent_host(name, self._host_actions())
+        return profile
+
+    def run_agent_host(self, name: str, request: HostRequest, *, attended: bool) -> HostReply:
+        """Dispatch an enabled native host after the workspace's existing plugin approval."""
+        action, profile = _agent_host(name, self._host_actions())
+        if action.registration.expected_hash is not None:
+            with action.lock:
+                verified = self._verify(action)
+            self._confirm(verified.spec, attended=attended, records_result=True)
+        else:
+            builtin = action.verified_host
+            assert builtin is not None
+            verified = builtin
+        return _dispatch_agent_host(verified, profile, request)
 
     def workspace_plugins(self) -> dict[str, VerifiedPlugin | PluginRefused]:
         """Each plugin plugins.toml enables, by name: its pinned closure, verified, or the
@@ -644,6 +740,167 @@ def _builtin_entries() -> metadata.EntryPoints:
     return product_entry_points().select(group=_GROUP)
 
 
+def _packaged_actions(group: str, workspace: Path | None) -> dict[str, _Activation]:
+    """Read an installed guarded group, without importing an entry point."""
+    builtin = product_entry_points().select(group=group)
+    installed = metadata.entry_points(group=group)
+    entries = [
+        *builtin,
+        *(entry for entry in installed if entry not in builtin or not _product_entry(entry)),
+    ]
+    names: set[str] = set()
+    for entry in entries:
+        if entry.name in names:
+            raise PluginRefused("plugin_registry.capability_conflict", entry.name)
+        names.add(entry.name)
+    enabled = _enabled(workspace) if workspace is not None else {}
+    sources: dict[str, _Activation] = {}
+    for entry in entries:
+        if entry in builtin and (entry.dist is None or _product_entry(entry)):
+            registration = _registration(
+                entry.name,
+                _PACKAGE,
+                Path("control/product_host/plugins") / f"{entry.name}.json",
+                entry=entry.value,
+                source_package="alphalattice",
+            )
+        elif entry.name in enabled:
+            registration = _installed_action(entry, enabled[entry.name])
+        else:
+            continue
+        sources[entry.name] = _Activation(registration)
+    return sources
+
+
+def _product_entry(entry: metadata.EntryPoint) -> bool:
+    return entry.dist is not None and entry.dist.name.lower() == "alphalattice"
+
+
+def _installed_action(entry: metadata.EntryPoint, pinned: str) -> _Registration:
+    """Check that a user's manifest and closure belong to the registering distribution."""
+    distribution = entry.dist
+    if distribution is None or not _ENTRY.fullmatch(entry.value):
+        raise PluginRefused("plugin_registry.manifest_invalid", entry.name)
+    module = entry.value.partition(":")[0]
+    package, dot, relative = module.partition(".")
+    if not dot:
+        raise PluginRefused("plugin_registry.manifest_invalid", entry.name)
+    files = {path.as_posix() for path in distribution.files or ()}
+    manifest = f"{package}/plugin.json"
+    folder = distribution.locate_file(package)
+    if manifest not in files or not isinstance(folder, Path) or folder.resolve() != folder:
+        raise PluginRefused("plugin_registry.manifest_invalid", entry.name)
+    registration = _registration(
+        entry.name,
+        folder,
+        Path("plugin.json"),
+        entry=entry.value,
+        expected_hash=pinned,
+        source_package=package,
+    )
+    if relative.replace(".", "/") + ".py" not in registration.manifest.files or any(
+        f"{package}/{path}" not in files for path in registration.manifest.files
+    ):
+        raise PluginRefused("plugin_registry.manifest_invalid", entry.name)
+    return registration
+
+
+@lru_cache(maxsize=1)
+def _product_agent_hosts() -> dict[str, _Activation]:
+    return _packaged_actions(_AGENT_HOST_GROUP, None)
+
+
+def _agent_host(
+    name: str,
+    actions: Mapping[str, _Activation],
+) -> tuple[_Activation, HostProfile]:
+    action = actions.get(name)
+    if action is None:
+        raise PluginRefused("plugin_registry.capability_unlisted", name)
+    manifest = action.registration.manifest
+    profile = manifest.host_profile
+    if (
+        profile is None
+        or profile.host_id != name
+        or manifest.effect_mode is not EffectMode.READ_ONLY
+    ):
+        raise PluginRefused("plugin_registry.manifest_invalid", name)
+    if action.verified_host is None:
+        with action.lock:
+            if action.verified_host is None:
+                action.verified_host = action.registration.verify()
+    return action, profile
+
+
+def agent_host_profile(name: str) -> HostProfile:
+    """Read the registered product host's description without loading its callable."""
+    _, profile = _agent_host(name, _product_agent_hosts())
+    return profile
+
+
+def run_agent_host(name: str, request: HostRequest) -> HostReply:
+    """Read a bounded native projection from the admitted plugin's guarded child."""
+    action, profile = _agent_host(name, _product_agent_hosts())
+    verified = action.verified_host
+    assert verified is not None
+    return _dispatch_agent_host(verified, profile, request)
+
+
+BUILTIN_NATIVE_HOSTS = agent_host_profile
+install_native_hosts(BUILTIN_NATIVE_HOSTS)
+
+
+def verified_agent_host_profiles() -> NativeHostProfileReader:
+    """Compose a profile reader from the registry's existing verified registrations."""
+    actions = _product_agent_hosts()
+    profiles = {name: _agent_host(name, actions)[1] for name in actions}
+
+    def profile(name: str) -> HostProfile:
+        try:
+            return profiles[name]
+        except KeyError:
+            raise PluginRefused("plugin_registry.capability_unlisted", name) from None
+
+    return profile
+
+
+def _dispatch_agent_host(
+    verified: VerifiedPlugin, profile: HostProfile, request: HostRequest
+) -> HostReply:
+    from alphalattice.control.task_control.plugin_child import (  # lazy: native dispatch
+        GuardedPlugin,
+    )
+    from alphalattice.control.task_control.plugin_staging import (  # lazy: native dispatch
+        read_guarded_output,
+    )
+
+    invocation_id = uuid4()
+    observation = CatalogRead(snapshot_id=str(invocation_id), input_versions={})
+
+    def catalog(_inputs: Collection[str], _snapshot: str | None) -> CatalogRead:
+        return observation
+
+    spec = verified.spec
+    invocation = spec.invoke(
+        {"request": request.model_dump(mode="json"), "profile": profile.model_dump(mode="json")},
+        observation,
+    )
+    plugin = GuardedPlugin(verified.entry, verified.sources, invocation)
+    with TemporaryDirectory(prefix="agent-host-") as directory:
+        answer, _ = read_guarded_output(
+            Path(directory).resolve(),
+            spec,
+            invocation,
+            plugin,
+            catalog=catalog,
+            invocation_id=invocation_id,
+        )
+    reply: HostReply = HostReply.model_validate(answer)
+    if not reply.binds(request, profile):
+        raise PluginRefused("plugin_registry.dispatch_unverified", profile.host_id)
+    return reply
+
+
 def confined_file(root: Path, relative: Path) -> Path:
     """`root / relative`, refused when a link on the way, or `..`, would leave `root`.
 
@@ -690,6 +947,7 @@ def _registration(
     *,
     entry: str | None = None,
     expected_hash: str | None = None,
+    source_package: str | None = None,
 ) -> _Registration:
     try:
         if not _NAME.fullmatch(name) or PureWindowsPath(name).is_reserved():
@@ -725,7 +983,17 @@ def _registration(
             if any(PureWindowsPath(part).is_reserved() for part in pure.parts):
                 raise ValueError
         folder, manifest_path = (root, path) if entry else (root / path.parent, Path(path.name))
-        return _Registration(name, target, folder, manifest_path, manifest, body, expected_hash)
+        if source_package is not None and (
+            manifest.lease.network
+            or manifest.effect_mode is EffectMode.LEDGER_COMMIT
+            or not target.startswith(source_package + ".")
+            or target.partition(":")[0][len(source_package) + 1 :].replace(".", "/") + ".py"
+            not in manifest.files
+        ):
+            raise ValueError
+        return _Registration(
+            name, target, folder, manifest_path, manifest, body, expected_hash, source_package
+        )
     except PluginRefused:
         raise
     except (OSError, ValueError) as error:

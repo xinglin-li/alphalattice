@@ -24,7 +24,9 @@ from uuid import UUID
 import yaml
 
 from devtools.evaluation.host_resource import host_tree_members
+from devtools.evaluation.real_use_report import task_lines as task_lines
 from devtools.evaluation.real_use_report import write_files
+from devtools.evaluation.request_replay import RAW_BODIES, CaptureError, configure_capture
 
 ROOTS = (
     "ALPHALATTICE_DATA_ROOT",
@@ -384,31 +386,59 @@ def workspaces(folder: Path, depth: int = 4) -> list[Path]:
     return sorted(found)
 
 
-def task_lines(spaces: Iterable[Path], start: str, end: str) -> list[str]:
-    """Each Host Task started in [start, end), as the report reads it: started, released and
-    kind, tab-separated; a Task not yet released ends at `end`."""
-    lines = []
-    for space in spaces:
-        execution = space / "runtime" / "execution"
-        released = {}
-        memory = execution / "memory.jsonl"
-        for line in memory.open(encoding="utf-8") if memory.is_file() else ():
-            if line.strip():
-                row = json.loads(line)
-                released[row["task_id"]] = row["at"]
-        for line in (execution / "tasks.jsonl").open(encoding="utf-8"):
-            if line.strip():
-                task = json.loads(line)
-                if start <= task["started_at"] < end:
-                    release = released.get(task["task_id"], end)
-                    lines.append(f"{task['started_at']}\t{release}\t{task['task_kind']}")
-    return sorted(lines)
+def journey_data_roots(journey: Path, errors: list[str]) -> set[Path]:
+    """Read the release's own default and workspace-declared data roots for teardown."""
+    release = journey / "alphalattice-release"
+    if release.resolve() != release:
+        errors.append(f"{release}: release folder escaped its journey")
+        return set()
+    roots = {release / "alphalattice-data"}
+
+    def unreadable(error: OSError) -> None:
+        if not isinstance(error, FileNotFoundError) or error.filename != str(release):
+            errors.append(f"{error.filename}: {type(error).__name__}: {error.strerror}")
+
+    for place, names, files in os.walk(release, onerror=unreadable):
+        directory = Path(place)
+        names[:] = [name for name in names if not _linked(directory / name)]
+        if "research-workspace.json" not in files:
+            continue
+        manifest = directory / "research-workspace.json"
+        try:
+            if manifest.resolve() != manifest:
+                raise ValueError("workspace manifest is linked")
+            recorded = json.loads(manifest.read_bytes()).get("data_root")
+            if recorded is None:
+                continue
+            root = Path(recorded)
+            if not root.is_relative_to(journey) or root.resolve() != root:
+                raise ValueError(f"data root escaped its journey: {root}")
+            roots.add(root)
+        except (OSError, ValueError, TypeError, AttributeError) as error:
+            errors.append(f"{manifest}: {type(error).__name__}: {error}")
+    return roots
 
 
-def claude_flags(journey: Path, home: Path | str | None) -> list[str]:
+def claude_flags(
+    journey: Path, home: Path | str | None, *, environment: Mapping[str, str] | None = None
+) -> list[str]:
     """The agent CLI's flags beside its launch: only the project's and local settings load, the
     candidate plugin loads from beside the folder, and only its pinned MCP server is loaded.
     Writes into the CLI's own home and its plugin and config commands are denied."""
+    folder = release_folder(journey)
+    configure_capture(dict(environment or {}), journey, admitted=False, person=folder)
+    for name in ("settings.json", "settings.local.json"):
+        settings = folder / ".claude" / name
+        try:
+            configured = json.loads(settings.read_text(encoding="utf-8")).get("env", {})
+        except FileNotFoundError:
+            configured = {}  # this optional settings scope contributes no environment
+        except (OSError, ValueError, AttributeError):
+            raise CaptureError(f"request_capture.unreadable: {settings}") from None
+        if not isinstance(configured, dict):
+            raise CaptureError(f"request_capture.unreadable: {settings}")
+        if RAW_BODIES in configured:
+            raise CaptureError(f"request_capture.person_folder: {folder} from {settings.name}")
     plugin = journey / "plugin-candidate"
     manifest = json.loads((plugin / ".claude-plugin/plugin.json").read_bytes())
     server = manifest["mcpServers"]["alphalattice"]
@@ -646,6 +676,10 @@ def journey_records(
     return sorted(rows, key=lambda row: row["at"])
 
 
+TASKS = "tasks-evidence.tsv"
+"""A day's Task list (`task_lines`), kept beside its report."""
+
+
 def day_files(
     stage: Path,
     folder: Path,
@@ -664,12 +698,13 @@ def day_files(
     stamp = "%Y-%m-%dT%H:%M:%S.%fZ"
     spaces = workspaces(folder)
     lines = task_lines(spaces, began.strftime(stamp), ended.strftime(stamp))
-    write_files(stage, {"tasks.tsv": "".join(f"{line}\n" for line in lines)})
+    # An evidence name, which a run's close keeps, so a closed real use's report can be read again.
+    write_files(stage, {TASKS: "".join(f"{line}\n" for line in lines)})
     words_path = stage / "words"
     if words is not None:
         write_files(words_path, {f"{number}.txt": text for number, text in enumerate(words, 1)})
     return dict(
-        tasks=stage / "tasks.tsv",
+        tasks=stage / TASKS,
         samples=samples if samples.is_file() else None,
         words=words_path if words is not None else None,
         storage=storage,

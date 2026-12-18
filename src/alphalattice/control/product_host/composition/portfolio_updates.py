@@ -3,10 +3,10 @@
 from __future__ import annotations
 
 import math
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from contextlib import nullcontext
 from dataclasses import dataclass
-from datetime import date, datetime
+from datetime import UTC, date, datetime, timedelta
 from itertools import pairwise
 from pathlib import Path
 from typing import Self, cast
@@ -58,6 +58,9 @@ from alphalattice.control.task_control.runner import (
 )
 from alphalattice.foundation.causal_outcomes.execution.contracts import LocalQAMarketSnapshot
 from alphalattice.foundation.causal_outcomes.execution.readers import read_local_qa_market_snapshot
+from alphalattice.foundation.data_layer.history_forward_record import record_book, record_outcome
+from alphalattice.foundation.data_layer.history_runtime import opened_log
+from alphalattice.foundation.data_layer.log import HostLog
 from alphalattice.foundation.market_data_ops.storage.duckdb import MarketDataRepository
 from alphalattice.foundation.market_data_ops.storage.rebase import RawBarRebase
 from alphalattice.foundation.market_data_ops.storage.rebase import recorded as recorded_rebases
@@ -939,6 +942,7 @@ class PortfolioUpdateApplication:
                     plan_hash=plan.plan_hash,
                     published_at=self.clock(),
                 )
+            record_forward_days(opened_log(), (value,))
             from alphalattice.control.product_host.composition.rolling_portfolio_report import (
                 publish_rolling_report_heads,
             )
@@ -1254,6 +1258,49 @@ def publish_decision_successor(
     value = PortfolioUpdatePublication.create(**{**fields, "html_hash": html_hash})
     store.publish_decision_update(value)
     return value
+
+
+def record_forward_days(
+    opened: tuple[HostLog, str] | None, values: Sequence[PortfolioUpdatePublication]
+) -> None:
+    """Record in the `opened` log and workspace, as known now, the outcomes each published value
+    settles and then its own book, oldest value first, so each outcome finds the book it settles:
+    the forward record's days. A publish and its retry both call it once the values are committed,
+    so a retry finishes what an interrupted publish left; nothing is recorded twice, and nothing
+    outside a recording Host (`opened` None)."""
+    if opened is None:
+        return
+    log, workspace = opened
+    for value in values:
+        for event in value.events:
+            gross, five, ten = event.gross_return, event.net_return_5bps, event.net_return_10bps
+            if event.phase != "OUTCOME_SETTLED" or gross is None or five is None or ten is None:
+                continue  # an outcome without its returns stays unrecorded: its day is unsettled
+            record_outcome(
+                log,
+                workspace,
+                proposal=event.proposal_hash,
+                entry_session=event.entry.schedule.entry_session,
+                holding_end_session=event.entry.schedule.holding_end_session,
+                gross_return=gross,
+                net_returns={5: five, 10: ten},
+            )
+        if value.pending_proposal is not None:
+            schedule = value.pending_proposal.schedule
+            record_book(
+                log,
+                workspace,
+                publication=value.review_name,
+                proposal=value.pending_proposal.content_hash,
+                chain=value.checkpoint_hash,
+                formation_session=schedule.formation_session,
+                entry_open_us=_epoch_us(schedule.entry_open_at),
+                holding_end_open_us=_epoch_us(schedule.holding_end_open_at),
+            )
+
+
+def _epoch_us(at: datetime) -> int:
+    return (at - datetime(1970, 1, 1, tzinfo=UTC)) // timedelta(microseconds=1)
 
 
 def _realized_performance(

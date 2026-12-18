@@ -19,7 +19,7 @@ from alphalattice.evidence.alternative_evidence.runtime.task_adapter import (
 )
 from alphalattice.evidence.alternative_evidence.sources.recorded import (
     RecordedEvidenceDocument,
-    RecordedEvidenceSource,
+    count_recorded_library,
 )
 
 TEST_SOURCE = "src/alphalattice/evidence/alternative_evidence/runtime/task_adapter.py"
@@ -95,7 +95,7 @@ def _deferred(entity: str, budget: int = 3) -> bool:
 
 def _recorded(carry_only: frozenset[str] | None) -> LogicalSourceCounts:
     return recorded_counts(
-        lambda read_by: RecordedEvidenceSource.logical_counts(
+        lambda read_by: count_recorded_library(
             entities=tuple(FILED),
             documents=DOCUMENTS,
             evidence_as_of=NOW,

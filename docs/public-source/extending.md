@@ -1,9 +1,9 @@
 # Change and extend the workspace
-Last checked: 2026-11-29 against 0.2.13
+Last checked: 2026-12-17 against 0.2.14 at develop `044c516ec58c78468e9ba151e10b3518815640ff`
 
 Ask your agent to fix a runtime defect or propose a strategy, Alpha model or Feature. The editable checkout is your workspace to change. Explain the intended behavior and inspect the resulting contract, research evidence and eligibility before deciding on activation. The [research-agent guide](../../AGENTS.md#change-the-checkout) owns code recovery and the [person's decisions](../../AGENTS.md#what-only-a-person-decides).
 
-Use the [plugin author guide](plugins.md) to scaffold and verify a custom factor with the installed CLI, then enable the verified fingerprint and obtain the person's approval for recorded results.
+Use the [plugin author guide](plugins.md) to scaffold and verify a workspace factor with the installed CLI, then enable the verified fingerprint and obtain the person's approval for recorded results. Installed Evidence sources use the `alphalattice.evidence_sources` entry-point group. The Host admits their material and publishes the resulting Evidence.
 
 ## Source owners and expected changes
 

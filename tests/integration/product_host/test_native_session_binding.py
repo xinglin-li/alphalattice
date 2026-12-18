@@ -30,6 +30,7 @@ from alphalattice.interface.local_application.native_bridge import (
 )
 from alphalattice.interface.local_application.native_setup import (
     PROJECT_DECLARATION_NAME,
+    agent_setup,
     bind_session,
     declare_project,
     files_unavailable,
@@ -38,6 +39,8 @@ from alphalattice.interface.local_application.request_offers import join, shell
 from tests.portfolio_strategy_lab.cli_support import _agent_project, _session_cli
 from tests.portfolio_strategy_lab.host_requests import _json, _request
 from tests.portfolio_strategy_lab.local_web_support import _manifest, _resolved, _Resolver
+
+pytestmark = pytest.mark.usefixtures("native_host_services")
 
 ROOT = Path(__file__).resolve().parents[3]
 
@@ -672,8 +675,15 @@ def _usage_observation(live, host: str, session: str, *, output_tokens: int | No
         ],
     }
     payload = {"resourceLogs": [{"scopeLogs": [{"logRecords": [record]}]}]}
+    from alphalattice.interface.local_application.native_usage import claude_profile
+
+    profile = claude_profile()
     rows = decode(
-        "logs", json.dumps(payload).encode(), "application/json", workspace_id=live.workspace_id
+        "logs",
+        json.dumps(payload).encode(),
+        "application/json",
+        workspace_id=live.workspace_id,
+        native_hosts={profile.host_id: profile.telemetry},
     )
     history.receive_agent_telemetry(rows)
 
@@ -880,26 +890,41 @@ def test_only_a_person_turns_usage_reading_off_and_then_nothing_is_read(
     assert set(fitting["choices"]) == {"IN_SESSION", "SUBAGENTS"}
     assert set(question["choices"]) == {"SUBAGENTS"}
 
+    from alphalattice.interface.local_application.questions import offered_question
+
     def decisions(kind: str) -> list[tuple[dict, str | None]]:
         with closing(connect(live.operations.goals.store.decisions.path)) as connection:
             rows = connection.execute(
-                "SELECT request, answer FROM decision WHERE kind = ? AND operation = ?",
+                "SELECT id, request, answer FROM decision WHERE kind = ? AND operation = ?",
                 (kind, "ANALYST_READS" if kind == "question" else "ANALYST_READS_SET"),
             )
-            return [(json.loads(payload), answer) for payload, answer in rows]
+            return [
+                (
+                    offered_question(json.loads(payload), qid)
+                    if kind == "question"
+                    else json.loads(payload),
+                    answer,
+                )
+                for qid, payload, answer in rows
+            ]
 
     pending = [
         (stored, answer)
         for stored, answer in decisions("question")
         if stored["words"] == question["words"]
     ]
-    assert pending == [(question, None)], decisions("question")
-    assert question["words"] in large["ask_now"] and "later reviews" in question["words"]
+    assert len(pending) == 1, pending
+    assert pending[0][0]["analyst_review"] == question["analyst_review"] and pending[0][1] is None
+    assert question["words"] in large["ask_now"] and "Subagents take about" in question["words"]
     another_review = client.request(
         {"operation": "ANALYST_READS", "bundle_directory": str(analysts.with_name("other-review"))}
     )
     assert another_review["status"] == "ANALYST_READS", another_review
     assert "pending_analyst_reads" not in another_review
+    other_offer = {**offered, "bundle_directory": str(analysts.with_name("other-review"))}
+    other = client.request({**other_offer, "analyst_reads_bytes": 300_001})["person_questions"][0]
+    assert other["words"] == question["words"]
+    assert other.get("question_id") and other["question_id"] != question.get("question_id")
     run = _session_cli(monkeypatch, capsys)
     code, continued = run(
         "--workspace",
@@ -920,7 +945,12 @@ def test_only_a_person_turns_usage_reading_off_and_then_nothing_is_read(
     assert command[command.index("--asked") + 1] == question["words"]
 
     def relay(
-        mode: str, words: str, *, bundles: str = "3", said: str = "Yes, use subagents."
+        mode: str,
+        words: str,
+        *,
+        bundles: str = "3",
+        said: str = "Yes, use subagents.",
+        qid: str | None = None,
     ) -> tuple[int, dict]:
         arguments = command.copy()
         for flag, value in (
@@ -930,7 +960,16 @@ def test_only_a_person_turns_usage_reading_off_and_then_nothing_is_read(
             ("--person-said", said),
         ):
             arguments[arguments.index(flag) + 1] = value
+        if qid is not None:
+            arguments[arguments.index("--question-id") + 1] = qid
         return run("--workspace", str(live.workspace), *arguments, session="analyst-lead")
+
+    unnamed = command.index("--question-id")
+    arguments = command[:unnamed] + command[unnamed + 2 :]
+    arguments[arguments.index("--person-said") + 1] = "Yes, use subagents."
+    code, refused = run("--workspace", str(live.workspace), *arguments, session="analyst-lead")
+    assert code == 2
+    assert refused["failure_code"] == "person_confirmation.analyst_offer_changed"
 
     for rejected in (
         relay("IN_SESSION", question["words"]),
@@ -946,7 +985,21 @@ def test_only_a_person_turns_usage_reading_off_and_then_nothing_is_read(
     assert code == 0, accepted
     ((record, words),) = decisions("confirmation")
     assert (record["question"], words) == (question["words"], "Yes, use subagents.")
-    assert (question, words) in decisions("question")
+    question_rows = decisions("question")
+    assert (question, words) in question_rows
+    assert (other, None) in question_rows
+    other_again = client.request({**other_offer, "analyst_reads_bytes": 300_001})
+    # The answer stands for the workspace: another review within its limits asks nothing.
+    assert "person_questions" not in other_again and other_again["analyst_reads"] == "SUBAGENTS"
+    standing = other_again["standing_choice"]
+    assert standing.startswith("The person's standing choice, given for an earlier review"), (
+        standing
+    )
+    # Its question queued before the answer is covered too: the folder's read asks nothing.
+    queued = client.request(
+        {"operation": "ANALYST_READS", "bundle_directory": other_offer["bundle_directory"]}
+    )
+    assert "pending_analyst_reads" not in queued, queued
     reading = client.request({"operation": "ANALYST_READS"})
     assert (reading["analyst_reads"], reading["answered_for"]) == ("SUBAGENTS", 3)
     assert "pending_analyst_reads" not in reading
@@ -966,10 +1019,10 @@ def test_only_a_person_turns_usage_reading_off_and_then_nothing_is_read(
     reserve, ask = store.reserve_relay, store.decisions.ask_all
     before_replacement = []
 
-    def reserve_during_read(key, record, *, operation):
+    def reserve_during_read(key, record, *, operation, question=None):
         reserving.set()
         assert overlapping.wait(15), "the second Analyst request did not reach the reservation"
-        return reserve(key, record, operation=operation)
+        return reserve(key, record, operation=operation, question=question)
 
     def capture_question(kind, asked, **options):
         if any(operation == "ANALYST_READS" for operation, _request, _key in asked):
@@ -996,7 +1049,9 @@ def test_only_a_person_turns_usage_reading_off_and_then_nothing_is_read(
     said = "Yes, read these in this session."
     with ThreadPoolExecutor(max_workers=1) as executor:
         newer = executor.submit(read_larger_offer)
-        code, accepted = relay("IN_SESSION", fitting["words"], bundles="4", said=said)
+        code, accepted = relay(
+            "IN_SESSION", fitting["words"], bundles="4", said=said, qid=fitting["question_id"]
+        )
         large = newer.result(timeout=15)
     assert code == 0, accepted
     assert (fitting, said) in before_replacement, before_replacement
@@ -1026,7 +1081,7 @@ def test_a_session_that_opens_a_goal_here_is_bound_without_a_separate_step(
     session = (host, "fixture-parent")
     if not declared:
         monkeypatch.chdir(project)
-        offered = setup_reading(project, live.workspace, session)
+        offered = setup_reading(project, live.workspace, session, agent_setup)
         assert offered["status"] == "BIND_ON_FIRST_RESEARCH_REQUEST"
         assert "commands" not in offered
         # Its explicit bind is kept where its first research request would bind it, with its
@@ -1049,7 +1104,10 @@ def test_a_session_that_opens_a_goal_here_is_bound_without_a_separate_step(
     assert binding is not None and binding.workspace == live.workspace.resolve()
     assert binding.usage == ("READ" if declared else "OFF")
     if not declared:
-        assert setup_reading(project, live.workspace, session)["status"] == "BOUND_IN_WORKSPACE"
+        assert (
+            setup_reading(project, live.workspace, session, agent_setup)["status"]
+            == "BOUND_IN_WORKSPACE"
+        )
         assert not (project / ".codex").exists()
     record = binding.record_path(root).read_bytes()
     again = client.request({**opening, "goal_declaration": {**declaration, "title": "Another"}})

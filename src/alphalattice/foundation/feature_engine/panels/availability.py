@@ -19,7 +19,7 @@ from datetime import UTC, datetime
 import duckdb
 import pyarrow as pa
 
-from alphalattice.control.workspace_runtime.reader_threads import install_blake3_sql
+from alphalattice.control.workspace_runtime.reader_threads import sql_row_hashes
 from alphalattice.kernel import storage
 
 
@@ -159,16 +159,16 @@ def _record(
 ) -> None:
     """Hash a staged set of cells under a catalog and record them, revisions first."""
     hashed_stage = "panel_availability_hashed_stage"
-    install_blake3_sql(connection)
+    revisions = "panel_availability_revision_stage"
     try:
-        connection.execute(
+        hashed = sql_row_hashes(
+            connection,
             f"""
-            CREATE OR REPLACE TEMP TABLE {hashed_stage} AS
             SELECT
                 ?::VARCHAR AS catalog_hash,
                 ?::VARCHAR AS policy_hash,
                 *,
-                system.main.alphalattice_blake3(to_json(struct_pack(
+                to_json(struct_pack(
                     cross_section := cross_section_identity,
                     catalog_hash := ?::VARCHAR,
                     policy_hash := ?::VARCHAR,
@@ -187,31 +187,43 @@ def _record(
                     panel_binding_hash := panel_binding_hash,
                     small_sector_warning := small_sector_warning,
                     small_sector_names_json := small_sector_names_json
-                ))) AS availability_hash
+                ))::VARCHAR AS availability_hash
             FROM {stage}
             """,
             [catalog_hash, policy_hash, catalog_hash, policy_hash],
+            hashed=("availability_hash",),
+        )
+        connection.register(hashed_stage, hashed)
+        connection.register(
+            revisions,
+            sql_row_hashes(
+                connection,
+                f"""
+                SELECT
+                    concat_ws('|', stage.cross_section_identity,
+                        stage.catalog_hash, stage.policy_hash,
+                        CAST(stage.session_date AS VARCHAR), stage.factor_id,
+                        current.availability_hash, stage.availability_hash) AS revision_id,
+                    stage.cross_section_identity, stage.catalog_hash,
+                    stage.policy_hash, stage.session_date, stage.factor_id,
+                    current.availability_hash AS prior_availability_hash,
+                    stage.availability_hash, stage.materialization_receipt_hash
+                FROM {hashed_stage} AS stage
+                JOIN panel_cross_section_availability AS current
+                  ON current.cross_section_identity = stage.cross_section_identity
+                 AND current.catalog_hash = stage.catalog_hash
+                 AND current.policy_hash = stage.policy_hash
+                 AND current.session_date = stage.session_date
+                 AND current.factor_id = stage.factor_id
+                WHERE current.availability_hash <> stage.availability_hash
+                """,
+                hashed=("revision_id",),
+            ),
         )
         connection.execute(
             f"""
             INSERT INTO panel_cross_section_availability_revision
-            SELECT
-                system.main.alphalattice_blake3(concat_ws('|', stage.cross_section_identity,
-                    stage.catalog_hash, stage.policy_hash,
-                    CAST(stage.session_date AS VARCHAR), stage.factor_id,
-                    current.availability_hash, stage.availability_hash)),
-                stage.cross_section_identity, stage.catalog_hash,
-                stage.policy_hash, stage.session_date, stage.factor_id,
-                current.availability_hash, stage.availability_hash,
-                stage.materialization_receipt_hash, ?::TIMESTAMP
-            FROM {hashed_stage} AS stage
-            JOIN panel_cross_section_availability AS current
-              ON current.cross_section_identity = stage.cross_section_identity
-             AND current.catalog_hash = stage.catalog_hash
-             AND current.policy_hash = stage.policy_hash
-             AND current.session_date = stage.session_date
-             AND current.factor_id = stage.factor_id
-            WHERE current.availability_hash <> stage.availability_hash
+            SELECT *, ?::TIMESTAMP FROM {revisions}
             ON CONFLICT DO NOTHING
             """,
             [observed],
@@ -254,8 +266,9 @@ def _record(
             """
         )
     finally:
-        with suppress(Exception):
-            connection.execute(f"DROP TABLE IF EXISTS {hashed_stage}")
+        for relation in (revisions, hashed_stage):
+            with suppress(Exception):
+                connection.unregister(relation)
 
 
 _STAGE_COLUMNS = (

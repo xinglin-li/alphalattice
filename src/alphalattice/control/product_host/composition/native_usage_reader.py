@@ -8,6 +8,7 @@ from threading import Lock
 from time import monotonic
 from typing import TYPE_CHECKING, Any, Final, Protocol, cast
 
+from alphalattice.control.product_host.plugins.registry import BUILTIN_NATIVE_HOSTS
 from alphalattice.interface.local_application.cli_contract import (
     REQUEST_PROVENANCE,
     RequestProvenance,
@@ -29,6 +30,7 @@ from alphalattice.interface.local_application.native_bridge import (
     usage_reading,
 )
 from alphalattice.interface.local_application.native_setup import admitted_session_project
+from alphalattice.interface.local_application.native_usage import native_host_scope
 from alphalattice.interface.local_application.portfolio_research import (
     validate_request_document,
 )
@@ -133,6 +135,7 @@ class NativeUsageReader:
             "sessions": {f"{host}:{sid}": own for (host, sid), own in self._sessions.items()},
         }
 
+    @native_host_scope(BUILTIN_NATIVE_HOSTS)
     def receive(self, rows: list[dict[str, Any]]) -> int:
         """Admit sanitized exports only while the workspace and exact bindings allow it."""
         from alphalattice.foundation.data_layer.history import (  # lazy: Host log only
@@ -229,6 +232,7 @@ class NativeUsageReader:
     def _remember_failure(self, reason: str | None) -> None:
         self._reason = self._reason or reason
 
+    @native_host_scope(BUILTIN_NATIVE_HOSTS)
     def read_binding(self, project: Path, binding: NativeResearchBinding) -> dict[str, object]:
         """Read one bound Session now, filed under the Goal its Session holds.
 
@@ -292,6 +296,7 @@ class NativeUsageReader:
         self._sessions = {key: own for key, own in self._sessions.items() if key in keys}
         self._read_at = {key: read for key, read in self._read_at.items() if key in keys}
 
+    @native_host_scope(BUILTIN_NATIVE_HOSTS)
     def read(self) -> dict[str, object]:
         """Read every Session bound to this workspace whose reading is on, once.
 

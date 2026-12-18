@@ -58,7 +58,10 @@ from alphalattice.evidence.alternative_evidence.runtime.coverage import (
     coverage_unit_ids,
 )
 from alphalattice.interface.local_application.cli_contract import refusal_words
-from alphalattice.interface.local_application.evidence_cro import render_review_export
+from alphalattice.interface.local_application.evidence_cro import (
+    largest_holdings,
+    render_review_export,
+)
 from alphalattice.interface.local_application.failure_codes import public_failure
 from alphalattice.kernel.identity import blake3_hex
 from alphalattice.oversight.chief_risk_officer.decision.book_evidence import (
@@ -66,6 +69,7 @@ from alphalattice.oversight.chief_risk_officer.decision.book_evidence import (
     PortfolioEvidenceReviewError,
     assessment_schema,
     assessment_schema_hash,
+    holding_weights,
     qualify_span_handle,
 )
 from alphalattice.oversight.chief_risk_officer.decision.portfolio_review import (
@@ -1447,6 +1451,11 @@ class EvidenceReviewDelivery:
             )
         if read_context is not None:
             read_context["committee_context"] = book.committee_context
+            # the book this export was matched to, its holdings at their exact weights
+            authority = inputs.listing_authority
+            read_context["largest_holdings"] = largest_holdings(
+                holding_weights(book), None if authority is None else authority.ticker_by_listing
+            )
         if book.experiment_subject is not None:
             from alphalattice.interface.local_application.experiment_report import (
                 render_experiment_report,

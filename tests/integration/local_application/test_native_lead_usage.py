@@ -34,6 +34,8 @@ from alphalattice.interface.local_application.portfolio_research import (
     PortfolioResearchRequestDocument,
 )
 
+pytestmark = pytest.mark.usefixtures("native_host_services")
+
 SECRET = "SYNTHETIC-PRIVATE-TRANSCRIPT-AND-ERROR"
 AT = datetime(2026, 10, 6, tzinfo=UTC)
 

@@ -14,7 +14,7 @@ model of its own (AG2).
 from __future__ import annotations
 
 import html
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any, Literal, Protocol
@@ -114,6 +114,31 @@ class EvidenceCroBook:
     update_subject: dict[str, object] | None = None
     experiment_subject: dict[str, object] | None = None
     committee_context: dict[str, object] | None = None
+    largest_holdings: list[dict[str, object]] = field(default_factory=list)
+    """The reviewed book's largest holdings, by exact ending weight, at most LARGEST_HOLDINGS:
+    each listing, its ticker and that weight; the rest are the book's to read."""
+
+
+LARGEST_HOLDINGS = 5
+"""The holdings a book's description names, for the PM's view of its review."""
+
+
+def largest_holdings(
+    weights: Mapping[str, float], tickers: Mapping[str, str | None] | None = None
+) -> list[dict[str, object]]:
+    """The held listings with the largest exact ending weights (`weights`, by listing), largest
+    first, each with its ticker where known: ranked before any weight is rounded for display, and
+    a list, as the answer's JSON carries it."""
+    held = sorted(
+        ((listing, weight) for listing, weight in weights.items() if weight > 0),
+        key=lambda row: row[1],
+        reverse=True,
+    )
+    named = tickers or {}
+    return [
+        {"listing_id": listing, "ticker": named.get(listing), "ending_weight": weight}
+        for listing, weight in held[:LARGEST_HOLDINGS]
+    ]
 
 
 @dataclass(frozen=True, slots=True)
@@ -641,6 +666,7 @@ def book_projection(
     update_subject: dict[str, object] | None = None,
     experiment_subject: dict[str, object] | None = None,
     committee_context: dict[str, object] | None = None,
+    holdings: list[dict[str, object]] | None = None,
 ) -> EvidenceCroBook:
     """Describe a sealed book without changing its authority or identity."""
     key = str(authority)
@@ -658,6 +684,7 @@ def book_projection(
         update_subject=update_subject,
         experiment_subject=experiment_subject,
         committee_context=committee_context,
+        largest_holdings=holdings or [],
     )
 
 
@@ -825,6 +852,20 @@ def alternative_evidence_superseded(
     )
 
 
+def ending_weight_percentages(
+    reviewed: float,
+    nothing_filed: float | None,
+    unreached: float | None,
+    *,
+    percent: Callable[[float], str],
+) -> tuple[str, str | None]:
+    """Keep filings read distinct from holdings read or checked, when the split was recorded."""
+    accounted = (
+        None if nothing_filed is None or unreached is None else percent(reviewed + nothing_filed)
+    )
+    return percent(reviewed), accounted
+
+
 def project_published_review(
     *,
     recommendation: RecommendationPort,
@@ -984,7 +1025,9 @@ def project_published_review(
     nothing_filed = getattr(coverage, "nothing_filed_ending_weight_coverage", None)
     unreached = getattr(coverage, "unreached_ending_weight_coverage", None)
     scope_projection = _scope_coverage(scope, exposure, percent=percent, change=change)
-    read_weight = percent(coverage.reviewed_ending_weight_coverage)
+    read_weight, accounted_weight = ending_weight_percentages(
+        coverage.reviewed_ending_weight_coverage, nothing_filed, unreached, percent=percent
+    )
     nothing_filed_weight = None if nothing_filed is None else percent(nothing_filed)
     unread_weight = None if unreached is None else percent(unreached)
     in_scope = (
@@ -1034,11 +1077,7 @@ def project_published_review(
             nothing_filed_ending_weight_coverage=nothing_filed_weight,
             unreached_ending_weight_coverage=unread_weight,
             nothing_filed_window_days=getattr(coverage, "nothing_filed_window_days", None),
-            accounted_ending_weight_coverage=(
-                None
-                if nothing_filed is None or unreached is None
-                else percent(coverage.reviewed_ending_weight_coverage + nothing_filed)
-            ),
+            accounted_ending_weight_coverage=accounted_weight,
         ),
         gaps=tuple((*coverage.missing_evidence, *coverage.unavailable_reasons)),
         issuer_rows=tuple(rows),
@@ -2338,6 +2377,7 @@ def evidence_cro_body(projection: EvidenceCroProjection) -> dict[str, object]:
                     else {}
                 ),
                 "committee_context": book.committee_context,
+                "largest_holdings": list(book.largest_holdings),
             }
         ),
         "portfolio_report_link": projection.portfolio_report_link,

@@ -143,13 +143,15 @@ def gate_verdicts(run: Path, source: str) -> dict[str, bool]:
             else {}
         )
 
-    native = leg["state"] == "DONE" and leg["source"] == source and leg.get("stop") is None
-    native = native and all(graded(name).get("held") is True for name in GRADES)
+    finished = leg["state"] == "DONE" and leg["source"] == source and leg.get("stop") is None
+    native = finished and all(graded(name).get("held") is True for name in GRADES)
     budget = graded("fresh/budget.json")
     found = {f"native-{leg['host']}": native}
     found["resource-budget"] = (
         native and budget.get("held") is True and budget.get("status") == "COMPLETE"
     )
+    # The walk is its own gate: a finished leg at the source, read only by its own result.
+    found["fault-walk"] = finished and graded("fresh/fault-walk.json").get("held") is True
     if leg.get("previous"):
         path = run / "acceptance-summary.json"
         summary = json.loads(path.read_bytes()) if path.is_file() else {}

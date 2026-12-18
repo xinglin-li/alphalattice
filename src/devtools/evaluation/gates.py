@@ -2,10 +2,10 @@
 
 Each sample is a host. Its solver runs that host's one prepared native leg (the native runner's
 own start and wait, outside every Windows Job), and its scorer reads native-<host>,
-resource-budget and, for Claude Code with a previous release, upgrade-axis from that one leg by
-the release lane's own rules. The scenario person's questions, each recorded when it was asked,
-join the sample's transcript as events. No model is called here (Inspect's ``none`` model): the
-hosts under test run their scenario's own models inside the leg.
+resource-budget, fault-walk and, for Claude Code with a previous release, upgrade-axis from that
+one leg by the release lane's own rules. The scenario person's questions, each recorded when it
+was asked, join the sample's transcript as events. No model is called here (Inspect's ``none``
+model): the hosts under test run their scenario's own models inside the leg.
 
     python -m devtools.evaluation.gates --source SHA --run RUN [--previous 0.2.9] [--full]
 """
@@ -19,14 +19,13 @@ from pathlib import Path
 from typing import Any
 
 from inspect_ai import Task
-from inspect_ai import eval as inspect_eval
-from inspect_ai._util import appdirs  # Inspect's traces and sample buffer stay in the run
 from inspect_ai.dataset import Sample
 from inspect_ai.log import transcript
 from inspect_ai.scorer import Score, accuracy, scorer
 from inspect_ai.solver import solver
 from inspect_ai.util import subprocess
 
+from devtools.evaluation.inspect_task import run_inspect_task
 from devtools.evaluation.leg_report import gate_verdicts
 from devtools.evaluation.scenario_person import EVENTS, asking
 
@@ -69,6 +68,7 @@ def gates(source: str) -> Any:
             return Score(value="I", answer="native_leg.not_started", metadata=dict(verdicts={}))
         verdicts = gate_verdicts(run, source)
         evidence = dict(leg=str(run / "leg.json"), summary=str(run / "acceptance-summary.json"))
+        evidence["fault-walk"] = str(run / "fresh" / "fault-walk.json")  # a red names the walk
         return Score(
             value="C" if all(verdicts.values()) else "I",
             answer=json.dumps(verdicts, sort_keys=True),
@@ -100,19 +100,9 @@ def release_gates(
 
 def run_gates(source: str, run: Path, **options: Any) -> dict[str, Any]:
     """Run both hosts' legs at once and return each gate's verdict and evidence."""
-    # contract: replace with Inspect's own setting for its data directory once it has one
-    kept = appdirs.user_data_path, appdirs.user_cache_path
-    appdirs.user_data_path = lambda name: run / "inspect-data" / name
-    appdirs.user_cache_path = lambda name: run / "inspect-cache" / name
-    try:
-        (log,) = inspect_eval(
-            release_gates(source, run, **options),
-            model="none",
-            log_dir=str(run / "inspect"),
-            display="none",
-        )
-    finally:
-        appdirs.user_data_path, appdirs.user_cache_path = kept
+    (log,) = run_inspect_task(
+        release_gates(source, run, **options), run, log_dir=run / "inspect", model="none"
+    )
     found = {
         str(sample.id): next(iter((sample.scores or {}).values())).metadata
         for sample in log.samples or []
@@ -135,12 +125,16 @@ def main(argv: list[str] | None = None) -> int:
     result = run_gates(args.source, args.run.resolve(), previous=args.previous, smoke=not args.full)
     print(json.dumps(result, indent=1, default=str))
     expected = {
-        "claude-code": {"native-claude-code", "resource-budget"},
-        "codex": {"native-codex", "resource-budget"},
+        "claude-code": {"native-claude-code", "resource-budget", "fault-walk"},
+        "codex": {"native-codex", "resource-budget", "fault-walk"},
     }
     if args.previous:
         expected["claude-code"].add("upgrade-axis")
     hosts = result["hosts"]
+    for host, found in sorted(hosts.items()):  # each red gate by name, with its own evidence
+        evidence = found.get("evidence") or {}
+        for gate in sorted(g for g, held in found.get("verdicts", {}).items() if held is not True):
+            print(f"gates.red: {host} {gate} {evidence.get(gate, evidence.get('leg', ''))}")
     complete = set(hosts) == set(expected) and all(
         set(hosts[host]["verdicts"]) == names
         and all(value is True for value in hosts[host]["verdicts"].values())

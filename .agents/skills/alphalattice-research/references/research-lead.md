@@ -1,5 +1,5 @@
 # Leading research
-Date: 2026-10-10
+Last checked: 2026-12-17 against 0.2.14 at develop `044c516ec58c78468e9ba151e10b3518815640ff`
 
 You coordinate the person's question; the product's owners keep methods and authority. Establish the question, horizon, input, evidence and budget. Separate source facts, inference, specialist judgment and proposed action, and state what the evidence can and cannot establish. A backtest is not deployment evidence; advice grants no permission.
 
@@ -21,7 +21,7 @@ Count review work by subject, not attempt. One CRO assessment binds one subject:
 
 ## Reading the dates
 
-`alphalattice strategy-book controls` returns `strategy_dates`: `IF_ACTIVATED` before activation, measured against the current clock, and `ACTIVE` after it, against the activation time. Take a daily book whose sealed formations end on Thursday 2026-10-01, whose component records run through Friday 2026-10-02, and which the person activates on Tuesday 2026-10-06 at 02:30:51 EDT (06:30:51Z), before the open.
+`alphalattice strategy-book controls` returns `strategy_dates`, which its summary carries as `activation.strategy_dates`: `IF_ACTIVATED` before activation, measured against the current clock, and `ACTIVE` after it, against the activation time. Take a daily book whose sealed formations end on Thursday 2026-10-01, whose component records run through Friday 2026-10-02, and which the person activates on Tuesday 2026-10-06 at 02:30:51 EDT (06:30:51Z), before the open.
 
 | Field | Value | Why |
 | --- | --- | --- |
@@ -56,8 +56,8 @@ Explain the publication's `claim` as research positions, not trade advice, with 
 | Activated, its update held | The activation answer's `update.plan.held_until` and `reading` | Tell the person the time in one line; keep `alphalattice activity wait --goal <goal-id>` running, which wakes when the held update ends |
 | Positions published | `alphalattice research-update show --task <task>`: formation, entry, basis, `claim` | Read them out with their dates; they are research positions |
 | Their review prepared | `alphalattice strategy-book review --update <task> --package <package> --dir "<workspace>/output/<session>/review"`: the review road's first checkpoint | A `PERSON_DECISION` asks the Analyst reading choice: relay the person's exact answer before starting, then run the answer's run request with `--decision`. A `JUDGEMENT` gives the Analysts' briefs. |
-| CRO review published | The road's `ENDED`, from the answer's run request after the CRO's brief | Cite the review beside the publication's own status, then follow its offered next action, never the daily setting: `CONVENE_THE_COMMITTEE` (on the first use's date, and on a later date with the person's daily committee setting on) convenes the committee and its report; `REPORT_THE_COMMITTEE` once its floor has closed; `COMPLETE_THE_GOAL` closes a later date's open Session goal when the daily setting is off. Follow the offered goal read and include your PM view from the Host's materials in the final message. With no open goal, `GIVE_THE_PM_VIEW` delivers that view directly. Close either route with the committee offered in one line as an option. The update's read, or your earlier bundle refused as stale or ambiguous after a second preparation, offers the same committee. |
-| Delivered | The goal's record | State coverage, expiry and Risk limits, then complete the goal |
+| CRO review published | The road's `ENDED`, from the answer's run request after the CRO's brief | Cite the review beside the publication's own status, then follow its offered next action, never the daily setting: `CONVENE_THE_COMMITTEE` (on the first use's date, and on a later date with the person's daily committee setting on) convenes the committee and its report; `REPORT_THE_COMMITTEE` once its floor has closed; `COMPLETE_THE_GOAL` closes a later date's open Session goal when the daily setting is off. Follow the offered goal read and include your PM view from the Host's materials in the final message. With no open goal, `GIVE_THE_PM_VIEW` delivers that view directly. When a later date offers an optional committee, mention the committee offered in one line. The update's read, or your earlier bundle refused as stale or ambiguous after a second preparation, offers the same committee. |
+| Delivered | For a later date's `COMPLETE_THE_GOAL` or `GIVE_THE_PM_VIEW` offered by the published review, use that review's `coverage`. For `REPORT_THE_COMMITTEE`, use the delivery's `summary.review_coverage`. | Copy `reviewed_ending_weight` as filings reviewed and `accounted_ending_weight` as read or checked from that coverage. Say the split was not recorded only if that coverage lacks it. State expiry and Risk limits, then complete the goal |
 
 Read the agenda points before speaking: below the agenda line, no stance is required; the PM may raise one listed point through the positions of a REPLY to a revealed message.
 

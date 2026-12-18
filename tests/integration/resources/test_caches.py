@@ -56,6 +56,9 @@ _MODULE_STATE = {
         "open Task scratch and its unsettled users"
     ),
     "src/alphalattice/control/workspace_runtime/database.py::_INSTANCES": "open DuckDB instances",
+    "src/alphalattice/interface/local_application/native_usage.py::_PROCESS_HOSTS": (
+        "the process's installed native host profile reader"
+    ),
     "src/alphalattice/control/workspace_runtime/database.py::_IDLE": "instances kept idle",
     "src/alphalattice/control/workspace_runtime/database.py::_CLOSING": "closes in flight",
     "src/alphalattice/control/workspace_runtime/database.py::_HANDOFFS": "handed-off opens",

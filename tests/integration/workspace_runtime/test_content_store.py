@@ -363,6 +363,9 @@ def _assert_model_file_identity_boundary(tmp_path, monkeypatch, reader):
             with pytest.raises(ContentAddressedStoreError, match="committed_index_tampered"):
                 read()
             path.write_bytes(original)
+            # Its stamp must move to name a new file version: a restore inside the replacement's
+            # tick of the stamp's clock repeats its stamp and bytes, and is answered as kept.
+            os.utime(path, ns=(stamp.st_atime_ns, stamp.st_mtime_ns + 10**9))
             restored = read()
             assert restored == first and restored is not after
     assert after == first and after is not first
@@ -760,7 +763,15 @@ def _part_proof_across_processes(tmp_path: Path, monkeypatch, case: str) -> None
         record_sealed(part, "blake3:" + "b" * 64)  # the writer, before its stamp settles
         read()  # the making's proof runs and is kept beside the writer's digest
         assert proofs == [1]
-        if case == "source-proof-in-one-process":
+        if case in {"source-proof-in-one-process", "part-proof-with-observed-stamp"}:
+            if case == "part-proof-with-observed-stamp":
+                stamp = FileDigestTrust.stamp
+
+                def reopened(path, *, handle=None):
+                    assert path != part, "the source's stamp was already read by this proof"
+                    return stamp(path, handle=handle)
+
+                monkeypatch.setattr(FileDigestTrust, "stamp", staticmethod(reopened))
             clock.settle(part)
             read()  # its proof is held
             part.write_bytes(b"parT")
@@ -844,6 +855,7 @@ def _proved(read):
         "replaced-file-request-value",
         "open-writer-transaction",
         "part-proof-kept-across-processes",
+        "part-proof-with-observed-stamp",
         "part-proof-after-a-changed-byte",
         "part-proof-under-full-proof",
         "source-proof-in-one-process",
@@ -890,7 +902,7 @@ def test_a_sealed_source_builds_once_per_process_and_full_proof_builds_again(
             replacement.replace(path)
             with pytest.raises(ValueError, match="sealed bytes changed"):
                 read()
-        assert len(calls) == (2 if case == "replaced-file" or not kept_here else 1)
+        assert len(calls) == (1 if case == "same-task" and kept_here else 2)
         return
 
     if case in {"replaced-file-request-proof", "replaced-file-request-value"}:
@@ -941,14 +953,15 @@ def test_a_sealed_source_builds_once_per_process_and_full_proof_builds_again(
     ids=["same-size-restored-time", "atomic-replacement", "recreate"],
 )
 def test_a_changed_sealed_file_reads_at_its_name_and_full_proof_refuses_it(
-    tmp_path, change, kept_here
+    tmp_path, change, monkeypatch
 ):
-    """tamper: a sealed file changed under its name is refused by name by full proof; an ordinary
-    read keeps its proved bytes only while the same file stands at the name."""
+    """tamper: a sealed file changed under its name is refused by name, by an ordinary read and by
+    full proof. Written now, it is inside the racy tick, where a same-size rewrite with its time put
+    back can leave its stamp as it was: nothing is kept from it, so every read checks the bytes."""
     path = tmp_path / "source" / "sealed.bin"
-    read, calls = _reader(path)
+    read, _ = _reader(path)
     read()
-    before = path.stat()
+    before, seen, version = path.stat(), FileDigestTrust.version(path), FileDigestTrust.version
     if change == "atomic-replacement":
         alternate = tmp_path / "replacement.bin"
         alternate.write_bytes(b"broken")
@@ -956,15 +969,13 @@ def test_a_changed_sealed_file_reads_at_its_name_and_full_proof_refuses_it(
     elif change == "recreate":
         path.unlink()
         path.write_bytes(b"broken")
-    else:
+    else:  # inside one tick of the stamp's clock: the stamp reads as it did before the rewrite
         path.write_bytes(b"broken")
+        unmoved = staticmethod(lambda target: seen if target == path else version(target))
+        monkeypatch.setattr(FileDigestTrust, "version", unmoved)
     os.utime(path, ns=(before.st_atime_ns, before.st_mtime_ns))
-    if change == "same-size-restored-time" and kept_here:  # the same file, kept
-        assert read() == b"sealed"
-        assert len(calls) == 1
-    else:
-        with pytest.raises(ValueError, match="sealed bytes changed"):
-            read()
+    with pytest.raises(ValueError, match="sealed bytes changed"):
+        read()
     with pytest.raises(ValueError, match="sealed bytes changed"):
         _proved(read)
 
@@ -1211,7 +1222,7 @@ def test_a_nested_read_of_the_same_source_key_does_not_wait_for_itself(tmp_path)
 
 
 @pytest.mark.proves("workspace_runtime.parallel_source_checks_are_bounded_and_isolated")
-def test_parallel_checks_have_fresh_contexts_and_inherit_full_proof(tmp_path):
+def test_parallel_checks_have_fresh_contexts_and_inherit_full_proof(tmp_path, monkeypatch):
     """requirement: parallel checks start in fresh contexts, answer from the process memory and
     inherit their caller's full proof and source observations."""
     marker = ContextVar("outside-check-context", default="unset")
@@ -1240,6 +1251,27 @@ def test_parallel_checks_have_fresh_contexts_and_inherit_full_proof(tmp_path):
     # Full proof builds again from the bytes, once for the whole proof its checks share.
     assert len(values) == len(proofs) == 2
     assert marker.get() == "caller"
+
+    from alphalattice.capabilities.domain_contracts.bounded_memo import stage_digests
+    from alphalattice.control.workspace_runtime import content_store
+
+    path = tmp_path / "parallel-source"
+    path.write_bytes(b"sealed")
+    hashes = []
+    hash_wire = content_store.change_xxh3_128_hex
+
+    def counted(wire):
+        hashes.append(bytes(wire))
+        return hash_wire(wire)
+
+    def sealed_source():
+        verified_source_value(("parallel-source",), (path,), lambda: None, nbytes=0)
+
+    monkeypatch.setattr(content_store, "change_xxh3_128_hex", counted)
+    lease = ResourceLease(uuid4(), ResourceAmounts(cpu=1, workers=1))
+    with use_resource_lease(lease), task_resource_lifetime(strict=True), stage_digests():
+        verify_source_checks((sealed_source, sealed_source))
+    assert len(hashes) == 1
 
 
 @pytest.mark.proves("workspace_runtime.parallel_source_checks_are_bounded_and_isolated")
@@ -1756,6 +1788,38 @@ def _check_panel_manifest_request_proof(tmp_path, monkeypatch) -> None:
         with pytest.raises(ValueError, match="manifest payload hash is invalid"):
             resolver.load_feature_panel_manifest(uri)
     assert len(proofs) == 2
+
+
+def _stage_sealed_fact(facts, target, clock, tmp_path, monkeypatch) -> str:
+    from alphalattice.capabilities.domain_contracts.bounded_memo import stage_digests
+
+    facts.record_sealed_file(target, Sealed(_ONE, file_stamp(target)))
+    facts.record_file_fact(target, "frozen-selection", "selection", written=True, _content=_ONE)
+    clock.settle(target)
+    stamp = FileDigestTrust.stamp
+    observed = []
+
+    def count(path, *, handle=None):
+        observed.append(path)
+        return stamp(path, handle=handle)
+
+    monkeypatch.setattr(FileDigestTrust, "stamp", staticmethod(count))
+    with stage_digests():
+        admitted = facts.held_digest(target, whole_file=True)
+        assert admitted == _ONE
+        facts.carry_sealed_file_digest(target, admitted)
+        assert facts.stage_sealed_file_fact(target, "frozen-selection") == "selection"
+        assert facts.stage_sealed_file_fact(target, "frozen-selection") == "selection"
+        assert observed == [target]
+    original = target.stat()
+    target.write_bytes(b"two")
+    os.utime(target, ns=(original.st_atime_ns, original.st_mtime_ns))
+    with stage_digests():
+        observed.clear()
+        assert facts.stage_sealed_file_fact(target, "frozen-selection") is None
+        assert facts.stage_sealed_file_fact(target, "frozen-selection") is None
+        assert observed == [target]
+        return facts.verified_file_digest(target)
 
 
 def _write_then_read(facts, target, clock, tmp_path, monkeypatch) -> str:
@@ -2362,6 +2426,11 @@ _TRUST_TABLE = {
         partial(_request_file_observations, form="repeat"),
         0,
         _ONE,
+    ),
+    "a stage reuses the sealed fact before the next stage checks changed bytes": (
+        _stage_sealed_fact,
+        1,
+        _TWO,
     ),
     "a request reads after a write": (partial(_request_file_observations, form="write"), 0, _TWO),
     "a request reads rewritten bytes under the same mtime": (

@@ -32,9 +32,13 @@ ARTIFACT_PROFILE_TEXT_VERSION: Final = 2
 """The artifact.produced version whose optional machine text is the profile's JSON shape."""
 ADMISSION_SUMMARY_TEXT_VERSION: Final = 2
 """The admission version whose optional machine text is its JSON provider list."""
+ROAD_ANSWER_TEXT_VERSION: Final = 2
+"""The road.answer version whose optional machine text is the answer its thread accepted, as the
+road read it at receipt; version 1 carries no text."""
 BOUND_TEXT_EVENTS: Final = (
     ("artifact.produced", ARTIFACT_PROFILE_TEXT_VERSION),
     ("admission", ADMISSION_SUMMARY_TEXT_VERSION),
+    ("road.answer", ROAD_ANSWER_TEXT_VERSION),
 )
 RECIPE_ENCODING: Final = 1
 """The version of recipe_key's typed binary encoding, its first byte; a new encoding is a new
@@ -1519,8 +1523,8 @@ def _forgotten(con: Con, e: Row, a: Attrs, text: str | None) -> None:
     ):
         raise _refuse(
             "record_unforgettable",
-            "machine text rebuilds definitions, Task records, artifact profiles"
-            " and admission summaries",
+            "machine text rebuilds definitions, Task records, artifact profiles,"
+            " admission summaries and a road's accepted answers",
         )
     con.execute("DELETE FROM event_text WHERE seq = ?", (a["seq"],))  # the event and digest stay
 

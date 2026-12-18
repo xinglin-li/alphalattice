@@ -24,6 +24,7 @@ import tomllib
 from collections.abc import Iterable
 from dataclasses import fields as dataclass_fields
 from pathlib import Path
+from runpy import run_path
 from typing import Any, Final, cast, get_args
 from unittest import mock
 
@@ -36,6 +37,7 @@ from alphalattice.interface.local_application.cli_contract import (
     AGENT_SESSION_VARIABLES,
     SCHEMA_VERSION,
     Outcome,
+    client_failure,
     client_refusal,
     command_table,
     host_checked,
@@ -319,11 +321,21 @@ def _corrected(key: str, row: Any, frozen: Any, live: Any) -> bool:
 def correction_told(notes: str, key: str, row: Any) -> bool:
     """Whether a correction's key and reason stand under `### Corrected` in its own release's
     notes: `## <release> (unreleased)` while that release is pending, `## <release>` once cut."""
-    release = str(row.get("release")) if isinstance(row, dict) else ""
+    if not isinstance(row, dict) or not row.get("release") or not row.get("reason"):
+        return False
+    return _release_note_told(notes, key, str(row["reason"]), str(row["release"]), "Corrected")
+
+
+def _release_note_told(notes: str, key: str, reason: str, release: str, status: str) -> bool:
+    """Require the key and reason together under their status in the named release."""
     heading = rf"^## {re.escape(release)}(?: \(unreleased\))?\n(.*?)(?=\n## |\Z)"
     section = re.search(heading, notes, re.M | re.S)
-    told = re.search(r"### Corrected\n(.*?)(?=\n### |\Z)", section[1] if section else "", re.S)
-    return bool(release) and told is not None and key in told[1] and str(row["reason"]) in told[1]
+    if section is None:
+        return False
+    heading = rf"^### {re.escape(status)}\n(.*?)(?=\n### |\Z)"
+    return any(
+        key in entry and reason in entry for entry in re.findall(heading, section[1], re.M | re.S)
+    )
 
 
 def surface_problems(
@@ -432,8 +444,13 @@ def userspace_problems(root: Path) -> list[str]:
         if not correction_told(notes, key, row):
             out.append(f"USERSPACE docs/public-source/release-notes.md:1 {key}: add Corrected")
     for key, row in manifest["retirements"].items():
-        section = re.search(rf"### {row['status']}\n(.*?)(?=\n### |\n## |\Z)", notes, re.S)
-        if not section or key not in section[1] or row["reason"] not in section[1]:
+        if row["status"] == "Deprecated":
+            told = _release_note_told(notes, key, row["reason"], row["announced"], "Deprecated")
+        else:
+            # Historical removals can be documented after the release that removed them.
+            section = re.search(r"^### Removed\n(.*?)(?=\n### |\n## |\Z)", notes, re.M | re.S)
+            told = section is not None and key in section[1] and row["reason"] in section[1]
+        if not told:
             out.append(
                 f"USERSPACE docs/public-source/release-notes.md:1 {key}: add {row['status']}"
             )
@@ -1459,7 +1476,16 @@ def _unexpected_diagnostic_path(
     if isinstance(context, dict) and context.get("workspace") == empty:
         checked["context"] = {k: v for k, v in context.items() if k != "workspace"}
     failure_code = answer.get("failure_code")
-    if outcome == "NO_HOST" and isinstance(failure_code, str):
+    if outcome == "NO_HOST" and failure_code == "local_client.service_not_running":
+        refusal, recovery = client_failure(failure_code, {}, None, 0, False, Path(empty))
+        if (
+            answer.get("detail") == refusal.detail
+            and answer.get("next_action") == refusal.next_action
+            and answer.get("next_requests") == recovery.get("next_requests")
+        ):
+            checked.pop("detail")
+            checked.pop("next_requests")
+    elif outcome == "NO_HOST" and isinstance(failure_code, str):
         detail = host_checked(str(worded(client_refusal(failure_code).detail)), Path(empty))
         if answer.get("detail") == detail:
             checked["detail"] = ""
@@ -1556,7 +1582,10 @@ def main() -> int:
         from alphalattice.interface.local_application.operations import TABLE, table_text
 
         TABLE.write_bytes(table_text().encode("utf-8"))
-    found = problems(root) + walk(root)
+    # The checkout command composes the same walk the gate uses. Its other
+    # checks are selected only by the gate itself.
+    compose_walk = run_path(str(root / "scripts/check_playpen.py"))["_walk_operation_registry"]
+    found = problems(root) + compose_walk(walk)
     for line in found:
         print(line)
     return 1 if found else 0

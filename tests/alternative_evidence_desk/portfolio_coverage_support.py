@@ -45,6 +45,7 @@ from tests.alternative_evidence_desk.planted_corpus import (
     _CitingActor,
     _recorded_document,
     _runtime,
+    recorded_fixture_source,
 )
 from tests.alternative_evidence_desk.review_dossiers import CitingReviewActor, ControlledRisk
 from tests.portfolio_strategy_lab.local_web_support import (
@@ -239,6 +240,7 @@ def coverage_authority(
         runtime = AlternativeEvidenceDocumentIntelligenceRuntime(
             artifact_root=workspace / "runtime" / "artifacts",
             workspace_root=workspace / "runtime" / "evidence-knowledge",
+            read_recorded_source=recorded_fixture_source(workspace),
         )
     listing_authority = coverage_listing_authority(
         listings, entities=entities, omit=omit, shared=shared

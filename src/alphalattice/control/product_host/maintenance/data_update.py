@@ -158,7 +158,7 @@ them, never the whole manifest, so a publication of fields it does not read leav
 DATA_UPDATE_TASK_KIND = "workspace_data_update"
 _STAGES = ("validate_update_request", "maintain_data_feature", "publish_update_receipt")
 # One cycle advances one network chunk of listings: its preflight, capacity walk, cancel check
-# and engine checkpoint are paid per chunk; each listing still commits alone.
+# and engine checkpoint are paid per chunk, whose listings commit in one or two batches.
 _MAINTENANCE_CYCLE_LISTINGS = CurrentUniverseMaintenance.chunk_size
 type _CarriedInputs = BoundedMemo[tuple[Path, object, bool], InputStatus]
 _CARRIED_INPUTS: ContextVar[_CarriedInputs | None] = ContextVar(
@@ -872,10 +872,12 @@ class WorkspaceDataUpdateApplication:
         """The plan label and admission share the provider's access boundary."""
         if not self.network_work(plan):
             return "LOCAL_ADMITTED_INPUTS"
+        if not self._provider_requires_network:
+            return "HOST_SUPPLIED_PROVIDER"
         return (
-            "EXPLICIT_NETWORK_REQUIRED"
-            if self._provider_requires_network
-            else "HOST_SUPPLIED_PROVIDER"
+            "WORKSPACE_NETWORK_ADMITTED"
+            if self._source_access_admitted()
+            else "EXPLICIT_NETWORK_REQUIRED"
         )
 
     def __init__(

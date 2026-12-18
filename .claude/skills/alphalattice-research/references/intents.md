@@ -1,5 +1,5 @@
 # Requests and capability routes
-Date: 2026-10-10
+Last checked: 2026-12-17 against 0.2.14 at develop `044c516ec58c78468e9ba151e10b3518815640ff`
 
 Use this index when the person's request is not already an answer's offered next step. Start from the relevant controls or read, then follow its `next_action`, `next_commands` and `next_templates`; do not manufacture a field or edit product source to obtain a missing capability. The [operating contract](operating.md) holds command syntax, saved answers and waits; the [research contract](research-contract.md) holds evidence and claims.
 
@@ -11,7 +11,7 @@ For a person-only request that needs a decision now, complete its reads, prepare
 
 | The person asks | Route | Cost, change and authority |
 | --- | --- | --- |
-| Build a reviewed book for the date I named. | `alphalattice first-use prepare --help` | Follow `first_use.road` through the date's positions, Risk, Evidence and CRO review, committee and delivery report; the [lead's flow](research-lead.md) holds the order. Reserved decisions still ask. |
+| Build a reviewed book for the date I named. | `alphalattice first-use prepare --help` | Follow `first_use.road` (`--section first_use.road` when the printed answer leaves it out) through the date's positions, Risk, Evidence and CRO review, committee and delivery report; the [lead's flow](research-lead.md) holds the order. Reserved decisions still ask. |
 | What can I do with this workspace? | `alphalattice workspace show --help` | Read only; its intents offer the next requests. |
 | Report a problem. | `alphalattice problem report --output "<workspace>/output/<session>/report.json"` | Writes a redacted local report; show it and ask before sending as the “Report a problem” section of the [operating contract](operating.md) says. |
 | Open the local workstation. | `alphalattice serve --help` | Starts the workspace Host; prepares no research data and grants no network authority. |
@@ -41,8 +41,9 @@ For a person-only request that needs a decision now, complete its reads, prepare
 | Use four cores, or change execution capacity. | `alphalattice cpu-budget set --help`; `alphalattice cpu-budget show --help` | Sets cores and running or queued Task capacity; an execution setting, not a new method or result. |
 | Show disk use, limit it or clean it up. | `alphalattice task show <task> --section storage`; `alphalattice storage show --help`; `alphalattice storage cap --help`; `alphalattice storage set --help`; `alphalattice storage reclaim --help`; `alphalattice storage plan --help`; `alphalattice storage confirm --help`; `alphalattice storage pin --help`; `alphalattice storage rebuild --help` | Task status shows the data root's allocated bytes by category, the workspace's reclaimable bytes, the size of the workspace's whole `output/` folder (every session's together) and the Host's startup scratch cleanup. Cleanup and pinning are the person's decisions. Rebuild only an offered supported index. |
 | Back up this workspace, or restore it elsewhere. | `alphalattice backup list --help`; `alphalattice backup restore --help`; `alphalattice backup run --help` | Keeps or restores a generation; restore writes a new destination rather than replacing the source workspace. |
-| Convene the committee on every daily update, or stop. | `alphalattice committee daily --help` | A person's setting, relayed; off, the PM gives its view and the committee convenes for a date only when the person asks. |
-| Read a review's Analyst bundles by subagents or in this session. | `alphalattice analyst-reads set --help`; `alphalattice analyst-reads show --help` | Use the review's offered command with its exact question (`--asked`) and `--question-code review.analyst_reads`. The person's choice covers later reviews up to the bundle count answered when that method is offered. |
+| Convene the committee on every daily update, or stop. | `alphalattice committee daily --help` | Relay the person's setting for later dates. With it off, a later date without a floor gives the PM's view. A person can ask to convene for a date. First use follows its own committee offer and completes after that floor closes. |
+| Set the capital for a book's liquidity estimate. | `alphalattice automation set --package <package> --capital-usd 1000000`; `alphalattice automation show` | Use the person's declared USD amount for that package. Use `--capital-usd 0` to clear it. The next committee floor reads the saved capital for its liquidity estimate. |
+| Read a review's Analyst bundles by subagents or in this session. | `alphalattice analyst-reads set --help`; `alphalattice analyst-reads show --help` | Use the review's offered command with its exact question (`--asked`) and issued `--question-id`. Subagent consent stands for later reviews within the bundle count and estimated reading time shown. If a new question names a limit the offer exceeds, ask it before dispatching. |
 | Turn native session usage reading off. | `alphalattice usage-reading set --help`; `alphalattice usage-reading show --help` | A person's Settings decision; affects usage reading, not research. |
 
 ## Studies and extensions

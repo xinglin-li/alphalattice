@@ -21,6 +21,7 @@ import pyarrow as pa
 
 from alphalattice.capabilities.domain_contracts.arrow_identity import canonical_hash_with_values
 from alphalattice.capabilities.domain_contracts.environment import duckdb_thread_config
+from alphalattice.control.workspace_runtime.reader_threads import sql_row_hashes
 from alphalattice.foundation.feature_engine.contracts import (
     PANEL_ROW_IDENTITY_BY_BINDING,
     PANEL_ROW_IDENTITY_BY_CROSS_SECTION,
@@ -86,7 +87,8 @@ def _panel_row_hash_select_sql(
 
 
 def _row_hash_sql(*, identity_basis: str, factors: tuple[str, ...], stamped: bool) -> str:
-    """The row hash under one rule, the one definition a writer stamps and a reader checks.
+    """The row hash's wire under one rule, the one definition a writer stamps and a reader
+    checks; the SQL row-hash owner hashes it (reader_threads.sql_row_hashes).
 
     A writer binds the provenance it stamps as parameters; a reader checking a written
     partition reads the same fields from the partition's own columns.
@@ -112,7 +114,7 @@ def _row_hash_sql(*, identity_basis: str, factors: tuple[str, ...], stamped: boo
         + ", ".join(f'{factor_id} := "{factor_id}"' for factor_id in factors)
         + ")",
     ]
-    return f"system.main.alphalattice_blake3(to_json(struct_pack({', '.join(packed)})))"
+    return f"CAST(to_json(struct_pack({', '.join(packed)})) AS VARCHAR)"
 
 
 def panel_rows_match_their_hashes(
@@ -158,13 +160,12 @@ def panel_rows_match_their_hashes(
     with storage.memory(duckdb_thread_config()) as connection:
         connection.register("panel_partition", _in_batches(table))
         with interruptible(connection.interrupt):
-            found = storage.first(
-                connection.execute(
-                    f"SELECT count(*) FILTER (WHERE {row_hash} IS DISTINCT FROM row_hash) "
-                    "FROM panel_partition"
-                )
+            given = sql_row_hashes(
+                connection,
+                f"SELECT {row_hash} AS computed, row_hash FROM panel_partition",
+                hashed=("computed",),
             )
-    return found is not None and found[0] == 0
+    return bool(given.column("computed").equals(given.column("row_hash").cast(pa.string())))
 
 
 def hash_panel_rows(
@@ -258,7 +259,7 @@ def _hash_panel_rows(
         else:
             parameters.extend([catalog_hash, policy_hash])
         with interruptible(connection.interrupt):
-            return connection.sql(sql, params=parameters).to_arrow_table()
+            return sql_row_hashes(connection, sql, parameters, hashed=("row_hash",))
 
 
 def _in_batches(table: pa.Table) -> pa.Table:

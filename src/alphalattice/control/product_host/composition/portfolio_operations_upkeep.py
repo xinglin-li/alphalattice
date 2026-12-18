@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Iterator
 from contextlib import contextmanager
+from uuid import UUID
 
 from alphalattice.capabilities.domain_contracts.environment import file_trust
 from alphalattice.control.product_host.composition.portfolio_operations_core import (
@@ -71,6 +72,20 @@ class PortfolioOperationsUpkeep(_PortfolioOperationsCore):
     def stop_file_scrub(self, timeout: float | None) -> bool:
         """Finish the current proof slice before the Host releases its workspace."""
         return self._file_scrub is None or self._file_scrub.close(timeout)
+
+    def start_first_use_packs(self, goal_id: UUID) -> None:
+        """Fetch the retrieval packs in the background under a first use's network step."""
+        if self._first_use_packs is None:
+            from .first_use_evidence import FirstUsePacks  # lazy: a first use's network step
+
+            self._first_use_packs = FirstUsePacks(
+                self.workspace_session.workspace, self.dispatcher.clock, self.goals
+            )
+        self._first_use_packs.start(goal_id)
+
+    def stop_first_use_packs(self, timeout: float | None) -> bool:
+        """Cancel the first use's pack fetch before the Host releases its workspace."""
+        return self._first_use_packs is None or self._first_use_packs.close(timeout)
 
     def _maintain_catalog(self) -> None:
         """Use the writer and backup holds after Tasks and automatic backup."""

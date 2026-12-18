@@ -18,7 +18,7 @@ import re
 from collections.abc import Callable, Mapping, Sequence
 from contextlib import suppress
 from dataclasses import asdict, dataclass, field, replace
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from functools import partial
 from pathlib import Path
 from time import monotonic
@@ -26,7 +26,7 @@ from typing import TYPE_CHECKING, Any, Final, cast
 from uuid import UUID
 
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
-from alphalattice.capabilities.domain_contracts.project_layout import bundle_tool_command
+from alphalattice.capabilities.domain_contracts.project_layout import bundle_route_command
 from alphalattice.control.data_platform.data_decision_rule import KeptListing, KeptObservations
 from alphalattice.control.product_host.composition.committee_answer import (
     answer_replay,
@@ -66,6 +66,7 @@ from alphalattice.control.product_host.composition.committee_words import (
     LEAD_PUBLISHED,
     LEAD_REVIEWED,
     MEMBER_COMMANDS,
+    MEMBER_START,
     MESSAGE_TEMPLATE_RULES,
     NO_NUMBER,
     NO_PM_STANCE,
@@ -89,9 +90,11 @@ from alphalattice.control.product_host.composition.committee_words import (
     WAIT_REVEAL,
     WAIT_TURNS,
 )
+from alphalattice.control.product_host.composition.goal_check import READING_GOAL_REFERENCE
 from alphalattice.control.product_host.composition.plain_refusals import explain
 from alphalattice.control.product_host.publication.goals import GoalStore
 from alphalattice.control.workspace_runtime.content_store import replace_shared_file
+from alphalattice.foundation.data_layer.history_surfaces import held_adv20
 from alphalattice.interface.local_application.activity import SUMMARY_MAXIMUM_CHARACTERS
 from alphalattice.interface.local_application.cli_contract import (
     REQUEST_PROVENANCE,
@@ -111,11 +114,18 @@ from alphalattice.interface.local_application.request_offers import bundle_comma
 from alphalattice.investment.portfolio_strategy_lab.application.advancement_task import (
     ADVANCEMENT_TASK_KIND,
 )
+from alphalattice.investment.portfolio_strategy_lab.reporting.liquidity import liquidity_read
 from alphalattice.kernel.execution import EVENTS, EventDeadline
 from alphalattice.kernel.identity import blake3_digest, identity_blake3, integrity_hmac_sha256
-from alphalattice.protocols.actor_execution.bundles import BundleRoute, bundle_slot, moment_text
+from alphalattice.protocols.actor_execution.bundles import (
+    COMMITTEE_MEMBER_AGENTS,
+    BundleRoute,
+    bundle_slot,
+    moment_text,
+)
 
 if TYPE_CHECKING:
+    from alphalattice.interface.local_application.goals import Goal
     from alphalattice.interface.local_application.portfolio_request_fields.goals import (
         CommitteeMessage,
     )
@@ -124,6 +134,7 @@ if TYPE_CHECKING:
 ROLES: Final = ("PM", "ALPHA", "RISK", "CRO")
 CARDS: Final = {r: f"alphalattice_{r.lower()}" for r in ROLES[1:]} | {"PM": "research_lead"}
 """Each member's card, the Team page's participant name."""
+
 REVIEWERS: Final = {"ANALYST": "alphalattice_evidence_analyst", "CRO": "alphalattice_cro"}
 """The review's members: each answers its own bundle on that bundle's thread."""
 CHANNEL: Final = "PRODUCT_COMMITTEE"
@@ -403,6 +414,7 @@ def offer(host: Any, review: dict[str, Any], book: Any, caller: str) -> dict[str
                 "COMPLETE_THE_GOAL",
                 "Give the PM's view in your final message and complete the Session's open goal "
                 "before ending the turn.",
+                partial(_completion, host.goals, caller),  # its completion, whole, offered here
             )
     return review
 
@@ -486,15 +498,30 @@ def _first_use_update(goals: Any, task: str) -> Any:
 
 
 def delivery_completed(
-    goals: Any, task: str, answer: dict[str, object], caller: str
+    goals: Any,
+    task: str,
+    answer: dict[str, object],
+    caller: str,
 ) -> dict[str, object]:
     """Offer the current Goal's completion beside a dated delivery."""
     shown = partial(_completion, goals, caller)
     dated = _date_goal(goals)
     if dated is not None:
         return _complete(dated, answer, "COMPLETE_THE_GOAL", COMPLETE_DATE, shown)
-    first = _first_use_update(goals, task)
-    return _complete(first, answer, "COMPLETE_THE_FIRST_USE_GOAL", COMPLETE_FIRST_USE, shown)
+    first = goals.first_use()
+    if (
+        first is None
+        or first.state != "OPEN"
+        or answer.get("status") == "REFUSED"
+        or READING_GOAL_REFERENCE.get()
+    ):
+        return answer
+    view = goals.completion_view(first, caller, delivery_task=task)
+    if view is None:
+        return answer
+    return _complete(
+        first, answer, "COMPLETE_THE_FIRST_USE_GOAL", COMPLETE_FIRST_USE, lambda _: view
+    )
 
 
 def _set_daily(
@@ -527,7 +554,11 @@ def _complete(
     read = {"operation": "GOAL_SHOW", "goal_id": str(goal.goal_id)}
     offered = {**answer.get("next_requests", {}), "goal": read}
     how = COMPLETE_HOW
-    if shown is not None and (complete := shown(goal)["next_requests"].get("complete")):
+    if (
+        shown is not None
+        and not READING_GOAL_REFERENCE.get()
+        and (complete := shown(goal)["next_requests"].get("complete"))
+    ):
         offered["complete"], how = complete, COMPLETE_HERE
     return answer | {
         "next_action": action,
@@ -540,12 +571,6 @@ def _completion(goals: Any, caller: str, goal: Any) -> dict[str, Any]:
     """The goal's own read for its caller, which offers its completion while it stands open."""
     show = PortfolioResearchOperationRequest(operation="GOAL_SHOW", goal_id=goal.goal_id)
     return cast(dict[str, Any], goals.operate(show, caller))
-
-
-def _first_use(store: GoalStore) -> Any:
-    """The workspace's one first-use goal, once opened."""
-    heads = (store.head(goal_id) for goal_id in store.goal_ids())
-    return next((h for h in heads if h and h.declaration.kind == "FIRST_USE"), None)
 
 
 def _date_goal(goals: Any) -> Any:
@@ -737,6 +762,12 @@ def open_floor(
     )
 
     task, held = str(readback["task_id"]), holdings(readback)
+    if (capital := readback.get("declared_capital_usd")) is not None:
+        formation = date.fromisoformat(readback["schedule"]["formation_session"])
+        volume_session, volumes = held_adv20(
+            formation, [row["listing_id"] for row in held if row["weight"] > 0]
+        )
+        readback = {**readback, "liquidity": liquidity_read(capital, volume_session, volumes, held)}
     label = installed_label(str(readback.get("strategy_package_id") or ""))
     proposal = readback["publication"].get("pending_proposal") or {}
     opened = {
@@ -783,6 +814,7 @@ def operate(
     agenda_limit: int = AGENDA_LIMIT,
     caller: str = "HUMAN",
     workspace: Path | None = None,
+    first_use_ready: Callable[[], Goal | None] | None = None,
 ) -> dict[str, object]:
     """Open, speak on or read an update's floor (`committee`), as the CLI answers it.
 
@@ -793,9 +825,11 @@ def operate(
     if request.operation == "COMMITTEE_DAILY_SET":
         assert workspace is not None
         answer = _set_daily(request, caller, workspace, provenance)
-        return _complete(
-            _first_use(store), answer, "COMPLETE_THE_FIRST_USE_GOAL", COMPLETE_FIRST_USE
-        )
+        if first_use_ready is not None and answer.get("status") != "REFUSED":
+            return _complete(
+                first_use_ready(), answer, "COMPLETE_THE_FIRST_USE_GOAL", COMPLETE_FIRST_USE
+            )
+        return answer
     task, role = str(request.update_task_id), request.committee_role
     try:
         if request.operation == "COMMITTEE_SUBMIT":
@@ -1018,7 +1052,7 @@ def _opened(floor: Floor, session: tuple[str, str], task: str, now: datetime) ->
             "task_id": task,
             "bundle_directory": None,
         }
-        for member in ("ALPHA", "RISK", "CRO")
+        for member in COMMITTEE_MEMBER_AGENTS
     }
     read = {"read": {"operation": "COMMITTEE_READ", "update_task_id": task}}
     step: dict[str, Any] = {"detail": OPENER_WORDS, "next_requests": read}
@@ -1530,6 +1564,13 @@ def _corrected(
     return words
 
 
+def bundle_agent_type(role: str) -> str:
+    """The native subagent name for a committee bundle's recorded role."""
+    if role not in COMMITTEE_MEMBER_AGENTS:
+        raise ValueError(f"agent_bundle.role_unknown:{role}")
+    return COMMITTEE_MEMBER_AGENTS[role]
+
+
 def context(floor: Floor, now: datetime) -> dict[str, Any]:
     """The exact publication's committee session and standing, without member credentials."""
     return {
@@ -1540,7 +1581,7 @@ def context(floor: Floor, now: datetime) -> dict[str, Any]:
         "native_session_id": floor.opened["session"][1],
         "stage": floor.stage(now),
         "verdict": verdict(floor, now),
-        "specialists": [CARDS[r] for r in ROLES[1:]],
+        "specialists": list(COMMITTEE_MEMBER_AGENTS.values()),
     }
 
 
@@ -2254,12 +2295,11 @@ def pm_citations(floor: Floor) -> dict[str, list[dict[str, str]]]:
 def pm_route(floor: Floor) -> tuple[str, ...]:
     """The PM's own keyed route, returned with its key: nothing is read from source."""
     task, key = floor.opened["update_task_id"], floor.key("PM")
-    launch = join(list(bundle_tool_command()), shell())
+    launch = join(list(bundle_route_command()), shell())
     send = f"`{launch} committee submit --update {task} --role PM --key {key} --file "
     send += "<message.yaml>`"
     return (
-        "Prepare the three members' bundles, then start the three together, each in its own "
-        "session from its bundle, so their stances arrive at once.",
+        MEMBER_START,
         "Right after starting them, before any wait and before you answer the person, send your "
         "own STANCE with its reason: the round is blind and never reveals without it, so the "
         "members wait on yours. Then send a RULING on each CHALLENGE addressed to "
@@ -2435,6 +2475,16 @@ def threaded(store: GoalStore, bundle: Any) -> bool:
     if getattr(bundle, "role", None) not in REVIEWERS or not isinstance(reference, str):
         return False
     return store.committee(thread_id(reference)) is not None
+
+
+def accepted_digest(store: GoalStore, bundle: Any) -> str | None:
+    """The digest of the answer a review member's thread accepted, which ended its key; None
+    while the thread is open, and for a bundle with no thread."""
+    reference = getattr(bundle, "record_hash", None)
+    if getattr(bundle, "role", None) not in REVIEWERS or not isinstance(reference, str):
+        return None
+    floor = thread_of(store, thread_id(reference))
+    return None if floor is None else _accepted(floor)
 
 
 def accepted_task(store: GoalStore, thread: str) -> str | None:

@@ -16,10 +16,17 @@ def main() -> int:
         from alphalattice.interface.local_application.mcp_stdio import (  # lazy: after fd redirect
             run,
         )
+        from alphalattice.interface.local_application.native_usage import (  # lazy: MCP dispatch
+            native_host_scope,
+        )
 
-        from .entry import workspace_read_binding  # lazy: startup diagnostics go to stderr
+        from .entry import (  # lazy: startup diagnostics go to stderr
+            _agent_host_profile,
+            workspace_read_binding,
+        )
 
-        return run(protocol, workspace_read_binding)
+        with native_host_scope(_agent_host_profile):
+            return run(protocol, workspace_read_binding)
 
 
 if __name__ == "__main__":

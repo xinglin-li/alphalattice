@@ -285,6 +285,7 @@ def test_every_specialist_bundle_slice_has_a_named_disposition() -> None:
         ("packer", "split", "scope[cut:]"): "remaining issuers in the other narrower brief",
         ("packer", "_fit", "word[:limit]"): "next piece below",
         ("packer", "_fit", "word[limit:]"): "remaining pieces below",
+        ("packer", "_fewest_shortest", "order[step:]"): "the search's bound; no brief is cut",
     }
     found = set()
 

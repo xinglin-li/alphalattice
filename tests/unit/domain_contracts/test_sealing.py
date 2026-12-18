@@ -1,12 +1,14 @@
 from __future__ import annotations
 
 import json
-from datetime import UTC, datetime
+from dataclasses import dataclass
+from datetime import UTC, date, datetime
+from itertools import count
 from typing import Self
 from uuid import uuid4
 
 import pytest
-from pydantic import BaseModel, ConfigDict, ValidationError, model_validator
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
 from alphalattice.capabilities.domain_contracts import bounded_memo
 from alphalattice.capabilities.domain_contracts.bounded_memo import (
@@ -46,6 +48,17 @@ class _Record(BaseModel):
         if self.content_hash != scoped_model_digest(self, "content_hash", digest=_digest):
             raise ValueError("record_invalid")
         return self
+
+
+DUMPED: list[object] = []
+
+
+class _Dumped(_Record):
+    """The record whose every JSON dump is counted."""
+
+    def model_dump(self, **options: object) -> dict[str, object]:
+        DUMPED.append(options)
+        return super().model_dump(**options)
 
 
 def _task_identity() -> dict[str, object]:
@@ -130,6 +143,104 @@ def test_a_sealed_record_is_encoded_once_and_checked_again_when_read(monkeypatch
         DuckDbTaskControlRegistry._verified_record(str(stored.task_id), document) for _ in "ab"
     )
     assert first == second == stored and first.input.payload is not second.input.payload
+
+
+@pytest.mark.proves("domain_contracts.a_declared_record_is_validated_once")
+@pytest.mark.parametrize(
+    ("given", "dumps"),
+    [((1.5, -0.0), 1), ((1, 2.5), 2), (("x",), None)],
+    ids=["held_as_given", "changed_by_validation", "invalid"],
+)
+def test_a_declared_record_is_validated_once_from_its_values(given, dumps):
+    """requirement: a record its caller declares validated is validated once, from the values
+    given, and dumped once; one whose validation changes a value is validated from its dump
+    as before, and an invalid value is refused by name."""
+    DUMPED.clear()
+
+    def seal(**values: object) -> _Dumped:
+        return seal_scoped_model(
+            _Dumped, values, field="content_hash", digest=_digest, validated=True
+        )
+
+    with stage_digests():
+        if dumps is None:
+            with pytest.raises(ValidationError, match="valid number"):
+                seal(values=given)
+            return
+        record = seal(values=given)
+        assert len(DUMPED) == dumps
+        assert record == _Dumped.create(values=given)
+        with pytest.raises(TypeError):  # the field already present is not sealed over
+            seal(values=given, content_hash=record.content_hash)
+
+
+MADE = count(1)
+
+
+class _Defaulted(_Record):
+    """A record whose omitted field its model fills with a new value at each construction."""
+
+    made: int = Field(default_factory=lambda: next(MADE))
+
+
+@pytest.mark.proves("domain_contracts.a_declared_record_is_validated_once")
+def test_a_declared_record_holds_the_defaulted_field_it_sealed():
+    """requirement: a declared record's omitted field holds the value its seal drafted, so a
+    cold read of the record accepts it."""
+    with stage_digests():
+        record = seal_scoped_model(
+            _Defaulted, {"values": (1.5,)}, field="content_hash", digest=_digest, validated=True
+        )
+    assert _Defaulted.model_validate_json(record.model_dump_json()) == record
+
+
+@dataclass(frozen=True)
+class _Plain:
+    price: float
+    on: date | None = None
+
+
+class _Point(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+    sequence: int = Field(ge=1)
+
+
+class _Holder(_Record):
+    values: tuple[float, ...] = ()
+    plain: tuple[_Plain, ...] = ()
+    point: _Point | None = None
+
+
+@pytest.mark.proves("domain_contracts.a_declared_record_is_validated_once")
+@pytest.mark.parametrize(
+    ("values", "validated", "refused"),
+    [
+        ({"plain": (_Plain(1.5),), "point": _Point(sequence=1)}, True, False),
+        ({"plain": (_Plain("x"),)}, True, True),
+        ({"plain": (_Plain(1.5, datetime(2026, 9, 1, tzinfo=UTC)),)}, True, True),
+        ({"point": _Point.model_construct(sequence=0)}, False, True),
+    ],
+    ids=[
+        "plain_dataclass_valid",
+        "plain_dataclass_invalid",
+        "plain_dataclass_changed",
+        "model_construct_undeclared",
+    ],
+)
+def test_a_value_no_model_validated_is_validated_from_its_dump(values, validated, refused):
+    """requirement: a plain dataclass no model of its own validated is validated from its dump
+    even when declared, and an undeclared caller's unvalidated instance is refused."""
+    with stage_digests():
+        if refused:
+            with pytest.raises(ValidationError):
+                seal_scoped_model(
+                    _Holder, values, field="content_hash", digest=_digest, validated=validated
+                )
+            return
+        record = seal_scoped_model(
+            _Holder, values, field="content_hash", digest=_digest, validated=True
+        )
+        assert record == seal_scoped_model(_Holder, values, field="content_hash", digest=_digest)
 
 
 @pytest.mark.proves("domain_contracts.a_stage_hashes_a_canonical_value_once")

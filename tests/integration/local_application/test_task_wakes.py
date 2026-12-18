@@ -7,6 +7,7 @@ import json
 import os
 import shlex
 import shutil
+import subprocess
 import sys
 import tempfile
 from pathlib import Path
@@ -32,11 +33,15 @@ from tests.workspace_task_runner.task_control_support import compatibility, task
 
 SCRIPT = Path(__file__).resolve().parents[3] / "scripts/run_alphalattice.py"
 THREAD = "019a0000-0000-7000-8000-00000000c0de"
+NO_ROLLOUT = (
+    "Error: failed to queue session message: thread/queue/add failed: failed to read thread: "
+    f"invalid thread-store request: no rollout found for thread id {THREAD} (code -32603)"
+)
 
 
 @pytest.fixture
 def codex(tmp_path, monkeypatch):
-    """A `codex` on PATH that records each call and exits with FAKE_CODEX_EXIT."""
+    """A `codex` on PATH that records each call and can refuse with recorded stderr."""
     folder = tmp_path / "bin"
     folder.mkdir()
     home = tmp_path / "host-codex-home"
@@ -75,8 +80,7 @@ def codex(tmp_path, monkeypatch):
         "    sys.exit(code)\n"
         "with open(os.environ['FAKE_CODEX_CALLS'], 'a', encoding='utf-8') as out:\n"
         "    out.write(json.dumps(args) + '\\n')\n"
-        "code = int(os.environ.get('FAKE_CODEX_EXIT', '0'))\n"
-        "sys.exit(home if boxed else f'Error: queue refused ({code})' if code else 0)\n",
+        "sys.exit(home if boxed else os.environ.get('FAKE_CODEX_QUEUE_STDERR'))\n",
         encoding="utf-8",
     )
     if os.name == "nt":
@@ -317,55 +321,70 @@ def test_a_held_wake_outlives_a_restart_and_an_interrupted_send_reads_uncertain(
     assert len(codex.calls()) == 2
 
 
+def _check_wake_sender_controls(monkeypatch):
+    """The sender distinguishes a missing executable from an unrelated queue error."""
+    from alphalattice.control.product_host.composition import workspace_activity
+
+    calls = []
+    stderr = "Error: queue refused (17)"
+
+    def refuse(argv, **options):
+        calls.append(argv)
+        raise subprocess.CalledProcessError(17, argv, stderr=stderr)
+
+    with monkeypatch.context() as sender:
+        sender.setattr(spawn, "run", refuse)
+        sender.setattr(workspace_activity, "codex_command", lambda _: (None, "HOST_PATH"))
+        missing = workspace_activity._queue_wake(THREAD, "read the Task")
+        assert (missing["delivered"], missing["failure"]) == (False, "CODEX_COMMAND_MISSING")
+        assert calls == []
+
+        sender.setattr(workspace_activity, "codex_command", lambda _: ("codex", "HOST_PATH"))
+        failed = workspace_activity._queue_wake(THREAD, "read the Task")
+        assert (failed["delivered"], failed["failure"], failed["detail"]) == (
+            False,
+            "CODEX_QUEUE_FAILED",
+            stderr,
+        )
+        assert calls == [["codex", "queue", "--thread", THREAD, "--message", "read the Task"]]
+
+
 def test_a_wake_the_host_cannot_send_is_named_in_the_tasks_activity_and_not_retried(
-    live, codex, monkeypatch, tmp_path
+    live, codex, monkeypatch
 ) -> None:
-    """A command lost after admission names the delivery failure and never retries it."""
-    empty = tmp_path / "empty"
-    empty.mkdir()
-    for salt, path, failure in (
-        ("missing", empty, "CODEX_COMMAND_MISSING"),
-        ("failed", codex.folder, "CODEX_QUEUE_FAILED"),
-    ):
-        monkeypatch.setenv("PATH", str(codex.folder))
-        task = _task(live, salt)
-        _register(live, task)
-        monkeypatch.setenv("PATH", str(path))
-        monkeypatch.setenv("FAKE_CODEX_EXIT", "17")
-        parked = codex.command.with_suffix(".held")
-        if salt == "missing":
-            codex.command.rename(parked)
-        wake = _run(live, task)
-        if salt == "missing":
-            parked.rename(codex.command)
-        assert (wake["state"], wake["result"]["failure"]) == ("UNDELIVERED", failure)
-        # Codex's own first line names why the queue failed.
-        assert wake["result"].get("detail") == (
-            "Error: queue refused (17)" if path == codex.folder else None
-        )
-        live.activity.command_returned("factor_research", task.task_id, None)
-        live.activity.drain_wakes()
-        client = LocalResearchClient(live.workspace)
-        answer = client.request()
-        assert "wake_delivery" in answer
-        notice = answer["wake_delivery"]
-        page = client.activity(watch=(str(task.task_id),))
-        assert any(
-            row["task_id"] == str(task.task_id)
-            and row["payload"].get("disposition") == "WAKE_UNDELIVERED"
-            and row["payload"].get("failure_code") == failure
-            for row in page["items"]
-        )
-        assert notice["task_id"] == str(task.task_id)
-        assert notice["failure_code"] == failure
-        assert notice["next_requests"]["read"] == {
-            "operation": "STATUS",
-            "task_id": str(task.task_id),
-        }
-        assert "queue refused (17)" not in json.dumps(notice)
-        with monkeypatch.context() as other:
-            other.setenv("CODEX_THREAD_ID", codex.other_thread)
-            assert "wake_delivery" not in LocalResearchClient(live.workspace).activity()
+    """A refused stdio wake names the same Task to read and never retries the queue."""
+    _check_wake_sender_controls(monkeypatch)
+    task = _task(live, "stdio")
+    _register(live, task)
+    monkeypatch.setenv("FAKE_CODEX_QUEUE_STDERR", NO_ROLLOUT)
+    wake = _run(live, task)
+
+    failure = "local_client.codex_thread_not_found"
+    assert (wake["state"], wake["result"]["failure"]) == ("UNDELIVERED", failure)
+    assert wake["result"]["detail"] == NO_ROLLOUT
+    live.activity.command_returned("factor_research", task.task_id, None)
+    live.activity.drain_wakes()
+    client = LocalResearchClient(live.workspace)
+    notice = client.request()["wake_delivery"]
+    page = client.activity(watch=(str(task.task_id),))
+    assert any(
+        row["task_id"] == str(task.task_id)
+        and row["payload"].get("disposition") == "WAKE_UNDELIVERED"
+        and row["payload"].get("failure_code") == failure
+        for row in page["items"]
+    )
+    assert notice["task_id"] == str(task.task_id)
+    assert notice["failure_code"] == failure
+    assert notice["next_requests"]["read"] == {
+        "operation": "STATUS",
+        "task_id": str(task.task_id),
+    }
+    assert NO_ROLLOUT not in json.dumps(notice)
+    assert notice["next_action"] == "WAIT_IN_THE_TURN"
+    assert client.request(notice["next_requests"]["read"])["task_id"] == str(task.task_id)
+    with monkeypatch.context() as other:
+        other.setenv("CODEX_THREAD_ID", codex.other_thread)
+        assert "wake_delivery" not in LocalResearchClient(live.workspace).activity()
     assert len(codex.calls()) == 1
 
 
@@ -460,7 +479,7 @@ def _cli(arguments: list[str], capsys) -> dict:  # type: ignore[no-untyped-def,t
 
 
 def test_a_goal_wake_is_refused_and_offers_each_unfinished_task_its_own(
-    live, codex, monkeypatch, capsys
+    live, codex, monkeypatch, capsys, native_host_services
 ) -> None:
     """requirement (WAKE ruling 2): a wake follows a Task. `--goal` with `--notify` is refused
     by name and offers each of the goal's unfinished Tasks its registration; `--each-stage`
@@ -510,7 +529,7 @@ instead (test_evidence_road)."""
 
 @pytest.mark.parametrize("verb", _TASK_WAKE_VERBS, ids=str)
 def test_an_agent_verb_registers_its_running_task_and_its_rerun_keeps_every_answer(
-    live, codex, tmp_path, monkeypatch, capsys, verb, setup_done
+    live, codex, tmp_path, monkeypatch, capsys, verb, setup_done, native_host_services
 ) -> None:
     """An agent verb registers its running task and its rerun keeps every answer."""
     (Path(setup_done["CODEX_HOME"]) / THREAD).touch()
@@ -582,7 +601,7 @@ def test_an_agent_verb_registers_its_running_task_and_its_rerun_keeps_every_answ
 
 @pytest.mark.parametrize("verb", sorted(_VERB_ARGUMENTS), ids=str)
 def test_an_agent_verb_refuses_unavailable_wakes_before_any_work(
-    live, codex, monkeypatch, capsys, tmp_path, verb
+    live, codex, monkeypatch, capsys, tmp_path, verb, native_host_services
 ):
     """An unavailable wake stops an agent verb before it changes the workspace."""
     folder = tmp_path / "answer bundles"

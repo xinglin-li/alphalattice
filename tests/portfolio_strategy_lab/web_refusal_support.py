@@ -677,8 +677,10 @@ def exercise_observed_owner_matrix(
     assert all(marker not in rendered for case in cases for marker in case.private_markers)
 
 
-def exercise_untyped_fault_matrix(live: Any, monkeypatch: Any, *, activation_live: Any) -> None:
-    """Genuine faults remain HTTP500, with fingerprints and withheld private text."""
+def exercise_untyped_fault_matrix(
+    live: Any, monkeypatch: Any, *, activation_live: Any, caplog: Any
+) -> None:
+    """Genuine faults retain a public fingerprint and a private traceback."""
     marker = "PRIVATE-WEB-FAULT-PAYLOAD/never-serve-this"
     fault = FaultCase(
         "ordinary RuntimeError", lambda: RuntimeError(marker), private_markers=(marker,)
@@ -696,6 +698,7 @@ def exercise_untyped_fault_matrix(live: Any, monkeypatch: Any, *, activation_liv
     for host, probe in probes:
         assert host.web is not None
         original_handler = probe.route.handler
+        log_offset = len(caplog.records)
         with monkeypatch.context() as patch:
             counter = inject_public_refusal(patch, host, probe, fault)
             status, answer = over_loopback(host, probe)
@@ -706,7 +709,14 @@ def exercise_untyped_fault_matrix(live: Any, monkeypatch: Any, *, activation_liv
         code = answer.get("failure_code") or answer.get("refused")
         assert untyped_failure(str(code)), (label, answer)
         assert str(code).startswith("local_web.handler_failed:RuntimeError:"), (label, answer)
-        assert marker not in json.dumps(answer, ensure_ascii=False), (label, answer)
+        response = json.dumps(answer, ensure_ascii=False)
+        assert marker not in response and "Traceback" not in response, (label, answer)
+        incident = [
+            record for record in caplog.records[log_offset:] if str(code) in record.getMessage()
+        ]
+        assert len(incident) == 1, (label, incident)
+        traceback = incident[0].exc_info
+        assert traceback and traceback[0] is RuntimeError and traceback[2] is not None, label
 
 
 __all__ = [

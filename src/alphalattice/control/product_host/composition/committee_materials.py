@@ -8,13 +8,16 @@ this composes the material only, by reading the sealed records and taking differ
 
 from __future__ import annotations
 
+import math
 from collections.abc import Iterable, Mapping, Sequence
+from datetime import date
 from typing import Any, Final
 
 import numpy as np
 
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
 from alphalattice.protocols.actor_execution.bundles import moment_text as when
+from alphalattice.protocols.research_authoring.contracts import AuthoringError
 
 AGENDA_LIMIT: Final = 12
 AGENDA_RANKING: Final = "Affected holding weight, then adverse count, then original alias."
@@ -181,6 +184,27 @@ _FACTS: Final = {
         "positions",
         "Turnover {t:.1%}, settled median {median}; cost {c5:.3%} at 5, {c10:.3%} at 10 bps.",
     ),
+    "delay": (
+        "PM.change",
+        "entry_night",
+        "Delay, one part of implementation shortfall: the {formation} close to the {entry} open "
+        "moved the entered book {cost:+.3%} over {n} names; largest {largest}; not measured: "
+        "{unmeasured}. Its other parts, trading cost and the value of missed trades, are not "
+        "measured.",
+    ),
+    "delay_unmeasured": (
+        "PM.change",
+        "entry_night",
+        "Delay, one part of implementation shortfall: the {formation} close to the {entry} open "
+        "is measured for no entered name; not measured: {unmeasured}. Its other parts, trading "
+        "cost and the value of missed trades, are not measured.",
+    ),
+    "delay_absent": (
+        "PM.change",
+        "entry_night",
+        "Delay, one part of implementation shortfall: not measured; the entered book cannot be "
+        "read. Its other parts, trading cost and the value of missed trades, are not measured.",
+    ),
     "cash": (
         "PM.feasibility",
         "publication",
@@ -215,7 +239,32 @@ _FACTS: Final = {
         "{c} matured return by rank: top fifth {top:.2%}, bottom {bottom:.2%}.",
     ),
     "shared": ("ALPHA.bet", "publication", "Held by two or more components: {shared}."),
+    "study": (
+        "ALPHA.strength",
+        "study",
+        "Study {task}, candidate {candidate}: mean rank IC {ic}, ICIR {icir}; out of sample in "
+        "each of {n} walk-forward folds, positive in {positive}: {folds}; pooled out-of-sample "
+        "R2 {r2}. In-sample and decay reads: none sealed.",
+    ),
+    "study_weak": (
+        "ALPHA.strength",
+        "study",
+        "Weak evidence: walk-forward folds {reversed} reverse the sign of the mean rank IC.",
+    ),
+    "study_unread": (
+        "ALPHA.strength",
+        "study",
+        "Not available: the book's study cannot be read: {reason}.",
+    ),
     "risk": ("RISK.decomposition", "date_risk", "{view}"),
+    "liquidity": (
+        "RISK.liquidity",
+        "tradability_decision",
+        "Declared capital USD {capital:,.2f}; ADV20 at {session}; "
+        "{share:.0%} of daily dollar volume. "
+        "Estimated trading days to liquidate: {days}. Above one day: {above}. "
+        "ADV20 unavailable: {missing}.",
+    ),
     "weights": (
         "RISK.concentration",
         "positions",
@@ -369,10 +418,19 @@ def facts(
     """
     view = _book(readback, held)
     said = [*_read(_pm_values, readback, view), *_read(_alpha_values, held, view)]
+    said += _read(_study_values, readback.get("study"))
+    said += _read(_delay, readback.get("entry_night"), held) or [("delay_absent", {})]
     said += _read(_risk_values, readback, held, view)
     said += _read(_cro_values, readback, evidence, held, view)
+    liquidity = readback.get("liquidity")
+    if liquidity is not None:
+        said.append(("liquidity", liquidity))
     rows = [(*_FACTS[k][:2], _FACTS[k][2].format(**v), None) for k, v in said if v is not None]
-    rows += [(q, "absence", f"{status_word(c).capitalize()}: {text}", c) for q, c, text in _ABSENT]
+    rows += [
+        (q, "absence", f"{status_word(c).capitalize()}: {text}", c)
+        for q, c, text in _ABSENT
+        if q != "RISK.liquidity" or liquidity is None
+    ]
     clean = "no record that reads cleanly answers this"
     rows += [
         (q, "absence", f"{status_word('UNAVAILABLE').capitalize()}: {clean}: {w}", "UNAVAILABLE")
@@ -416,6 +474,136 @@ def _pm_values(readback: Mapping[str, Any], view: Mapping[str, Any]) -> Said:
         ("cash", cash),
         ("floor", {}),
     ]
+
+
+def entry_night(
+    snapshot: Any, schedule: Mapping[str, Any], weights: Mapping[str, float]
+) -> dict[str, Any]:
+    """The entered book's weights and each listing's move from its formation close to its entry
+    open, read from the update's own sealed observations: the record its decision was made on.
+
+    A cash dividend going ex in the night is added back to the open and a split's open is scaled
+    by its ratio; another action in the night, or a missing or nonpositive price, leaves the
+    listing unmeasured (None), never a zero move. With no snapshot, every entered name is
+    unmeasured.
+    """
+    formation = date.fromisoformat(str(schedule["formation_session"]))
+    entry = date.fromisoformat(str(schedule["entry_session"]))
+    bars = {(v.session_date, v.listing_id): v for v in getattr(snapshot, "bars", ())}
+    night: dict[str, list[Any]] = {}
+    for action in getattr(snapshot, "actions", ()):
+        if formation < action.effective_date <= entry:
+            night.setdefault(action.listing_id, []).append(action)
+    moves: dict[str, float | None] = {}
+    for listing in getattr(snapshot, "ordered_listing_ids", ()):
+        close, opened = bars.get((formation, listing)), bars.get((entry, listing))
+        move = None
+        if close is not None and opened is not None and close.close > 0 and opened.open > 0:
+            price = opened.open
+            for action in night.get(listing, ()):
+                if action.action_kind == "CASH_DIVIDEND" and (action.cash_amount or 0) > 0:
+                    price += action.cash_amount
+                elif action.action_kind == "SPLIT" and (action.new_shares_per_old_share or 0) > 0:
+                    price *= action.new_shares_per_old_share
+                else:
+                    price = math.nan
+            move = price / close.close - 1.0 if math.isfinite(price) else None
+        moves[listing] = move
+    entered = {listing: weight for listing, weight in weights.items() if weight > 0}
+    return {
+        "formation_session": str(formation),
+        "entry_session": str(entry),
+        "weights": entered,
+        "moves": moves,
+    }
+
+
+def study_evidence(selected: Any, report: Any) -> dict[str, Any]:
+    """The study a selected book was drawn from, as its sealed records hold it: the candidate's
+    mean rank IC and ICIR, each walk-forward fold's rank IC and the pooled out-of-sample R2,
+    from the development report its owner reads (`report(task, candidate, program)`) for the
+    book's own Program, and never recomputed. A study whose Program is not the book's, or whose
+    record cannot be read, is named by its reason as an absence, never read as a zero; a value
+    its report marks unavailable stays None."""
+    task, candidate = str(selected.alpha_task_id), selected.selection.candidate_id
+    named = {"task": task, "candidate": candidate}
+    try:
+        sealed = report(selected.alpha_task_id, candidate, selected.alpha_program_hash)
+    except AuthoringError as error:  # the owner's refusal, by its code
+        return named | {"unread": f"study {task}: {error}"}
+    except (OSError, LookupError, TypeError, ValueError) as error:
+        return named | {"unread": f"study {task}'s sealed report: {type(error).__name__}"}
+    metrics = sealed.metrics  # the owner bound the report to its study's batch and receipt
+    if metrics is None:
+        return named | {"unread": f"study {task}'s report seals no metrics"}
+    return named | {
+        "rank_ic": metrics.rank_ic_mean.value,
+        "icir": metrics.icir.value,
+        "oos_r2": metrics.zero_relative_oos_r2.value,
+        "folds": [fold.rank_ic.value for fold in metrics.fold_metrics],
+    }
+
+
+def _shown(value: float | None) -> str:
+    """A sealed value in the floor's words: unavailable where its record marks it so."""
+    return "not available" if value is None else f"{value:+.3f}"
+
+
+def _study_values(study: Mapping[str, Any] | None) -> Said:
+    """The book's study beside the rank curve: none for a book no study chose, so its facts are
+    the installed book's; a reversing fold is named as weak evidence."""
+    if study is None:
+        return []
+    if "unread" in study:
+        return [("study_unread", dict(reason=study["unread"]))]
+    ic, folds = study["rank_ic"], study["folds"]
+    known = [(n, v) for n, v in enumerate(folds, 1) if v is not None]
+    reversed_ = [n for n, v in known if ic is not None and v * ic < 0]
+    values = dict(task=study["task"], candidate=study["candidate"], ic=_shown(ic), n=len(folds))
+    values |= dict(icir=_shown(study["icir"]), r2=_shown(study["oos_r2"]))
+    values |= dict(positive=sum(v > 0 for _, v in known), folds=_listed(map(_shown, folds)))
+    weak = dict(reversed=_listed(map(str, reversed_))) if reversed_ else None
+    return [("study", values), ("study_weak", weak)]
+
+
+DELAY_LARGEST: Final = 3
+"""How many held names the delay fact names, by the size of their part of the book's move."""
+
+
+def _delay(night: Mapping[str, Any] | None, held: Sequence[Mapping[str, Any]]) -> Said:
+    """The entered book's move from its formation close to its entry open, by entered weight.
+
+    `night` gives the entered weights and each listing's move over that night, or None where it is
+    not measured; an entered name with no move is named as not measured and adds nothing, never a
+    zero move. A name is called by its floor alias, or by its listing where the floor lists none.
+    """
+    if not night:
+        return [("delay_absent", {})]
+    moves, parts, unmeasured = night["moves"], [], []
+    rows = {row["listing_id"]: row for row in held}
+    for listing, weight in night["weights"].items():
+        row = rows.get(listing) or {"alias": listing, "name": "", "listing_id": listing}
+        move = moves.get(listing)
+        if move is None:
+            unmeasured.append(row["alias"])
+        else:
+            parts.append((weight * move, row))
+    sessions = dict(formation=night["formation_session"], entry=night["entry_session"])
+    if not parts:
+        return [("delay_unmeasured", sessions | {"unmeasured": _listed(unmeasured)})]
+    parts.sort(key=lambda p: (-abs(p[0]), p[1]["alias"]))
+    largest = [
+        " ".join(v for v in (r["alias"], r["name"], f"{part:+.3%}") if v)
+        + f" ({moves[r['listing_id']]:+.2%})"
+        for part, r in parts[:DELAY_LARGEST]
+    ]
+    values = sessions | dict(
+        cost=sum(part for part, _ in parts),
+        n=len(parts),
+        largest=_listed(largest),
+        unmeasured=_listed(unmeasured),
+    )
+    return [("delay", values)]
 
 
 def _alpha_values(held: Sequence[Mapping[str, Any]], view: Mapping[str, Any]) -> Said:
@@ -793,6 +981,16 @@ def tension_points(
             else []
         ),
     ]
+    liquidity = (readback or {}).get("liquidity") or {}
+    if targets := liquidity.get("targets"):
+        points.append(
+            (
+                "LIQUIDITY_ABOVE_PARTICIPATION",
+                "At {share:.0%} of ADV20, {holdings} need more than one trading day to liquidate.",
+                {"share": liquidity["share"], "holdings": liquidity["above"]},
+                targets,
+            )
+        )
     return [
         {
             "alias": f"T{n}",

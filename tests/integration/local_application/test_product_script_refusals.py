@@ -362,21 +362,24 @@ def test_the_claude_host_files_answer_a_write_they_cannot_make(
 
 
 def test_the_native_bridge_answers_files_it_cannot_reach_in_words(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
 ) -> None:
     """requirement: the bridge reads and writes the checkout's host directories, its
     binding and the workspace; a file it cannot reach is refused in words with its way on,
     never as a bare code."""
 
-    from scripts import native_research as bridge
+    from alphalattice.control.product_host.composition import native_setup_entry
+    from alphalattice.interface.local_application import native_setup
 
     # A checkout whose environment is there and whose host declarations are not.
     python = tmp_path / ".venv" / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
     python.parent.mkdir(parents=True)
     python.write_bytes(b"")
-    monkeypatch.setattr(bridge, "ROOT", tmp_path)
+    monkeypatch.setattr(native_setup, "ROOT", tmp_path)
     monkeypatch.setattr(sys, "argv", ["native_research.py", "configure"])
-    assert bridge.main() == 2
+    assert native_setup_entry.main() == 2
     refusal = _refusal(capsys)
     assert refusal["reason"] == "native_bridge.files_unavailable:FileNotFoundError"
     assert refusal["path_category"] == "HOST_DECLARATIONS"
@@ -725,7 +728,7 @@ def _setup_runs(setup: Any, script: str, tmp_path: Path) -> list[tuple[str, list
     ],
 )
 def test_every_setup_refusal_claims_only_what_it_carries_and_its_way_on_fits_its_mode(
-    script, kind, monkeypatch, capsys, tmp_path
+    script, kind, monkeypatch, capsys, tmp_path, native_host_services
 ) -> None:
     """Every setup refusal claims only what it carries and its way on fits its mode."""
 

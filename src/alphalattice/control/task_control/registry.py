@@ -651,6 +651,25 @@ class DuckDbTaskControlRegistry:
             "SELECT COALESCE(MAX(sequence), 0) + 1 FROM workspace_task_event WHERE task_id = ?",
             [str(task_id)],
         ).fetchone()[0]
+        self._record_event(
+            task_id=task_id,
+            execution_id=execution_id,
+            kind=kind,
+            details=details,
+            observed_at=observed_at,
+            sequence=sequence,
+        )
+
+    def _record_event(
+        self,
+        *,
+        task_id: UUID,
+        execution_id: UUID | None,
+        kind: str,
+        details: dict[str, object],
+        observed_at: datetime,
+        sequence: int,
+    ) -> None:
         attrs = {
             "event_id": uuid7(),
             "execution_id": str(execution_id) if execution_id else None,
@@ -779,6 +798,7 @@ class DuckDbTaskControlRegistry:
         observed_at: datetime,
         same_work: Callable[[TaskRecord], bool] | None = None,
         supersede_owed: bool = False,
+        supersede_blocked: tuple[TaskRecord, ...] = (),
     ) -> TaskAdmission:
         """Admit sealed work or reuse a matching nonterminal task before consuming a place.
 
@@ -794,6 +814,8 @@ class DuckDbTaskControlRegistry:
                 this same transaction and this input admitted in its place, instead of joined.
                 A full queue refuses before either, so the owed Task stays owed; a Task a
                 recovery claimed is running, and is joined.
+            supersede_blocked: Exact blocked Tasks of this kind that the owner has replaced with
+                this admission. Their previous execution and input are retained.
 
         Returns:
             The task record and duplicate-admission disposition.
@@ -832,9 +854,18 @@ class DuckDbTaskControlRegistry:
             if queued_count >= places:
                 raise _queue_full(queued_count, places, reason)
             task_id = UUID(uuid7())  # Host-minted, time-ordered
+            if supersede_blocked:
+                superseded.extend(
+                    self._supersede_blocked(
+                        connection,
+                        supersede_blocked,
+                        input_envelope.task_kind,
+                        task_id,
+                        observed_at,
+                    )
+                )
             if owed is not None:
-                # Read in this transaction at RECOVERY_REQUIRED, no writer holds it: a recovery's
-                # claim moves it to RUNNING first.
+                # Read in this transaction at RECOVERY_REQUIRED, no writer holds it.
                 self._cancel_task(
                     connection, owed, observed_at=observed_at, boundary="WRITER_STOPPED"
                 )
@@ -1708,29 +1739,18 @@ class DuckDbTaskControlRegistry:
                 """,
             [str(task_id)],
         ).fetchall()
-        for row in rows:
-            item = WorkItemState.model_validate_json(row[0])
-            cancelled = self._replace_work_item(
-                item,
-                observed_at=observed_at,
-                lifecycle=WorkItemLifecycle.CANCELLED,
-                failure_code=failure_code,
-            )
-            self._save_work_item(connection, cancelled)
-        task = self._replace_task(
-            current,
-            observed_at=observed_at,
-            lifecycle=TaskLifecycle.CANCELLED,
-            active_work_item_id=None,
-            failure_code=failure_code,
-        )
-        self._save_task(connection, task)
-        for (command_id,) in connection.execute(
+        commands = connection.execute(
             "SELECT command_id FROM workspace_task_command WHERE task_id = ? AND resolution IS NULL"
             " ORDER BY accepted_us, command_id",
             [str(task_id)],
-        ).fetchall():
-            self._resolved(task_id, command_id, self._db_time(observed_at), "CANCELLED")
+        ).fetchall()
+        task = self._save_cancelled(
+            current,
+            (row[0] for row in rows),
+            (row[0] for row in commands),
+            observed_at=observed_at,
+            failure_code=failure_code,
+        )
         self._event(
             connection,
             task_id=task_id,
@@ -1740,6 +1760,121 @@ class DuckDbTaskControlRegistry:
             observed_at=observed_at,
         )
         return task
+
+    def _save_cancelled(
+        self,
+        current: TaskRecord,
+        items: Iterable[str],
+        commands: Iterable[str],
+        *,
+        observed_at: datetime,
+        failure_code: str,
+    ) -> TaskRecord:
+        """Record cancellation using the caller's held rows for this Task."""
+        for document in items:
+            item = WorkItemState.model_validate_json(document)
+            cancelled = self._replace_work_item(
+                item,
+                observed_at=observed_at,
+                lifecycle=WorkItemLifecycle.CANCELLED,
+                failure_code=failure_code,
+            )
+            self._save_work_item(None, cancelled)
+        task = self._replace_task(
+            current,
+            observed_at=observed_at,
+            lifecycle=TaskLifecycle.CANCELLED,
+            active_work_item_id=None,
+            failure_code=failure_code,
+        )
+        self._save_task(None, task)
+        for command_id in commands:
+            self._resolved(task.task_id, command_id, self._db_time(observed_at), "CANCELLED")
+        return task
+
+    def _supersede_blocked(
+        self,
+        connection: sqlite3.Connection,
+        expected: tuple[TaskRecord, ...],
+        kind: str,
+        successor: UUID,
+        observed_at: datetime,
+    ) -> tuple[UUID, ...]:
+        """Replace exact blocked records in this admission, reading each table once."""
+        versions = {str(record.task_id): record.record_hash for record in expected}
+        keys = json.dumps(list(versions))
+        rows = read_json_rows(
+            connection,
+            "SELECT json_group_array(json_array(task_id, record_json))"
+            " FROM workspace_task WHERE workspace_id = ?"
+            " AND task_id IN (SELECT value FROM json_each(?))",
+            [self.workspace_id, keys],
+        )
+        held_records = {
+            stored: self._verified_record(stored, document) for stored, document in rows
+        }
+        if versions != {stored: record.record_hash for stored, record in held_records.items()}:
+            raise TaskVersionStale("task_control.supersession_version_stale")
+        if any(
+            record.lifecycle is not TaskLifecycle.BLOCKED or record.task_kind != kind
+            for record in held_records.values()
+        ):
+            raise TaskTransitionRejected("task_control.supersession_requires_blocked_task")
+
+        items: dict[str, list[str]] = {}
+        for stored, document in read_json_rows(
+            connection,
+            "SELECT json_group_array(json_array(task_id, state_json))"
+            " FROM workspace_task_work_item WHERE lifecycle != 'VERIFIED'"
+            " AND task_id IN (SELECT value FROM json_each(?))",
+            [keys],
+        ):
+            items.setdefault(stored, []).append(document)
+        commands: dict[str, list[str]] = {}
+        for stored, command_id in read_json_rows(
+            connection,
+            "SELECT json_group_array(json_array(task_id, command_id)"
+            " ORDER BY accepted_us, command_id)"
+            " FROM workspace_task_command WHERE resolution IS NULL"
+            " AND task_id IN (SELECT value FROM json_each(?))",
+            [keys],
+        ):
+            commands.setdefault(stored, []).append(command_id)
+        sequences = dict(
+            read_json_rows(
+                connection,
+                "SELECT json_group_array(json_array(task_id, latest)) FROM ("
+                "SELECT task_id, MAX(sequence) AS latest FROM workspace_task_event"
+                " WHERE task_id IN (SELECT value FROM json_each(?)) GROUP BY task_id)",
+                [keys],
+            )
+        )
+        for stored in versions:
+            task = self._save_cancelled(
+                held_records[stored],
+                items.get(stored, ()),
+                commands.get(stored, ()),
+                observed_at=observed_at,
+                failure_code=f"TASK_SUPERSEDED:{successor}",
+            )
+            sequence = sequences.get(stored, 0) + 1
+            self._record_event(
+                task_id=task.task_id,
+                execution_id=task.latest_execution_id,
+                kind="task.cancelled",
+                details={"boundary": "WRITER_STOPPED"},
+                observed_at=observed_at,
+                sequence=sequence,
+            )
+            self._record_event(
+                task_id=task.task_id,
+                execution_id=task.latest_execution_id,
+                kind="task.superseded",
+                details={"by": str(successor)},
+                observed_at=observed_at,
+                sequence=sequence + 1,
+            )
+        return tuple(held_records[stored].task_id for stored in versions)
 
     def reconcile_after_writer_acquisition(
         self,
@@ -2507,6 +2642,29 @@ class DuckDbTaskControlRegistry:
             return bool(row[0])
 
         return bool(self._answered(("has_tasks", task_kind), lambda: self._read(count)))
+
+    def pending_task_for_kind(self, task_kind: str) -> TaskRecord | None:
+        """Read the running producer of this kind, or its earliest queued Task."""
+
+        def select(connection: sqlite3.Connection) -> TaskRecord | None:
+            row = connection.execute(
+                "SELECT task_id, record_json FROM workspace_task"
+                " WHERE workspace_id = ? AND task_kind = ? AND lifecycle IN ('RUNNING', 'QUEUED')"
+                " ORDER BY (lifecycle = 'RUNNING') DESC,"
+                " admission_sequence NULLS FIRST, admitted_us, task_id LIMIT 1",
+                [self.workspace_id, task_kind],
+            ).fetchone()
+            if row is None:
+                return None
+            record = self._verified_record(row[0], row[1])
+            if (
+                record.lifecycle not in {TaskLifecycle.RUNNING, TaskLifecycle.QUEUED}
+                or record.task_kind != task_kind
+            ):
+                raise TaskRecordAuthorityError((row[0],))
+            return record
+
+        return self._read(select)
 
     @staticmethod
     def _tasks_from(connection: sqlite3.Connection, workspace_id: str) -> tuple[TaskRecord, ...]:

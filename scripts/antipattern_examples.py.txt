@@ -287,3 +287,14 @@ def create_once(pending, record, lock_byte):
     with pending.with_suffix(".guard").open("ab") as handle:  # the repair: an OS lock on an opened file
         lock_byte(handle)
         return record
+
+
+def hashed_rows(connection, sql_row_hashes, stage):
+    # ruleid: sql-row-hash-udf
+    commented = connection.sql(f'SELECT "Alphalattice_Blake3" /* a note */ (wire) FROM {stage}')
+    # ruleid: sql-row-hash-udf
+    plain = connection.sql("SELECT alphalattice_blake3(wire) AS h FROM stage")
+    # ok: sql-row-hash-udf
+    # A mention outside a string, such as this comment on alphalattice_blake3, is allowed.
+    owned = sql_row_hashes(connection, f"SELECT wire AS h FROM {stage}", hashed=("h",))
+    return commented, plain, owned

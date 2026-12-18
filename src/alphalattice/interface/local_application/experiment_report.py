@@ -928,6 +928,12 @@ def render_research_delivery(snapshot: dict[str, Any]) -> str:
                     {
                         "Question for this delivery": snapshot["question"],
                         **snapshot["input"],
+                        **{
+                            part["label"]: part["value"]
+                            for part in snapshot.get("summary", {})
+                            .get("review_coverage", {})
+                            .values()
+                        },
                         **(
                             _data_decisions(snapshot["data_decisions"])
                             if "data_decisions" in snapshot

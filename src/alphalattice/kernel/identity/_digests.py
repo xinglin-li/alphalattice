@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 import json
 import re
 from collections.abc import Buffer, Iterable, Mapping
@@ -27,12 +28,21 @@ def integrity_sha256_browser_style(data: Buffer) -> bytes:
     return _sha256(data).digest()
 
 
-def integrity_sha256_model_release(stream: BinaryIO) -> str:
-    """Check upstream model release files against their published SHA-256 pins."""
+def _sha256_stream(stream: BinaryIO) -> bytes:
     digest = _sha256()
     for block in iter(lambda: stream.read(1 << 20), b""):
         digest.update(block)
-    return digest.hexdigest()
+    return digest.digest()
+
+
+def integrity_sha256_model_release(stream: BinaryIO) -> str:
+    """Check upstream model release files against their published SHA-256 pins."""
+    return _sha256_stream(stream).hex()
+
+
+def integrity_sha256_install_record(stream: BinaryIO) -> str:
+    """Encode an installed file's SHA-256 in wheel RECORD's unpadded URL-safe form."""
+    return base64.urlsafe_b64encode(_sha256_stream(stream)).decode("ascii").rstrip("=")
 
 
 def integrity_hmac_sha256(key: bytes, body: bytes) -> str:

@@ -1,5 +1,5 @@
 # Read a result's temporal statement
-Last checked: 2026-11-29 against 0.2.13
+Last checked: 2026-12-17 against 0.2.14 at develop `044c516ec58c78468e9ba151e10b3518815640ff`
 
 Read the Panel's temporal marks with evaluation and input history. Later data never improves an earlier sealed result. Missing evidence stays `NOT_RECORDED`; infer no historical statement from a result date.
 

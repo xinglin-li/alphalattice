@@ -228,9 +228,18 @@ const Settings = (() => {
     el.closest('.form-row')?.scrollIntoView({block: 'center'});
     el.focus({preventScroll: true});
   }
+  function capitalRows() {
+    const view = update.value;
+    const capitals = view?.settings?.capital_usd_by_package || {};
+    return (view?.runs_forward || []).map(({strategy_package_id: book}) => {
+      const capital = capitals[book];
+      return formRow({title: t('workbench.settings.declared_book_capital'), line: book,
+        detail: capital == null ? t('Not set') : new Intl.NumberFormat(undefined, {style: 'currency', currency: 'USD'}).format(capital)});
+    });
+  }
   function workspace() {
     const w = Data.workspaceFacts() || {};
-    return formGroup(t('Workspace'), html`${formRow({title: t('Workspace'), detail: Data.workspace()})}${formRow({title: t('Operated by'), detail: t('You and the agent alike')})}${formRow({title: t('Scope'), detail: t('Research only')})}${formRow({title: t('Execution mode'), detail: codeWords(w.execution_mode || '')})}${budgetRow()}${storageCapRow()}${queueRow()}${queueRow('tasks_running')}${sweepRow()}${networkRow()}${usageRow()}${updateRow()}${formRow({title: t('Manifest'), detail: w.workspace_manifest_hash ? short(w.workspace_manifest_hash, SHORT.hash) : '', mono: true})}${formRow({title: t('Research input'), detail: app.input || ''})}${formRow({title: t('Where you are'), line: t('The workspace popover: its clocks, versions and ways.'), action: 'workspace'})}${formRow({title: t('Create or open a workspace'), action: 'workspace-how', value: 'create'})}`, {note: t('The local research space this window reads; switching never changes it.')});
+    return formGroup(t('Workspace'), html`${formRow({title: t('Workspace'), detail: Data.workspace()})}${formRow({title: t('Operated by'), detail: t('You and the agent alike')})}${formRow({title: t('Scope'), detail: t('Research only')})}${formRow({title: t('Execution mode'), detail: codeWords(w.execution_mode || '')})}${budgetRow()}${storageCapRow()}${queueRow()}${queueRow('tasks_running')}${sweepRow()}${networkRow()}${usageRow()}${updateRow()}${capitalRows()}${formRow({title: t('Manifest'), detail: w.workspace_manifest_hash ? short(w.workspace_manifest_hash, SHORT.hash) : '', mono: true})}${formRow({title: t('Research input'), detail: app.input || ''})}${formRow({title: t('Where you are'), line: t('The workspace popover: its clocks, versions and ways.'), action: 'workspace'})}${formRow({title: t('Create or open a workspace'), action: 'workspace-how', value: 'create'})}`, {note: t('The local research space this window reads; switching never changes it.')});
   }
   function advanced() {
     const {facts, governed} = LiveViews.governanceBody();

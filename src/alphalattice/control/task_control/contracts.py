@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Mapping
+from contextlib import nullcontext
 from dataclasses import dataclass
 from datetime import date, datetime
 from enum import StrEnum
@@ -21,7 +22,11 @@ from pydantic import (
 )
 from pydantic_core import to_jsonable_python
 
-from alphalattice.capabilities.domain_contracts.bounded_memo import stage_digest
+from alphalattice.capabilities.domain_contracts.bounded_memo import (
+    open_task_digests,
+    stage_digest,
+    stage_digests,
+)
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
 from alphalattice.kernel.identity import BLAKE3_PATTERN
 
@@ -31,16 +36,22 @@ and the same record read back compare equal."""
 
 
 def _hash(value: object) -> str:
-    """Use the same exact payload proof when writing or validating a Task contract."""
+    """Use the same exact payload proof when writing or validating a Task contract.
+
+    A Task's contracts are read by its runner and by its stages, on their own threads: the proof
+    is held by the Task execution's holder, which both share (`open_task_digests`), so a contract
+    is hashed once per execution whichever side reads it first."""
     payload = to_jsonable_python(value)
     wire = _SNAPSHOT.encode(payload)
-    return stage_digest(
-        ("task-contract-payload", wire),
-        payload,
-        canonical_hash,
-        snapshot=lambda _: wire,
-        canonical_wire=wire,
-    )
+    task = open_task_digests()
+    with nullcontext() if task is None else stage_digests(task):
+        return stage_digest(
+            ("task-contract-payload", wire),
+            payload,
+            canonical_hash,
+            snapshot=lambda _: wire,
+            canonical_wire=wire,
+        )
 
 
 FAILURE_CODE_MAX_LENGTH = 120

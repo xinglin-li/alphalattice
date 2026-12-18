@@ -1,5 +1,5 @@
 # Use the CLI
-Last checked: 2026-11-29 against 0.2.13
+Last checked: 2026-12-17 against 0.2.14 at develop `044c516ec58c78468e9ba151e10b3518815640ff`
 
 Use `alphalattice <noun> <verb>`. Global `--workspace`, `--view`,
 `--goal` and `--lang` options work before the noun or after the action. Most
@@ -59,9 +59,15 @@ Set `ALPHALATTICE_HOST_RESIDENT=1` in the environment for future launches,
 including Hosts started on demand. Set it to `0` to use idle shutdown, or pass
 `--no-resident` to use idle shutdown for one launch. Any other value is refused
 when the Host starts. These choices apply when a new Host starts. Use
-`alphalattice host stop` to stop a running Host. While the Host stops, its
-reply names the Tasks that are still settling. If its shutdown deadline expires,
-the Host retains its workspace lease until the live work can be settled.
+`alphalattice host stop` to start a 30-second shutdown window. A reply that the
+Host is stopping lists any Tasks still settling. If the Host cannot get that list
+in time, the command can refuse and say the Host still owns work in the workspace.
+
+If the Host forces a shutdown, it tries to stop its child processes and exits.
+The Host log records what is still running, any Tasks it could not read, and
+whether it could confirm that the child processes stopped. The next Host resumes
+Tasks it can recover. Use `recovery show` to check any Task that still needs
+attention.
 
 A start-capable command reuses the Host already serving this workspace on the
 current build. If a previous build's Host refuses to stop, the command reports
@@ -126,7 +132,9 @@ and names this tool and its arguments. The server chooses the data root as the
 CLI does, and a Host it starts ends with the Codex session. A release folder's
 declaration names the sha256 of its wheel and two runtime files: the server starts with
 the session, before any install, only from verified copies of those files, and its first
-start downloads their locked set. A changed or missing file refuses the start. If Codex
+start downloads their locked set. A changed or missing file refuses the start.
+First use from a release folder checks the release's own launcher. If the check fails,
+the reply names the launcher and the reason. If Codex
 lists no
 `serve_workspace`, it has not loaded the server, which it does only in a trusted
 project: tell the person so, and stop.
@@ -174,9 +182,9 @@ references and follow that continuation.
 | `INVALID_INPUT` | 1 | Correct the named request or declaration. |
 | `REFUSED` | 2 | Read the allowed continuation or person decision. |
 | `PENDING` | 3 | Follow admitted work or its decision. |
-| `NO_HOST` | 4 | No Host answers and none could start; follow the named connection route. |
+| `NO_HOST` | 4 | The Host did not answer. Follow the recovery named in the answer. If it offers a start and retry, use the named launcher and workspace. If it offers a Task read, inspect the work already sent. |
 
-Analyst and committee bundle READMEs use the installation's launch command, including its safe uvx prefix when present. The managed role's permission matches the bundle command.
+Analyst and committee bundle READMEs use the verified command from the installation running the Host. The managed role's permission matches the bundle command.
 
 An accepted `bundle submit` exits `OK` (0). Its `task_lifecycle` and offered Task
 read report the review's continuing work; `--wait` can follow that Task.
@@ -218,8 +226,10 @@ paths in `omitted_sections`; `--section <dotted-path>` selects one for display,
 while `--output` still saves the full answer. `--view full` preserves an ordinary
 answer's full body; Goal profiles keep a compact display and save their full body
 with `--output`.
-Long workflows announce request steps on stderr; Task waits report changes in
-`current_stage` without adding requests. Stdout remains one answer envelope.
+Long workflows announce request steps on stderr. Task waits report changes in
+`current_stage` without adding requests. First use keeps its step lines whole and
+names the review road and its continuation as soon as the road is known.
+Stdout remains one answer envelope.
 The compact update readback keeps the positive-position count, five largest
 holdings, dates and current review standing. Raw publications, history, HTML,
 labels and full position rows are named in `omitted_sections` for `--section`.
@@ -277,8 +287,11 @@ profile. Missing observations stay unobserved; unattributed elapsed time is not
 agent time, and incomplete clocks do not establish a critical path. The
 [0.2.3 release notes](release-notes.md#023) describe the scope of these diagnostics.
 Reads accept `summary`, `compact` and `full`. In the bounded views, `summary` and `compact`, a
-command's whole print, its progress lines and its envelope together, stays within 29,000 bytes:
-progress past its share ends in one `WITHHELD` line, and the envelope keeps at least 6 KiB, with a
+command's whole print, its progress lines and its envelope together, stays within 29,000 bytes
+(the answer within 12,000 for `strategy-book controls`, `research-update show` and
+`first-use prepare`):
+Progress past its share is reported in one `WITHHELD` line. First use counts omitted
+detail lines by kind in that line. The envelope keeps at least 6 KiB, with a
 `full_answer` pointer and `omitted_sections`
 naming each part of `data` it leaves out, read with `--section <path>` (`omitted_left`
 counts any more; `next_page` counts the offers left and gives the option that lists
@@ -322,16 +335,46 @@ Keep each question's `kind` and `relay` with the lead. Use that relay with the p
 exact words for yes, no, or their chosen reading method. For daily network access, yes uses
 `network set --enabled true` and `evidence-consent set --per-issuer 3`. No uses
 `network set --enabled false`. Both pass `--person-said` and
-`--question-code network.daily_updates`. The in-session Analyst option states
+`--question-code network.daily_updates`. Each offered question carries its `question_id`,
+and each relay names it with `--question-id`; a relay under a registered code without it is
+refused (`person_confirmation.question_id_required`). The Host admits the answer only to the
+question it issued in this session and still holds open, settles that question in the same
+step, and records the words you showed (`--asked`) beside the registered words. The first
+use's daily committee question stays open after that first use completes: the person's answer,
+given after its report and relayed from the same session without `--goal`, sets the
+workspace's committee setting once; an abandoned first use's question stays withdrawn. The daily
+network yes is one answer sent as two commands: its second command, with the same words,
+belongs to that answer and is admitted once. Any other answer to a question already answered,
+or one the Host never offered, is refused (`person_confirmation.question_answered`,
+`person_confirmation.question_not_issued`) and the setting keeps its value. The in-session Analyst option states
 the combined bundle size it can admit. An answered question drops out of the
 opening, and the review uses the recorded reading choice within its limits. `alphalattice evidence-consent show` reads the source budget; `alphalattice evidence-consent set --per-issuer 10` changes it with the required authority. Omitted `--documents` and `--bytes` retain the current total bounds; a wider budget needs the person's decision. See [network consent and revocation](privacy.md#workspace-network-and-consent).
 
 ## The daily committee
 
+To declare capital for a book's liquidity read, run
+`alphalattice automation set --package <package> --capital-usd 1000000`.
+Use `--capital-usd 0` to clear it. `automation show` and Workbench Settings
+show the saved value. The committee uses it when a new floor opens to estimate
+trading days at 20% of causal average daily dollar volume over 20 sessions.
+The read names holdings without ADV20 and leaves earlier floors as recorded.
+
 The first-use opening includes the daily committee question. Its two relays use
 `alphalattice committee daily --enabled true` or `alphalattice committee daily --enabled false`,
-with `--person-said` and `--question-code committee.daily`. The report offers the
-Goal's completion. Unanswered, the setting is off. A published Daily review with the setting off offers `COMPLETE_THE_GOAL` when the Session has an open goal. Follow the offered goal read and include the portfolio manager's view in the final message. With no open goal, `GIVE_THE_PM_VIEW` delivers that view directly. While the setting is unanswered, that answer also offers the date's committee as optional. Once the person sets it off, no committee is offered: it convenes for a date only when the person asks for it (`alphalattice committee open --update <task>`). `alphalattice workspace show` reads the setting as `committee_daily`.
+with `--person-said`, `--question-code committee.daily` and the offered `--question-id`.
+Once the person has answered it, a later relay is refused and the setting keeps its value;
+a change is the person's own command. The setting applies to later dates.
+After its review publishes, first use follows `CONVENE_THE_COMMITTEE` and
+completes its goal after the floor closes. The report offers completion.
+
+On a later date, an existing floor continues to its report. With the Daily
+setting off and no floor, a published review offers `COMPLETE_THE_GOAL` when
+the Session has an open goal. Follow the goal read and include the portfolio
+manager's view in the final message. With no open goal, `GIVE_THE_PM_VIEW`
+delivers that view directly. While the setting is unanswered, the answer also
+offers the committee as optional. A person can ask to convene on a particular
+date with `alphalattice committee open --update <task>`.
+`alphalattice workspace show` reads the setting as `committee_daily`.
 
 ## Installed capabilities
 
@@ -349,14 +392,14 @@ Once a road has ended, `review continue` in its bundle directory reads the
 terminal result. If the road published a review, the command reads that exact
 review and gives its next steps.
 
-The first-use batch includes the Analyst reading choice for up to 512 bundles.
+The first-use batch shows the Analyst subagent bundle ceiling and the estimated reading time at that ceiling.
 A review that reaches `RELAY_FIRST_USE_ANSWERS` waits for the opening's answer.
 In-session reading fits up to 300,000 combined bytes. If the person chose it and
 their first-use review exceeds that size, give them the reason for the stop and
 keep their choice. A standalone review that needs a reading decision gives the
 bundle size and estimated minutes in `ask_now` (code `review.analyst_reads`).
 Above 300,000 bytes, such a review offers subagents.
-Use the offered `alphalattice analyst-reads set` command with the chosen `--mode`, the shown `--bundles` count and question (`--asked`), `--question-code review.analyst_reads`, and the person's exact words in `--person-said`. Keep the offered `--question-id` when answering a road's question. When a summary reply accepts subagent consent for a review road, it gives the Analyst packs, their bundle list and the native invocation. Start the Analysts from that reply. If the dispatch list exceeds the summary bound, use `alphalattice answer show --file "<workspace>/output/<session>/answer.json" --section checkpoint.analyst_packs`. Replace the quoted example path with the actual path in `full_answer.file`. For in-session reading or a full reply, follow the road?s offered `road run` command or use `review continue` in the bundle directory. While a standalone choice is pending, the road keeps its question and relay command. The answer also stands for later reviews up to that bundle count when the chosen method is offered. `alphalattice analyst-reads show` reads the standing setting.
+Use the offered `alphalattice analyst-reads set` command with the chosen `--mode`, the shown `--bundles` count and question (`--asked`), `--question-code review.analyst_reads`, and the person's exact words in `--person-said`. Keep the offered `--question-id` and the exact question from the relay. When a summary reply accepts subagent consent for a review road, it gives the Analyst packs, their bundle list and the native invocation. Start the Analysts from that reply. If the dispatch list exceeds the summary bound, use `alphalattice answer show --file "<workspace>/output/<session>/answer.json" --section checkpoint.analyst_packs`. Replace the quoted example path with the actual path in `full_answer.file`. For in-session reading or a full reply, follow the road?s offered `road run` command or use `review continue` in the bundle directory. While a standalone choice is pending, the road keeps its question and relay command. Subagent consent covers the same review while both the bundle count and estimated reading time fit the issued limits. A different review or a change outside either limit comes with a new question that names what changed. `alphalattice analyst-reads show` reads the standing setting.
 
 ## Waits, document limits and units
 

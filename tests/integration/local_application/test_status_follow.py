@@ -23,7 +23,7 @@ from uuid import uuid4
 
 import pytest
 
-from alphalattice.capabilities.domain_contracts import waits
+from alphalattice.capabilities.domain_contracts import project_layout, waits
 from alphalattice.capabilities.domain_contracts.project_layout import command_prefix
 from alphalattice.control.product_host.composition.evidence_review_bundles import (
     analyst_reads_answer,
@@ -42,7 +42,11 @@ from alphalattice.control.product_host.composition.research_workspace import (
 from alphalattice.control.product_host.publication.goals import GoalStore
 from alphalattice.control.task_control.contracts import TaskLifecycle
 from alphalattice.interface.local_application import client as client_module
-from alphalattice.interface.local_application import native_bridge, retrieval_environment
+from alphalattice.interface.local_application import (
+    native_bridge,
+    native_setup,
+    retrieval_environment,
+)
 from alphalattice.interface.local_application.cli import command_parser, main
 from alphalattice.interface.local_application.cli_contract import (
     AGENT_HOST_WAITS,
@@ -55,7 +59,12 @@ from alphalattice.interface.local_application.portfolio_research import (
     LocalApplicationError,
     PortfolioResearchOperationRequest,
 )
+from alphalattice.interface.local_application.questions import (
+    AnalystReadLimit,
+    analyst_subagent_minutes,
+)
 from alphalattice.interface.local_application.review_evidence import REVIEW_DETAIL
+from alphalattice.protocols.actor_execution.bundles import bundle_slot
 
 
 @pytest.mark.parametrize("wait", [0, -1, 20.5, True, "5"])
@@ -65,7 +74,9 @@ def test_a_status_wait_outside_zero_to_twenty_seconds_is_refused(wait: Any) -> N
 
 
 @pytest.mark.proves("local_application.one_command_prints_within_an_agents_inline_read")
-def test_the_follow_asks_the_host_to_wait_instead_of_polling(capsys, monkeypatch, tmp_path) -> None:
+def test_the_follow_asks_the_host_to_wait_instead_of_polling(
+    capsys, monkeypatch, tmp_path, native_host_services
+) -> None:
     monkeypatch.setenv("ALPHALATTICE_SHELL", "posix")  # shlex replays the printed line
     monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "session-1")
     monkeypatch.delenv("CODEX_THREAD_ID", raising=False)
@@ -1550,6 +1561,7 @@ class _ScriptedHost:
                         self.workspace,
                         document["analyst_reads_bundles"],
                         bundle_bytes=document["analyst_reads_bytes"],
+                        bundle_directory=document.get("bundle_directory"),
                     )
                 return analyst_reads_answer(self.workspace, document["analyst_reads_bundles"])
             case "AGENT_BUNDLE_PREPARE":
@@ -1810,11 +1822,20 @@ def test_a_book_review_runs_the_book_prepares_evidence_and_writes_each_analyst_b
     assert answer["next_requests"] == {
         "review": {"operation": "EVIDENCE_CRO", "result_hash": "b" * 64}
     }
-    set_analyst_reads(host.workspace, mode="SUBAGENTS", bundles=2, relayed_by=None)
-    for index in range(2):  # the person's answer stands for later reviews within its count
+    offered = next(d for d in host.sent if d["operation"] == "ANALYST_READS")
+    bound = AnalystReadLimit(  # the issued question's limits: its answer stands within them
+        f"bundles:{bundle_slot(offered['bundle_directory'])}",
+        2,
+        analyst_subagent_minutes(offered["analyst_reads_bytes"]),
+        standing=True,
+    )
+    set_analyst_reads(host.workspace, mode="SUBAGENTS", bundles=2, relayed_by=None, issued=bound)
+    for index in range(2):  # the answer stands for later reviews within its limits
         repeated = _chained_review(host, _review_args(tmp_path / f"repeat-{index}"))
+        assert repeated["next_action"] == "DISPATCH_ANALYSTS", repeated
         assert "ask_now" not in repeated and repeated["analyst_reads"] == "SUBAGENTS"
-        assert repeated["next_action"] == "DISPATCH_ANALYSTS"
+        said = repeated["standing_choice"]
+        assert said.startswith("The person's standing choice, given for an earlier review"), said
         assert repeated["evidence"]["prepared_task_id"] == "t-evidence"
         assert host.prepares == 1
     set_analyst_reads(host.workspace, mode="IN_SESSION", bundles=2, relayed_by=None)
@@ -2033,13 +2054,17 @@ def _continue_args(root: Path, **fields: Any) -> SimpleNamespace:
     )
 
 
-@pytest.mark.parametrize("partial", [False, True], ids=["complete", "partial"])
+@pytest.mark.parametrize("case", ["complete", "partial", "before-work", "after-acceptance"])
 def test_review_continue_submits_the_analysts_and_writes_the_cros_bundle(
-    tmp_path: Path, partial: bool
+    tmp_path: Path, monkeypatch, capsys, case: str
 ) -> None:
     """requirement: one call submits every Analyst answer within the Host's
     waiting places, follows each publication, and writes the CRO's offered bundle with its
     answer path and submit command."""
+    if case in {"before-work", "after-acceptance"}:
+        _assert_review_continue_host_loss(tmp_path, monkeypatch, capsys, case == "after-acceptance")
+        return
+    partial = case == "partial"
     host = _ReviewHost(tmp_path / "workspace", places=1)
     root = _answers(tmp_path / "analysts", "analyst-u1", *(() if partial else ("analyst-u2",)))
     if partial:
@@ -2167,6 +2192,59 @@ def _link_directory(link: Path, target: Path) -> None:
         _winapi.CreateJunction(str(target), str(link))
         return
     link.symlink_to(target, target_is_directory=True)
+
+
+def _assert_review_continue_host_loss(tmp_path, monkeypatch, capsys, accepted):
+    """The full CLI may have filed an answer even though the review verb has returned no body."""
+    from alphalattice.interface.local_application.thin_cli import HostContact
+
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    collection = _answers(tmp_path / "answers", "analyst-u1", "analyst-u2")
+    task = str(uuid4())
+    connection = client_module.LocalResearchConnection(
+        workspace=str(workspace),
+        workspace_id="test",
+        url="http://127.0.0.1:40003",
+        instance="0" * 32,
+        token="0" * 32,
+    )
+    admitted = []
+
+    class Exchange:
+        def request(self, _verb, _path, *, body, headers):
+            document = json.loads(body)
+            if document["operation"] == "ROAD_PROPOSE":
+                self.body = {}
+                return
+            assert document["operation"] == "AGENT_ANSWER_SUBMIT"
+            if len(admitted) == accepted:
+                raise ConnectionRefusedError
+            admitted.append(document["bundle_directory"])
+            self.body = {"status": "ACCEPTED", "agent_role": "ANALYST", "task_id": task}
+
+        def getresponse(self):
+            return SimpleNamespace(status=200, read=lambda: json.dumps(self.body).encode("utf-8"))
+
+        def close(self):
+            pass
+
+    monkeypatch.setattr(
+        client_module,
+        "connect_current_host",
+        lambda *args, **kwargs: HostContact("SERVING", json.loads(connection.to_json())),
+    )
+    monkeypatch.setattr(client_module, "loopback_connection", lambda *_args: Exchange())
+    line = ["--workspace", str(workspace), "review", "continue", "--dir", str(collection)]
+    assert main(line, serve=lambda _: pytest.fail("no serve")) == 4
+    answer = json.loads(capsys.readouterr().out)
+    assert answer["failure_code"] == "local_client.service_not_running"
+    assert len(admitted) == accepted
+    if accepted:
+        assert answer["next_action"] == "RECONNECT_AND_INSPECT_SAME_TASK"
+        assert answer["next_requests"] == {"read": {"operation": "STATUS", "task_id": task}}
+    else:
+        assert answer["next_requests"]["retry"]["prefix"]
 
 
 def test_review_continue_names_each_correction_and_goes_no_further(tmp_path: Path) -> None:
@@ -2335,6 +2413,7 @@ def _first_use(
     if offered is not None:
         words = shlex.split(offered)
         args = command_parser().parse_args(words[words.index("first-use") :])
+    args.agent_setup = native_setup.agent_setup
     reading = native_bridge.setup_reading
 
     def filled(*where: Any) -> dict[str, Any]:  # the gate's items present, every other item as read
@@ -2574,7 +2653,27 @@ def test_one_first_use_call_carries_the_road_to_the_reviews_preparation(
     host = _RoadHost(tmp_path / "workspace")
     # The installed two in their shipped order: the road takes the one the installation names.
     host.packages, host.first_use = ["pkg-2", "pkg"], "pkg"
-    answer = _first_use(host, bundle_root=tmp_path / "analysts")
+    request = host.request
+    before_wait = []
+
+    def read_session(document, timeout=None):
+        if document["operation"] == "ROAD_RUN":
+            before_wait.extend(map(json.loads, capsys.readouterr().err.splitlines()))
+            announced = [line for line in before_wait if line.get("step") == "review_road"]
+            assert len(announced) == 1, (
+                "The first-use session did not name the road before the wait"
+            )
+            assert announced[0]["road_id"] == document["road_id"]
+            assert announced[0]["next_requests"] == {
+                "run": {"operation": "ROAD_RUN", "road_id": "r-1"}
+            }
+        return request(document, timeout)
+
+    with monkeypatch.context() as codex:
+        codex.setenv("CODEX_THREAD_ID", "first-use-fixture")
+        codex.delenv("CLAUDE_CODE_SESSION_ID", raising=False)
+        codex.setattr(host, "request", read_session)
+        answer = _first_use(host, bundle_root=tmp_path / "analysts")
 
     sent = [d["operation"] for d in host.sent]
     road = ("RESEARCH_STRATEGY_INSTALL", "RUN", "STRATEGY_ACTIVATE_RUN", "ROAD_RUN")
@@ -2600,7 +2699,7 @@ def test_one_first_use_call_carries_the_road_to_the_reviews_preparation(
     assert codes == ["network.daily_updates", "review.analyst_reads", "committee.daily"]
     book = {"operation": "RUN", "spec": {"strategy_package_id": "pkg-2"}}
     assert answer["first_use"]["other_packages"] == [{"strategy_package_id": "pkg-2", "book": book}]
-    said = [json.loads(line) for line in capsys.readouterr().err.splitlines()]
+    said = [*before_wait, *map(json.loads, capsys.readouterr().err.splitlines())]
     asks = [line for line in said if line.get("step") == "ask_now"]
     assert len(asks) == 1 and asks[0]["person_questions"][0]["code"] == "network.daily_updates"
     assert said.index(asks[0]) < next(
@@ -2787,14 +2886,20 @@ _ROAD_CASES: dict[str, tuple[Any, ...]] = {
         ("next_action", "READ_THE_STRATEGY_BOOK_CONTROLS"),
         None,
     ),
-    "subagents-answered-for-every-bundle": ([], False, ("SUBAGENTS", 512), _JUDGED, []),
+    "legacy-subagents-count-only": (
+        [],
+        False,
+        ("SUBAGENTS", 512),
+        _JUDGED,
+        ["review.analyst_reads"],
+    ),
     "answered-for-fewer": ([], False, ("SUBAGENTS", 511), _JUDGED, ["review.analyst_reads"]),
     "answered-in-session": ([], False, ("IN_SESSION", 512), _JUDGED, []),
 }
 """With data prepared under the first use's own goal and one intent forward, the call goes on
 through the review in its own folder; the after-preparation note, several intents and a book
 already run keep their answers. The opening asks who reads the review's Analyst bundles beside
-its network question, unless subagents stand for every bundle one run prepares."""
+its network question. A legacy subagent choice with only a bundle count needs a bounded ask."""
 
 
 def _take_the_road(
@@ -2948,10 +3053,31 @@ def test_a_first_use_answer_lays_out_the_whole_first_use_and_what_it_did_not_rec
     assert bound["setup"]["status"] == "BOUND_IN_WORKSPACE"
 
 
+@pytest.mark.parametrize(
+    "launcher_case",
+    [
+        pytest.param(None, id="missing-checkout-setup"),
+        pytest.param(("codex", "release", None), id="codex-verified"),
+        pytest.param(("claude-code", "release", None), id="claude-verified"),
+        pytest.param(("codex", "release", "LAUNCHER_MISSING"), id="release-missing"),
+        pytest.param(("claude-code", "release", "LAUNCHER_MISMATCH"), id="release-mismatched"),
+        pytest.param(("codex", "release", "LAUNCHER_UNREADABLE"), id="release-unreadable"),
+        pytest.param(
+            ("codex", "release", "RETRIEVAL_RUNTIME_MISSING"), id="release-retrieval-missing"
+        ),
+        pytest.param(("codex", "checkout", None), id="checkout-present"),
+        pytest.param(("codex", "checkout", "PATH"), id="checkout-absent"),
+    ],
+)
 def test_a_first_use_opens_nothing_while_its_agent_setup_is_missing(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    launcher_case: tuple[str, str, str | None] | None,
 ) -> None:
     """The installed command and runtime gate first use; native role availability gates work."""
+    if launcher_case is not None:
+        _exercise_first_use_launcher(tmp_path, monkeypatch, *launcher_case)
+        return
     monkeypatch.chdir(tmp_path)
     monkeypatch.delenv("CLAUDE_CODE_SESSION_ID", raising=False)
     monkeypatch.setenv("CODEX_THREAD_ID", "off-path-first-use")
@@ -3005,7 +3131,7 @@ def test_a_first_use_opens_nothing_while_its_agent_setup_is_missing(
     for checkpoint, roles in (
         ("review", ("alphalattice_evidence_analyst",)),
         ("cro", ("alphalattice_cro",)),
-        ("committee", ("alphalattice_alpha", "alphalattice_risk", "alphalattice_cro")),
+        ("committee", ("alphalattice_alpha", "alphalattice_risk", "alphalattice_committee_cro")),
     ):
         gate = road[checkpoint]["role_checkpoint"]
         assert (tuple(gate["required_roles"]), gate["on_unavailable"]) == (
@@ -3022,6 +3148,145 @@ def test_a_first_use_opens_nothing_while_its_agent_setup_is_missing(
     assert not (held / "queries").exists()
 
 
+def _exercise_first_use_launcher(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, host_name: str, state: str, reason: str | None
+) -> None:
+    """The release uses its wheel RECORD, and ordinary setup still reads the shell's launcher."""
+    scripts = tmp_path / "archive-v0" / "environment" / ("Scripts" if os.name == "nt" else "bin")
+    scripts.mkdir(parents=True)
+    launcher = scripts / ("alphalattice.exe" if os.name == "nt" else "alphalattice")
+    interpreter = scripts / ("python.exe" if os.name == "nt" else "python")
+    interpreter.touch()
+    expected = b"registered launcher\n"
+    if reason != "LAUNCHER_MISSING":
+        launcher.write_bytes(b"!" + expected[1:] if reason == "LAUNCHER_MISMATCH" else expected)
+        launcher.chmod(0o755)
+    info = scripts.parent / "alphalattice-1.dist-info"
+    info.mkdir()
+    digest = "lXKRawDyVj8Lp4aM2oiNti85R0953MZGPfLLCQfWuGM"  # RECORD SHA-256 of expected
+    (info / "RECORD").write_text(
+        f"{scripts.name}/{launcher.name},sha256={digest},{len(expected)}\n", encoding="utf-8"
+    )
+    project = tmp_path / "project"
+    (project / ".codex").mkdir(parents=True)
+    boot = ["run", "--no-project", "--no-config", "--isolated", "--managed-python"]
+    if state == "release":
+        boot += [
+            "--python",
+            "3.14",
+            "python",
+            "-I",
+            "-c",
+            "release boot",
+            "alphalattice-1-py3-none-any.whl",
+            "pin",
+            "alphalattice-runtime-requirements.txt",
+            "pin",
+            "alphalattice-runtime-overrides.txt",
+            "pin",
+        ]
+    (project / ".codex/config.toml").write_text(
+        f'[mcp_servers.alphalattice]\ncommand = "uv"\nargs = {json.dumps(boot)}\n',
+        encoding="utf-8",
+    )
+    path = tmp_path / "shell"
+    path.mkdir()
+    if reason and state == "release":
+        # A discovered tool can never stand in for this release's recorded file.
+        stale = path / launcher.name
+        stale.touch()
+        stale.chmod(0o755)
+    monkeypatch.setenv("PATH", str(scripts if state == "checkout" and reason is None else path))
+    monkeypatch.delenv("UV_RUN_RECURSION_DEPTH", raising=False)
+    monkeypatch.delenv("CODEX_THREAD_ID", raising=False)
+    monkeypatch.delenv("CLAUDE_CODE_SESSION_ID", raising=False)
+    session_key = "CODEX_THREAD_ID" if host_name == "codex" else "CLAUDE_CODE_SESSION_ID"
+    monkeypatch.setenv(session_key, "00000000-0000-0000-0000-000000000001")
+    monkeypatch.setattr(
+        project_layout, "sys", SimpleNamespace(executable=str(interpreter), prefix=sys.prefix)
+    )
+    monkeypatch.setattr(
+        project_layout, "installation", lambda: "uvx" if state == "release" else "checkout"
+    )
+    monkeypatch.setattr(project_layout, "launch_from_parents", lambda: None)
+    monkeypatch.setattr(project_layout, "get_path", lambda _: str(info.parent))
+    monkeypatch.setattr(
+        retrieval_environment, "load", lambda: reason != "RETRIEVAL_RUNTIME_MISSING"
+    )
+    if reason == "LAUNCHER_UNREADABLE":
+
+        def unreadable(*args):
+            raise PermissionError("test launcher")
+
+        monkeypatch.setattr(project_layout, "verified_install_file", unreadable)
+
+    host = _FirstUseHost(project / "workspace")
+    answer = _first_use(host, setup_ready=False)
+    assert (host.goals.first_use() is not None) is (reason is None), answer
+    if reason is None:
+        setup = answer["first_use"]["setup"]
+        if state == "release":
+            assert setup["installed_leg"]["command_prefix"] == [str(launcher)]
+            if host_name == "codex":
+                from alphalattice.capabilities.domain_contracts.bounded_memo import stage_digests
+                from alphalattice.interface.local_application import web
+                from alphalattice.kernel.identity import file_facts
+
+                stamp = file_facts.file_stamp
+                observed = []
+
+                def count(target):
+                    observed.append(target)
+                    return stamp(target)
+
+                monkeypatch.setattr(file_facts, "file_stamp", count)
+                application = web.LocalWebApplication()
+
+                def format_answer(_query, _payload):
+                    action = ("bundle", "submit")
+                    assert command_prefix() == (str(launcher),)
+                    assert command_prefix(action=action) == (str(launcher), *action)
+                    assert observed == [launcher]
+                    lstat = Path.lstat
+                    visible = launcher.lstat()
+                    launcher.write_bytes(b"!" + expected[1:])
+                    os.utime(launcher, ns=(visible.st_atime_ns, visible.st_mtime_ns))
+                    # Windows path metadata can still show the same creation time.
+                    with monkeypatch.context() as storage:
+                        storage.setattr(
+                            Path, "lstat", lambda path: visible if path == launcher else lstat(path)
+                        )
+                        with pytest.raises(project_layout.BundleLauncherUnavailable) as refused:
+                            project_layout.bundle_tool_command()
+                    assert refused.value.reason == "LAUNCHER_MISMATCH"
+                    assert observed == [launcher, launcher]
+                    return {"status": "READY"}
+
+                route = web.Route("GET", "/launcher-proof", format_answer, traced=False)
+                admitted = web.AdmittedRequest(
+                    route, None, {}, 0, False, provenance=web.RequestProvenance(vendor=host_name)
+                )
+                with stage_digests():
+                    assert application.dispatch(admitted, b"").status == 200
+        else:
+            assert "installed_leg" not in setup
+        return
+    assert answer["failure_code"] == "local_client.first_use_setup_missing"
+    assert host.sent == []
+    if reason == "RETRIEVAL_RUNTIME_MISSING":
+        assert answer["next_action"] == "REPORT_RELEASE_SETUP_PROBLEM"
+        assert set(answer["missing"]) == {"retrieval_runtime"}
+        assert answer["missing"]["retrieval_runtime"]["commands"] == []
+        return
+    missing = answer["missing"]["installed_leg"]
+    if state == "checkout":
+        assert missing["commands"][0].endswith("install-tool")
+    else:
+        assert (missing["launcher"], missing["reason"]) == (str(launcher), reason)
+        assert not missing["commands"]
+        assert answer["next_action"] == "REPORT_RELEASE_SETUP_PROBLEM"
+
+
 @pytest.mark.parametrize(
     ("named", "read"),
     [
@@ -3033,9 +3298,18 @@ def test_a_first_use_opens_nothing_while_its_agent_setup_is_missing(
         ("0001-01-01", "local_client.first_use_date_outside_calendar"),
         ("2099-01-02", "local_client.first_use_date_outside_calendar"),
     ],
+    ids=[
+        "exchange-holiday",
+        "far-past-holiday",
+        "before-history",
+        "exchange-session",
+        "invalid-date",
+        "before-calendar",
+        "after-calendar",
+    ],
 )
 def test_a_first_use_reads_the_named_date_by_the_exchange_calendars(
-    tmp_path: Path, setup_done: dict[str, str], named: str, read: object
+    tmp_path: Path, setup_done: dict[str, str], named: str, read: object, capsys
 ) -> None:
     """Preparation refuses non-session dates before opening a Goal and names its nearest entry."""
     host = _FirstUseHost(tmp_path / "workspace", prepared=True)
@@ -3045,6 +3319,8 @@ def test_a_first_use_reads_the_named_date_by_the_exchange_calendars(
         assert answer["failure_code"] == read and answer["detail"], answer
         assert all(d["operation"] == "GOAL_OPEN" for d in host.sent)
         assert host.goals.first_use() is None
+        if read.startswith("local_client.first_use_date_"):
+            assert not host.sent and not capsys.readouterr().err
         nearest = {"2026-09-07": "2026-09-08", "2025-01-01": "2025-01-02"}.get(named)
         if read == "first_use.date_not_session":
             assert answer["target_date"] == named and answer["nearest_date"] == nearest
@@ -3117,8 +3393,10 @@ class _BuildHost:
         failing: frozenset[str] = frozenset(),
         refused: frozenset[str] = frozenset(),
         return_timing: str | None = None,
+        unreachable: bool = False,
     ):
         self.workspace, self.goal, self.risk_template = workspace, None, risk_template
+        self.unreachable = unreachable  # the Host cannot queue a wake to the Codex thread
         self.covers, self.missing, self.failing = covers, missing, failing
         self.refused = refused  # a study whose run is refused before any Task
         self.done: set[str] = set(done)
@@ -3271,6 +3549,12 @@ class _BuildHost:
                 }
             case "EXPERIMENT_READBACK":
                 return {"status": "REFUSED", "failure_code": "research_experiment.not_published"}
+            case "WAKE_REGISTER" if self.unreachable:
+                return {
+                    "status": "REFUSED",
+                    "failure_code": "local_client.codex_unreachable",
+                    "next_action": "WAIT_IN_THE_TURN",
+                }
             case "WAKE_REGISTER":
                 self.wake_read = document["wake_read"]
                 self.wake_awaited = document.get("awaited_request")
@@ -3321,6 +3605,7 @@ def _build(host: _BuildHost, studies: list[str] | None = None) -> dict[str, Any]
         "notify-deadline",
         "terminal-deadline",
         "all-carried",
+        "wake-unreachable",
     ],
 )
 def test_a_strategy_build_takes_each_offered_step_as_its_owner_admits_it_and_installs(
@@ -3358,6 +3643,16 @@ def test_a_strategy_build_takes_each_offered_step_as_its_owner_admits_it_and_ins
             )
             assert client_module._built(chain, [])["task_id"] == "t-risk"
             assert host.wake_awaited == "strategy_controls"
+        return
+    if case == "wake-unreachable":  # the Host cannot queue to the thread: the turn waits, once
+        host = _BuildHost(tmp_path / "workspace", unreachable=True)
+        chain = client_module._Chain(
+            host, "strategy_build", float("inf"), wake=("thread", "rerun"), receipt=lambda *_: None
+        )
+        assert client_module._built(chain, [])["status"] == "STRATEGY_INSTALLED"
+        assert chain.wake is None
+        refused = [s["outcome"] for s in chain.steps if s["sent"] == "WAKE_REGISTER"]
+        assert refused == ["REFUSED"]
         return
     if case == "all-carried":  # a wake's last rerun: each study ran in a turn before, as carried
         done = {"t-train-G2", "t-train-G6", "t-alpha-G6", "t-risk", "t-alpha-G2"}

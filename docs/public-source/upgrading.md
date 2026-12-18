@@ -1,7 +1,32 @@
 # Upgrading AlphaLattice
-Last checked: 2026-12-08 against 0.2.13
+Last checked: 2026-12-17 against 0.2.14 at develop `044c516ec58c78468e9ba151e10b3518815640ff`
+
+## Upgrade from 0.2.13
+
+0.2.14 opens a 0.2.13 or 0.2.12 data root and research workspace in place.
+Use these steps for either version.
+
+1. Back up your agent project's `.alphalattice/user/` folder and record the
+   absolute paths of your data root and workspace.
+2. Run `host stop` through the existing release's launcher with those paths.
+   For an isolated wheel, keep the old `uvx` prefix and replace `serve` and its
+   options with `host stop`. Wait for the Host to release the workspace.
+3. For a wheel, copy the 0.2.14 command for your shell from
+   [Install and start](install.md#start-alphalattice-0214). Keep the wheel,
+   requirements and overrides from that command. In PowerShell, replace
+   `Join-Path $PWD.Path 'alphalattice-data'` with the quoted absolute path of
+   your data root. In Bash, replace `"$PWD/alphalattice-data"` with the quoted
+   data-root path. In either shell, replace `./alphalattice-workspace` with the
+   quoted absolute path of your workspace. Run the whole line with those
+   substitutions and keep its launcher prefix for later commands.
+
+   For a source checkout, follow [Source checkout](#source-checkout) to update
+   to 0.2.14. Start it with the updated checkout's launcher on the same data
+   root and workspace.
 
 ## Upgrade from 0.2.12
+
+**Historical: 0.2.12 or 0.2.11 to 0.2.13.**
 
 0.2.13 opens a 0.2.12 or 0.2.11 data root and research workspace in place.
 Use these steps for either version.
@@ -12,7 +37,7 @@ Use these steps for either version.
    For an isolated wheel, keep the old `uvx` prefix and replace `serve` and its
    options with `host stop`. Wait for the Host to release the workspace.
 3. For a wheel, copy the 0.2.13 command for your shell from
-   [Install and start](install.md#start-alphalattice-0213). Keep the wheel,
+   [Install and start](https://github.com/xinglin-li/alphalattice/blob/v0.2.13/docs/public-source/install.md#start-alphalattice-0213). Keep the wheel,
    requirements and overrides from that command. In PowerShell, replace
    `Join-Path $PWD.Path 'alphalattice-data'` with the quoted absolute path of
    your data root. In Bash, replace `"$PWD/alphalattice-data"` with the quoted
@@ -67,7 +92,7 @@ the next section describes.
 ## Start with fresh data on 0.2.10
 
 Starting with 0.2.10, AlphaLattice opens only data in its BLAKE3 format. To use
-0.2.13 from a pre-0.2.10 release, keep the earlier data root, workspace and
+0.2.14 from a pre-0.2.10 release, keep the earlier data root, workspace and
 backups together with the original release for reads and restores.
 
 1. Back up your project's `.alphalattice/user/` and record the earlier workspace
@@ -75,7 +100,7 @@ backups together with the original release for reads and restores.
    launcher and those paths to run `host stop`. Wait for the Host to release
    its workspace.
 2. Choose a fresh data root and a new workspace. For a wheel, take your shell's
-   pinned 0.2.13 launcher from [Install and start](install.md#start-alphalattice-0213).
+   pinned 0.2.14 launcher from [Install and start](install.md#start-alphalattice-0214).
    If its default pair is fresh, run it as shown. Otherwise substitute both
    fresh absolute paths in that same invocation, using the shell-specific
    substitutions above. Run the resulting command once and keep its prefix for
@@ -114,9 +139,10 @@ cover installation requirements and setup repairs.
    For an isolated wheel, keep that release's `uvx` prefix, including its wheel,
    runtime requirements and overrides. Replace `serve` and its options with `host stop`.
 
-   The Host stops Tasks at safe points and retains completed work for resumption.
-   Task status remains readable while it stops. Wait until it has released the
-   workspace before replacing the installation.
+   The Host gives Tasks time to reach a safe point and keeps completed work.
+   Task status remains readable while it stops. See [what happens when the
+   shutdown window runs out](cli.md#background-host-residency) and wait until
+   the Host has released the workspace before replacing the installation.
 
 ## Source checkout
 

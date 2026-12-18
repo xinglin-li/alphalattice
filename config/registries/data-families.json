@@ -3307,7 +3307,7 @@
         "alternative_evidence.sources.admission:record_evidence_source_consent",
         "local_application.native_bridge:set_usage_reading",
         "product_host.composition.committee:set_daily",
-        "product_host.composition.evidence_review_bundles:set_analyst_reads",
+        "product_host.composition.evidence_review_bundles:_write_analyst_reading",
         "task_control.queue:write_queue_setting",
         "workspace_runtime.network_access:set_network_access",
         "workspace_runtime.storage.capacity:StorageCapStore"
@@ -3632,6 +3632,7 @@
         "knowledge.model_store:_transfer",
         "knowledge.model_store:_bind_pack_file",
         "knowledge.model_store:hub_fetcher",
+        "knowledge.model_store:_install_lease",
         "knowledge.model_store:install_pack",
         "knowledge.model_store:remember_store"
       ],
@@ -3762,7 +3763,7 @@
         "local_application.native_setup:_create_or_match",
         "local_application.native_setup:_install_declarations",
         "local_application.native_setup:strip_product_hooks",
-        "local_application.native_setup:agent_exporters",
+        "local_application.native_setup:_merge_local_claude_settings",
         "local_application.retrieval_environment:_run_uv",
         "local_application.retrieval_environment:create"
       ],

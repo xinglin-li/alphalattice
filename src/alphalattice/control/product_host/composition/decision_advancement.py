@@ -30,6 +30,10 @@ from alphalattice.capabilities.domain_contracts.project_layout import (
     resolve_playpen_root,
     runtime_json,
 )
+from alphalattice.capabilities.domain_contracts.sealing import (
+    scoped_model_digest,
+    seal_model_from_dump,
+)
 from alphalattice.capabilities.domain_contracts.source_identity import (
     source_role_acquisition,
     source_rule_closure_hash,
@@ -52,6 +56,7 @@ from alphalattice.control.product_host.composition.portfolio_updates import (
 from alphalattice.control.product_host.composition.portfolio_updates import (
     PortfolioUpdateApplication,
     PortfolioUpdatePlan,
+    record_forward_days,
 )
 from alphalattice.control.product_host.composition.portfolio_updates import (
     _implementation_hash as decision_identity,
@@ -145,6 +150,7 @@ from alphalattice.foundation.causal_outcomes.execution.readers import (
     read_local_qa_market_snapshot,
 )
 from alphalattice.foundation.data_layer.history_alpha_scores import ScoreStagePublication
+from alphalattice.foundation.data_layer.history_runtime import opened_log
 from alphalattice.foundation.market_data_ops.storage.duckdb import MarketDataRepository
 from alphalattice.interface.local_application.dispatcher import CommandAdmission
 from alphalattice.interface.local_application.questions import network_question
@@ -259,19 +265,19 @@ compares its source with every prior plan it weighs, and reads the input status 
 
 
 class _Sealed(BaseModel):  # type: ignore[misc]
+    """A record sealed by the canonical hash of its JSON: hashed once in its stage, where it is
+    made or read, and checked again in full when read anywhere else."""
+
     model_config = ConfigDict(extra="forbid", frozen=True)
     content_hash: str
 
     @classmethod
     def create(cls, **values: object) -> Self:
-        payload = cls.model_construct(**values).model_dump(mode="json", exclude={"content_hash"})
-        return cls(**payload, content_hash=canonical_hash(payload))
+        return seal_model_from_dump(cls, values, field="content_hash")
 
     @model_validator(mode="after")  # type: ignore[untyped-decorator]
     def identity(self) -> Self:
-        if self.content_hash != canonical_hash(
-            self.model_dump(mode="json", exclude={"content_hash"})
-        ):
+        if self.content_hash != scoped_model_digest(self, "content_hash", digest=canonical_hash):
             raise ValueError("research_update.identity_invalid")
         return self
 
@@ -1814,6 +1820,7 @@ class DecisionAdvancementApplication:
             # commits; interruption cannot expose half of the catch-up branch.
             for value in reversed(branch):
                 self.updates.store.publish_decision_update(value)
+            record_forward_days(opened_log(), branch)
             from alphalattice.control.product_host.composition.rolling_portfolio_report import (
                 publish_rolling_report_heads,
             )

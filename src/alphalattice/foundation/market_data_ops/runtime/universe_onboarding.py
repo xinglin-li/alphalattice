@@ -28,6 +28,7 @@ from alphalattice.capabilities.data.calendar import materialize_calendar_schedul
 from alphalattice.capabilities.data.contracts import SymbolQualityReport
 from alphalattice.capabilities.data.errors import DataQualityError
 from alphalattice.capabilities.data.quality import diagnose_daily_table
+from alphalattice.capabilities.domain_contracts.host_stop import stop_predicate
 from alphalattice.capabilities.domain_contracts.spans import spanned
 from alphalattice.foundation.data_layer import history
 from alphalattice.foundation.market_data_ops.sources.contracts import (
@@ -283,6 +284,11 @@ class _RunnerHold:
 
 _Admitted = tuple[CurrentUniverseOnboardingListing, CurrentUniverseQualityAdmission]
 """A unit's quality verdict, as the store records it."""
+
+
+class _NotFetched(Exception):
+    """A ticker the Host's stop reached before its download started."""
+
 
 _Acquired = tuple[CurrentUniverseOnboardingListing, SanitizedColumns, HydrationEvidence | None]
 """A chunk's acquired unit: its sanitized payload, and its hydration when it was hydrated."""
@@ -917,8 +923,11 @@ class CurrentUniverseOnboarding:
             )
             if failures or stopped:
                 return failures, workers
+        host_stopping = stop_predicate()
         for start in range(0, len(remaining), self.hydration_chunk_size):
-            if (additions or start) and checkpoint is not None and not checkpoint():
+            if host_stopping() or (
+                (additions or start) and checkpoint is not None and not checkpoint()
+            ):
                 break
             failures.extend(
                 self._advance_remaining(
@@ -950,6 +959,15 @@ class CurrentUniverseOnboarding:
         pool = execution_port().held_threads("universe-onboarding", workers=width)
         refill: Future[None] | None = None
         refill_gate = Lock()
+        # The Host's stop, read before each ticker's download: the fetch threads do not carry it.
+        host_stopping = stop_predicate()
+
+        def fetch(item: CurrentUniverseOnboardingListing) -> tuple[HydrationEvidence, float]:
+            # The download boundary: a ticker the stop reaches before its fetch starts is not
+            # fetched, and stays pending for the Task's resumption.
+            if host_stopping():
+                raise _NotFetched
+            return self._fetch_hydration_timed(item)
 
         def stop_refill(applied: Future[None]) -> None:
             with refill_gate:
@@ -962,7 +980,7 @@ class CurrentUniverseOnboarding:
             fetch_slots = width - 1
             active = set(pending)
             while queued and len(pending) < fetch_slots + self.hydration_chunk_size:
-                if applied.done() or stop_reason():
+                if applied.done() or stop_reason() or host_stopping():
                     return
                 finished = {future for future in active if future.done()}
                 for future in finished:
@@ -980,7 +998,7 @@ class CurrentUniverseOnboarding:
                         if applied.done():
                             return
                         item = queued.popleft()
-                        future = pool.submit(self._fetch_hydration_timed, item)
+                        future = pool.submit(fetch, item)
                         pending[future] = item
                         active.add(future)
                 else:
@@ -988,11 +1006,13 @@ class CurrentUniverseOnboarding:
                     pool.wait_next(waiters)
 
         try:
-            while not stopped and (queued or pending):
+            # Once the Host stops, no next ticker starts: the downloads in flight settle and every
+            # finished one is applied below, so the Task resumes after them.
+            while not stopped and (pending or (queued and not host_stopping())):
                 if not failures:
-                    while queued and len(pending) < width:
+                    while queued and len(pending) < width and not host_stopping():
                         item = queued.popleft()
-                        pending[pool.submit(self._fetch_hydration_timed, item)] = item
+                        pending[pool.submit(fetch, item)] = item
                 if pending and failures:
                     self._hold.release()
                     settling, pending = pending, {}
@@ -1006,8 +1026,11 @@ class CurrentUniverseOnboarding:
                     self._hold.release()
                 done = pool.wait_next(pending)
                 for future in sorted(done, key=lambda value: pending[value].listing_id):
-                    self._hold.take()
                     item = pending.pop(future)
+                    if not future.cancelled() and isinstance(future.exception(), _NotFetched):
+                        queued.append(item)  # never fetched: the stop came first
+                        continue
+                    self._hold.take()
                     self._accept_download(item, future, ready, failures, observed_at=observed_at)
                     if len(ready) == self.hydration_chunk_size:
                         applied: Future[None] = Future()
@@ -1050,7 +1073,7 @@ class CurrentUniverseOnboarding:
             if refill is not None:
                 pool.cancel_batch((refill,))
             pool.cancel_batch(pending)
-        return failures, stopped
+        return failures, stopped or bool(queued)
 
     def _accept_download(
         self,
@@ -1098,7 +1121,10 @@ class CurrentUniverseOnboarding:
             ),
             *(item for item in items if item.state == "PENDING" and item.listing_id in retained),
         )
+        host_stopping = stop_predicate()
         for item in ordered:
+            if host_stopping():
+                break  # no next ticker once the Host stops; what was acquired is applied below
             if item.state == "PENDING" and item.listing_id not in retained:
                 refreshed = self._refresh_raw(item, observed_at=observed_at)
                 if isinstance(refreshed, ProviderFetchError):

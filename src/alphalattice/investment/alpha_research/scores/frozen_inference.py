@@ -15,6 +15,7 @@ import numpy as np
 import numpy.typing as npt
 from pydantic import Field, model_validator
 
+from alphalattice.capabilities.domain_contracts.bounded_memo import stage_canonical_digest
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
 from alphalattice.investment.alpha_research.inputs.frozen_price_volume import (
     FrozenPriceVolumeInputs,
@@ -331,7 +332,9 @@ def _scaled_component_surfaces(
                 market_center=scale.center,
                 market_scale=scale.scale,
             ),
-            source_binding_hash=canonical_hash(
+            # One binding per scale for every formation of the execution: the stage's record
+            # names it once, however many formations the history scales.
+            source_binding_hash=stage_canonical_digest(
                 {
                     "source": source.source_binding_hash,
                     "scale": scale.model_dump(mode="json"),

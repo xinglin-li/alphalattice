@@ -12,13 +12,15 @@ pytestmark = pytest.mark.proves("evaluation.release_gates_run_as_one_inspect_tas
 SHA = "a" * 40
 LEG = r"""import hashlib, json, sys
 from pathlib import Path
+WALKED = True  # the fault walk's Host stop held
 action, run = sys.argv[1], Path(sys.argv[3])
 if action == "start":
     host, grades = sys.argv[sys.argv.index("--host") + 1], {}
     names = ("summary.json", "daily/summary.json", "chain-summary.json", "budget.json")
-    for name in ("fresh/" + n for n in names):
+    for name in ("fresh/" + n for n in (*names, "fault-walk.json")):
         (run / name).parent.mkdir(parents=True, exist_ok=True)
-        (run / name).write_text('{"held": true, "status": "COMPLETE"}')
+        held = WALKED if name.endswith("fault-walk.json") else True
+        (run / name).write_text(json.dumps(dict(held=held, status="COMPLETE")))
         grades[name] = hashlib.sha256((run / name).read_bytes()).hexdigest()
     previous = sys.argv[sys.argv.index("--previous") + 1] if "--previous" in sys.argv else None
     leg = dict(state="DONE", source=sys.argv[sys.argv.index("--source") + 1], host=host, stop=None,
@@ -35,7 +37,7 @@ print(action, "done")
 
 
 def test_both_hosts_legs_give_every_native_gate_and_their_questions_join_the_log(
-    tmp_path, monkeypatch
+    tmp_path, monkeypatch, capsys
 ):
     from inspect_ai.log import read_eval_log
 
@@ -46,9 +48,14 @@ def test_both_hosts_legs_give_every_native_gate_and_their_questions_join_the_log
     assert result["hosts"]["claude-code"]["verdicts"] == {
         "native-claude-code": True,
         "resource-budget": True,
+        "fault-walk": True,
         "upgrade-axis": True,
     }
-    assert result["hosts"]["codex"]["verdicts"] == {"native-codex": True, "resource-budget": True}
+    assert result["hosts"]["codex"]["verdicts"] == {
+        "native-codex": True,
+        "resource-budget": True,
+        "fault-walk": True,
+    }
     assert json.loads((tmp_path / "run/claude-code/leg.json").read_bytes())["previous"] == "0.2.9"
     assert json.loads((tmp_path / "run/codex/leg.json").read_bytes())["previous"] is None
     assert result["hosts"]["codex"]["asking"]["questions"] == 1
@@ -83,3 +90,19 @@ def test_both_hosts_legs_give_every_native_gate_and_their_questions_join_the_log
     assert gates.main(argv) == 0
     assert gates.main([*argv, "--previous", "0.2.7"]) == 0
     assert requested == ["0.2.9", "0.2.7"]
+
+    # A fault walk whose Host stop left its Task running fails that gate alone, and the run.
+    monkeypatch.undo()
+    monkeypatch.undo()
+    script.write_text(LEG.replace("WALKED = True", "WALKED = False"), encoding="utf-8")
+    red = gates.run_gates(SHA, tmp_path / "red", leg=(sys.executable, str(script)))
+    for verdicts in (v["verdicts"] for v in red["hosts"].values()):
+        assert [name for name, held in verdicts.items() if not held] == ["fault-walk"]
+    monkeypatch.setattr(gates, "run_gates", lambda *a, **k: red)
+    capsys.readouterr()
+    assert gates.main(argv) == 1
+    named = [line for line in capsys.readouterr().out.splitlines() if line.startswith("gates.red")]
+    walked = str(tmp_path / "red" / "{}" / "fresh" / "fault-walk.json")
+    assert named == [
+        f"gates.red: {h} fault-walk {walked.format(h)}" for h in ("claude-code", "codex")
+    ]

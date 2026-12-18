@@ -1,0 +1,13 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "product_host.workspace_preparation",
+   "predecessor": "blake3:edb1b3efd2eea1ea57251fa654f633f2f50cfb5dd85530c1af4cb3fd7c1c62d4",
+   "successor": "blake3:a7cd7106cabf1cc9d3289c5a8bcc7dfedeef7889b9bccab358fd817428afdd13",
+   "change": "Show preparation progress and explain superseded training tasks",
+   "reason": "Equal values: the clean development replay reads ALL EQUAL for 47,380 records, 11 listing families, first use, next day and the keyed file seals; workspace preparation's role moves because the producer answer now shares its source fields and carries bilingual successor words, no stored value changes."
+  }
+ ]
+}

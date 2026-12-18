@@ -11,6 +11,7 @@ from collections.abc import Iterator
 from contextlib import contextmanager, suppress
 from functools import partial
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from alphalattice.capabilities.domain_contracts.project_layout import (
     DataRootInvalid,
@@ -26,6 +27,17 @@ from alphalattice.interface.local_application import thin_cli
 from alphalattice.kernel import storage
 from alphalattice.kernel.config import DATA_ROOT_ENV, Change, data_root, declare, override
 from alphalattice.kernel.config import current as process_config
+
+if TYPE_CHECKING:
+    from alphalattice.protocols.plugin_contract.agent_host import HostProfile
+
+
+def _agent_host_profile(name: str) -> HostProfile:
+    from alphalattice.control.product_host.plugins.registry import (  # lazy: native CLI
+        agent_host_profile,
+    )
+
+    return agent_host_profile(name)
 
 
 def serve(arguments: list[str]) -> int:
@@ -325,17 +337,21 @@ def _run(argv: list[str] | None) -> int:
 
                 return delivery_lost(arguments, error)
         from alphalattice.interface.local_application.cli import main as root  # lazy: CLI dispatch
-
-        result = int(
-            root(
-                arguments,
-                serve=serve,
-                restore=restore,
-                sandbox=sandbox,
-                plugin=plugin,
-                bind_data_root=bind_data_root,
-            )
+        from alphalattice.interface.local_application.native_usage import (  # lazy: full CLI
+            native_host_scope,
         )
+
+        with native_host_scope(_agent_host_profile):
+            result = int(
+                root(
+                    arguments,
+                    serve=serve,
+                    restore=restore,
+                    sandbox=sandbox,
+                    plugin=plugin,
+                    bind_data_root=bind_data_root,
+                )
+            )
         sys.stdout.flush()  # noqa: TID251  # detect a closed CLI output pipe
         return result
     except thin_cli.HostStartRefusal as error:
@@ -344,7 +360,7 @@ def _run(argv: list[str] | None) -> int:
                 refuse_host_contact,
             )
 
-            return refuse_host_contact(arguments, error.contact)
+            return refuse_host_contact(arguments, error.contact, error.workspace)
         print(json.dumps(error.answer), flush=True)
         return 2
     except WorkspaceDataRootRefusal as error:
@@ -400,7 +416,7 @@ def _run(argv: list[str] | None) -> int:
                             "install",
                             "--python",
                             sys.executable,
-                            "alphalattice[data,data-live,live-evidence,quant,semantic]==0.2.13",
+                            "alphalattice[data,data-live,live-evidence,quant,semantic]==0.2.14",
                         ]
                     ),
                     "interpreter": sys.executable

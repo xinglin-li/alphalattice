@@ -11,6 +11,7 @@ from _thread import LockType
 from collections.abc import Buffer, Callable, MutableMapping
 from contextlib import AbstractContextManager, nullcontext
 from dataclasses import dataclass, replace
+from functools import lru_cache
 from pathlib import Path
 from stat import S_ISREG
 from tempfile import NamedTemporaryFile
@@ -26,6 +27,7 @@ from ._digests import (
     blake3_hex,
     integrity_blake3,
     integrity_blake3_stream,
+    integrity_sha256_install_record,
     is_blake3,
     tagged_blake3,
 )
@@ -36,7 +38,8 @@ if os.name == "nt":
     from ctypes import wintypes
 
     # Bind the Windows function once. Each stamp still queries the same open file.
-    _file_information = ctypes.WinDLL("kernel32", use_last_error=True).GetFileInformationByHandleEx
+    _kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    _file_information = _kernel32.GetFileInformationByHandleEx
     _file_information.argtypes = (
         wintypes.HANDLE,
         ctypes.c_int,
@@ -45,6 +48,117 @@ if os.name == "nt":
     )
     _file_information.restype = wintypes.BOOL
     _FILE_BASIC_INFO = ctypes.c_longlong * 5
+    _file_information_by_name = getattr(_kernel32, "GetFileInformationByName", None)
+    if _file_information_by_name is not None:
+        _file_information_by_name.argtypes = (
+            wintypes.LPCWSTR,
+            ctypes.c_int,
+            ctypes.c_void_p,
+            wintypes.ULONG,
+        )
+        _file_information_by_name.restype = wintypes.BOOL
+
+    class _FileStatBasicInfo(ctypes.Structure):
+        _fields_ = (
+            ("file_id", ctypes.c_ulonglong),
+            ("created", ctypes.c_longlong),
+            ("accessed", ctypes.c_longlong),
+            ("written", ctypes.c_longlong),
+            ("changed", ctypes.c_longlong),
+            ("allocated", ctypes.c_longlong),
+            ("size", ctypes.c_longlong),
+            ("attributes", wintypes.ULONG),
+            ("reparse_tag", wintypes.ULONG),
+            ("links", wintypes.ULONG),
+            ("device_type", wintypes.ULONG),
+            ("device_characteristics", wintypes.ULONG),
+            ("reserved", wintypes.ULONG),
+            ("volume", ctypes.c_ulonglong),
+            ("file_id128", ctypes.c_ubyte * 16),
+        )
+
+    def _windows_named_observation(
+        path: Path,
+    ) -> tuple[tuple[bool, Stamp | None] | None, int | None]:
+        """Read the native stamp and creation clock together, without a descriptor."""
+        if _file_information_by_name is None:
+            return None, None
+        info = _FileStatBasicInfo()
+        if not _file_information_by_name(
+            os.fspath(path), 3, ctypes.byref(info), ctypes.sizeof(info)
+        ):
+            return ((False, None) if ctypes.get_last_error() in (2, 3) else None), None
+        if info.attributes & 0x400:  # a reparse point needs the followed file's stamp
+            return None, None
+        if info.attributes & 0x10:  # FILE_ATTRIBUTE_DIRECTORY
+            return (False, None), None
+        inode = int.from_bytes(info.file_id128, "little") or info.file_id
+        changed = (info.changed - 116444736000000000) * 100
+        if not inode or changed <= 0:
+            return None, None
+        modified = (info.written - 116444736000000000) * 100
+        birth = (info.created - 116444736000000000) * 100
+        return (
+            True,
+            (info.volume, inode, info.size, modified, changed),
+        ), birth if birth > 0 else None
+
+    class _UnicodeString(ctypes.Structure):
+        _fields_ = (
+            ("length", wintypes.USHORT),
+            ("capacity", wintypes.USHORT),
+            ("buffer", wintypes.LPWSTR),
+        )
+
+    class _ObjectAttributes(ctypes.Structure):
+        _fields_ = (
+            ("size", wintypes.ULONG),
+            ("root", wintypes.HANDLE),
+            ("name", ctypes.POINTER(_UnicodeString)),
+            ("flags", wintypes.ULONG),
+            ("security", ctypes.c_void_p),
+            ("quality", ctypes.c_void_p),
+        )
+
+    _ntdll = ctypes.WinDLL("ntdll")
+    _nt_path = getattr(_ntdll, "RtlDosPathNameToNtPathName_U_WithStatus", None)
+    _query_path_attributes = getattr(_ntdll, "NtQueryFullAttributesFile", None)
+    _free_nt_path = _ntdll.RtlFreeUnicodeString
+    _free_nt_path.argtypes = (ctypes.POINTER(_UnicodeString),)
+    _free_nt_path.restype = None
+    if _nt_path is not None and _query_path_attributes is not None:
+        _nt_path.argtypes = (
+            wintypes.LPCWSTR,
+            ctypes.POINTER(_UnicodeString),
+            ctypes.c_void_p,
+            ctypes.c_void_p,
+        )
+        _nt_path.restype = wintypes.LONG
+        _query_path_attributes.argtypes = (ctypes.POINTER(_ObjectAttributes), ctypes.c_void_p)
+        _query_path_attributes.restype = wintypes.LONG
+
+    def _windows_version_fields(path: Path) -> tuple[int, int, int] | None:
+        """Read Windows size and clocks by name when the full named stamp is unavailable."""
+        if _nt_path is None or _query_path_attributes is None:
+            return None
+        name = _UnicodeString()
+        if _nt_path(os.fspath(path), ctypes.byref(name), None, None) < 0:
+            return None
+        try:
+            attributes = _ObjectAttributes(
+                ctypes.sizeof(_ObjectAttributes), None, ctypes.pointer(name), 0x40, None, None
+            )
+            # FILE_NETWORK_OPEN_INFORMATION: six LARGE_INTEGERs and aligned file attributes.
+            info = (ctypes.c_longlong * 7)()
+            if _query_path_attributes(ctypes.byref(attributes), ctypes.byref(info)) != 0:
+                return None
+            if info[6] & 0x10:  # FILE_ATTRIBUTE_DIRECTORY
+                return None
+            modified, changed = ((clock - 116444736000000000) * 100 for clock in info[2:4])
+            return (info[5], modified, changed) if changed > 0 else None
+        finally:
+            _free_nt_path(ctypes.byref(name))
+
 
 RACY_SECONDS = 2.0
 """How old the newest modification or change time must be before a digest is kept."""
@@ -92,6 +206,29 @@ def file_stamp(path: Path) -> tuple[int, int, int, int, int]:
 def handle_stamp(handle: BinaryIO) -> tuple[int, int, int, int, int]:
     """Read identity, size and both change clocks of the file an open handle names."""
     return _descriptor_stamp(handle.fileno())
+
+
+def verified_install_file(path: Path, checksum: str, size: int) -> bool:
+    """Match a regular file against RECORD using the current native change stamp."""
+    try:
+        current = path.lstat()
+    except (FileNotFoundError, NotADirectoryError):
+        return False
+    if not S_ISREG(current.st_mode) or current.st_size != size:
+        return False
+    observed = (current.st_dev, current.st_ino, current.st_size, current.st_mtime_ns)
+    stamp = file_stamp(path)
+    return bool(stamp[1] and stamp[:4] == observed and _matches_install_file(path, stamp, checksum))
+
+
+@lru_cache(maxsize=1)
+def _matches_install_file(path: Path, stamp: Stamp, checksum: str) -> bool:
+    """Reuse the comparison for this exact file observation and external checksum."""
+    with path.open("rb") as stream:
+        if handle_stamp(stream) != stamp:
+            return False
+        actual = integrity_sha256_install_record(stream)
+        return actual == checksum and handle_stamp(stream) == stamp
 
 
 def _descriptor_stamp(fd: int) -> Stamp:
@@ -431,6 +568,16 @@ type PublishedProof = tuple[int, int, str | None] | None
 them; under a published name not yet read, None."""
 
 
+def _lifetime_identity(path: Path) -> tuple[object, ...] | None:
+    try:
+        if sys.platform == "linux":
+            return _file_handle(path)
+        stat = os.stat(path)
+        return (stat.st_dev, stat.st_ino, stat.st_birthtime)
+    except OSError:
+        return None
+
+
 def _name(path: Path) -> str:
     return os.path.normcase(os.path.abspath(path))
 
@@ -477,18 +624,17 @@ class FileDigestTrust:
         """The file now at ``path`` for its lifetime, or None when none can be named there.
 
         A kept value follows the file. Removal or replacement at its path requires a new read.
-        An ordinary read of an in-place rewrite keeps the sealed bytes. Full proof checks the
-        current bytes (EV2).
+        The file stays the same through an in-place rewrite: a value that must see one is bound
+        to the change stamp too (``version``). Full proof checks the current bytes (EV2).
 
         Linux can reuse inodes, so its file handle includes the generation. On NTFS and APFS
         retain the file ID with its creation time. Filesystems with no stable name keep nothing."""
-        try:
-            if sys.platform == "linux":
-                return _file_handle(path)
-            stat = os.stat(path)
-            return (stat.st_dev, stat.st_ino, stat.st_birthtime)
-        except OSError:
-            return None
+        return _lifetime_identity(path)
+
+    @staticmethod
+    def lifetime_holds(path: Path, lifetime: tuple[object, ...]) -> bool:
+        """Check the file generation or creation identity at a previously observed name."""
+        return _lifetime_identity(path) == lifetime
 
     @staticmethod
     def read_snapshot(path: Path) -> tuple[bytes, os.stat_result, os.stat_result]:
@@ -506,36 +652,92 @@ class FileDigestTrust:
         return (facts.st_dev, facts.st_ino) if facts.st_ino else None
 
     @staticmethod
-    def version(path: Path) -> tuple[bool, Stamp | None]:
-        """Whether a regular file is present and the change stamp that supports its proof."""
+    def version_by_name(path: Path) -> tuple[bool, Stamp | None] | None:
+        """Read a named version without a descriptor, or defer to the Windows fallback."""
+        return FileDigestTrust.named_observation(path)[0]
+
+    @staticmethod
+    def named_observation(path: Path) -> tuple[tuple[bool, Stamp | None] | None, int | None]:
+        """Read the version and any creation clock available from the same native observation."""
         if os.name == "nt":
-            # Python's path stat reports creation time as st_ctime on Windows.
-            try:
-                descriptor = os.open(path, os.O_RDONLY | os.O_BINARY)
-                try:
-                    stamp = _descriptor_stamp(descriptor)
-                finally:
-                    os.close(descriptor)
-            except (FileNotFoundError, NotADirectoryError):
-                return False, None
-            except OSError:
-                return path.is_file(), None
-            return True, stamp if stamp[1] else None
+            return _windows_named_observation(path)
         try:
             facts = path.stat()
         except (FileNotFoundError, NotADirectoryError):
-            return False, None
+            return (False, None), None
         if not S_ISREG(facts.st_mode):
-            return False, None
+            return (False, None), None
         if not facts.st_ino or facts.st_ctime_ns <= 0:
-            return True, None
-        return True, (
+            return (True, None), None
+        stamp = (
             facts.st_dev,
             facts.st_ino,
             facts.st_size,
             facts.st_mtime_ns,
             facts.st_ctime_ns,
         )
+        birth = None if sys.platform == "linux" else getattr(facts, "st_birthtime_ns", None)
+        return (True, stamp), birth
+
+    @staticmethod
+    def version_from_descriptor(path: Path) -> tuple[bool, Stamp | None]:
+        """Observe the Windows fallback's exact stamp and release the descriptor."""
+        try:
+            descriptor = os.open(path, os.O_RDONLY | os.O_BINARY)
+            try:
+                stamp = _descriptor_stamp(descriptor)
+            finally:
+                os.close(descriptor)
+        except (FileNotFoundError, NotADirectoryError):
+            return False, None
+        except OSError:
+            return path.is_file(), None
+        return True, stamp if stamp[1] else None
+
+    @staticmethod
+    def published_version_fields(
+        path: Path,
+        stamp: Stamp,
+        lifetime: tuple[object, ...],
+        *,
+        descriptor: bool,
+        birth: int | None,
+        lifetime_checked: bool,
+    ) -> tuple[int, int, int] | None:
+        """Confirm the lifetime and read size and clocks, retaining no open descriptor."""
+        try:
+            named, current_birth = FileDigestTrust.named_observation(path)
+        except OSError:
+            return None
+        if named is None:
+            if os.name == "nt" and (
+                lifetime_checked or FileDigestTrust.lifetime_holds(path, lifetime)
+            ):
+                return _windows_version_fields(path)
+            return None
+        present, current = named
+        if not present or current is None:
+            return None
+        if not descriptor and current[:2] != stamp[:2]:
+            return None
+        if not descriptor and birth is not None and current_birth is not None:
+            if birth != current_birth:
+                return None
+        elif not lifetime_checked and not FileDigestTrust.lifetime_holds(path, lifetime):
+            return None
+        return current[2], current[3], current[4]
+
+    def published_commitment(self, path: Path, stamp: Stamp) -> str | None:
+        """Read the raw commitment for the original observation, without a file read."""
+        held = self._entry(path, whole_file=True)
+        return held.digest if held is not None and held.stamp == stamp else None
+
+    @staticmethod
+    def version(path: Path) -> tuple[bool, Stamp | None]:
+        """Whether a regular file is present and the change stamp that supports its proof."""
+        if (named := FileDigestTrust.version_by_name(path)) is not None:
+            return named
+        return FileDigestTrust.version_from_descriptor(path)
 
     @staticmethod
     def stamp(path: Path, *, handle: BinaryIO | None = None) -> Stamp:
@@ -610,10 +812,16 @@ class FileDigestTrust:
         return stamp if stamp[1] and self._settled(stamp) else None
 
     def proof_observation(
-        self, path: Path, *, handle: BinaryIO | None = None
+        self,
+        path: Path,
+        *,
+        handle: BinaryIO | None = None,
+        named: tuple[bool, Stamp | None] | None = None,
     ) -> tuple[bool, Stamp | None, bool]:
         """Observe the version and settlement of a file, off its held handle when supplied."""
-        if handle is None:
+        if named is not None:
+            present, stamp = named
+        elif handle is None:
             present, stamp = self.version(path)
         else:
             present = True
@@ -637,6 +845,7 @@ class FileDigestTrust:
         whole_file: bool = False,
         holding: Callable[[str], bool] | None = None,
         handle: BinaryIO | None = None,
+        observed: Stamp | None = None,
     ) -> str | None:
         """The recorded digest while its stamp holds and is settled, else None: never a hash.
 
@@ -644,12 +853,13 @@ class FileDigestTrust:
         also record its format-specific identity through `sealed`.
         `holding` is asked of the recorded digest before the file is stamped, so a digest it
         refuses, like a file the record names nothing for, answers without a stamp. With
-        `handle`, the stamp is read off the file the caller holds open, never off the path."""
+        `handle`, the stamp is read off the file the caller holds open, never off the path.
+        `observed` carries the exact stamp the caller already read for this check."""
         held = self._entry(path, whole_file=whole_file, holding=holding)
         if held is None:
             return None
         try:
-            stamp = self._observed_stamp(path, handle)
+            stamp = observed if observed is not None else self._observed_stamp(path, handle)
         except OSError:
             return None
         if held.stamp != stamp or not self._settled(stamp):

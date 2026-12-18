@@ -126,6 +126,7 @@
   "src/alphalattice/foundation/feature_engine/panels/development_overlay.py::glob-suppresses-oserror": 2,
   "src/alphalattice/foundation/feature_engine/panels/logical_identity.py::glob-suppresses-oserror": 2,
   "src/alphalattice/foundation/feature_engine/panels/retention_residue.py::glob-suppresses-oserror": 2,
+  "src/alphalattice/foundation/feature_engine/publication/current_storage.py::sql-row-hash-udf": 1,
   "src/alphalattice/foundation/feature_engine/runtime/service.py::while-true-without-deadline": 1,
   "src/alphalattice/foundation/feature_engine/storage/repositories.py::fetchall-rows-into-python": 24,
   "src/alphalattice/foundation/market_data_ops/runtime/universe_maintenance.py::while-true-without-deadline": 1,

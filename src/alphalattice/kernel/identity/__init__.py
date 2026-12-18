@@ -54,6 +54,7 @@ from .file_facts import (
     seal_kept,
     seal_read,
     sealed_pack_proofs,
+    verified_install_file,
     whole_digest,
 )
 from .port import IdentityPort
@@ -111,5 +112,6 @@ __all__ = [
     "sec_campaign_line_hash",
     "tagged_blake3",
     "tagged_identity_blake3_values",
+    "verified_install_file",
     "whole_digest",
 ]

@@ -267,7 +267,7 @@
     "name": "next_requests",
     "kind": "object",
     "required": true,
-    "meaning": "The requests that go on from this revision, each ready to send: show, narrative, export and, for an open goal, take, submit and revise."
+    "meaning": "The requests that go on from this revision, each ready to send. First use offers the recorded road or committee while either is owed. It offers submission once both are complete."
    },
    {
     "name": "references",
@@ -300,10 +300,16 @@
     "meaning": "What this read proves: reference integrity is verified; interpretations and registration timing are caller-attributed; no approval or retention pin is implied."
    },
    {
+    "name": "next_action",
+    "kind": "string",
+    "required": false,
+    "meaning": "While first use is held, continue first use, run its offered review road, or convene its committee."
+   },
+   {
     "name": "yaml",
     "kind": "string",
     "required": false,
-    "meaning": "The completion document to fill in, as YAML text. Only for an open goal."
+    "meaning": "The completion document an open goal offers once it can accept a submission."
    }
   ],
   "declaration_exceptions": [
@@ -314,6 +320,15 @@
      "ABANDONED"
     ],
     "reason": "A closed goal has no completion to edit; goal export saves its original declaration."
+   },
+   {
+    "field": "next_action",
+    "values": [
+     "CONTINUE_FIRST_USE",
+     "RUN_THE_ROAD",
+     "CONVENE_THE_COMMITTEE"
+    ],
+    "reason": "First use offers an editable completion after its road publishes the review and its offered committee closes."
    }
   ]
  },
@@ -809,7 +824,7 @@
     "name": "status",
     "kind": "string",
     "required": true,
-    "meaning": "`COMPLETE` when the Host found the record complete and sealed the goal; `INCOMPLETE` when it lists what is missing."
+    "meaning": "`COMPLETE` when the Host seals the goal, `INCOMPLETE` when the record still needs something, or `REFUSED` while first-use review or committee work remains. A review road is offered as `review` and a committee as `committee`."
    },
    {
     "name": "goal_id",
@@ -1119,7 +1134,7 @@
     "name": "summary",
     "kind": "object",
     "required": true,
-    "meaning": "The delivery in brief: the book's Task, receipt and session, each section's status, the book's result, and any comparison, Risk reference or review it names. A dated book's delivery gives instead each section's status and its digest: the positions' basis, count, held weight and top five holdings, the exits (`exits_count`, the first ten named in `exits`), the entry and holding-end sessions, and the committee's verdict with its notes (`committee_verdict`)."
+    "meaning": "The delivery in brief: the book's Task, receipt and session, each section's status, the book's result, and any comparison, Risk reference or review it names. A dated book's delivery gives instead each section's status and its digest: the positions' basis, count, held weight and top five holdings, the exits (`exits_count`, the first ten named in `exits`), the entry and holding-end sessions, and the committee's verdict with its notes (`committee_verdict`). When the selected review records the coverage split, `review_coverage` gives the labels and percentages for `reviewed_ending_weight` (filings reviewed) and `accounted_ending_weight` (read or checked)."
    },
    {
     "name": "commentary",
@@ -1161,7 +1176,7 @@
     "name": "next_action",
     "kind": "string",
     "required": false,
-    "meaning": "On the first use's own report, `COMPLETE_THE_FIRST_USE_GOAL` while its goal stands open, whether or not the daily committee question is answered (`ASK_THE_PERSON_ONCE` once the goal is closed and the question still stands). On a later date's report, `COMPLETE_THE_GOAL` while the Session's goal stands open: give the person the report, then complete the goal."
+    "meaning": "On the first use's own report, `COMPLETE_THE_FIRST_USE_GOAL` while its goal stands open after its review road ends in `REVIEW_PUBLISHED`. The daily committee question can still be answered later. On a later date's report, `COMPLETE_THE_GOAL` while the Session's goal stands open: give the person the report, then complete the goal."
    },
    {
     "name": "ask_now",
@@ -7140,7 +7155,7 @@
     "name": "book",
     "kind": "object|null",
     "required": true,
-    "meaning": "The sealed book described: its authority, explanation, result hash, formation session, held count and any update or experiment subject; none with no book selected or no issuer authority admitted."
+    "meaning": "The sealed book described: its authority, explanation, result hash, formation session, held count, any update or experiment subject and its largest holdings (`largest_holdings`: at most five, each listing, ticker and exact ending weight, largest first); none with no book selected or no issuer authority admitted."
    },
    {
     "name": "citations",
@@ -7644,7 +7659,7 @@
     "name": "next_requests",
     "kind": "object",
     "required": false,
-    "meaning": "The requests that read the prepared packets, each ready to send: `packet` and `analyst_bundle`, or `packet_<unit>` and `analyst_bundle_<unit>` for each coverage unit."
+    "meaning": "For an update held by an open review road, the refusal offers `holding_road` with that road's `ROAD_RUN` request. When preparation returns packets, the answer offers `packet` and `analyst_bundle`, or `packet_<unit>` and `analyst_bundle_<unit>` for each coverage unit."
    },
    {
     "name": "review_key",
@@ -8850,7 +8865,7 @@
     "name": "source_access",
     "kind": "string",
     "required": true,
-    "meaning": "How sources are reached: `HOST_SUPPLIED_PROVIDER`, or `EXPLICIT_NETWORK_REQUIRED` when the workspace's network access must allow it."
+    "meaning": "How sources are reached: `LOCAL_ADMITTED_INPUTS` uses held inputs, `HOST_SUPPLIED_PROVIDER` uses a provider supplied by the Host, `WORKSPACE_NETWORK_ADMITTED` uses standing workspace permission, and `EXPLICIT_NETWORK_REQUIRED` needs permission before the Host can use the network."
    },
    {
     "name": "source_check_due",
@@ -10062,7 +10077,7 @@
     "name": "source_access",
     "kind": "string",
     "required": false,
-    "meaning": "What the run needs from sources: `NOT_REQUIRED_EXACT_REUSE`, `LOCAL_ADMITTED_INPUTS`, `HOST_SUPPLIED_PROVIDER` or `EXPLICIT_NETWORK_REQUIRED`. Only with `PLANNED`."
+    "meaning": "What the run needs from sources: `NOT_REQUIRED_EXACT_REUSE`, `LOCAL_ADMITTED_INPUTS`, `HOST_SUPPLIED_PROVIDER`, `WORKSPACE_NETWORK_ADMITTED` when standing workspace permission covers the network work, or `EXPLICIT_NETWORK_REQUIRED` when permission is still needed. Only with `PLANNED`."
    },
    {
     "name": "calibration",
@@ -10310,7 +10325,7 @@
     "name": "next_requests",
     "kind": "object",
     "required": false,
-    "meaning": "The requests that read these positions' own current Evidence state and preparation preview: `review` and `evidence_preview`, only with a publication. The current Evidence answer offers its ordered continuation or CRO requests. For a Task stopped where its plan's rerun resumes it, or deferred, `resume`, that rerun, a deferred one's once `retry_after_at` has passed. On an agent's read of the Task's own publication whose review stands published, with no stop of its own, the date's `committee`, or `committee_report` once its floor has closed. Where it ends a date's road, `goal`: the open goal's read, which writes its completion to fill."
+    "meaning": "With a publication held by an open review road, `review` offers only that road's `ROAD_RUN` request. An unheld publication offers `review` and `evidence_preview` for its Evidence state and preparation. For a Task stopped where its plan's rerun resumes it, or deferred, `resume`, that rerun, a deferred one's once `retry_after_at` has passed. After the review is published, the agent's read can offer the date's `committee`, its `committee_report` once the floor has closed, or the open goal's `goal` read when it ends the date's road."
    },
    {
     "name": "review_standing",
@@ -10350,7 +10365,7 @@
     "name": "settings",
     "kind": "object|null",
     "required": true,
-    "meaning": "The chosen settings: `enabled`, `package_ids`, who chose them and their lineage hashes; none when none were ever set."
+    "meaning": "The chosen settings: `enabled`, `package_ids`, who chose them and their lineage hashes. `capital_usd_by_package` appears when a person has declared capital for a book."
    },
    {
     "name": "next_due_at",
@@ -11163,6 +11178,12 @@
     "kind": "array",
     "required": false,
     "meaning": "With `ask_now`: the registered question `review.analyst_reads`, the bundle set size, estimated minutes and the offered choices."
+   },
+   {
+    "name": "standing_choice",
+    "kind": "string",
+    "required": false,
+    "meaning": "When a review reads the person's standing answer: the choice it read, in words, with where it was given and its bundle and estimated-minute limits. An answer stands for the workspace when its question said so, or when the person set it; an offer past a limit, or with an unmeasured reading time, asks once, naming what it exceeds. An answer given for one review is no standing choice."
    }
   ]
  },
@@ -12013,13 +12034,13 @@
     "name": "next_action",
     "kind": "string",
     "required": false,
-    "meaning": "`COMPLETE_THE_FIRST_USE_GOAL` while the first use's goal stands open: this answer is its road's last step, so complete the goal from the offered `goal` read."
+    "meaning": "`COMPLETE_THE_FIRST_USE_GOAL` while the first use's goal stands open and its review road ended in `REVIEW_PUBLISHED`."
    },
    {
     "name": "next_requests",
     "kind": "object",
     "required": true,
-    "meaning": "The request that turns the setting the other way, as `set`; only a person's relayed answer sends it. While the first use's goal stands open, `goal`: its read, which writes the completion to fill."
+    "meaning": "The request that turns the setting the other way, as `set`; only a person's relayed answer sends it. An open first-use goal whose review road ended in `REVIEW_PUBLISHED` offers its `goal` read, which writes the completion to fill."
    },
    {
     "name": "attributed_goal_id",
@@ -12161,7 +12182,7 @@
     "name": "next_action",
     "kind": "string",
     "required": false,
-    "meaning": "The next action its checkpoint names (for the evidence review, `DISPATCH_ANALYSTS`, `READ_EACH_BUNDLE_HERE`, `DISPATCH_CRO` or `CONVENE_THE_COMMITTEE`), the same as `checkpoint.next_action`; absent where the checkpoint names none."
+    "meaning": "The next action its checkpoint names (for the evidence review, `DISPATCH_ANALYSTS`, `READ_EACH_BUNDLE_HERE`, `DISPATCH_CRO` or `CONVENE_THE_COMMITTEE`), the same as `checkpoint.next_action`. An ended road gives its recorded next action here, including a Goal completion when it offers one."
    },
    {
     "name": "detail",
@@ -12200,6 +12221,12 @@
     "meaning": "The step's Task the walk waits on, while it runs."
    },
    {
+    "name": "stopped",
+    "kind": "object",
+    "required": false,
+    "meaning": "Only with `road.step_stopped`, where the step's answer named no code of its own: the road step that stopped (`step`), the point inside it that answer reached (`at`) and the Task it stopped on (`task_id`, null for none)."
+   },
+   {
     "name": "wake",
     "kind": "string",
     "required": false,
@@ -12209,7 +12236,7 @@
     "name": "outcome",
     "kind": "string",
     "required": false,
-    "meaning": "An ended road's end: `ENDED`, `CANCELLED`, or `REFUSED_AT_START` where a Task the road was given was refused at its start for good and will never run; that end names the refusal's `failure_code` and the caller's way on outside the road in `next_requests` (`replan`)."
+    "meaning": "An ended road's end: `ENDED`, `CANCELLED`, or `REFUSED_AT_START` where a Task the road was given was refused at its start for good and will never run; that refusal offers `replan` when available. A normal end offers any recorded next requests at the top level, including a filled `complete` when the checkpoint has one."
    }
   ]
  },

@@ -3,7 +3,9 @@
     "extension-point:plugin_action": {
       "conformance_suite": [],
       "consumers": [
+        "alternative_evidence",
         "data_layer",
+        "local_application",
         "product_host",
         "task_control"
       ],
@@ -736,7 +738,7 @@
       "consumers": [
         "cli:analyst-reads set"
       ],
-      "description": "Sets, on the person's relayed answer, whether a review's Analyst bundles are read by subagents or in the lead session, for reviews of up to the given bundle count.",
+      "description": "Relays the person's answer on who reads a review's Analyst bundles; it stands for later reviews within the limits of the question they answered.",
       "implementations": [
         "alphalattice.control.product_host.composition.portfolio_research_operations:route_client"
       ],
@@ -829,7 +831,7 @@
       "consumers": [
         "cli:committee daily"
       ],
-      "description": "Sets, on the person's relayed answer, whether each daily update's published review convenes the committee; off, the PM gives its view and the committee convenes for a date only when the person asks.",
+      "description": "Sets the person's relayed committee choice for later Daily dates without a floor, where off offers the PM's view and a committee on request, while existing floors continue to their reports and first use convenes its own committee.",
       "implementations": [
         "alphalattice.control.product_host.composition.portfolio_research_operations:route_committee"
       ],
@@ -2013,7 +2015,7 @@
       "consumers": [
         "cli:experience recall"
       ],
-      "description": "Recalls the experiences most like a query in a workspace, as known at a time, each with its text and its trials' classes; refused by name until the retrieval models are installed.",
+      "description": "Recalls the experiences best by relevance to a query, recency and importance in a workspace, as known at a time, each with its text, its trials' classes and any cited fact that no longer stands; until the retrieval models are installed, from its full-text half alone, naming the missing vector half and its install.",
       "implementations": [
         "alphalattice.control.product_host.composition.experience_read:route"
       ],
@@ -4229,6 +4231,7 @@
         "answer": "alphalattice.interface.local_application.answers.ResearchHistoryAnswer",
         "request": {
           "allowed": [
+            "history_as_of",
             "history_cursor",
             "history_entry_id",
             "history_kind",
@@ -4474,7 +4477,7 @@
       "consumers": [
         "cli:automation set"
       ],
-      "description": "Turns the daily research update on or off for named packages.",
+      "description": "Set --enabled with --packages to schedule updates, or --capital-usd with --package to declare one book's capital for the committee.",
       "implementations": [
         "alphalattice.control.product_host.composition.portfolio_operations:route"
       ],
@@ -4486,13 +4489,12 @@
           "allowed": [
             "automation_enabled",
             "automation_package_ids",
-            "person_confirmation"
+            "declared_capital_usd",
+            "person_confirmation",
+            "strategy_package_id"
           ],
           "model": "alphalattice.interface.local_application.portfolio_research.PortfolioResearchRequestDocument",
-          "required": [
-            "automation_enabled",
-            "automation_package_ids"
-          ]
+          "required": []
         }
       },
       "stability": "userspace"
@@ -5900,6 +5902,7 @@
         "data_layer",
         "data_platform",
         "feature_engine",
+        "knowledge",
         "local_application",
         "market_data_ops",
         "portfolio_inputs",

@@ -30,7 +30,7 @@
     "src/alphalattice/control/product_host/research_authoring/panel_methodology_context.py::swallowed-in-loop": 1,
     "src/alphalattice/control/product_host/research_authoring/panel_methodology_sources.py::swallowed-in-loop": 1,
     "src/alphalattice/control/task_control/runner.py::call-without-timeout": 2,
-    "src/alphalattice/control/workspace_runtime/content_store.py::call-without-timeout": 3,
+    "src/alphalattice/control/workspace_runtime/content_store.py::call-without-timeout": 2,
     "src/alphalattice/control/workspace_runtime/lock.py::call-without-timeout": 1,
     "src/alphalattice/control/workspace_runtime/mutation_gate.py::call-without-timeout": 1,
     "src/alphalattice/control/workspace_runtime/verified_facts.py::swallowed-in-loop": 1,

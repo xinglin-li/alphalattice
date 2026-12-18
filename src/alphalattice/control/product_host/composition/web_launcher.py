@@ -201,6 +201,9 @@ HANDED_KEY = "key=<from the launcher>"
 """What a detached Host prints in place of the launch key its launcher made and holds."""
 READY_VARIABLE = "ALPHALATTICE_HOST_READY"
 """Where a detached launch names the pipe its Host writes one byte to once it serves."""
+STOP_EXPIRED_EXIT = 3
+"""A Host's exit status when its stop passed its bound: it ended its child tree and named the
+Task threads still running, which end with the process; their Tasks resume at the next Host."""
 _OBSERVED = tuple(
     words.partition("{reason}")[0]
     for words in runtime_json("config/registries/messages.json")["entries"]["host.memory_observed"][
@@ -877,9 +880,31 @@ def served_process(
     still frees each one, and the atexit callbacks still close the storage sessions. Only the
     process that ends next serves in it: a frozen heap is never collected again.
     """
+    from alphalattice.control.product_host.composition.local_web_session import (  # lazy: serve
+        HostStopExpired,
+    )
+
     raise_open_file_limit()
-    with spawn.current_tree("host", ended=ended, host_instance=host_instance):
-        yield
+    expired: HostStopExpired | None = None
+    closing = ""
+    try:
+        with spawn.current_tree("host", ended=ended, host_instance=host_instance):
+            try:
+                yield
+            except HostStopExpired as error:
+                expired = error
+    except Exception as error:
+        if expired is None:
+            raise
+        # The scope's close spent only what the stop's deadline left (`end_current_tree`); what
+        # it could not confirm by then is named, and the process still ends within the bound.
+        closing = f"; the serving tree's close refused: {error}"
+    if expired is not None:
+        # The stop ended the child tree and named what still runs: Task threads, which no
+        # join ends. The process ends now, with its lease, rather than wait on them forever
+        # at the interpreter's shutdown; the next Host resumes their Tasks.
+        print(f"{expired}{closing}", flush=True)  # the Host's log
+        os._exit(STOP_EXPIRED_EXIT)
     gc.freeze()
 
 

@@ -6,6 +6,7 @@ import json
 from contextlib import nullcontext
 from types import SimpleNamespace
 from urllib.error import HTTPError
+from uuid import UUID
 
 import pytest
 from pydantic import BaseModel, ConfigDict, ValidationError, field_validator
@@ -17,6 +18,7 @@ from alphalattice.control.product_host.storage.inventory import StorageInventory
 from alphalattice.foundation.feature_engine.catalog.research import ResearchFeatureChange
 from alphalattice.interface.local_application.cli_contract import (
     ANSWER_LANGUAGE,
+    command,
     refusal_words,
     worded_refusal,
 )
@@ -107,24 +109,81 @@ def test_a_committee_document_refusal_keeps_its_members_own_read(operation, extr
     PortfolioResearchRequestDocument.model_validate(read)
 
 
-def test_an_install_missing_its_setup_offers_its_own_form() -> None:
-    """Model-level required fields stay named in metadata and their original setup offer."""
-    request = {"operation": "EVIDENCE_INSTALL"}
+SUBMISSION = {
+    "goal_id": str(UUID(int=2)),
+    "goal_hash": "blake3:" + "4" * 64,
+    "goal_submission": {
+        "outcome": "ACHIEVED",
+        "summary": "Done.",
+        "criteria": [{"criterion_id": "c", "answer": "MET", "evidence": ["r"], "note": "n"}],
+        "deliverables": [{"deliverable_id": "result", "references": ["r"]}],
+        "references": [
+            {
+                "reference_id": "r",
+                "label": "The update's positions",
+                "stage": "PORTFOLIO",
+                "request": {"operation": "RESEARCH_UPDATE_READBACK", "task_id": str(UUID(int=1))},
+            }
+        ],
+    },
+}
+"""A goal's completion as a lead wrote it by hand, without its operation."""
+PLAN = "blake3:" + "6" * 64
+"""A saved research update plan, by its hash."""
+
+
+@pytest.mark.parametrize(
+    ("request_document", "field", "offered"),
+    [
+        pytest.param(
+            {"operation": "EVIDENCE_INSTALL"},
+            ["evidence_setup"],
+            {
+                "valid_values": {
+                    "operation": "OPERATION_LIST",
+                    "schema_operation": "EVIDENCE_INSTALL",
+                }
+            },
+            id="an-install-missing-its-setup",
+        ),
+        # regression (a lead's first use): a completion sent without its operation was refused
+        # with only the schema to read, so the lead read four documents before sending it again.
+        pytest.param(
+            SUBMISSION,
+            ["operation"],
+            {"corrected": SUBMISSION | {"operation": "GOAL_SUBMIT"}},
+            id="a-completion-without-its-operation",
+        ),
+        # regression (a lead's Daily): a saved update plan's hash sent to a strategy's RUN was
+        # refused as an unknown field, so the lead read the run verb's help to find its form.
+        pytest.param(
+            {"operation": "RUN", "plan_hash": PLAN},
+            ["<unrecognized>"],
+            {"corrected": {"operation": "RESEARCH_UPDATE_RUN", "update_plan_hash": PLAN}},
+            id="a-saved-plan-sent-to-a-strategy-run",
+        ),
+    ],
+)
+def test_an_install_missing_its_setup_offers_its_own_form(request_document, field, offered) -> None:
+    """Model-level required fields stay named in metadata and their original setup offer; a
+    completion that names no operation is offered the same request as GOAL_SUBMIT, and a saved
+    plan sent to a strategy's RUN is offered as that plan's run, by its verb."""
     with pytest.raises(ValidationError) as caught:
-        PortfolioResearchRequestDocument.model_validate(request)
+        PortfolioResearchRequestDocument.model_validate(request_document)
     answer = located_failure(
         caught.value,
         "local_client.request_invalid",
-        request=request,
+        request=request_document,
         schema=PortfolioResearchRequestDocument.model_json_schema(),
     )
-    assert answer["fields"] == [["evidence_setup"]]
-    assert [item["field"] for item in answer["error_info"]["field_violations"]] == [
-        ["evidence_setup"]
-    ]
-    read = answer["next_requests"]["valid_values"]
-    assert read == {"operation": "OPERATION_LIST", "schema_operation": "EVIDENCE_INSTALL"}
-    PortfolioResearchRequestDocument.model_validate(read)
+    assert answer["fields"] == [field]
+    assert [item["field"] for item in answer["error_info"]["field_violations"]] == [field]
+    assert {name: answer["next_requests"][name] for name in offered} == offered
+    for read in offered.values():
+        PortfolioResearchRequestDocument.model_validate(read)
+    if "corrected" in offered and offered["corrected"]["operation"] == "RESEARCH_UPDATE_RUN":
+        line = command(offered["corrected"], prefix=("alphalattice",), quoting="posix")
+        assert line == f"alphalattice research-update run --plan {PLAN}"  # the run verb, named
 
 
 @pytest.mark.parametrize(

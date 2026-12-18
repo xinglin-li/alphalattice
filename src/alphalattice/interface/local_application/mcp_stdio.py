@@ -20,16 +20,16 @@ from typing import Any, Final, NamedTuple, Protocol, TextIO, cast
 from uuid import uuid4
 
 from anyio import CancelScope, wrap_file
-from mcp import types
-from mcp.server.lowlevel import Server
+from mcp import MCPError, types
+from mcp.server import Server, ServerRequestContext
 from mcp.server.stdio import stdio_server
-from mcp.shared.exceptions import McpError
+from pydantic import AnyUrl, ValidationError
 
 from alphalattice.capabilities.domain_contracts.environment import package_versions
 from alphalattice.capabilities.domain_contracts.project_layout import (
     WorkspaceDataRootRefusal,
-    project_data_root,
-    recorded_data_root,
+    held_serve_data_root,
+    workspace_in_project,
 )
 from alphalattice.control.workspace_runtime.verified_facts import write_sealed_file
 from alphalattice.kernel.execution import ThreadWork, execution_port
@@ -382,9 +382,9 @@ class _SavedResource(NamedTuple):
     digest: str
 
 
-def _resource_refusal(code: str) -> McpError:
+def _resource_refusal(code: str) -> MCPError:
     """Report an unreadable or unauthorized resource with its exact reason."""
-    return McpError(types.ErrorData(code=_RESOURCE_NOT_FOUND, message=code))
+    return MCPError(_RESOURCE_NOT_FOUND, code)
 
 
 class _Resources:
@@ -462,8 +462,8 @@ def _tool_result(reply: _OwnerReply, resources: _Resources) -> types.CallToolRes
             answer = summary
             rendered = json.dumps(answer, ensure_ascii=False)
     return types.CallToolResult(
-        isError=code is not None,
-        structuredContent=answer,
+        is_error=code is not None,
+        structured_content=answer,
         content=[types.TextContent(type="text", text=rendered)],
     )
 
@@ -478,7 +478,7 @@ def serve_target(
     """The workspace `serve_workspace` starts and the data root it gives a new one, or the
     refusal: the agent names only a workspace, inside the folder it opened (``cwd``); the root
     is the workspace's recorded one, refused when missing, or for a new workspace the one the
-    data-root owner gives it (`project_data_root`).
+    data-root owner gives it (`held_serve_data_root`).
 
     An ``installation`` inside the opened folder is refused first: the turn can write that
     code, and the held start would run it with the person's own token."""
@@ -493,7 +493,7 @@ def serve_target(
             "detail": str(words["detail"]).format(installation=installation, project=project),
         }
     workspace = (project / arguments["workspace"]).resolve()
-    if workspace == project or not workspace.is_relative_to(project):
+    if not workspace_in_project(workspace, project):
         words = refusal_words(WORKSPACE_OUTSIDE_PROJECT)
         return {
             "status": "REFUSED",
@@ -503,16 +503,9 @@ def serve_target(
             "detail": str(words["detail"]).format(project=project),
         }
     try:
-        recorded = recorded_data_root(workspace)
-        if recorded is not None and not Path(recorded).is_dir():
-            # Refused before the serve, whose resolution would relocate a missing root to any
-            # override it inherits: the recorded binding is the only root this start uses.
-            raise WorkspaceDataRootRefusal("research_workspace.data_root_missing", recorded)
+        return workspace, held_serve_data_root(workspace, project)
     except WorkspaceDataRootRefusal as error:
         return workspace_data_root_refusal(error)
-    if recorded is not None:
-        return workspace, Path(recorded)
-    return workspace, project_data_root(workspace, project)
 
 
 def served_answer(workspace: Path, status: int, printed: str) -> dict[str, Any]:
@@ -587,9 +580,7 @@ def tool_request(name: str, arguments: dict[str, Any]) -> dict[str, Any]:
             name == "serve_workspace" and arguments.get("resident") and arguments.get("no_resident")
         )
     ):
-        raise McpError(
-            types.ErrorData(code=types.INVALID_PARAMS, message="Unknown tool or invalid arguments")
-        )
+        raise MCPError(types.INVALID_PARAMS, "Unknown tool or invalid arguments")
     operation = TOOLS[name][0]
     document = {"operation": operation, **arguments}
     if operation == "ACTIVITY_LIST":
@@ -602,11 +593,11 @@ def tool_request(name: str, arguments: dict[str, Any]) -> dict[str, Any]:
 
 
 _ANNOTATIONS: Final = {
-    "wait_task": types.ToolAnnotations(readOnlyHint=True),
+    "wait_task": types.ToolAnnotations(read_only_hint=True),
     # It starts a loopback Host or reuses one and initializes only an empty workspace: an
     # additive change on this machine alone, which a client may admit without asking.
     "serve_workspace": types.ToolAnnotations(
-        readOnlyHint=False, destructiveHint=False, openWorldHint=False
+        read_only_hint=False, destructive_hint=False, open_world_hint=False
     ),
 }
 """What a tool tells its client about its effects, for the client's approval of each call."""
@@ -675,51 +666,59 @@ def _server(
     resources: _Resources,
     grant: ConnectionGrant,
 ) -> Server:
-    ((_, installed_version),) = package_versions(("alphalattice",))
-    server = Server("alphalattice", version=installed_version)
     served: Path | None = None
 
-    def client() -> str | None:
-        params = server.request_context.session.client_params
-        return None if params is None else params.clientInfo.name
+    def client(context: ServerRequestContext) -> str | None:
+        params = context.session.client_params
+        return None if params is None else params.client_info.name
 
-    async def list_tools(_: types.ListToolsRequest) -> types.ServerResult:
-        offered = serves_from_here(client())
+    async def list_tools(
+        context: ServerRequestContext, _: types.PaginatedRequestParams | None
+    ) -> types.ListToolsResult:
+        offered = serves_from_here(client(context))
         tools = [
             types.Tool(
                 name=name,
                 description=description,
-                inputSchema=schema,
+                input_schema=schema,
                 annotations=_ANNOTATIONS.get(name),
             )
             for name, (_, description, schema) in TOOLS.items()
             if name != "serve_workspace" or offered
         ]
-        return types.ServerResult(types.ListToolsResult(tools=tools))
+        return types.ListToolsResult(tools=tools)
 
-    async def list_resources(_: types.ListResourcesRequest) -> types.ServerResult:
-        return types.ServerResult(types.ListResourcesResult(resources=[]))
+    async def list_resources(
+        _context: ServerRequestContext, _params: types.PaginatedRequestParams | None
+    ) -> types.ListResourcesResult:
+        return types.ListResourcesResult(resources=[])
 
-    async def read_resource(request: types.ReadResourceRequest) -> types.ServerResult:
-        uri = request.params.uri
-        payload = await grant.run(resources.read, str(uri), named)
+    async def read_resource(
+        _context: ServerRequestContext, params: types.ReadResourceRequestParams
+    ) -> types.ReadResourceResult:
+        # MCP 1.x normalized resource URIs before invoking this handler.
+        try:
+            uri = str(AnyUrl(params.uri))
+        except ValidationError as error:
+            raise MCPError(types.INVALID_PARAMS, "Invalid resource URI") from error
+        payload = await grant.run(resources.read, uri, named)
         content = types.TextResourceContents(
-            uri=uri, mimeType="application/json", text=payload.decode("utf-8")
+            uri=uri, mime_type="application/json", text=payload.decode("utf-8")
         )
-        return types.ServerResult(types.ReadResourceResult(contents=[content]))
+        return types.ReadResourceResult(contents=[content])
 
-    async def call_tool(request: types.CallToolRequest) -> types.ServerResult:
+    async def call_tool(
+        context: ServerRequestContext, params: types.CallToolRequestParams
+    ) -> types.CallToolResult:
         nonlocal served
-        name, arguments = request.params.name, request.params.arguments or {}
-        offered = name != "serve_workspace" or serves_from_here(client())
+        name, arguments = params.name, params.arguments or {}
+        offered = name != "serve_workspace" or serves_from_here(client(context))
         document = tool_request(name if offered else "", arguments)
         if name == "serve_workspace":
             answer = await grant.run(serve_workspace, arguments, cwd=Path.cwd())
             if answer.get("status") in _SERVING and isinstance(answer.get("workspace"), str):
                 served = Path(answer["workspace"])  # the unbound wait's fallback, never a choice
-            return types.ServerResult(
-                await grant.run(_tool_result, _OwnerReply(answer), resources, control=True)
-            )
+            return await grant.run(_tool_result, _OwnerReply(answer), resources, control=True)
         control = document["operation"] in CONTROL_OPERATIONS
         deadline = None
         progress = None
@@ -727,13 +726,12 @@ def _server(
         if name == "wait_task":
             wait_deadline = monotonic() + float(arguments["deadline_seconds"]) * 0.8
             deadline = wait_deadline
-            context = server.request_context
-            if context.meta is not None and (token := context.meta.progressToken) is not None:
+            if context.meta is not None and context.meta.get("progress_token") is not None:
                 loop = asyncio.get_running_loop()
 
                 async def notify(count: int, total: int) -> None:
                     if active:
-                        await context.session.send_progress_notification(token, count, total)
+                        await context.session.report_progress(count, total)
 
                 def report(count: int, total: int) -> None:
                     sent = asyncio.run_coroutine_threadsafe(notify(count, total), loop)
@@ -768,26 +766,25 @@ def _server(
                     )
                 finally:
                     active = False
-            return types.ServerResult(
-                await grant.run(_tool_result, reply, resources, control=control)
-            )
+            return await grant.run(_tool_result, reply, resources, control=control)
         except Exception as error:
-            raise McpError(
-                types.ErrorData(code=types.INTERNAL_ERROR, message="Unable to read the workspace")
-            ) from error
+            raise MCPError(types.INTERNAL_ERROR, "Unable to read the workspace") from error
 
-    server.request_handlers[types.ListToolsRequest] = list_tools
-    server.request_handlers[types.ListResourcesRequest] = list_resources
-    server.request_handlers[types.ReadResourceRequest] = read_resource
-    # The SDK call decorator converts every raised exception into a tool result.
-    # A malformed call must remain a JSON-RPC error.
-    server.request_handlers[types.CallToolRequest] = call_tool
-    return server
+    ((_, installed_version),) = package_versions(("alphalattice",))
+    return Server(
+        "alphalattice",
+        version=installed_version,
+        on_list_tools=list_tools,
+        on_list_resources=list_resources,
+        on_read_resource=read_resource,
+        on_call_tool=call_tool,
+    )
 
 
 async def _serve(server: Server, protocol: TextIO) -> None:
     async with stdio_server(stdout=wrap_file(protocol)) as (incoming, outgoing):
-        await server.run(incoming, outgoing, server.create_initialization_options())
+        options = server.create_initialization_options(experimental_capabilities={})
+        await server.run(incoming, outgoing, options)
 
 
 def run(protocol: TextIO, bind: Callable[[Path], AbstractContextManager[None]]) -> int:

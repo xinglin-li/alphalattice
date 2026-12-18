@@ -41,6 +41,7 @@ from tests.alternative_evidence_desk.planted_corpus import (
     _PlantedEncoder,
     _recorded_document,
     _runtime,
+    recorded_fixture_source,
 )
 
 APPROVED_SOURCE_FAMILIES: tuple[str, ...] = ("SEC_EDGAR_OFFICIAL",)
@@ -188,7 +189,9 @@ def _counted_runtime(
     setattr(encoders, "StaticEncoder", Counting)  # noqa: B010 -- restored by review_store
     recall.close()
     runtime = AlternativeEvidenceDocumentIntelligenceRuntime(
-        artifact_root=tmp_path / "artifacts", workspace_root=tmp_path / "workspace"
+        artifact_root=tmp_path / "artifacts",
+        workspace_root=tmp_path / "workspace",
+        read_recorded_source=recorded_fixture_source(tmp_path),
     )
     return runtime, passes
 

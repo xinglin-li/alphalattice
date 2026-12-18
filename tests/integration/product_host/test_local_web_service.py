@@ -52,6 +52,7 @@ from alphalattice.control.product_host.research_authoring.factor_inputs import (
 )
 from alphalattice.control.task_control.queue import write_queue_setting
 from alphalattice.control.task_control.registry import TaskQueueFull
+from alphalattice.control.workspace_runtime.content_store import full_content_proof
 from alphalattice.foundation.data_layer import create_data_root
 from alphalattice.foundation.data_layer.log import COMMIT_TIMER, HostLog
 from alphalattice.foundation.data_layer.upgrade import Family, UpgradeRunner
@@ -523,7 +524,9 @@ def test_an_invalid_strategy_declaration_offers_its_real_repair_route(live):
 
 @pytest.mark.proves("product_host.plugin_activation_answers_share_person_authority")
 @pytest.mark.parametrize("surface", ["cli", "host", "workbench"])
-def test_each_answer_surface_resolves_the_same_plugin_decision(live, surface, capsys, monkeypatch):
+def test_each_answer_surface_resolves_the_same_plugin_decision(
+    live, surface, capsys, monkeypatch, native_host_services
+):
     """A person answers the exact question once through any existing surface."""
     from alphalattice.interface.local_application.cli import main
     from alphalattice.interface.local_application.portfolio_research import (
@@ -828,6 +831,31 @@ def test_read_routes_and_registered_read_requests_do_not_refresh_activity(live, 
     from alphalattice.interface.local_application.cli import main
 
     assert main(refused["terminal_command"][1:], serve=lambda _: 99) == 99
+    from alphalattice.capabilities.domain_contracts import project_layout
+    from alphalattice.interface.local_application.web import AdmittedRequest
+
+    with monkeypatch.context() as unavailable:
+        from unittest.mock import Mock
+
+        unavailable.setattr(
+            project_layout,
+            "bundle_tool_command",
+            Mock(side_effect=ValueError("local_client.bundle_launcher_unavailable")),
+        )
+        application = live.web.application
+        admitted_request = AdmittedRequest(
+            application.routes["POST", "/api/qa-write"],
+            None,
+            {},
+            2,
+            False,
+            provenance=cli_contract.RequestProvenance(vendor="codex", session="fixture"),
+        )
+        response = application.dispatch(admitted_request, b"{}")
+        answer = json.loads(response.body)
+        assert response.status == 400
+        assert answer["failure_code"] == "local_application.dispatcher_closed"
+        assert "terminal_command" not in answer
     denied, _, private = _request(live, "/api/qa-write", method="POST", payload={}, token=None)
     assert denied == 403 and "terminal_command" not in json.loads(private)
     for language, locale in (("en", "en"), ("zh", "zh-CN")):
@@ -1917,12 +1945,12 @@ def test_a_published_input_refreshes_every_manifest_holder(live: LocalPortfolioW
 
 @pytest.mark.untyped_failure
 def test_a_genuine_fault_stays_a_fault_at_every_web_owner_entry(
-    read_only_live, live, monkeypatch
+    read_only_live, live, monkeypatch, caplog
 ) -> None:
     "each public handler dependency and the activation owner still"
     from tests.portfolio_strategy_lab.web_refusal_support import exercise_untyped_fault_matrix
 
-    exercise_untyped_fault_matrix(read_only_live, monkeypatch, activation_live=live)
+    exercise_untyped_fault_matrix(read_only_live, monkeypatch, activation_live=live, caplog=caplog)
 
 
 def test_a_port_the_browser_refuses_is_never_the_workbenchs():
@@ -3008,7 +3036,9 @@ def test_binding_refuses_a_corrupt_copy_a_changed_source_and_a_tampered_kept_bod
     changed["safe_summary"] = {}
     kept.write_text(json.dumps(changed), encoding="utf-8")
     try:
-        with pytest.raises(AuthoringError, match="input_file_tampered"):
+        # A body rewritten in place keeps its file's identity: the verification center's full
+        # proof reads its current bytes and refuses them (FileDigestTrust.identity, EV2).
+        with full_content_proof(), pytest.raises(AuthoringError, match="input_file_tampered"):
             read_factor_bundle(workspace, binding.binding_hash)
         other = tmp_path / "other"
         other.mkdir()
@@ -3017,6 +3047,18 @@ def test_binding_refuses_a_corrupt_copy_a_changed_source_and_a_tampered_kept_bod
             bind_factor_inputs(**{**bind, "workspace": other})
     finally:
         kept.write_bytes(poisoned)
+    assert read_factor_bundle(workspace, binding.binding_hash) == enhanced
+    # A body replaced by another file is a new identity: the next ordinary read proves it again
+    # and refuses it.
+    replacement = kept.with_name(kept.name + ".replacement")
+    replacement.write_text(json.dumps(changed), encoding="utf-8")
+    os.replace(replacement, kept)
+    try:
+        with pytest.raises(AuthoringError, match="input_file_tampered"):
+            read_factor_bundle(workspace, binding.binding_hash)
+    finally:
+        replacement.write_bytes(poisoned)
+        os.replace(replacement, kept)
     assert read_factor_bundle(workspace, binding.binding_hash) == enhanced
 
 
@@ -3324,7 +3366,22 @@ def test_a_capacity_block_reopens_the_same_study_only_after_capacity_is_restored
         )
         saved = held.read_bytes()
         try:
+            # Rewritten in place, the input keeps its file's identity: the verification center's
+            # full proof reads its current bytes and refuses them (FileDigestTrust.identity, EV2).
             held.write_bytes(b"{}")
+            with (
+                full_content_proof(),
+                pytest.raises(AuthoringError, match="input_file_tampered"),
+            ):
+                read_factor_bundle(inputs, controls["input_binding_hash"])
+        finally:
+            held.write_bytes(saved)
+        # Replaced by another file, the input is a new identity: the recovery's ordinary read
+        # proves it again and refuses it.
+        replacement = held.with_name(held.name + ".replacement")
+        try:
+            replacement.write_bytes(b"{}")
+            os.replace(replacement, held)
             changed = _json(live, "/api/recover", method="POST", payload=recover)
             assert changed["disposition"] == "REFUSED", changed
             assert "input_file_tampered" in changed["failure_code"], changed
@@ -3332,7 +3389,8 @@ def test_a_capacity_block_reopens_the_same_study_only_after_capacity_is_restored
             assert still["task_record_hash"] == view["task_record_hash"]
             assert still["stages"] == view["stages"]
         finally:
-            held.write_bytes(saved)
+            replacement.write_bytes(saved)
+            os.replace(replacement, held)
         resumed = _json(live, "/api/recover", method="POST", payload=recover)
         assert resumed["resumed_task_ids"] == [task], resumed
         live.dispatcher.drain_for_tests()

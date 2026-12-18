@@ -62,6 +62,7 @@ from alphalattice.foundation.market_data_ops.storage.action_audit import (
     ADJUSTMENT_SEGMENTS,
     PRECISION_KEPT,
     ActionAuditObservation,
+    AdjustedAppendScale,
 )
 from alphalattice.foundation.market_data_ops.storage.duckdb import (
     ActionAuditReceipt,
@@ -152,6 +153,15 @@ def current_universe_maintenance_id(
 
 _Chunk = list[CurrentUniverseMaintenanceListing]
 _Job = tuple[CurrentUniverseMaintenanceListing, ManifestListing, pa.Table, date]
+
+
+def chunk_apply_at(provider: object, chunk_size: int) -> int:
+    """The arrivals a fetch chunk applies at. A network fetch writes its first half while the
+    rest arrive; a provider that declares `fetches_locally` delivers the whole chunk sooner than
+    a batch's fixed write cost, so its chunk applies as one transaction."""
+    return chunk_size if getattr(provider, "fetches_locally", False) else (chunk_size + 1) // 2
+
+
 _Ready = tuple[
     CurrentUniverseMaintenanceListing, ManifestListing, pa.Table, date, HydrationEvidence
 ]
@@ -171,6 +181,14 @@ class _Write(NamedTuple):
     ingestion_id: str
     rebases: tuple[RawBarRebase, ...]
     observed_at: datetime
+
+
+class _Written(NamedTuple):
+    """A listing's read after its write: its bars from `start`, its write's first session, as
+    the write left them (or as they stand, when it wrote none)."""
+
+    listing_id: str
+    start: date
 
 
 class _ApprovalOwed(Exception):
@@ -194,10 +212,11 @@ class _Finished(NamedTuple):
     rebases: tuple[RawBarRebase, ...]
 
 
-_Steps = Generator[_Before | _Write | _Audit, Any, str]
+_Steps = Generator[_Before | _Write | _Written | _Audit, Any, str]
 """A listing's hydration: it asks for its reads (`_Before`), receiving actions and adjusted
-closes, for its bar write when it has bars to write (`_Write`), receiving its counts, then for
-its audit (`_Audit`), receiving receipt, counts and its reads after it."""
+closes, for its bar write when it has bars to write (`_Write`), receiving its counts, for its
+bars after the write (`_Written`), receiving them, then for its audit (`_Audit`), receiving
+receipt, counts and its reads after it."""
 
 
 @dataclass
@@ -219,6 +238,8 @@ class CurrentUniverseMaintenance:
     max_workers: int = 4
     adjusted_tolerance: float = 0.0
     """The data rule's relative precision for stored adjusted closes observed again."""
+    adjusted_append_scale: AdjustedAppendScale | None = None
+    """The maintenance coordinator's proof for a rolling append with unchanged history."""
     rebase_agreement: tuple[float, float] = (0.0, 0.0)
     """The data rule's agreement (relative, absolute) for stored bars a split rescales."""
     chunk_size: int = 25
@@ -388,9 +409,9 @@ class CurrentUniverseMaintenance:
                     futures[future] = item, listing, existing, audit_start
                 pending = set(futures)
                 ready: list[_Ready] = []
-                # Start writing halfway through the retained fetch chunk so writes can overlap
-                # its remaining fetches. Apply an already finished chunk together.
-                apply_at = (self.chunk_size + 1) // 2
+                # A network chunk starts writing halfway so the write overlaps its remaining
+                # fetches; a local one, and an already finished chunk, apply together.
+                apply_at = chunk_apply_at(self.provider, self.chunk_size)
                 with ExitStack() as retained:
                     held = False
 
@@ -550,12 +571,21 @@ class CurrentUniverseMaintenance:
         return chunks, first_jobs
 
     def _prepare_chunk(self, chunk: _Chunk, *, observed_at: datetime) -> list[_Job]:
-        """Count the chunk's attempts in one commit before its fetch, reading each history there."""
+        """Count the chunk's attempts in one commit before its fetch, reading every history
+        there in one statement: an attempt's record moves no bar."""
         jobs: list[_Job] = []
         with market_snapshots.transaction(self.store.database) as connection:
+            listing_ids = tuple(dict.fromkeys(item.listing_id for item in chunk))
+            with span("read", "listing_raw_history"):
+                histories = self.store.raw_bar_tables(
+                    dict.fromkeys(listing_ids), through=self.as_of_session, _connection=connection
+                )
             for item in chunk:
                 prepared = self._prepare_listing(
-                    item, observed_at=observed_at, connection=connection
+                    item,
+                    existing=histories[item.listing_id],
+                    observed_at=observed_at,
+                    connection=connection,
                 )
                 if prepared is not None:
                     listing, existing, audit_start = prepared
@@ -589,9 +619,12 @@ class CurrentUniverseMaintenance:
         self,
         item: CurrentUniverseMaintenanceListing,
         *,
+        existing: pa.Table,
         observed_at: datetime,
         connection: DuckDBPyConnection | None = None,
     ) -> tuple[ManifestListing, pa.Table, date] | None:
+        """Count the listing's attempt and plan its refresh from `existing`, its stored history
+        through the run's session, which its chunk read."""
         self._mutate(
             self.store.begin_current_universe_maintenance_listing_attempt,
             maintenance_id=self.maintenance_id,
@@ -600,10 +633,6 @@ class CurrentUniverseMaintenance:
             _connection=connection,
         )
         listing = self._listing(item.listing_id)
-        with span("read", "listing_raw_history"):
-            existing = self.store.raw_bar_tables(
-                {item.listing_id: None}, through=self.as_of_session, _connection=connection
-            )[item.listing_id]
         if not existing.num_rows:
             self._record_failure(
                 item,
@@ -755,8 +784,9 @@ class CurrentUniverseMaintenance:
         """Run the listings' hydrations, each read and the audit one statement set for all.
 
         Each listing asks for its reads before its writes, then for its bar write, then for its
-        audit; it receives its receipt with the reads after the audit. Every listing's bars are
-        one batch write and the audits one call, each listing's counts and receipt its own. On
+        bars after the write, then for its audit; it receives its receipt with the reads after
+        the audit. Every listing's bars are one batch write, their bars after it one read and
+        the audits one call, each listing's counts, bars and receipt its own. On
         the caller's transaction an error refuses the whole set; on separate commits
         (`connection` None, one listing) an audit's error goes back into the listing, which
         handles it.
@@ -790,6 +820,22 @@ class CurrentUniverseMaintenance:
             )
             for index, counts in zip(writes, written, strict=True):
                 if request := advance(index, counts):
+                    asked[index] = request
+                else:
+                    del asked[index]
+        afters = {
+            index: asked_for
+            for index, asked_for in asked.items()
+            if isinstance(asked_for, _Written)
+        }
+        if afters:
+            bars = self.store.raw_bar_tables(
+                {request.listing_id: request.start for request in afters.values()},
+                through=self.as_of_session,
+                _connection=connection,
+            )
+            for index, after in afters.items():
+                if request := advance(index, bars[after.listing_id]):
                     asked[index] = request
                 else:
                     del asked[index]
@@ -1090,9 +1136,7 @@ class CurrentUniverseMaintenance:
         waits: bool = False,
     ) -> _Steps:
         # The batch wrote only its own sessions: the bars before them are as they were read.
-        written = self.store.raw_bar_tables(
-            {item.listing_id: written_from}, through=self.as_of_session, _connection=connection
-        )[item.listing_id]
+        written = yield _Written(item.listing_id, written_from)
         shared_prefix_length = bisect_left(
             before_bars["session_date"], written_from, key=lambda session: session.as_py()
         )
@@ -1110,7 +1154,18 @@ class CurrentUniverseMaintenance:
         adjusted_return_change_sessions: set[date] = set()
         try:
             receipt, audit_counts, finished = yield _Audit(
-                self._observation(item, hydration, audit_start, observed_at, prices),
+                self._observation(
+                    item,
+                    hydration,
+                    audit_start,
+                    observed_at,
+                    prices,
+                    append_scale=None
+                    if restatement_observation.corrections
+                    or write_counts.get("action_inserted")
+                    or write_counts.get("action_corrected")
+                    else self.adjusted_append_scale,
+                ),
                 first_session,
             )
         except ProviderFetchError as exc:
@@ -1140,6 +1195,12 @@ class CurrentUniverseMaintenance:
             return "FAILED"
         except ActionAuditScopeInsufficient as exc:
             if connection is not None:
+                if (
+                    self.adjusted_append_scale is not None
+                    and audit_start != first_session
+                    and item.listing_id not in self.full_history_escalation_listing_ids
+                ):
+                    raise _ApprovalOwed(item.listing_id) from exc
                 raise
             # A rolling payload can be internally valid yet insufficient to
             # reconcile a session-set or same-day action ambiguity.  Escalate
@@ -1175,11 +1236,10 @@ class CurrentUniverseMaintenance:
             )
         )
         if needs_full and item.listing_id not in self.full_history_escalation_listing_ids:
-            if connection is not None and restatement_observation.corrections:
-                # A response with a corrected bar was stopped before writing until a volume
-                # print alone became a revision: when its audit still owes approval, what it
-                # wrote rolls back with its transaction and the failure is recorded alone
-                # (`_apply_listing`), so no historical close moves before the approval.
+            if connection is not None and (
+                self.adjusted_append_scale is not None or restatement_observation.corrections
+            ):
+                # Keep the listing's accepted history intact until the approval is recorded.
                 raise _ApprovalOwed(item.listing_id)
             self._record_failure(
                 item,
@@ -1368,6 +1428,8 @@ class CurrentUniverseMaintenance:
         start: date,
         observed_at: datetime,
         write_counts: Mapping[str, int],
+        *,
+        append_scale: AdjustedAppendScale | None = None,
     ) -> ActionAuditObservation:
         """The listing's audit observation from `start`; the data rule's precision may keep
         stored adjusted closes only while this run corrected no raw bar."""
@@ -1380,6 +1442,7 @@ class CurrentUniverseMaintenance:
             history_end=self.as_of_session,
             observed_at=observed_at,
             adjusted_tolerance=0.0 if write_counts.get("corrected") else self.adjusted_tolerance,
+            append_scale=append_scale,
         )
 
     @staticmethod

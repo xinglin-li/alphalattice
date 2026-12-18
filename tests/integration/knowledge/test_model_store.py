@@ -64,12 +64,23 @@ def test_a_pack_is_installed_whole_or_not_at_all(
         return digest(handle)
 
     monkeypatch.setattr(model_store, "integrity_sha256_model_release", watch)
+    local = model_store.local_directory_fetcher(tmp_path / "source")
+    overlapped: list[str] = []
+
+    def fetch(pack: model_store.PackDefinition, name: str, staging: Path) -> Path:
+        if not overlapped:  # a second writer while this one stages: refused, writing nothing
+            with pytest.raises(model_store.ModelStoreError) as refused:
+                model_store.install_pack(store, pack, lambda *_: pytest.fail("must not fetch"))
+            overlapped.append(str(refused.value))
+        return local(pack, name, staging)
+
     status = model_store.install_pack(
         store,
         pack,
-        model_store.local_directory_fetcher(tmp_path / "source"),
+        fetch,
         progress=lambda name, index, total: seen.append((name, index, total)),
     )
+    assert overlapped == ["model_store.install_in_progress"]
     assert status.status == model_store.PACK_INSTALLED
     assert [path.relative_to(status.directory.parent).as_posix() for path in hashed] == [
         f".staging-{pack.revision_directory}/{name}" for name, _ in pack.files

@@ -212,8 +212,9 @@ def _json_date_sql(expression: str) -> str:
     return f"""'"' || CAST({expression} AS VARCHAR) || '"'"""
 
 
-def _market_hash_sql(fields: tuple[str, ...] | dict[str, str]) -> str:
-    """Hash an ordered list or a sorted-key object of encoded JSON SQL expressions."""
+def _market_wire_sql(fields: tuple[str, ...] | dict[str, str]) -> str:
+    """The wire of an ordered list or a sorted-key object of encoded JSON SQL expressions, which
+    the SQL row-hash owner hashes (reader_threads.sql_row_hashes)."""
     values: Iterable[str]
     if isinstance(fields, dict):
         left, right = "{", "}"
@@ -222,7 +223,7 @@ def _market_hash_sql(fields: tuple[str, ...] | dict[str, str]) -> str:
         left, right = "[", "]"
         values = fields
     payload = " || ',' || ".join(values)
-    return f"system.main.alphalattice_blake3('{left}' || {payload} || '{right}')"
+    return f"'{left}' || {payload} || '{right}'"
 
 
 _RAW_WIRE_TYPES: Final = {
@@ -248,8 +249,8 @@ def raw_bar_wire_overrides(bars: Sequence[RawDailyBar]) -> dict[str, pa.Array]:
     return fields
 
 
-def raw_bar_observation_sql(alias: str, columns: Iterable[str] = ()) -> str:
-    """The raw bar's existing payload identity over eight typed columns."""
+def raw_bar_observation_wire(alias: str, columns: Iterable[str] = ()) -> str:
+    """The raw bar's existing payload identity's wire over eight typed columns."""
     fields = {
         "close": _json_double_sql(f"{alias}.close"),
         "high": _json_double_sql(f"{alias}.high"),
@@ -263,12 +264,12 @@ def raw_bar_observation_sql(alias: str, columns: Iterable[str] = ()) -> str:
     for name in _RAW_WIRE_TYPES:
         if f"wire_{name}" in columns:
             fields[name] = f"coalesce({alias}.wire_{name}, {fields[name]})"
-    return _market_hash_sql(fields)
+    return _market_wire_sql(fields)
 
 
-def adjusted_close_observation_sql(alias: str) -> str:
-    """The recorded adjusted-close identity over listing, provider, date and close."""
-    return _market_hash_sql(
+def adjusted_close_observation_wire(alias: str) -> str:
+    """The recorded adjusted-close identity's wire over listing, provider, date and close."""
+    return _market_wire_sql(
         (
             _json_string_sql(f"{alias}.listing_id"),
             _json_string_sql(f"{alias}.provider"),
@@ -278,9 +279,10 @@ def adjusted_close_observation_sql(alias: str) -> str:
     )
 
 
-def raw_bar_revision_sql(alias: str) -> str:
-    """The recorded correction identity over listing, provider, date and both payload hashes."""
-    return _market_hash_sql(
+def raw_bar_revision_wire(alias: str) -> str:
+    """The recorded correction identity's wire over listing, provider, date and both payload
+    hashes."""
+    return _market_wire_sql(
         (
             _json_string_sql(f"{alias}.listing_id"),
             _json_string_sql(f"{alias}.provider"),
@@ -291,9 +293,10 @@ def raw_bar_revision_sql(alias: str) -> str:
     )
 
 
-def retracted_action_revision_sql(alias: str) -> str:
-    """The existing action-revision identity with a null next payload and a retraction kind."""
-    return _market_hash_sql(
+def retracted_action_revision_wire(alias: str) -> str:
+    """The existing action-revision identity's wire with a null next payload and a retraction
+    kind."""
+    return _market_wire_sql(
         {
             "action_kind": _json_string_sql(f"{alias}.action_kind"),
             "effective_date": _json_date_sql(f"{alias}.effective_date"),

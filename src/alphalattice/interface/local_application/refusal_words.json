@@ -1,4 +1,9 @@
 {
+ "local_client.first_use_setup_missing": {
+  "message_id": "first_use.setup_missing.release_folder",
+  "detail": "first_use.setup_missing.release_folder",
+  "next_action": "REPORT_RELEASE_SETUP_PROBLEM"
+ },
  "door.operation_unknown": {
   "message_id": "door.operation_unknown",
   "detail": "door.operation_unknown",
@@ -63,7 +68,7 @@
  "experience.brief_budget_invalid": {"detail": "A brief's budget is 100 to 32,000 tokens.", "next_action": "GIVE_A_BUDGET_IN_RANGE"},
  "experience.known_at_invalid": {"detail": "A known time is an ISO-8601 time with its offset.", "next_action": "GIVE_THE_TIME_WITH_ITS_OFFSET"},
  "experience.history_unavailable": {"detail": "The Host's research history is unavailable, so its trial experience could not be read.", "next_action": "RESTORE_THE_HOST_HISTORY"},
- "experience.recall_models_missing": {"detail": "The retrieval models are not installed, so experiences cannot be recalled. Install the retrieval-store packs with scripts/install_retrieval_pack.py --install retrieval-store --network.", "next_action": "INSTALL_THE_RETRIEVAL_STORE_PACKS"},
+ "experience.recall_model_unreadable": {"detail": "A retrieval model pack is in the model store but cannot be read, so experiences cannot be recalled. Install the retrieval-store packs again with the pack command this answer gives.", "next_action": "INSTALL_THE_RETRIEVAL_STORE_PACKS"},
  "experience.recall_query_invalid": {"detail": "A recall query is 1 to 512 characters and its limit 1 to 20.", "next_action": "GIVE_A_QUERY_AND_LIMIT_IN_RANGE"},
  "experience.sql_invalid": {"detail": "One SELECT of 1 to 8,192 characters is read; any other statement, or more than one, is refused.", "next_action": "GIVE_ONE_SELECT"},
  "experience.sql_names_a_path": {"detail": "The answer held a path of this machine, which is never given.", "next_action": "SELECT_THE_HISTORY_NOT_THE_MACHINE"},
@@ -134,6 +139,26 @@
  "person_confirmation.analyst_offer_changed": {
   "message_id": "person_confirmation.analyst_offer_changed",
   "detail": "person_confirmation.analyst_offer_changed",
+  "next_action": "READ_THE_OFFERED_QUESTION"
+ },
+ "person_confirmation.question_id_required": {
+  "message_id": "person_confirmation.question_id_required",
+  "detail": "person_confirmation.question_id_required",
+  "next_action": "READ_THE_OFFERED_QUESTION"
+ },
+ "person_confirmation.question_not_issued": {
+  "message_id": "person_confirmation.question_not_issued",
+  "detail": "person_confirmation.question_not_issued",
+  "next_action": "READ_THE_OFFERED_QUESTION"
+ },
+ "person_confirmation.question_answered": {
+  "message_id": "person_confirmation.question_answered",
+  "detail": "person_confirmation.question_answered",
+  "next_action": "READ_THE_OFFERED_QUESTION"
+ },
+ "person_confirmation.question_closed": {
+  "message_id": "person_confirmation.question_closed",
+  "detail": "person_confirmation.question_closed",
   "next_action": "READ_THE_OFFERED_QUESTION"
  },
  "person_confirmation.question_code_required": {
@@ -2141,6 +2166,11 @@
   "detail": "A committee is opened from an agent session, whose goal holds its floor; open it from the lead's own session.",
   "next_action": "OPEN_IT_FROM_THE_LEADS_SESSION"
  },
+ "TASK_SUPERSEDED": {
+  "message_id": "task_control.task_superseded",
+  "detail": "task_control.task_superseded",
+  "next_action": "STATUS"
+ },
  "model_training.finish_or_recover_existing_task": {
   "detail": "An unfinished Task ({subject}) prevents preparing model training inputs. Read or wait for that Task before preparing the inputs.",
   "next_action": "READ_OR_WAIT_FOR_THE_EXISTING_TASK"
@@ -2246,6 +2276,11 @@
   "detail": "The bundle's workspace locator must be a JSON object containing one absolute workspace path. Ask the lead to prepare a fresh bundle in a new directory; do not guess a workspace or edit another session's binding.",
   "next_action": "ASK_THE_LEAD_TO_PREPARE_A_FRESH_BUNDLE"
  },
+ "local_client.bundle_launcher_unavailable": {
+  "message_id": "local_client.bundle_launcher_unavailable",
+  "detail": "local_client.bundle_launcher_unavailable",
+  "next_action": "REPAIR_INSTALLATION"
+ },
  "research_update.workspace_transition_required": {
   "message_id": "research_update.workspace_transition_required",
   "detail": "research_update.workspace_transition_required",
@@ -2308,6 +2343,11 @@
   "detail": "road.checkpoint_moved",
   "next_action": "RUN_THE_ROAD"
  },
+ "road.accepted_answer_unkept": {
+  "message_id": "road.accepted_answer_unkept",
+  "detail": "road.accepted_answer_unkept",
+  "next_action": "RESTORE_THE_ACCEPTED_ANSWER"
+ },
  "road.caller_step_owed": {
   "message_id": "road.caller_step_owed",
   "detail": "road.caller_step_owed",
@@ -2317,6 +2357,31 @@
   "message_id": "road.version_retired",
   "detail": "road.version_retired",
   "next_action": "APPROVE_THE_ROAD_AGAIN"
+ },
+ "road.briefs_holder_ended": {
+  "message_id": "road.briefs_holder_ended",
+  "detail": "road.briefs_holder_ended",
+  "next_action": "ASK_THE_PERSON"
+ },
+ "goal.first_use_committee_pending": {
+  "message_id": "goal.first_use_committee_pending",
+  "detail": "goal.first_use_committee_pending",
+  "next_action": "CONVENE_THE_COMMITTEE"
+ },
+ "goal.first_use_review_pending": {
+  "message_id": "goal.first_use_review_pending",
+  "detail": "goal.first_use_review_pending",
+  "next_action": "CONTINUE_FIRST_USE"
+ },
+ "road.update_held": {
+  "message_id": "road.update_held",
+  "detail": "road.update_held",
+  "next_action": "RUN_THE_ROAD"
+ },
+ "road.folder_outside_workspace": {
+  "message_id": "road.folder_outside_workspace",
+  "detail": "road.folder_outside_workspace",
+  "next_action": "NAME_A_FOLDER_INSIDE_THE_WORKSPACE"
  },
  "road.step_stopped": {
   "message_id": "road.step_stopped",

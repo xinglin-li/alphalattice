@@ -9,7 +9,8 @@ from __future__ import annotations
 
 import json
 import secrets
-from collections.abc import Callable, Iterator, Mapping
+import threading
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from datetime import date, datetime
 from functools import partial
@@ -24,6 +25,7 @@ from uuid import UUID
 from pydantic import TypeAdapter, ValidationError
 
 from alphalattice.capabilities.data.errors import DataError
+from alphalattice.capabilities.domain_contracts import spawn
 from alphalattice.capabilities.domain_contracts.host_stop import HOST_STOP_SECONDS
 from alphalattice.capabilities.domain_contracts.project_layout import resolve_playpen_root
 from alphalattice.control.observation_runtime.telemetry.process_metrics import BUSY_SAMPLER
@@ -39,10 +41,22 @@ from alphalattice.control.product_host.composition.goal_case_routes import (
     case_answer,
     case_request,
 )
+from alphalattice.control.product_host.composition.local_web_beside import (
+    runs_beside,
+    runs_beside_others,
+)
 from alphalattice.control.product_host.composition.local_web_connection import (
     publish_client_connection,
     remove_client_connection,
     workspace_web,
+)
+from alphalattice.control.product_host.composition.local_web_recovery import (
+    _evidence_install_recovery,
+    _experiment_recovery,
+    _host_command_recovery,
+    _portfolio_recovery,
+    _RecoveryCommands,
+    _sweep_recovery,
 )
 from alphalattice.control.product_host.composition.plain_refusals import refused
 from alphalattice.control.product_host.composition.reference_prefixes import ReferenceLedger
@@ -204,10 +218,6 @@ from alphalattice.investment.portfolio_strategy_lab.application.task import (
 from alphalattice.investment.portfolio_strategy_lab.publication.finalization_ledger import (
     PortfolioFinalizationStore,
 )
-from alphalattice.investment.risk_research.experiments.contracts import (
-    RISK_EXPERIMENT_KIND,
-    RISK_RETURN_PREPARATION_KIND,
-)
 from alphalattice.kernel.clock import utc_now
 from alphalattice.kernel.config import current as process_config
 from alphalattice.kernel.execution import Timers, child_process, execution_port
@@ -251,6 +261,9 @@ if TYPE_CHECKING:
     from alphalattice.foundation.market_data_ops.sources.providers import MarketDataProvider
     from alphalattice.investment.portfolio_strategy_lab.application.contracts import (
         PortfolioExecutionProgram,
+    )
+    from alphalattice.investment.portfolio_strategy_lab.application.finalization import (
+        FrozenPortfolioCandidate,
     )
     from alphalattice.investment.portfolio_strategy_lab.reporting.static import (
         PortfolioReportContext,
@@ -419,26 +432,35 @@ class HostPortfolioFreeze:
         )
 
 
-def _projected(candidate: object) -> FrozenCandidateProjection:
-    state = candidate.pre_protected_state  # type: ignore[attr-defined]
+def _projected(candidate: FrozenPortfolioCandidate) -> FrozenCandidateProjection:
+    state = candidate.pre_protected_state
     return FrozenCandidateProjection(
-        candidate_hash=candidate.candidate_hash,  # type: ignore[attr-defined]
-        workspace_id=candidate.workspace_id,  # type: ignore[attr-defined]
-        development_result_hash=candidate.development_result_hash,  # type: ignore[attr-defined]
-        development_task_id=candidate.development_task_id,  # type: ignore[attr-defined]
-        development_run_hash=candidate.development_run_hash,  # type: ignore[attr-defined]
-        program_hash=candidate.program_hash,  # type: ignore[attr-defined]
-        spec_hash=candidate.spec_hash,  # type: ignore[attr-defined]
-        control_receipt_hash=candidate.control_receipt_hash,  # type: ignore[attr-defined]
+        candidate_hash=candidate.candidate_hash,
+        workspace_id=candidate.workspace_id,
+        development_result_hash=candidate.development_result_hash,
+        development_task_id=candidate.development_task_id,
+        development_run_hash=candidate.development_run_hash,
+        program_hash=candidate.program_hash,
+        spec_hash=candidate.spec_hash,
+        control_receipt_hash=candidate.control_receipt_hash,
         pre_protected_state_hash=state.state_hash,
         last_formation_session=state.last_formation_session,
         formation_count=state.formation_count,
-        frozen_at=candidate.frozen_at,  # type: ignore[attr-defined]
+        frozen_at=candidate.frozen_at,
     )
 
 
 class LocalWebSessionError(RuntimeError):
     """A local session could not be started or stopped without leaving state."""
+
+
+class HostStopExpired(LocalWebSessionError):
+    """A stop past its bound: the work it names still runs, and the lease stays held."""
+
+
+STOP_END_SECONDS = 1.0
+"""Of a stop's allowance, at most half, what a stop past its bound keeps for its end: naming what
+still runs and ending the child tree, so the process's exit lands within the same bound."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -604,129 +626,6 @@ class PortfolioForwardPrewarm:
                 {"task_id": [str(task_id)], "performance": ["latest"]},
                 caller="SERVICE_AUTOMATION",
             )
-
-
-class _RecoveryCommands(Mapping[str, LocalApplicationCommand]):
-    """Restore ownership by kind without constructing a command for settled Tasks."""
-
-    def __init__(
-        self,
-        factories: dict[str, Callable[[], LocalApplicationCommand]],
-        verified: dict[str, LocalApplicationCommand],
-    ) -> None:
-        self._factories = factories
-        self._issued = verified
-        self._kinds = dict.fromkeys((*factories, *verified))
-
-    def __contains__(self, kind: object) -> bool:
-        return kind in self._kinds
-
-    def __iter__(self) -> Iterator[str]:
-        return iter(self._kinds)
-
-    def __len__(self) -> int:
-        return len(self._kinds)
-
-    def __getitem__(self, kind: str) -> LocalApplicationCommand:
-        try:
-            return self._issued[kind]
-        except KeyError:
-            command = self._factories[kind]()
-            self._issued[kind] = command
-            return command
-
-
-def _recovery_command[Owner](
-    constructor: Callable[[Owner], LocalApplicationCommand], owner: Owner | None
-) -> LocalApplicationCommand:
-    assert owner is not None
-    return constructor(owner)
-
-
-def _host_command_recovery(
-    operations: PortfolioResearchOperations, kind: str
-) -> LocalApplicationCommand:
-    """The Host's own command for an owed Task of `kind`; only that kind's module is imported,
-    and the command it builds must own that kind."""
-    command: LocalApplicationCommand
-    if kind == WORKSPACE_PREPARATION_TASK_KIND:
-        from ..data_preparation.application import (  # lazy: this kind's recovery
-            WorkspacePreparationCommand,
-        )
-
-        command = WorkspacePreparationCommand(operations.preparation)
-    elif kind == FEATURE_BUILD_TASK_KIND:
-        from ..data_preparation.feature_research import (  # lazy: this kind's recovery
-            ResearchFeatureBuildCommand,
-        )
-
-        command = ResearchFeatureBuildCommand(operations.feature_builds)
-    elif kind == MODEL_TRAINING_INPUT_TASK_KIND:
-        from ..data_preparation.model_training import (  # lazy: this kind's recovery
-            ModelTrainingInputCommand,
-        )
-
-        command = ModelTrainingInputCommand(operations.model_training_inputs)
-    elif kind == RESEARCH_STRATEGY_TASK_KIND:
-        from ..data_preparation.research_strategy import (  # lazy: this kind's recovery
-            ResearchStrategyCommand,
-        )
-
-        command = ResearchStrategyCommand(operations.research_strategies)
-    elif kind == WORKSPACE_DATA_UPDATE_TASK_KIND:
-        from ..maintenance.data_update import (  # lazy: this kind's recovery
-            WorkspaceDataUpdateCommand,
-        )
-
-        command = _recovery_command(WorkspaceDataUpdateCommand, operations.data_update)
-    else:
-        from ..data_preparation.input_capture import (  # lazy: this kind's recovery
-            ResearchInputCaptureCommand,
-        )
-
-        command = ResearchInputCaptureCommand(operations.input_capture)
-    assert command.command_kind == kind  # task_kinds names the kind its command owns
-    return command
-
-
-def _portfolio_recovery(
-    operations: PortfolioResearchOperations, kind: str
-) -> LocalApplicationCommand:
-
-    from . import (  # lazy: only owed Portfolio work opens the family's recovery commands.
-        portfolio_operations,
-    )
-
-    return portfolio_operations.recovery_command(operations, kind)
-
-
-def _experiment_recovery(operations: PortfolioResearchOperations) -> LocalApplicationCommand:
-
-    # Only this recovery command needs its owner's adapter.
-    from .research_experiments import (  # lazy: on use
-        ResearchExperimentCommand,
-    )
-
-    return ResearchExperimentCommand(operations.experiments)
-
-
-def _sweep_recovery(operations: PortfolioResearchOperations) -> LocalApplicationCommand:
-
-    from .verification_sweep import (  # lazy: only this recovery command needs its owner's adapter.
-        StudyVerificationSweepCommand,
-    )
-
-    return StudyVerificationSweepCommand(operations.sweep)
-
-
-def _evidence_install_recovery(operations: PortfolioResearchOperations) -> LocalApplicationCommand:
-
-    # Only this recovery command needs its owner's adapter.
-    from .evidence_authority_setup import (  # lazy: on use
-        EvidenceInstallCommand,
-    )
-
-    return EvidenceInstallCommand(operations.evidence_install)
 
 
 @dataclass(slots=True)
@@ -1065,8 +964,15 @@ class LocalPortfolioWebSession:
             self._upgrading.join(timeout)
         return self.operations is not None
 
+    def _plugin_registry(self) -> PluginRegistry:
+        """Share one registry across early Evidence admission and full composition."""
+        if self.plugins is None:
+            from ..plugins.registry import PluginRegistry  # lazy: workspace startup
+
+            self.plugins = PluginRegistry(self.workspace)
+        return self.plugins
+
     def _compose(self) -> str:
-        from ..plugins.registry import PluginRegistry  # lazy: full Host only
         from .native_usage_reader import attach_native_usage  # lazy: full Host only
         from .operation_route_families import host_door  # lazy: full Host only
         from .portfolio_research_operations import (  # lazy: full Host only
@@ -1076,7 +982,7 @@ class LocalPortfolioWebSession:
 
         instance = self.host_instance
         assert instance is not None
-        self.plugins = PluginRegistry(self.workspace)
+        plugins = self._plugin_registry()
         session = WorkspaceApplicationSession.acquire(
             self.workspace, self.upgrade, host_instance=instance
         ).__enter__()
@@ -1231,7 +1137,7 @@ class LocalPortfolioWebSession:
             ),
             data_update_factory=open_data_update,
             timers=self._timers,
-            plugins=self.plugins,
+            plugins=plugins,
         )
         self.operations.start_file_scrub()
         # The activity observer is composed after every owner it reads and before the socket opens,
@@ -1386,7 +1292,9 @@ class LocalPortfolioWebSession:
             admit_evidence_review_workspace,
         )
 
-        admitted = admit_evidence_review_workspace(workspace=self.workspace, binding=binding)
+        admitted = admit_evidence_review_workspace(
+            workspace=self.workspace, binding=binding, plugins=self._plugin_registry()
+        )
         return EvidenceReviewAuthority(
             registry=admitted.registry,
             listing_authority=admitted.listing_authority,
@@ -1556,13 +1464,34 @@ class LocalPortfolioWebSession:
         if deadline is None:
             allowance = HOST_STOP_SECONDS if timeout is None else min(timeout, HOST_STOP_SECONDS)
             deadline = monotonic() + max(0.0, allowance)
+        settled = deadline - min(STOP_END_SECONDS, max(0.0, deadline - monotonic()) / 2)
         if (
             self.dispatcher is not None
-            and self.dispatcher._begin_drain(timeout=max(0.0, deadline - monotonic())) is None
-        ):
-            raise LocalWebSessionError("local_web_session.writer_still_live")
-        if not self._teardown(deadline=deadline):
-            raise LocalWebSessionError("local_web_session.writer_still_live")
+            and self.dispatcher._begin_drain(timeout=max(0.0, settled - monotonic())) is None
+        ) or not self._teardown(deadline=settled):
+            raise HostStopExpired(self._end_what_still_runs(deadline))
+
+    def _end_what_still_runs(self, deadline: float) -> str:
+        """A stop past its bound: end the Host's child tree and name what still runs.
+
+        The Tasks, their worker threads and the child processes are named, and the processes are
+        ended, so none outlives the stop. The lease stays held while the threads run: they end
+        with this process, which its serving owner ends (`served_process`).
+        """
+        tasks = None if self.dispatcher is None else self.dispatcher.finishing(timeout=0)
+        threads = sorted(
+            thread.name
+            for thread in threading.enumerate()
+            if thread.is_alive() and not thread.daemon and thread is not threading.main_thread()
+        )
+        try:
+            ended = f"ended child processes {spawn.end_served_children(deadline=deadline)}"
+        except child_process.TreeNotStopped as error:
+            ended = f"child processes not proved ended: {error}"
+        return (
+            "local_web_session.writer_still_live: "
+            f"tasks {'unread' if tasks is None else tasks}; threads {threads}; {ended}"
+        )
 
     def _teardown(self, *, deadline: float) -> bool:
         """Join work and requests before releasing the lease. True when complete."""
@@ -1580,6 +1509,7 @@ class LocalPortfolioWebSession:
         if self.operations is not None:
             self.operations.supervisor.stop()
             quiet = self.operations.stop_file_scrub(remaining()) and quiet
+            quiet = self.operations.stop_first_use_packs(remaining()) and quiet
         if self.operations is not None and (automation := self.operations._automation) is not None:
             quiet = automation.close(timeout=remaining()) and quiet
         if self._timers is not None:
@@ -1629,6 +1559,11 @@ class LocalPortfolioWebSession:
         if self._history:
             self._history = False
             release_history()
+        from alphalattice.interface.local_application import (  # lazy: the retrieval runtime
+            retrieval_environment,
+        )
+
+        retrieval_environment.release()  # the declared environment this Host read, if any
         if self.client_connection is not None:  # a Host serving only its upgrade published one
             remove_client_connection(self.client_connection)
             self.client_connection = None
@@ -1688,80 +1623,6 @@ class LocalPortfolioWebSession:
         )
         follow = "latest" if goal is None else f"goal:{goal.goal_id}"
         return self.web.launch_url + "#" + urlencode({"follow": follow})
-
-
-def runs_beside_others(task: TaskRecord) -> bool:
-    """Whether a Task may run beside others.
-
-    A Risk or Factor study writes only its own folder, and an Evidence install only its
-    package. An Alpha study runs beside a Risk study only (`runs_beside`): its fold metrics are
-    unscoped dot products over a fold's rows, long enough that the BLAS splits their sums by the
-    process's thread count, which another Task's one-thread scope would narrow mid-run. A
-    qualification reads the studies of its family, so it runs alone too.
-    """
-    if task.task_kind == EVIDENCE_INSTALL_TASK_KIND:
-        return True
-    from alphalattice.investment.alpha_research.experiments.authoring import (  # lazy: admission
-        ALPHA_EXPERIMENT_KIND,
-    )
-
-    plan = task.input.payload.get("plan") if task.task_kind == STUDY_TASK_KIND else None
-    return (
-        isinstance(plan, dict)
-        and plan.get("qualification_family") is None
-        and plan.get("program", {}).get("kind") != ALPHA_EXPERIMENT_KIND
-    )
-
-
-def runs_beside(
-    task: TaskRecord,
-    other: TaskRecord,
-    *,
-    returns_ready: Callable[[TaskRecord, TaskRecord], bool] | None = None,
-) -> bool:
-    """Whether two Tasks may run at once, including a reader of a Risk Task's proved returns.
-
-    A preparation shares its Risk producer's running place only once ``returns_ready`` reads
-    that exact writer's sealed reference: a queued or recovered preparation waits for it, since
-    the reference is the live attempt's and Task Control starts queued work again without the
-    original admission.
-
-    A Risk study computes in its own process (`risk_handoff.develop_risk_in_child`), so it opens
-    no thread scope in the Host. Two Alpha studies stay apart: one whose folds run in the Host
-    holds its numerical libraries at one thread there.
-    """
-    from alphalattice.investment.alpha_research.experiments.authoring import (  # lazy: admission
-        ALPHA_EXPERIMENT_KIND,
-    )
-
-    task_study, other_study = _study_kind(task), _study_kind(other)
-    for preparation, risk, kind in ((other, task, task_study), (task, other, other_study)):
-        if kind == RISK_EXPERIMENT_KIND and _reads_returns_of(preparation, risk):
-            return returns_ready is not None and returns_ready(preparation, risk)
-    return (runs_beside_others(task) and runs_beside_others(other)) or any(
-        {task_study, other_study} == {ALPHA_EXPERIMENT_KIND, risk}
-        for risk in (RISK_EXPERIMENT_KIND, RISK_RETURN_PREPARATION_KIND)
-    )
-
-
-def _reads_returns_of(preparation: TaskRecord, risk: TaskRecord) -> bool:
-    """Only a preparation admitted on this producer's returns may share its running place."""
-    if preparation.task_kind != RESEARCH_STRATEGY_TASK_KIND:
-        return False
-    plan = preparation.input.payload.get("plan")
-    if not isinstance(plan, dict) or plan.get("selected_book") is not None:
-        return False
-    request = plan.get("request")
-    return isinstance(request, dict) and request.get("risk_task_id") == str(risk.task_id)
-
-
-def _study_kind(task: TaskRecord) -> str | None:
-    """A study's kind, unless it is a qualification; None for any other Task."""
-    plan = task.input.payload.get("plan") if task.task_kind == STUDY_TASK_KIND else None
-    if not isinstance(plan, dict) or plan.get("qualification_family") is not None:
-        return None
-    kind = plan.get("program", {}).get("kind")
-    return kind if isinstance(kind, str) else None
 
 
 def build_evidence_review_application(
@@ -3066,4 +2927,6 @@ __all__ = [
     "build_evidence_review_application",
     "build_local_web_application",
     "read_workbench_portfolio",
+    "runs_beside",
+    "runs_beside_others",
 ]

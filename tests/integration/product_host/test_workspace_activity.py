@@ -74,6 +74,8 @@ from tests.portfolio_strategy_lab.host_requests import _json, _request
 from tests.portfolio_strategy_lab.local_web_support import _cli
 from tests.workspace_task_runner.task_control_support import task_log
 
+pytestmark = pytest.mark.usefixtures("native_host_services")
+
 UNKNOWN_ID = "01a1e448-0000-0000-0000-000000000000"  # an event id's shape no event has
 SHAPED_ID, OTHER_ID = UNKNOWN_ID.replace("0", "a"), UNKNOWN_ID.replace("0", "b")
 

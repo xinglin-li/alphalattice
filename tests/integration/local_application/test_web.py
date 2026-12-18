@@ -5,6 +5,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from alphalattice.control.product_host.composition.local_web_connection import workspace_web
 from alphalattice.control.product_host.composition.local_web_session import (
     build_local_web_application,
 )
@@ -14,9 +15,15 @@ TEST_SOURCE = "src/alphalattice/interface/local_application/web.py"
 
 
 @pytest.mark.proves("local_application.agent_otlp_keeps_host_authorization")
-def test_native_otlp_uses_the_same_loopback_authorization_before_decoding():
+def test_native_otlp_uses_the_same_loopback_authorization_before_decoding(tmp_path, monkeypatch):
     """Binary is admitted only for the named OTLP route, with every existing secret checked."""
-    application = web.LocalWebApplication(external_workspace_id="workspace-1")
+    from alphalattice.control.task_control.plugin_child import GuardedPlugin
+
+    def guarded_request(*_args, **_kwargs):
+        pytest.fail("Native OTLP started a guarded child for an admitted batch")
+
+    monkeypatch.setattr(GuardedPlugin, "guarded", guarded_request)
+    application = workspace_web(tmp_path / "project", None)
     application.allowed_hosts = frozenset({"127.0.0.1:12345"})
     received = []
 
@@ -29,7 +36,7 @@ def test_native_otlp_uses_the_same_loopback_authorization_before_decoding():
 
     headers = {
         "Host": "127.0.0.1:12345",
-        web.WORKSPACE_HEADER: "workspace-1",
+        web.WORKSPACE_HEADER: application.external_workspace_id,
         web.INSTANCE_HEADER: application.external_instance,
         web.CLIENT_HEADER: application.external_token,
         "Content-Type": "application/x-protobuf",
@@ -54,9 +61,17 @@ def test_native_otlp_uses_the_same_loopback_authorization_before_decoding():
                         {
                             "logRecords": [
                                 {
+                                    "eventName": "api_request",
                                     "body": {"stringValue": "PRIVATE_BODY"},
                                     "attributes": [
-                                        {"key": "session.id", "value": {"stringValue": "session-1"}}
+                                        {
+                                            "key": "session.id",
+                                            "value": {"stringValue": "session-1"},
+                                        },
+                                        {
+                                            "key": "service.name",
+                                            "value": {"stringValue": "claude-code"},
+                                        },
                                     ],
                                 }
                             ]
@@ -78,7 +93,8 @@ def test_native_otlp_uses_the_same_loopback_authorization_before_decoding():
     assert isinstance(admitted, web.AdmittedRequest)
     assert application.dispatch(admitted, payload).status == 200
     assert received[0]["session_id"] == "session-1" and "PRIVATE_BODY" not in json.dumps(received)
-    other = web.LocalWebApplication(external_workspace_id="workspace-2")
+    assert received[0]["name"] == "claude_code.api_request"
+    other = workspace_web(tmp_path / "other", None)
     other.allowed_hosts = application.allowed_hosts
     other.route("POST", "/v1/logs", mutates=True, external_client=True, otlp=("logs", "catalog-2"))(
         receive
@@ -88,7 +104,7 @@ def test_native_otlp_uses_the_same_loopback_authorization_before_decoding():
         target="/v1/logs",
         headers=headers
         | {
-            web.WORKSPACE_HEADER: "workspace-2",
+            web.WORKSPACE_HEADER: other.external_workspace_id,
             web.INSTANCE_HEADER: other.external_instance,
             web.CLIENT_HEADER: other.external_token,
             "Content-Type": "application/json",

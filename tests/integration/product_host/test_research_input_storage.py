@@ -36,6 +36,7 @@ from alphalattice.control.product_host.research_authoring.factor_inputs import (
     read_factor_bundle,
 )
 from alphalattice.control.product_host.storage.input_references import ResearchInputStorage
+from alphalattice.control.workspace_runtime.content_store import full_content_proof
 from alphalattice.foundation.data_layer import history
 from alphalattice.foundation.data_layer.log import uuid7
 from alphalattice.kernel.identity import blake3_digest, blake3_filename
@@ -536,12 +537,15 @@ def test_bundle_pool_alias_is_verified_as_one_object_and_still_refuses_tamper(
     assert pool.read_bytes() == saved
     assert read_factor_bundle(tmp_path, bundle.binding_hash) == bundle
     # The window through the bundle owner: the pool path replaced after the
-    # paths are open and grouped, before any byte is read.
+    # paths are open and grouped, before any byte is read. The restored pool is the file the
+    # earlier proof read, so only full proof reads its bytes again and opens the window
+    # (FileDigestTrust.identity, EV2).
     forged.write_bytes(b"database-X")
     replaced = []
     _counting_reads(monkeypatch, inject=lambda: replaced.append(_try_replace(forged, pool)))
     try:
-        result = read_factor_bundle(tmp_path, bundle.binding_hash)
+        with full_content_proof():
+            result = read_factor_bundle(tmp_path, bundle.binding_hash)
     except AuthoringError as error:
         assert replaced == [True]
         assert str(error) == "research_experiment.input_file_replaced_during_verification"

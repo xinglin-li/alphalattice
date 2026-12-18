@@ -1,0 +1,27 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "portfolio_strategy_lab.public_path",
+   "predecessor": "blake3:770ad28244317cc3453b045769e20c64b4e36b13504198fe616b06c9d241d7c7",
+   "successor": "blake3:c71901d5c1fe4fbd23b14e812b5f126c1876d60efdead11415dd57fd6caf9a1d",
+   "change": "Each day's book, review and outcome is logged as known: a forward record",
+   "reason": "Its source now records each published book, review and settled outcome in the log, or lists the published histories; every value it computes and stores is unchanged."
+  },
+  {
+   "role": "product_host.conditional_decision_advancement",
+   "predecessor": "blake3:de342a5177298d2cfb37297b4dee9741d46cce28d3b6b126f02f0e34090eead0",
+   "successor": "blake3:18b4c0b54577a75b4d24858e519de304b23a75d113fbf3fb2717cd6d98c3101f",
+   "change": "Each day's book, review and outcome is logged as known: a forward record",
+   "reason": "Its source now records each published book, review and settled outcome in the log, or lists the published histories; every value it computes and stores is unchanged."
+  },
+  {
+   "role": "product_host.portfolio_updates",
+   "predecessor": "blake3:768ad13a79aca0f6c3671ccadb10fe4ca94746f15bc6656a63136d0ea08534ae",
+   "successor": "blake3:21110c8b0e75ce3af62befdb34c0161e0d0da594327dc701f1ab5694551c5726",
+   "change": "Each day's book, review and outcome is logged as known: a forward record",
+   "reason": "Its source now records each published book, review and settled outcome in the log, or lists the published histories; every value it computes and stores is unchanged."
+  }
+ ]
+}

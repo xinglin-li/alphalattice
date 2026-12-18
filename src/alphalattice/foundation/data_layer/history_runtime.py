@@ -907,6 +907,20 @@ def kept_file_workspace(folder: Path) -> str | None:
     return str(rows[0][0]) if len(rows) == 1 else None
 
 
+def active_workspace_peers(workspace: Path) -> tuple[Path, ...]:
+    """Other active folders bound to this data root, available only to a registered workspace."""
+    folder = workspace_folder_key(workspace)
+    with _array_reader() as (_root, read):
+        rows = read(
+            "SELECT peer.folder FROM workspace peer WHERE peer.status = 'active'"
+            " AND peer.folder IS NOT NULL AND peer.folder != ?"
+            " AND EXISTS (SELECT 1 FROM workspace current"
+            " WHERE current.folder = ? AND current.status = 'active') ORDER BY peer.folder",
+            (folder, folder),
+        )
+    return tuple(Path(row[0]) for row in rows)
+
+
 def read_kept_file(workspace_id: str, name: str) -> bytes | None:
     """The workspace's kept file `name`, proved, or None when it is not kept."""
     import alphalattice.foundation.data_layer.kept_files as kept_files  # lazy: the array door
@@ -1206,6 +1220,34 @@ def read_experience(**filters: Any) -> dict[str, list[dict[str, Any]]] | None:
         return {"trials": trials, "notes": notes}
 
 
+def read_as_of(cutoff_us: int) -> dict[str, Any] | None:
+    """What the open Host's workspace knew, tried and decided by `cutoff_us`
+    (`reading.as_of`), a read's refusal by its own code; None if unavailable."""
+    with _held_log() as opened:
+        reading = _open.get("reading")
+        if opened is None or opened[1] is None or reading is None:
+            return None
+        log, workspace, _ = opened
+        log.flush()
+        found: dict[str, Any] = reading.read("as_of", workspace=workspace, cutoff_us=cutoff_us)
+        return found
+
+
+def read_forward_record(cutoff_us: int | None = None) -> dict[str, Any] | None:
+    """The open Host's workspace's forward record as known at `cutoff_us`, now when None
+    (`reading.forward_record`); None if unavailable."""
+    with _held_log() as opened:
+        reading = _open.get("reading")
+        if opened is None or opened[1] is None or reading is None:
+            return None
+        log, workspace, _ = opened
+        log.flush()
+        found: dict[str, Any] = reading.read(
+            "forward_record", workspace=workspace, cutoff_us=cutoff_us
+        )
+        return found
+
+
 @contextmanager
 def _held_log() -> Iterator[tuple[HostLog, str | None, Path] | None]:
     """Borrow the log under its guard, with the workspace and root for that lifetime."""
@@ -1354,22 +1396,39 @@ def record_new(
 
 def define(family: str, name: str, text: str, spec: Mapping[str, Any] | None = None) -> str | None:
     """Register a Host definition once and return its lineage, or None while recording defers."""
-    key = {"family": family, "name": name, "version": 1}
-    body = key | {"spec": dict(spec or {}), "status": "standard", "owner": "host", "text": text}
-    exists = "SELECT 1 FROM definition WHERE family = ? AND name = ? AND version = 1"
     with _once:
         if not recording():
             return None
-        with _open["log"].unit() as con:
-            if con.execute(exists, (family, name)).fetchone() is None:
-                record(
-                    "definition.registered",
-                    ("definition", f"{family}/{name}"),
-                    key,
-                    text=json.dumps(body, sort_keys=True),
-                    node="host",
-                )
-            return project.require_lineage(con, family, name)
+        log: HostLog = _open["log"]
+        with log.unit() as con:
+            return define_in(log, con, family, name, text, spec, workspace=_open["workspace"])
+
+
+def define_in(
+    log: HostLog,
+    con: sqlite3.Connection,
+    family: str,
+    name: str,
+    text: str,
+    spec: Mapping[str, Any] | None = None,
+    *,
+    workspace: str | None,
+) -> str:
+    """`define` in `log`'s unit `con`, recorded in `workspace`: version 1 of a Host definition
+    registered once, and its lineage."""
+    exists = "SELECT 1 FROM definition WHERE family = ? AND name = ? AND version = 1"
+    if con.execute(exists, (family, name)).fetchone() is None:
+        key = {"family": family, "name": name, "version": 1}
+        body = key | {"spec": dict(spec or {}), "status": "standard", "owner": "host", "text": text}
+        log.record(
+            "definition.registered",
+            ("definition", f"{family}/{name}"),
+            key,
+            text=json.dumps(body, sort_keys=True),
+            node="host",
+            workspace=workspace,
+        )
+    return project.require_lineage(con, family, name)
 
 
 def version(family: str, name: str) -> int | None:
@@ -1527,10 +1586,12 @@ def read_sql(*, statement: str) -> dict[str, Any] | None:
 def recall_experiences(
     *, query: str, workspace: str, cutoff_us: int, superseded: bool | None = False, limit: int = 5
 ) -> dict[str, Any] | None:
-    """The experiences most like `query` in `workspace` as known at `cutoff_us`
-    (`recall.recall`, one gen_ai.retrieval span), each hit with its text and, for each trial its
-    experience is on, that trial's class as known then (`read_experience_class`); None while the
-    history is not open."""
+    """The experiences in `workspace` as known at `cutoff_us` best by the memory score
+    (`recall.recall`, one gen_ai.retrieval span), each hit with its text, its score's recency and
+    importance, each cited fact that no longer stands then, and, for each trial its experience is
+    on, that trial's class as known then (`read_experience_class`); None while the history is not
+    open. With the retrieval models not installed the hits are ranked from the full-text half and
+    `vector_half` names the missing half; it is None when both halves ran."""
     with _lock:
         log, root = _open.get("log"), _open.get("root")
         if log is None or root is None or _open.get("reading") is None:
@@ -1538,7 +1599,7 @@ def recall_experiences(
     # Flushed after `_lock` is let go: a registry write holds the log's guard and then asks
     # `held()` for `_lock`, so flushing under `_lock` would take the two locks in the other order.
     log.flush()
-    found, trials = recall.recall(
+    found, missing = recall.recall(
         log,
         Path(root),
         query=query,
@@ -1548,19 +1609,24 @@ def recall_experiences(
         limit=limit,
     )
     classes: dict[str, dict[str, Any] | None] = {}
-    for named in dict.fromkeys(trial for held in trials.values() for trial in held):
+    for named in dict.fromkeys(trial for item in found for trial in item.trials):
         classes[named] = read_experience_class(trial=named, cutoff_us=cutoff_us)
     return {
-        "score_type": found.score_type,
+        "score_type": "MEMORY_SCORE",
+        "vector_half": None if missing is None else {"state": "NOT_INSTALLED", "detail": missing},
         "hits": [
             {
-                "experience_id": item.hit.source_id,
-                "version": int(item.hit.version),
-                "score": item.hit.score,
-                "text": item.text,
-                "classes": {trial: classes[trial] for trial in trials[item.hit.source_id]},
+                "experience_id": item.hit.hit.source_id,
+                "version": int(item.hit.hit.version),
+                "score": item.score,
+                "recency": item.recency,
+                "importance": item.importance,
+                "standing": "STALE" if item.stale else "CURRENT",
+                "stale": list(item.stale),
+                "text": item.hit.text,
+                "classes": {trial: classes[trial] for trial in item.trials},
             }
-            for item in found.hits
+            for item in found
         ],
     }
 

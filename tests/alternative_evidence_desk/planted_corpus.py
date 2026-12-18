@@ -7,6 +7,7 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from types import SimpleNamespace
 from uuid import uuid4
 
 import numpy as np
@@ -32,6 +33,7 @@ from alphalattice.evidence.alternative_evidence.runtime.service import (
     AlternativeEvidenceActorSubmission,
     AlternativeEvidenceDocumentIntelligenceRuntime,
 )
+from alphalattice.evidence.alternative_evidence.sources.acquisition import RecordedSourceRead
 from alphalattice.evidence.alternative_evidence.sources.recorded import RecordedEvidenceDocument
 from alphalattice.foundation.data_layer import encoders, history, recall
 from alphalattice.protocols.actor_execution import ActorKind
@@ -150,6 +152,8 @@ def review_store(folder: Path) -> Iterator[None]:
         patch.setattr(encoders, "Reranker", _FakeReranker)
         patch.setattr(model_store, "default_store_root", lambda: folder / "models")
         patch.setattr(model_store, "verify_directory", lambda _directory, _pack: None)
+        for pack in model_store.RETRIEVAL_STORE_PACKS:  # installed in shape; the stubs verify it
+            model_store.pack_directory(folder / "models", pack).mkdir(parents=True, exist_ok=True)
         opened = not history.recording()
         if opened:
             history.open_history(f"test-{uuid4().hex[:12]}", "test", folder)
@@ -226,10 +230,39 @@ def _recorded_document(
     )
 
 
+def recorded_fixture_source(workspace: Path) -> RecordedSourceRead:
+    """Admit inline fixture documents to the same guarded source as a sealed workspace."""
+    from alphalattice.capabilities.domain_contracts.identity import canonical_hash
+    from alphalattice.control.product_host.plugins.recorded_source import RecordedSourceAdmission
+    from alphalattice.control.product_host.plugins.registry import PluginRegistry
+    from alphalattice.control.workspace_runtime.verified_facts import VerifiedSourceManifest
+
+    admission = None
+    previous = None
+    plugins = None
+
+    def read(request, registry, documents, scope):
+        nonlocal admission, previous, plugins
+        if admission is None or documents is not previous:
+            identity = canonical_hash([document.model_dump(mode="json") for document in documents])
+            workspace.mkdir(parents=True, exist_ok=True)
+            held = VerifiedSourceManifest(
+                SimpleNamespace(documents=documents), "fixture-library", identity, identity
+            )
+            if plugins is None:
+                plugins = PluginRegistry(workspace)
+            admission = RecordedSourceAdmission(workspace, held, plugins)
+            previous = documents
+        return admission(request, registry, documents, scope)
+
+    return read
+
+
 def _runtime(tmp_path: Path) -> AlternativeEvidenceDocumentIntelligenceRuntime:
     return AlternativeEvidenceDocumentIntelligenceRuntime(
         artifact_root=tmp_path / "artifacts",
         workspace_root=tmp_path / "workspace",
+        read_recorded_source=recorded_fixture_source(tmp_path),
     )
 
 

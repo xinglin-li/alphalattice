@@ -14,10 +14,10 @@ from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
 from contextvars import copy_context
 from dataclasses import replace
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from functools import partial
 from pathlib import Path
-from threading import Timer
+from threading import Lock, Timer
 from types import SimpleNamespace
 from typing import Any
 from unittest.mock import patch
@@ -39,6 +39,9 @@ from alphalattice.control.product_host.composition import (
 from alphalattice.control.product_host.composition import goals as composition
 from alphalattice.control.product_host.composition import portfolio_result_context as context
 from alphalattice.control.product_host.composition.decision_advancement import SCHEMA
+from alphalattice.control.product_host.composition.evidence_review_application import (
+    ANSWER_CATEGORY,
+)
 from alphalattice.control.product_host.composition.evidence_review_bundles import (
     EvidenceReviewBundles,
 )
@@ -64,6 +67,9 @@ from alphalattice.control.product_host.publication.goals import GoalStore
 from alphalattice.control.task_control.contracts import TaskLifecycle
 from alphalattice.control.workspace_runtime.mutation_gate import WorkspaceMutationGate
 from alphalattice.control.workspace_runtime.verified_readbacks import VerifiedReadbacks
+from alphalattice.evidence.alternative_evidence.publication.artifacts import (
+    AlternativeEvidenceArtifactStore,
+)
 from alphalattice.foundation.data_layer import history as data_history
 from alphalattice.interface.local_application.activity import (
     ExternalActivityEventDocument,
@@ -90,12 +96,20 @@ from alphalattice.investment.portfolio_strategy_lab.application.decision_updates
 )
 from alphalattice.investment.risk_research.surfaces.returns import RiskReturnSurfaceError
 from alphalattice.kernel.identity import blake3_filename
+from alphalattice.protocols.actor_execution.answers import (
+    AgentAnswerRecord,
+    answer_digest,
+    answer_slot,
+    answer_view,
+)
 from alphalattice.protocols.research_authoring.contracts import AuthoringError
 from devtools.evaluation.committee import fact_findings, thread_findings
 from tests._support.committee_fixtures import committee_readback
 from tests._support.identity_fixtures import fixture_digest
 from tests.portfolio_strategy_lab.local_web_support import _manifest, _resolved, _Resolver
 from tests.portfolio_strategy_lab.node_runner import run_node
+
+pytestmark = pytest.mark.usefixtures("native_host_services")
 
 TASK = str(UUID(int=11))
 NOW = datetime(2026, 9, 9, 12, 0, tzinfo=UTC)
@@ -706,6 +720,28 @@ def test_a_small_floor_and_its_report_stay_exact_under_the_agenda_rule(
     at = now[0] + timedelta(minutes=41)
     assert committee.state(first, None, 0, at) == committee.state(second, None, 0, at)
     assert committee.commentary(first, at) == committee.commentary(second, at)
+    monkeypatch.setattr(
+        committee,
+        "held_adv20",
+        lambda formation, listings: (formation, dict.fromkeys(listings, 1.0)),
+    )
+    funded = committee.open_floor(
+        store,
+        UUID(int=7),
+        readback
+        | {
+            "task_id": str(UUID(int=14)),
+            "declared_capital_usd": 1_000_000.0,
+            "schedule": {"formation_session": NOW.date().isoformat()},
+        },
+        EVIDENCE,
+        **arguments,
+    )
+    assert funded.opened["session"] == ["claude-code", "s-1"]
+    assert any(
+        point["kind"] == "LIQUIDITY_ABOVE_PARTICIPATION"
+        for point in funded.opened["tension_points"]
+    )
     manifest = ResearchWorkspaceManifest.research_only("synthetic")
     configured = manifest.with_bindings(committee_agenda_limit=12)
     assert configured.manifest_hash == manifest.manifest_hash
@@ -1125,33 +1161,13 @@ def _assert_readme_routes(
         str(paths[2]),
         "alphalattice",
     )
-    pinned = [*uvx]
-    for index, path in zip((5, 7, 9), paths, strict=True):
-        pinned[index] = (launch_root / path).as_posix()
     tool = Path(sys.executable).parent / ("alphalattice.exe" if os.name == "nt" else "alphalattice")
-    launchers = tmp_path / "launcher fixtures"
-    launchers.mkdir()
-    adapter = launchers / "uvx_fixture.py"
-    adapter.write_text(
-        "import sys\n"
-        "from alphalattice.control.product_host.composition.entry import main\n"
-        f"assert tuple(sys.argv[1:{len(uvx)}]) == {tuple(pinned[1:])!r}\n"
-        f"del sys.argv[1:{len(uvx)}]\n"
-        "raise SystemExit(main())\n",
-        encoding="utf-8",
-    )
-    executable = launchers / "uvx"
-    executable.write_text(
-        f'#!/bin/sh\nexec {join([sys.executable, str(adapter)], "posix")} "$@"\n',
-        encoding="utf-8",
-        newline="\n",
-    )
-    executable.chmod(0o755)
+    stale = tmp_path / "older editable tool" / tool.name
+    stale.parent.mkdir()
+    stale.write_text("ModuleNotFoundError: No module named 'alphalattice'\n", encoding="utf-8")
+    stale.chmod(0o755)
     bash = "sh"
     if os.name == "nt":
-        (launchers / "uvx.cmd").write_text(
-            f'@"{sys.executable}" "{adapter}" %*\n', encoding="utf-8"
-        )
         git = spawn.run(
             ["git", "--exec-path"],
             capture_output=True,
@@ -1175,13 +1191,36 @@ def _assert_readme_routes(
         and name not in {"PYTHONPATH", "CLAUDE_CODE_SESSION_ID", "CODEX_THREAD_ID"}
     }
     environment.update(
-        PATH=os.pathsep.join((str(launchers), str(tool.parent), environment.get("PATH", ""))),
+        PATH=os.pathsep.join((str(stale.parent), environment.get("PATH", ""))),
         XDG_DATA_HOME=str(default_root),
         LOCALAPPDATA=str(default_root),
         CODEX_THREAD_ID=str(uuid4()),
     )
     received: list[tuple[str, str | None, str | None]] = []
     execute = PortfolioResearchOperations.execute
+    analysis = {
+        "operation": "EVIDENCE_ANALYSIS_SUBMIT",
+        "result_hash": fixture_digest("launcher analysis result"),
+        "task_id": TASK,
+        "analysis_context_hash": fixture_digest("launcher analysis context"),
+    }
+    artifacts = AlternativeEvidenceArtifactStore(tmp_path / "answers")
+
+    def fixture_analysis(request, *, accepted_bundle, **_fields):
+        """File the synthetic analysis result where the real receipt owner reads it."""
+        reference = accepted_bundle.record_hash
+        answer = AgentAnswerRecord(
+            bundle_key=reference,
+            number=1,
+            verdict="ACCEPTED",
+            corrections_used=0,
+            problems=(),
+            accepted_items=(),
+            answer_digest=answer_digest(request.analysis_answer),
+            record_hash=answer_slot(reference, 1),
+        )
+        artifacts.publish(ANSWER_CATEGORY, answer.record_hash, answer)
+        return {"disposition": "ADMITTED", "answer": answer_view(answer)}
 
     def record(operations, request, **kwargs):
         if request.operation in {"AGENT_ANSWER_SUBMIT", "COMMITTEE_SUBMIT"}:
@@ -1189,6 +1228,15 @@ def _assert_readme_routes(
             received.append(
                 (request.operation, getattr(caller, "goal_id", None), request.committee_key)
             )
+            if request.bundle_directory and Path(request.bundle_directory) == analyst_directory:
+                return review_operations.execute(
+                    preparation,
+                    request,
+                    caller="EXTERNAL_AUTOMATION",
+                    read_files=None,
+                    agent_run=None,
+                    accepted_bundle=None,
+                )
             return {"status": "ACCEPTED"}
         return execute(operations, request, **kwargs)
 
@@ -1204,28 +1252,28 @@ def _assert_readme_routes(
             role=role,
             directory=directory,
             bundle=compose_bundle(("# Bundle", *route), ()),
-            submission={},
+            submission=analysis if role == "ANALYST" else {},
         )
 
     monkeypatch.setattr(EvidenceReviewBundles, "prepare_agent_bundle", prepare_bundle)
-    records = {}
-
-    def keep(_category, slot, record):
-        assert records.setdefault(slot, record) == record
-
     preparation = SimpleNamespace(
         review=SimpleNamespace(
-            artifacts=SimpleNamespace(
-                publish=keep,
-                exists=lambda _, slot: slot in records,
-                load=lambda _, slot, _kind: records[slot],
-            )
+            artifacts=artifacts,
+            _answer_turns_lock=Lock(),
+            _answer_turns={},
         ),
-        dispatcher=SimpleNamespace(clock=lambda: now, admit_reader=lambda *args, **kwargs: None),
+        dispatcher=SimpleNamespace(
+            clock=lambda: now,
+            admit_reader=lambda *args, **kwargs: None,
+            release_reader=lambda _: None,
+        ),
         goals=SimpleNamespace(store=store),
+        roads=SimpleNamespace(holding=lambda _: None),
         workspace_session=SimpleNamespace(workspace=workspace),
+        _agent_run=lambda: None,
         _dated=lambda _: (readback, EVIDENCE),
         _file_floor=lambda *_: None,
+        _review_operation=fixture_analysis,
     )
     manifest = _manifest(f"qa-bundle-route-{uuid4().hex[:12]}").model_copy(
         update={"data_root": str(data_root.resolve())}
@@ -1237,6 +1285,7 @@ def _assert_readme_routes(
         resolver=_Resolver(_resolved()),
     )
     goal = str(UUID(int=7))
+    analyst_directory = tmp_path / "uvx ANALYST review bundle"
     cases = (
         ("uvx", "CRO", UUID(TASK), goal, "COMMITTEE_SUBMIT"),
         ("uvx", "ANALYST", None, goal, "AGENT_ANSWER_SUBMIT"),
@@ -1247,17 +1296,13 @@ def _assert_readme_routes(
     with data_history.own_root(data_root), host:
         for mode, role, task_id, goal_id, operation in cases:
             installed = (str(tool),) if mode == "pinned" else ("alphalattice",)
-            launch = (
-                tuple(pinned)
-                if mode == "uvx"
-                else ((tool.as_posix(),) if mode == "pinned" else installed)
-            )
+            launch = (tool.as_posix(),)
             monkeypatch.setattr(
                 project_layout,
                 "own_launch",
                 lambda captured=mode: uvx if captured == "uvx" else None,
             )
-            monkeypatch.setattr(project_layout, "tool_command", lambda captured=installed: captured)
+            monkeypatch.setattr(project_layout, "tool_command", lambda: (str(stale),))
             directory = tmp_path / f"{mode} {role} {'floor' if task_id else 'review'} bundle"
             request = Request(
                 operation="AGENT_BUNDLE_PREPARE",
@@ -1300,22 +1345,33 @@ def _assert_readme_routes(
                     assert current["files"][0]["text"].encode("utf-8") != held
             finally:
                 REQUEST_PROVENANCE.reset(scope)
-            (directory / "answer.json").write_text("{}", encoding="utf-8")
+            (directory / "answer.json").write_text('{"findings":[]}', encoding="utf-8")
             (directory / "message.yaml").write_text("kind: STANCE\ntext: Read.\n", encoding="utf-8")
             readme = current["files"][0]["text"]
             offered = re.search(r"`([^`]+ (?:bundle|committee) submit [^`]+)`", readme)
             assert offered is not None, role
             line = offered[1]
             assert "--data-root" not in line
-            card = role_cards / f"{committee.REVIEWERS[role]}.md"
-            render = native_setup._guidance_renderer(installed, "claude-code")
-            permissions = render(card.read_bytes(), card.relative_to(project).as_posix())
+            if task_id:
+                assert current["agent_type"] == "alphalattice_committee_cro"
+            else:
+                assert "agent_type" not in current
+            agent_type = current.get("agent_type", committee.REVIEWERS[role])
+            card = role_cards / f"{agent_type}.md"
+            relative = card.relative_to(project).as_posix()
+            render = native_setup._installed_command_renderer(installed, "claude-code")
+            roles = {relative: render(card.read_bytes(), relative)}
+            bundle_launch = native_setup.bundle_tool_command()
+            permissions = native_setup._project_role_tools(installed, (bundle_launch,), roles)[
+                bundle_launch
+            ][relative]
             frontmatter = permissions.decode("utf-8").split("---\n", 2)[1]
             tools = yaml.safe_load(frontmatter)["tools"]
             allowed = re.findall(r"Bash\(([^()]+):\*\)", tools)
             action = ("committee", "submit") if task_id else ("bundle", "submit")
             key = re.search(r"--key ([0-9a-f]{32})", line)
             expected = (operation, goal_id, key[1] if key else None)
+            assert shlex.split(line)[: len(launch) + 2] == [*launch, *action], (mode, role)
             commands = [[bash, "-c", line]]
             if os.name == "nt" and mode in {"uvx", "pinned"}:
                 script = base64.b64encode((line + "\nexit $LASTEXITCODE").encode("utf-16-le"))
@@ -1341,20 +1397,39 @@ def _assert_readme_routes(
                     creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
                 )
                 checked.append((result.returncode, result.stderr))
+                if directory == analyst_directory:
+                    receipt = json.loads(result.stdout)["data"]["receipt"]
+                    reference = current["bundle_reference"]
+                    assert (
+                        receipt["agent_role"],
+                        receipt["verdict"],
+                        receipt["answer_reference"],
+                    ) == ("ANALYST", "ACCEPTED", answer_slot(reference, 1))
             assert all(code == 0 for code, _ in checked), (mode, role, checked)
+            if directory == analyst_directory:
+                thread = committee.thread_of(store, committee.thread_id(reference))
+                assert thread is not None
+                accepted = [
+                    message for message in thread.messages if message["kind"] == "ACCEPTANCE"
+                ]
+                assert [message["answer_reference"] for message in accepted] == [
+                    receipt["answer_reference"]
+                ]
+                print(f"Keyed Analyst receipt ACCEPTED {receipt['answer_reference']}")
             assert received[-len(commands) :] == [expected] * len(commands)
             assert (key is not None) == (goal_id is not None)
-            assert shlex.split(line)[: len(launch) + 2] == [*launch, *action], (mode, role)
             projected = {
                 tuple(shlex.split(value))
                 for value in allowed
                 if value.endswith((" bundle submit", " committee submit", " committee wait"))
             }
-            actions = [("bundle", "submit")]
-            if role == "CRO":
-                actions.extend((("committee", "submit"), ("committee", "wait")))
+            actions = (
+                [("committee", "submit"), ("committee", "wait")]
+                if task_id
+                else [("bundle", "submit")]
+            )
             assert projected == {(*launch, *verb) for verb in actions}
-            assert join([*installed, "session", "unbind"], "posix") in allowed
+            assert (join([*installed, "session", "unbind"], "posix") in allowed) == (not task_id)
             if task_id:
                 wait = re.search(r"`([^`]+ committee wait [^`]+)`", readme)
                 assert wait is not None
@@ -1754,15 +1829,170 @@ _CALLER = "EXTERNAL_AUTOMATION"
 
 
 @pytest.mark.proves("product_host.a_roads_end_offers_its_goals_completion_whole")
+@pytest.mark.parametrize(
+    ("operation", "road_state", "inside"),
+    [
+        pytest.param("readback", "OPEN", False, id="held-readback"),
+        pytest.param("readback", None, False, id="unheld-readback"),
+        pytest.param("readback", "CANCELLED", False, id="ended-readback"),
+        pytest.param("readback", "REVIEW_PUBLISHED", False, id="published-readback"),
+        pytest.param("prepare", "OPEN", False, id="held-prepare"),
+        pytest.param("prepare", "OPEN", True, id="holders-own-prepare"),
+        pytest.param("prepare", None, False, id="unheld-prepare"),
+        pytest.param("prepare", "REVIEW_PUBLISHED", False, id="ended-prepare"),
+        pytest.param("export", "OPEN", False, id="open-road-export"),
+        pytest.param("export", "CANCELLED", False, id="cancelled-road-export"),
+        pytest.param("export", "REVIEW_PUBLISHED", False, id="published-road-export"),
+        pytest.param("export", None, False, id="no-road-export"),
+    ],
+)
+def test_the_update_follows_the_recorded_road(
+    readback: dict[str, Any],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    operation: str,
+    road_state: str | None,
+    inside: bool,
+) -> None:
+    """Replay the first-use update, preparation and export against its handoff and end."""
+    from alphalattice.control.product_host.composition.evidence_road import EVIDENCE_REVIEW
+    from alphalattice.control.product_host.composition.roads import RoadLedger
+    from alphalattice.foundation.data_layer import create_data_root
+    from alphalattice.foundation.data_layer.log import HostLog
+
+    store, _ = _floor(tmp_path, readback)
+    first = store.head(UUID(int=7))
+    assert first is not None
+    first = first.model_copy(
+        update={"declaration": first.declaration.model_copy(update={"kind": "FIRST_USE"})}
+    )
+    store.attribute(first.goal_id, {"operation": "RESEARCH_UPDATE_RUN", "task_id": TASK})
+    root = tmp_path / "road-log"
+    create_data_root(root)
+    with HostLog.open(root) as log:
+        ledger = RoadLedger("workspace", log=lambda: log)
+        road = None
+        if road_state is not None:
+            inputs = {"book_task_id": str(UUID(int=19))}
+            road = ledger.approve(EVIDENCE_REVIEW, inputs, caller=_CALLER, wake=None, requester={})
+            store.attribute(first.goal_id, {"review_road": road})
+            ledger.amended(road, {**inputs, "update_task_id": TASK})
+            if road_state == "REVIEW_PUBLISHED":
+                ledger.ended(road, "ENDED", {"status": "REVIEW_PUBLISHED"})
+            elif road_state is not None and road_state != "OPEN":
+                ledger.ended(road, road_state)
+        run = {"operation": "ROAD_RUN", "road_id": road}
+        app = SimpleNamespace(
+            roads=SimpleNamespace(ledger=ledger),
+            review=None,
+            dispatcher=SimpleNamespace(clock=lambda: NOW),
+            goals=SimpleNamespace(
+                store=store,
+                first_use=lambda: first,
+                attributed_goal=lambda _: None,
+                roads=lambda: ledger,
+            ),
+            _date_risk=lambda *_: {},
+        )
+
+        def completion_view(goal, caller, *, delivery_task):
+            hold = GoalApplication._review_completion_hold(app.goals, goal, delivery_task)
+            return None if hold else {"next_requests": {}}
+
+        app.goals.completion_view = completion_view
+        _assert_update_road_answer(operation, road_state, inside, app, readback, run, monkeypatch)
+
+
+def _assert_update_road_answer(
+    operation: str,
+    road_state: str | None,
+    inside: bool,
+    app: Any,
+    readback: dict[str, Any],
+    run: dict[str, Any],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Observe the Host's routing and completion at the delivery and acquisition seams."""
+    from alphalattice.control.product_host.composition import research_delivery
+    from alphalattice.control.product_host.composition.evidence_review_application import (
+        ReviewOutcome,
+    )
+    from alphalattice.control.product_host.composition.roads import ROAD_STEP, RoadStepContext
+
+    host = PortfolioResearchOperations
+    selector = readback["review_selector"]
+    if operation == "readback":
+        result = host._positions(app, dict(readback), "HUMAN")["next_requests"]
+        if road_state == "OPEN":
+            assert result == {"review": run}
+        else:
+            assert result["review"] == {"operation": "EVIDENCE_CRO", **selector}
+            assert result["evidence_preview"] == {"operation": "EVIDENCE_PREVIEW", **selector}
+        return
+    if operation == "prepare":
+        scope = ROAD_STEP.set(RoadStepContext(run["road_id"], None) if inside else None)
+        try:
+            if inside:
+                requests = host._positions(app, dict(readback), _CALLER)["next_requests"]
+                assert requests.get("evidence_preview") == {
+                    "operation": "EVIDENCE_PREVIEW",
+                    **selector,
+                }
+                selector = {key: requests["evidence_preview"][key] for key in selector}
+            app.review = SimpleNamespace(
+                refresh_evidence=lambda **_: ReviewOutcome("ADMITTED", "The source was admitted.")
+            )
+            result = review_operations.execute(
+                app,
+                Request(operation="EVIDENCE_PREPARE", **selector),
+                caller=_CALLER,
+                read_files=None,
+                agent_run=None,
+                accepted_bundle=None,
+            )
+        finally:
+            ROAD_STEP.reset(scope)
+        if road_state == "OPEN" and not inside:
+            assert result.get("status") == "REFUSED", result
+            assert result["failure_code"] == "road.update_held"
+            assert result["next_requests"] == {"holding_road": run}
+        else:
+            assert result["disposition"] == "ADMITTED"
+        return
+    app._file_floor = lambda *_: None
+    app._read_review_update = lambda *_: dict(readback)
+    app._positions = lambda body, **_: body
+    app.data_issues = SimpleNamespace(rule_decisions=lambda **_: {})
+    exported = {"status": "EXPORTED"}
+    monkeypatch.setattr(research_delivery, "export_update_delivery", lambda **_: exported)
+    request = Request(operation="EXPERIMENT_DELIVERY_EXPORT", **selector)
+    result = host._delivery_export(app, request, _CALLER)
+    if road_state == "REVIEW_PUBLISHED":
+        assert result["next_action"] == "COMPLETE_THE_FIRST_USE_GOAL"
+        assert result["next_requests"]["goal"]["goal_id"] == str(UUID(int=7))
+    else:
+        assert result == exported
+
+
+@pytest.mark.proves("product_host.a_roads_end_offers_its_goals_completion_whole")
 @pytest.mark.parametrize("enabled", [False, True])
 def test_the_daily_committee_is_the_persons_and_the_first_use_asks_it_once(
     tmp_path: Path, readback: dict[str, Any], enabled: bool
 ) -> None:
     """The first use asks at opening. Daily readback keeps the choice the person relayed."""
     from alphalattice.control.product_host.composition.committee_words import DAILY_ASK
+    from alphalattice.control.product_host.composition.roads import UpdateRoad
 
     store, now = _floor(tmp_path, readback)
     first = store.head(UUID(int=7))
+    assert first is not None
+    first = first.model_copy(
+        update={"declaration": first.declaration.model_copy(update={"kind": "FIRST_USE"})}
+    )
+    road_id = str(UUID(int=19))
+    roads = SimpleNamespace(
+        update_road=lambda *_args, **_keywords: UpdateRoad(road_id, "ENDED", "REVIEW_PUBLISHED")
+    )
     complete = {"operation": "GOAL_SUBMIT", "goal_id": str(first.goal_id), "goal_submission": {}}
     shown: list[tuple[str, str, str]] = []
 
@@ -1770,11 +2000,23 @@ def test_the_daily_committee_is_the_persons_and_the_first_use_asks_it_once(
         shown.append((request.operation, str(request.goal_id), caller))
         return {"next_requests": {"show": {}, "complete": complete}}
 
+    def completion_view(goal, caller, *, delivery_task):
+        hold = GoalApplication._review_completion_hold(goals, goal, delivery_task)
+        if hold:
+            return None
+        return goals.operate(Request(operation="GOAL_SHOW", goal_id=goal.goal_id), caller)
+
     goals = SimpleNamespace(
-        store=store, first_use=lambda: first, attributed_goal=lambda _: None, operate=operate
+        store=store,
+        first_use=lambda: first,
+        attributed_goal=lambda _: None,
+        operate=operate,
+        roads=lambda: roads,
+        completion_view=completion_view,
     )
-    assert committee.delivery_completed(goals, TASK, {}, _CALLER) == {}  # not its date
+    assert committee.delivery_completed(goals, TASK, {}, _CALLER) == {}
     store.attribute(first.goal_id, {"operation": "RESEARCH_UPDATE_RUN", "task_id": TASK})
+    store.attribute(first.goal_id, {"review_road": road_id})
     asked = committee.delivery_completed(goals, TASK, {"status": "EXPORTED"}, _CALLER)
     assert "ask_now" not in asked and "person_questions" not in asked
     from alphalattice.interface.local_application.goals import relayed_decision
@@ -1791,11 +2033,13 @@ def test_the_daily_committee_is_the_persons_and_the_first_use_asks_it_once(
         decision_hash=decision_hash(choice),
     )
     assert relayed_decision(choice, confirmation) == confirmation.decision_hash
-    # A lead once relayed its own paraphrase, and the relay could not be graded:
-    # a retyped question is refused by name, coded or not; the code carries the words
+    # A lead once relayed its own paraphrase, and the relay could not be graded: the code
+    # carries the registered words, and the Host keeps the paraphrase beside them as shown;
+    # without a code a retyped question is refused by name
     paraphrase = "Should each daily update also convene the committee and its report?"
-    with pytest.raises(ValueError, match=r"person_confirmation\.question_words_differ"):
-        relayed_decision(choice, confirmation.model_copy(update={"question": paraphrase}))
+    assert relayed_decision(choice, confirmation.model_copy(update={"question": paraphrase})) == (
+        confirmation.decision_hash
+    )
     with pytest.raises(
         ValueError, match=r"person_confirmation\.question_code_required:committee\.daily"
     ):
@@ -1836,6 +2080,7 @@ def test_the_daily_committee_is_the_persons_and_the_first_use_asks_it_once(
             file_floor=lambda: None,
             caller=caller,
             workspace=tmp_path,
+            first_use_ready=lambda: app.first_use_ready_to_complete(),
         )
 
     assert "human" in str(setting("EXTERNAL_AUTOMATION")["failure_code"])
@@ -1844,7 +2089,13 @@ def test_the_daily_committee_is_the_persons_and_the_first_use_asks_it_once(
     declared = {"title": "First use", "objective": "Positions.", "kind": "FIRST_USE"}
     declared["criteria"] = [{"criterion_id": "positions", "text": "The positions stand."}]
     app = GoalApplication(
-        store, lambda: now[0], lambda *_: {}, lambda _: now[0], {}.get, workspace=tmp_path
+        store,
+        lambda: now[0],
+        lambda *_: {},
+        lambda _: now[0],
+        {}.get,
+        workspace=tmp_path,
+        roads=lambda: roads,
     )
     opened = Request(operation="GOAL_OPEN", goal_declaration=declared, change_reason="Said")
     opening = app.operate(opened, "EXTERNAL_AUTOMATION")
@@ -1852,6 +2103,9 @@ def test_the_daily_committee_is_the_persons_and_the_first_use_asks_it_once(
     assert [q["words"] for q in opening["person_questions"] if q["code"] == "committee.daily"] == [
         DAILY_ASK
     ]
+    before_review = setting("HUMAN")
+    assert "goal" not in before_review["next_requests"]
+    store.attribute(UUID(goal_id), {"review_road": road_id})
     answered = setting("HUMAN")
     assert answered["committee_daily"] == ("ON" if enabled else "OFF")
     assert answered["next_action"] == "COMPLETE_THE_FIRST_USE_GOAL"
@@ -1917,6 +2171,92 @@ def test_the_daily_committee_is_the_persons_and_the_first_use_asks_it_once(
     assert reads.analyst_reads_answer(tmp_path, 2)["analyst_reads"] == "UNANSWERED"  # not its own
 
 
+_FIRST_USE_ANSWER = {"mode": "SUBAGENTS", "answered_for": 4, "estimated_minutes": 2}
+_STANDING = "The person's standing choice, given "
+
+
+@pytest.mark.proves("product_host.analyst_reads_stand_for_the_workspace")
+@pytest.mark.parametrize(
+    ("before", "bundles", "size", "changes", "reads", "standing"),
+    [
+        ("first-use", 3, 400_000, None, "SUBAGENTS", "in first use: fresh Analyst subagents"),
+        ("first-use", 5, 400_000, ["bundle count"], "SUBAGENTS", "in first use"),
+        ("first-use", 3, 800_000, ["estimated reading time"], "SUBAGENTS", "in first use"),
+        ("first-use", 3, None, ["estimated reading time"], "SUBAGENTS", "in first use"),
+        ("renewed", 5, 400_000, None, "SUBAGENTS", "for an earlier review: fresh Analyst"),
+        ("withdrawn", 2, 100_000, None, "IN_SESSION", "as the workspace setting: the lead"),
+        ("sealed-before", 3, 400_000, ["review"], "SUBAGENTS", None),
+        ("sealed-own-review", 3, 400_000, None, "SUBAGENTS", None),
+        ("sealed-in-session-before", 3, 100_000, ["review"], "IN_SESSION", None),
+        ("sealed-in-session-own-review", 3, 100_000, None, "IN_SESSION", None),
+    ],
+    ids=[
+        "within-limits",
+        "past-bundle-count",
+        "past-reading-time",
+        "unmeasured",
+        "renewed-past-a-limit",
+        "withdrawn",
+        "sealed-before",
+        "sealed-own-review",
+        "sealed-in-session-before",
+        "sealed-in-session-own-review",
+    ],
+)
+def test_a_later_review_reads_the_standing_analyst_answer_within_its_limits(
+    tmp_path: Path,
+    before: str,
+    bundles: int,
+    size: int | None,
+    changes: list[str] | None,
+    reads: str,
+    standing: str | None,
+) -> None:
+    """A standing Analyst-read answer covers a later review within its measured limits, and
+    past one it asks once, naming it."""
+    from alphalattice.control.product_host.composition import evidence_review_bundles as kept
+    from alphalattice.interface.local_application.questions import AnalystReadLimit
+
+    opening, daily = f"first-use:{UUID(int=5)}", str(tmp_path / "daily-review")
+    own = f"bundles:{committee.bundle_slot(daily)}"
+    if before.startswith("sealed"):  # the earlier format: answered for one review, no standing
+        sealed = {"schema": "review-analyst-reads", "version": 1, "relayed_by": "c:s-1"}
+        earlier = before in {"sealed-before", "sealed-in-session-before"}
+        sealed |= _FIRST_USE_ANSWER | {"review": opening if earlier else own}
+        if "in-session" in before:
+            sealed["mode"] = "IN_SESSION"
+        sealed["review_answers"] = {sealed["review"]: dict(sealed)}
+        (tmp_path / kept.ANALYST_READS_PATH).parent.mkdir(parents=True)
+        (tmp_path / kept.ANALYST_READS_PATH).write_text(json.dumps(sealed), encoding="utf-8")
+    else:
+        question = {"analyst_review": opening, "analyst_reads_bundles": 4}
+        question |= {"analyst_reads_estimated_minutes": 2, "analyst_reads_standing": True}
+        limit = AnalystReadLimit.from_question(question)  # as the first-use question issues it
+        kept.set_analyst_reads(tmp_path, mode="SUBAGENTS", bundles=4, relayed_by="c", issued=limit)
+    if before == "renewed":  # the person says yes to a renewal past the bundle count
+        renewal = kept.analyst_reads_answer(
+            tmp_path, 5, bundle_bytes=400_000, bundle_directory=str(tmp_path / "earlier")
+        )["person_questions"][0]
+        assert renewal["analyst_reads_standing"] is True, renewal
+        assert "stands for later reviews" in renewal["words"], renewal["words"]
+        issued = AnalystReadLimit.from_question(renewal)
+        kept.set_analyst_reads(tmp_path, mode="SUBAGENTS", bundles=5, relayed_by="c", issued=issued)
+    if before == "withdrawn":  # the person turns it through its setting
+        kept.set_analyst_reads(tmp_path, mode="IN_SESSION", bundles=2, relayed_by="c:s-1")
+    answer = kept.analyst_reads_answer(tmp_path, bundles, bundle_bytes=size, bundle_directory=daily)
+    assert answer["analyst_reads"] == reads, answer
+    if changes is None:
+        assert "ask_now" not in answer and "person_questions" not in answer, answer
+    else:
+        (asked,) = answer["person_questions"]  # once, naming the limit the offer passes
+        assert asked["analyst_reads_changes"] == changes, asked
+        assert not kept.analyst_question_covered(tmp_path, asked)  # the folder's read asks it
+    if standing is None:  # an answer for one review is no standing choice
+        assert "standing_choice" not in answer, answer
+    else:
+        assert answer["standing_choice"].startswith(_STANDING + standing), answer
+
+
 def test_a_silent_member_reads_not_addressed_when_the_time_boxes_end(
     tmp_path: Path, readback: dict[str, Any], monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -1941,6 +2281,7 @@ def test_a_silent_member_reads_not_addressed_when_the_time_boxes_end(
 
     first: list[Any] = [None]  # the workspace's first-use goal, once one is opened
     has_open_goal = True
+    completion = {"operation": "GOAL_SUBMIT", "goal_submission": {"outcome": None}}
 
     def offered(read: dict[str, Any], kind: str = ADVANCEMENT_TASK_KIND) -> dict[str, Any]:
         review: dict[str, Any] = {"state": "REVIEW_PUBLISHED", "next_requests": {}}
@@ -1951,6 +2292,7 @@ def test_a_silent_member_reads_not_addressed_when_the_time_boxes_end(
                 clock=lambda: now[0],
                 first_use=lambda: first[0],
                 attributed_goal=lambda _: store.head(UUID(int=7)) if has_open_goal else None,
+                operate=lambda *_: {"next_requests": {"complete": completion}},
             ),
             workspace_session=SimpleNamespace(task_control_registry=tasks, workspace=tmp_path),
         )
@@ -1993,6 +2335,10 @@ def test_a_silent_member_reads_not_addressed_when_the_time_boxes_end(
     # and each offers the Session's open goal's completion, as the first use's last answer does.
     read = {"operation": "GOAL_SHOW", "goal_id": str(UUID(int=7))}
     assert viewed["next_requests"]["goal"] == read
+    # regression (a lead's Daily): the PM's view offers the goal's completion whole, so the lead
+    # fills it through a file instead of reading the goal and rebuilding the request.
+    assert viewed["next_requests"]["complete"] == completion
+    assert committee.COMPLETE_HERE in viewed["detail"]
     has_open_goal = False
     without_goal = offered(other)
     assert without_goal["next_action"] == "GIVE_THE_PM_VIEW"
@@ -2067,6 +2413,7 @@ def test_only_the_leads_superseded_refusal_is_offered_its_published_committee(
             clock=lambda: NOW,
             first_use=lambda: None,
             attributed_goal=lambda _: open_goal[0],
+            operate=lambda *_: {"next_requests": {}},  # the goal's read, offering no completion
         ),
         workspace_session=SimpleNamespace(task_control_registry=tasks, workspace=tmp_path),
     )
@@ -2211,7 +2558,7 @@ def test_a_floor_message_is_a_goal_conversation_row_for_its_member(
         "native_session_id": "s-1",
         "stage": "CLOSED",
         "verdict": body["verdict"],
-        "specialists": ["alphalattice_alpha", "alphalattice_risk", "alphalattice_cro"],
+        "specialists": ["alphalattice_alpha", "alphalattice_risk", "alphalattice_committee_cro"],
     }
     assert set(blind) == set(committee.context(floor, now[0]))
     fixture = tmp_path / "committee-reader.json"
@@ -2263,7 +2610,18 @@ def test_a_roles_bundle_carries_its_view_of_a_dates_positions(
     assert "general subagent" not in way[-1].lower()
     assert committee.route("CRO", None, NOW, workspace=tmp_path) is None
     directory = Path("bundle with spaces 文")
-    for role in committee.ROLES[1:]:
+    from alphalattice.interface.local_application import native_setup
+
+    project = Path(__file__).resolve().parents[3]
+    agents = {
+        "ALPHA": "alphalattice_alpha",
+        "RISK": "alphalattice_risk",
+        "CRO": "alphalattice_committee_cro",
+    }
+    assert committee.context(floor, NOW)["specialists"] == list(agents.values())
+    for role, agent in agents.items():
+        for host in ("codex", "claude-code"):
+            assert committee.bundle_agent_type(role) == agent in native_setup._roles(host, project)
         offered = committee.route(role, floor, NOW, str(directory), workspace=tmp_path)
         assert offered is not None
         command = re.search(r"`([^`]+ committee submit [^`]+)`", offered[1])
@@ -2273,6 +2631,11 @@ def test_a_roles_bundle_carries_its_view_of_a_dates_positions(
             (directory.absolute() / "message.yaml").as_posix(),
         ]
         assert "<message.yaml>" not in offered[1]
+    with pytest.raises(ValueError, match=r"^agent_bundle.role_unknown:UNREGISTERED$"):
+        committee.bundle_agent_type("UNREGISTERED")
+    with pytest.raises(ValueError, match=r"^agent_bundle.role_unknown$"):
+        Request(operation="AGENT_BUNDLE_PREPARE", agent_role="UNREGISTERED", task_id=UUID(TASK))
+
     exited = [{**h, "weight": 0.0} for h in floor.opened["holdings"]]
     emptied = replace(floor, opened={**floor.opened, "holdings": exited})
     assert any(
@@ -2331,6 +2694,7 @@ def test_a_roles_bundle_carries_its_view_of_a_dates_positions(
     )
     host = PortfolioResearchOperations
     app._dated = partial(host._dated, app)
+    app._entry_night = partial(pytest.fail, "a bundle prepare reads no entered night")
     app._advancement_readback = partial(host._advancement_readback, app)
     app._research_update_way = partial(host._research_update_way, app)
     app._read_review_update = partial(host._read_review_update, app)
@@ -2548,7 +2912,8 @@ def test_a_dates_delivery_carries_the_closed_floor_as_its_commentary(
         setattr(app, name, partial(getattr(host, name), app))
     names = (publication.get("publication_hash"), publication["content_hash"])
     assert names[0] == request.update_publication_hash and names[1] != names[0]
-    with patch.object(committee, "delivery_completed", lambda _g, _t, answer, _c: answer):
+    app.roads = SimpleNamespace(ledger=None)
+    with patch.object(committee, "delivery_completed", lambda _g, _t, answer, _c, **_: answer):
         exports = [
             host._delivery_export(app, replace(request, update_publication_hash=name), "HUMAN")
             for name in names
@@ -2591,6 +2956,47 @@ def test_a_dates_delivery_carries_the_closed_floor_as_its_commentary(
         "basis": request.position_basis,
         **facts,
     }
+
+    # The four figures in Luna's delivered review, with the read weight smaller
+    # than the weight read or checked. Only the chosen publication is replayed.
+    coverage = {
+        "reviewed_ending_weight_coverage": 0.60860,
+        "nothing_filed_ending_weight_coverage": 0.38266,
+        "unreached_ending_weight_coverage": 0.00874,
+        "nothing_filed_window_days": 30,
+    }
+    review_hash = "c" * 64
+    review_export = {
+        "claim": "An exact historical review.",
+        "review": {
+            "publication": {"publication_hash": review_hash},
+            "dossier": {"coverage": coverage},
+            "recommendation": {"route": "PROCEED", "review_state": "PARTIAL"},
+            "receipt": {"actor_submission": {}},
+        },
+    }
+    app.review = object()
+    with (
+        patch.object(EvidenceReviewDelivery, "export_review", return_value=review_export) as replay,
+        patch.object(
+            EvidenceReviewDelivery,
+            "review_standing",
+            return_value={"status": "REVIEWED", "review_publication_hash": review_hash},
+        ),
+        patch.object(committee, "delivery_completed", lambda _g, _t, answer, _c, **_: answer),
+    ):
+        report = host._delivery_export(
+            app, replace(request, review_publication_hash=review_hash), "HUMAN"
+        )
+    assert replay.call_args.args[1] == review_hash
+    assert "review_coverage" in report["summary"]
+    reported = report["summary"]["review_coverage"]
+    assert {name: (part["label"], part["value"]) for name, part in reported.items()} == {
+        "reviewed_ending_weight": ("Filings reviewed (ending weight)", "60.860%"),
+        "accounted_ending_weight": ("Read or checked (ending weight)", "99.126%"),
+    }
+    for part in reported.values():
+        assert f"<dt>{part['label']}</dt><dd>{part['value']}</dd>" in report["html"]
     assert delivered["selection"] == {
         "operation": "EXPERIMENT_DELIVERY_EXPORT",
         **readback["review_selector"],
@@ -2598,6 +3004,97 @@ def test_a_dates_delivery_carries_the_closed_floor_as_its_commentary(
     assert (
         worded(said[0]["attribution_word"]).format(outcome=worded("Proceed")) in delivered["html"]
     )
+
+
+_NIGHT_HELD = [
+    {"alias": "H1", "name": "ONE", "listing_id": "a", "weight": 0.5},
+    {"alias": "H2", "name": "TWO", "listing_id": "b", "weight": 0.3},
+    {"alias": "H3", "name": "OUT", "listing_id": "c", "weight": 0.0},
+]
+
+
+_BOTH_FLAT = "H1 ONE +0.000% (+0.00%), H2 TWO +0.000% (+0.00%); not measured: none."
+_DELAY_CASES = {
+    "a-gap": (
+        {"a": (100.0, 80.0), "b": (100.0, 101.0)},
+        (),
+        "moved the entered book -9.700% over 2 names; largest H1 ONE -10.000% (-20.00%), "
+        "H2 TWO +0.300% (+1.00%); not measured: none.",
+    ),
+    "no-gap": ({"a": (100.0, 100.0), "b": (50.0, 50.0)}, (), "+0.000% over 2 names; largest "),
+    "a-name-without-an-outcome": (
+        {"a": (100.0, 102.0), "b": (100.0, None)},
+        (),
+        "moved the entered book +1.000% over 1 names; largest H1 ONE +1.000% (+2.00%); "
+        "not measured: H2.",
+    ),
+    "a-dividend-in-the-night": (
+        {"a": (100.0, 98.0), "b": (100.0, 100.0)},
+        (("a", "CASH_DIVIDEND", None, 2.0),),
+        _BOTH_FLAT,
+    ),
+    "a-split-in-the-night": (
+        {"a": (100.0, 50.0), "b": (100.0, 100.0)},
+        (("a", "SPLIT", 2.0, None),),
+        _BOTH_FLAT,
+    ),
+    "another-action-in-the-night": (
+        {"a": (100.0, 100.0), "b": (100.0, 60.0)},
+        (("b", "SPIN_OFF", None, None),),
+        "not measured: H2.",
+    ),
+    "no-name-measured": (
+        {"a": (100.0, None), "b": (100.0, None)},
+        (),
+        "is measured for no entered name; not measured: H1, H2.",
+    ),
+    "no-snapshot": (None, (), "is measured for no entered name; not measured: H1, H2."),
+}
+
+
+def _sealed_night(prices, actions):
+    """A stand-in for the update's sealed observations: a formation close and an entry open."""
+    formation, entry = date(2026, 12, 4), date(2026, 12, 7)
+    bars = [
+        SimpleNamespace(session_date=day, listing_id=listing, open=price, close=price)
+        for listing, (close, opened) in prices.items()
+        for day, price in ((formation, close), (entry, opened))
+        if price is not None
+    ]
+    events = [
+        SimpleNamespace(
+            listing_id=listing,
+            effective_date=entry,
+            action_kind=kind,
+            new_shares_per_old_share=ratio,
+            cash_amount=cash,
+        )
+        for listing, kind, ratio, cash in actions
+    ]
+    return SimpleNamespace(ordered_listing_ids=tuple(prices), bars=bars, actions=events)
+
+
+@pytest.mark.proves("product_host.the_pm_reads_the_books_delay_from_close_to_open")
+@pytest.mark.parametrize("case", tuple(_DELAY_CASES), ids=tuple(_DELAY_CASES))
+def test_the_pm_reads_the_books_delay_from_close_to_open(case: str) -> None:
+    """The PM reads the entered book's delay from its sealed observations, naming each unmeasured
+    name, never a zero."""
+    prices, actions, expected = _DELAY_CASES[case]
+    schedule = {"formation_session": "2026-12-04", "entry_session": "2026-12-07"}
+    weights = {"a": 0.5, "b": 0.3, "c": 0.0}
+    sealed = None if prices is None else _sealed_night(prices, actions)
+    night = committee_materials.entry_night(sealed, schedule, weights)
+    ((key, values),) = committee_materials._delay(night, _NIGHT_HELD)
+    text = committee_materials._FACTS[key][2].format(**values)
+    assert committee_materials._FACTS[key][0] == "PM.change"
+    assert key == ("delay_unmeasured" if "measured for no" in expected else "delay")
+    assert expected in text, text
+    assert text.startswith("Delay, one part of implementation shortfall: the 2026-12-04 close")
+    other = "Its other parts, trading cost and the value of missed trades, are not measured."
+    assert text.endswith(other)
+    ((absent, words),) = committee_materials._delay(None, _NIGHT_HELD)
+    assert committee_materials._FACTS[absent][2].format(**words).endswith(other)
+    assert fact_findings([{"alias": key, "text": text}]) == []
 
 
 def test_each_committee_fact_holds_to_its_own_data() -> None:
@@ -2626,3 +3123,119 @@ def test_each_committee_fact_holds_to_its_own_data() -> None:
     shown = [(k, v) for k, v in [*said.items(), *coverage.items()] if v]
     facts = [{"alias": k, "text": committee_materials._FACTS[k][2].format(**v)} for k, v in shown]
     assert fact_findings(facts) == []
+
+    from alphalattice.investment.portfolio_strategy_lab.reporting.liquidity import liquidity_read
+
+    view = liquidity_read(100.0, date(2026, 12, 3), {"a": 100.0}, _NIGHT_HELD)
+    aired = committee_materials.facts({"liquidity": view}, {}, _NIGHT_HELD)
+    original = committee_materials.facts({}, {}, _NIGHT_HELD)
+    for seen, absent in zip(aired, original, strict=True):
+        if absent["question"] == "RISK.liquidity":
+            assert absent["text"] == "Not available: position against ADV needs a declared capital."
+            assert "H1 ONE 2.5" in seen["text"] and "ADV20 unavailable: H2 TWO." in seen["text"]
+        else:
+            assert seen == absent
+
+
+@pytest.mark.proves("product_host.the_alpha_strength_reads_its_books_study")
+@pytest.mark.parametrize(
+    ("folds", "says"),
+    [
+        ((0.05, 0.02, 0.03), ["mean rank IC +0.040, ICIR +0.500", "positive in 3: +0.050, +0.020"]),
+        ((0.09, -0.02, 0.05), ["positive in 2", "Weak evidence: walk-forward folds 2 reverse"]),
+        (None, []),  # an installed book: no study, the strength facts unchanged
+        ((), ["Not available: the book's study cannot be read: study 00000000"]),
+    ],
+    ids=["agreeing", "reversing", "no-study", "unreadable"],
+)
+def test_the_alpha_strength_reads_the_books_study_or_names_why_not(
+    monkeypatch: pytest.MonkeyPatch, folds: Any, says: list[str]
+) -> None:
+    """From the publication's own checkpoint to the facts: its study's mean rank IC, folds and
+    out-of-sample R2 as its owner reads them; a reversing fold named weak; no study leaves the
+    installed book's facts as they were; an unreadable record is named."""
+
+    def value(number: float | None) -> SimpleNamespace:
+        return SimpleNamespace(value=number)
+
+    def report(_task: UUID, candidate: str, _program: str) -> Any:  # the Alpha owner's read
+        if not folds:
+            raise AuthoringError("alpha_research.development_receipt_report_unavailable")
+        metrics = SimpleNamespace(
+            rank_ic_mean=value(0.04),
+            icir=value(0.5),
+            zero_relative_oos_r2=value(None),
+            fold_metrics=[SimpleNamespace(rank_ic=value(v)) for v in folds],
+        )
+        return SimpleNamespace(candidate_id=candidate, metrics=metrics)
+
+    owners = SimpleNamespace(experiments=SimpleNamespace(candidate_report=report))
+    selects = folds is not None
+    book = (str(UUID(int=7)), "p", "alpha-candidate-0123456789abcdef")
+    added = _study_strength(_studied(monkeypatch, owners, *book, selects=selects))
+    assert all(said in added for said in says), added
+    assert ("pooled out-of-sample R2 not available" in added) == bool(folds)
+
+
+@pytest.mark.proves("product_host.the_alpha_strength_reads_its_books_study")
+def test_the_alpha_strength_reads_a_sealed_study_by_its_books_own_task_and_program(
+    sampled_alpha_case: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A real completed Alpha study, resolved on a live Host by the Task and Program the book's
+    checkpoint names: the facts show its recorded rank IC and pooled out-of-sample R2, and the
+    same Task under another Program reads as an absence by the owner's mismatch."""
+    from tests.researcher_methodology_surface.factor_web_support import _session
+
+    case, sampled = sampled_alpha_case
+    recorded = sampled["report"]["result"]["candidates"][0]
+    program = sampled["report"]["program"]["program_hash"]
+    with _session(case[0]) as live:
+        book = (sampled["task_id"], program, recorded["candidate_id"])
+        study = _studied(monkeypatch, live.operations, *book)
+        other = _studied(monkeypatch, live.operations, book[0], "b" * 64, book[2])
+    assert other["unread"].endswith("research_experiment.publication_evidence_mismatch")
+    added, shown = _study_strength(study), committee_materials._shown
+    assert f"mean rank IC {shown(recorded['mean_rank_ic'])}" in added, added
+    assert f"pooled out-of-sample R2 {shown(recorded['pooled_oos_r2'])}" in added, added
+
+
+def _studied(
+    monkeypatch: pytest.MonkeyPatch,
+    owners: Any,
+    task: str,
+    program: str,
+    candidate: str,
+    *,
+    selects: bool = True,
+) -> Any:
+    """``_study`` on a publication whose sealed checkpoint selects ``task`` for ``program``."""
+    from alphalattice.control.product_host.composition.portfolio_operations_installs import (
+        PortfolioOperationsInstalls,
+    )
+
+    chosen = SimpleNamespace(candidate_id=candidate)
+    selected = SimpleNamespace(
+        alpha_task_id=UUID(task), alpha_program_hash=program, selection=chosen
+    )
+    checkpoint = SimpleNamespace(selected_book=selected if selects else None)
+    read = {"sealed-checkpoint": checkpoint}.__getitem__
+    store = SimpleNamespace(load_decision_checkpoint=read)
+    live = not isinstance(owners, SimpleNamespace)  # a live Host builds its owner on first use
+    name = "_research_updates" if live else "research_updates"
+    updates = SimpleNamespace(updates=SimpleNamespace(store=store))
+    monkeypatch.setattr(owners, name, updates, raising=live)
+    published = {"publication": {"checkpoint_hash": "sealed-checkpoint"}}
+    return PortfolioOperationsInstalls._study(owners, published)
+
+
+def _study_strength(study: Any) -> str:
+    """The ALPHA strength facts a study adds, the installed book's own kept after them."""
+
+    def strength(readback: dict[str, Any]) -> list[str]:
+        facts = committee_materials.facts(readback, {}, [])
+        assert fact_findings(facts) == []
+        return [f["text"] for f in facts if f["question"] == "ALPHA.strength"]
+
+    read, installed = strength({"study": study}), strength({})
+    assert read[len(read) - len(installed) :] == installed  # the installed book's, kept
+    return " ".join(read[: len(read) - len(installed)])

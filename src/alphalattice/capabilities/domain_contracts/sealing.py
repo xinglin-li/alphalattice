@@ -12,6 +12,8 @@ import json
 from collections.abc import Callable, Collection, Iterator, Mapping
 from contextlib import contextmanager
 from contextvars import ContextVar
+from dataclasses import is_dataclass
+from operator import is_
 from typing import Any, cast
 
 from alphalattice.capabilities.domain_contracts.bounded_memo import (
@@ -33,7 +35,8 @@ _FILE_MODEL_SEAL: ContextVar[tuple[type, str, str] | None] = ContextVar(
 
 @contextmanager
 def proved_file_model_seal(model: type, field: str, identity: str) -> Iterator[None]:
-    """Carry the exact model seal proved for the bytes the store just read."""
+    """Carry the exact model seal proved for the bytes the store just read, or for the payload
+    the sealer just hashed."""
     token = _FILE_MODEL_SEAL.set((model, field, identity))
     try:
         yield
@@ -104,12 +107,56 @@ def seal_scoped_model[M](
     *,
     field: str,
     digest: Callable[[object], str],
+    validated: bool = False,
 ) -> M:
-    """Give the record's validator the digest of the same canonical payload in this stage."""
+    """Give the record's validator the digest of the same canonical payload in this stage.
+
+    A caller whose values its own models already validated says so with `validated`: the
+    record is validated once, from those values and the payload's other fields, and keeps the
+    proof just made when its validation held every value as given, so its JSON is the payload
+    sealed. A value holding plain dataclasses, which no model of their own validated, is
+    validated from its dump as before and must dump back to it. A record whose validation
+    changed a value, and every undeclared caller, is validated from its dump.
+    """
     payload = _sealed_identity(model, values, field)
     identity = seal_payload_digest(field, payload, digest=digest)
     constructor: Any = model
+    if validated and set(values) <= set(payload):
+        modelled = {key for key, value in values.items() if _validated_by_its_model(value)}
+        # Every drafted field, a defaulted one too, is given from the payload sealed.
+        given = {key: values[key] if key in modelled else value for key, value in payload.items()}
+        with proved_file_model_seal(model, field, identity):
+            record = constructor(**given, **{field: identity})
+        rest = set(payload) - modelled
+        dumped = record.model_dump(mode="json", include=rest) if rest else {}
+        if all(_held_as_given(getattr(record, key), values[key]) for key in modelled) and all(
+            _PAYLOAD_WIRE.encode(value) == _PAYLOAD_WIRE.encode(payload[key])
+            for key, value in dumped.items()
+        ):
+            return cast(M, record)
     return cast(M, constructor(**payload, **{field: identity}))
+
+
+def _validated_by_its_model(value: object) -> bool:
+    """Whether a value, or each item of a sequence, is checked by validation or by a model of
+    its own: a plain dataclass instance is neither, so validation would pass it unchecked."""
+    items = value if isinstance(value, tuple | list) else (value,)
+    return not any(
+        is_dataclass(kind) and not hasattr(kind, "__pydantic_validator__")
+        for kind in {type(item) for item in items}
+    )
+
+
+def _held_as_given(held: object, given: object) -> bool:
+    """Whether validation kept a value, or each item of a sequence, as the object given."""
+    if held is given:
+        return True
+    return (
+        type(held) is tuple
+        and isinstance(given, tuple | list)
+        and len(held) == len(given)
+        and all(map(is_, held, given))
+    )
 
 
 def seal_payload_digest(

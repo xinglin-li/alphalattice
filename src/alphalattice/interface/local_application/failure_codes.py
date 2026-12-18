@@ -189,13 +189,13 @@ def setup_failure(error: Exception) -> dict[str, object]:
     return {"status": "REFUSED", "failure_code": code, **words, "causes": causes}
 
 
-def public_failure(error: BaseException, fallback: str) -> str:
+def public_failure(error: BaseException, fallback: str, *, traceback: bool = False) -> str:
     """The code a caller may see for `error`, the same for the same failure at every entry.
 
     The owner's own code when it raised one. A request that fails validation names each
     field and the owner's code for it (`fallback:top_k=TOP_K_OUTSIDE_ADMITTED_RANGE`), never
     the value. Anything else is `fallback:<exception class>:<incident>`, the incident a digest
-    of the failure, with the detail logged under it.
+    of the failure, with the detail and any requested traceback logged under it.
     """
     code = owner_failure_code(error)
     if code is not None:
@@ -244,7 +244,9 @@ def public_failure(error: BaseException, fallback: str) -> str:
             if code is not None:
                 return code
     name = type(error).__name__
-    return _withheld(f"{name}: {error}", prefix=f"{fallback}:{name}")
+    return _withheld(
+        f"{name}: {error}", prefix=f"{fallback}:{name}", exception=error if traceback else None
+    )
 
 
 _UNTYPED: Final = re.compile(r"^[a-z0-9_.]+:[A-Z][A-Za-z0-9_]*:[0-9a-f]{8}$")
@@ -422,7 +424,7 @@ def _way_back(
             **refusal_words("local_application.wait_seconds_invalid"),
             "next_requests": {"wait": {"operation": "STATUS", "task_id": task}},
         }
-    corrected = _without_empty(fields, request)
+    corrected = _without_empty(fields, request) or _named_operation(reasons, request)
     read = {} if corrected is not None else _request_read(reasons, request)
     if corrected is None and not read:
         return {}
@@ -433,10 +435,44 @@ def _way_back(
         else "SEND_THE_CORRECTED_REQUEST",
         "next_requests": {
             **({"valid_values": read} if corrected is None else {"corrected": corrected}),
-            "schema": schema_request(str(request["operation"])),
+            "schema": schema_request(str((corrected or request)["operation"])),
         },
-        "schema_command": [*command_prefix(), "schema", "show", request["operation"]],
+        "schema_command": [
+            *command_prefix(),
+            "schema",
+            "show",
+            (corrected or request)["operation"],
+        ],
     }
+
+
+_PLAN_HASHES = ("update_plan_hash", "plan_hash")
+"""The fields a caller names a saved research update plan by."""
+
+
+def _named_operation(
+    reasons: Mapping[str, str], request: Mapping[str, object]
+) -> dict[str, object] | None:
+    """A request whose fields are another operation's, sent again as that one: a goal's
+    completion without its operation as GOAL_SUBMIT, and a strategy's RUN naming only a saved
+    research update plan as that plan's run (RESEARCH_UPDATE_RUN); offered only where the
+    request contract then admits it, so it is sent again, never rebuilt."""
+    from alphalattice.interface.local_application.portfolio_research import (  # lazy: cycle
+        PortfolioResearchRequestDocument,
+    )
+
+    planned = [request[key] for key in _PLAN_HASHES if key in request]
+    if reasons == {"operation": "missing"} and "goal_submission" in request:
+        corrected = {**request, "operation": "GOAL_SUBMIT"}
+    elif request.get("operation") == "RUN" and len(planned) == len(request) - 1 == 1:
+        corrected = {"operation": "RESEARCH_UPDATE_RUN", "update_plan_hash": planned[0]}
+    else:
+        return None
+    try:
+        PortfolioResearchRequestDocument.model_validate(corrected)
+    except ValueError:
+        return None
+    return corrected
 
 
 def _without_empty(
@@ -559,11 +595,19 @@ def typed_failures(body: dict[str, object]) -> dict[str, object]:
     return result
 
 
-def _withheld(text: str, *, prefix: str = FAILURE_DETAIL_WITHHELD, incident: bool = True) -> str:
+def _withheld(
+    text: str,
+    *,
+    prefix: str = FAILURE_DETAIL_WITHHELD,
+    incident: bool = True,
+    exception: BaseException | None = None,
+) -> str:
     """`prefix:<incident>`, the incident a digest of the text, which the Host's log keeps."""
 
     digest = identity_blake3(text.encode("utf-8", "replace")).hexdigest()[:8]
-    logging.getLogger("alphalattice.local_web").error("%s:%s %s", prefix, digest, text[:2000])
+    logging.getLogger("alphalattice.local_web").error(
+        "%s:%s %s", prefix, digest, text[:2000], exc_info=exception
+    )
     return f"{prefix}:{digest}" if incident else prefix
 
 

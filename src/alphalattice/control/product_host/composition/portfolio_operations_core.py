@@ -138,6 +138,7 @@ if TYPE_CHECKING:
     from alphalattice.control.product_host.composition.feature_trials import (
         FeatureTrials,
     )
+    from alphalattice.control.product_host.composition.first_use_evidence import FirstUsePacks
     from alphalattice.control.product_host.composition.portfolio_application import (
         AdmittedPortfolioResearch,
         PlannedPortfolioResearch,
@@ -478,6 +479,7 @@ class _PortfolioOperationsCore:
         init=False, default=None, repr=False, metadata={"owner": "sweep"}
     )
     _file_scrub: IdleFileTrustScrub | None = field(init=False, default=None, repr=False)
+    _first_use_packs: FirstUsePacks | None = field(init=False, default=None, repr=False)
     _activation_task: StrategyActivationCommand | None = field(
         init=False, default=None, repr=False, metadata={"owner": "activation_task"}
     )
@@ -506,6 +508,7 @@ class _PortfolioOperationsCore:
             lambda task_id: self.workspace_session.task_control_registry.task(task_id).admitted_at,
             lambda task_id: task_facts(self.workspace_session.task_control_registry, task_id),
             workspace=self.workspace_session.workspace,
+            roads=lambda: self.roads.ledger,
             preparation_completed=lambda: any(
                 t.lifecycle.value == "SUCCEEDED" for t in self.preparation.tasks()
             ),
@@ -1102,6 +1105,8 @@ class _PortfolioOperationsCore:
         def _network(self) -> dict[str, Any]: ...
 
         def _delegating_goal(self) -> Goal | None: ...
+
+        def start_first_use_packs(self, goal_id: UUID) -> None: ...
 
         def _settle_first_use(self, goal: Goal | None) -> None: ...
 

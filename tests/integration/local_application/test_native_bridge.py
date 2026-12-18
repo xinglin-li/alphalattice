@@ -47,6 +47,8 @@ from alphalattice.interface.local_application.native_setup import (
 )
 from tests.portfolio_strategy_lab.host_requests import _json
 
+pytestmark = pytest.mark.usefixtures("native_host_services")
+
 ROOT = Path(__file__).resolve().parents[3]
 READINESS_KEYS = (
     "python",
@@ -84,7 +86,9 @@ def _usage(host: str, **changes: object) -> dict[str, object]:
 
 
 @pytest.mark.parametrize("host", ("codex", "claude-code"))
-def test_complete_usage_snapshot_fits_public_event_subject_and_files_once(live, tmp_path, host):
+def test_complete_usage_snapshot_fits_public_event_subject_and_files_once(
+    live, tmp_path, host, capsys
+):
     """A Host-read snapshot fits the event contract, and the same snapshot files one row: its
     sequence is its own content's, so no stored counter or lock is needed."""
     project = tmp_path / "usage-project"
@@ -143,10 +147,18 @@ def test_complete_usage_snapshot_fits_public_event_subject_and_files_once(live, 
     assert stored["payload"]["subject"] == subject
 
     # The native exporter uses this same authenticated Host socket and writer.
+    from alphalattice.control.product_host.composition import entry
     from alphalattice.foundation.data_layer import history
+    from alphalattice.interface.local_application.native_usage import native_host_scope
 
     connection = LocalResearchConnection.read(live.workspace)
-    exporters = setup.agent_exporters(project, connection)
+
+    def uncomposed(_name):
+        pytest.fail("CLI entry did not bind the native host profile reader")
+
+    with native_host_scope(uncomposed):
+        assert entry.main(["--workspace", str(live.workspace), "session", "exporters"]) == 0
+    exporters = json.loads(capsys.readouterr().out.splitlines()[-1])["data"]
     exporter_headers = tomllib.loads(exporters["codex_config"])["otel"]["exporter"]["otlp-http"][
         "headers"
     ]
@@ -290,6 +302,7 @@ def test_configuration_and_detach_preserve_unrelated_settings(tmp_path, monkeypa
         "alphalattice_portfolio",
         "alphalattice_evidence_analyst",
         "alphalattice_cro",
+        "alphalattice_committee_cro",
         "alphalattice_maintainer",
     }
     assert set(entry._roles("claude-code")) == set(roles)
@@ -665,6 +678,14 @@ def test_ordinary_project_setup_validates_local_declarations_without_trust(
 def test_claude_host_configures_binds_and_inspects_without_the_codex_files(
     tmp_path, monkeypatch, capsys
 ):
+    from alphalattice.control.task_control.plugin_child import GuardedPlugin
+
+    def guarded_setup(*_args, **_kwargs):
+        pytest.fail(
+            "Claude setup opened a plugin child instead of applying its verified descriptor"
+        )
+
+    monkeypatch.setattr(GuardedPlugin, "guarded", guarded_setup)
     # A Claude-only tree ships the bridge, the Claude cards and settings, and no Codex file.
     project = tmp_path / "project"
     (project / ".claude/agents").mkdir(parents=True)
@@ -680,6 +701,8 @@ def test_claude_host_configures_binds_and_inspects_without_the_codex_files(
     workspace.mkdir()
     entry = _entry()
     monkeypatch.setattr(entry, "ROOT", project)
+    # Configure's readiness may add a found retrieval environment's site packages in-process.
+    monkeypatch.setattr(entry.sys, "path", list(entry.sys.path))
 
     def run(*argv):
         monkeypatch.setattr(entry.sys, "argv", ["native", *argv])
@@ -695,10 +718,45 @@ def test_claude_host_configures_binds_and_inspects_without_the_codex_files(
         "alphalattice_portfolio",
         "alphalattice_evidence_analyst",
         "alphalattice_cro",
+        "alphalattice_committee_cro",
         "alphalattice_maintainer",
     }
-    configured = run("configure", "--host", "claude-code")[1]
+
+    # Workspaces the person keeps elsewhere, held through links: configure grants the real path
+    # of the one the person names, beside their own local lines; one only found is not chosen.
+    def linked(name):
+        (kept := tmp_path / "elsewhere" / name).mkdir(parents=True)
+        (kept / "research-workspace.json").write_text("{}")
+        if os.name == "nt":
+            import _winapi
+
+            _winapi.CreateJunction(str(kept), str(project / "workspaces" / name))
+        else:
+            (project / "workspaces" / name).symlink_to(kept, target_is_directory=True)
+        return kept.resolve()
+
+    (project / "workspaces").mkdir()
+    kept, found = linked("positions"), linked("found-only")
+    local = project / ".claude/settings.local.json"
+    local.write_text(json.dumps({"permissions": {"allow": ["Bash(ls:*)"]}, "env": {"MINE": "1"}}))
+    # A link waiting at a fixed staging name takes no write: staging is fresh and exclusive.
+    decoy, bait = tmp_path / "decoy.json", project / ".claude/settings.local.json.tmp"
+    decoy.write_text("theirs")
+    try:
+        bait.symlink_to(decoy)
+    except OSError:
+        bait = None  # this Windows account may not create file links; the fresh name holds
+    selected = str(project / "workspaces" / "positions")
+    configured = run("configure", "--host", "claude-code", "--workspace", selected)[1]
     assert configured["status"] == "LOCAL_DECLARATIONS_VALIDATED"
+    assert configured.get("workspace_directories_granted") == [str(kept)]
+    granted = {"allow": ["Bash(ls:*)"], "additionalDirectories": [str(kept)]}
+    assert json.loads(local.read_bytes()) == {"permissions": granted, "env": {"MINE": "1"}}
+    assert str(found) not in local.read_text()
+    assert decoy.read_text() == "theirs"
+    again = run("configure", "--host", "claude-code", "--workspace", selected)[1]
+    assert again["workspace_directories_granted"] == []
+    assert run("configure", "--host", "claude-code")[1]["workspace_directories_granted"] == []
     here = configured["continue_here"]
     assert configured["next"] == setup.worded("native_setup.specialist_next")
     assert "claude --print --output-format json" in here["open_session"]
@@ -783,7 +841,7 @@ def test_doctor_reports_windows_path_and_packaged_shell(tmp_path, monkeypatch, c
     monkeypatch.setattr(
         setup,
         "agent_setup",
-        lambda: {
+        lambda _project, *, path_facts: {
             "installed_leg": {"present": True},
             "retrieval_runtime": {"present": True},
         },
@@ -997,7 +1055,9 @@ def test_host_readiness_checks_dependencies_against_bound_host(tmp_path, monkeyp
     if recorded is not None:
         assert items["cpu"]["facts"]["host_scope"] == "WORKSPACE_HOST"
         assert "ALPHALATTICE_DATA_ROOT" not in setup.process_config().public
-    gate = session_setup(tmp_path, None)  # a first use reads what the doctor reads
+    gate = session_setup(
+        tmp_path, None, setup.agent_setup
+    )  # a first use reads what the doctor reads
     fillable = ("installed_leg", "retrieval_runtime")
     assert [key in gate for key in fillable] == [items[key]["present"] is False for key in fillable]
     if missing in {None, "recorded-data-root", "installed-workbench"}:

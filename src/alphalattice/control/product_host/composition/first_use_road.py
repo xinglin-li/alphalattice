@@ -8,16 +8,17 @@ the same sentence serves both roads, so the road is decided from state, not from
 
 from __future__ import annotations
 
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from datetime import datetime
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from alphalattice.control.product_host.composition.research_workspace import (
     ResearchWorkspaceError,
     read_research_workspace_manifest,
 )
-from alphalattice.control.product_host.publication.goals import GoalStore
+from alphalattice.control.product_host.plugins.registry import BUILTIN_NATIVE_HOSTS
+from alphalattice.control.product_host.publication.goals import GoalStore, first_use_review_road
 from alphalattice.interface.local_application.cli_contract import (
     client_refusal,
     entry,
@@ -28,6 +29,7 @@ from alphalattice.interface.local_application.cli_contract import (
 from alphalattice.interface.local_application.goals import (
     FIRST_USE_LAUNCH,
     NEW_RESEARCH_SCOPE,
+    Goal,
     GoalDeclaration,
     target_sessions,
 )
@@ -36,8 +38,30 @@ from alphalattice.interface.local_application.native_bridge import (
     NativeResearchBinding,
     session_project,
 )
+from alphalattice.interface.local_application.native_usage import native_host_scope
+
+if TYPE_CHECKING:
+    from .roads import RoadLedger, UpdateRoad
+
 
 CODE = "local_client.first_use_completed"
+
+
+def first_use_update_road(
+    store: GoalStore, goal: Goal, roads: Callable[[], RoadLedger], task: str | None = None
+) -> UpdateRoad | None:
+    """The road this first use activated and the update it accepted."""
+    entries = store.attributed(goal.goal_id)
+    road_id = first_use_review_road(entries)
+    if road_id is None or (
+        task is not None
+        and not any(
+            e.get("operation") == "RESEARCH_UPDATE_RUN" and e.get("task_id") == task
+            for e in entries
+        )
+    ):
+        return None
+    return roads().update_road(task, road_id=road_id)
 
 
 def _candidates(selected: Path) -> Iterator[Path]:
@@ -46,13 +70,14 @@ def _candidates(selected: Path) -> Iterator[Path]:
     Then each workspace the project's sessions are bound to, and each under its `workspaces/`.
     """
     yield selected
-    try:  # the project up from the workspace, else the folder the Host serves from
-        project = session_project(selected, None)
-    except NativeBridgeError:
-        try:
-            project = session_project(Path.cwd(), None)
+    with native_host_scope(BUILTIN_NATIVE_HOSTS):
+        try:  # the project up from the workspace, else the folder the Host serves from
+            project = session_project(selected, None)
         except NativeBridgeError:
-            return
+            try:
+                project = session_project(Path.cwd(), None)
+            except NativeBridgeError:
+                return
     with_errors = NativeResearchBinding.binding_entries(project)[0]
     yield from (binding.workspace for binding in with_errors)
     folder = project / "workspaces"

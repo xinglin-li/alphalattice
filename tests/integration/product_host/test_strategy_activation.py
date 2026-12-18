@@ -319,10 +319,17 @@ def test_a_reviewed_research_book_runs_forward_when_a_person_activates_it(
         assert activated["calibration_seed_hash"] is not None
         again = _json(live, "/api/strategy/activate", method="POST", payload={"task_id": book})
         assert again["failure_code"] == "strategy_activation.already_active", again
-        state = operations.execute(
+        controls = operations.execute(
             PortfolioResearchOperationRequest(operation="CONTROLS", strategy_package_id=PACKAGE)
-        )["activation"]
+        )
+        state = controls["activation"]
         assert state["status"] == "ACTIVE" and state["book_task_id"] == book
+        # regression (a lead's Daily): a strategy that runs forward offers its date's update plan,
+        # so the lead plans with its own verb, not the book's preview through a raw request.
+        assert controls["next_requests"]["update"] == {
+            "operation": "RESEARCH_UPDATE_PLAN",
+            "strategy_package_id": PACKAGE,
+        }
         recorded = live.application.pipeline.find_for_task(UUID(book))
         assert recorded is not None
         assert (
@@ -1576,9 +1583,15 @@ def _held_data(provider: list[HeldDataProvider]) -> Callable[[Path], HeldDataPro
     return build
 
 
-def _until(found: Callable[[], object], what: str, live: LocalPortfolioWebSession) -> Any:
+def _until(
+    found: Callable[[], object],
+    what: str,
+    live: LocalPortfolioWebSession,
+    automation: Callable[[], object] | None = None,
+) -> Any:
     """What `found` returns once it is something, read every second within half an hour; else
-    every Task the Host holds, with its worker's failure where its command raised one."""
+    every Task the Host holds, with its worker's failure where its command raised one, and the
+    automation's own read when given, so a red names whether its cycle ran, refused or waits."""
     end = time.monotonic() + 1800.0
     while time.monotonic() < end:
         if value := found():
@@ -1590,7 +1603,13 @@ def _until(found: Callable[[], object], what: str, live: LocalPortfolioWebSessio
         for t in live.session.task_control_registry.tasks()
         if t.task_kind != "study_verification_sweep"
     ]
-    raise AssertionError(f"{what}: {json.dumps(tasks, indent=1)}")
+    shown = ""
+    if automation is not None:
+        try:
+            shown = "\nautomation show: " + json.dumps(automation(), indent=1, default=str)
+        except Exception as error:  # the Tasks above still name the red
+            shown = f"\nautomation show failed: {type(error).__name__}: {error}"
+    raise AssertionError(f"{what}: {json.dumps(tasks, indent=1)}{shown}")
 
 
 @pytest.mark.real_evidence
@@ -1643,6 +1662,7 @@ def test_the_daily_update_resumes_its_deferral_then_goes_on_to_the_next_session(
             lambda: next((t for t in updates() if t.lifecycle.value == "DEFERRED"), None),
             "Friday's update deferred",
             live,
+            daily,
         )
         _, read = cli("research-update", "show", "--task", str(friday.task_id))
         retry, seen = (
@@ -1652,7 +1672,7 @@ def test_the_daily_update_resumes_its_deferral_then_goes_on_to_the_next_session(
         assert (read["data"]["status"], retry is not None) == ("DEFERRED", True), seen
         # The automation wakes at the deferral's retry time, not at Monday's session, and nothing
         # queues behind the deferral, the Host's own sweep among them.
-        _until(lambda: armed(retry), "armed at the retry time", live)
+        _until(lambda: armed(retry), "armed at the retry time", live, daily)
         assert [t.task_kind for t in registry.tasks() if t.lifecycle.value == "QUEUED"] == []
         # By its retry time the provider's bars are final: the automation resumes the same Task
         # from the stage it deferred in, and it publishes Friday.
@@ -1662,18 +1682,20 @@ def test_the_daily_update_resumes_its_deferral_then_goes_on_to_the_next_session(
             lambda: registry.task(friday.task_id).lifecycle.value == "SUCCEEDED",
             "Friday published",
             live,
+            daily,
         )
         assert attempts(str(friday.task_id))["update_inputs"] == 2
         # Monday's bars are ready: its cycle plans Monday from Friday's publication, with no
         # person acting. Monday's positions published are (c)'s to read.
         _, published = cli("research-update", "show", "--task", str(friday.task_id))
         friday_publication = published["data"]["publication"]["content_hash"]
-        _until(lambda: armed("2026-09-14T22:00:00+00:00"), "armed at Monday", live)
+        _until(lambda: armed("2026-09-14T22:00:00+00:00"), "armed at Monday", live, daily)
         wake(datetime(2026, 9, 14, 22, tzinfo=UTC))
         monday = _until(
             lambda: next((t for t in updates() if t.task_id != friday.task_id), None),
             "Monday planned",
             live,
+            daily,
         )
         planned = monday.input.payload["plan"]
         assert (planned["target"], planned["parent_hash"]) == (

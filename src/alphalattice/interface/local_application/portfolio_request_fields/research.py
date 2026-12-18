@@ -49,6 +49,10 @@ class RequestFields(RequestFieldModel):
     """One research history entry, by the id the history listed."""
     history_kind: str | None = None
     """Only the history entries of this kind."""
+    history_as_of: str | None = Field(default=None, min_length=10, max_length=64)
+    """Read instead what the workspace knew, tried and decided by this ISO-8601 time with its
+    offset, or by the end of this date in UTC; a later time reads as now. It takes no other
+    history filter."""
     experience_hypothesis: str | None = Field(default=None, min_length=1, max_length=256)
     """A stated hypothesis ID to test or select in a read."""
     experience_method: str | None = Field(default=None, min_length=1, max_length=256)
@@ -79,8 +83,11 @@ class RequestFields(RequestFieldModel):
     review_verdict: Literal["success", "failure", "inconclusive"] | None = None
     """The review's verdict on what it reviews."""
     review_note: dict[str, Any] | None = None
-    """The note: its hypothesis, method and conclusion, each a sentence, its lessons, and for a
-    review task the `trials` it reviewed."""
+    """The note: its hypothesis, method and conclusion, each a sentence, its lessons, each a
+    sentence or `{"lesson": <sentence>, "facts": [<id>]}` citing the workspace's events by
+    `event_id` or artifacts by `artifact_id` it was learned from, and for a review task the
+    `trials` it reviewed. A lesson citing none is read marked uncited; an id that is no fact of
+    the workspace is refused."""
     left_task_id: UUID | None = None
     """The first of two studies to compare, by its Task."""
     right_task_id: UUID | None = None
