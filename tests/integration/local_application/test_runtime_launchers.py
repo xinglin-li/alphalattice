@@ -1302,7 +1302,7 @@ def _detached_spawns(monkeypatch, escape: str, *, real: bool) -> SimpleNamespace
 @pytest.mark.parametrize("lang", ["en", "zh"])
 @pytest.mark.parametrize("panel_host", [None, "claude-code", "codex"])
 def test_a_detached_launch_refuses_what_it_cannot_serve(
-    tmp_path, monkeypatch, capsys, escape, lang, panel_host
+    tmp_path, monkeypatch, capsys, escape, lang, panel_host, native_host_services
 ):
     """Detached refusals keep ownership checks and offer the agent panel before a person act."""
     from alphalattice.control.product_host.composition import web_launcher

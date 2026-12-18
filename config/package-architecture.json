@@ -1109,6 +1109,9 @@
     "alphalattice.control.product_host.plugins.claude_code": [
       "alphalattice.protocols.plugin_contract"
     ],
+    "alphalattice.control.product_host.plugins.codex": [
+      "alphalattice.protocols.plugin_contract"
+    ],
     "alphalattice.evidence.alternative_evidence.sources.recorded_library": [],
     "alphalattice.evidence.alternative_evidence.sources.recorded_plugin": [
       "alphalattice.evidence.alternative_evidence.sources.recorded_library",
@@ -1137,6 +1140,7 @@
   "owned_imports": {
     "alphalattice.control.task_control.plugin_guard": [
       "alphalattice.control.product_host.plugins.claude_code",
+      "alphalattice.control.product_host.plugins.codex",
       "alphalattice.evidence.alternative_evidence.sources.recorded.RecordedEvidenceSource",
       "alphalattice.evidence.alternative_evidence.sources.recorded_plugin",
       "alphalattice.evidence.alternative_evidence.sources.sec_plugin"
@@ -1150,6 +1154,25 @@
     ],
     "alphalattice.kernel.config": ["os.environ", "os.getenv"],
     "alphalattice.kernel.egress": ["httpx", "requests", "urllib.request"]
+  },
+  "retired_literals": {
+    "alphalattice.control.product_host.composition.workspace_activity": [
+      "--message",
+      "codex_wake_queue",
+      "CODEX_QUEUE_FAILED",
+      "CODEX_QUEUE_TIMED_OUT",
+      "CODEX_QUEUE_START_FAILED"
+    ],
+    "alphalattice.interface.local_application.native_bridge": [
+      "migrate-rollouts"
+    ],
+    "alphalattice.interface.local_application.native_setup": [
+      ".codex/config.toml"
+    ],
+    "alphalattice.interface.local_application.native_usage": [
+      "session_meta",
+      "thread_spawn"
+    ]
   },
   "retired_imports": {
     "shared_kernel.clocks": "ReplayClock and clock metadata moved to alphalattice.kernel.clock",

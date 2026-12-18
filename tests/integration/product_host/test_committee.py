@@ -1359,12 +1359,13 @@ def _assert_readme_routes(
             agent_type = current.get("agent_type", committee.REVIEWERS[role])
             card = role_cards / f"{agent_type}.md"
             relative = card.relative_to(project).as_posix()
-            render = native_setup._installed_command_renderer(installed, "claude-code")
+            profile = native_setup.claude_profile()
+            render = native_setup._installed_command_renderer(installed, profile)
             roles = {relative: render(card.read_bytes(), relative)}
             bundle_launch = native_setup.bundle_tool_command()
-            permissions = native_setup._project_role_tools(installed, (bundle_launch,), roles)[
-                bundle_launch
-            ][relative]
+            permissions = native_setup._project_role_tools(
+                installed, (bundle_launch,), roles, profile.markdown_setup
+            )[bundle_launch][relative]
             frontmatter = permissions.decode("utf-8").split("---\n", 2)[1]
             tools = yaml.safe_load(frontmatter)["tools"]
             allowed = re.findall(r"Bash\(([^()]+):\*\)", tools)

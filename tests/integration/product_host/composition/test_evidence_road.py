@@ -71,7 +71,7 @@ def _review_store(tmp_path_factory: pytest.TempPathFactory) -> Iterator[None]:
 
 
 @pytest.fixture
-def host(tmp_path: Path, http_book: Any) -> Iterator[Any]:
+def host(tmp_path: Path, http_book: Any, native_host_services: None) -> Iterator[Any]:
     """Start Hosts on one workspace and clock, each stopped at the test's end."""
     workspace, report = http_book
     authority = build_authority(tmp_path=tmp_path, report=report, model_authority_admitted=False)

@@ -675,9 +675,9 @@ def _usage_observation(live, host: str, session: str, *, output_tokens: int | No
         ],
     }
     payload = {"resourceLogs": [{"scopeLogs": [{"logRecords": [record]}]}]}
-    from alphalattice.interface.local_application.native_usage import claude_profile
+    from alphalattice.interface.local_application.native_usage import native_profile
 
-    profile = claude_profile()
+    profile = native_profile(host)
     rows = decode(
         "logs",
         json.dumps(payload).encode(),

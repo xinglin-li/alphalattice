@@ -21,15 +21,19 @@ from alphalattice.capabilities.domain_contracts import spawn
 from alphalattice.capabilities.domain_contracts.project_layout import command_prefix
 from alphalattice.control.task_control.contracts import TaskEvidence, TaskStageReceipt
 from alphalattice.control.task_control.queue import write_queue_setting
+from alphalattice.interface.local_application import native_bridge
 from alphalattice.interface.local_application.cli import main
 from alphalattice.interface.local_application.client import LocalResearchClient
 from alphalattice.interface.local_application.dispatcher import CommandAdmission
 from alphalattice.interface.local_application.portfolio_research import (
     PortfolioResearchOperationRequest as Request,
 )
+from alphalattice.protocols.plugin_contract.agent_host import HostProfile, QueueTransport
 from tests._support.identity_fixtures import fixture_digest
 from tests.portfolio_strategy_lab.cli_support import cli_environment
 from tests.workspace_task_runner.task_control_support import compatibility, task_contract
+
+pytestmark = pytest.mark.usefixtures("native_host_services")
 
 SCRIPT = Path(__file__).resolve().parents[3] / "scripts/run_alphalattice.py"
 THREAD = "019a0000-0000-7000-8000-00000000c0de"
@@ -310,6 +314,14 @@ def test_a_held_wake_outlives_a_restart_and_an_interrupted_send_reads_uncertain(
         lifecycle="RECOVERY_REQUIRED",
         observed_at=live.clock(),
     )
+    from alphalattice.control.product_host.composition import workspace_activity
+
+    # Simulate the supported interruption window after the transport returned and before
+    # finish_wake could record its result. Replay must communicate uncertainty exactly once.
+    line = f"Read and verify this Task. {held['read_command']}"
+    delivery = workspace_activity._queue_wake(THREAD, line)
+    assert delivery["delivered"] is True
+    assert codex.calls()[-1] == ["queue", "--thread", THREAD, "--message", line]
     _restart(live)
     page = LocalResearchClient(live.workspace).activity(watch=(str(interrupted.task_id),))
     (wake,) = page["tasks"][str(interrupted.task_id)]["wakes"]
@@ -318,7 +330,7 @@ def test_a_held_wake_outlives_a_restart_and_an_interrupted_send_reads_uncertain(
         "CODEX_WAKE_DELIVERY_UNCERTAIN",
     )
     assert wake["next_action"] == "READ_THE_SAME_TASK"
-    assert len(codex.calls()) == 2
+    assert len(codex.calls()) == 3
 
 
 def _check_wake_sender_controls(monkeypatch):
@@ -334,19 +346,24 @@ def _check_wake_sender_controls(monkeypatch):
 
     with monkeypatch.context() as sender:
         sender.setattr(spawn, "run", refuse)
-        sender.setattr(workspace_activity, "codex_command", lambda _: (None, "HOST_PATH"))
+        sender.setattr(
+            workspace_activity, "codex_command", lambda _, **_options: (None, "HOST_PATH")
+        )
         missing = workspace_activity._queue_wake(THREAD, "read the Task")
         assert (missing["delivered"], missing["failure"]) == (False, "CODEX_COMMAND_MISSING")
         assert calls == []
 
-        sender.setattr(workspace_activity, "codex_command", lambda _: ("codex", "HOST_PATH"))
-        failed = workspace_activity._queue_wake(THREAD, "read the Task")
+        sender.setattr(
+            workspace_activity, "codex_command", lambda _, **_options: ("codex", "HOST_PATH")
+        )
+        line = "Read the Task.\nVerify its result."
+        failed = workspace_activity._queue_wake(THREAD, line)
         assert (failed["delivered"], failed["failure"], failed["detail"]) == (
             False,
             "CODEX_QUEUE_FAILED",
             stderr,
         )
-        assert calls == [["codex", "queue", "--thread", THREAD, "--message", "read the Task"]]
+        assert calls == [["codex", "queue", "--thread", THREAD, "--message", line]]
 
 
 def test_a_wake_the_host_cannot_send_is_named_in_the_tasks_activity_and_not_retried(
@@ -388,12 +405,44 @@ def test_a_wake_the_host_cannot_send_is_named_in_the_tasks_activity_and_not_retr
     assert len(codex.calls()) == 1
 
 
+def _check_one_profile_for_a_missing_reach_probe(tmp_path, monkeypatch):
+    """The reach refusal resolves the offered command through one profile."""
+    tmp_path.mkdir()
+    profile = HostProfile.model_construct(
+        supports_wake=True,
+        queue_reach=None,
+        wake_transport=QueueTransport.model_construct(
+            executable="codex", client_names=("codex.exe",)
+        ),
+    )
+    command = tmp_path / "codex.exe"
+    command.touch()
+    lookups = []
+
+    def read(host):
+        lookups.append(host)
+        return profile
+
+    monkeypatch.setattr(native_bridge, "native_profile", read)
+    assert native_bridge.codex_queue_reach(
+        "fixture-thread", str(command), scratch_root=tmp_path
+    ) == {
+        "present": False,
+        "command": str(command),
+        "command_source": "CLIENT_PATH",
+        "reason": "CODEX_UNREACHABLE",
+    }
+    assert lookups == ["codex"]
+
+
 @pytest.mark.parametrize("sandboxed", [True, False], ids=["sandboxed", "different-home"])
 def test_a_host_that_cannot_reach_codex_refuses_the_wake_and_waits_in_the_turn(
-    live, codex, monkeypatch, sandboxed
+    live, codex, monkeypatch, sandboxed, tmp_path
 ):
     """An unreadable or different Codex home must not promise a wake."""
     if sandboxed:
+        with monkeypatch.context() as probe:
+            _check_one_profile_for_a_missing_reach_probe(tmp_path / "missing-probe", probe)
         monkeypatch.setenv("FAKE_CODEX_SANDBOXED", "1")
     else:
         host_home = codex.home.with_name("different-home")

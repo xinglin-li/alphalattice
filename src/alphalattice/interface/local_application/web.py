@@ -98,6 +98,7 @@ from alphalattice.interface.local_application.failure_codes import (
 from alphalattice.interface.local_application.message_catalog import catalog_words
 from alphalattice.interface.local_application.native_usage import (
     HOST_CLAUDE_CODE,
+    HOST_CODEX,
     NativeHostProfileReader,
     native_host_scope,
 )
@@ -714,16 +715,21 @@ class LocalWebApplication:
             from alphalattice.foundation.data_layer.telemetry import decode  # lazy: Host ingest
 
             try:
-                profile = None if self.native_hosts is None else self.native_hosts(HOST_CLAUDE_CODE)
+                profiles = (
+                    {}
+                    if self.native_hosts is None
+                    else {
+                        host: self.native_hosts(host).telemetry
+                        for host in (HOST_CLAUDE_CODE, HOST_CODEX)
+                    }
+                )
                 payload = {
                     "rows": decode(
                         route.otlp[0],
                         body,
                         admitted.otlp_type,
                         workspace_id=route.otlp[1],
-                        native_hosts=None
-                        if profile is None
-                        else {profile.host_id: profile.telemetry},
+                        native_hosts=profiles,
                         encoding=admitted.otlp_encoding,
                         maximum=MAXIMUM_REQUEST_BODY_BYTES,
                     ),

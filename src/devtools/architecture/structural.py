@@ -283,6 +283,9 @@ class PackageArchitectureRegistry(_Contract):
 
     retired_imports: dict[str, str] = Field(default_factory=dict)
     """Each logical owner a cutover retired, with its reason; import_contracts.build bans it."""
+    retired_literals: dict[str, tuple[str, ...]] = Field(default_factory=dict)
+    """Native wire literals a module has moved behind its registered host descriptor."""
+
     wall_clock_reads: dict[str, str] = Field(default_factory=dict)
     owned_imports: dict[str, tuple[str, ...]] = Field(default_factory=dict)
     """Product package paths and the external imports each owns."""
@@ -2453,11 +2456,13 @@ def import_contract_violations(
     def inspect_module(qualified: str, source: str) -> None:
         module = qualified.removesuffix(".__init__")
         backends = kernel_backends.get(module, ())
+        moved = registry.retired_literals.get(module, ())
+        part = "import-sites with literals " if moved else "import-sites "
         sites = kept_fact(
             this,
-            "import-sites " + qualified,
+            part + qualified,
             source.encode("utf-8"),
-            partial(_import_sites, qualified=qualified),
+            partial(_import_sites, qualified=qualified, collect_literals=bool(moved)),
             lambda value: isinstance(value, list) and all(len(row) == 8 for row in value),
         )
         product = module.partition(".")[0] == "alphalattice"  # the package root included
@@ -2467,6 +2472,10 @@ def import_contract_violations(
         eager.update(imported_module(site[1], t) for site in sites if site[6] for t in site[7])
         for line, kind, scope, deferred, lazy, text, _top, targets in sites:
             located = f"{module}:{line}"
+            if kind == "string-literal":
+                if text in moved:
+                    out.append(f"{located}: retired-literal {text!r}")
+                continue
             if product and module not in _FILE_TRUST_OWNERS:
                 out.extend(
                     f"{located}: file-verification-owner-required {target}"
@@ -2704,9 +2713,14 @@ def bypass_kinds(source: str) -> frozenset[str] | None:
     return frozenset(k for k in keys if isinstance(k, str))
 
 
-def _import_sites(data: bytes, qualified: str) -> list[list[Any]]:
-    """One module's import sites from its bytes, in walk order: [line, kind ("from" or "other"),
-    scope, deferred, lazy-marked, text, top-level, targets]. The rules are the caller's."""
+def _import_sites(
+    data: bytes, qualified: str, *, collect_literals: bool = False
+) -> list[list[Any]]:
+    """Keep import sites and selected modules' string witnesses from one parsed tree.
+
+    Rows carry line, kind, scope, deferred, lazy-marked, text, top-level and targets.
+    The caller applies the rules.
+    """
     module = qualified.removesuffix(".__init__")
     source = data.decode("utf-8")
     tree = ast.parse(source)
@@ -2756,6 +2770,9 @@ def _import_sites(data: bytes, qualified: str) -> list[list[Any]]:
 
     sites: list[list[Any]] = []
     for node in nodes:
+        if collect_literals and isinstance(node, ast.Constant) and isinstance(node.value, str):
+            sites.append([node.lineno, "string-literal", "", False, False, node.value, False, []])
+            continue
         if not (targets := targets_of(node)):
             continue
         scope, deferred = _import_scope(node, parents)

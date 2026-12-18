@@ -197,8 +197,7 @@ assert store == Path(sys.argv[2]).resolve(), "child resolved a different model s
         from alphalattice.interface.local_application import native_usage
 
         host, variable = HOMES[case]
-        if host == native_usage.HOST_CLAUDE_CODE:
-            request.getfixturevalue("native_host_services")
+        request.getfixturevalue("native_host_services")
         assert environment._owned(Path(os.environ[variable]), environment.OWNED_ROOTS)
         assert native_usage.session_root in environment.GUARDED.values()
         assert native_usage.session_root(host, home=str(tmp_path)).parent == tmp_path

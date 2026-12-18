@@ -45,7 +45,10 @@ _SAMPLES: dict[str, list[Any]] = {
 
 
 def test_every_refusal_and_answer_template_command_parses(
-    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Path
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    tmp_path: Path,
+    native_host_services: None,
 ) -> None:
     """Owner recovery words and generated answer offers use the real CLI parser."""
     # monkeypatch holds sys.path from here, so the retrieval site a parsed command's setup read

@@ -49,6 +49,7 @@ def test_a_run_and_its_rerun_are_two_trials_of_one_selection_and_recipe(
     monkeypatch.setenv(history.DATA_ROOT_ENV, str(root))  # the Host's data root
     sealed = workflow.prepare(document, **who)
     history.open_history("w-risk", "risk", tmp_path)
+    from alphalattice.control.product_host.plugins.registry import BUILTIN_NATIVE_HOSTS
     from alphalattice.foundation.data_layer.telemetry import decode
     from alphalattice.interface.local_application import trial_history
 
@@ -93,7 +94,13 @@ def test_a_run_and_its_rerun_are_two_trials_of_one_selection_and_recipe(
         }
         assert (
             history.receive_agent_telemetry(
-                decode("logs", json.dumps(body).encode(), "application/json", workspace_id="w-risk")
+                decode(
+                    "logs",
+                    json.dumps(body).encode(),
+                    "application/json",
+                    workspace_id="w-risk",
+                    native_hosts={"codex": BUILTIN_NATIVE_HOSTS("codex").telemetry},
+                )
             )
             == 1
         )

@@ -1389,6 +1389,36 @@ def test_resource_names_and_printed_commands_survive_the_installed_layout(
     assert answer["submit_command"].lstrip("& ").startswith("alphalattice")
 
 
+def _check_installed_roles_follow_the_profile(tmp_path, monkeypatch):
+    """Discover roles from the project declaration at the profile's own path."""
+    from alphalattice.interface.local_application import native_setup, native_usage
+
+    codex = native_setup.native_profile("codex").model_copy(
+        update={"configuration": "native/declaration.toml"}
+    )
+    claude = native_setup.claude_profile()
+    project, resources = tmp_path / "project", tmp_path / "installed"
+    for directory, name in (
+        (project, "alphalattice_project"),
+        (resources, "alphalattice_resource"),
+    ):
+        declaration = directory / codex.configuration
+        declaration.parent.mkdir(parents=True)
+        declaration.write_text(f'[agents.{name}]\nmodel = "fixture"\n', encoding="utf-8")
+    lookups = []
+
+    def read(host):
+        lookups.append(host)
+        return {"codex": codex, "claude-code": claude}[host]
+
+    monkeypatch.setattr(native_setup, "ROOT", project)
+    monkeypatch.setattr(native_setup, "RESOURCE_ROOT", resources)
+    monkeypatch.setattr(native_setup, "INSTALLED", True)
+    with native_usage.native_host_scope(read):
+        assert native_setup._roles() == ["alphalattice_project"]
+    assert lookups == ["codex"]
+
+
 @pytest.mark.parametrize("host", ["codex", "claude-code"])
 @pytest.mark.parametrize("off_path", [False, True, "source"])
 def test_installed_configure_copies_guidance_unchanged_and_refuses_an_overwrite(
@@ -1565,6 +1595,8 @@ def test_installed_configure_copies_guidance_unchanged_and_refuses_an_overwrite(
     assert json.loads(capsys.readouterr().out)["retired_hook_groups_removed"] == 0
     assert declaration.read_bytes() == foreign_bytes
     if host == "codex" and off_path is False:
+        with monkeypatch.context() as installed_paths:
+            _check_installed_roles_follow_the_profile(tmp_path / "role-path", installed_paths)
         supplied = (
             b'[mcp_servers.alphalattice]\ncommand = "alphalattice-mcp"\n'
             b'args = ["--workspace", "other-workspace"]\n',
@@ -1599,12 +1631,14 @@ def test_installed_configure_copies_guidance_unchanged_and_refuses_an_overwrite(
         with monkeypatch.context() as ephemeral:
             launch = ("uvx", "--isolated", "--from", "alphalattice", "alphalattice")
             ephemeral.setattr(project_layout, "own_launch", lambda: launch)
-            ordinary = native_setup._installed_command_renderer((launcher,), host)
+            host_profile = native_setup.native_profile(host)
+            ordinary = native_setup._installed_command_renderer((launcher,), host_profile)
             originals = {role.relative_to(project).as_posix(): role for role in (analyst, cro)}
             versions = native_setup._project_role_tools(
                 (launcher,),
                 (launch,),
                 {name: ordinary((installed / name).read_bytes(), name) for name in originals},
+                host_profile.markdown_setup,
             )
             previous = {}
             for role in (analyst, cro):

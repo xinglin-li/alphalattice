@@ -223,6 +223,8 @@ def test_native_observations_commit_once_and_read_only_their_conversation(root, 
     """One sanitized export survives restart, without duplicate delivery or invented scope, and
     a Host stop that meets a batch in the catalog's session waits for it to commit."""
 
+    from alphalattice.control.product_host.plugins.registry import BUILTIN_NATIVE_HOSTS
+
     def batch(session, workspace="w1"):
         attributes = (
             [{"key": "conversation.id", "value": {"stringValue": session}}] if session else []
@@ -255,6 +257,7 @@ def test_native_observations_commit_once_and_read_only_their_conversation(root, 
             ).encode(),
             "application/json",
             workspace_id=workspace,
+            native_hosts={"codex": BUILTIN_NATIVE_HOSTS("codex").telemetry},
         )
 
     if case == "task-admission":

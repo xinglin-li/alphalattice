@@ -7,7 +7,6 @@ no conversation body, token record or member-key command is read here.
 
 from __future__ import annotations
 
-import json
 from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
 from contextvars import ContextVar
@@ -52,17 +51,23 @@ def native_host_scope(reader: NativeHostProfileReader) -> Iterator[None]:
         _NATIVE_HOSTS.reset(token)
 
 
-def claude_profile() -> HostProfile:
-    """Read the registered native profile: the scope's reader, else the process default."""
+def native_profile(host: str) -> HostProfile:
+    """Read the verified profile from the request scope or the process default."""
     reader = _NATIVE_HOSTS.get() or _PROCESS_HOSTS.get("default")
     if reader is None:
         raise ValueError("native_bridge.configuration_path_invalid")
-    return reader(HOST_CLAUDE_CODE)
+    return reader(host)
+
+
+def claude_profile() -> HostProfile:
+    """Read the Claude Code descriptor held by the entry or Host."""
+    return native_profile(HOST_CLAUDE_CODE)
 
 
 def native_configuration(host: str) -> str:
     """The declaration path relative to an admitted native project."""
-    return claude_profile().configuration if host == HOST_CLAUDE_CODE else ".codex/config.toml"
+    configuration: str = native_profile(host).configuration
+    return configuration
 
 
 @dataclass(frozen=True, slots=True)
@@ -93,18 +98,18 @@ def session_root(
     Returns:
         The root directory; Claude Code honours ``CLAUDE_CONFIG_DIR`` and Codex ``CODEX_HOME``.
     """
-    if host == HOST_CLAUDE_CODE:
-        profile = claude_profile()
-        if not home:
-            environ = process_config().public if environ is None else environ
-            home = environ.get(profile.home_variable) or Path.home() / profile.default_home
-        # Reuse the caller's already constructed native path. The ordinary
-        # Path constructor still normalizes strings and other PurePath forms.
-        root: Path = home if isinstance(home, Path) else Path(home)
-        directory: str = profile.session_directory
-        return root / directory
-    environ = process_config().public if environ is None else environ
-    return Path(home or environ.get("CODEX_HOME") or Path.home() / ".codex") / "sessions"
+    profile = native_profile(host)
+    directory: str = profile.session_directory
+    return _native_home(profile, environ, home) / directory
+
+
+def _native_home(
+    profile: HostProfile, environ: Mapping[str, str] | None, home: str | Path | None
+) -> Path:
+    if not home:
+        environ = process_config().public if environ is None else environ
+        home = environ.get(profile.home_variable) or Path.home() / profile.default_home
+    return home if isinstance(home, Path) else Path(home)
 
 
 def admitted_session_file(
@@ -140,19 +145,20 @@ def admitted_session_file(
 
 
 def codex_session_file(thread_id: str, *, home: str | Path | None = None) -> Path | None:
-    """The newest Codex rollout file of a thread, found by the id its name ends with.
+    """The newest admitted rollout of the exact thread in the owned native home."""
+    return _rollout_file(thread_id, native_profile(HOST_CODEX), home)
 
-    Args:
-        thread_id: The Codex thread (a session or a native subagent).
-        home: The run's Codex home, when distinct from the reader's environment.
 
-    Returns:
-        The file, or ``None`` when the thread has none or the id is not a plain token.
-    """
-    if not 0 < len(thread_id) <= 128 or not all(c.isalnum() or c == "-" for c in thread_id):
+def _rollout_file(thread_id: str, profile: HostProfile, home: str | Path | None) -> Path | None:
+    rollout = profile.rollout
+    if (
+        rollout is None
+        or not 0 < len(thread_id) <= 128
+        or not all(c.isalnum() or c == "-" for c in thread_id)
+    ):
         return None
-    root = session_root(HOST_CODEX, home=home)
-    files = sorted(root.glob(f"*/*/*/rollout-*{thread_id}.jsonl"))
+    root = _native_home(profile, None, home) / profile.session_directory
+    files = sorted(root.glob(f"{rollout.layout}{thread_id}.jsonl"))
     if not files:
         return None
     return admitted_session_file(str(files[-1]), stem=files[-1].stem, root=root)
@@ -182,7 +188,11 @@ def codex_thread_spawn(thread_id: str, *, home: str | Path | None = None) -> Thr
         Its spawn; None for a thread with no rollout, one no thread spawned, or a first record
         past the bound, of another thread or of another shape.
     """
-    path = codex_session_file(thread_id, home=home)
+    profile = native_profile(HOST_CODEX)
+    rollout = profile.rollout
+    if rollout is None:
+        return None
+    path = _rollout_file(thread_id, profile, home)
     if path is None:
         return None
     try:
@@ -192,33 +202,7 @@ def codex_thread_spawn(thread_id: str, *, home: str | Path | None = None) -> Thr
         return None
     if len(first) > FIRST_RECORD_BYTES:
         return None
-    return _codex_spawn_record(first, thread_id)
-
-
-def _codex_spawn_record(first: bytes, thread_id: str) -> ThreadSpawn | None:
-    """Discard every field except the exact first-record spawn identity."""
-    record = _record(first)
-    payload = record.get("payload")
-    meta = payload if isinstance(payload, Mapping) else {}
-    source = meta.get("source")
-    subagent = source.get("subagent") if isinstance(source, Mapping) else None
-    spawn = subagent.get("thread_spawn") if isinstance(subagent, Mapping) else None
-    if record.get("type") != "session_meta" or meta.get("id") != thread_id:
+    spawn = rollout.spawn(first, thread_id)
+    if spawn is None or (parent := spawn["parent_thread_id"]) is None:
         return None
-    parent = _text(spawn.get("parent_thread_id")) if isinstance(spawn, Mapping) else None
-    if parent is None or not isinstance(spawn, Mapping):
-        return None
-    return ThreadSpawn(parent_thread_id=parent, agent_role=_text(spawn.get("agent_role")))
-
-
-def _record(line: bytes) -> Mapping[str, object]:
-    """One JSON object line; a line that does not parse reads as an empty record."""
-    try:
-        record = json.loads(line)
-    except (ValueError, RecursionError):
-        return {}
-    return record if isinstance(record, dict) else {}
-
-
-def _text(value: object) -> str | None:
-    return value if isinstance(value, str) and 0 < len(value) <= 128 else None
+    return ThreadSpawn(parent_thread_id=parent, agent_role=spawn["agent_role"])

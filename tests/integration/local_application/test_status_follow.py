@@ -1902,7 +1902,7 @@ def test_a_book_review_stops_at_the_first_answer_that_needs_another_step(tmp_pat
 
 
 def test_a_review_of_a_dates_positions_binds_their_publication(
-    tmp_path: Path, monkeypatch, capsys
+    tmp_path: Path, monkeypatch, capsys, native_host_services
 ) -> None:
     """A date review's wake resumes its exact preparation despite an advancing preview clock."""
     host = _ScriptedHost(tmp_path / "workspace")
@@ -3073,6 +3073,7 @@ def test_a_first_use_opens_nothing_while_its_agent_setup_is_missing(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     launcher_case: tuple[str, str, str | None] | None,
+    native_host_services: None,
 ) -> None:
     """The installed command and runtime gate first use; native role availability gates work."""
     if launcher_case is not None:

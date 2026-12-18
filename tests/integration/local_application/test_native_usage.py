@@ -14,7 +14,7 @@ TEST_SOURCE = "src/alphalattice/interface/local_application/native_usage.py"
 
 
 def test_a_codex_thread_names_its_spawn_in_its_first_record_alone(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, native_host_services
 ) -> None:
     """A Codex thread names its spawn in its first record alone."""
 

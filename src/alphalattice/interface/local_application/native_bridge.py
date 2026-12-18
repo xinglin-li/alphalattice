@@ -47,10 +47,12 @@ from alphalattice.interface.local_application.failure_codes import (
 )
 from alphalattice.interface.local_application.native_usage import (
     HOST_CLAUDE_CODE,
+    HOST_CODEX,
     ModelUsage,
     claude_profile,
     codex_thread_spawn,
     native_configuration,
+    native_profile,
 )
 from alphalattice.kernel.clock import utc_now
 from alphalattice.kernel.config import current as process_config
@@ -66,6 +68,7 @@ from alphalattice.kernel.identity import (
 if TYPE_CHECKING:
     from alphalattice.protocols.actor_execution.answers import AgentAnswerRecord
     from alphalattice.protocols.actor_execution.bundles import AgentBundleRecord
+    from alphalattice.protocols.plugin_contract.agent_host import QueueTransport
 
 CHILD_USAGE_BINDING_UNVERIFIED = "native_bridge.child_usage_binding_unverified"
 
@@ -102,25 +105,30 @@ def command_readiness(command: list[str], *, timeout: int = 30) -> dict[str, Any
     return result
 
 
-def codex_command(path: str | None = None) -> tuple[str | None, str]:
+def codex_command(
+    path: str | None = None, *, transport: QueueTransport | None = None
+) -> tuple[str | None, str]:
     """An admitted client executable, otherwise this process's PATH."""
+    if transport is None:
+        transport = native_profile(HOST_CODEX).queue_transport
     offered = None if not path else Path(path)
     if (
         offered is not None
         and offered.is_absolute()
         and offered.is_file()
-        and offered.name.lower() in {"codex", "codex.exe", "codex.cmd"}
+        and offered.name.lower() in transport.client_names
     ):
         return str(offered), "CLIENT_PATH"
-    found = shutil.which("codex")
+    found = shutil.which(transport.executable)
     return (None if found is None else str(Path(found).absolute())), "HOST_PATH"
 
 
 def codex_queue_readiness(path: str | None = None) -> dict[str, Any]:
     """Whether this process can start the background queue the Host must deliver through."""
-    command, source = codex_command(path)
+    transport = native_profile(HOST_CODEX).queue_transport
+    command, source = codex_command(path, transport=transport)
     return {
-        **command_readiness([command or "codex", "queue", "--help"], timeout=5),
+        **command_readiness([command or transport.executable, transport.verb, "--help"], timeout=5),
         "command_source": source,
     }
 
@@ -143,7 +151,8 @@ def codex_queue_reach(
     thread: str, path: str | None = None, *, scratch_root: Path
 ) -> dict[str, Any]:
     """Prove that Codex can read this exact thread in the Host's Codex home."""
-    command, source = codex_command(path)
+    profile = native_profile(HOST_CODEX)
+    command, source = codex_command(path, transport=profile.queue_transport)
     result: dict[str, Any] = {
         "present": False,
         "command": command,
@@ -154,13 +163,16 @@ def codex_queue_reach(
         return {**result, "reason": "COMMAND_MISSING"}
     from alphalattice.capabilities.domain_contracts import spawn  # lazy: a probe starts a process
 
+    reach = profile.queue_reach
     unreachable = {**result, "reason": "CODEX_UNREACHABLE"}
+    if reach is None:
+        return unreachable
     environment = process_config().child_environment()
     environment.pop("ALPHALATTICE_DATA_ROOT", None)
     try:
-        codex_home = Path(environment.get("CODEX_HOME") or Path.home() / ".codex").resolve(
-            strict=True
-        )
+        codex_home = Path(
+            environment.get(profile.home_variable) or Path.home() / profile.default_home
+        ).resolve(strict=True)
         scratch_root = scratch_root.resolve(strict=True)
     except (OSError, RuntimeError, ValueError):
         return unreachable
@@ -171,19 +183,11 @@ def codex_queue_reach(
         # Inspection without --apply reads either rollout format. Its SQLite
         # and temporary files stay in workspace scratch even when the Host's
         # defaults point into the Codex home.
-        with TemporaryDirectory(prefix=".codex-thread-probe-", dir=scratch_root) as scratch:
-            for variable in ("CODEX_SQLITE_HOME", "TMPDIR", "TEMP", "TMP"):
+        with TemporaryDirectory(prefix=reach.scratch_prefix, dir=scratch_root) as scratch:
+            for variable in reach.scratch_variables:
                 environment[variable] = scratch
             done = spawn.run(
-                [
-                    command,
-                    "-c",
-                    f"sqlite_home={json.dumps(scratch, ensure_ascii=False)}",
-                    "migrate-rollouts",
-                    "--thread",
-                    thread,
-                    "--json",
-                ],
+                [command, *reach.arguments(scratch, thread)],
                 process_kind="codex_queue_reach_probe",
                 env=environment,
                 capture_output=True,
@@ -195,18 +199,10 @@ def codex_queue_reach(
         return {**result, "reason": "COMMAND_START_FAILED"}
     if done.returncode:
         return unreachable
-    try:
-        report = json.loads(done.stdout)
-    except ValueError:
+    observed = reach.observes(done.stdout, thread)
+    if observed is None:
         return unreachable
-    if not isinstance(report, dict) or not isinstance(outcomes := report.get("outcomes"), list):
-        return unreachable
-    if any(
-        isinstance(outcome, dict)
-        and outcome.get("thread_id") == thread
-        and outcome.get("status") in ("eligible", "already_paginated")
-        for outcome in outcomes
-    ):
+    if observed:
         return {**result, "present": True}
     return {**result, "reason": "CODEX_THREAD_NOT_FOUND"}
 
@@ -647,19 +643,11 @@ def role_pin(project: Path, host: str, role: str) -> dict[str, str]:
     """
     if _ROLE_NAME.match(role) is None:
         return {}
-    pins: dict[str, object]
     try:
-        if host == "claude-code":
-            profile = claude_profile()
-            card = (project / profile.roles / (role + profile.role_suffix)).read_text("utf-8")
-            pins = dict(profile.role_pins(card))
-        else:
-            with (project / ".codex" / "agents" / f"{role}.toml").open("rb") as stream:
-                config = tomllib.load(stream)
-            pins = {
-                "role_model": config.get("model"),
-                "role_effort": config.get("model_reasoning_effort"),
-            }
+        profile = native_profile(host)
+        path = project / profile.roles / (role + profile.role_suffix)
+        header = path.read_text("utf-8") if profile.setup else path.read_bytes().decode("utf-8")
+        pins = profile.role_pins(header)
     except (OSError, ValueError, UnicodeError):
         return {}
     return {
@@ -1469,12 +1457,19 @@ def codex_system_config(environ: Mapping[str, str]) -> Path:
     Returns:
         `/etc/codex/config.toml`, or on Windows `OpenAI/Codex/config.toml` under `ProgramData`.
     """
+    rules = native_profile(HOST_CODEX).toml_setup
     if os.name == "nt":
         program_data = next(
-            (value for name, value in environ.items() if name.upper() == "PROGRAMDATA"), ""
+            (
+                value
+                for name, value in environ.items()
+                if name.upper() == rules.windows_system_variable
+            ),
+            "",
         )
-        return Path(program_data or "C:/ProgramData") / "OpenAI/Codex/config.toml"
-    return Path("/etc/codex/config.toml")
+        relative: str = rules.windows_system_config
+        return Path(program_data or rules.windows_system_home) / relative
+    return Path(rules.system_config)
 
 
 def _codex_layers(environ: Mapping[str, str]) -> tuple[list[CodexLayer], Path, Path | None]:
@@ -1484,7 +1479,11 @@ def _codex_layers(environ: Mapping[str, str]) -> tuple[list[CodexLayer], Path, P
         Each layer with its path, lowest first; the user configuration's path; the first
         unreadable one's.
     """
-    user = Path(environ.get("CODEX_HOME") or Path.home() / ".codex") / "config.toml"
+    profile = native_profile(HOST_CODEX)
+    user = (
+        Path(environ.get(profile.home_variable) or Path.home() / profile.default_home)
+        / Path(profile.configuration).name
+    )
     layers: list[CodexLayer] = []
     for path in (p for p in (codex_system_config(environ), user) if p.exists()):
         try:
@@ -1500,13 +1499,14 @@ def _codex_root(project: Path, layers: list[CodexLayer]) -> tuple[Path | None, P
 
     A malformed setting gives no root and the layer that holds it.
     """
+    rules = native_profile(HOST_CODEX).toml_setup
     held, markers = next(
         (
-            (p, c["project_root_markers"])
+            (p, c[rules.root_markers_key])
             for p, c in reversed(layers)
-            if "project_root_markers" in c
+            if rules.root_markers_key in c
         ),
-        (None, [".git"]),
+        (None, [rules.default_root_marker]),
     )
     if not isinstance(markers, list) or not all(isinstance(m, str) for m in markers):
         return None, held
@@ -1520,15 +1520,16 @@ def _codex_trust_level(layers: list[CodexLayer], root: Path) -> tuple[str | None
 
     The key is the root's exact path, or on Windows its case-folded form.
     """
+    rules = native_profile(HOST_CODEX).toml_setup
     folded = os.path.normcase(str(root))
     for path, layer in reversed(layers):
-        projects = layer.get("projects")
+        projects = layer.get(rules.projects_key)
         for key, entry in projects.items() if isinstance(projects, dict) else ():
             matches = key == str(root) or (
                 os.name == "nt" and os.path.normcase(os.path.realpath(key)) == folded
             )
-            if matches and isinstance(entry, dict) and isinstance(entry.get("trust_level"), str):
-                return str(entry["trust_level"]), path
+            if matches and isinstance(entry, dict) and isinstance(entry.get(rules.trust_key), str):
+                return str(entry[rules.trust_key]), path
     return None, None
 
 
@@ -1567,10 +1568,13 @@ def codex_project_trust(project: Path, environ: Mapping[str, str]) -> dict[str, 
             "words": _trust_words(CONFIG_UNREADABLE, config=config),
         }
     level, held = _codex_trust_level(layers, root)
-    if level == "trusted":
+    rules = native_profile(HOST_CODEX).toml_setup
+    if level == rules.trust_levels[0]:
         return {"present": True, "project_root": str(root)}
-    command = join(["codex", "exec", "--trust", "-C", str(root), "Reply OK."], shell())
-    marked = level == "untrusted"
+    command = join(
+        [str(root) if word == "{project}" else word for word in rules.trust_command], shell()
+    )
+    marked = level == rules.trust_levels[1]
     config = str(held if marked and held else user)
     message = MARKED_UNTRUSTED if marked else TRUST_STEP
     return {

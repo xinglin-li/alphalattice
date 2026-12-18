@@ -120,6 +120,7 @@
     "src/alphalattice/control/product_host/plugins/__init__.py": {"kind": "COMPOSITION", "description": "Names the Host's plugin composition package."},
     "src/alphalattice/control/product_host/plugins/authoring.py": {"kind": "COMPOSITION", "description": "Writes a workspace plugin from its template and runs its checks in the guarded child."},
     "src/alphalattice/control/product_host/plugins/claude_code.py": {"kind": "COMPOSITION", "description": "Adapts admitted native host setup and observations using the Claude Code entry point."},
+    "src/alphalattice/control/product_host/plugins/codex.py": {"kind": "COMPOSITION", "description": "Binds the Codex entry point to the verified native host projections."},
     "src/alphalattice/control/product_host/plugins/factor_slot.py": {"kind": "COMPOSITION", "description": "Binds an enabled workspace factor plugin to the factor registry and runs it once per build in the guarded child."},
     "src/alphalattice/control/product_host/plugins/recorded_source.py": {"kind": "COMPOSITION", "description": "Binds recorded review inputs and admits each result returned by the guarded source."},
     "src/alphalattice/control/product_host/plugins/sec_source.py": {"kind": "COMPOSITION", "description": "Dispatches admitted SEC observations through the guarded Evidence registry and reads its typed result."},

@@ -237,7 +237,7 @@ def golden_cache(tmp_path_factory, request):
 
 
 @pytest.fixture
-def setup_done(tmp_path, monkeypatch):
+def setup_done(tmp_path, monkeypatch, native_host_services):
     """A checkout whose first-use setup is done (`setup_support.setup_done`), in this process
     and in the environment its subprocesses inherit; a Codex session's own item, the person's
     trust of the project, is recorded in this test's own Codex home, as Codex records it."""
