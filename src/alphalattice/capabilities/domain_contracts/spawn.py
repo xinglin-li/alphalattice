@@ -287,6 +287,12 @@ def sandboxed_token() -> bool:
     return child_process.sandboxed_token()
 
 
+def token_reading() -> dict[str, Any] | None:
+    """This Windows process's own token: restricted, AppContainer and integrity RID
+    (`child_process.token_reading`)."""
+    return child_process.token_reading()
+
+
 def descriptor_name(descriptor: int) -> str:
     """How a detached child names the descriptor it inherited (`inherited`)."""
     return child_process.descriptor_name(descriptor)
@@ -297,9 +303,10 @@ def inherited(name: str, flags: int) -> int:
     return child_process.inherited(name, flags)
 
 
-def stop_tree(pid: int) -> None:
-    """Stop a process and its descendants, children first."""
-    child_process.stop_tree(pid, processes=psutil)
+def stop_tree(pid: int, *, stop_root: Callable[[], object] | None = None) -> None:
+    """Stop a process and its descendants, children first; an owner holding the root's handle
+    passes its stop as ``stop_root`` and reaps the root itself."""
+    child_process.stop_tree(pid, processes=psutil, stop_root=stop_root)
 
 
 def end_served_children(*, deadline: float) -> list[int]:

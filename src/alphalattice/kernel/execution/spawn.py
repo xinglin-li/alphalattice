@@ -530,6 +530,17 @@ def sandboxed_token() -> bool:
     """
     if sys.platform != "win32":
         return False
+    reading = token_reading()
+    return reading is None or any(
+        (reading["restricted"], reading["app_container"], reading["integrity"] < _MEDIUM_INTEGRITY)
+    )
+
+
+def token_reading() -> dict[str, Any] | None:
+    """This Windows process's own token: restricted, AppContainer and its integrity level's RID;
+    None where the token cannot be read, or on any other platform."""
+    if sys.platform != "win32":
+        return None
     advapi32 = ctypes.WinDLL("advapi32", use_last_error=True)
     kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
     kernel32.GetCurrentProcess.restype = wintypes.HANDLE
@@ -555,7 +566,7 @@ def sandboxed_token() -> bool:
     if not advapi32.OpenProcessToken(
         kernel32.GetCurrentProcess(), _TOKEN_QUERY, ctypes.byref(token)
     ):
-        return True
+        return None
     try:
         container = wintypes.DWORD()
         size = wintypes.DWORD()
@@ -566,19 +577,19 @@ def sandboxed_token() -> bool:
             ctypes.sizeof(container),
             ctypes.byref(size),
         ):
-            return True
+            return None
         label = ctypes.create_string_buffer(64)
         if not advapi32.GetTokenInformation(
             token, _TOKEN_INTEGRITY_LEVEL, label, len(label), ctypes.byref(size)
         ):
-            return True
+            return None
         sid = ctypes.cast(label, ctypes.POINTER(ctypes.c_void_p))[0]
         integrity = advapi32.GetSidSubAuthority(sid, advapi32.GetSidSubAuthorityCount(sid)[0] - 1)
-        return (
-            bool(advapi32.IsTokenRestricted(token))
-            or bool(container.value)
-            or integrity[0] < _MEDIUM_INTEGRITY
-        )
+        return {
+            "restricted": bool(advapi32.IsTokenRestricted(token)),
+            "app_container": bool(container.value),
+            "integrity": int(integrity[0]),
+        }
     finally:
         kernel32.CloseHandle(token)
 

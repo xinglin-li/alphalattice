@@ -2346,6 +2346,12 @@
         "decided": "2026-12-15: the test manager admitted it as one Large nightly-only journey beside the Home read journey."
       }
     },
+    "evaluation.a_host_update_reprobes_a_stale_fact": {
+      "description": "A fact observed under an older host version is re-observed by its model-free probe and judged on that reading, and a fact no probe covers stays STALE by name.",
+      "owner": "devtools.evaluation",
+      "layer": "unit",
+      "seconds": 1
+    },
     "evaluation.a_native_real_use_owns_an_external_person_folder": {
       "description": "The native runner prepares the allocation-derived person folder outside any repository, keeps tool evidence in the run, confines both hosts' product roots and refuses a repository before export.",
       "owner": "devtools.evaluation",
