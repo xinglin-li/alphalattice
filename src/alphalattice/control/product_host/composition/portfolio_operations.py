@@ -150,19 +150,16 @@ def execute(
                         "task_id": None,
                         "publication_task_id": str(reused_task),
                     }
-                pending = operations.research_updates.in_flight(plan)
-                if pending is not None:
+                sent = operations.dispatcher.submit(
+                    DecisionAdvancementCommand(operations.research_updates, plan)
+                )
+                if sent.disposition == "JOINED":
                     return {
                         "status": "REUSED_IN_FLIGHT",
-                        "task_id": str(pending.task_id),
-                        "lifecycle": pending.lifecycle,
+                        "task_id": str(sent.task_id),
+                        "lifecycle": sent.lifecycle,
                     }
-                return operations._run_answer(
-                    operations.dispatcher.submit(
-                        DecisionAdvancementCommand(operations.research_updates, plan)
-                    ),
-                    plan.data_plan,
-                )
+                return operations._run_answer(sent, plan.data_plan)
             except (ValueError, KeyError, FileNotFoundError) as error:
                 body = update_refusal(
                     error,

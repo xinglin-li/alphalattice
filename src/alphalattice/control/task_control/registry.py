@@ -6,6 +6,7 @@ import json
 import sqlite3
 from collections.abc import Callable, Iterable, Iterator, Sequence
 from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from itertools import combinations, starmap
@@ -403,6 +404,9 @@ class DuckDbTaskControlRegistry:
             raise TaskControlDatabaseAuthorityError("task_control.registry_database_not_canonical")
         self.gate = gate
         self._answers: dict[object, tuple[tuple[object, ...], object]] = {}
+        self._new_admission_check: ContextVar[Callable[[], None]] = ContextVar(
+            "new_task_admission_check"
+        )
         root = self.database_path.parent.parent
         self.workspace_id = workspace_on_log(root, root.name, workspace_id)
         unequal = import_ledgers(self)
@@ -789,6 +793,38 @@ class DuckDbTaskControlRegistry:
             return execution
         return cls._beat(execution, _EPOCH + timedelta(microseconds=heartbeat_us))
 
+    @contextmanager
+    def check_new_admission(self, check: Callable[[], None]) -> Iterator[None]:
+        """Check new Tasks in this request inside the unit that decides reuse."""
+        token = self._new_admission_check.set(check)
+        try:
+            yield
+        finally:
+            self._new_admission_check.reset(token)
+
+    def duplicate_admission(
+        self, *, input_envelope: TaskInputEnvelope, plan: ResearchPlan
+    ) -> TaskAdmission | None:
+        """Join exact live work at admission without reserving a new Task.
+
+        An absent match grants nothing. Any new Task still goes through admit, which rechecks
+        for a duplicate in its write unit.
+        """
+        with held().reading() as connection:
+            return self._duplicate_admission_from(connection, input_envelope, plan, None)
+
+    def _duplicate_admission_from(
+        self,
+        connection: sqlite3.Connection,
+        input_envelope: TaskInputEnvelope,
+        plan: ResearchPlan,
+        same_work: Callable[[TaskRecord], bool] | None,
+    ) -> TaskAdmission | None:
+        active = active_same_work(
+            connection, self.workspace_id, self._verified_record, input_envelope, plan, same_work
+        )
+        return TaskAdmission(record=active, duplicate_active=True) if active is not None else None
+
     def admit(
         self,
         *,
@@ -828,23 +864,18 @@ class DuckDbTaskControlRegistry:
         superseded: list[UUID] = []
 
         def operation(connection):
-            active = active_same_work(
-                connection,
-                self.workspace_id,
-                self._verified_record,
-                input_envelope,
-                plan,
-                same_work,
-            )
+            duplicate = self._duplicate_admission_from(connection, input_envelope, plan, same_work)
             owed = (
-                active
+                duplicate.record
                 if supersede_owed
-                and active is not None
-                and active.lifecycle is TaskLifecycle.RECOVERY_REQUIRED
+                and duplicate is not None
+                and duplicate.record.lifecycle is TaskLifecycle.RECOVERY_REQUIRED
                 else None
             )
-            if active is not None and owed is None:
-                return TaskAdmission(record=active, duplicate_active=True)
+            if duplicate is not None and owed is None:
+                return duplicate
+            if (check := self._new_admission_check.get(None)) is not None:
+                check()
             queued_count = connection.execute(
                 "SELECT COUNT(*) FROM workspace_task"
                 " WHERE workspace_id = ? AND lifecycle = 'QUEUED'",

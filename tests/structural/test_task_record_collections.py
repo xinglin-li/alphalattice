@@ -17,8 +17,7 @@ PREPARATION = "control/product_host/data_preparation/"
 STRICT_READERS = {
     COMPOSITION + "decision_advancement.py": (
         "DecisionAdvancementApplication",
-        "_plan admit in_flight _stopped _completed_input "
-        "reusable publication_task readback _cycle_owner",
+        "_plan admit _stopped _completed_input reusable publication_task readback _cycle_owner",
     ),
     COMPOSITION + "evidence_review_application.py": (
         "EvidenceReviewApplication",
@@ -55,7 +54,6 @@ STRICT_READERS = {
         "PortfolioOperationsViews",
         "_strategy_task _automation_answer",
     ),
-    COMPOSITION + "research_operations.py": ("", "_prepare_confirm"),
     COMPOSITION + "portfolio_updates.py": (
         "PortfolioUpdateApplication",
         "reusable admit readback publication_task",

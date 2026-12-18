@@ -31,12 +31,6 @@ STOPPED = "stopped and owed a way on; a deferral has its own branch"
 
 REGISTER: dict[tuple[str, str, str], str] = {
     (
-        "control/product_host/composition/portfolio_operations_core.py",
-        "_PREPARATION_IN_FLIGHT",
-        "CANCEL_REQUESTED,QUEUED,RECOVERY_REQUIRED,RUNNING",
-    ): "an admitted preparation leaves these states by itself, including recovery; "
-    "no second admission",
-    (
         "control/product_host/data_preparation/application.py",
         "WorkspacePreparationApplication._resumable",
         "CANCEL_REQUESTED,QUEUED,RECOVERY_REQUIRED,RUNNING,SUCCEEDED",
@@ -79,10 +73,10 @@ REGISTER: dict[tuple[str, str, str], str] = {
     "recovery; only theirs can be an own move, and a blocked update keeps its own stop's way on",
     (
         "control/product_host/composition/decision_advancement.py",
-        "DecisionAdvancementApplication.in_flight",
-        "CANCEL_REQUESTED,QUEUED,RECOVERY_REQUIRED,RUNNING",
-    ): "every state the Task leaves by itself answers the admitted Task; a deferral is not in "
-    "flight: its rerun resumes it once due and is refused before then",
+        "DecisionAdvancementApplication.admit",
+        "BLOCKED,SUCCEEDED",
+    ): "an exact terminal update can disclose its completed result or its owner's stop and "
+    "recovery. Cancelled records cannot be reused, and live joins are decided by Task Control",
     (
         "control/product_host/composition/evidence_review_application.py",
         "EvidenceReviewApplication._active_refresh_task.active",
@@ -246,11 +240,6 @@ REGISTER: dict[tuple[str, str, str], str] = {
         "WorkspacePreparationApplication.plan",
         "CANCELLED,SUCCEEDED",
     ): "an unfinished preparation is one not succeeded or cancelled",
-    (
-        "control/product_host/data_preparation/application.py",
-        "WorkspacePreparationApplication.confirm",
-        "BLOCKED,DEFERRED",
-    ): "the retry path: refused before the retry time, resumed after it",
     (
         "control/product_host/data_preparation/application.py",
         "WorkspacePreparationApplication.confirm",

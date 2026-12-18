@@ -1415,26 +1415,38 @@ class WorkspacePreparationApplication:
             # Revocation and admission share the mutation gate: a check made before
             # acquiring it cannot authorize work after a concurrent revocation.
             self.require_confirmation_caller(plan_hash, caller=caller, grant_hash=grant_hash)
+            registry = self.session.task_control_registry
             for task in self.tasks():
                 if (
-                    task.input.payload["plan"]["plan_hash"] == plan_hash
-                    and task.lifecycle is not TaskLifecycle.CANCELLED
+                    task.input.payload["plan"]["plan_hash"] != plan_hash
+                    or task.lifecycle is TaskLifecycle.CANCELLED
                 ):
-                    if task.lifecycle in {TaskLifecycle.DEFERRED, TaskLifecycle.BLOCKED}:
-                        progress = self._resume_progress(task)
-                        retry = progress.get("retry_after_at")
-                        if retry and self.clock() < datetime.fromisoformat(retry):
-                            raise ValueError("workspace_preparation.retry_not_due")
-                        retry_plan = self._of(task)
-                        if retry_plan.existing_inputs is None:
-                            self._sources_allowed()
-                        task = self.session.task_control_registry.mark_recovery_required(
-                            task_id=task.task_id,
-                            failure_code=task.failure_code or "workspace_preparation.retry_due",
-                            observed_at=self.clock(),
-                            allow_blocked=task.lifecycle is TaskLifecycle.BLOCKED,
+                    continue
+                if task.lifecycle is TaskLifecycle.SUCCEEDED:
+                    return CommandAdmission(task.task_id, task.lifecycle.value, joined=True)
+                if task.lifecycle is not TaskLifecycle.BLOCKED:
+                    same = registry.duplicate_admission(input_envelope=task.input, plan=task.plan)
+                    if same is None:
+                        continue
+                    task = same.record
+                    if task.lifecycle is not TaskLifecycle.DEFERRED:
+                        return CommandAdmission(
+                            task.task_id, task.lifecycle.value, joined=same.duplicate_active
                         )
-                    return CommandAdmission(task_id=task.task_id, lifecycle=task.lifecycle.value)
+                progress = self._resume_progress(task)
+                retry = progress.get("retry_after_at")
+                if retry and self.clock() < datetime.fromisoformat(retry):
+                    raise ValueError("workspace_preparation.retry_not_due")
+                retry_plan = self._of(task)
+                if retry_plan.existing_inputs is None:
+                    self._sources_allowed()
+                task = registry.mark_recovery_required(
+                    task_id=task.task_id,
+                    failure_code=task.failure_code or "workspace_preparation.retry_due",
+                    observed_at=self.clock(),
+                    allow_blocked=task.lifecycle is TaskLifecycle.BLOCKED,
+                )
+                return CommandAdmission(task.task_id, task.lifecycle.value)
             plan = self._planned(plan_hash)
             if plan is None:
                 raise ValueError("workspace_preparation.preview_required")
@@ -1510,10 +1522,13 @@ class WorkspacePreparationApplication:
                     for i, s in enumerate(STAGES)
                 ),
             )
-            task = self.session.task_control_registry.admit(
+            admitted = registry.admit(
                 input_envelope=envelope, goal=goal, plan=workflow, observed_at=approved_at
-            ).record
-            return CommandAdmission(task_id=task.task_id, lifecycle=task.lifecycle.value)
+            )
+            task = admitted.record
+            return CommandAdmission(
+                task.task_id, task.lifecycle.value, joined=admitted.duplicate_active
+            )
 
     def _unready_anchor(self, manifest: ResearchWorkspaceManifest) -> str | None:
         """Identify a first-use anchor whose own sealed readiness needs replacement."""

@@ -1532,19 +1532,6 @@ _LIVE_LIFECYCLES = frozenset(
         TaskLifecycle.CANCEL_REQUESTED,
     }
 )
-_PREPARATION_IN_FLIGHT = frozenset(
-    {
-        TaskLifecycle.QUEUED,
-        TaskLifecycle.RECOVERY_REQUIRED,
-        TaskLifecycle.RUNNING,
-        TaskLifecycle.CANCEL_REQUESTED,
-    }
-)
-"""A preparation Task still on its way, a resumed one among them: its plan confirmed again
-answers it, never another (the check named `IN_PROGRESS`, which no Task holds). A
-deferred one is not on its way: its plan confirmed again goes to its owner, which refuses it
-before the retry time and resumes the same Task after (answered here as in flight,
-the offered `resume` never reached the owner)."""
 _FINISHED_LIFECYCLES = frozenset({TaskLifecycle.SUCCEEDED, TaskLifecycle.CANCELLED})
 _RECOVERY_SOURCES = frozenset(
     {TaskLifecycle.BLOCKED, TaskLifecycle.CANCELLED, TaskLifecycle.RECOVERY_REQUIRED}

@@ -1,0 +1,20 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "product_host.conditional_decision_advancement",
+   "predecessor": "blake3:3cd637e7a5383edd2d7afda574fbbf77bccb1244276bc260bed086113ab69fe0",
+   "successor": "blake3:d6d0b9d22047b79c171287c539a6c01674bd7ee3d093def1eacbbddd26e2f521",
+   "change": "A heavy run resend returns its active Task even when memory is low",
+   "reason": "Lawful change: a resend of in-flight work is answered from its admission snapshot before the memory gate, so conditional decision advancement and workspace preparation change only which request is refused or joined, never a stored value; the card's 47,380-record development replay reads ALL EQUAL and its canonical cancellation replay is green; the last commit adds only the explorer's Task ID binding"
+  },
+  {
+   "role": "product_host.workspace_preparation",
+   "predecessor": "blake3:1cb858f404b926245ad73f20e2b6b65cf9c09f6d43d8b59a4caf0973150144b3",
+   "successor": "blake3:2d26c90a19c890f9c5efe9bb979481b7ee07232c26adcbd5add58bc0e6eeee02",
+   "change": "A heavy run resend returns its active Task even when memory is low",
+   "reason": "Lawful change: a resend of in-flight work is answered from its admission snapshot before the memory gate, so conditional decision advancement and workspace preparation change only which request is refused or joined, never a stored value; the card's 47,380-record development replay reads ALL EQUAL and its canonical cancellation replay is green; the last commit adds only the explorer's Task ID binding"
+  }
+ ]
+}

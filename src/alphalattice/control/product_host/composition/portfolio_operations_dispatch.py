@@ -48,6 +48,7 @@ from alphalattice.control.product_host.composition.research_review_outcome impor
     _review_outcome_body as _review_outcome_body,
 )
 from alphalattice.control.product_host.composition.resource_estimates import (
+    RunMemoryRefusal,
     gate_for,
 )
 from alphalattice.control.product_host.composition.task_recovery import (
@@ -582,11 +583,6 @@ class PortfolioOperationsDispatch(_PortfolioOperationsCore):
             or request.update_plan_hash
             or request.preparation_plan_hash
         )
-        refusal = gate.run_refusal(
-            request.operation, plan_hash, self.workspace_session.task_control_registry
-        )
-        if refusal is not None:
-            return refusal
         action = partial(
             self._execute,
             request,
@@ -594,8 +590,20 @@ class PortfolioOperationsDispatch(_PortfolioOperationsCore):
             agent_execution=agent_execution,
             direct_person=direct_person,
         )
-        with gate_subject(request.operation, request.task_id):
-            body = self.dispatcher._admit(action) if request.operation == "RECOVER" else action()
+        try:
+            with (
+                gate_subject(request.operation, request.task_id),
+                gate.check_run_admission(
+                    request.operation, plan_hash, self.workspace_session.task_control_registry
+                ),
+            ):
+                body = (
+                    self.dispatcher._admit(action) if request.operation == "RECOVER" else action()
+                )
+        except RunMemoryRefusal as error:
+            if error.answer is None:
+                raise
+            return error.answer
         gate.plan_answered(request.operation, body)
         task_id = body.get("task_id")
         if isinstance(task_id, str):

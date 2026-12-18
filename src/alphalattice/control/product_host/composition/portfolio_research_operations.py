@@ -20,9 +20,6 @@ from alphalattice.control.product_host.composition.portfolio_operations_answers 
     PortfolioOperationsAnswers,
 )
 from alphalattice.control.product_host.composition.portfolio_operations_core import (
-    _PREPARATION_IN_FLIGHT as _PREPARATION_IN_FLIGHT,
-)
-from alphalattice.control.product_host.composition.portfolio_operations_core import (
     _TASK_PAGE_ROWS as _TASK_PAGE_ROWS,
 )
 from alphalattice.control.product_host.composition.portfolio_operations_core import (
