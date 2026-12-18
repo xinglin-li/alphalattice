@@ -106,18 +106,15 @@ research intent.
   ```bash
   brew install libomp
   ```
-- **Time:** In 0.2.13's release-candidate runs on one Windows desktop, first use on the
-  full universe (about 520 listings), online, reached the committee's report in
-  **33.5 minutes** with Claude Code (Claude Haiku), AlphaLattice's own share 22.5 minutes,
-  and in **64.8 minutes** with Codex (GPT-6 Luna). The next-day Daily took **10.1 minutes**
-  with Claude Code. These are single runs, not guarantees.
-- **Disk and memory:** The 0.2.13 Claude Code run peaked at **4.71 GB** of resident
-  memory. The Host has a **10 GB** memory budget. In a 0.2.12 run, the data root
-  held **5.8 GB** and the workspace **0.95 GB** after first use. Allow space
-  for the installed tool and room for the operating system and coding app.
-  The [0.2.13 notes](docs/public-source/release-notes.md#0213) and
-  [0.2.12 notes](docs/public-source/release-notes.md#0212) describe the runs.
-  MB and GB are decimal.
+- **Time:** In the [0.2.14 release measurements](docs/public-source/release-notes.md#0214)
+  on one Windows desktop, first use reached the committee's report in **32.7 minutes**
+  with Claude Code (Haiku) for **$1.92** in agent usage, and **33.8 minutes** with Codex
+  (GPT-6 Luna) for **$0.29**. The next-day Daily reached its report in **11.9 minutes**
+  for **$0.42** with Claude Code and **12.1 minutes** for **$0.07** with Codex.
+  Each host ran once.
+- **Disk and memory:** Peak resident memory during 0.2.14 first use was **5.2 GB**
+  with Claude Code and **4.9 GB** with Codex. Leave disk space for the installed tool,
+  data root, and workspace, and leave memory for the operating system and coding app.
 - **Package downloads:** Locked retrieval packages install under the first use's
   network consent, including on a machine with an empty package cache. That
   consent covers installation without a separate download question.

@@ -79,8 +79,8 @@ if (-not (Get-Command uvx -ErrorAction SilentlyContinue)) { throw 'Install uv / 
   ```bash
   brew install libomp
   ```
-- **时间：** 在 0.2.13 的发布候选实跑中，同一台 Windows 台式机上，联网在完整股票池（约 520 只）上做首次使用，到投委会报告用时：Claude Code（Claude Haiku）**33.5 分钟**，其中 AlphaLattice 自身耗时 22.5 分钟；Codex（GPT-6 Luna）**64.8 分钟**。次日的 Daily 用 Claude Code 为 **10.1 分钟**。这些都是单次运行的记录，不是运行时间保证。
-- **磁盘和内存：** 0.2.13 用 Claude Code 实跑时，各进程合计的常驻内存峰值为 **4.71 GB**。Host 的内存预算为 **10 GB**。0.2.12 的一次实跑中，首次使用后数据根目录占 **5.8 GB**，工作区占 **0.95 GB**。请为安装工具预留磁盘空间，并给操作系统和编程应用留出余量。实跑条件见 [0.2.13 发行说明](docs/public-source/release-notes.md#0213)和 [0.2.12 发行说明](docs/public-source/release-notes.md#0212)（英文）。MB 和 GB 使用十进制单位。
+- **时间：** [0.2.14 发行说明（英文）](docs/public-source/release-notes.md#0214)记录了同一台 Windows 台式机上的实跑结果。首次使用到投委会报告，Claude Code（Haiku）用时 **32.7 分钟**，代理使用费为 **$1.92**；Codex（GPT-6 Luna）用时 **33.8 分钟**，费用为 **$0.29**。次日 Daily 从启动到报告完成，Claude Code 用时 **11.9 分钟**，费用为 **$0.42**；Codex 用时 **12.1 分钟**，费用为 **$0.07**。两种工具各运行一次。
+- **磁盘和内存：** 0.2.14 首次使用期间，用 Claude Code 时常驻内存峰值为 **5.2 GB**，用 Codex 时为 **4.9 GB**。请为安装工具、数据根目录和工作区预留磁盘空间，并给操作系统和编程应用留出内存。
 - **依赖包下载：** 锁定的检索依赖包在首次使用的联网许可下安装，包括软件包缓存为空的机器。该许可涵盖安装，无需另问一次下载问题。
 - **代理费用：** Claude Code 或 Codex 的使用权限和用量费用独立于 AlphaLattice，具体以提供商条款为准。
 
