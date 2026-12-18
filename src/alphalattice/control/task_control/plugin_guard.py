@@ -273,6 +273,7 @@ def confine(staging: str, lease: Mapping[str, Any]) -> str:
     """Set this system's confinement for the child before the plugin loads; the layer set."""
     try:
         if sys.platform == "win32":
+            _enter_home(staging)
             _drop_file_privileges()
             label_low(staging)
             _lower_to_low_integrity()
@@ -283,6 +284,20 @@ def confine(staging: str, lease: Mapping[str, Any]) -> str:
         return "rlimits"
     except OSError as error:
         raise Refused("task_control.plugin_confinement_failed", str(error)) from error
+
+
+UNENTERED = "task_control.plugin_staging_unentered"
+
+
+def _enter_home(staging: str) -> None:
+    """Enter the child's home in its staging folder, which its Host could not start it in on
+    Windows (`plugin_child._child`), before any plugin code loads; a home it cannot enter, as a
+    long path on a host without long-path support, refuses by name."""
+    home = os.path.join(staging, HOME)
+    try:
+        os.chdir(home)
+    except OSError as error:
+        raise Refused(UNENTERED, f"{home} cannot be entered: {error}") from error
 
 
 def _bound(lease: Mapping[str, Any]) -> None:
@@ -354,11 +369,18 @@ def _windows_security() -> Any:
         ctypes.c_void_p,
     ]
     advapi.SetNamedSecurityInfoW.restype = ctypes.c_uint32
+    advapi.GetNamedSecurityInfoW.argtypes = [
+        ctypes.c_wchar_p,
+        ctypes.c_int,
+        ctypes.c_uint32,
+        *[ctypes.POINTER(ctypes.c_void_p)] * 5,
+    ]
+    advapi.GetNamedSecurityInfoW.restype = ctypes.c_uint32
     return advapi
 
 
-def _set_label(path: str, sacl: object) -> None:
-    advapi = _windows_security()
+def _set_label(path: str, sacl: object, advapi: Any = None) -> None:
+    advapi = advapi or _windows_security()
     # SE_FILE_OBJECT, LABEL_SECURITY_INFORMATION
     result = advapi.SetNamedSecurityInfoW(path, 1, 0x10, None, None, None, sacl)
     if result:
@@ -444,13 +466,6 @@ def _grant_write_owner(path: str) -> None:
     advapi = _windows_security()
     kernel = ctypes.WinDLL("kernel32", use_last_error=True)
     kernel.LocalFree.argtypes = [ctypes.c_void_p]
-    advapi.GetNamedSecurityInfoW.argtypes = [
-        ctypes.c_wchar_p,
-        ctypes.c_int,
-        ctypes.c_uint32,
-        *[ctypes.POINTER(ctypes.c_void_p)] * 5,
-    ]
-    advapi.GetNamedSecurityInfoW.restype = ctypes.c_uint32
     advapi.SetEntriesInAclW.argtypes = [
         ctypes.c_uint32,
         ctypes.POINTER(_ExplicitAccess),
@@ -575,19 +590,58 @@ def label_low(path: str) -> None:
         ctypes.windll.kernel32.LocalFree(descriptor)
 
 
+UNCLEARED = "task_control.plugin_staging_label_uncleared"
+
+
+def _labelled(advapi: Any, path: str) -> bool:
+    """Whether a file or folder carries an integrity label, read with the READ_CONTROL its owner
+    holds. A folder the child never labelled (it stopped before `label_low`) carries none."""
+    sacl, descriptor = ctypes.c_void_p(), ctypes.c_void_p()
+    # SE_FILE_OBJECT, LABEL_SECURITY_INFORMATION
+    found = advapi.GetNamedSecurityInfoW(
+        path, 1, 0x10, None, None, None, ctypes.byref(sacl), ctypes.byref(descriptor)
+    )
+    if found:
+        raise ctypes.WinError(found)
+    try:  # an ACL's AceCount is the WORD at offset 4
+        return bool(sacl.value) and ctypes.c_uint16.from_address(sacl.value + 4).value > 0
+    finally:
+        ctypes.windll.kernel32.LocalFree(descriptor)
+
+
 def clear_labels(path: str) -> None:
-    """Remove the integrity label from a folder and every entry in it, links not followed, so
-    nothing a Low child left stays writable at Low once it is committed."""
-    advapi = _windows_security()
+    """Remove the integrity labels from an invocation's staging folder and every entry in it,
+    links not followed, so nothing a Low child left stays writable at Low once it is committed.
+    The folder is the invocation's own (`plugin_staging._staging_folder` makes it, refusing one
+    already there), so every label in it is this run's; an entry without one is left as it is.
+    A label this user cannot read or clear refuses by name."""
+    advapi = _windows_security()  # bound once for the whole traversal
     empty = (ctypes.c_byte * 8)()
     if not advapi.InitializeAcl(empty, ctypes.sizeof(empty), 2):  # ACL_REVISION
         raise ctypes.WinError(ctypes.get_last_error())
-    _set_label(path, empty)
+
+    def named(entry: str, verb: str, error: OSError) -> Refused:
+        if getattr(error, "winerror", None) != 5:  # ERROR_ACCESS_DENIED
+            raise error
+        return Refused(UNCLEARED, f"{entry}'s Low label cannot be {verb} by this user")
+
+    def clear(entry: str) -> None:
+        try:
+            if not _labelled(advapi, entry):
+                return
+        except OSError as error:
+            raise named(entry, "read", error) from error
+        try:
+            _set_label(entry, empty, advapi)
+        except OSError as error:
+            raise named(entry, "cleared", error) from error
+
+    clear(path)
     for folder, names, files in os.walk(path, onerror=_raise):
         for name in names + files:
             entry = os.path.join(folder, name)
             if not os.lstat(entry).st_file_attributes & 0x400:  # FILE_ATTRIBUTE_REPARSE_POINT
-                _set_label(entry, empty)  # a link's label call would reach its target
+                clear(entry)  # a link's label call would reach its target
 
 
 def _raise(error: OSError) -> None:

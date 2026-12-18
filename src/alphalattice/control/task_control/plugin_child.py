@@ -75,6 +75,13 @@ _NEXT = {
     ),
     "task_control.plugin_guard_unavailable": "run the plugin on a standard CPython",
     "task_control.plugin_confinement_failed": "rerun; report the system if it recurs",
+    "task_control.plugin_staging_label_uncleared": (
+        "run as the account that owns the workspace folder, with the right to read and change "
+        "its permissions"
+    ),
+    "task_control.plugin_staging_unentered": (
+        "move the workspace to a shorter folder, or enable Windows long paths"
+    ),
     "task_control.plugin_staging_unlabelable": (
         "run as the account that owns the workspace folder, with the right to change its "
         "permissions"
@@ -163,7 +170,7 @@ class GuardedPlugin:
         finally:
             try:  # a child that refused before labelling left nothing to clear
                 if sys.platform == "win32" and not refused_unlabelled(exited, frame):
-                    plugin_guard.clear_labels(str(context.staging_dir))
+                    _clear_labels(context.staging_dir, exited, frame)
             finally:
                 shutil.rmtree(home)
         result = child_answer(completed.returncode, frame)
@@ -265,14 +272,18 @@ def _converse(
 
 
 def _child(home: Path, lease: Lease, answer: Any, **request: Any) -> child_process.TreeRun[Any]:
-    """Start the guarded child under its lease, its answer stream given, and wait for its end."""
+    """Start the guarded child under its lease, its answer stream given, and wait for its end.
+    On Windows it starts in its interpreter's own folder and enters its home itself
+    (`plugin_guard.confine`): CreateProcess takes no working directory past MAX_PATH, which a
+    home in a deep workspace passes, even where long paths are enabled."""
+    command = _command()
     return spawn.run(
-        _command(),
+        command,
         **request,
         stdout=answer,
         stderr=subprocess.DEVNULL,
         timeout=lease.timeout_ms / 1000,
-        cwd=home,
+        cwd=Path(command[0]).parent if sys.platform == "win32" else home,
         env=_environment(home, lease.threads),
         process_kind="plugin_child",
         leased_memory=lease.memory_bytes,
@@ -297,6 +308,23 @@ def _environment(home: Path, threads: int) -> dict[str, str]:
     if sys.platform == "win32" and sys.prefix != sys.base_prefix:
         environment["__PYVENV_LAUNCHER__"] = sys.executable  # the venv the interpreter reads
     return environment
+
+
+def _clear_labels(staging: Path, returncode: int | None, frame: bytes) -> None:
+    """The guard's cleanup of the run's labels, its named refusal returned by that name, caused
+    by the guard's refusal and carrying the child's own outcome as its context: the child's
+    refusal by name, or its unanswered stop. A child stopped by its lease is already the
+    exception in flight, and is the context as it is."""
+    try:
+        plugin_guard.clear_labels(str(staging))
+    except plugin_guard.Refused as refused:
+        named = StagingRefused(refused.code, f"{refused.detail}; {_NEXT[refused.code]}")
+        if returncode is not None:
+            try:
+                child_answer(returncode, frame)
+            except StagingRefused:
+                raise named from refused  # raised while the child's outcome is handled
+        raise named from refused
 
 
 def child_answer(returncode: int, frame: bytes) -> Mapping[str, Any]:

@@ -20,7 +20,7 @@ from typing import Any
 import pytest
 
 from alphalattice.capabilities.domain_contracts import spawn
-from alphalattice.control.task_control import plugin_guard
+from alphalattice.control.task_control import plugin_guard, plugin_staging
 from alphalattice.control.task_control.plugin_child import GuardedPlugin
 from alphalattice.control.task_control.plugin_guard import REDIRECTED
 from alphalattice.control.task_control.plugin_staging import (
@@ -179,6 +179,14 @@ WINDOWS = pytest.mark.skipif(sys.platform != "win32", reason="only Windows label
 MODIFY = "D:P(A;OICI;0x1301bf;;;AU)"  # Authenticated Users (M): a data volume's default ACL
 FORGED = "task_control.plugin_child_unanswered"  # what the Host makes of a forged refusal frame
 USER, OWNS = "this token's user", "the folder's owner"  # read from the running token
+STOPPED = "a child that stopped before labelling its folder"
+UNCLEARED = "task_control.plugin_staging_label_uncleared"
+DEEP = "a workspace deep enough that the child's home passes MAX_PATH"
+UNENTERED = "task_control.plugin_staging_unentered"
+UNREAD = "a child that stopped on a folder whose owner may not read its security"
+UNREADABLE = "D:P(A;OICI;0x1101bf;;;OW)"  # every file right but READ_CONTROL and WRITE_DAC
+UNREAD_REFUSED = "a child that refused by name on a folder whose owner may not read it"
+REUSED = "task_control.plugin_staging_reused"
 OTHER = "S-1-5-18"  # SYSTEM, an account that owns no folder this test makes
 
 
@@ -212,6 +220,15 @@ OTHER = "S-1-5-18"  # SYSTEM, an account that owns no folder this test makes
             marks=WINDOWS,
         ),
         pytest.param(MODIFY, None, FORGED, id="label-forged-refusal-still-clears", marks=WINDOWS),
+        pytest.param(MODIFY, None, STOPPED, id="label-child-stopped-unlabelled", marks=WINDOWS),
+        pytest.param(MODIFY, (USER, OWNS), UNCLEARED, id="label-uncleared-refused", marks=WINDOWS),
+        pytest.param(MODIFY, None, DEEP, id="label-home-past-max-path", marks=WINDOWS),
+        pytest.param(MODIFY, None, UNENTERED, id="label-unentered-home-named", marks=WINDOWS),
+        pytest.param(UNREADABLE, None, UNREAD, id="label-unread-after-a-stop-named", marks=WINDOWS),
+        pytest.param(
+            UNREADABLE, None, UNREAD_REFUSED, id="label-unread-after-a-refusal-named", marks=WINDOWS
+        ),
+        pytest.param(MODIFY, None, REUSED, id="label-reused-folder-refused", marks=WINDOWS),
     ],
 )
 def test_a_plugin_runs_confined_in_its_child_and_each_wrong_reach_is_refused_by_name(
@@ -383,6 +400,19 @@ def _forged_child(args: object, **kwargs: Any) -> subprocess.CompletedProcess[by
     return subprocess.CompletedProcess(args, 0)
 
 
+def _stopped_child(args: object, **kwargs: Any) -> subprocess.CompletedProcess[bytes]:
+    """A child that ends before it labels its staging folder, answering nothing."""
+    return subprocess.CompletedProcess(args, 1)
+
+
+def _unentered_child(args: object, **kwargs: Any) -> subprocess.CompletedProcess[bytes]:
+    """A child that cannot enter its home, refusing by name before it labels anything."""
+    data = {"code": UNENTERED, "detail": "its home cannot be entered", "refusals": []}
+    frame = {"jsonrpc": "2.0", "id": 1, "error": {"code": -32000, "message": "x", "data": data}}
+    kwargs["stdout"].write(json.dumps(frame).encode() + b"\n")
+    return subprocess.CompletedProcess(args, 1)
+
+
 def _label_form(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -396,8 +426,8 @@ def _label_form(
     cleared after; another owner, or a DACL its owner may not read or change, refuses by name,
     unchanged, and a run's Host returns that refusal by its name."""
     if refused is not None and owners is None:  # through the child and its Host, as a run meets it
-        workspace = tmp_path / "workspace"
-        workspace.mkdir()
+        workspace = tmp_path.joinpath(*(["d" * 60] * 3 if refused == DEEP else []), "workspace")
+        workspace.mkdir(parents=True)
         _protect(workspace, dacl)
 
         def catalog(tables: Collection[str], snapshot: str | None) -> CatalogRead:
@@ -413,19 +443,47 @@ def _label_form(
         plain = SPEC.invoke({}, READ)
         source = {"plain.py": b"def run(params, context):\n    return {}\n"}
         cleared: list[str] = []
-        if refused == FORGED:  # a child that labelled, then answered another request's refusal
+        if refused in (FORGED, STOPPED, UNENTERED, UNREAD, UNREAD_REFUSED):  # no label, or forged
             clear = plugin_guard.clear_labels
 
             def counted(path: str) -> None:
                 cleared.append(path)
                 clear(path)
 
-            monkeypatch.setattr(spawn, "run", _forged_child)
+            children = {FORGED: _forged_child, UNENTERED: _unentered_child}
+            child = children.get(refused, _unentered_child if refused == UNREAD_REFUSED else None)
+            child = child or _stopped_child
+            monkeypatch.setattr(spawn, "run", child)
             monkeypatch.setattr(plugin_guard, "clear_labels", counted)
+        if refused == REUSED:  # another run's folder under this invocation's id, labelled Low
+            invocation = plugin_staging.uuid4()
+            monkeypatch.setattr(plugin_staging, "uuid4", lambda: invocation)
+            held = workspace / "staging" / "plugin-runs" / str(invocation)
+            held.mkdir(parents=True)
+            (held / "kept.txt").write_bytes(b"another run's")
+            plugin_guard.label_low(str(held))
+        if refused == DEEP:  # its home, staging/plugin-runs/<id>/.plugin-home, passes MAX_PATH
+            assert len(str(workspace)) + len("/staging/plugin-runs/") + 36 + 14 > 260
+            runs.request(SPEC, plain, GuardedPlugin("plain:run", source, plain)).result()
+            return
         with pytest.raises(StagingRefused) as returned:
             runs.request(SPEC, plain, GuardedPlugin("plain:run", source, plain)).result()
-        if refused == FORGED:  # refused as unanswered, its label cleared fail-closed
-            assert returned.value.code == FORGED and len(cleared) == 1
+        if refused in (FORGED, STOPPED):  # refused as unanswered, its labels cleared fail-closed:
+            assert returned.value.code == FORGED and len(cleared) == 1  # never a label it lacks
+            return
+        if refused == UNENTERED:  # the child's own refusal, by its name, through the Host
+            assert returned.value.code == UNENTERED and len(cleared) == 1
+            return
+        if refused in (UNREAD, UNREAD_REFUSED):  # the read refused by name, caused by its WinError,
+            assert returned.value.code == UNCLEARED and "cannot be read" in str(returned.value)
+            assert getattr(returned.value.__cause__.__cause__, "winerror", None) == 5
+            outcome = returned.value.__context__  # with the child's own outcome as its context
+            assert outcome.code == (FORGED if refused == UNREAD else UNENTERED)
+            return
+        if refused == REUSED:  # refused by name, the other run's folder and its label as they were
+            assert returned.value.code == REUSED
+            assert (held / "kept.txt").read_bytes() == b"another run's"
+            assert "(ML;OICI;NW;;;LW)" in _descriptor(held, 0x10)
             return
         assert returned.value.code == plugin_guard.UNLABELABLE and refused in str(returned.value)
         return
@@ -437,6 +495,14 @@ def _label_form(
         user, owner = plugin_guard.token_owners()
         token = tuple({USER: user, OWNS: owner}.get(sid, sid) for sid in owners)
         monkeypatch.setattr(plugin_guard, "token_owners", lambda: token)
+    if refused == UNCLEARED:  # labelled, then the WRITE_OWNER its label needs taken back
+        plugin_guard.label_low(str(staging))
+        _protect(staging, dacl)
+        with pytest.raises(plugin_guard.Refused) as error:
+            plugin_guard.clear_labels(str(staging))
+        assert error.value.code == UNCLEARED
+        assert "(ML;OICI;NW;;;LW)" in _descriptor(staging, 0x10)  # refused, never swallowed
+        return
     if refused is not None:
         with pytest.raises(plugin_guard.Refused) as error:
             plugin_guard.label_low(str(staging))
@@ -448,7 +514,12 @@ def _label_form(
     (staging / "made-by-the-child.parquet").write_bytes(b"x")  # inherits the label and the grant
     assert "(ML;OICI;NW;;;LW)" in _descriptor(staging, 0x10)
     assert "(ML;ID;NW;;;LW)" in _descriptor(staging / "made-by-the-child.parquet", 0x10)
-    plugin_guard.clear_labels(str(staging))
+    bound, load = [], ctypes.WinDLL
+    with monkeypatch.context() as counted:  # each load of advapi32 binds its calls again
+        counted.setattr(ctypes, "WinDLL", lambda name, **kw: bound.append(name) or load(name, **kw))
+        plugin_guard.clear_labels(str(staging))
+    bound = [name for name in bound if name == "advapi32"]
+    assert len(bound) == 1  # the label calls bound once for the whole traversal
     assert "LW" not in _descriptor(staging / "made-by-the-child.parquet", 0x10)
 
 

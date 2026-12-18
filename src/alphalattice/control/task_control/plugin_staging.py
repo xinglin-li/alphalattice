@@ -302,8 +302,16 @@ def _check_current(
 
 @contextmanager
 def _staging_folder(workspace: Path, run: str) -> Iterator[Path]:
+    """The invocation's own staging folder, created by it alone: one already there is another
+    run's, refused by name and left as it is, so every label in the folder is this run's."""
     try:
-        folder = make_confined_parents(workspace, f"{run}/{OUTPUT}").parent
+        folder = make_confined_parents(workspace, run)
+        folder.mkdir()
+    except FileExistsError as error:
+        raise StagingRefused(
+            "task_control.plugin_staging_reused",
+            "rerun the invocation; its staging folder belongs to another run",
+        ) from error
     except (OSError, WorkspaceSecurityError) as error:
         raise StagingRefused(
             "task_control.plugin_staging_unproved",
