@@ -900,6 +900,28 @@ def _fill_listing_formulas(
                 targets[name][:, part] = value.reshape(rows, len(part))
 
 
+def _tail_start(
+    specification: FactorSpec,
+    previous: FloatArray | None,
+    shape: tuple[int, int],
+    owned: tuple[FactorSpec, ...],
+) -> int:
+    """The first session an extension formula's frame needs: with a float restored prefix of
+    whole sessions, an owned session recipe's declared finite history (its minimum observations
+    less the new row) before its new sessions, whose values the append alone computes; else the
+    first session, today's whole window. A recipe with no history frames its new sessions only."""
+    if (
+        previous is None
+        or specification not in owned
+        or previous.dtype != np.dtype(np.float64)
+        or len(previous) % shape[1]
+        or len(previous) > shape[0] * shape[1]
+    ):
+        return 0
+    history = specification.minimum_observations - 1
+    return int(max(0, min(len(previous) // shape[1], shape[0]) - history))
+
+
 def _extension_columns(
     columns: dict[str, np.ndarray[Any, Any]],
     specifications: tuple[FactorSpec, ...],
@@ -936,35 +958,39 @@ def _extension_columns(
 
     import pandas as pd  # lazy: only the full extension kernels read a frame
 
-    columns["session_date"] = np.repeat(np.asarray(sessions, dtype=object), len(listings))
-    columns["listing_id"] = np.tile(np.asarray(listings, dtype=object), len(sessions))
-    values = {}
+    width, values, axes = len(listings), {}, {}
+    # The owned session recipes, read once a call and only for a restored prefix: a rebuilt
+    # listing reads its whole history, and a first build has no prefix to keep.
+    owned = session_observation_factor_specs() if restored is not None and not rebuilt else ()
     for specification in specifications:
         name = specification.factor_id
+        previous = restored["formula::" + name].reshape(-1) if restored is not None else None
+        first = _tail_start(specification, previous, shape, owned)
+        held = first * width  # leading rows the frame leaves out: the prefix holds their values
+        if first not in axes:  # each window's session and listing columns are built once
+            axes[first] = {
+                "session_date": np.repeat(np.asarray(sessions[first:], dtype=object), width),
+                "listing_id": np.tile(np.asarray(listings, dtype=object), len(sessions) - first),
+            }
         frame = pd.DataFrame(
             {
-                field: columns[field]
-                for field in ("session_date", "listing_id", *specification.required_fields)
-                if field in columns
+                **axes[first],
+                **{
+                    field: columns[field][held:]
+                    for field in specification.required_fields
+                    if field in columns
+                },
             }
         )
-        lane = _rebuild_listings(
-            append_session_observation_values(
-                frame,
-                specification,
-                previous=(
-                    pd.Series(restored["formula::" + name].reshape(-1))
-                    if restored is not None
-                    else None
-                ),
-                compute=default_extension_kernel_registry().compute,
-            )
-            .to_numpy(dtype=np.float64)
-            .reshape(shape),
+        lane: FloatArray = append_session_observation_values(
             frame,
             specification,
-            rebuilt,
-        )
+            previous=pd.Series(previous[held:]) if previous is not None else None,
+            compute=default_extension_kernel_registry().compute,
+        ).to_numpy(dtype=np.float64)
+        if held and previous is not None:  # the frame left the prefix out: its values lead
+            lane = np.concatenate((previous[:held], lane))
+        lane = _rebuild_listings(lane.reshape(shape), frame, specification, rebuilt)
         training_column = training_columns.get(name)
         if training_column is not None:
             training_column[:] = lane
