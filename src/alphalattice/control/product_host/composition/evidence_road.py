@@ -1267,6 +1267,7 @@ EVIDENCE_REVIEW = RoadSpec(
     folders=("bundle_directory", "cro_directory"),
     # New briefs take the update. Saved version-3 briefs could still be waiting for its handoff.
     handed={"update_task_id": ("book_task_id", "briefs", "date")},
+    shared_selector="update_task_id",
     selectors=(
         "strategy_package_id",
         "update_task_id",

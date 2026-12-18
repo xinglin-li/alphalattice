@@ -225,7 +225,7 @@ def test_an_approved_road_walks_to_the_analysts_with_each_task_admitted_once(
 
 @pytest.mark.proves("product_host.a_road_admits_each_finished_step_once")
 def test_a_review_sent_in_another_folder_joins_the_books_walking_road(
-    host: Any, admitted: list[str]
+    host: Any, admitted: list[str], capsys: pytest.CaptureFixture[str]
 ) -> None:
     """A review of a book whose review road walks, sent with another folder (an agent's own
     `strategy-book review --dir` beside the Host's first-use road), joins that road and names its
@@ -237,6 +237,14 @@ def test_a_review_sent_in_another_folder_joins_the_books_walking_road(
     joined = _run(service, **_inputs(service, "agent-review"))
     assert (joined["road_id"], joined["step"]) == (first["road_id"], "briefs")
     assert joined["road_inputs"]["bundle_directory"] == str(_place(service, "first-use"))
+    resumed = _lead(
+        service, capsys, "strategy-book", "review", "--package", TEST_PACKAGE.strategy_id,
+        "--dir", str(_place(service, "first-use")),
+    )  # fmt: skip
+    assert (resumed["road_id"], resumed["checkpoint_seq"]) == (
+        first["road_id"],
+        first["checkpoint_seq"],
+    )
     assert admitted == [_BOOK, _PREPARATION]
     cutoff = (_NOW - timedelta(hours=1)).isoformat()
     other = _run(service, wait_seconds=1, **_inputs(service, "dated", evidence_as_of=cutoff))
@@ -1551,7 +1559,8 @@ def codex_queue(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Any:
         "args = sys.argv[1:]\n"
         "if args[:2] == ['queue', '--thread']:\n"
         "    with open(os.environ['FAKE_CODEX_QUEUE'], 'a', encoding='utf-8') as out:\n"
-        "        out.write(json.dumps(args) + '\\n')\n",
+        "        out.write(json.dumps(args) + '\\n')\n"
+        "    print(f'Queued message fixture-item for thread {args[2]}.')\n",
         encoding="utf-8",
     )
     if os.name == "nt":
@@ -2790,11 +2799,15 @@ def test_a_replaced_round_keeps_its_folders_through_a_waited_task_that_ended_unw
     ],
 )
 def test_a_date_only_road_carrying_another_roads_book_briefs_is_refused_with_that_roads_run(
-    scripted: Any, tmp_path: Path, sealed: bool, ended: bool, code: str
+    scripted: Any,
+    tmp_path: Path,
+    sealed: bool,
+    ended: bool,
+    code: str,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A date-only road, sent by another Session than the first use's, whose review reads filings
-    that first use briefed to its book's Analysts and has not filed, is refused before any
-    Analyst reads: with that road's run while it is open, by its own code once it has ended."""
+    """Another Session joins an open review of its update. Once closed, a new review
+    still refuses to use that road's unfiled briefs."""
     host, roads, first_use = _first_use_at_its_book(scripted, tmp_path / "ws" / "review")
     host.states[host.update] = host.states[host.install] = "SUCCEEDED"
     roads.task_moved(host.install)  # the install's end continues the road it held, as the Host's
@@ -2820,12 +2833,30 @@ def test_a_date_only_road_carrying_another_roads_book_briefs_is_refused_with_tha
     }
     token = REQUEST_PROVENANCE.set(RequestProvenance("claude-code", "another-lead"))
     try:
+        resolved: list[str] = []
+        realpath = os.path.realpath
+
+        def resolving(path, *args, **kwargs):
+            resolved.append(os.fspath(path))
+            return realpath(path, *args, **kwargs)
+
+        with monkeypatch.context() as probe:
+            probe.setattr(os.path, "realpath", resolving)
+            proposal = roads.propose("evidence-review", given, caller="EXTERNAL_AUTOMATION")
+        assert set(resolved).isdisjoint(held["checkpoint"]["answer_folders"]), resolved
         answer = roads.run(
             road="evidence-review", given=given, road_id=None, decision=None, checkpoint=None,
             wake=None, wait_seconds=20, caller="EXTERNAL_AUTOMATION",
         )  # fmt: skip
     finally:
         REQUEST_PROVENANCE.reset(token)
+    if not ended:
+        assert proposal.get("road_id") == first_use, proposal
+        assert proposal["road_inputs"]["bundle_directory"] == str(tmp_path / "ws" / "review")
+        assert (answer["road_id"], answer["checkpoint_seq"]) == (first_use, held["checkpoint_seq"])
+        assert subjects == [] and not (tmp_path / "ws" / "lead").exists()
+        return
+    assert not proposal.get("road_id"), proposal
     assert answer["road_id"] != first_use  # its own road: another Session's
     step = "preparation" if sealed else "briefs"
     assert (answer["status"], answer["step"], answer["failure_code"]) == ("REFUSED", step, code)

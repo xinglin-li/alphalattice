@@ -67,7 +67,7 @@ recording. The [command reference](commands.md) also covers
 
 ## Read an installed strategy's book and positions
 
-A date's positions are reviewed on their own publication: the [guide's review path](../../AGENTS.md#review-the-dates-positions) uses `strategy-book review --update` to start the Host's review road, which carries them through Analysts and the CRO to the published review, answering the agent only at each checkpoint. Ask for the whole-support book's review when you want the installed strategy's historical evidence; it replays the complete supported interval.
+A date's positions are reviewed on their own publication. Use `strategy-book review --update` to start or join the open review, then follow the directory and next step in the answer. The Host carries the review through Analysts and the CRO to publication and answers at each checkpoint. For historical evidence, the whole-support book's review replays the complete supported interval. [Review guide](../../AGENTS.md#review-the-dates-positions)
 
 An open first-use goal delegates activation within 24 hours of opening, and activation admits the first update for the first use's date in the same act; the [guide](../../AGENTS.md#run-the-first-use-from-the-persons-sentence) explains the delegation and the person's decisions. The person stops it by telling their agent, or on **Portfolio**. Activation binds the component models, required calibration and sealed last book state; it performs no fit and publishes no future result. A changed package needs a new whole book and activation.
 

@@ -3291,18 +3291,21 @@ def _review_steps(client: LocalResearchClient, args: argparse.Namespace) -> dict
         if (cro := getattr(args, "cro_root", None)) is None
         else str(Path(cro).resolve()),
     }
+    deadline = _deadline(args.max_wait)
+    document = {
+        "operation": "ROAD_RUN",
+        "road": _EVIDENCE_ROAD,
+        "road_inputs": {name: value for name, value in given.items() if value is not None},
+    }
     try:
         _bundle_output(root, {})
-    except LocalResearchClientError as held:
+    except LocalResearchClientError as error:
+        if str(error) != "local_client.bundle_directory_exists":
+            raise
         # Only an open review road bound to this folder for this same review is continued
         # there: each selector given (package, update, Evidence cutoff, preparation binding)
         # is the road's own. Any other binding keeps the new-folder recovery.
-        locate = {
-            "operation": "ROAD_PROPOSE",
-            "road": _EVIDENCE_ROAD,
-            "bundle_directory": str(root),
-        }
-        located = client.request(locate, timeout=_flow_allowance(_deadline(None), locate))
+        located = _propose_review_folder(client, root, deadline)
         bound = located.get("road_inputs") or {}
         selectors = (
             "strategy_package_id",
@@ -3311,22 +3314,16 @@ def _review_steps(client: LocalResearchClient, args: argparse.Namespace) -> dict
             "preparation_binding_hash",
         )
         if (
-            outcome_of(located) == "OK"
-            and located.get("road_id")
-            and not located.get("ended")  # an ended road, cancelled or done, is not continued
-            and all(bound.get(name) == given[name] for name in selectors if given[name])
+            outcome_of(located) != "OK"
+            or not located.get("road_id")
+            or located.get("ended")
+            or any(bound.get(name) != given[name] for name in selectors if given[name])
         ):
-            held.next_commands = [
-                join([*_entry_of(client), "review", "continue", "--dir", str(root)], shell())
-            ]
-        raise
-    deadline = _deadline(args.max_wait)
+            raise
+        document = {"operation": "ROAD_RUN", "road_id": str(located["road_id"])}
+        if given["cro_directory"] is not None:
+            document["road_inputs"] = {"cro_directory": given["cro_directory"]}
     thread = _wake_thread(client, args, deadline)
-    document = {
-        "operation": "ROAD_RUN",
-        "road": _EVIDENCE_ROAD,
-        "road_inputs": {name: value for name, value in given.items() if value is not None},
-    }
     answer = road_run(client, document, deadline, wake_thread=thread)
     checkpoint = answer.get("checkpoint")
     if answer.get("status") != "REFUSED" or not isinstance(checkpoint, dict):

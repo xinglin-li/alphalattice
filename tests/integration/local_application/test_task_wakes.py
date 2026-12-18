@@ -84,7 +84,9 @@ def codex(tmp_path, monkeypatch):
         "    sys.exit(code)\n"
         "with open(os.environ['FAKE_CODEX_CALLS'], 'a', encoding='utf-8') as out:\n"
         "    out.write(json.dumps(args) + '\\n')\n"
-        "sys.exit(home if boxed else os.environ.get('FAKE_CODEX_QUEUE_STDERR'))\n",
+        "if error := home if boxed else os.environ.get('FAKE_CODEX_QUEUE_STDERR'):\n"
+        "    sys.exit(error)\n"
+        "print(f'Queued message fixture-item for thread {args[2]}.')\n",
         encoding="utf-8",
     )
     if os.name == "nt":
@@ -334,7 +336,7 @@ def test_a_held_wake_outlives_a_restart_and_an_interrupted_send_reads_uncertain(
 
 
 def _check_wake_sender_controls(monkeypatch):
-    """The sender distinguishes a missing executable from an unrelated queue error."""
+    """The sender requires confirmation for the exact thread even when Codex exits zero."""
     from alphalattice.control.product_host.composition import workspace_activity
 
     calls = []
@@ -364,6 +366,17 @@ def _check_wake_sender_controls(monkeypatch):
             stderr,
         )
         assert calls == [["codex", "queue", "--thread", THREAD, "--message", line]]
+
+        for stdout, stderr, delivered, failure in (
+            (f"Queued message fixture-item for thread {THREAD}.", "", True, None),
+            ("", NO_ROLLOUT, False, "local_client.codex_thread_not_found"),
+            ("Queued message fixture-item for thread other.", "", False, "CODEX_QUEUE_FAILED"),
+            ("", "", False, "CODEX_QUEUE_FAILED"),
+        ):
+            completed = subprocess.CompletedProcess(calls[0], 0, stdout, stderr)
+            sender.setattr(spawn, "run", lambda *_, result=completed, **_options: result)
+            delivery = workspace_activity._queue_wake(THREAD, line)
+            assert (delivery["delivered"], delivery.get("failure")) == (delivered, failure)
 
 
 def test_a_wake_the_host_cannot_send_is_named_in_the_tasks_activity_and_not_retried(

@@ -264,6 +264,8 @@ class RoadSpec:
     """Inputs that name a folder of the road's: recorded relative to the workspace it reviews
     (`recorded_folder`) and read at the workspace's current place (`workspace_folder`), so a
     copied or moved workspace's road writes only inside it."""
+    shared_selector: str | None = None
+    """A subject held by one open road across Sessions, regardless of the offered folder."""
 
     def late_of(self, inputs: Mapping[str, Any]) -> dict[str, str]:
         """The road's late inputs for these bound inputs, each to the step that first reads it:
@@ -507,10 +509,11 @@ class RoadLedger:
         advancing: bool = False,
     ) -> str:
         """Approve a road or record its next advance and wake under its existing id."""
-        joined = road_id or self.joined(spec, inputs)
-        if joined is not None and road_id is None and not wake:
-            return joined
-        road_id = joined or uuid7()
+        if road_id is None and (joined := self.joined(spec, inputs)) is not None:
+            if not wake:
+                return joined.road_id
+            road_id, inputs = joined.road_id, joined.inputs
+        road_id = road_id or uuid7()
         attrs = {
             "road": spec.name,
             "version": spec.version,
@@ -544,20 +547,26 @@ class RoadLedger:
         spec: RoadSpec,
         inputs: Mapping[str, Any],
         keyed: Callable[[Mapping[str, Any]], Mapping[str, Any]] = dict,
-    ) -> str | None:
-        """The unended road approved on this road, version and these inputs, if one is; each
+    ) -> RoadState | None:
+        """The unended road approved on these inputs or already holding their shared subject; each
         road's recorded inputs read through `keyed`, as these were recorded (a folder a road
         recorded whole, before folders were kept relative, as its relative path)."""
         identity = road_identity(spec.name, spec.version, inputs, spec.late_of(inputs))
+        shared = spec.shared_selector
+        value = inputs.get(shared) if shared is not None else None
         return next(
             (
-                road_id
+                state
                 for road_id in self.unended()
                 if (state := self.read(road_id)) is not None
-                and road_identity(
-                    state.road, state.version, keyed(state.inputs), spec.late_of(state.inputs)
+                and (state.road, state.version) == (spec.name, spec.version)
+                and (
+                    (shared is not None and value is not None and state.inputs.get(shared) == value)
+                    or road_identity(
+                        state.road, state.version, keyed(state.inputs), spec.late_of(state.inputs)
+                    )
+                    == identity
                 )
-                == identity
             ),
             None,
         )
@@ -729,31 +738,41 @@ class RoadLedger:
             else None
         )
 
-    def located(self, road: str, folder: str) -> str | None:
-        """The newest road of this name, unended first, whose checkpoints named this answer
-        folder or the collection holding it."""
+    def located(self, road: str, folder: str, workspace: Path) -> str | None:
+        """The newest road of this name, unended first, whose checkpoints name this folder.
+
+        An open road that stopped before briefs still owns its approved collection."""
         if (log := self._read()) is None:
             return None
         named = _folder_key(folder)
         rows = log.read(
-            "SELECT e.subject_id, t.text FROM event e JOIN event_text t ON t.seq = e.seq"
-            " WHERE e.type = 'road.checkpoint' AND e.subject_kind = ? AND e.workspace_id = ?"
+            "SELECT e.subject_id, e.type, t.text FROM event e JOIN event_text t ON t.seq = e.seq"
+            " WHERE e.type IN ('road.checkpoint', 'road.approved')"
+            " AND e.subject_kind = ? AND e.workspace_id = ?"
             " ORDER BY e.seq DESC",
             (_SUBJECT, self.workspace_id),
         )
-        found = []
-        for road_id, text in rows:
-            checkpoint = json.loads(text) or {}
-            folders = checkpoint.get("answer_folders") or ()
+        found, approvals = [], []
+        for road_id, kind, text in rows:
+            packet = json.loads(text) or {}
+            if kind == "road.approved":
+                if (root := packet["inputs"].get("bundle_directory")) and named == _folder_key(
+                    str(workspace / root)
+                ):
+                    approvals.append(str(road_id))
+                continue
+            folders = packet.get("answer_folders") or ()
             places = {p for folder in folders for p in (Path(folder), Path(folder).parent)}
-            if collection := checkpoint.get("analyst_collection"):
+            if collection := packet.get("analyst_collection"):
                 places.add(Path(collection))
             if named in {_folder_key(str(place)) for place in places}:
                 found.append(str(road_id))
         states = [
             state
-            for road_id in dict.fromkeys(found)
-            if (state := self.read(road_id)) is not None and state.road == road
+            for road_id in dict.fromkeys([*found, *approvals])
+            if (state := self.read(road_id)) is not None
+            and state.road == road
+            and (state.ended is None or road_id in found)
         ]
         unended = [state for state in states if state.ended is None]
         return next((state.road_id for state in unended or states), None)
@@ -872,7 +891,9 @@ class Roads:
         holding its update, or its own end after the folder's owner checks it. An unmatched
         folder has no road id."""
         spec = self.specs[road]
-        located = None if folder is None else self.ledger.located(spec.name, folder)
+        located = (
+            None if folder is None else self.ledger.located(spec.name, folder, self._workspace())
+        )
         state = None if located is None else self.ledger.read(located)
         if folder is None:
             try:
@@ -881,7 +902,10 @@ class Roads:
                 if not str(error).startswith(FOLDER_OUTSIDE):
                     raise
                 return refused(FOLDER_OUTSIDE)
-            approved = self.ledger.joined(spec, inputs, partial(self._keyed, spec))
+            joined = self.ledger.joined(spec, inputs, partial(self._keyed, spec))
+            approved = None if joined is None else joined.road_id
+            if joined is not None:
+                inputs = dict(joined.inputs)
         else:
             inputs, approved = ({} if state is None else dict(state.inputs)), located
             check = spec.folder_refusal
@@ -971,9 +995,12 @@ class Roads:
                     return refused(FOLDER_OUTSIDE)
                 if handed := sorted(set(inputs) & set(spec.handed) & set(spec.late_of(inputs))):
                     return refused(f"road.inputs_invalid:{handed[0]}")  # the Host's alone
-                road_id = self.ledger.joined(
-                    spec, inputs, partial(self._keyed, spec)
-                ) or self.ledger.selected(spec, inputs, requester)
+                joined = self.ledger.joined(spec, inputs, partial(self._keyed, spec))
+                road_id = (
+                    joined.road_id
+                    if joined is not None
+                    else self.ledger.selected(spec, inputs, requester)
+                )
                 if fresh := road_id is None:
                     road_id = self.ledger.approve(
                         spec, inputs, caller=caller, wake=wake, requester=requester, advancing=True

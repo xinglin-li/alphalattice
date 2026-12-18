@@ -1076,7 +1076,7 @@ def test_bundle_preparation_accepts_only_a_new_or_empty_directory(
     tmp_path: Path, capsys: Any, fake_host: Any, existing: str
 ) -> None:
     """Bundle output continues its own files and refuses unrelated content without overwriting;
-    a review folder an open review road is bound to names `review continue` on it, and one
+    a review folder resumes the open road bound to it, and one
     holding other output keeps the new-folder recovery."""
     folder = tmp_path / "bundle"
     if existing.endswith("review"):
@@ -1087,20 +1087,27 @@ def test_bundle_preparation_accepts_only_a_new_or_empty_directory(
         road = {"road_id": str(uuid4()), "road_inputs": held}
         ended = {"ended": "CANCELLED"} if existing == "ended-review" else {}
         bound = {} if existing == "unbound-review" else {**road, **ended}
-        fake_host.answer = {"status": "ROAD_PROPOSED", **bound}
+        fake_host.answer = lambda doc: (
+            {"status": "ROAD_PROPOSED", **bound}
+            if doc["operation"] == "ROAD_PROPOSE"
+            else {"status": "JUDGEMENT", "road_id": road["road_id"]}
+        )
         line = ["--workspace", str(tmp_path), "--view", "full", "strategy-book", "review"]
         # The same package selecting another preparation than the folder's road holds.
         binding = "b" * 64 if existing == "other-binding-review" else "a" * 64
         line += ["--package", "P", "--dir", str(folder), "--preparation", binding]
-        assert main(line, serve=lambda _: 99) == 1
+        assert main(line, serve=lambda _: 99) == (0 if existing == "review" else 1)
         answer = json.loads(capsys.readouterr().out)
+        if existing == "review":
+            assert answer["status"] == "JUDGEMENT"
+            assert answer["data"]["road_id"] == road["road_id"]
+            proposed, resumed = fake_host.sent
+            assert proposed["operation"] == "ROAD_PROPOSE"
+            assert resumed["operation"] == "ROAD_RUN" and resumed["road_id"] == road["road_id"]
+            return
         assert answer["failure_code"] == "local_client.bundle_directory_exists"
         assert [doc["operation"] for doc in fake_host.sent] == ["ROAD_PROPOSE"]
-        if existing != "review":  # no road, another review's or binding, or an ended road
-            assert not answer.get("next_commands"), answer
-            return
-        (command,) = answer["next_commands"]
-        assert command.endswith(join(["review", "continue", "--dir", str(folder)], shell()))
+        assert not answer.get("next_commands"), answer
         return
     if existing in {"empty", "nonempty", "retry"}:
         folder.mkdir()

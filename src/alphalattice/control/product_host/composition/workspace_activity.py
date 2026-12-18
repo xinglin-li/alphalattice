@@ -1776,7 +1776,7 @@ def _queue_wake(thread: str, message: str, path: str | None = None) -> dict[str,
         status = "missing_executable"
     else:
         try:
-            spawn.run(
+            completed = spawn.run(
                 [command, *transport.arguments(thread, message)],
                 process_kind=transport.process_kind,
                 check=True,
@@ -1791,7 +1791,17 @@ def _queue_wake(thread: str, message: str, path: str | None = None) -> dict[str,
         except OSError:
             status = "start_failed"
         else:
-            status = "queued"
+            confirmation = first_line(completed.stdout)
+            queued_item = r"Queued message \S+ for thread " + re.escape(thread) + r"\."
+            if confirmation and re.fullmatch(queued_item, confirmation):
+                status = "queued"
+            else:
+                status = "exit_failed"
+                detail = (
+                    first_line(completed.stderr)
+                    or confirmation
+                    or "Codex returned no queue confirmation."
+                )
     result = {
         "channel": transport.channel,
         "delivered": False,

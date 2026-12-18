@@ -340,10 +340,9 @@ alphalattice strategy-book review --package <package> --dir "<workspace>/output/
 alphalattice road run --road-id <road> --road-checkpoint <n>
 ```
 
-Start with a new or empty Analyst directory. The first command starts the Host's review
-road: it reads the update's published positions, bound by their publication, prepares their
-Evidence and writes every Analyst bundle. The Host runs every step between checkpoints;
-each command answers at the next one:
+Start a new review in an empty directory. An open review for the update keeps its directory.
+The road reads the published positions, prepares Evidence and writes the Analyst bundles.
+The Host runs each step and answers at the next checkpoint:
 
 - `JUDGEMENT`: follow `checkpoint.next_action`. For `DISPATCH_ANALYSTS`, give each pack in
   `checkpoint.analyst_packs` to a fresh Analyst in order; it reads its bundles whole in turn. Keep
