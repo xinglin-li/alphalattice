@@ -46,6 +46,7 @@ from .sec_edgar import (
     AlternativeEvidenceCommitRefused,
     LocalSourceLookup,
     SecEdgarSource,
+    SecHeldResponse,
     SourceDocumentCommit,
     SourceDocumentDeferral,
     StoragePreflight,
@@ -243,6 +244,7 @@ class AlternativeEvidenceAcquisitionService:
         plans: dict[str, SecFilingSelectionPlan] = {}
         planning_failures: dict[str, str] = {}
         ciks = {value.entity_id: value.cik for value in registry.entries}
+        observed: list[SecHeldResponse] = []
         if AlternativeEvidenceClass.SEC_FILING in request.evidence_classes:
             for entity_id in request.ordered_entity_ids:
                 if clock() > request.acquisition_deadline:
@@ -268,16 +270,25 @@ class AlternativeEvidenceAcquisitionService:
                     plans[entity_id] = read.plan
                     continue
                 try:
-                    plans[entity_id] = source.plan_entity_filings(
-                        request=request,
-                        registry=registry,
-                        entity_id=entity_id,
-                        accession_scope=scope,
+                    observed.append(
+                        source.observe_entity_filings(
+                            request=request,
+                            registry=registry,
+                            entity_id=entity_id,
+                            accession_scope=scope,
+                        )
                     )
                 except (AlternativeEvidenceTaskCancelled, AlternativeEvidenceCommitRefused):
                     raise
                 except Exception as error:  # every source failure is named, never swallowed
                     planning_failures[entity_id] = f"{type(error).__name__}: {str(error)[:200]}"
+        planned = source.plan_observed_filings(tuple(observed))
+        for entity_id, plan in planned.items():
+            if isinstance(plan, ValueError):
+                planning_failures[entity_id] = f"{type(plan).__name__}: {str(plan)[:200]}"
+            else:
+                plans[entity_id] = plan
+        if AlternativeEvidenceClass.SEC_FILING in request.evidence_classes:
             bounded = apply_unit_capacity(
                 tuple(plans[e] for e in request.ordered_entity_ids if e in plans)
             )
@@ -387,19 +398,6 @@ class AlternativeEvidenceAcquisitionService:
                         companyfacts_limitations.append(
                             f"{entity_id}: prior companyfacts snapshot was not usable at cutoff."
                         )
-                try:
-                    captured = source.acquire_companyfacts_snapshot(
-                        request=request,
-                        registry=registry,
-                        entity_id=entity_id,
-                    )
-                    self.artifacts.publish(
-                        "companyfacts-snapshots", captured.companyfacts_hash, captured
-                    )
-                except Exception:
-                    companyfacts_limitations.append(
-                        f"{entity_id}: new companyfacts snapshot acquisition failed."
-                    )
             if should_cancel():
                 raise AlternativeEvidenceTaskCancelled(
                     "alternative_evidence.current_task_cancelled"
@@ -408,6 +406,48 @@ class AlternativeEvidenceAcquisitionService:
                 raise AlternativeEvidenceAcquisitionError(
                     "alternative_evidence.acquisition_deadline_exceeded"
                 )
+        # Companyfacts supplies a future snapshot. Its requests share the SEC
+        # allowance with current filings, so only pull them after filing commits.
+        companyfacts_failures: set[str] = set()
+        if AlternativeEvidenceClass.SEC_COMPANYFACTS in request.evidence_classes:
+            observed.clear()
+            for entity_id in request.ordered_entity_ids:
+                if clock() > request.acquisition_deadline:
+                    raise AlternativeEvidenceAcquisitionError(
+                        "alternative_evidence.acquisition_deadline_exceeded"
+                    )
+                check_cancel()
+                try:
+                    observed.append(
+                        source.observe_companyfacts(
+                            request=request, registry=registry, entity_id=entity_id
+                        )
+                    )
+                except (AlternativeEvidenceTaskCancelled, AlternativeEvidenceCommitRefused):
+                    raise
+                except Exception:
+                    companyfacts_failures.add(entity_id)
+            _, captured_facts = source.resolve_observations(tuple(observed))
+            for entity_id in request.ordered_entity_ids:
+                captured = captured_facts.get(entity_id)
+                if captured is not None and not isinstance(captured, ValueError):
+                    try:
+                        self.artifacts.publish(
+                            "companyfacts-snapshots", captured.companyfacts_hash, captured
+                        )
+                    except Exception:
+                        companyfacts_failures.add(entity_id)
+                else:
+                    companyfacts_failures.add(entity_id)
+                if entity_id in companyfacts_failures:
+                    companyfacts_limitations.append(
+                        f"{entity_id}: new companyfacts snapshot acquisition failed."
+                    )
+                check_cancel()
+                if clock() > request.acquisition_deadline:
+                    raise AlternativeEvidenceAcquisitionError(
+                        "alternative_evidence.acquisition_deadline_exceeded"
+                    )
         available_entities = {value.entity_id for value in citations}
         accounting = AlternativeEvidenceAcquisitionAccounting(
             inventory_request_count=(

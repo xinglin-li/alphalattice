@@ -36,6 +36,7 @@ from alphalattice.evidence.alternative_evidence.sources.sec_edgar import (
     SecEdgarSource,
 )
 from alphalattice.kernel.config import Change, override
+from tests.alternative_evidence_desk.sec_fixture_transport import fixture_sec_read
 
 USER_AGENT = "AlphaLattice QA qa@example.com"
 ARCHIVE = f"https://www.sec.gov/Archives/edgar/data/320193/{'0' * 18}"
@@ -287,11 +288,16 @@ def test_the_source_and_transport_take_the_campaign_bounds_from_its_ledger(
 
     resumed = SecCampaignLedger.open(path, declaration=DECLARATION)
     with _transport(resumed, served) as transport:
-        source = SecEdgarSource(transport, ledger=resumed)
+        source = SecEdgarSource(transport, read_observations=fixture_sec_read, ledger=resumed)
         assert source.body_resources == {f"{ARCHIVE}/a.htm"}
         assert transport.attempts_remaining == 2 and transport.response_bytes_remaining == 500
         with pytest.raises(ValueError, match="sec_campaign_declaration_mismatch"):
-            SecEdgarSource(transport, maximum_body_resources=3, ledger=resumed)
+            SecEdgarSource(
+                transport,
+                read_observations=fixture_sec_read,
+                maximum_body_resources=3,
+                ledger=resumed,
+            )
         with pytest.raises(ValueError, match="sec_campaign_declaration_mismatch"):
             HttpxSecOfficialTransport(
                 user_agent=USER_AGENT, maximum_total_attempts=9, ledger=resumed
@@ -388,6 +394,7 @@ def test_the_admission_opens_a_named_campaign_once_and_resumes_it_with_its_remai
             admit_official_source(
                 network_consent=True,
                 transport=injected,
+                read_observations=fixture_sec_read,
                 campaign_id="qa",
                 workspace_root=workspace,
                 **bounds,

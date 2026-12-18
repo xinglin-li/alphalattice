@@ -122,6 +122,7 @@
     "src/alphalattice/control/product_host/plugins/claude_code.py": {"kind": "COMPOSITION", "description": "Adapts admitted native host setup and observations using the Claude Code entry point."},
     "src/alphalattice/control/product_host/plugins/factor_slot.py": {"kind": "COMPOSITION", "description": "Binds an enabled workspace factor plugin to the factor registry and runs it once per build in the guarded child."},
     "src/alphalattice/control/product_host/plugins/recorded_source.py": {"kind": "COMPOSITION", "description": "Binds recorded review inputs and admits each result returned by the guarded source."},
+    "src/alphalattice/control/product_host/plugins/sec_source.py": {"kind": "COMPOSITION", "description": "Dispatches admitted SEC observations through the guarded Evidence registry and reads its typed result."},
     "src/alphalattice/control/product_host/plugins/registry.py": {"kind": "COMPOSITION", "description": "Binds installed and workspace plugin manifests to the Host's lazy worker activation."},
     "src/alphalattice/control/product_host/plugins/session_dollar_volume.py": {"kind": "COMPOSITION", "description": "Adapts the capability input schema to the existing Feature dollar volume kernel."},
     "src/alphalattice/control/product_host/publication/__init__.py": "COMPOSITION",

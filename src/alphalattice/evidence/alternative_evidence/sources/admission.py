@@ -38,6 +38,7 @@ from alphalattice.evidence.alternative_evidence.sources.campaign import (
 from alphalattice.evidence.alternative_evidence.sources.sec_edgar import (
     HttpxSecOfficialTransport,
     SecEdgarSource,
+    SecObservationReader,
     SecOfficialResponse,
     SecOfficialTransport,
 )
@@ -326,6 +327,7 @@ def admit_official_source(
     campaign_id: str | None = None,
     workspace_root: Path | None = None,
     now: datetime | None = None,
+    read_observations: SecObservationReader | None = None,
 ) -> OfficialSourceAdmission:
     """Compose the official source, or say by name why not.
 
@@ -407,6 +409,8 @@ def admit_official_source(
                 transport,
                 maximum_body_resources=maximum_body_resources,
                 maximum_documents_per_issuer=consent.documents_per_issuer,
+                read_observations=read_observations,
+                workspace=str(workspace_root) if workspace_root is not None else "",
             ),
             network_consent=True,
             transport_origin="INJECTED",
@@ -421,6 +425,8 @@ def admit_official_source(
                 DeniedSecOfficialTransport(),
                 maximum_body_resources=maximum_body_resources,
                 maximum_documents_per_issuer=consent.documents_per_issuer,
+                read_observations=read_observations,
+                workspace=str(workspace_root) if workspace_root is not None else "",
             ),
             network_consent=True,
             transport_origin="DENIED",
@@ -457,6 +463,8 @@ def admit_official_source(
             maximum_body_resources=maximum_body_resources,
             ledger=ledger,
             maximum_documents_per_issuer=consent.documents_per_issuer,
+            read_observations=read_observations,
+            workspace=str(workspace_root) if workspace_root is not None else "",
         ),
         network_consent=True,
         transport_origin="OFFICIAL_HTTP",
@@ -527,6 +535,7 @@ def admit_workspace_source(
     environment: Mapping[str, str] | None = None,
     *,
     clock: Callable[[], datetime],
+    read_observations: SecObservationReader | None = None,
 ) -> OfficialSourceAdmission:
     """The official source as the workspace admits it now, with no Host restart.
 
@@ -549,6 +558,7 @@ def admit_workspace_source(
         maximum_body_resources=consent.total_documents,
         campaign_id=consent.campaign_id,
         now=clock(),
+        read_observations=read_observations,
     )
 
 

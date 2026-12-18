@@ -35,12 +35,12 @@ from alphalattice.evidence.alternative_evidence.sources.contracts import (
     AcquiredEvidenceSourceCommit,
     SecFilingInventoryEntry,
 )
-from alphalattice.evidence.alternative_evidence.sources.sec_edgar import plan_sec_filing_selection
 from alphalattice.evidence.alternative_evidence.storage import world, world_reads
 from alphalattice.foundation.data_layer import history, recall
 from alphalattice.kernel.identity import file_facts
 from tests.alternative_evidence_desk.document_intelligence_support import _registry, _request
 from tests.alternative_evidence_desk.planted_corpus import _NOW, _recorded_document, _runtime
+from tests.alternative_evidence_desk.sec_fixture_transport import fixture_sec_plan
 
 TEST_SOURCE = "src/alphalattice/evidence/alternative_evidence/storage/world.py"
 CIK = "0000320193"
@@ -150,7 +150,7 @@ def plan(artifacts: AlternativeEvidenceArtifactStore) -> None:
             (AMENDMENT, "10-K/A", AMENDED, ORIGINAL),
         )
     )
-    sealed = plan_sec_filing_selection(
+    sealed = fixture_sec_plan(
         entries,
         entity_id="AAPL",
         cik=CIK,

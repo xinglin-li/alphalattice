@@ -62,6 +62,7 @@ alphalattice-mcp = "alphalattice.control.product_host.composition.mcp_entry:main
 
 [project.entry-points."alphalattice.evidence_sources"]
 "evidence.recorded" = "alphalattice.evidence.alternative_evidence.sources.recorded_plugin:read"
+"evidence.sec_edgar" = "alphalattice.evidence.alternative_evidence.sources.sec_plugin:read"
 
 [project.entry-points."alphalattice.agent_hosts"]
 "claude-code" = "alphalattice.control.product_host.plugins.claude_code:project"

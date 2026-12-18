@@ -1348,7 +1348,7 @@ def test_each_converged_owner_refuses_a_new_bypass_by_name(module, source, refus
 
 @pytest.mark.proves("architecture.import_law_refuses_higher_levels_and_retired_names")
 def test_recorded_source_edges_stay_behind_the_guarded_entry() -> None:
-    """Refuse direct recorded-source edges and Host imports in the guarded closure."""
+    """Refuse direct Evidence source edges and Host imports in the guarded closure."""
     policy = load_package_architecture_registry(
         Path(__file__).resolve().parents[2] / "config/package-architecture.json"
     )
@@ -1357,6 +1357,9 @@ def test_recorded_source_edges_stay_behind_the_guarded_entry() -> None:
     library = f"{sources}.recorded_library"
     acquisition = f"{sources}.acquisition"
     old_owner = f"{sources}.recorded.RecordedEvidenceSource"
+    sec = f"{sources}.sec_plugin"
+    selector = f"{sources}.sec_selection"
+    transport = f"{sources}.sec_edgar.HttpxSecOfficialTransport"
     host = "alphalattice.control.product_host.plugins"
     runtime = "alphalattice.control.workspace_runtime.core"
     planted = {
@@ -1364,6 +1367,8 @@ def test_recorded_source_edges_stay_behind_the_guarded_entry() -> None:
         f"{host}.recorded_source": f"from {sources} import recorded_plugin",
         library: f"from {runtime} import Workspace",
         plugin: f"from {host}.registry import PluginRegistry",
+        f"{sources}.sec_edgar": "from .sec_selection import plan_sec_filing_selection",
+        sec: "from .sec_edgar import HttpxSecOfficialTransport",
     }
     assert import_contract_violations(planted, registry=policy) == (
         f"{host}.recorded_source:1: owned-import {plugin}; "
@@ -1372,10 +1377,15 @@ def test_recorded_source_edges_stay_behind_the_guarded_entry() -> None:
         "use alphalattice.control.task_control.plugin_guard",
         f"{library}:1: guarded-source-import {runtime}.Workspace",
         f"{plugin}:1: guarded-source-import {host}.registry.PluginRegistry",
+        f"{sources}.sec_edgar:1: owned-import {selector}.plan_sec_filing_selection; use {sec}",
+        f"{sec}:1: guarded-source-import {transport}",
+        f"{sec}:1: owned-import {transport}; use {sources}.admission",
     )
     admitted = {
         acquisition: "from .recorded import RecordedEvidenceDocument",
         plugin: f"from {sources}.recorded_library import select_library_documents",
+        f"{sources}.admission": "from .sec_edgar import HttpxSecOfficialTransport",
+        sec: "from .sec_selection import plan_sec_filing_selection",
     }
     assert import_contract_violations(admitted, registry=policy) == ()
 

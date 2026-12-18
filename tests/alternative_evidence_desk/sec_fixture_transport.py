@@ -4,10 +4,33 @@ from __future__ import annotations
 
 import json
 from datetime import UTC, datetime
+from typing import Any
+from uuid import UUID
 
+from alphalattice.evidence.alternative_evidence.contracts import seal_contract
+from alphalattice.evidence.alternative_evidence.sources.contracts import SecFilingSelectionPlan
 from alphalattice.evidence.alternative_evidence.sources.sec_edgar import SecOfficialResponse
+from alphalattice.evidence.alternative_evidence.sources.sec_observations import (
+    SecObservationBatch,
+    SecOutcome,
+)
+from alphalattice.evidence.alternative_evidence.sources.sec_plugin import interpret
+from alphalattice.evidence.alternative_evidence.sources.sec_selection import (
+    plan_sec_filing_selection,
+)
 
 NOW = datetime(2026, 8, 12, 14, 0, tzinfo=UTC)
+
+
+def fixture_sec_read(batch: SecObservationBatch, invocation_id: UUID) -> tuple[SecOutcome, ...]:
+    """Use the source's pure interpretation in tests of Host transport and storage."""
+    return tuple(interpret(observation, invocation_id) for observation in batch.reads)
+
+
+def fixture_sec_plan(*args: Any, **kwargs: Any) -> SecFilingSelectionPlan:
+    """Seal a plan from the inventory owned by a selection or storage fixture."""
+    draft = plan_sec_filing_selection(*args, **kwargs)
+    return seal_contract(SecFilingSelectionPlan, "plan_hash", **dict(draft))
 
 
 class SecFixtureTransport:

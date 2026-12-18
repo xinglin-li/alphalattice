@@ -738,6 +738,12 @@ class LocalPortfolioWebSession:
             review_authority is None and admitted.manifest.evidence_review is not None
         )
         value._official_source = official_source
+        if official_source is not None and official_source.source is not None:
+            from ..plugins.sec_source import read_sec_observations  # lazy: fixed SEC admission
+
+            official_source.source.bind_observations(
+                str(value.workspace), partial(read_sec_observations, value._plugin_registry())
+            )
         return value
 
     def start(self) -> str:
@@ -1314,6 +1320,8 @@ class LocalPortfolioWebSession:
         *,
         artifacts: AlternativeEvidenceArtifactStore | None = None,
     ) -> EvidenceReviewApplication:
+        from ..plugins.sec_source import read_sec_observations  # lazy: official source admission
+
         if self._workspace_review_authority and self.review_authority is None:
             binding = read_research_workspace_manifest(self.workspace).evidence_review
             if binding is None:
@@ -1328,7 +1336,12 @@ class LocalPortfolioWebSession:
             artifacts=artifacts,
             authority=self.review_authority,
             official_source=(
-                partial(admit_workspace_source, self.workspace, clock=self.clock)
+                partial(
+                    admit_workspace_source,
+                    self.workspace,
+                    clock=self.clock,
+                    read_observations=partial(read_sec_observations, self._plugin_registry()),
+                )
                 if self._workspace_review_authority and self._official_source is None
                 else None
             ),

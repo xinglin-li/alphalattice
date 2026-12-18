@@ -6,20 +6,26 @@ import json
 import re
 import time
 from collections.abc import Callable, Mapping
+from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from email.utils import parsedate_to_datetime
-from typing import Protocol, Self, get_args
+from typing import Literal, Protocol, Self
 from urllib.parse import urlsplit
+from uuid import UUID, uuid4
 
-from pydantic import BaseModel, ConfigDict, model_validator
+from pydantic import BaseModel, ConfigDict, JsonValue, model_validator
 
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
-from alphalattice.capabilities.domain_contracts.spans import span
+from alphalattice.capabilities.domain_contracts.spans import active_ledger, span
 from alphalattice.capabilities.domain_contracts.waits import pause
 from alphalattice.evidence.live_evidence.errors import LiveEvidenceError
 from alphalattice.evidence.live_evidence.online_sources import extract_canonical_markdown
 from alphalattice.kernel.clock import utc_now
 from alphalattice.kernel.egress import HttpEgress, HttpResponse, HttpSource
+from alphalattice.protocols.plugin_contract.evidence_source import (
+    EvidenceSourceRequest,
+    SourceReadBinding,
+)
 
 from ..contracts import (
     ADMITTED_DOCUMENT_CAPACITY,
@@ -28,7 +34,6 @@ from ..contracts import (
     AlternativeEvidenceClass,
     AlternativeEvidenceDocumentAcquisition,
     AlternativeEvidenceRequest,
-    SecCompanyFactPoint,
     SecCompanyFactsSnapshot,
     SecIssuerRegistryEntry,
     SecIssuerRegistrySnapshot,
@@ -42,15 +47,25 @@ from .contracts import (
     SecFilingInventoryEntry,
     SecFilingSelectionDeferral,
     SecFilingSelectionPlan,
-    SecMaterialForm,
+    companyfact_witnesses,
+    sec_submission_fields,
+    signal_rank,
+)
+from .sec_observations import (
+    SEC_SOURCE_ID,
+    SEC_SOURCE_VERSION,
+    SecCompanyfactsOutcome,
+    SecCompanyfactsRead,
+    SecFilingOutcome,
+    SecObservation,
+    SecObservationBatch,
+    SecObservationProof,
+    SecOutcome,
+    SecRefusal,
+    SecSubmissionsRead,
 )
 
 _SEC_DATA = "https://data.sec.gov"
-_MATERIAL_FORMS = frozenset(get_args(SecMaterialForm))
-_NEGATIVE_EVENT_ITEMS = frozenset({"1.03", "2.04", "2.06", "3.01", "4.01", "4.02"})
-"""Current-report items that are major negatives by their number: bankruptcy,
-an acceleration trigger, a material impairment, a delisting notice, an
-auditor change and non-reliance on issued statements."""
 _SEC_ARCHIVES = "https://www.sec.gov/Archives/edgar/data"
 _REGISTRY_URL = "https://www.sec.gov/files/company_tickers.json"
 _ALLOWED_MIME = {"application/json", "text/json", "text/plain", "text/html"}
@@ -434,6 +449,27 @@ class HttpxSecOfficialTransport:
         raise RuntimeError("alternative_evidence.sec_acquisition_failed") from error
 
 
+SecObservationReader = Callable[[SecObservationBatch, UUID], tuple[SecOutcome | ValueError, ...]]
+
+
+@dataclass(frozen=True)
+class SecHeldResponse:
+    """One response, held in the Host between admission and processing."""
+
+    request: AlternativeEvidenceRequest
+    registry_version: str
+    entity_id: str
+    cik: str
+    url: str
+    retrieved_at: datetime
+    content_bytes: int
+    payload: dict[str, JsonValue]
+    policy_budget: int
+    accessions: frozenset[str] | None = None
+    read_earlier: frozenset[str] = frozenset()
+    kind: Literal["submissions", "companyfacts"] = "submissions"
+
+
 class SecEdgarSource:
     """Resolve issuer identity and immutable filings under an explicit cutoff.
 
@@ -452,11 +488,15 @@ class SecEdgarSource:
         maximum_body_resources: int | None = None,
         ledger: SecCampaignLedger | None = None,
         maximum_documents_per_issuer: int | None = None,
+        read_observations: SecObservationReader | None = None,
+        workspace: str = "",
     ) -> None:
         """Bind the admitted transport, filing-body budget and documents per issuer."""
         if maximum_body_resources is not None and maximum_body_resources < 1:
             raise ValueError("alternative_evidence.sec_campaign_budget_invalid")
         self._transport = transport
+        self._read_observations = read_observations
+        self._workspace = workspace
         self._network_call_count = 0
         self.body_request_count = 0
         self.body_resources: set[str] = set()
@@ -469,6 +509,14 @@ class SecEdgarSource:
             self.body_resources.update(ledger.body_resources)
         self._maximum_body_resources = maximum_body_resources
         self._documents_per_issuer = maximum_documents_per_issuer
+
+    def bind_observations(self, workspace: str, read: SecObservationReader) -> None:
+        """Give an already admitted transport the owning workspace's guarded reader."""
+        if self._read_observations is not None and self._workspace not in ("", workspace):
+            raise ValueError("alternative_evidence.source_material_unbound")
+        self._workspace = workspace
+        if self._read_observations is None:
+            self._read_observations = read
 
     def documents_per_issuer(self, request: AlternativeEvidenceRequest) -> int:
         """The documents an issuer may give: the request's, never past this admission's.
@@ -496,7 +544,10 @@ class SecEdgarSource:
         running Task accounts for. It reads indexes and fetches no body.
         """
         return SecEdgarSource(
-            self._transport, maximum_documents_per_issuer=self._documents_per_issuer
+            self._transport,
+            maximum_documents_per_issuer=self._documents_per_issuer,
+            read_observations=self._read_observations,
+            workspace=self._workspace,
         )
 
     @property
@@ -638,7 +689,7 @@ class SecEdgarSource:
             )
         return tuple(citations)
 
-    def plan_entity_filings(
+    def observe_entity_filings(
         self,
         *,
         request: AlternativeEvidenceRequest,
@@ -646,14 +697,8 @@ class SecEdgarSource:
         entity_id: str,
         accession_scope: frozenset[str] | None = None,
         read_earlier: frozenset[str] | None = None,
-    ) -> SecFilingSelectionPlan:
-        """Discover one issuer's cutoff-valid inventory and plan what to fetch.
-
-        One official request (the submissions index); no filing is fetched.
-        An accession scope names the exact originals to fetch instead of the
-        window's filings. `read_earlier` names filings an earlier analysis
-        read -- the request's own by default -- which the plan passes over.
-        """
+    ) -> SecHeldResponse:
+        """Fetch one admitted submissions index before the batched plan."""
         if AlternativeEvidenceClass.SEC_FILING not in request.evidence_classes:
             raise ValueError("alternative_evidence.sec_filing_not_requested")
         if entity_id not in request.ordered_entity_ids:
@@ -666,33 +711,180 @@ class SecEdgarSource:
         entry = entries.get(entity_id)
         if entry is None:
             raise ValueError("alternative_evidence.issuer_not_in_registry")
-        with span("network", "sec_submissions"):  # the fetch alone, never its plan
-            response = self._get(
-                f"{_SEC_DATA}/submissions/CIK{entry.cik}.json",
-                maximum_bytes=request.source_policy.maximum_document_bytes,
-            )
-        submissions = _json_object(response.content)
-        inventory = _material_inventory_entries(
-            submissions,
+        url = f"{_SEC_DATA}/submissions/CIK{entry.cik}.json"
+        with span("network", "sec_submissions"):
+            response = self._get(url, maximum_bytes=request.source_policy.maximum_document_bytes)
+        return SecHeldResponse(
+            request=request,
+            registry_version=registry.registry_hash,
             entity_id=entry.entity_id,
             cik=entry.cik,
-            evidence_as_of=request.evidence_as_of,
-        )
-        # The issuer's own selection under its policy budget: the admitted
-        # document set bounds the unit's selections together
-        # (`apply_unit_capacity`), never by dividing it among the issuers.
-        return plan_sec_filing_selection(
-            inventory,
-            entity_id=entry.entity_id,
-            cik=entry.cik,
-            evidence_as_of=request.evidence_as_of,
-            event_window_days=request.source_policy.sec_recent_8k_days,
+            url=url,
+            retrieved_at=response.retrieved_at,
+            content_bytes=len(response.content),
+            payload=_json_object(response.content),
             policy_budget=self.documents_per_issuer(request),
-            unit_capacity=ADMITTED_DOCUMENT_CAPACITY,
-            accession_scope=accession_scope,
+            accessions=accession_scope,
             read_earlier=(
                 request.read_accessions(entity_id) if read_earlier is None else read_earlier
             ),
+        )
+
+    def plan_entity_filings(
+        self,
+        *,
+        request: AlternativeEvidenceRequest,
+        registry: SecIssuerRegistrySnapshot,
+        entity_id: str,
+        accession_scope: frozenset[str] | None = None,
+        read_earlier: frozenset[str] | None = None,
+    ) -> SecFilingSelectionPlan:
+        """Acquire one filing plan through the same batched read owner."""
+        observed = self.observe_entity_filings(
+            request=request,
+            registry=registry,
+            entity_id=entity_id,
+            accession_scope=accession_scope,
+            read_earlier=read_earlier,
+        )
+        answer = self.plan_observed_filings((observed,))[entity_id]
+        if isinstance(answer, ValueError):
+            raise answer
+        return answer
+
+    def plan_observed_filings(
+        self, observations: tuple[SecHeldResponse, ...]
+    ) -> dict[str, SecFilingSelectionPlan | ValueError]:
+        """Plan the pending issuers together, retaining each observation's named outcome."""
+        plans, _ = self.resolve_observations(observations)
+        return plans
+
+    def resolve_observations(
+        self, observations: tuple[SecHeldResponse, ...]
+    ) -> tuple[
+        dict[str, SecFilingSelectionPlan | ValueError],
+        dict[str, SecCompanyFactsSnapshot | ValueError],
+    ]:
+        """Interpret one filing and Companyfacts batch and seal each proven result."""
+        plans: dict[str, SecFilingSelectionPlan | ValueError] = {}
+        facts: dict[str, SecCompanyFactsSnapshot | ValueError] = {}
+        for read, outcome in self._interpret_observations(observations):
+            try:
+                if isinstance(outcome, ValueError):
+                    raise outcome
+                if isinstance(read, SecSubmissionsRead) and isinstance(outcome, SecFilingOutcome):
+                    _check_filing_outcome(read, outcome)
+                    plans[read.entity_id] = seal_contract(
+                        SecFilingSelectionPlan, "plan_hash", **dict(outcome.plan)
+                    )
+                elif isinstance(read, SecCompanyfactsRead) and isinstance(
+                    outcome, SecCompanyfactsOutcome
+                ):
+                    _check_companyfacts_outcome(read, outcome)
+                    facts[read.entity_id] = seal_contract(
+                        SecCompanyFactsSnapshot,
+                        "companyfacts_hash",
+                        entity_id=read.entity_id,
+                        cik=read.cik,
+                        captured_at=read.proof.retrieved_at,
+                        facts=outcome.facts,
+                        source_content_hash=canonical_hash(read.payload),
+                    )
+                else:
+                    raise ValueError("alternative_evidence.source_result_unbound")
+            except ValueError as error:
+                if isinstance(read, SecSubmissionsRead):
+                    plans[read.entity_id] = error
+                else:
+                    facts[read.entity_id] = error
+        return plans, facts
+
+    def _interpret_observations(
+        self, observations: tuple[SecHeldResponse, ...]
+    ) -> tuple[tuple[SecObservation, SecOutcome | ValueError], ...]:
+        if not observations:
+            return ()
+        invocation_id = uuid4()
+        ledger = active_ledger()
+        task_id = (
+            ledger.scope[0]
+            if ledger is not None and ledger.scope is not None
+            else str(invocation_id)
+        )
+        reads = tuple(
+            self._observation(
+                value,
+                invocation_id=invocation_id,
+                task_id=task_id,
+                pos=pos,
+            )
+            for pos, value in enumerate(observations)
+        )
+        try:
+            if self._read_observations is None:
+                raise ValueError("alternative_evidence.source_material_unbound")
+            response = self._read_observations(SecObservationBatch(reads=reads), invocation_id)
+            if len(response) != len(reads):
+                raise ValueError("alternative_evidence.source_outcomes_incomplete")
+        except ValueError as error:
+            return tuple((read, error) for read in reads)
+        return tuple(
+            (read, _bound_observation_outcome(read, outcome))
+            for read, outcome in zip(reads, response, strict=True)
+        )
+
+    def _observation(
+        self,
+        held: SecHeldResponse,
+        *,
+        invocation_id: UUID,
+        task_id: str,
+        pos: int,
+    ) -> SecObservation:
+        request = held.request
+        proof = SecObservationProof(
+            reference=f"{invocation_id}:{pos}",
+            resource=held.url,
+            retrieved_at=held.retrieved_at,
+            content_bytes=held.content_bytes,
+        )
+        admitted = EvidenceSourceRequest(
+            binding=SourceReadBinding(
+                source_id=SEC_SOURCE_ID,
+                source_version=SEC_SOURCE_VERSION,
+                workspace=self._workspace,
+                invocation_id=invocation_id,
+                task_id=task_id,
+                unit_id=None,
+                request_hash=request.request_hash,
+                book_scope=request.request_hash,
+                ordered_entity_ids=request.ordered_entity_ids,
+                registry_version=held.registry_version,
+                input_generation=held.registry_version,
+            ),
+            evidence_classes=tuple(kind.value for kind in request.evidence_classes),
+            cutoff=request.evidence_as_of,
+            deadline=request.acquisition_deadline,
+            event_window_days=request.source_policy.sec_recent_8k_days,
+            issuer_budget=held.policy_budget,
+            unit_capacity=ADMITTED_DOCUMENT_CAPACITY,
+            read_revisions={held.entity_id: tuple(sorted(held.read_earlier))},
+        )
+        if held.kind == "companyfacts":
+            return SecCompanyfactsRead(
+                request=admitted,
+                proof=proof,
+                entity_id=held.entity_id,
+                cik=held.cik,
+                payload=held.payload,
+            )
+        return SecSubmissionsRead(
+            request=admitted,
+            proof=proof,
+            entity_id=held.entity_id,
+            cik=held.cik,
+            payload=held.payload,
+            accessions=None if held.accessions is None else tuple(sorted(held.accessions)),
         )
 
     def acquire_entity_selection(
@@ -974,14 +1166,14 @@ class SecEdgarSource:
             source_document_name=primary,
         )
 
-    def acquire_companyfacts_snapshot(
+    def observe_companyfacts(
         self,
         *,
         request: AlternativeEvidenceRequest,
         registry: SecIssuerRegistrySnapshot,
         entity_id: str,
-    ) -> SecCompanyFactsSnapshot:
-        """Fetch and seal one issuer's companyfacts snapshot."""
+    ) -> SecHeldResponse:
+        """Fetch one admitted Companyfacts response for the shared batch."""
         if AlternativeEvidenceClass.SEC_COMPANYFACTS not in request.evidence_classes:
             raise ValueError("alternative_evidence.companyfacts_not_requested")
         if entity_id not in request.ordered_entity_ids:
@@ -990,20 +1182,19 @@ class SecEdgarSource:
         entry = entries.get(entity_id)
         if entry is None:
             raise ValueError("alternative_evidence.issuer_not_in_registry")
-        response = self._get(
-            f"{_SEC_DATA}/api/xbrl/companyfacts/CIK{entry.cik}.json",
-            maximum_bytes=5_000_000,
-        )
-        payload = _json_object(response.content)
-        facts = _compact_companyfacts(payload)
-        return seal_contract(
-            SecCompanyFactsSnapshot,
-            "companyfacts_hash",
-            entity_id=entity_id,
+        url = f"{_SEC_DATA}/api/xbrl/companyfacts/CIK{entry.cik}.json"
+        response = self._get(url, maximum_bytes=5_000_000)
+        return SecHeldResponse(
+            request=request,
+            registry_version=registry.registry_hash,
+            entity_id=entry.entity_id,
             cik=entry.cik,
-            captured_at=response.retrieved_at,
-            facts=facts,
-            source_content_hash=canonical_hash(json.loads(response.content)),
+            url=url,
+            retrieved_at=response.retrieved_at,
+            content_bytes=len(response.content),
+            payload=_json_object(response.content),
+            policy_budget=self.documents_per_issuer(request),
+            kind="companyfacts",
         )
 
     @staticmethod
@@ -1053,135 +1244,88 @@ class SecEdgarSource:
         )
 
 
+def _bound_observation_outcome(
+    read: SecObservation, outcome: SecOutcome | ValueError
+) -> SecOutcome | ValueError:
+    if isinstance(outcome, ValueError):
+        return outcome
+    if outcome.proof_reference != read.proof.reference:
+        return ValueError("alternative_evidence.source_result_unbound")
+    if isinstance(outcome, SecRefusal):
+        return ValueError(outcome.reason)
+    return outcome
+
+
+def _check_filing_outcome(read: SecSubmissionsRead, outcome: SecFilingOutcome) -> None:
+    plan = outcome.plan
+    request = read.request
+    prior = frozenset(request.read_revisions[read.entity_id])
+    if (
+        plan.entity_id != read.entity_id
+        or plan.cik != read.cik
+        or plan.evidence_as_of != request.cutoff
+        or plan.event_window_days != request.event_window_days
+        or plan.policy_budget != request.issuer_budget
+        or plan.unit_capacity != request.unit_capacity
+        or plan.accession_scope != (read.accessions or ())
+        or plan.superseded_baseline_count
+    ):
+        raise ValueError("alternative_evidence.source_result_unbound")
+    scope = frozenset(read.accessions or ())
+    start = request.cutoff - timedelta(days=request.event_window_days)
+    rows = sec_submission_fields(read.payload, evidence_as_of=request.cutoff)
+    observed = {row["accession"]: row for row in rows if scope or row["accepted_at"] >= start}
+    outside = sum(row["accepted_at"] < start for row in rows) if not scope else 0
+    accounted = {entry.accession for entry in plan.selected}
+    accounted.update(entry.accession for entry in plan.deferred)
+    if (
+        outside != plan.outside_window_event_count
+        or set(observed) != accounted
+        or (not scope and plan.required)
+        or (not scope and len(plan.events) != min(plan.capacity, len(observed.keys() - prior)))
+    ):
+        raise ValueError("alternative_evidence.source_outcomes_incomplete")
+    for entry in plan.selected:
+        if entry != SecFilingInventoryEntry(
+            entity_id=read.entity_id, cik=read.cik, **observed[entry.accession]
+        ) or (not scope and entry.accession in prior):
+            raise ValueError("alternative_evidence.source_result_unbound")
+    for entry in plan.deferred:
+        if scope:
+            reason = "OUTSIDE_ACCESSION_SCOPE" if entry.accession not in scope else None
+        else:
+            reason = "READ_EARLIER" if entry.accession in prior else "BEYOND_CAPACITY"
+        if (observed[entry.accession]["form"], observed[entry.accession]["accepted_at"]) != (
+            entry.form,
+            entry.accepted_at,
+        ) or entry.reason != reason:
+            raise ValueError("alternative_evidence.source_result_unbound")
+    if not scope and plan.events:
+        observed_order = {
+            accession: (-signal_rank(row["form"], row["items"]), row["accepted_at"], accession)
+            for accession, row in observed.items()
+        }
+        selected = [observed_order[entry.accession] for entry in plan.events]
+        if selected != sorted(selected, reverse=True) or any(
+            observed_order[entry.accession] > selected[-1]
+            for entry in plan.deferred
+            if entry.reason == "BEYOND_CAPACITY"
+        ):
+            raise ValueError("alternative_evidence.source_selection_invalid")
+
+
+def _check_companyfacts_outcome(read: SecCompanyfactsRead, outcome: SecCompanyfactsOutcome) -> None:
+    returned = tuple(point.model_dump(exclude={"taxonomy"}) for point in outcome.facts)
+    if returned != companyfact_witnesses(read.payload):
+        raise ValueError("alternative_evidence.source_result_unbound")
+
+
 def normalize_cik(value: object) -> str:
     """Validate and zero-pad an SEC central index key."""
     text = str(value).strip()
     if not text.isdigit() or len(text) > 10:
         raise ValueError("alternative_evidence.cik_invalid")
     return text.zfill(10)
-
-
-def _material_inventory_entries(
-    submissions: Mapping[str, object],
-    *,
-    entity_id: str,
-    cik: str,
-    evidence_as_of: datetime,
-) -> tuple[SecFilingInventoryEntry, ...]:
-    filings = submissions.get("filings")
-    if not isinstance(filings, Mapping):
-        raise ValueError("alternative_evidence.sec_submissions_invalid")
-    recent = filings.get("recent")
-    if not isinstance(recent, Mapping):
-        raise ValueError("alternative_evidence.sec_submissions_invalid")
-    required_names = (
-        "accessionNumber",
-        "filingDate",
-        "acceptanceDateTime",
-        "form",
-        "primaryDocument",
-    )
-    columns = {name: recent.get(name) for name in required_names}
-    if any(not isinstance(value, list) for value in columns.values()):
-        raise ValueError("alternative_evidence.sec_submissions_invalid")
-    lengths = {len(value) for value in columns.values() if isinstance(value, list)}
-    if len(lengths) != 1:
-        raise ValueError("alternative_evidence.sec_submissions_invalid")
-    row_count = lengths.pop() if lengths else 0
-    report_dates = recent.get("reportDate")
-    if report_dates is None:
-        report_dates = [""] * row_count
-    if not isinstance(report_dates, list) or len(report_dates) != row_count:
-        raise ValueError("alternative_evidence.sec_submissions_invalid")
-    # A current report's items, as the index states them; an index without the
-    # column (or with another length) states none, which is not a refusal.
-    item_values = recent.get("items")
-    if not isinstance(item_values, list) or len(item_values) != row_count:
-        item_values = [""] * row_count
-    rows: list[dict[str, object]] = []
-    for index in range(row_count):
-        row = {name: cast_list(columns[name])[index] for name in required_names}
-        row["reportDate"] = report_dates[index]
-        accepted = _parse_sec_datetime(str(row["acceptanceDateTime"]))
-        if accepted > evidence_as_of:
-            continue
-        form = str(row["form"])
-        if form in _MATERIAL_FORMS:
-            row["items"] = item_values[index]
-            rows.append(row)
-    rows.sort(key=lambda value: _parse_sec_datetime(str(value["acceptanceDateTime"])))
-    sizes = recent.get("size")
-    size_of: dict[str, int] = {}
-    if isinstance(sizes, list) and len(sizes) == row_count:
-        for index in range(row_count):
-            value = sizes[index]
-            if isinstance(value, int) and not isinstance(value, bool) and value >= 0:
-                size_of[str(cast_list(columns["accessionNumber"])[index])] = value
-
-    originals: dict[tuple[str, str], str] = {}
-    entries: list[SecFilingInventoryEntry] = []
-    for row in rows:
-        form = str(row["form"])
-        base_form = form.removesuffix("/A")
-        report_date = str(row["reportDate"]).strip()
-        relation_key = (base_form, report_date)
-        amendment_of = originals.get(relation_key) if form.endswith("/A") else None
-        accession = str(row["accessionNumber"])
-        if not form.endswith("/A"):
-            originals[relation_key] = accession
-        entries.append(
-            SecFilingInventoryEntry(
-                entity_id=entity_id,
-                cik=cik,
-                accession=accession,
-                form=form,
-                report_date=(datetime.fromisoformat(report_date).date() if report_date else None),
-                filed_on=datetime.fromisoformat(str(row["filingDate"])).date(),
-                accepted_at=_parse_sec_datetime(str(row["acceptanceDateTime"])),
-                primary_document=str(row["primaryDocument"]),
-                size_bytes=size_of.get(accession),
-                amendment_of_accession=amendment_of,
-                amendment_relation=(
-                    "LINKED"
-                    if amendment_of is not None
-                    else "ORIGINAL_NOT_IN_RECENT_SUBMISSIONS"
-                    if form.endswith("/A")
-                    else "NOT_APPLICABLE"
-                ),
-                items=_current_report_items(base_form, row["items"]),
-            )
-        )
-    return tuple(entries)
-
-
-def _current_report_items(base_form: str, value: object) -> tuple[str, ...]:
-    """Extract modern current-report item numbers.
-
-    A current report's modern item numbers (`2.02`); the index's older
-    single-number items and every other form's field state none.
-    """
-    if base_form != "8-K":
-        return ()
-    return tuple(
-        dict.fromkeys(
-            item
-            for item in (part.strip() for part in str(value).split(","))
-            if re.fullmatch(r"[1-9]\.[0-9]{2}", item) is not None
-        )
-    )
-
-
-def _signal_rank(entry: SecFilingInventoryEntry) -> int:
-    """Rank filing signals for material negative evidence.
-
-    0 for a filing that carries a major negative by its form or its item
-    number -- a late-filing notice, a current report with a negative item --
-    1 for a periodic report (10-K, 10-Q and their amendments), and 2 for every
-    other current report.
-    """
-    if entry.form.startswith("NT ") or _NEGATIVE_EVENT_ITEMS.intersection(entry.items):
-        return 0
-    return 1 if entry.form.removesuffix("/A") in {"10-K", "10-Q"} else 2
 
 
 def _observed_bytes(message: str, cap: int) -> int:
@@ -1212,154 +1356,6 @@ def _deferral_eligible(
     """
     del request
     return known is None or explicit_retry or cap > known.admitted_cap_bytes
-
-
-def plan_sec_filing_selection(
-    entries: tuple[SecFilingInventoryEntry, ...],
-    *,
-    entity_id: str,
-    cik: str,
-    evidence_as_of: datetime,
-    event_window_days: int,
-    policy_budget: int,
-    unit_capacity: int,
-    accession_scope: frozenset[str] | None = None,
-    read_earlier: frozenset[str] = frozenset(),
-) -> SecFilingSelectionPlan:
-    """Plan one issuer's selection from its cutoff-valid material inventory.
-
-    What the issuer filed in the window, and nothing older: every 10-K, 10-Q,
-    8-K and late-filing notice, amendments included, accepted in the
-    `event_window_days` before the cutoff is a candidate -- major negatives
-    first, then periodic reports, then the other current reports, each newest
-    first. No baseline is kept from outside the window; an issuer with nothing
-    in it has an empty plan, which the packing reports as nothing filed. The
-    capacity is the bound, and what it cannot take is deferred by name. A
-    candidate an earlier analysis read (`read_earlier`) is deferred as read
-    earlier: its findings carry, and the capacity goes to what is new.
-    """
-    capacity = min(policy_budget, unit_capacity)
-    ordered = tuple(sorted(entries, key=lambda value: (value.accepted_at, value.accession)))
-    if accession_scope is not None:
-        return _plan_scoped_selection(
-            ordered,
-            entity_id=entity_id,
-            cik=cik,
-            evidence_as_of=evidence_as_of,
-            event_window_days=event_window_days,
-            policy_budget=policy_budget,
-            unit_capacity=unit_capacity,
-            capacity=capacity,
-            accession_scope=accession_scope,
-        )
-    window_start = evidence_as_of - timedelta(days=event_window_days)
-    candidates = sorted(
-        (entry for entry in reversed(ordered) if entry.accepted_at >= window_start),
-        key=_signal_rank,
-    )
-    selected = [entry for entry in candidates if entry.accession not in read_earlier][:capacity]
-    chosen = {entry.accession for entry in selected}
-    deferred = tuple(
-        SecFilingSelectionDeferral(
-            accession=entry.accession,
-            form=entry.form,
-            accepted_at=entry.accepted_at,
-            reason="READ_EARLIER" if entry.accession in read_earlier else "BEYOND_CAPACITY",
-        )
-        for entry in candidates
-        if entry.accession not in chosen
-    )
-    beyond = sum(1 for value in deferred if value.reason == "BEYOND_CAPACITY")
-    limitations: tuple[str, ...] = ()
-    if beyond:
-        limitations = (
-            f"{entity_id}: {beyond} filing(s) inside the {event_window_days}-day window "
-            f"deferred beyond the {capacity}-document capacity (policy budget {policy_budget}, "
-            f"admitted-set share {unit_capacity}).",
-        )
-    return seal_contract(
-        SecFilingSelectionPlan,
-        "plan_hash",
-        entity_id=entity_id,
-        cik=cik,
-        evidence_as_of=evidence_as_of,
-        event_window_days=event_window_days,
-        policy_budget=policy_budget,
-        unit_capacity=unit_capacity,
-        capacity=capacity,
-        discovered_count=len(ordered),
-        required=(),
-        events=tuple(selected),
-        deferred=deferred,
-        superseded_baseline_count=0,
-        outside_window_event_count=len(ordered) - len(candidates),
-        limitations=limitations,
-    )
-
-
-def _plan_scoped_selection(
-    ordered: tuple[SecFilingInventoryEntry, ...],
-    *,
-    entity_id: str,
-    cik: str,
-    evidence_as_of: datetime,
-    event_window_days: int,
-    policy_budget: int,
-    unit_capacity: int,
-    capacity: int,
-    accession_scope: frozenset[str],
-) -> SecFilingSelectionPlan:
-    """Select only the issuer's named accessions under its budget.
-
-    Exactly the named accessions the issuer's own index holds under the
-    cutoff; every other discovered filing deferred as outside the scope; a
-    named accession the index does not hold stated by name, never fetched
-    from a guessed location.
-    """
-    if not accession_scope or len(accession_scope) > 4:
-        raise ValueError("alternative_evidence.selection_accession_scope_invalid")
-    found = tuple(entry for entry in ordered if entry.accession in accession_scope)
-    limitations = [
-        f"{entity_id}: accession {accession} is not in the cutoff-valid material "
-        f"submissions of CIK {cik}; not fetched."
-        for accession in sorted(accession_scope - {entry.accession for entry in found})
-    ]
-    if len(found) > capacity:
-        raise ValueError("alternative_evidence.selection_capacity_below_baselines")
-    deferred = tuple(
-        SecFilingSelectionDeferral(
-            accession=entry.accession,
-            form=entry.form,
-            accepted_at=entry.accepted_at,
-            reason="OUTSIDE_ACCESSION_SCOPE",
-        )
-        for entry in ordered
-        if entry.accession not in accession_scope
-    )
-    limitations.append(
-        f"{entity_id}: acquisition scoped to {len(accession_scope)} named accession(s); "
-        f"{len(found)} found in the index, {len(deferred)} other discovered filing(s) "
-        "deferred as outside the scope."
-    )
-    return seal_contract(
-        SecFilingSelectionPlan,
-        "plan_hash",
-        entity_id=entity_id,
-        cik=cik,
-        evidence_as_of=evidence_as_of,
-        accession_scope=tuple(sorted(accession_scope)),
-        event_window_days=event_window_days,
-        policy_budget=policy_budget,
-        unit_capacity=unit_capacity,
-        capacity=capacity,
-        discovered_count=len(ordered),
-        required=found,
-        events=(),
-        deferred=deferred,
-        superseded_baseline_count=0,
-        outside_window_event_count=0,
-        limitations=tuple(limitations),
-    )
 
 
 def apply_unit_capacity(
@@ -1394,7 +1390,7 @@ def apply_unit_capacity(
         # A routine event, oldest first, before any major negative.
         oldest = min(
             events[entity_id],
-            key=lambda entry: (-_signal_rank(entry), entry.accepted_at, entry.accession),
+            key=lambda entry: (-entry.signal_rank, entry.accepted_at, entry.accession),
         )
         events[entity_id].remove(oldest)
         deferred.setdefault(entity_id, []).append(oldest)
@@ -1443,7 +1439,7 @@ def apply_unit_capacity(
     return tuple(by_entity[plan.entity_id] for plan in plans)
 
 
-def _json_object(content: bytes) -> dict[str, object]:
+def _json_object(content: bytes) -> dict[str, JsonValue]:
     try:
         payload = json.loads(content)
     except (UnicodeDecodeError, json.JSONDecodeError) as error:
@@ -1451,62 +1447,6 @@ def _json_object(content: bytes) -> dict[str, object]:
     if not isinstance(payload, dict):
         raise ValueError("alternative_evidence.sec_json_invalid")
     return payload
-
-
-def _compact_companyfacts(payload: Mapping[str, object]) -> tuple[SecCompanyFactPoint, ...]:
-    raw_facts = payload.get("facts")
-    if not isinstance(raw_facts, Mapping):
-        raise ValueError("alternative_evidence.companyfacts_payload_invalid")
-    us_gaap = raw_facts.get("us-gaap")
-    if not isinstance(us_gaap, Mapping):
-        return ()
-    allowed = (
-        "Assets",
-        "Liabilities",
-        "Revenues",
-        "NetIncomeLoss",
-        "CashAndCashEquivalentsAtCarryingValue",
-    )
-    points: list[SecCompanyFactPoint] = []
-    for concept in allowed:
-        value = us_gaap.get(concept)
-        if not isinstance(value, Mapping):
-            continue
-        units = value.get("units")
-        if not isinstance(units, Mapping):
-            continue
-        candidates: list[SecCompanyFactPoint] = []
-        for unit, records in units.items():
-            if not isinstance(records, list):
-                continue
-            for record in records:
-                if not isinstance(record, Mapping) or record.get("form") not in {"10-K", "10-Q"}:
-                    continue
-                try:
-                    candidates.append(
-                        SecCompanyFactPoint(
-                            concept=concept,
-                            unit=str(unit),
-                            value=float(record["val"]),
-                            period_end=str(record["end"]),
-                            filed_on=str(record["filed"]),
-                            form=str(record["form"]),
-                            accession=str(record["accn"]),
-                        )
-                    )
-                except (KeyError, TypeError, ValueError):
-                    continue
-        if candidates:
-            points.append(max(candidates, key=lambda item: (item.filed_on, item.period_end)))
-    return tuple(points)
-
-
-def _parse_sec_datetime(value: str) -> datetime:
-    normalized = value.rstrip("Z")
-    parsed = datetime.fromisoformat(normalized)
-    if parsed.tzinfo is None:
-        parsed = parsed.replace(tzinfo=UTC)
-    return parsed.astimezone(UTC)
 
 
 def _require_official_url(url: str) -> None:
@@ -1537,12 +1477,6 @@ def _require_official_url(url: str) -> None:
     ):
         return
     raise ValueError("alternative_evidence.non_official_url_rejected")
-
-
-def cast_list(value: object) -> list[object]:
-    if not isinstance(value, list):
-        raise ValueError("alternative_evidence.sec_submissions_invalid")
-    return value
 
 
 __all__ = [

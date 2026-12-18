@@ -42,7 +42,6 @@
     "src/alphalattice/evidence/alternative_evidence/runtime/service.py::swallowed-in-loop": 1,
     "src/alphalattice/evidence/alternative_evidence/runtime/task_adapter.py::swallowed-in-loop": 6,
     "src/alphalattice/evidence/alternative_evidence/sources/campaign.py::call-without-timeout": 1,
-    "src/alphalattice/evidence/alternative_evidence/sources/sec_edgar.py::swallowed-in-loop": 1,
     "src/alphalattice/foundation/factor_research/research_loop/development_curation.py::swallowed-in-loop": 1,
     "src/alphalattice/foundation/feature_engine/panels/closure.py::swallowed-in-loop": 1,
     "src/alphalattice/foundation/feature_engine/producers/reference_data.py::call-without-timeout": 1,

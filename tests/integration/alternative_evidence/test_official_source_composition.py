@@ -70,6 +70,7 @@ from tests.alternative_evidence_desk.review_http_support import (
     start_service,
 )
 from tests.alternative_evidence_desk.review_package import CAPABILITY_HASH, _package
+from tests.alternative_evidence_desk.sec_fixture_transport import fixture_sec_read
 from tests.alternative_evidence_desk.sec_scenario_transport import (
     ScenarioFiling,
     SecScenarioTransport,
@@ -181,7 +182,9 @@ def test_the_official_source_is_admitted_only_by_consent_in_an_open_environment(
     assert official.source.network_call_count == 0, "admission makes no request"
     official.source._transport.close()  # type: ignore[attr-defined]
 
-    injected = admit_official_source(network_consent=True, transport=_scenario())
+    injected = admit_official_source(
+        network_consent=True, transport=_scenario(), read_observations=fixture_sec_read
+    )
     assert injected.admitted and injected.transport_origin == "INJECTED"
     assert injected.network_consent is True and injected.refusal_code is None
     assert injected.network_access is None
@@ -206,7 +209,9 @@ def test_the_package_takes_the_live_branch_only_with_an_admitted_source(tmp_path
         )
         assert refused == (resources, policy)
         transport = _scenario()
-        admitted = admit_official_source(network_consent=True, transport=transport)
+        admitted = admit_official_source(
+            network_consent=True, transport=transport, read_observations=fixture_sec_read
+        )
         live_resources, live = on_official_source(resources, policy, admitted)
         assert isinstance(live_resources.live_source, SecEdgarSource)
         assert live.mode is AlternativeEvidenceMode.LIVE_OFFICIAL
@@ -255,7 +260,8 @@ def test_the_public_operation_prepares_live_reuses_bodies_and_joins_a_refresh_in
     authority = replace(
         recorded,
         evidence_resources=replace(
-            recorded.evidence_resources, live_source=SecEdgarSource(transport)
+            recorded.evidence_resources,
+            live_source=SecEdgarSource(transport, read_observations=fixture_sec_read),
         ),
         evidence_policy=live_evidence_policy(recorded.evidence_policy),
     )
@@ -439,7 +445,8 @@ def test_documents_lists_healthy_commitments_beside_a_named_refused_commitment(
     authority = replace(
         recorded,
         evidence_resources=replace(
-            recorded.evidence_resources, live_source=SecEdgarSource(transport)
+            recorded.evidence_resources,
+            live_source=SecEdgarSource(transport, read_observations=fixture_sec_read),
         ),
         evidence_policy=live_evidence_policy(recorded.evidence_policy),
     )
@@ -497,7 +504,8 @@ def test_a_parser_only_change_prepares_again_from_retained_bytes(tmp_path: Path)
     authority = replace(
         recorded,
         evidence_resources=replace(
-            recorded.evidence_resources, live_source=SecEdgarSource(transport)
+            recorded.evidence_resources,
+            live_source=SecEdgarSource(transport, read_observations=fixture_sec_read),
         ),
         evidence_policy=live_evidence_policy(recorded.evidence_policy),
     )
@@ -556,7 +564,8 @@ def test_a_denied_source_reads_the_live_preparation_back_and_fetches_nothing(
     live = replace(
         recorded,
         evidence_resources=replace(
-            recorded.evidence_resources, live_source=SecEdgarSource(transport)
+            recorded.evidence_resources,
+            live_source=SecEdgarSource(transport, read_observations=fixture_sec_read),
         ),
         evidence_policy=live_evidence_policy(recorded.evidence_policy),
     )
@@ -723,7 +732,7 @@ def test_a_real_source_reads_the_closed_control_before_any_new_acquisition(
     with HttpxSecOfficialTransport(
         user_agent="QA qa@example.com", transport=httpx.MockTransport(controlled)
     ) as transport:
-        source = SecEdgarSource(transport)
+        source = SecEdgarSource(transport, read_observations=fixture_sec_read)
         assert source.network_capable
         recorded = build_authority(tmp_path=tmp_path, report=report, model_authority_admitted=False)
         assert recorded.evidence_resources is not None
@@ -767,7 +776,8 @@ def test_a_failed_live_run_is_not_retried_with_a_denied_source(tmp_path: Path) -
     live = replace(
         recorded,
         evidence_resources=replace(
-            recorded.evidence_resources, live_source=SecEdgarSource(scenario)
+            recorded.evidence_resources,
+            live_source=SecEdgarSource(scenario, read_observations=fixture_sec_read),
         ),
         evidence_policy=live_evidence_policy(recorded.evidence_policy),
     )
@@ -816,7 +826,8 @@ def test_a_holding_that_filed_nothing_in_the_window_is_named_and_not_packed(
         authority = replace(
             recorded,
             evidence_resources=replace(
-                recorded.evidence_resources, live_source=SecEdgarSource(transport)
+                recorded.evidence_resources,
+                live_source=SecEdgarSource(transport, read_observations=fixture_sec_read),
             ),
             evidence_policy=live_evidence_policy(recorded.evidence_policy),
         )
@@ -879,7 +890,7 @@ def test_a_holding_packed_on_its_reservation_that_filed_nothing_leaves_its_unit_
         recorded,
         evidence_resources=replace(
             recorded.evidence_resources,
-            live_source=SecEdgarSource(transport),
+            live_source=SecEdgarSource(transport, read_observations=fixture_sec_read),
             minimum_entity_coverage=1.0,
         ),
         evidence_policy=live_evidence_policy(recorded.evidence_policy),
@@ -939,7 +950,8 @@ def _live_service(tmp_path: Path, transport: SecScenarioTransport, now: list[Any
     authority = replace(
         recorded,
         evidence_resources=replace(
-            recorded.evidence_resources, live_source=SecEdgarSource(transport)
+            recorded.evidence_resources,
+            live_source=SecEdgarSource(transport, read_observations=fixture_sec_read),
         ),
         evidence_policy=live_evidence_policy(recorded.evidence_policy),
     )
@@ -1306,7 +1318,8 @@ def test_an_open_issue_on_a_reading_of_an_earlier_method_is_read_and_stays_open(
         return replace(
             recorded,
             evidence_resources=replace(
-                recorded.evidence_resources, live_source=SecEdgarSource(transport)
+                recorded.evidence_resources,
+                live_source=SecEdgarSource(transport, read_observations=fixture_sec_read),
             ),
             evidence_policy=live_evidence_policy(recorded.evidence_policy),
         )
@@ -1404,7 +1417,7 @@ def test_a_holding_with_nothing_to_cite_carries_the_review(tmp_path: Path) -> No
         recorded,
         evidence_resources=replace(
             recorded.evidence_resources,
-            live_source=SecEdgarSource(transport),
+            live_source=SecEdgarSource(transport, read_observations=fixture_sec_read),
             analysis_actor=NothingFoundFor(topics=ISSUER_TOPICS),
         ),
         evidence_policy=live_evidence_policy(recorded.evidence_policy),
@@ -1522,7 +1535,8 @@ def test_a_raised_risk_stays_open_whichever_book_or_policy_raised_it(tmp_path: P
     authority = replace(
         recorded,
         evidence_resources=replace(
-            recorded.evidence_resources, live_source=SecEdgarSource(transport)
+            recorded.evidence_resources,
+            live_source=SecEdgarSource(transport, read_observations=fixture_sec_read),
         ),
         evidence_policy=live_evidence_policy(recorded.evidence_policy),
     )
@@ -1681,7 +1695,8 @@ def _reads_after(
         return replace(
             recorded,
             evidence_resources=replace(
-                recorded.evidence_resources, live_source=SecEdgarSource(transport)
+                recorded.evidence_resources,
+                live_source=SecEdgarSource(transport, read_observations=fixture_sec_read),
             ),
             evidence_policy=live_evidence_policy(recorded.evidence_policy),
             review_actor=CitingReviewActor(actor_kind=ActorKind.HUMAN, actor_id="x2-guard"),
@@ -1910,7 +1925,8 @@ def test_a_bundle_on_a_book_with_no_run_is_answered_as_it_was_read(tmp_path: Pat
     authority = replace(
         recorded,
         evidence_resources=replace(
-            recorded.evidence_resources, live_source=SecEdgarSource(transport)
+            recorded.evidence_resources,
+            live_source=SecEdgarSource(transport, read_observations=fixture_sec_read),
         ),
         evidence_policy=live_evidence_policy(recorded.evidence_policy),
     )

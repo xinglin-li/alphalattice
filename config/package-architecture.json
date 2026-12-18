@@ -741,6 +741,7 @@
     "alphalattice.evidence.alternative_evidence.runtime.execution": "Load the typed workspace CPU setting before numerical imports.",
     "alphalattice.control.workspace_runtime.content_store": "Load the file writer when native usage settings are written.",
     "alphalattice.control.product_host.plugins.registry": "Read static plugin registrations when the Host composes or a native host's setup or observations need its verified profile.",
+    "alphalattice.control.product_host.plugins.sec_source": "Construct the guarded SEC source reader when the Host admits the official source.",
     "alphalattice.control.product_host.plugins.authoring": "Write or verify a workspace plugin only when plugin new or plugin verify runs.",
     "alphalattice.control.task_control.child": "Take a kept worker only after the installed capability is verified for dispatch.",
     "alphalattice.protocols.plugin_contract.evidence_source": "Project the verification center's held source manifest only for an admitted source read.",
@@ -1112,13 +1113,40 @@
     "alphalattice.evidence.alternative_evidence.sources.recorded_plugin": [
       "alphalattice.evidence.alternative_evidence.sources.recorded_library",
       "alphalattice.protocols.plugin_contract"
+    ],
+    "alphalattice.evidence.alternative_evidence.sources.sec_observations": [
+      "alphalattice.capabilities.domain_contracts.domain.base.DomainModel",
+      "alphalattice.evidence.alternative_evidence.contracts.SecCompanyFactPoint",
+      "alphalattice.evidence.alternative_evidence.sources.contracts.SecFilingSelectionDraft",
+      "alphalattice.protocols.plugin_contract.evidence_source.EvidenceSourceRequest"
+    ],
+    "alphalattice.evidence.alternative_evidence.sources.sec_plugin": [
+      "alphalattice.evidence.alternative_evidence.sources.sec_observations",
+      "alphalattice.evidence.alternative_evidence.sources.sec_selection",
+      "alphalattice.protocols.plugin_contract.ExecutionContext"
+    ],
+    "alphalattice.evidence.alternative_evidence.sources.sec_selection": [
+      "alphalattice.evidence.alternative_evidence.contracts.SecCompanyFactPoint",
+      "alphalattice.evidence.alternative_evidence.sources.contracts.SecFilingInventoryEntry",
+      "alphalattice.evidence.alternative_evidence.sources.contracts.SecFilingSelectionDeferral",
+      "alphalattice.evidence.alternative_evidence.sources.contracts.SecFilingSelectionDraft",
+      "alphalattice.evidence.alternative_evidence.sources.contracts.companyfact_witnesses",
+      "alphalattice.evidence.alternative_evidence.sources.contracts.sec_submission_fields"
     ]
   },
   "owned_imports": {
     "alphalattice.control.task_control.plugin_guard": [
       "alphalattice.control.product_host.plugins.claude_code",
       "alphalattice.evidence.alternative_evidence.sources.recorded.RecordedEvidenceSource",
-      "alphalattice.evidence.alternative_evidence.sources.recorded_plugin"
+      "alphalattice.evidence.alternative_evidence.sources.recorded_plugin",
+      "alphalattice.evidence.alternative_evidence.sources.sec_plugin"
+    ],
+    "alphalattice.evidence.alternative_evidence.sources.admission": [
+      "alphalattice.evidence.alternative_evidence.sources.sec_edgar.HttpxSecOfficialTransport",
+      "alphalattice.evidence.alternative_evidence.sources.sec_edgar.SecOfficialTransport"
+    ],
+    "alphalattice.evidence.alternative_evidence.sources.sec_plugin": [
+      "alphalattice.evidence.alternative_evidence.sources.sec_selection"
     ],
     "alphalattice.kernel.config": ["os.environ", "os.getenv"],
     "alphalattice.kernel.egress": ["httpx", "requests", "urllib.request"]

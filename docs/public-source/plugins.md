@@ -199,6 +199,10 @@ with that unit's supplied material references. The Host checks and
 publishes each unit through its Evidence owner. The installed recorded
 source uses this contract for local recorded documents.
 
+The built-in SEC EDGAR source selects filings and normalizes Companyfacts
+in the guarded child. The Host enforces SEC consent and limits, fetches
+the admitted resources, and commits each filing.
+
 A user-installed entry needs a workspace fingerprint pin and the person's
 approval for recorded results. The Evidence lease keeps the network off.
 

@@ -2444,9 +2444,7 @@ def import_contract_violations(
         name: owner for owner, imports in registry.owned_imports.items() for name in imports
     }
     seen: set[tuple[str, str]] = set()  # this module's private imports, per module
-    source_targets = registry.owned_imports.get(
-        "alphalattice.control.task_control.plugin_guard", ()
-    )
+    source_targets = tuple(name for name in external if name.startswith("alphalattice."))
     eager: set[str] = set()  # this module's top-level imports, per module
 
     def imported_module(kind: str, target: str) -> str:  # _imported_module, from a kept site

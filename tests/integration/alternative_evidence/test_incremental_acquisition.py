@@ -54,6 +54,7 @@ from tests.alternative_evidence_desk.incremental_acquisition_support import (
     _transport,
 )
 from tests.alternative_evidence_desk.planted_corpus import _runtime
+from tests.alternative_evidence_desk.sec_fixture_transport import fixture_sec_read
 from tests.alternative_evidence_desk.sec_scenario_transport import (
     NOW,
     ScenarioFiling,
@@ -485,7 +486,7 @@ def test_an_explicit_accession_scope_retries_a_deferred_resource_once(tmp_path: 
         _r, scoped, _s = runtime.acquire_live(
             request=request,
             admission=_admission(request),
-            source=SecEdgarSource(transport),
+            source=SecEdgarSource(transport, read_observations=fixture_sec_read),
             registry=registry,
             published_at=request.evidence_as_of,
             clock=lambda: request.evidence_as_of,

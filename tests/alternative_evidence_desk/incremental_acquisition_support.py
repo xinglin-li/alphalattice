@@ -29,6 +29,7 @@ from alphalattice.evidence.alternative_evidence.sources.sec_edgar import (
     SecOfficialTransport,
 )
 from tests.alternative_evidence_desk.document_intelligence_support import INTEGRATED_SELECTION
+from tests.alternative_evidence_desk.sec_fixture_transport import fixture_sec_read
 from tests.alternative_evidence_desk.sec_scenario_transport import (
     NOW,
     ScenarioFiling,
@@ -149,7 +150,7 @@ def _acquire(
     return runtime.acquire_live(
         request=request,
         admission=_admission(request),
-        source=SecEdgarSource(transport),
+        source=SecEdgarSource(transport, read_observations=fixture_sec_read),
         registry=registry,
         published_at=at,
         clock=lambda: at,

@@ -392,6 +392,12 @@
       "lower_layer": "The replay sends SEC responses through the HTTP retry owner and reads the verified source cache across runtime opens.",
       "seconds": 5
     },
+    "alternative_evidence.sec_observation_refuses_foreign_authority": {
+      "description": "SEC acquisition refuses foreign requests, mismatched proof references and resources absent from the admitted observation before fetching a filing.",
+      "owner": "alphalattice.evidence.alternative_evidence",
+      "layer": "unit",
+      "seconds": 1
+    },
     "alternative_evidence.sec_preflight_leaves_room_for_commits": {
       "description": "A fitting SEC preflight shares the invocation's storage measure with its commits and does not charge the projected bytes as a write.",
       "owner": "alphalattice.evidence.alternative_evidence",
