@@ -1920,6 +1920,9 @@ def test_honoured_cancel_marks_the_cycle_and_a_new_plan_reuses_its_listing_progr
     manifest = bind_existing_data_workspace(workspace)
     admit_market_fixture(workspace, manifest.workspace_id)
     provider = recording_provider()
+    # A network provider's cycles stop between chunks, where the cancel lands; one that fetches
+    # locally then resumes the rest of its set in one cycle.
+    provider.fetches_locally = False
     service = data_update_session(workspace, manifest, provider=provider)
     service.start()
     try:
@@ -1944,6 +1947,7 @@ def test_honoured_cancel_marks_the_cycle_and_a_new_plan_reuses_its_listing_progr
         assert owner._registry().cancel(cycle.cycle_id, observed_at=NOW) == cycle
         # A legitimate new plan continues from the listing work the cancelled cycle made.
         calls = len(provider.calls)
+        provider.fetches_locally = True
         again = _json(service, "/api/data-update/plan", method="POST", payload={})
         run = _json(
             service,

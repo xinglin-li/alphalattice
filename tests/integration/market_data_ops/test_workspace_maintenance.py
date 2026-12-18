@@ -7,7 +7,7 @@ import math
 import os
 from concurrent.futures import ALL_COMPLETED
 from concurrent.futures import wait as futures_wait
-from contextlib import closing
+from contextlib import closing, nullcontext
 from dataclasses import asdict, replace
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
@@ -24,6 +24,7 @@ import pytest
 from alphalattice.capabilities.domain_contracts.bounded_memo import open_stage_digests
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
 from alphalattice.capabilities.domain_contracts.source_identity import open_source_role_acquisition
+from alphalattice.capabilities.domain_contracts.spans import collect, readout
 from alphalattice.control.data_platform.maintenance.contracts import (
     ActionAuditChainReceipt,
     ActionAuditScope,
@@ -84,6 +85,7 @@ from alphalattice.foundation.feature_engine.storage.repositories import (
     FeatureStateRepository,
     PanelStateRepository,
 )
+from alphalattice.foundation.market_data_ops.runtime import universe_maintenance
 from alphalattice.foundation.market_data_ops.runtime.diagnostics import (
     audit_bounded_restatements,
 )
@@ -110,6 +112,7 @@ from alphalattice.foundation.market_data_ops.sources.manifest import (
 )
 from alphalattice.foundation.market_data_ops.sources.providers import (
     HydrationEvidence,
+    ProviderFetchError,
 )
 from alphalattice.foundation.market_data_ops.sources.sanitization import (
     sanitize_payload,
@@ -1637,28 +1640,24 @@ def test_baseline_qualification_keeps_an_explicit_cutoff_and_refuses_future_sour
     assert "boundary" not in seen
 
 
-@pytest.mark.parametrize("stopped", [False, True], ids=["arrivals", "stop-between-arrivals"])
-def test_daily_transport_workers_fetch_only_and_main_thread_persists(
-    tmp_path: Path, monkeypatch, stopped: bool
-) -> None:
-    """Apply arrivals together on the writer and preserve observed work on stop."""
-    manifest, market_data, _, _ = _maintenance_workspace(
-        tmp_path, eligible_listing_ids=("listing-aapl", "listing-msft")
+_CLOSES = {date(2026, 7, 29): 100.0, date(2026, 7, 30): 101.0, date(2026, 7, 31): 102.0}
+
+
+def _bars(start: date, end: date) -> tuple[dict[str, object], ...]:
+    return tuple(
+        {"session_date": day.isoformat(), "open": close, "high": close + 1.0}
+        | {"low": close - 1.0, "close": close, "volume": 1_000_000}
+        for day, close in _CLOSES.items()
+        if start <= day <= end
     )
-    closes = {date(2026, 7, 29): 100.0, date(2026, 7, 30): 101.0, date(2026, 7, 31): 102.0}
 
-    def bars(start: date, end: date) -> tuple[dict[str, object], ...]:
-        return tuple(
-            {"session_date": day.isoformat(), "open": close, "high": close + 1.0}
-            | {"low": close - 1.0, "close": close, "volume": 1_000_000}
-            for day, close in closes.items()
-            if start <= day <= end
-        )
 
-    initial = {symbol: bars(date(2026, 7, 29), date(2026, 7, 30)) for symbol in ("AAPL", "MSFT")}
+def _seed_two_sessions(manifest, market_data, symbols) -> None:
+    """Store each symbol's first two sessions and their provider adjusted closes."""
+    initial = {symbol: _bars(date(2026, 7, 29), date(2026, 7, 30)) for symbol in symbols}
     market_data.apply_validated_batch(
         manifest,
-        sanitize_payload(manifest, "fixture", initial, ("AAPL", "MSFT")),
+        sanitize_payload(manifest, "fixture", initial, symbols),
         ingestion_id="initial",
         observed_at=NOW,
     )
@@ -1676,6 +1675,51 @@ def test_daily_transport_workers_fetch_only_and_main_thread_persists(
     finally:
         connection.close()
 
+
+def _three_sessions(listing_id: str, start: date, end: date) -> HydrationEvidence:
+    """A fixture provider's answer: the three sessions' bars in the window, adjusted alike."""
+    rows = _bars(start, end)
+    return HydrationEvidence(
+        daily_rows=rows,
+        actions=(),
+        adjusted_closes=tuple(
+            ProviderAdjustedClosePoint(
+                listing_id=listing_id,
+                provider="fixture",
+                session_date=date.fromisoformat(str(row["session_date"])),
+                adjusted_close=float(row["close"]),
+            )
+            for row in rows
+        ),
+    )
+
+
+@pytest.mark.parametrize(
+    "case",
+    [
+        "arrivals",
+        "stop-between-arrivals",
+        "admitted",
+        "short",
+        "one-fails",
+        "deferred",
+        "stopped",
+        "between",
+        "sizing",
+    ],
+)
+def test_daily_transport_workers_fetch_only_and_main_thread_persists(
+    tmp_path: Path, monkeypatch, case: str
+) -> None:
+    """Apply arrivals together on the writer and preserve observed work on stop."""
+    if case not in {"arrivals", "stop-between-arrivals"}:  # a local set across two chunks
+        return _local_set(tmp_path, monkeypatch, case)
+    stopped = case == "stop-between-arrivals"
+    manifest, market_data, _, _ = _maintenance_workspace(
+        tmp_path, eligible_listing_ids=("listing-aapl", "listing-msft")
+    )
+    _seed_two_sessions(manifest, market_data, ("AAPL", "MSFT"))
+
     class ConcurrentFixtureProvider:
         name = "fixture"
 
@@ -1686,20 +1730,7 @@ def test_daily_transport_workers_fetch_only_and_main_thread_persists(
         def fetch_hydration(self, *, listing_id, provider_symbol, start, end):
             self.worker_ids.add(get_ident())
             self.barrier.wait(timeout=2.0)
-            rows = bars(start, end)
-            return HydrationEvidence(
-                daily_rows=rows,
-                actions=(),
-                adjusted_closes=tuple(
-                    ProviderAdjustedClosePoint(
-                        listing_id=listing_id,
-                        provider="fixture",
-                        session_date=date.fromisoformat(str(row["session_date"])),
-                        adjusted_close=float(row["close"]),
-                    )
-                    for row in rows
-                ),
-            )
+            return _three_sessions(listing_id, start, end)
 
     provider = ConcurrentFixtureProvider()
     # A network chunk writes its first half while the rest arrive; a provider that reads local
@@ -1783,6 +1814,86 @@ def test_daily_transport_workers_fetch_only_and_main_thread_persists(
         )
     assert market_data.manifest_raw_through(manifest) == date(2026, 7, 31)
     assert market_data.manifest_provider_adjusted_through(manifest) == date(2026, 7, 31)
+
+
+def _local_set(tmp_path: Path, monkeypatch, case: str) -> None:
+    """A local provider's set applies once across its chunks, or a chunk at a time by name."""
+    # two fetch chunks of the fixed 25; sizing reads a Daily's 480 listings, 20 chunks
+    symbols = tuple(f"L{n:02d}" for n in range(480 if case == "sizing" else 27))
+    ids = tuple(f"listing-{s.casefold()}" for s in symbols)
+    listings = tuple(ManifestListing(i, s, "XNAS", s) for i, s in zip(ids, symbols, strict=True))
+    acquisition = replace(acquisition_manifest(), listings=listings)
+    manifest, market_data, _, _ = _maintenance_workspace(
+        tmp_path, eligible_listing_ids=ids, acquisition=acquisition
+    )
+    _seed_two_sessions(manifest, market_data, symbols)
+
+    class LocalProvider:
+        name, fetches_locally = "fixture", True
+
+        def fetch_hydration(self, *, listing_id, provider_symbol, start, end):
+            if case == "one-fails" and provider_symbol == "L26":  # after a chunk is carried
+                raise ProviderFetchError("data.local_listing_missing", "no file", retryable=False)
+            deferred = {"L01": "data.provider_timeout", "L02": "data.rate_limited"}
+            if case == "deferred" and provider_symbol in deferred:  # the first code is kept
+                raise ProviderFetchError(deferred[provider_symbol], "later", retryable=False)
+            return _three_sessions(listing_id, start, end)
+
+    if case == "short":  # the meter reads no memory to spare: the set applies chunk by chunk
+        short = universe_maintenance.runtime_machine_capacity().model_copy(
+            update={"available_memory_bytes": 1}
+        )
+        monkeypatch.setattr(universe_maintenance, "runtime_machine_capacity", lambda: short)
+    if case == "stopped":  # stopped during the first chunk's fetch
+        pool = execution_port().process_threads("universe-refresh", workers=2)
+        monkeypatch.setattr(pool, "wait_next", Mock(side_effect=ExecutionStopped("cancelled")))
+    measured: list[int] = []  # each sizing walk's listings
+    held_bytes = universe_maintenance.held_bytes
+    monkeypatch.setattr(
+        universe_maintenance,
+        "held_bytes",
+        lambda ready: measured.append(len(ready)) or held_bytes(ready),
+    )
+    if case == "between":  # the second chunk's preparation fails after the first's fetch
+        reads, stop = market_data.raw_bar_tables, Mock(side_effect=ExecutionStopped("cancelled"))
+        calls = iter([reads, stop])  # the first chunk's read, then the second's fails
+        monkeypatch.setattr(
+            market_data, "raw_bar_tables", lambda *a, **k: next(calls, reads)(*a, **k)
+        )
+    runner = CurrentUniverseMaintenance(
+        store=market_data,
+        manifest=manifest,
+        provider=LocalProvider(),
+        as_of_session=date(2026, 7, 31),
+        max_workers=1 if case == "deferred" else 2,  # one at a time: the first code is L01's
+        mutation_gate=WorkspaceMutationGate(),
+    )
+    with (
+        collect() as ledger,
+        pytest.raises(ExecutionStopped) if case in {"stopped", "between"} else nullcontext(),
+    ):
+        outcome = runner.run(observed_at=NOW)
+    counts = {row["detail"]: row["count"] for row in readout(ledger)["spans"]}
+    units = market_data.current_universe_maintenance_listings(runner.maintenance_id)
+    if case in {"stopped", "between"}:  # the second chunk was never prepared: no attempt spent
+        assert [(u.state, u.attempt_count) for u in units if u.listing_id in ids[25:]] == [
+            ("PENDING", 0)
+        ] * 2
+        first = {u.state for u in units if u.listing_id in ids[:25]}
+        assert first == ({"UPDATED"} if case == "between" else {"PENDING"})
+        return
+    applies = 2 if case == "short" else 1  # short: the final chunk does not fit beside the carry
+    assert counts.get("listing_maintenance") == counts.get("listing_action_audit") == applies
+    assert counts.get("maintenance_set_over_memory") == (1 if case == "short" else None)
+    updated = {u.listing_id for u in units if u.state == "UPDATED"}
+    if case == "deferred":  # the first chunk's healthy arrivals still apply
+        assert updated == set(ids[:25]) - {"listing-l01", "listing-l02"}
+        assert outcome.status is CurrentUniverseMaintenanceStatus.DEFERRED
+        assert outcome.failure_code == "data.provider_timeout"
+        return
+    assert set(ids) - updated == ({"listing-l26"} if case == "one-fails" else set())
+    assert len(measured) == -(-len(ids) // 25) and sum(measured) == len(updated)  # each once
+    assert outcome.status is CurrentUniverseMaintenanceStatus.COMPLETED
 
 
 def test_run_releases_its_hold_around_the_provider_fetch_and_tells_the_caller(
