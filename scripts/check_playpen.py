@@ -1797,12 +1797,27 @@ def _check_evidence_bindings() -> bool:
 
 
 def _walk_operation_registry(walk: Callable[[Path], list[str]]) -> list[str]:
-    """Compose the installed native profile for the existing CLI walk."""
-    from alphalattice.control.product_host.plugins.registry import BUILTIN_NATIVE_HOSTS
+    """Compose the installed native profile for the existing CLI walk. A capability the
+    installed entry points do not list is an environment older than this tree: its refusal
+    also names the sync that repairs it, and refuses as before."""
+    from alphalattice.control.product_host.plugins.registry import (
+        BUILTIN_NATIVE_HOSTS,
+        PluginRefused,
+    )
     from alphalattice.interface.local_application.native_usage import native_host_scope
 
     with native_host_scope(BUILTIN_NATIVE_HOSTS):
-        return walk(ROOT)
+        try:
+            return walk(ROOT)
+        except PluginRefused as error:
+            if error.code == "plugin_registry.capability_unlisted":
+                print(
+                    f"OPERATION_REGISTRY this environment's installed entry points do not list "
+                    f"{error.name}; bring it to the lockfile with: "
+                    "uv sync --locked --offline --all-extras",
+                    flush=True,
+                )
+            raise
 
 
 def _check_operation_registry(base_ref: str) -> bool:
