@@ -125,7 +125,8 @@ request, repair the fields, and replan with the same research choices.
 
 ## Open the workspace
 
-In a downloaded release folder, first use checks the release's own launcher.
+In a downloaded release folder, run inside it, naming the wheel and both `.txt` files by
+relative path (uv splits an absolute `--overrides` path at spaces); write nothing outside it.
 On Codex, say in your first reply that the server launched at session start.
 Skip `uv tool install`, `uv tool dir` and doctor there. On Windows with Codex, call `serve_workspace` with the workspace.
 Take the prefix before `--workspace` from `STARTED`'s printed `host stop` or `ALREADY_SERVING`'s
@@ -161,8 +162,8 @@ Claude Code startup and network permission are separate. Declare a Terminal pane
 [operating](.agents/skills/alphalattice-research/references/operating.md) proves it, never from the host name.
 
 On Claude Code desktop, use `run_in_terminal`; after a refused detach, follow
-`terminal_routes`. Only without a Terminal panel route should Claude Code offer the
-command for the person's terminal. In other Windows Codex folders, use a serve refusal's
+`terminal_routes`. Only without a Terminal panel route, offer the command for the person's terminal.
+In other Windows Codex folders, use a serve refusal's
 `mcp_tool` arguments with `serve_workspace` to start outside the turn sandbox, then retry.
 If the tool is absent, tell the person and stop.
 
