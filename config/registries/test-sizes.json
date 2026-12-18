@@ -2188,12 +2188,30 @@
       "timeout_seconds": 300
     },
     {
-      "pattern": "tests/integration/feature_engine/test_local_data_update_runs.py::test_honoured_cancel_marks_the_cycle_and_a_new_plan_reuses_its_listing_progress",
+      "pattern": "tests/integration/feature_engine/test_local_data_update_runs.py::test_a_new_plan_after_a_cancel_reuses_its_listing_progress",
       "owner": "tests.workspace_maintenance",
-      "description": "Runs the honoured-cancel and resumed-plan journey in the nightly until its split into five medium tests.",
-      "reason": "One test of five behaviours, each over a copied qualified workspace and a full data update, took 39.1 s and 31.9 s run alone on Windows against the 30 s Medium bound, so it runs in the nightly until it is split into five medium tests and this entry is removed.",
+      "description": "Proves in the nightly that a new plan's update after a cancel reuses the cancelled cycle's listing progress.",
+      "reason": "It shares one resumed session seed whose build runs a full data update Task after a cancelled cycle: Host start 7.0 s, the cancelled step 3.3 s and the resumed Task 15.5 s alone on a quiet Windows machine and 24.3 s loaded, of which maintain_data_feature took 20.9 s, so the seed's first consumer cannot meet the 30 s Medium bound and the three run in the nightly.",
       "size_contract": "nightly_only",
-      "admitted": "2026-12-18: over the 30 s Medium admission when run alone on Windows by its own body, so it moves to the nightly until its split.",
+      "admitted": "2026-12-18: over the 30 s Medium admission by its shared seed's measured resume, so it moves to the nightly.",
+      "timeout_seconds": 300
+    },
+    {
+      "pattern": "tests/integration/feature_engine/test_local_data_update_runs.py::test_the_resumed_cycle_completes",
+      "owner": "tests.workspace_maintenance",
+      "description": "Proves in the nightly that the resumed maintenance cycle ends complete.",
+      "reason": "It shares one resumed session seed whose build runs a full data update Task after a cancelled cycle: Host start 7.0 s, the cancelled step 3.3 s and the resumed Task 15.5 s alone on a quiet Windows machine and 24.3 s loaded, of which maintain_data_feature took 20.9 s, so the seed's first consumer cannot meet the 30 s Medium bound and the three run in the nightly.",
+      "size_contract": "nightly_only",
+      "admitted": "2026-12-18: over the 30 s Medium admission by its shared seed's measured resume, so it moves to the nightly.",
+      "timeout_seconds": 300
+    },
+    {
+      "pattern": "tests/integration/feature_engine/test_local_data_update_runs.py::test_a_completed_cycle_cannot_be_cancelled",
+      "owner": "tests.workspace_maintenance",
+      "description": "Proves in the nightly that a completed maintenance cycle refuses a cancellation.",
+      "reason": "It shares one resumed session seed whose build runs a full data update Task after a cancelled cycle: Host start 7.0 s, the cancelled step 3.3 s and the resumed Task 15.5 s alone on a quiet Windows machine and 24.3 s loaded, of which maintain_data_feature took 20.9 s, so the seed's first consumer cannot meet the 30 s Medium bound and the three run in the nightly.",
+      "size_contract": "nightly_only",
+      "admitted": "2026-12-18: over the 30 s Medium admission by its shared seed's measured resume, so it moves to the nightly.",
       "timeout_seconds": 300
     },
     {
@@ -2373,9 +2391,19 @@
       "admitted": "2026-12-05: a Medium node moved to the nightly at its measured size keeps the Medium 300 s hang guard it had, so no kill bound rises."
     },
     {
-      "budget": "large:tests/integration/feature_engine/test_local_data_update_runs.py::test_honoured_cancel_marks_the_cycle_and_a_new_plan_reuses_its_listing_progress",
+      "budget": "large:tests/integration/feature_engine/test_local_data_update_runs.py::test_a_new_plan_after_a_cancel_reuses_its_listing_progress",
       "value": 300,
-      "admitted": "2026-12-18: a Medium node moved to the nightly until its split keeps the Medium 300 s hang guard it had, so no kill bound rises."
+      "admitted": "2026-12-18: a Medium node moved to the nightly by its shared seed keeps the Medium 300 s hang guard, so no kill bound rises."
+    },
+    {
+      "budget": "large:tests/integration/feature_engine/test_local_data_update_runs.py::test_the_resumed_cycle_completes",
+      "value": 300,
+      "admitted": "2026-12-18: a Medium node moved to the nightly by its shared seed keeps the Medium 300 s hang guard, so no kill bound rises."
+    },
+    {
+      "budget": "large:tests/integration/feature_engine/test_local_data_update_runs.py::test_a_completed_cycle_cannot_be_cancelled",
+      "value": 300,
+      "admitted": "2026-12-18: a Medium node moved to the nightly by its shared seed keeps the Medium 300 s hang guard, so no kill bound rises."
     },
     {
       "budget": "large:tests/integration/feature_engine/test_local_data_update.py::test_a_removed_historical_member_still_receives_its_owed_pre_exit_tail",
@@ -2411,6 +2439,11 @@
       "budget": "pyramid:local_application",
       "value": "342/377 -> 343/378",
       "admitted": "2026-12-11: admitted, local_application's integration share rising 342/377 -> 343/378 for the connection-slot holder: it needs a real listener's sockets and threads, with no local_application integration test able to move down."
+    },
+    {
+      "budget": "pyramid:feature_engine",
+      "value": "357/376 -> 361/380",
+      "admitted": "2026-12-18: admitted, feature_engine's integration share rising 357/376 -> 361/380 as one cancel-and-resume journey of five behaviours becomes five tests over two shared seeds, each owning one behaviour; every one reads a cycle a real Host's data update Task cancelled or resumed, so none can move down."
     },
     {
       "budget": "pyramid:task_control",

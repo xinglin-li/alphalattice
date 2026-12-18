@@ -2078,11 +2078,27 @@
         "decided": "2026-11-18: over the medium admission seconds as on develop; its process cases fall 9 -> 8 and its seconds stay at or below 60"
       }
     },
+    "data_platform.a_completed_cycle_cannot_be_cancelled": {
+      "description": "A completed maintenance cycle refuses a cancellation.",
+      "owner": "alphalattice.control.data_platform",
+      "layer": "integration",
+      "lower_layer": "It reads a maintenance cycle that a real Host's data update Task cancelled or resumed over a qualified workspace, which no unit of one function holds.",
+      "seconds": 60,
+      "exception": {"kinds": ["over_budget"], "why": "Its shared resumed seed runs a full data update Task after a cancel, measured at 15.5 s quiet and 24.3 s loaded beside a 7 s Host start.", "decided": "2026-12-18: registered large and nightly_only with its two siblings, which restore the same seed."}
+    },
     "data_platform.a_decision_rule_bounds_cases_and_listing_share_apart": {
       "description": "The data-decision rule caps its grouped case count and its share of distinct listings by separate bounds.",
       "owner": "alphalattice.control.data_platform",
       "layer": "unit",
       "seconds": 1
+    },
+    "data_platform.a_new_plan_after_a_cancel_reuses_its_listing_progress": {
+      "description": "A new data update plan after a cancelled cycle succeeds and fetches none of the listings the cancelled cycle already fetched.",
+      "owner": "alphalattice.control.data_platform",
+      "layer": "integration",
+      "lower_layer": "It reads a maintenance cycle that a real Host's data update Task cancelled or resumed over a qualified workspace, which no unit of one function holds.",
+      "seconds": 60,
+      "exception": {"kinds": ["over_budget"], "why": "Its shared resumed seed runs a full data update Task after a cancel, measured at 15.5 s quiet and 24.3 s loaded beside a 7 s Host start.", "decided": "2026-12-18: registered large and nightly_only with its two siblings, which restore the same seed."}
     },
     "data_platform.a_research_updates_audit_stop_resumes_by_its_own_run": {
       "description": "If a research update stopped for a full-history audit after binding its own universe were not found, confirmed and resumed as the same Task, its Daily would never complete.",
@@ -2100,11 +2116,33 @@
         "decided": "2026-12-03: one journey on the real road, nightly-only beside its siblings, at 900 s; the offer-only unit holder it replaces is removed."
       }
     },
+    "data_platform.an_honoured_cancel_marks_its_cycle_at_the_safe_checkpoint": {
+      "description": "An honoured cancel ends its data update step cancelled and marks its maintenance cycle cancelled at the safe checkpoint, phase kept and no retry time.",
+      "owner": "alphalattice.control.data_platform",
+      "layer": "integration",
+      "lower_layer": "It reads a maintenance cycle that a real Host's data update Task cancelled or resumed over a qualified workspace, which no unit of one function holds.",
+      "seconds": 20
+    },
+    "data_platform.recording_a_cancellation_twice_adds_nothing": {
+      "description": "Recording the cancellation of an already cancelled maintenance cycle again returns that cycle unchanged.",
+      "owner": "alphalattice.control.data_platform",
+      "layer": "integration",
+      "lower_layer": "It reads a maintenance cycle that a real Host's data update Task cancelled or resumed over a qualified workspace, which no unit of one function holds.",
+      "seconds": 20
+    },
     "data_platform.session_authority_is_content_addressed": {
       "description": "The Host resolves one trading calendar: weekends are covered but are not sessions, and one range always seals the same axis while a narrower range seals another.",
       "owner": "alphalattice.control.data_platform",
       "layer": "integration",
       "seconds": 2
+    },
+    "data_platform.the_resumed_cycle_completes": {
+      "description": "The maintenance cycle a new plan resumes after a cancel ends complete.",
+      "owner": "alphalattice.control.data_platform",
+      "layer": "integration",
+      "lower_layer": "It reads a maintenance cycle that a real Host's data update Task cancelled or resumed over a qualified workspace, which no unit of one function holds.",
+      "seconds": 60,
+      "exception": {"kinds": ["over_budget"], "why": "Its shared resumed seed runs a full data update Task after a cancel, measured at 15.5 s quiet and 24.3 s loaded beside a 7 s Host start.", "decided": "2026-12-18: registered large and nightly_only with its two siblings, which restore the same seed."}
     },
     "domain_contracts.a_declared_record_is_validated_once": {
       "description": "If a record declared validated were validated again from its dump, every snapshot would be validated twice; a changed or invalid value is still refused.",

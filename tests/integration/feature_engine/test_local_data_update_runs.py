@@ -25,6 +25,7 @@ from alphalattice.control.product_host.maintenance.data_update import (
     WorkspaceDataUpdateApplication,
     bind_existing_data_workspace,
 )
+from alphalattice.control.workspace_runtime.mutation_gate import WorkspaceMutationGate
 from alphalattice.foundation.feature_engine.contracts import (
     FeatureBuildOutcome,
     FeatureBuildStatus,
@@ -1901,75 +1902,150 @@ def test_a_feature_build_that_failed_names_its_cause_beside_its_code(
         service.stop()
 
 
-def test_honoured_cancel_marks_the_cycle_and_a_new_plan_reuses_its_listing_progress(
-    qualified, tmp_path, monkeypatch
-):
-    """Control: Honoured cancel marks cycle and new plan reuses its listing progress."""
+def _cancelled_cycle(tmp_path_factory, qualified, root: Path) -> dict[str, object]:
+    """Run one maintenance cycle to its first listing and cancel it at the safe checkpoint."""
+    from alphalattice.control.product_host.maintenance import data_update
 
-    from alphalattice.control.data_platform.maintenance.contracts import (
-        MaintenanceStatus,
-    )
-    from alphalattice.control.product_host.maintenance import (
-        data_update,
-    )
-
-    monkeypatch.setattr(data_update, "_MAINTENANCE_CYCLE_LISTINGS", 1)
-
-    workspace = tmp_path / "workspace"
+    workspace = tmp_path_factory.mktemp("cancelled-cycle") / "workspace"
     shutil.copytree(qualified, workspace)
     manifest = bind_existing_data_workspace(workspace)
     admit_market_fixture(workspace, manifest.workspace_id)
     provider = recording_provider()
-    # A network provider's cycles stop between chunks, where the cancel lands; one that fetches
-    # locally then resumes the rest of its set in one cycle.
+    # A network provider's cycles stop between chunks, where the cancel lands.
     provider.fetches_locally = False
-    service = data_update_session(workspace, manifest, provider=provider)
-    service.start()
-    try:
-        owner = service.operations.data_update
-        planned = _json(service, "/api/data-update/plan", method="POST", payload={})
-        plan = owner.prepare(planned["plan_hash"])
-        checks = {"count": 0}
+    with pytest.MonkeyPatch.context() as monkeypatch:
+        monkeypatch.setattr(data_update, "_MAINTENANCE_CYCLE_LISTINGS", 1)
+        service = data_update_session(workspace, manifest, provider=provider)
+        service.start()
+        try:
+            owner = service.operations.data_update
+            planned = _json(service, "/api/data-update/plan", method="POST", payload={})
+            plan = owner.prepare(planned["plan_hash"])
+            checks = {"count": 0}
 
-        def cancel_after_first_run() -> bool:
-            checks["count"] += 1
-            return checks["count"] > 1
+            def cancel_after_first_run() -> bool:
+                checks["count"] += 1
+                return checks["count"] > 1
 
-        result = owner.execute_step(plan, "maintain_data_feature", cancelled=cancel_after_first_run)
-        assert result.disposition.value == "CANCELLED"
-        cycle = owner._cycle(plan)
-        assert cycle.status is MaintenanceStatus.CANCELLED
-        assert cycle.failure_code == "workspace_maintenance.cancelled_at_safe_checkpoint"
-        assert cycle.phase.value == "market_data" and cycle.retry_after_at is None
-        fetched_before_cancel = {symbol for symbols, _s, _e in provider.calls for symbol in symbols}
-        assert fetched_before_cancel
-        # Recording the cancellation twice adds nothing; a completed cycle cannot be cancelled.
-        assert owner._registry().cancel(cycle.cycle_id, observed_at=NOW) == cycle
-        # A legitimate new plan continues from the listing work the cancelled cycle made.
-        calls = len(provider.calls)
-        provider.fetches_locally = True
-        again = _json(service, "/api/data-update/plan", method="POST", payload={})
-        run = _json(
-            service,
-            "/api/data-update/run",
-            method="POST",
-            payload={"update_plan_hash": again["plan_hash"]},
-        )
-        service.dispatcher.drain_for_tests()
-        status = _json(service, f"/api/status?task_id={run['task_id']}")
-        assert status["lifecycle"] == "SUCCEEDED", status
-        fetched_after = {symbol for symbols, _s, _e in provider.calls[calls:] for symbol in symbols}
-        assert fetched_after.isdisjoint(fetched_before_cancel - {"SPY"})
-        # Under this frozen clock the new plan binds the same request, so its
-        # cycle is the cancelled one resumed; under a moving clock it is a new
-        # cycle over the same maintenance operation. Either way the listing
-        # progress was reused, and a completed cycle cannot be cancelled.
-        resumed = owner._cycle(owner.prepare(again["plan_hash"]))
-        assert resumed.status is MaintenanceStatus.COMPLETED
-        with pytest.raises(ValueError, match="already complete"):
-            owner._registry().cancel(resumed.cycle_id, observed_at=NOW)
-    finally:
-        service.stop()
+            result = owner.execute_step(
+                plan, "maintain_data_feature", cancelled=cancel_after_first_run
+            )
+            cycle_id = owner._cycle(plan).cycle_id
+        finally:
+            service.stop()
+    copy_workspace(workspace, root)
+    fetched = sorted({symbol for symbols, _s, _e in provider.calls for symbol in symbols})
+    return {"disposition": result.disposition.value, "cycle_id": cycle_id, "fetched": fetched}
+
+
+@pytest.fixture(scope="module")
+def cancelled_cycle_seed(qualified, tmp_path_factory):
+    """One cycle cancelled after its first listing; every test owns its copy."""
+
+    def build(root: Path) -> dict[str, object]:
+        return _cancelled_cycle(tmp_path_factory, qualified, root)
+
+    return session_workspace(tmp_path_factory, "cancelled_cycle", build)
+
+
+@pytest.fixture(scope="module")
+def resumed_cycle_seed(cancelled_cycle_seed, tmp_path_factory):
+    """The cancelled cycle's workspace after a new plan's update ran to its end."""
+    source, cancelled = cancelled_cycle_seed
+
+    def build(root: Path) -> dict[str, object]:
+        restore_seed(source)
+        workspace = copy_workspace(source, tmp_path_factory.mktemp("resumed-cycle") / "workspace")
+        manifest = bind_existing_data_workspace(workspace)
+        provider = recording_provider()  # a local provider resumes the rest in one cycle
+        service = data_update_session(workspace, manifest, provider=provider)
+        service.start()
+        try:
+            owner = service.operations.data_update
+            again = _json(service, "/api/data-update/plan", method="POST", payload={})
+            run = _json(
+                service,
+                "/api/data-update/run",
+                method="POST",
+                payload={"update_plan_hash": again["plan_hash"]},
+            )
+            service.dispatcher.drain_for_tests()
+            status = _json(service, f"/api/status?task_id={run['task_id']}")
+            cycle_id = owner._cycle(owner.prepare(again["plan_hash"])).cycle_id
+        finally:
+            service.stop()
+        copy_workspace(workspace, root)
+        fetched = sorted({symbol for symbols, _s, _e in provider.calls for symbol in symbols})
+        return {"status": status, "cycle_id": cycle_id, "fetched": fetched, "cancelled": cancelled}
+
+    return session_workspace(tmp_path_factory, "resumed_cycle", build)
+
+
+def _seed_registry(seed, tmp_path: Path):
+    """A copy of `seed`'s workspace and its maintenance registry, read with no Host."""
+    from alphalattice.control.data_platform.maintenance.registry import (
+        DuckDbWorkspaceMaintenanceRegistry,
+    )
+
+    source, metadata = seed
+    restore_seed(source)  # its published market rows live in the machine it was built on
+    workspace = copy_workspace(source, tmp_path / "workspace")
+    gate = WorkspaceMutationGate()
+    return DuckDbWorkspaceMaintenanceRegistry(workspace / "market-data.duckdb", gate=gate), metadata
+
+
+@pytest.mark.proves("data_platform.an_honoured_cancel_marks_its_cycle_at_the_safe_checkpoint")
+def test_an_honoured_cancel_marks_its_cycle_at_the_safe_checkpoint(cancelled_cycle_seed, tmp_path):
+    """An honoured cancel ends the step cancelled and marks its cycle where it stopped."""
+    from alphalattice.control.data_platform.maintenance.contracts import MaintenanceStatus
+
+    registry, cancelled = _seed_registry(cancelled_cycle_seed, tmp_path)
+    assert cancelled["disposition"] == "CANCELLED"
+    cycle = registry.cycle(cancelled["cycle_id"])
+    assert cycle.status is MaintenanceStatus.CANCELLED
+    assert cycle.failure_code == "workspace_maintenance.cancelled_at_safe_checkpoint"
+    assert cycle.phase.value == "market_data" and cycle.retry_after_at is None
+    assert cancelled["fetched"]
+
+
+@pytest.mark.proves("data_platform.recording_a_cancellation_twice_adds_nothing")
+@pytest.mark.private_data  # its cancel writes the copy's maintenance registry
+def test_recording_a_cancellation_twice_adds_nothing(cancelled_cycle_seed, tmp_path):
+    """Recording the cancellation of a cancelled cycle again returns it unchanged."""
+    registry, cancelled = _seed_registry(cancelled_cycle_seed, tmp_path)
+    cycle = registry.cycle(cancelled["cycle_id"])
+    assert registry.cancel(cycle.cycle_id, observed_at=NOW) == cycle
+
+
+@pytest.mark.proves("data_platform.a_new_plan_after_a_cancel_reuses_its_listing_progress")
+def test_a_new_plan_after_a_cancel_reuses_its_listing_progress(resumed_cycle_seed):
+    """A legitimate new plan's update succeeds and fetches none the cancelled cycle fetched."""
+    _source, resumed = resumed_cycle_seed
+    before = set(resumed["cancelled"]["fetched"])
+    # The reuse first: a cycle that fetched its listings again is named as such, whatever the
+    # Task then made of it.
+    assert set(resumed["fetched"]).isdisjoint(before - {"SPY"}), sorted(resumed["fetched"])
+    assert resumed["status"]["lifecycle"] == "SUCCEEDED", resumed["status"]
+
+
+@pytest.mark.proves("data_platform.the_resumed_cycle_completes")
+def test_the_resumed_cycle_completes(resumed_cycle_seed, tmp_path):
+    """Under this frozen clock the new plan binds the same request, so its cycle is the
+    cancelled one resumed; under a moving clock it is a new cycle over the same maintenance
+    operation. Either way it ends complete."""
+    from alphalattice.control.data_platform.maintenance.contracts import MaintenanceStatus
+
+    registry, resumed = _seed_registry(resumed_cycle_seed, tmp_path)
+    assert registry.cycle(resumed["cycle_id"]).status is MaintenanceStatus.COMPLETED
+
+
+@pytest.mark.proves("data_platform.a_completed_cycle_cannot_be_cancelled")
+@pytest.mark.private_data  # its cancel writes the copy's maintenance registry
+def test_a_completed_cycle_cannot_be_cancelled(resumed_cycle_seed, tmp_path):
+    """A completed cycle refuses a cancellation."""
+    registry, resumed = _seed_registry(resumed_cycle_seed, tmp_path)
+    with pytest.raises(ValueError, match="already complete"):
+        registry.cancel(resumed["cycle_id"], observed_at=NOW)
 
 
 def test_update_authority_and_missing_input_refuse_before_work(qualified, tmp_path, monkeypatch):
