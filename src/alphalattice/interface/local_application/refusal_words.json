@@ -2343,6 +2343,11 @@
   "detail": "road.checkpoint_moved",
   "next_action": "RUN_THE_ROAD"
  },
+ "road.accepted_answer_unkept": {
+  "message_id": "road.accepted_answer_unkept",
+  "detail": "road.accepted_answer_unkept",
+  "next_action": "RESTORE_THE_ACCEPTED_ANSWER"
+ },
  "road.caller_step_owed": {
   "message_id": "road.caller_step_owed",
   "detail": "road.caller_step_owed",

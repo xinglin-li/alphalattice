@@ -327,16 +327,37 @@ def _cro_root(walk: RoadWalk) -> Path:
 
 
 def _received(walk: RoadWalk, folders: list[str]) -> dict[Path, dict[str, Any]] | None:
-    """Each folder's answer as it holds it now, read once, when every one is the answer the
-    road received for it; None until then: an answer rewritten after it was sent waits for its
-    own send. These exact answers are the ones the road files."""
+    """Each folder's answer once every one is in, the one the road files: an answer its thread
+    accepted as the road read it at receipt, whatever the folder holds now (its key ended, so a
+    rewrite is never admitted); any other as the folder holds it now, read once, when it is the
+    answer the road received. None until then: such an answer rewritten after it was sent waits
+    for its own send."""
     answers: dict[Path, dict[str, Any]] = {}
     for folder in folders:
-        digest = walk.inbox.get(_inbox_key(folder))
-        if digest is None or (now := folder_answer(folder)) is None or now[1] != digest:
+        key = _inbox_key(folder)
+        if (digest := walk.inbox.get(key)) is None:
             return None
-        answers[Path(folder)] = now[0]
+        if (kept := walk.accepted.get(key)) is not None:
+            answers[Path(folder)] = kept
+        elif (now := folder_answer(folder)) is not None and now[1] == digest:
+            answers[Path(folder)] = now[0]
+        else:
+            return None
     return answers
+
+
+def _accepted_answer(
+    operations: Any, folder: str, digest: str
+) -> tuple[bool, dict[str, Any] | None]:
+    """Whether a folder's answer, by the digest the road received, is the one its review
+    thread accepted, which ended its key (`committee.accepted_digest`). The review's owners keep
+    an Analyst's or the CRO's accepted answer by that digest alone, so none is given back: the
+    road refuses it by name, its way on that answer written back to its folder."""
+    from . import committee  # lazy: the review threads' owner
+
+    bundle = EvidenceReviewBundles(operations.review).agent_bundle(folder)
+    accepted = None if bundle is None else committee.accepted_digest(operations.goals.store, bundle)
+    return accepted == digest, None
 
 
 def _continued(
@@ -1230,6 +1251,7 @@ EVIDENCE_REVIEW = RoadSpec(
     refs=_refs,
     asked=_asked,
     ended_folder_refusal=_ended_folder_refusal,
+    accepted_answer=_accepted_answer,
     late={"cro_directory": "analyses", "evidence_install": "evidence"},
     folders=("bundle_directory", "cro_directory"),
     # New briefs take the update. Saved version-3 briefs could still be waiting for its handoff.

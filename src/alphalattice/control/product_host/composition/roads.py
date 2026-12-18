@@ -46,6 +46,7 @@ from alphalattice.control.task_control.contracts import START_REFUSALS, TaskLife
 from alphalattice.foundation.data_layer.chain import canonical
 from alphalattice.foundation.data_layer.history import held
 from alphalattice.foundation.data_layer.log import uuid7
+from alphalattice.foundation.data_layer.project import ROAD_ANSWER_TEXT_VERSION
 from alphalattice.interface.local_application.cli_contract import REQUEST_PROVENANCE, command
 from alphalattice.interface.local_application.review_evidence import (
     REVIEW_DETAIL,
@@ -98,6 +99,10 @@ REFUSED_AT_START_DETAIL: Final = (
 )
 """The words of that end: why the Task cannot run, the caller's way on, and which start refusals
 are permanent."""
+_UNKEPT: Final = "road.accepted_answer_unkept"
+"""A received answer whose key ended, recorded before the road kept accepted answers, whose
+folder no longer holds it and whose owner kept only its digest: refused by name, its way on
+the accepted answer written back to its folder."""
 _STALLED: Final = "road.caller_step_owed"
 """A call naming the checkpoint it holds while the road still waits on that caller's own step:
 answered at once with the step, never held for a move only the caller can make."""
@@ -125,7 +130,10 @@ _EVENTS: Final[
     "road.answer": (("folder", "digest"), "none", True),
 }
 """Each road event's required attributes, its text and whether it commits at once: an approval,
-a decision, an end and an answer received are what no record can rebuild."""
+a decision, an end and an answer received are what no record can rebuild. An answer its thread
+accepted carries that answer as its text in its own version (`ROAD_ANSWER_TEXT_VERSION`), which
+the log installs at its first use, so a log an earlier Host made takes it beside its textless
+rows (`RoadState.accepted`)."""
 
 _SUBMITTER: Final = ("agent_vendor", "agent_session", "goal_id")
 """What an inbox entry or an approval keeps of its request's declared sender: references, never
@@ -172,6 +180,9 @@ class RoadWalk:
     """The references of the JUDGEMENT checkpoint an `answers` step continues from."""
     inbox: Mapping[str, str] = field(default_factory=dict)
     """Each answer the road received, its folder to its content digest."""
+    accepted: Mapping[str, dict[str, Any]] = field(default_factory=dict)
+    """Each received answer its thread accepted, by folder, as the road read it then: the one
+    filed, whatever the folder holds later (`RoadState.accepted`)."""
     submitters: Mapping[str, Mapping[str, str]] = field(default_factory=dict)
     """Each received answer's submitting Session, by folder, as its request declared it."""
     take: Callable[[str], Any] | None = None
@@ -245,6 +256,10 @@ class RoadSpec:
         Callable[[Any, str, Mapping[str, Any], OperationCaller], dict[str, Any] | None] | None
     ) = None
     """Check the requested answer folder against the owners' records before reading an end."""
+    accepted_answer: Callable[[Any, str, str], tuple[bool, dict[str, Any] | None]] | None = None
+    """Whether a folder's answer, by the digest the road received, is one its key ended on, as
+    the answer's owner records it, and that answer when the owner kept it (None when it kept
+    only its digest): how a receipt recorded before the road kept accepted answers is read."""
     folders: tuple[str, ...] = ()
     """Inputs that name a folder of the road's: recorded relative to the workspace it reviews
     (`recorded_folder`) and read at the workspace's current place (`workspace_folder`), so a
@@ -387,6 +402,11 @@ class RoadState:
     """Each answer received, its folder to the content digest last received for it."""
     received: dict[str, frozenset[str]] = field(default_factory=dict)
     """Every content digest received for each folder: a replay of one is acknowledged."""
+    accepted: dict[str, dict[str, Any]] = field(default_factory=dict)
+    """Each folder's last received answer when its thread accepted it, as the road read it at
+    receipt: its key ended, so no other answer is ever admitted for it, and a rewrite of the
+    folder neither replaces it nor is owed. Absent for an answer still open to correction, and
+    for one recorded before the road kept what it read."""
     submitters: dict[str, dict[str, str]] = field(default_factory=dict)
     """The submitting Session of each folder's last received answer, by reference."""
     requester: dict[str, str] = field(default_factory=dict)
@@ -453,7 +473,13 @@ class RoadLedger:
         return log
 
     def _record(
-        self, kind: str, road_id: str, attrs: dict[str, Any], text: Any = None, actor: str = "host"
+        self,
+        kind: str,
+        road_id: str,
+        attrs: dict[str, Any],
+        text: Any = None,
+        actor: str = "host",
+        version: int | None = None,
     ) -> int:
         log = self._prepared()
         seq = log.record(
@@ -464,6 +490,7 @@ class RoadLedger:
             workspace=self.workspace_id,
             actor=(actor, actor),
             node="roads",
+            version=version,
         )
         log.flush()
         return int(seq)
@@ -614,6 +641,11 @@ class RoadLedger:
             elif kind == "road.answer":
                 folder, digest = attrs["folder"], attrs["digest"]
                 state.setdefault("inbox", {})[folder] = digest
+                kept = state.setdefault("accepted", {})
+                if text is None:
+                    kept.pop(folder, None)
+                else:
+                    kept[folder] = json.loads(text)
                 seen = state.setdefault("received", {})
                 seen[folder] = seen.get(folder, frozenset()) | {digest}
                 state.setdefault("submitters", {})[folder] = {
@@ -635,6 +667,7 @@ class RoadLedger:
             analyst_reads=state.get("analyst_reads"),
             inbox=state.get("inbox", {}),
             received=state.get("received", {}),
+            accepted=state.get("accepted", {}),
             submitters=state.get("submitters", {}),
             requester=state.get("requester", {}),
             advancing=state.get("advancing", False),
@@ -742,12 +775,19 @@ class RoadLedger:
         return self._record("road.checkpoint", road_id, {"kind": kind, "step": step}, packet)
 
     def answered(
-        self, road_id: str, folder: str, digest: str, submitter: Mapping[str, str]
+        self,
+        road_id: str,
+        folder: str,
+        digest: str,
+        submitter: Mapping[str, str],
+        accepted: Mapping[str, Any] | None = None,
     ) -> None:
         """Record an answer the road received, by its folder, content digest and submitting
-        Session, at once: the inbox a restarted Host reads its road on from."""
+        Session, at once: the inbox a restarted Host reads its road on from. An answer its
+        thread `accepted` is recorded as the road read it, the one the road files."""
         attrs = {"folder": folder, "digest": digest, **submitter}
-        self._record("road.answer", road_id, attrs, actor="agent")
+        version = None if accepted is None else ROAD_ANSWER_TEXT_VERSION
+        self._record("road.answer", road_id, attrs, accepted, actor="agent", version=version)
 
     def decided(
         self,
@@ -991,7 +1031,11 @@ class Roads:
                 and self._holds(state)
                 and next_mover(self.specs.get(state.road), state) == "CALLER"
             ):
-                return self._owed(state, held_at, past)
+                state, unkept = self._accepted_receipts(state, held_at)
+                if unkept:
+                    return self._unkept(state, held_at, unkept)
+                if next_mover(self.specs.get(state.road), state) == "CALLER":
+                    return self._owed(state, held_at, past)
             held_now = state.checkpoint if not new_decision and self._holds(state) else None
             if wake and decision is None and past is None and held_now is not None:
                 return _answer(
@@ -1271,17 +1315,22 @@ class Roads:
         folder: str,
         digest: str,
         submitter: Mapping[str, str],
+        *,
+        accepted: bool = False,
     ) -> bool:
         """Keep an answer in the road's inbox and let the road file it on the activity's wake
         thread: the submitter never waits on the workspace's gate.
 
         Kept only while the road is still held at `checkpoint` and only when the folder holds
         that answer now, read under the owner's lock: that one observation decides between a
-        replay and an append. A replay of an answer received before is acknowledged and moves
-        nothing back; any other answer is not the road's (False)."""
+        replay and an append. An answer its thread `accepted`, which ends its key, is kept as
+        that observation read it, and the road files that one. A replay of an answer received
+        before is acknowledged and moves nothing back; any other answer is not the road's
+        (False)."""
         named = _folder_key(folder)
         with self._lock:  # the checkpoint and the end are written under it too
-            holds = None if (now := folder_answer(folder)) is None else now[1]
+            now = folder_answer(folder)
+            holds = None if now is None else now[1]
             state = self.ledger.read(road_id)
             if (
                 state is None
@@ -1290,9 +1339,10 @@ class Roads:
                 or state.checkpoint[0] != checkpoint
             ):
                 return False
-            if holds == digest:
+            if holds == digest and now is not None:
                 if state.inbox.get(named) != digest:
-                    self.ledger.answered(road_id, named, digest, submitter)
+                    kept = now[0] if accepted else None
+                    self.ledger.answered(road_id, named, digest, submitter, kept)
             elif digest not in state.received.get(named, frozenset()):
                 return False
         self._queue_advance(road_id)  # a replay too: the road files what it holds once free
@@ -1353,16 +1403,19 @@ class Roads:
             return failed
         owned: set[str] = set()
         placed = False
+        kept = dict(state.kept)
+        judged: tuple[dict[str, Any], RoadWalk] | None = None
         for _turn in range(_TURNS):
             walk = RoadWalk(
                 inputs,
                 spec.walk(self.operations, inputs, state.caller, state.requester),
                 held=(held[3] or {}) if start is not None and held is not None else {},
                 inbox=state.inbox,
+                accepted=state.accepted,
                 submitters=state.submitters,
                 take=lambda key: self.take(road_id, key),
                 filed=self._filed.setdefault(road_id, {}),
-                kept=dict(state.kept),
+                kept=dict(kept),
                 last=state.last,
             )
             token = ROAD_STEP.set(RoadStepContext(road_id, state.analyst_reads))
@@ -1381,8 +1434,11 @@ class Roads:
                 ROAD_STEP.reset(token)
             if final.get("status") == WAITING:
                 if final.get("waiting_task_id") is None:  # its inbox waits: an answer moves it
+                    if judged is not None:  # an answer is still to come: the caller's step
+                        return self._answered(state, "JUDGEMENT", None, *judged, spec)
                     # Nothing runs for it: a call is answered its checkpoint at once.
-                    return None if held is None else _answer(state, held, spec)
+                    held_at = state.checkpoint
+                    return None if held_at is None else _answer(state, held_at, spec)
                 task, at_step = str(final["waiting_task_id"]), str(walk.state["step"])
                 with self._lock:
                     self._waiting[road_id] = (task, at_step, carried)
@@ -1403,6 +1459,12 @@ class Roads:
                 continue
             if kind == "REFUSED" and reaction == "WALK_AGAIN" and code not in owned:
                 owned.add(cast(str, code))
+                continue
+            on = _answers_in(spec, state, walk, final) if kind == "JUDGEMENT" else None
+            if judged is None and on is not None:
+                # Every answer it names is in: its answers step files them in this walk, from its
+                # own read, and only an answer still missing there hands the step to the caller.
+                (held, start), judged, kept = on, (final, walk), dict(walk.kept)
                 continue
             return self._answered(state, kind, code, final, walk, spec)
         stopped = {"status": "REFUSED", "failure_code": "road.no_answer"}
@@ -1617,6 +1679,55 @@ class Roads:
             or _stops(spec, held)
             or (spec is not None and _resumes(spec, state) is not None)
         )
+
+    def _accepted_receipts(
+        self, state: RoadState, held_at: tuple[int, str, str, dict[str, Any] | None]
+    ) -> tuple[RoadState, list[tuple[str, str]]]:
+        """Each answer the checkpoint still awaits that the road received before it kept
+        accepted answers (its receipt has no text), asked of its owner by the digest the road
+        received (`RoadSpec.accepted_answer`). One its key ended on, as the owner kept it, is
+        recorded as the road keeps an accepted answer, so the road files it and never owes that
+        ended key; one the owner kept by its digest alone is returned, (folder, digest), to be
+        refused by name. Any other still waits for its own send. Under the owner's lock."""
+        spec = self.specs.get(state.road)
+        if spec is None or spec.accepted_answer is None:
+            return state, []
+        unkept: list[tuple[str, str]] = []
+        recorded = False
+        for folder in _awaited_folders(state, held_at):
+            key = _folder_key(folder)
+            if (digest := state.inbox.get(key)) is None:
+                continue  # never received: its reader sends it
+            ended, answer = spec.accepted_answer(self.operations, folder, digest)
+            if not ended:
+                continue
+            if answer is None or answer_digest(answer_read(answer)[0]) != digest:
+                unkept.append((folder, digest))
+                continue
+            submitter = state.submitters.get(key, {})
+            self.ledger.answered(state.road_id, key, digest, submitter, answer)
+            recorded = True
+        return (self.ledger.read(state.road_id) or state) if recorded else state, unkept
+
+    def _unkept(
+        self,
+        state: RoadState,
+        held_at: tuple[int, str, str, dict[str, Any] | None],
+        unkept: list[tuple[str, str]],
+    ) -> dict[str, Any]:
+        """The checkpoint refused by name for each accepted answer no record holds: its folder
+        and the digest its key accepted, the way on that answer written back to the folder, and
+        the run that files it then; never the send its ended key refuses."""
+        answer = _answer(state, held_at, self.specs.get(state.road))
+        restore = [{"bundle_directory": f, "answer_digest": d} for f, d in unkept]
+        run: dict[str, Any] = {"operation": "ROAD_RUN", "road_id": state.road_id}
+        run["road_checkpoint"] = held_at[0]
+        return {
+            **answer,
+            **refused(_UNKEPT),
+            "accepted_answers": restore,
+            "next_requests": {"run": run},
+        }
 
     def _owed(
         self,
@@ -1844,13 +1955,31 @@ def _awaited_folders(
     state: RoadState, held: tuple[int, str, str, dict[str, Any] | None]
 ) -> list[str]:
     """The answer folders a checkpoint names whose answer the road has not received as the
-    folder holds it now: none written yet, never sent, or rewritten after it was sent."""
+    folder holds it now: none written yet, never sent, or rewritten after it was sent. One its
+    thread accepted is in whatever the folder holds now: its key ended, so no rewrite of it is
+    ever owed or admitted, and the road files the answer it kept (`RoadState.accepted`)."""
     return [
         str(each)
         for each in (held[3] or {}).get("answer_folders") or ()
-        if (now := folder_answer(str(each))) is None
-        or state.inbox.get(_folder_key(str(each))) != now[1]
+        if (key := _folder_key(str(each))) not in state.accepted
+        and ((now := folder_answer(str(each))) is None or state.inbox.get(key) != now[1])
     ]
+
+
+def _answers_in(
+    spec: RoadSpec, state: RoadState, walk: RoadWalk, final: Mapping[str, Any]
+) -> tuple[tuple[int, str, str, dict[str, Any]], int] | None:
+    """A JUDGEMENT this walk reached whose every answer folder is in the road's inbox (a date
+    briefed beside the book, answered in the book's round): the checkpoint its `answers` step
+    goes on from in this walk, and that step, which reads and files them (`next_mover`: the
+    Host's move, never a caller's). Read from the inbox alone; the answers step's own read of
+    them decides. None while a folder has nothing received."""
+    refs = spec.refs(final)
+    held = (0, "JUDGEMENT", str(walk.state["step"]), refs)
+    folders = refs.get("answer_folders") or ()
+    if (at := _resumes_at(spec, held)) is None or not folders:
+        return None
+    return (held, at) if all(_folder_key(str(f)) in state.inbox for f in folders) else None
 
 
 def next_mover(spec: RoadSpec | None, state: RoadState) -> Mover:

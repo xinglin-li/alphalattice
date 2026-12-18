@@ -2214,10 +2214,12 @@ def scripted(tmp_path: Path, walks: _Walks) -> Iterator[Any]:
     drain()  # a walk that raised fails its case
 
 
-def _read_and_send(roads: Roads, answer: dict[str, Any], filed: set[str] | None = None) -> None:
+def _read_and_send(
+    roads: Roads, answer: dict[str, Any], filed: set[str] | None = None, *, accepted: bool = False
+) -> None:
     """Each brief's reader writes its answer and sends it into the road, as `bundle submit`
-    does for a road's folder; with `filed`, the units the Host filed, each answer is filed
-    alone before the next is sent."""
+    does for a road's folder (`accepted`: by a key its thread's acceptance ended); with
+    `filed`, the units the Host filed, each answer is filed alone before the next is sent."""
     held = answer["checkpoint"]
     folders = [b["bundle_directory"] for b in held.get("analyst_bundles") or []]
     folders = folders or [held["cro_bundle"]["bundle_directory"]]
@@ -2225,7 +2227,8 @@ def _read_and_send(roads: Roads, answer: dict[str, Any], filed: set[str] | None 
         (Path(folder) / "answer.json").write_text(json.dumps({"read": folder}), encoding="utf-8")
         digest = folder_answer(folder)
         assert digest is not None
-        assert roads.receive(answer["road_id"], answer["checkpoint_seq"], folder, digest[1], {})
+        at = (answer["road_id"], answer["checkpoint_seq"])
+        assert roads.receive(*at, folder, digest[1], {}, accepted=accepted)
         if filed is not None:
             roads.operations.settle()  # its walk let go: filed as its unit completes
             assert len(filed) >= count, (count, filed)
@@ -2352,15 +2355,23 @@ def test_a_first_use_briefs_its_date_beside_its_book_and_reads_it_again_when_its
     again: list[str],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A date published by the book's briefs is read in the book's round of Analysts, and again
-    in a collection of its own when a book answer leaves a filing it counted on unread."""
+    """A date briefed beside its book is read in the book's round, filed as accepted even when
+    rewritten after its keys ended, and read again in its own collection when its carry fails."""
     host, roads = scripted({"u01", "u02", "u03"}, _ONE_CHANGED, skipped=skipped)
     host.states[host.install] = "RUNNING"  # the road holds on the install, as a first use's does
     host.standing = 3  # read here for the book's three alone: the pool of four is not
     pending = answered  # vary the date's source readiness in the one-round case
-    execute = host.execute
+    from alphalattice.control.product_host.composition import evidence_road
+    from alphalattice.control.product_host.composition import roads as owner
+
+    execute, filed, reads = host.execute, {}, []
+    for module in (owner, evidence_road):  # each read of a folder's answer, by its folder
+        read = module.folder_answer
+        monkeypatch.setattr(module, "folder_answer", lambda f, r=read: reads.append(f) or r(f))
 
     def preview(request: Any, caller: str = "HUMAN") -> dict[str, Any]:
+        if request.operation == "AGENT_ANSWER_SUBMIT":
+            filed[Path(str(request.bundle_directory)).name] = request.agent_answer
         if pending and request.operation == "EVIDENCE_PREVIEW" and request.update_task_id:
             return {
                 "status": "EVIDENCE_PREREQUISITES_MISSING",
@@ -2405,20 +2416,35 @@ def test_a_first_use_briefs_its_date_beside_its_book_and_reads_it_again_when_its
     seen = [answer["step"]]
     for _turn in range(4):
         held = (answer["answers_received"], answer["answers_awaited"])
-        if seen[-1] == "date":  # its bundles: the ones the book's round answered, or a second's
-            assert (held[0] == held[1] > 0) is answered, held
-        if seen[-1] == "briefs":  # the book files once its own are in: the date's goes first
-            answer["checkpoint"]["analyst_bundles"].sort(key=lambda bundle: not bundle.get("date"))
-        if seen[-1] != "date" or not answered:  # a matched date's answers are in: none is sent
+        if seen[-1] == "date":  # only a second round's bundles, whose answers the caller owes
+            assert held[0] < held[1], held
+        if seen[-1] == "briefs":  # the date's first, each walk settled, as a lead's packs arrive
+            bundles = sorted(
+                answer["checkpoint"]["analyst_bundles"], key=lambda b: not b.get("date")
+            )
+            for bundle in bundles:
+                one = {**answer, "checkpoint": {"analyst_bundles": [bundle]}}
+                _read_and_send(roads, one, accepted=bool(bundle.get("date")))
+                roads.operations.settle()
+                if bundle.get("date"):  # rewritten after its key ended: never owed again, nor read
+                    rewritten = {"read": [], "findings": ["rewritten"]}
+                    (Path(bundle["bundle_directory"]) / "answer.json").write_text(
+                        json.dumps(rewritten)
+                    )
+                    reads.clear()
+        else:
             _read_and_send(roads, answer)
         answer = _ran(roads, road, answer["next_requests"]["run"]["road_checkpoint"])
         if answer["status"] == "ENDED":
             break
         assert answer["status"] == "JUDGEMENT", answer
         seen.append(answer["step"])
-    # "date" is seen when its answers come after the book's walk; one already in moves it on
-    assert seen in (["briefs", "date", "date_analyses"], ["briefs", "date_analyses"]), seen
+    # a date whose answers came in with the book's never reaches the caller: its walk files them
+    assert seen == ["briefs", *([] if answered else ["date"]), "date_analyses"], seen
     assert (answer["status"], answer["checkpoint"]["status"]) == ("ENDED", "REVIEW_PUBLISHED")
+    if answered:  # the accepted answer filed as the road read it at receipt, never the rewrite
+        assert filed["analyst-u04"]["read"].endswith("analyst-u04"), filed["analyst-u04"]
+        assert not [f for f in reads if Path(f).name == "analyst-u04"], reads
     second = sorted(
         unit for key, (_subject, unit) in host.folders.items() if "positions-again" in key
     )

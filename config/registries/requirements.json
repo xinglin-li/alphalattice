@@ -4724,6 +4724,13 @@
       "seconds": 1,
       "lower_layer": "The test layer places every module under the Host's package at integration, so even its pure road functions are tested there."
     },
+    "product_host.a_road_keeps_accepted_answers_in_an_earlier_hosts_log": {
+      "description": "If a log an earlier Host made refused an accepted answer's text, a road it holds could never keep an answer it accepted.",
+      "owner": "alphalattice.control.product_host",
+      "layer": "integration",
+      "seconds": 2,
+      "lower_layer": "It needs the Host's log with an earlier Host's registration and the road ledger over it, which no unit holds."
+    },
     "product_host.a_road_keeps_its_folders_inside_its_workspace": {
       "description": "A road records its folders relative to its workspace and reads them where the workspace is now, so a copied workspace briefs only inside itself.",
       "owner": "alphalattice.control.product_host",

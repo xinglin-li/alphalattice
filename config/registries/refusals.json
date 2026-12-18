@@ -9,6 +9,7 @@
 "road.input_used": {"owner": "product_host", "category": "FAILED_PRECONDITION", "classification_note": "The road's walk already took this input; it keeps that value, and its next checkpoint names it."},
 "road.subject_not_activated": {"owner": "product_host", "category": "FAILED_PRECONDITION", "classification_note": "A first use's review reads the book its strategy's activation names and that strategy's update only."},
 "road.checkpoint_moved": {"owner": "product_host", "category": "FAILED_PRECONDITION", "classification_note": "Run the road to read its current checkpoint, then decide on that one."},
+"road.accepted_answer_unkept": {"owner": "product_host", "category": "FAILED_PRECONDITION", "classification_note": "An accepted answer's folder now holds another answer and the Host kept only the accepted answer's digest; it is written back to its folder, then the road files it."},
 "road.caller_step_owed": {"owner": "product_host", "category": "FAILED_PRECONDITION", "classification_note": "The road waits on the caller's own step at the checkpoint it names; send the owed steps, then run it."},
 "road.version_retired": {"owner": "product_host", "category": "FAILED_PRECONDITION", "classification_note": "Approve the road again on the registered version; its finished steps are reused."},
 "road.briefs_holder_ended": {"owner": "product_host", "category": "FAILED_PRECONDITION", "classification_note": "The road that briefed a date's carried book findings is no longer open; the person decides whether the update's review starts again."},

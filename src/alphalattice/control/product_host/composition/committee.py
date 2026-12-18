@@ -2477,6 +2477,16 @@ def threaded(store: GoalStore, bundle: Any) -> bool:
     return store.committee(thread_id(reference)) is not None
 
 
+def accepted_digest(store: GoalStore, bundle: Any) -> str | None:
+    """The digest of the answer a review member's thread accepted, which ended its key; None
+    while the thread is open, and for a bundle with no thread."""
+    reference = getattr(bundle, "record_hash", None)
+    if getattr(bundle, "role", None) not in REVIEWERS or not isinstance(reference, str):
+        return None
+    floor = thread_of(store, thread_id(reference))
+    return None if floor is None else _accepted(floor)
+
+
 def accepted_task(store: GoalStore, thread: str) -> str | None:
     """The Task a review thread's acceptance admitted its answer into; None while it is open."""
     floor = thread_of(store, thread)

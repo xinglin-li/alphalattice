@@ -270,7 +270,7 @@ def _submit_analyst_part(
             sender.update(
                 agent_vendor=record.agent_run.host, agent_session=record.agent_run.session_id
             )
-        if not self.roads.receive(*held, folder, digest, sender):
+        if not self.roads.receive(*held, folder, digest, sender, accepted=True):
             return agent_bundle_refusal(unavailable, role=bundle.role)
     if record.verdict is AnswerVerdict.DONE:
         return {
@@ -301,7 +301,7 @@ def _road_takes_accepted(
         and result.get("status") in {"ACCEPTED", "DONE"}
         and (held := self.roads.holding(folder)) is not None
     ):
-        self.roads.receive(*held, folder, answer_digest(answer), declared_sender())
+        self.roads.receive(*held, folder, answer_digest(answer), declared_sender(), accepted=True)
     return result
 
 

@@ -204,6 +204,10 @@
       "owner": "alphalattice.control.product_host", "kind": "MESSAGE", "arguments": [],
       "words": {"en": "This date's review reads book findings a road briefed to its Analysts, and that road is no longer open, so they will never be filed. Ask the person whether to start the update's review again, which briefs them anew.", "zh-CN": "该日期的审阅读取了某条路线交给分析员的账簿发现，但那条路线已不再开放，这些发现永远不会被归档。请询问用户是否重新开始该更新的审阅，这会重新下发它们。"}
     },
+    "road.accepted_answer_unkept": {
+      "owner": "alphalattice.control.product_host", "kind": "MESSAGE", "arguments": [],
+      "words": {"en": "This answer was accepted, which ended its key, but its folder now holds another answer and the Host kept only the accepted answer's digest (`accepted_answers` names each folder and digest). Write the accepted answer back to the folder's answer.json, then run the road: it files that answer. Send no other answer: its key admits none.", "zh-CN": "这份答复已被接受，其密钥随之结束，但它的文件夹现在存放着另一份答复，而 Host 只保留了被接受答复的摘要（`accepted_answers` 列出每个文件夹及其摘要）。请把被接受的答复写回该文件夹的 answer.json，再运行路线：路线会归档这份答复。不要发送其他答复：其密钥不再接受任何答复。"}
+    },
     "road.caller_step_owed": {
       "owner": "alphalattice.control.product_host", "kind": "MESSAGE", "arguments": [],
       "words": {"en": "The road is still at the checkpoint this run names, waiting on your own step there; running it again moves nothing. Send the steps its next requests name (each answer that has not reached the road, sent from its folder once its reader wrote it, or the person's relayed answer), or act on the refusal `checkpoint` names, then run the road.", "zh-CN": "路线仍停在本次运行所指的检查点，等待你自己在此的步骤；再次运行不会推进它。请先发送其后续请求列出的步骤（尚未到达路线的每份答复，在其阅读者写好后从其文件夹发送，或转达的本人答复），或处理 `checkpoint` 所写明的拒绝，再运行路线。"}

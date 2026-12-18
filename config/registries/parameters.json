@@ -13355,6 +13355,11 @@
 "count": 1,
 "description": "The artifact.produced version from which a stored profile's optional machine text is read as its JSON shape."
 },
+"src/alphalattice/foundation/data_layer/project.py::ROAD_ANSWER_TEXT_VERSION::2": {
+"class": "METHOD",
+"count": 1,
+"description": "The road.answer version from which a stored road answer's optional machine text is read as the answer its thread accepted."
+},
 "src/alphalattice/foundation/data_layer/project.py::_EPOCH::1970": {
 "class": "METHOD",
 "count": 1,
