@@ -30,7 +30,10 @@ from pydantic import JsonValue, StringConstraints, ValidationError
 from alphalattice.capabilities.domain_contracts.adapter_families import product_entry_points
 from alphalattice.capabilities.domain_contracts.domain.base import DomainModel, ShortString
 from alphalattice.capabilities.domain_contracts.spans import active_ledger, span
-from alphalattice.interface.local_application.native_usage import NativeHostProfileReader
+from alphalattice.interface.local_application.native_usage import (
+    NativeHostProfileReader,
+    install_native_hosts,
+)
 from alphalattice.kernel.door import DECISIONS_DATABASE, Decision, Decisions
 from alphalattice.kernel.identity import integrity_blake3_canonical, is_blake3
 from alphalattice.protocols.plugin_contract import (
@@ -844,6 +847,7 @@ def run_agent_host(name: str, request: HostRequest) -> HostReply:
 
 
 BUILTIN_NATIVE_HOSTS = agent_host_profile
+install_native_hosts(BUILTIN_NATIVE_HOSTS)
 
 
 def verified_agent_host_profiles() -> NativeHostProfileReader:

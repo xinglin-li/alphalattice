@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import sys
+import threading
 from dataclasses import replace
 from importlib import metadata
 
@@ -176,6 +177,46 @@ def test_verified_host_reply_cannot_substitute_a_foreign_session(monkeypatch) ->
     monkeypatch.setattr(GuardedPlugin, "guarded", substituted)
     with pytest.raises(PluginRefused, match=r"plugin_registry\.dispatch_unverified"):
         run_agent_host(HOST, Session(session_id="kept-session"))
+
+
+@pytest.mark.proves("plugin_contract.agent_host_dispatch_keeps_the_admitted_native_scope")
+def test_a_thread_outside_any_scope_reads_the_registry_profile() -> None:
+    """A Host or update thread starts outside every scope; a scope still overrides the default."""
+    from alphalattice.interface.local_application.native_usage import (
+        claude_profile,
+        native_configuration,
+        native_host_scope,
+    )
+
+    profile = agent_host_profile(HOST)
+    override = profile.model_copy(update={"configuration": ".claude/override.json"})
+    read: dict[str, object] = {}
+
+    def outside(key: str) -> None:
+        try:
+            read[key] = (claude_profile(), native_configuration(HOST))
+        except ValueError as error:
+            read[key] = error
+
+    def started(key: str) -> None:
+        thread = threading.Thread(target=outside, args=(key,))
+        thread.start()
+        thread.join()
+
+    started("bare")
+    with native_host_scope(lambda _name: override):
+        outside("scoped")
+        started("started in a scope")
+        with native_host_scope(agent_host_profile):
+            outside("nested")
+        outside("restored")
+    assert read == {
+        "bare": (profile, profile.configuration),
+        "scoped": (override, override.configuration),
+        "started in a scope": (profile, profile.configuration),
+        "nested": (profile, profile.configuration),
+        "restored": (override, override.configuration),
+    }
 
 
 @pytest.mark.proves("plugin_contract.agent_host_dispatch_keeps_the_admitted_native_scope")

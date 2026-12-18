@@ -29,11 +29,22 @@ type NativeHostProfileReader = Callable[[str], HostProfile]
 
 
 _NATIVE_HOSTS: ContextVar[NativeHostProfileReader | None] = ContextVar("native_hosts", default=None)
+_PROCESS_HOSTS: dict[str, NativeHostProfileReader] = {}
+"""The process's one default reader, installed by the plugin registry, its owner."""
+
+
+def install_native_hosts(reader: NativeHostProfileReader) -> None:
+    """Make the plugin registry's built-in reader the process's default.
+
+    A ContextVar does not reach a thread started outside a scope, so every reader outside
+    one (a Host request, background or update thread, a CLI call) reads this default.
+    """
+    _PROCESS_HOSTS["default"] = reader
 
 
 @contextmanager
 def native_host_scope(reader: NativeHostProfileReader) -> Iterator[None]:
-    """Bind the composed native host profile reader for an admitted request."""
+    """Bind a composed native host profile reader over the process default for one request."""
     token = _NATIVE_HOSTS.set(reader)
     try:
         yield
@@ -42,8 +53,8 @@ def native_host_scope(reader: NativeHostProfileReader) -> Iterator[None]:
 
 
 def claude_profile() -> HostProfile:
-    """Read the registered native profile when a Claude operation needs it."""
-    reader = _NATIVE_HOSTS.get()
+    """Read the registered native profile: the scope's reader, else the process default."""
+    reader = _NATIVE_HOSTS.get() or _PROCESS_HOSTS.get("default")
     if reader is None:
         raise ValueError("native_bridge.configuration_path_invalid")
     return reader(HOST_CLAUDE_CODE)
