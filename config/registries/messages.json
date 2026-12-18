@@ -230,7 +230,7 @@
     },
     "road.update_held": {
       "owner": "alphalattice.control.product_host", "kind": "MESSAGE", "arguments": [],
-      "words": {"en": "An open review road holds this update. Continue from the offered `holding_road` request.", "zh-CN": "此更新已有一条尚未结束的审查路线。请使用答复中的 `holding_road` 请求继续。"}
+      "words": {"en": "An open review road holds this update. Continue from its offered run request.", "zh-CN": "此更新已有一条尚未结束的审查路线。请使用答复中提供的路线运行请求继续。"}
     },
     "road.no_answer": {
       "owner": "alphalattice.control.product_host", "kind": "MESSAGE", "arguments": [],

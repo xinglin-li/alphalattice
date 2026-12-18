@@ -1733,13 +1733,75 @@ class _RoadDoor:
 
 
 @pytest.mark.proves("product_host.a_lead_drives_a_review_in_three_road_runs")
-@pytest.mark.parametrize("case", ["one-written", "both-written", "one-outside"])
+@pytest.mark.parametrize(
+    "case", ["one-written", "both-written", "one-outside", "standalone-collection"]
+)
 def test_review_continue_waits_past_the_checkpoint_only_when_it_sent_every_awaited_answer(
     tmp_path: Path, case: str
 ) -> None:
     """The road is run past its checkpoint only when this call sent each answer it awaits, never
-    counting one it skipped; the CRO's folder goes to the road before any answer it sends."""
+    counting one it skipped; the CRO's folder goes to the road before any answer it sends.
+    A standalone collection asks once per update before filing any of its answers."""
     root = tmp_path / "analysts"
+    if case == "standalone-collection":
+        from alphalattice.control.product_host.composition.evidence_review_application import (
+            BUNDLE_CATEGORY,
+        )
+        from alphalattice.evidence.alternative_evidence.publication.artifacts import (
+            AlternativeEvidenceArtifactStore,
+        )
+        from alphalattice.protocols.actor_execution.bundles import AgentBundleRecord, bundle_slot
+
+        store = AlternativeEvidenceArtifactStore(tmp_path / "runtime" / "artifacts")
+        first, second = str(uuid4()), str(uuid4())
+        folders = [root / name for name in ("a", "b", "c")]
+        for folder, update in zip(folders, (first, first, second), strict=True):
+            folder.mkdir(parents=True)
+            (folder / "answer.json").write_text("{}", encoding="utf-8")
+            directory = bundle_directory_key(str(folder))
+            slot = bundle_slot(directory)
+            store.publish(
+                BUNDLE_CATEGORY,
+                slot,
+                AgentBundleRecord(
+                    role="ANALYST",
+                    bundle_directory=directory,
+                    record_hash=slot,
+                    files=("README.md",),
+                    submission={
+                        "operation": "EVIDENCE_ANALYSIS_SUBMIT",
+                        "update_task_id": update,
+                    },
+                ),
+            )
+        held = {
+            "status": "REFUSED",
+            "failure_code": "road.update_held",
+            "next_requests": {"review": {"operation": "ROAD_RUN", "road_id": "holding"}},
+        }
+        proposed = []
+
+        def request(document: dict[str, Any], *, timeout: float) -> dict[str, Any]:
+            assert document["operation"] == "ROAD_PROPOSE", document
+            folder = Path(document["bundle_directory"])
+            proposed.append(folder)
+            return held if folder == folders[2] else {"status": "ROAD_PROPOSED"}
+
+        transport = SimpleNamespace(workspace=tmp_path, request=request)
+        chain = client._Chain(cast(Any, transport), "review_continue", time.monotonic() + 30)
+        assert client.review_continue(chain, root, package=None, cro_root=None) == held
+        assert proposed == [folders[0], folders[2]], proposed
+
+        proposed.clear()
+        unbound = root / "d"
+        unbound.mkdir()
+        (unbound / "answer.json").write_text("{}", encoding="utf-8")
+        with pytest.raises(client.LocalResearchClientError) as refusal:
+            client.review_continue(chain, root, package=None, cro_root=None)
+        assert refusal.value.document_location is not None
+        assert refusal.value.document_location["file"] == str(unbound)
+        assert proposed == []
+        return
     door = _RoadDoor(root, {"status": "JUDGEMENT", "road_id": "r1"})
     if case == "one-outside":  # written, but in no folder this call names: never sent
         door.awaited[1] = tmp_path / "elsewhere" / "b"

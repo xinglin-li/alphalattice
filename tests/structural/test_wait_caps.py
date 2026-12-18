@@ -52,6 +52,7 @@ def test_every_capped_client_waiter_has_its_cap_rule_reviewed() -> None:
         "road_run",
         "_review_steps",
         "_continue_steps",
+        "_propose_review_folder",
         "_wake_thread",
         "_codex_queue_thread",
         "run",
@@ -64,7 +65,14 @@ def test_every_capped_client_waiter_has_its_cap_rule_reviewed() -> None:
     # A road's run waits at the Host too (ROAD_RUN's wait_seconds), each read through restarts;
     # the review verbs and the Codex queue check take their one deadline and wait only through it.
     hosted = {"_wait_for_goal", "_committee_wait", "road_run"}
-    bounded = {"_review_steps", "_continue_steps", "_wake_thread", "_codex_queue_thread"}
+    bounded = {
+        "_review_steps",
+        "_continue_steps",
+        "_propose_review_folder",
+        "_wake_thread",
+        "_codex_queue_thread",
+    }
+    assert "_flow_allowance" in calls["_propose_review_folder"]
     # The CLI's one cap covers _follow and the single storage read after it.
     # test_status_follow checks the remaining budget and the no-read outcomes.
     assert "_follow" in calls["run"]
@@ -116,6 +124,8 @@ def test_every_host_deadline_owner_has_its_wait_or_nonwait_reviewed() -> None:
             "road_run",
             "_review_steps",
             "_continue_steps",
+            # A folder proposal spends the verb's remaining deadline on one Host request.
+            "_propose_review_folder",
             "_wake_thread",
             "_codex_queue_thread",
             # The transport spends one deadline on connect, request and reply.

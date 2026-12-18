@@ -25,6 +25,9 @@ import pytest
 
 from alphalattice.capabilities.domain_contracts import project_layout, waits
 from alphalattice.capabilities.domain_contracts.project_layout import command_prefix
+from alphalattice.control.product_host.composition.evidence_review_application import (
+    BUNDLE_CATEGORY,
+)
 from alphalattice.control.product_host.composition.evidence_review_bundles import (
     analyst_reads_answer,
     set_analyst_reads,
@@ -41,6 +44,9 @@ from alphalattice.control.product_host.composition.research_workspace import (
 )
 from alphalattice.control.product_host.publication.goals import GoalStore
 from alphalattice.control.task_control.contracts import TaskLifecycle
+from alphalattice.evidence.alternative_evidence.publication.artifacts import (
+    AlternativeEvidenceArtifactStore,
+)
 from alphalattice.interface.local_application import client as client_module
 from alphalattice.interface.local_application import (
     native_bridge,
@@ -64,7 +70,11 @@ from alphalattice.interface.local_application.questions import (
     analyst_subagent_minutes,
 )
 from alphalattice.interface.local_application.review_evidence import REVIEW_DETAIL
-from alphalattice.protocols.actor_execution.bundles import bundle_slot
+from alphalattice.protocols.actor_execution.bundles import (
+    AgentBundleRecord,
+    bundle_directory_key,
+    bundle_slot,
+)
 
 
 @pytest.mark.parametrize("wait", [0, -1, 20.5, True, "5"])
@@ -1945,7 +1955,7 @@ def test_a_review_of_a_dates_positions_binds_their_publication(
 class _ReviewHost:
     """A Host answering a review's submissions, Evidence, dossier and offer as their owners do."""
 
-    BOOK: ClassVar[dict[str, str]] = {"result_hash": "b" * 64}
+    BOOK: ClassVar[dict[str, str]] = {"result_hash": "blake3:" + "b" * 64}
 
     def __init__(
         self, workspace: Path, *, correct: str | None = None, places: int = 8, dated: bool = False
@@ -2038,10 +2048,30 @@ class _ReviewHost:
         raise AssertionError(document)
 
 
-def _answers(root: Path, *names: str) -> Path:
+def _answers(root: Path, *names: str, workspace: Path | None = None) -> Path:
+    bindings = (
+        AlternativeEvidenceArtifactStore(workspace / "runtime" / "artifacts")
+        if workspace is not None
+        else None
+    )
     for name in names:
-        (root / name).mkdir(parents=True)
-        (root / name / "answer.json").write_text('{"findings": []}', encoding="utf-8")
+        folder = root / name
+        folder.mkdir(parents=True)
+        (folder / "answer.json").write_text('{"findings": []}', encoding="utf-8")
+        if bindings is not None:
+            directory = bundle_directory_key(str(folder.resolve()))
+            slot = bundle_slot(directory)
+            bindings.publish(
+                BUNDLE_CATEGORY,
+                slot,
+                AgentBundleRecord(
+                    role="ANALYST",
+                    bundle_directory=directory,
+                    record_hash=slot,
+                    files=("README.md",),
+                    submission={"operation": "EVIDENCE_ANALYSIS_SUBMIT", **_ReviewHost.BOOK},
+                ),
+            )
     return root
 
 
@@ -2066,7 +2096,12 @@ def test_review_continue_submits_the_analysts_and_writes_the_cros_bundle(
         return
     partial = case == "partial"
     host = _ReviewHost(tmp_path / "workspace", places=1)
-    root = _answers(tmp_path / "analysts", "analyst-u1", *(() if partial else ("analyst-u2",)))
+    root = _answers(
+        tmp_path / "analysts",
+        "analyst-u1",
+        *(() if partial else ("analyst-u2",)),
+        workspace=host.workspace,
+    )
     if partial:
         set_analyst_reads(host.workspace, mode="IN_SESSION", bundles=2, relayed_by=None)
         workspace = host.workspace.resolve()
@@ -2200,7 +2235,7 @@ def _assert_review_continue_host_loss(tmp_path, monkeypatch, capsys, accepted):
 
     workspace = tmp_path / "workspace"
     workspace.mkdir()
-    collection = _answers(tmp_path / "answers", "analyst-u1", "analyst-u2")
+    collection = _answers(tmp_path / "answers", "analyst-u1", "analyst-u2", workspace=workspace)
     task = str(uuid4())
     connection = client_module.LocalResearchConnection(
         workspace=str(workspace),
@@ -2251,7 +2286,7 @@ def test_review_continue_names_each_correction_and_goes_no_further(tmp_path: Pat
     """requirement: an answer the Host asks to correct is named with its
     problems; the accepted ones stand, and nothing past the submissions runs."""
     host = _ReviewHost(tmp_path / "workspace", correct="analyst-u2")
-    root = _answers(tmp_path / "analysts", "analyst-u1", "analyst-u2")
+    root = _answers(tmp_path / "analysts", "analyst-u1", "analyst-u2", workspace=host.workspace)
     answer = client_module._continue_steps(host, _continue_args(root))  # type: ignore[arg-type]
 
     assert answer["status"] == "REVIEW_ANSWERS_NEED_CORRECTION"

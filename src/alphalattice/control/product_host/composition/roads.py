@@ -252,10 +252,10 @@ class RoadSpec:
     """What the person reads beside a PERSON_DECISION's question, read from its owners through
     a walk's chain whenever the answer is read (`Roads.asked`): fields added to the checkpoint's
     answer, never kept in the checkpoint, which keeps references only."""
-    ended_folder_refusal: (
-        Callable[[Any, str, Mapping[str, Any], OperationCaller], dict[str, Any] | None] | None
+    folder_refusal: (
+        Callable[[Any, str, RoadState | None, OperationCaller], dict[str, Any] | None] | None
     ) = None
-    """Check the requested answer folder against the owners' records before reading an end."""
+    """Check the owner's record before continuing an unmatched folder or reading a road's end."""
     accepted_answer: Callable[[Any, str, str], tuple[bool, dict[str, Any] | None]] | None = None
     """Whether a folder's answer, by the digest the road received, is one its key ended on, as
     the answer's owner records it, and that answer when the owner kept it (None when it kept
@@ -868,8 +868,9 @@ class Roads:
 
         With `folder`, the newest road of this name whose checkpoints named that answer folder
         or the collection holding it, and the folders its held checkpoint still awaits: what
-        `review continue` sends before it runs the road on; no road id when none did, and its
-        `ended` outcome when that road has ended, after the folder's owner checks it."""
+        `review continue` sends before it runs the road on. An ended road offers the open road
+        holding its update, or its own end after the folder's owner checks it. An unmatched
+        folder has no road id."""
         spec = self.specs[road]
         located = None if folder is None else self.ledger.located(spec.name, folder)
         state = None if located is None else self.ledger.read(located)
@@ -883,13 +884,11 @@ class Roads:
             approved = self.ledger.joined(spec, inputs, partial(self._keyed, spec))
         else:
             inputs, approved = ({} if state is None else dict(state.inputs)), located
-            check = spec.ended_folder_refusal
+            check = spec.folder_refusal
             if (
-                state is not None
-                and state.ended is not None
+                (state is None or state.ended is not None)
                 and check is not None
-                and (refusal := check(self.operations, folder, state.ended_refs or {}, caller))
-                is not None
+                and (refusal := check(self.operations, folder, state, caller)) is not None
             ):
                 return refusal
         awaited: dict[str, Any] = {}

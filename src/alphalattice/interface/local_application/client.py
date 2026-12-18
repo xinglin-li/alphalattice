@@ -121,7 +121,7 @@ from alphalattice.interface.local_application.thin_cli import (
 )
 from alphalattice.interface.local_application.wire import _json_value as _json_value
 from alphalattice.interface.local_application.wire import request_body as request_body
-from alphalattice.kernel.identity import BLAKE3_TAG
+from alphalattice.kernel.identity import BLAKE3_TAG, is_blake3
 
 REFERENCE_LEDGER_NAME = "reference-ledger.txt"
 """Issued hashes and ids beside the connection."""
@@ -3714,6 +3714,13 @@ def _free_or_folder(path: Path) -> bool:
     return path.is_dir() or not os.path.lexists(path)
 
 
+def _propose_review_folder(
+    client: LocalResearchClient, folder: Path, deadline: float
+) -> dict[str, Any]:
+    locate = {"operation": "ROAD_PROPOSE", "road": _EVIDENCE_ROAD, "bundle_directory": str(folder)}
+    return client.request(locate, timeout=_flow_allowance(deadline, locate))
+
+
 def _continue_steps(client: LocalResearchClient, args: argparse.Namespace) -> dict[str, Any]:
     """`review continue`: on the review road whose checkpoints named these folders, send the
     answers it still awaits from them and run it to its next checkpoint. A named road that has
@@ -3724,8 +3731,7 @@ def _continue_steps(client: LocalResearchClient, args: argparse.Namespace) -> di
     thread = _wake_thread(client, args, deadline)
     cro = getattr(args, "cro_root", None)
     package = args.strategy_package_id
-    locate = {"operation": "ROAD_PROPOSE", "road": _EVIDENCE_ROAD, "bundle_directory": str(root)}
-    located = client.request(locate, timeout=_flow_allowance(deadline, locate))
+    located = _propose_review_folder(client, root, deadline)
     if outcome_of(located) != "OK":
         return located
     if not located.get("road_id"):
@@ -3784,6 +3790,38 @@ def _continue_steps(client: LocalResearchClient, args: argparse.Namespace) -> di
     return {**published, "road_id": ran.get("road_id")}
 
 
+def _review_update_folders(workspace: Path, folders: list[Path]) -> tuple[Path, ...]:
+    """Read the held bindings before filing and select one folder for each dated update."""
+    from alphalattice.evidence.alternative_evidence.publication.artifacts import (  # lazy: bundles
+        AlternativeEvidenceArtifactStore,
+    )
+    from alphalattice.protocols.actor_execution.bundles import (  # lazy: recorded bundle bindings
+        AgentBundleRecord,
+        bundle_slot,
+    )
+
+    bindings = AlternativeEvidenceArtifactStore(workspace / "runtime" / "artifacts")
+    representatives: dict[UUID, Path] = {}
+    for folder in folders:
+        try:
+            binding = bindings.load("agent-bundles", bundle_slot(str(folder)), AgentBundleRecord)
+            book = binding.submission
+            if book.keys().isdisjoint(
+                {"update_task_id", "update_publication_hash", "position_basis"}
+            ) and any(is_blake3(book.get(field)) for field in ("result_hash", "handoff_hash")):
+                continue
+            update = UUID(book["update_task_id"])
+        except (KeyError, OSError, ValueError) as error:
+            failure = LocalResearchClientError("local_client.document_unreadable")
+            failure.document_location = {
+                "file": str(folder),
+                "expected": "a recorded binding for a dated update, result book, or handoff",
+            }
+            raise failure from error
+        representatives.setdefault(update, folder)
+    return tuple(representatives.values())
+
+
 def review_continue(
     chain: _Chain,
     root: Path,
@@ -3816,6 +3854,11 @@ def review_continue(
                 **pending,
             }
     folders = _answer_folders(root, package) if answers is None else list(answers)
+    if answers is None and folders != [root]:
+        for folder in _review_update_folders(chain.client.workspace, folders):
+            located = _propose_review_folder(chain.client, folder, chain.deadline)
+            if outcome_of(located) != "OK":
+                return located
     filed = file_answers(chain, folders, answers)
     if isinstance(filed, dict):
         return filed

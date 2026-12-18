@@ -46,6 +46,7 @@ from alphalattice.control.product_host.composition.roads import (
     FILING,
     WAITING,
     RoadSpec,
+    RoadState,
     RoadStep,
     RoadWalk,
     folder_answer,
@@ -628,10 +629,20 @@ def _published(walk: RoadWalk, folder: str, receipts: list[dict[str, Any]]) -> d
     }
 
 
-def _ended_folder_refusal(
-    host: Any, folder: str, refs: Mapping[str, Any], caller: OperationCaller
+def _folder_refusal(
+    host: Any, folder: str, state: RoadState | None, caller: OperationCaller
 ) -> dict[str, Any] | None:
-    """An ended review still reads from its published CRO folder while its binding holds."""
+    """Offer the holding road before filing a standalone bundle or reading an ended road."""
+    update = state.inputs.get("update_task_id") if state is not None else None
+    if state is None and host.review is not None:
+        bundle = EvidenceReviewBundles(host.review).agent_bundle(folder)
+        if bundle is not None and bundle.role in {"ANALYST", "CRO"}:
+            update = bundle.submission.get("update_task_id")
+    if update and (holder := host.roads.ledger.outside_update_holder(str(update))) is not None:
+        return {**refused("road.update_held"), "next_requests": {"review": holder.run_request()}}
+    if state is None:
+        return None
+    refs = state.ended_refs or {}
     publication = refs.get("publication")
     if not publication:
         return None
@@ -1250,7 +1261,7 @@ EVIDENCE_REVIEW = RoadSpec(
     walk=_chain,
     refs=_refs,
     asked=_asked,
-    ended_folder_refusal=_ended_folder_refusal,
+    folder_refusal=_folder_refusal,
     accepted_answer=_accepted_answer,
     late={"cro_directory": "analyses", "evidence_install": "evidence"},
     folders=("bundle_directory", "cro_directory"),
