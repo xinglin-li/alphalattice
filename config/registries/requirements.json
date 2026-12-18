@@ -4004,6 +4004,12 @@
       "layer": "integration",
       "seconds": 4.0
     },
+    "observation_runtime.question_digest_uses_bounded_facts": {
+      "description": "A digest accounts for one question within its read and response bounds and credits only evidenced work and advice.",
+      "owner": "alphalattice.control.observation_runtime",
+      "layer": "unit",
+      "seconds": 1
+    },
     "observation_runtime.records_refuse_what_they_must_never_hold": {
       "description": "If secrets, private cognition or unbacked decisions passed the recording policy, the Host's history would keep them durably or claim authority nobody gave.",
       "owner": "alphalattice.control.observation_runtime",

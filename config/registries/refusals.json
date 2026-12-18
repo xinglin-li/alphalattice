@@ -10628,6 +10628,26 @@
 "owner": "observation",
 "category": "ABORTED"
 },
+"observation.question_digest_too_large": {
+"owner": "observation",
+"category": "RESOURCE_EXHAUSTED"
+},
+"observation.question_open": {
+"owner": "observation",
+"category": "FAILED_PRECONDITION"
+},
+"observation.question_scope_invalid": {
+"owner": "observation",
+"category": "INVALID_ARGUMENT"
+},
+"observation.question_trace_incomplete": {
+"owner": "observation",
+"category": "RESOURCE_EXHAUSTED"
+},
+"observation.question_trace_unavailable": {
+"owner": "observation",
+"category": "FAILED_PRECONDITION"
+},
 "observation.read_cursor_invalid": {
 "owner": "observation",
 "category": "INVALID_ARGUMENT"

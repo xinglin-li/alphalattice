@@ -4091,18 +4091,26 @@ def content_store_absence_violations(sources: Mapping[str, str]) -> tuple[str, .
 
 def evaluation_imports(sources: Mapping[str, str], entry: str) -> list[tuple[str, int, str]]:
     """Evaluation imports past its forms, stdlib, YAML, Inspect AI (the release gates' runner,
-    adopted 2026-11-09), the kernel's standard-library files owner and the `module:name` entry;
-    dynamic ones."""
+    adopted 2026-11-09), the kernel's files owner, the observation digest's pure aggregation seam
+    and the `module:name` entry. Dynamic imports are also refused."""
     (module, _, name), failures = entry.partition(":"), []
     for path, text in sources.items():
         for node in ast.walk(ast.parse(text)):
             names = [item.name for item in node.names] if isinstance(node, ast.Import) else []
             if isinstance(node, ast.ImportFrom) and node.level:
                 failures += [(path, node.lineno, "outside package")] if node.level != 1 else []
-            elif isinstance(node, ast.ImportFrom) and not (
-                node.module == module and all(alias.name == name for alias in node.names)
-            ):
-                names = [node.module or ""]
+            elif isinstance(node, ast.ImportFrom):
+                allowed = (
+                    node.module == module and all(alias.name == name for alias in node.names)
+                ) or (
+                    node.module == "alphalattice.control.observation_runtime.question_digest"
+                    and all(
+                        alias.name in {"CauseCall", "cause_totals", "exclusive_intervals"}
+                        for alias in node.names
+                    )
+                )
+                if not allowed:
+                    names = [node.module or ""]
             for imported in names:
                 if not (
                     imported.split(".")[0] in sys.stdlib_module_names | {"yaml", "inspect_ai"}

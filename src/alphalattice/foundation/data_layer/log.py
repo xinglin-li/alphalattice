@@ -39,6 +39,7 @@ import uuid
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import closing, contextmanager, suppress
 from functools import lru_cache
+from itertools import batched
 from pathlib import Path
 from threading import RLock
 from typing import IO, Any, Final, cast
@@ -497,6 +498,14 @@ class HostLog:
         """Rows as the Host sees them, its open batch included."""
         with self._guard:
             return self._con.execute(sql, args).fetchall()
+
+    @contextmanager
+    def read_pages(
+        self, sql: str, args: tuple[Any, ...], *, page_size: int
+    ) -> Iterator[Iterator[tuple[sqlite3.Row, ...]]]:
+        """Batch one statement's cursor from one snapshot of the Host's log."""
+        with self._guard, closing(self._con.execute(sql, args)) as cursor:
+            yield batched(cursor, page_size)
 
     def queue_deletion(self, handle: str, kind: str, error: str) -> None:
         """Record a file another process holds open, or count one more failed try at it.

@@ -53,6 +53,12 @@ REGISTER: dict[tuple[str, str, str], str] = {
         "BLOCKED,CANCELLED,RECOVERY_REQUIRED,SUCCEEDED",
     ): "the sandbox's existing wait ends on success or a stopped/interrupted attempt; "
     "queued, running, cancelling and deferred states are not a finished sandbox attempt",
+    (
+        "control/observation_runtime/question_digest.py",
+        "_task_intervals",
+        "BLOCKED,CANCELLED,DEFERRED,RECOVERY_REQUIRED,SUCCEEDED",
+    ): "the observed Task attempt's clock stops at its recorded release, deferral or recovery; "
+    "a later RUNNING record opens its own measured interval",
     ("control/data_platform/task_telemetry.py", "EXECUTING", "CANCEL_REQUESTED,RUNNING"): EXECUTING,
     (
         "control/product_host/composition/application_session.py",

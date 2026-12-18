@@ -9,6 +9,7 @@ import pytest
 from devtools.architecture.structural import discover_python_modules, evaluation_imports
 
 ROOT = Path(__file__).resolve().parents[2]
+DIGEST_MODULE = "alphalattice.control.observation_runtime.question_digest"
 ENTRY_MODULE, ENTRY_NAME = tomllib.loads((ROOT / "pyproject.toml").read_text("utf-8"))["project"][
     "scripts"
 ]["alphalattice"].split(":")
@@ -40,6 +41,15 @@ def test_evaluation_imports_no_product_or_private_implementation(tmp_path):
         (f"import {ENTRY_MODULE}\n", True),
         ("from alphalattice.kernel.files import replace_with_retry\n", False),
         ("from alphalattice.kernel.identity import seal_bytes\n", True),
+        (
+            f"from {DIGEST_MODULE} import cause_totals\n",
+            False,
+        ),
+        (
+            f"from {DIGEST_MODULE} import project_question\n",
+            True,
+        ),
+        (f"from {DIGEST_MODULE} import *\n", True),
         ("import alphalattice.control.product_host\n", True),
         ("from private_dataset import runner\n", True),
         ("from ..architecture import identity_closures\n", True),
@@ -53,6 +63,9 @@ def test_evaluation_imports_no_product_or_private_implementation(tmp_path):
         "entry-module-whole",
         "kernel-files-owner",
         "other-kernel-port",
+        "digest-pure-summary",
+        "digest-private-projection",
+        "digest-wildcard",
         "product-package",
         "private-dataset",
         "outside-package",
