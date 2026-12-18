@@ -32,6 +32,10 @@ from alphalattice.capabilities.domain_contracts.domain.base import (
     ShortString,
     Uuid4,
 )
+from alphalattice.capabilities.domain_contracts.sealing import (
+    proved_file_model_seal,
+    scoped_model_digest,
+)
 from alphalattice.kernel.identity import canonical_hash
 
 
@@ -126,6 +130,12 @@ _KEY_INPUTS = frozenset(
 )
 
 
+def _key_from_payload(payload: object) -> str:
+    """Hash the invocation key fields from a validated wire payload."""
+    values = cast(Mapping[str, JsonValue], payload)
+    return canonical_hash({name: values[name] for name in _KEY_INPUTS})
+
+
 class _ActionKeyInputs(DomainModel):
     """The values one run's result is keyed by."""
 
@@ -141,7 +151,7 @@ class _ActionKeyInputs(DomainModel):
         It hashes the validated values as the wire carries them, in canonical form, so the
         parameters' key order never changes it and a reader of the invocation derives it again.
         """
-        return canonical_hash(self.model_dump(mode="json", include=_KEY_INPUTS))
+        return _key_from_payload(self.model_dump(mode="json"))
 
 
 class ActionInvocation(_ActionKeyInputs):
@@ -153,7 +163,9 @@ class ActionInvocation(_ActionKeyInputs):
 
     def model_post_init(self, context: object, /) -> None:
         """An invocation carries only the key its own validated inputs derive."""
-        if self.idempotency_key != self.derived_key():
+        if self.idempotency_key != scoped_model_digest(
+            self, "idempotency_key", digest=_key_from_payload
+        ):
             raise ValueError("plugin_contract.invocation_key_mismatch")
 
     def answered(self, output: Mapping[str, JsonValue], *, wall_ms: int) -> ActionReceipt:
@@ -234,12 +246,14 @@ class ActionSpec(DomainModel):
             params=resolved,
             input_versions=read.input_versions,
         )
-        return ActionInvocation(
-            **inputs.model_dump(),
-            catalog_snapshot_id=read.snapshot_id,
-            idempotency_key=inputs.derived_key(),
-            is_speculative=is_speculative,
-        )
+        key = inputs.derived_key()
+        with proved_file_model_seal(ActionInvocation, "idempotency_key", key):
+            return ActionInvocation(
+                **inputs.model_dump(),
+                catalog_snapshot_id=read.snapshot_id,
+                idempotency_key=key,
+                is_speculative=is_speculative,
+            )
 
 
 class ExecutionContext(DomainModel):
