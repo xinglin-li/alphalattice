@@ -33,6 +33,7 @@ from alphalattice.control.product_host.composition.research_review_outcome impor
     _review_outcome_body,
 )
 from alphalattice.control.product_host.composition.roads import ROAD_STEP
+from alphalattice.control.task_control.registry import TaskNotFoundError
 from alphalattice.interface.local_application.failure_codes import public_failure
 from alphalattice.oversight.chief_risk_officer.decision.book_evidence import (
     BookSelector,
@@ -73,7 +74,13 @@ def execute(
             # A role's view of the date's positions, its floor or review route.
             dated = None
             if request.task_id is not None:
-                dated = operations._dated(str(request.task_id))
+                task_required = request.agent_role in committee.ROLES[1:]
+                try:
+                    dated = operations._dated(str(request.task_id), task_required=task_required)
+                except TaskNotFoundError as missing:
+                    if not task_required or missing.task_id != request.task_id:
+                        raise
+                    return {"status": "REFUSED", "failure_code": "committee.update_task_unknown"}
             now, store, file = (
                 operations.dispatcher.clock(),
                 operations.goals.store,

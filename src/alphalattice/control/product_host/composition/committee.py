@@ -93,6 +93,7 @@ from alphalattice.control.product_host.composition.committee_words import (
 from alphalattice.control.product_host.composition.goal_check import READING_GOAL_REFERENCE
 from alphalattice.control.product_host.composition.plain_refusals import explain
 from alphalattice.control.product_host.publication.goals import GoalStore
+from alphalattice.control.task_control.registry import TaskNotFoundError
 from alphalattice.control.workspace_runtime.content_store import replace_shared_file
 from alphalattice.foundation.data_layer.history_surfaces import held_adv20
 from alphalattice.interface.local_application.activity import SUMMARY_MAXIMUM_CHARACTERS
@@ -349,11 +350,13 @@ def delivery(floor: Floor) -> dict[str, Any]:
     }
 
 
-def research_update(registry: Any, task: str | None) -> bool:
-    """Whether the Task is a research update, the one a committee opens on."""
+def research_update(registry: Any, task: str | None, *, task_required: bool = False) -> bool:
+    """Whether the named Task is an update, requiring it for a committee bundle."""
     try:
         return bool(registry.task(UUID(task)).task_kind == ADVANCEMENT_TASK_KIND)
-    except (LookupError, TypeError):  # an unknown Task is the specialist bundle's own refusal
+    except (LookupError, TypeError) as error:
+        if task_required and isinstance(error, TaskNotFoundError):
+            raise
         return False
 
 

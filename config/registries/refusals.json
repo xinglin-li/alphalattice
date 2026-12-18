@@ -6999,6 +6999,11 @@
 "owner": "committee",
 "category": "INVALID_ARGUMENT"
 },
+"committee.update_task_unknown": {
+"owner": "committee",
+"category": "NOT_FOUND",
+"classification_note": "The committee bundle request names a Task absent from this workspace."
+},
 "committee.refused": {
 "owner": "committee",
 "category": "FAILED_PRECONDITION",

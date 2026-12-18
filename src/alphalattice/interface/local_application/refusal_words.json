@@ -2137,6 +2137,11 @@
   "detail": "This update published no positions, so there is nothing for a committee to argue. Follow the update to its publication first.",
   "next_action": "FOLLOW_THE_UPDATE_TO_ITS_PUBLICATION"
  },
+ "committee.update_task_unknown": {
+  "message_id": "committee.update_task_unknown",
+  "detail": "committee.update_task_unknown",
+  "next_action": "NAME_AN_EXISTING_UPDATE_TASK"
+ },
  "committee.refused": {
   "detail": "The committee could not take this request.",
   "next_action": "READ_THE_FLOOR"

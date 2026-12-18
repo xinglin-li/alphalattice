@@ -211,7 +211,7 @@ def agent_setup(project: Path, *, path_facts: bool = False) -> dict[str, dict[st
     """Read the launcher and retrieval readiness once for first use and doctor."""
     release = _release_folder(project)
     retrieval: dict[str, Any] = {"present": True}
-    if not retrieval_environment.load():
+    if not retrieval_environment.available():
         retrieval = (
             {
                 "present": False,

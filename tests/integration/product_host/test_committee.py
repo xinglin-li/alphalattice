@@ -65,12 +65,14 @@ from alphalattice.control.product_host.composition.research_workspace import (
 from alphalattice.control.product_host.composition.workspace_activity import WorkspaceActivity
 from alphalattice.control.product_host.publication.goals import GoalStore
 from alphalattice.control.task_control.contracts import TaskLifecycle
+from alphalattice.control.task_control.registry import TaskNotFoundError
 from alphalattice.control.workspace_runtime.mutation_gate import WorkspaceMutationGate
 from alphalattice.control.workspace_runtime.verified_readbacks import VerifiedReadbacks
 from alphalattice.evidence.alternative_evidence.publication.artifacts import (
     AlternativeEvidenceArtifactStore,
 )
 from alphalattice.foundation.data_layer import history as data_history
+from alphalattice.interface.local_application import cli_contract
 from alphalattice.interface.local_application.activity import (
     ExternalActivityEventDocument,
     ExternalActivityReadQuery,
@@ -1271,7 +1273,7 @@ def _assert_readme_routes(
         roads=SimpleNamespace(holding=lambda _: None),
         workspace_session=SimpleNamespace(workspace=workspace),
         _agent_run=lambda: None,
-        _dated=lambda _: (readback, EVIDENCE),
+        _dated=lambda _, **_options: (readback, EVIDENCE),
         _file_floor=lambda *_: None,
         _review_operation=fixture_analysis,
     )
@@ -2763,6 +2765,34 @@ def test_a_roles_bundle_carries_its_view_of_a_dates_positions(
             assert standing_reads[-1] == (task_id, status) and generation_reads[-1] == generation
             assert "review_standing" not in books[task_id], label
             readings[label] = actual["view"]
+
+        absent = UUID(int=123)
+        unknown = Request(
+            operation="AGENT_BUNDLE_PREPARE",
+            task_id=absent,
+            agent_role="RISK",
+            bundle_directory=str(directory),
+        )
+        app.goals.attributed_goal = lambda _: None
+        app.goals.clock = lambda: NOW
+        app.goals.relayed = lambda *_: None
+        app.roads = SimpleNamespace(asks=None)
+        app._autobind = app._name_goal = lambda *_: None
+        app._network = lambda: {}
+        app._execute_observed = lambda request, **_: review_operations.execute(
+            app, request, **caller
+        )
+        registry = app.workspace_session.task_control_registry
+        with (
+            patch.object(registry, "task", side_effect=TaskNotFoundError(absent)) as missing,
+            patch.object(cli_contract, "refusal_words", wraps=cli_contract.refusal_words) as words,
+        ):
+            refused = host._execute_request(app, unknown, caller="HUMAN", agent_execution=None)
+        missing.assert_called_once_with(absent)
+        words.assert_called_once_with("committee.update_task_unknown", workspace=None, now=None)
+        assert refused.get("failure_code") == "committee.update_task_unknown"
+        assert refused["next_action"] == "NAME_AN_EXISTING_UPDATE_TASK"
+        assert "`alphalattice task list`" in refused["detail"]
     assert any(at in line for line in readings["review re-ask"] or ())
     assert readings["new generation"] != readings["review re-ask"]
     assert not binding_reads

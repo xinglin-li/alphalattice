@@ -3119,7 +3119,7 @@ def test_a_first_use_opens_nothing_while_its_agent_setup_is_missing(
     monkeypatch.setenv("CODEX_THREAD_ID", "off-path-first-use")
     codex = Path(os.environ["CODEX_HOME"])  # this test's own Codex, which trusts no project yet
     (tmp_path / ".git").mkdir()  # an untrusted project still opens first use
-    monkeypatch.setattr(retrieval_environment, "load", lambda: False)
+    monkeypatch.setattr(retrieval_environment, "available", lambda: False)
     host, bare, held = _FirstUseHost(tmp_path / "w"), tmp_path / "a", tmp_path / "b"
     bare.mkdir()
     venv = tmp_path / "venv"  # under `uv run`, whose own command no specialist's shell has
@@ -3154,7 +3154,7 @@ def test_a_first_use_opens_nothing_while_its_agent_setup_is_missing(
     for name in ("alphalattice", "alphalattice.cmd"):
         (held / name).write_text("", encoding="utf-8")
         (held / name).chmod(0o755)
-    monkeypatch.setattr(retrieval_environment, "load", lambda: True)
+    monkeypatch.setattr(retrieval_environment, "available", lambda: True)
     host.binding = native_bridge.binding_notice(
         "BOUND_IN_WORKSPACE", "native_bridge.project_declaration_missing"
     )
@@ -3247,7 +3247,7 @@ def _exercise_first_use_launcher(
     monkeypatch.setattr(project_layout, "launch_from_parents", lambda: None)
     monkeypatch.setattr(project_layout, "get_path", lambda _: str(info.parent))
     monkeypatch.setattr(
-        retrieval_environment, "load", lambda: reason != "RETRIEVAL_RUNTIME_MISSING"
+        retrieval_environment, "available", lambda: reason != "RETRIEVAL_RUNTIME_MISSING"
     )
     if reason == "LAUNCHER_UNREADABLE":
 

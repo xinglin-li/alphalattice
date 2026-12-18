@@ -220,6 +220,10 @@
       "owner": "alphalattice.control.product_host", "kind": "MESSAGE", "arguments": [],
       "words": {"en": "The road needs an input this request does not give; `road propose` lists the inputs it binds.", "zh-CN": "该路线需要本请求未提供的输入；`road propose` 会列出它绑定的输入。"}
     },
+    "committee.update_task_unknown": {
+      "owner": "alphalattice.control.product_host", "kind": "MESSAGE", "arguments": [],
+      "words": {"en": "This workspace has no Task with that ID. Read `alphalattice task list` and retry with the Task for the dated update.", "zh-CN": "此工作区没有该 ID 对应的任务。请运行 `alphalattice task list`，用该日期的更新任务重试。"}
+    },
     "goal.first_use_committee_pending": {
       "owner": "alphalattice.control.product_host", "kind": "MESSAGE", "arguments": [],
       "words": {"en": "Convene the first-use committee from the offered request and complete the goal after its floor closes.", "zh-CN": "请使用答复中的请求召开初次使用的委员会，待讨论结束后再完成目标。"}

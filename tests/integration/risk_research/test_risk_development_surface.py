@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import ast
 from datetime import timedelta
+from importlib.util import resolve_name
 from pathlib import Path
 
 import duckdb
@@ -382,11 +383,16 @@ def _reachable_modules(root: str) -> set[str]:
 
 def _imported_modules(root: Path) -> tuple[tuple[str, str], ...]:
     found: list[tuple[str, str]] = []
-    for path in sorted(root.rglob("*.py")):
+    paths = (root,) if root.is_file() else sorted(root.rglob("*.py"))
+    for path in paths:
+        package = ".".join(path.relative_to(PLAYPEN_ROOT / "src").parent.parts)
         tree = ast.parse(path.read_text(encoding="utf-8"))
         for node in ast.walk(tree):
-            if isinstance(node, ast.ImportFrom) and node.module and node.level == 0:
-                found.append((f"{path.name}:{node.lineno}", node.module))
+            if isinstance(node, ast.ImportFrom):
+                where = f"{path.name}:{node.lineno}"
+                module = resolve_name("." * node.level + (node.module or ""), package)
+                found.append((where, module))
+                found.extend((where, f"{module}.{alias.name}") for alias in node.names)
             elif isinstance(node, ast.Import):
                 found.extend((f"{path.name}:{node.lineno}", alias.name) for alias in node.names)
     return tuple(found)
@@ -433,7 +439,11 @@ def test_the_development_writer_names_no_estimator_implementation() -> None:
     }
     source = (RISK_ROOT / "experiments" / "development.py").read_text(encoding="utf-8")
 
-    assert "alphalattice.investment.risk_research.estimators.covariance" not in imported
+    implementations = {"covariance", "diagonal", "fast_slow"}
+    forbidden = {
+        f"alphalattice.investment.risk_research.estimators.{name}" for name in implementations
+    }
+    assert imported.isdisjoint(forbidden), imported & forbidden
     for name in ("CovarianceRecipe", "COVARIANCE_", "numerical_environment_hash()"):
         assert name not in source, name
 

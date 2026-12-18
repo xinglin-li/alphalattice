@@ -20,6 +20,7 @@ from uuid import uuid4
 
 import pytest
 
+from alphalattice.capabilities.domain_contracts.adapter_families import product_entry_points
 from alphalattice.capabilities.knowledge import model_store
 from alphalattice.interface.local_application import (
     native_bridge,
@@ -953,10 +954,11 @@ def test_host_readiness_checks_dependencies_against_bound_host(tmp_path, monkeyp
     monkeypatch.setattr(shutil, "which", which)
     distribution = SimpleNamespace(
         version="0" if missing == "installed_leg" else "1.2.3",
+        entry_points=product_entry_points(),
         read_text=lambda _: json.dumps({"url": tmp_path.as_uri()}),
     )
     monkeypatch.setattr(importlib.metadata, "distribution", lambda _: distribution)
-    monkeypatch.setattr(retrieval_environment, "load", lambda: missing != "retrieval_runtime")
+    monkeypatch.setattr(retrieval_environment, "available", lambda: missing != "retrieval_runtime")
     monkeypatch.setattr(model_store, "default_store_root", lambda: tmp_path / "packs")
 
     def installed_pack(store, pack):
