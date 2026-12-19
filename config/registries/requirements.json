@@ -2084,7 +2084,13 @@
       "layer": "integration",
       "lower_layer": "It reads a maintenance cycle that a real Host's data update Task cancelled or resumed over a qualified workspace, which no unit of one function holds.",
       "seconds": 60,
-      "exception": {"kinds": ["over_budget"], "why": "Its shared resumed seed runs a full data update Task after a cancel, measured at 15.5 s quiet and 24.3 s loaded beside a 7 s Host start.", "decided": "2026-12-18: registered large and nightly_only with its two siblings, which restore the same seed."}
+      "exception": {
+        "kinds": [
+          "over_budget"
+        ],
+        "why": "Its shared resumed seed runs a full data update Task after a cancel, measured at 15.5 s quiet and 24.3 s loaded beside a 7 s Host start.",
+        "decided": "2026-12-18: registered large and nightly_only with its two siblings, which restore the same seed."
+      }
     },
     "data_platform.a_decision_rule_bounds_cases_and_listing_share_apart": {
       "description": "The data-decision rule caps its grouped case count and its share of distinct listings by separate bounds.",
@@ -2098,7 +2104,13 @@
       "layer": "integration",
       "lower_layer": "It reads a maintenance cycle that a real Host's data update Task cancelled or resumed over a qualified workspace, which no unit of one function holds.",
       "seconds": 60,
-      "exception": {"kinds": ["over_budget"], "why": "Its shared resumed seed runs a full data update Task after a cancel, measured at 15.5 s quiet and 24.3 s loaded beside a 7 s Host start.", "decided": "2026-12-18: registered large and nightly_only with its two siblings, which restore the same seed."}
+      "exception": {
+        "kinds": [
+          "over_budget"
+        ],
+        "why": "Its shared resumed seed runs a full data update Task after a cancel, measured at 15.5 s quiet and 24.3 s loaded beside a 7 s Host start.",
+        "decided": "2026-12-18: registered large and nightly_only with its two siblings, which restore the same seed."
+      }
     },
     "data_platform.a_research_updates_audit_stop_resumes_by_its_own_run": {
       "description": "If a research update stopped for a full-history audit after binding its own universe were not found, confirmed and resumed as the same Task, its Daily would never complete.",
@@ -2142,7 +2154,13 @@
       "layer": "integration",
       "lower_layer": "It reads a maintenance cycle that a real Host's data update Task cancelled or resumed over a qualified workspace, which no unit of one function holds.",
       "seconds": 60,
-      "exception": {"kinds": ["over_budget"], "why": "Its shared resumed seed runs a full data update Task after a cancel, measured at 15.5 s quiet and 24.3 s loaded beside a 7 s Host start.", "decided": "2026-12-18: registered large and nightly_only with its two siblings, which restore the same seed."}
+      "exception": {
+        "kinds": [
+          "over_budget"
+        ],
+        "why": "Its shared resumed seed runs a full data update Task after a cancel, measured at 15.5 s quiet and 24.3 s loaded beside a 7 s Host start.",
+        "decided": "2026-12-18: registered large and nightly_only with its two siblings, which restore the same seed."
+      }
     },
     "domain_contracts.a_declared_record_is_validated_once": {
       "description": "If a record declared validated were validated again from its dump, every snapshot would be validated twice; a changed or invalid value is still refused.",
@@ -3194,6 +3212,12 @@
     },
     "local_application.a_recall_query_and_limit_are_bounded_before_a_model_runs": {
       "description": "If a recall's empty, over-long or out-of-range query or limit reached a model, the model would embed or rank an unbounded request before the Host named the error.",
+      "owner": "alphalattice.interface.local_application",
+      "layer": "unit",
+      "seconds": 1
+    },
+    "local_application.a_reflection_tool_takes_one_read_selector": {
+      "description": "The reflection tool is declared read-only and takes exactly one Goal, road or Task selector.",
       "owner": "alphalattice.interface.local_application",
       "layer": "unit",
       "seconds": 1

@@ -128,6 +128,7 @@ class PortfolioResearchOperations(
         agent_execution: AgentExecutionBinding | None,
         direct_person: bool = False,
     ) -> dict[str, object]:
+        reflection = request.operation == "REFLECTION_READ"
         if caller == "SERVICE_AUTOMATION":
             from .research_update_automation import (  # lazy: automation request
                 require_service_operation,
@@ -135,7 +136,8 @@ class PortfolioResearchOperations(
 
             require_service_operation(request.operation, caller)
         if (
-            request.operation in self.door.operations
+            not reflection
+            and request.operation in self.door.operations
             and not client_operation(request.operation)
             and (refusal := self._prepare_operation(request)) is not None
         ):

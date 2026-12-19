@@ -39,6 +39,8 @@ class QuestionScope:
     advice_coverage_complete: bool = False
     result_ref: TerminalResultRef | None = None
     recovery_offers: tuple[ObservedRecovery, ...] = ()
+    locator: Literal["goal", "road", "task"] | None = None
+    lead_vendor: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -205,6 +207,8 @@ class QuestionRows:
     facts: tuple[LedgerFact, ...]
     truncated: bool
     input_bytes: int = 0
+    opening_id: str | None = None
+    terminal_id: str | None = None
 
 
 def collect_question_rows(rows: Iterable[Sequence[Any]]) -> QuestionRows:
@@ -220,16 +224,17 @@ def collect_question_rows(rows: Iterable[Sequence[Any]]) -> QuestionRows:
     for row in chain((first,), source):
         if row[3] is None:
             continue
-        size = len(_encode({"row": list(row[3:])}))
+        body = row[3:11]
+        size = len(_encode({"row": list(body)}))
         if len(facts) == MAXIMUM_QUESTION_ROWS or byte_count + size > MAXIMUM_QUESTION_INPUT_BYTES:
             truncated = True
             break
         byte_count += size
-        ordinal, evidence, kind, phase, at, began, subject, fields = row[3:]
+        ordinal, evidence, kind, phase, at, began, subject, fields = body
         facts.append(
             LedgerFact(ordinal, evidence, kind, phase, at, began, subject, json.loads(fields))
         )
-    return QuestionRows(started, ended, epoch, tuple(facts), truncated, byte_count)
+    return QuestionRows(started, ended, epoch, tuple(facts), truncated, byte_count, *first[11:13])
 
 
 def _symbol(value: object, default: str = "unclassified") -> str:
@@ -278,12 +283,15 @@ def _task_intervals(facts: Sequence[LedgerFact]) -> list[TimedFact]:
     return stages
 
 
-def _lead(fact: LedgerFact, session: str | None) -> bool:
-    return session is not None and fact.fields.get("session") == session
+def _lead(fact: LedgerFact, scope: QuestionScope) -> bool:
+    return scope.lead_session is not None and (
+        fact.fields.get("session") == scope.lead_session
+        and (scope.lead_vendor is None or fact.fields.get("vendor") == scope.lead_vendor)
+    )
 
 
 def _timed(
-    facts: Sequence[LedgerFact], lead_session: str | None
+    facts: Sequence[LedgerFact], scope: QuestionScope
 ) -> tuple[list[TimedFact], list[TimedFact], list[dict[str, Any]]]:
     """Keep measured work, lead intervals and requests still in flight at the watermark."""
     stages = _task_intervals(facts)
@@ -291,7 +299,7 @@ def _timed(
     unfinished: dict[str, dict[str, Any]] = {}
     for fact in facts:
         fields = fact.fields
-        lead = _lead(fact, lead_session)
+        lead = _lead(fact, scope)
         if fact.began is None:
             if fact.kind == telemetry.SPAN_PRODUCT_OPERATION and fields.get("unfinished"):
                 key = "host:" + _symbol(fields.get("operation"))
@@ -431,7 +439,7 @@ def _operations(
             else (
                 "lead"
                 if fields.get("caller") in ("INSTALLED_AGENT", "EXTERNAL_AUTOMATION")
-                and _lead(fact, scope.lead_session)
+                and _lead(fact, scope)
                 else "specialist"
                 if fields.get("role")
                 else UNATTRIBUTED
@@ -539,7 +547,7 @@ def project_question(scope: QuestionScope, rows: QuestionRows) -> bytes:
     coverage_complete = not rows.truncated and not any(
         fact.fields.get("in_text") for fact in rows.facts
     )
-    stages, spans, unfinished = _timed(facts, scope.lead_session)
+    stages, spans, unfinished = _timed(facts, scope)
     critical = _path(rows, spans)
     causes, refusals, repeats, actors = _operations(
         scope, facts, complete=coverage_complete and scope.advice_coverage_complete
@@ -571,8 +579,8 @@ def project_question(scope: QuestionScope, rows: QuestionRows) -> bytes:
             "kind": scope.kind,
             "id": scope.question_id,
             "outcome": scope.outcome,
-            "opening": scope.opening_id,
-            "terminal": scope.terminal_id,
+            "opening": rows.opening_id or scope.opening_id,
+            "terminal": rows.terminal_id or scope.terminal_id,
             "result_ref": asdict(scope.result_ref) if scope.result_ref is not None else None,
             "epoch": rows.epoch,
         },
@@ -601,7 +609,8 @@ def project_question(scope: QuestionScope, rows: QuestionRows) -> bytes:
             else "UNAVAILABLE",
             "aggregation": "NOT_COMBINED",
         },
-        "result": result | {"evidence": scope.terminal_id if scope.result else None},
+        "result": result
+        | {"evidence": (rows.terminal_id or scope.terminal_id) if scope.result else None},
     }
     return bounded_digest(
         mandatory,

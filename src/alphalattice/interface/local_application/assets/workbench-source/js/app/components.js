@@ -2038,6 +2038,7 @@ const CODE_WORDS = {
   PORTFOLIO_UPDATE_PLAN: "Portfolio update PLAN",
   PORTFOLIO_UPDATE_READBACK: "Read Portfolio update",
   PORTFOLIO_UPDATE_RUN: "Portfolio update RUN",
+  REFLECTION_READ: "observation.reflection_read",
   RESEARCH_HISTORY: "Research history",
   EXPERIENCE_READ: "experience.label.trials",
   EXPERIENCE_CLASS: "experience.label.class",

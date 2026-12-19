@@ -18,7 +18,7 @@ from collections.abc import Callable, Iterator, Mapping
 from contextlib import AbstractContextManager
 from datetime import UTC, datetime, timedelta
 from itertools import chain
-from typing import Any, Final, Literal, Protocol
+from typing import TYPE_CHECKING, Any, Final, Literal, Protocol
 
 from alphalattice.capabilities.domain_contracts import telemetry_names as telemetry
 
@@ -28,13 +28,9 @@ from .contracts import (
     ObservationReadPage,
     ObservationRecord,
 )
-from .question_digest import (
-    MAXIMUM_QUESTION_ROWS,
-    QuestionRows,
-    QuestionScope,
-    collect_question_rows,
-    project_question,
-)
+
+if TYPE_CHECKING:
+    from .question_digest import QuestionRows, QuestionScope
 
 MAXIMUM_READ_PAGE: Final = 500
 """The most observations one read returns."""
@@ -116,21 +112,81 @@ _QUESTION_KINDS = ", ".join(
     )
 )
 
+_CLOSED_ANCHOR = """
+CASE ?9
+    WHEN 'goal' THEN (SELECT event_id FROM event
+        WHERE workspace_id = ?7 AND type = 'product.operation'
+          AND json_extract(attrs, '$.subject.goal_id') = ?2
+          AND json_extract(attrs, '$.subject.goal_hash') = ?10
+          AND json_extract(attrs, '$.operation') IN ('GOAL_SUBMIT', 'GOAL_ABANDON')
+          AND phase = 'completed' AND json_extract(attrs, '$.status') IN ('GOAL_SAVED', 'COMPLETE')
+        ORDER BY seq LIMIT 1)
+    WHEN 'road' THEN (SELECT event_id FROM event
+        WHERE workspace_id = ?7 AND type = 'road.ended'
+          AND subject_kind = 'road' AND subject_id = ?2 ORDER BY seq DESC LIMIT 1)
+    WHEN 'task' THEN CASE ?11
+        WHEN 'SUCCEEDED' THEN (SELECT event_id FROM event
+            WHERE workspace_id = ?7 AND type = 'artifact.verified'
+              AND subject_kind = 'artifact' AND subject_id = ?10
+              AND json_extract(attrs, '$.observation.task_id') = ?2
+              AND json_extract(attrs, '$.artifact_kind') = 'PortfolioReviewPublication'
+              AND json_extract(attrs, '$.result_ref_hash') = ?10
+              AND json_extract(attrs, '$.availability') = 'AVAILABLE'
+            ORDER BY seq LIMIT 1)
+        ELSE (SELECT event_id FROM event WHERE seq = (
+            SELECT MIN(terminal_seq) FROM (
+                SELECT (SELECT seq FROM event
+                    WHERE workspace_id = ?7 AND type = 'task.transition'
+                      AND subject_kind = 'task' AND subject_id = ?2
+                      AND json_extract(attrs, '$.disposition') = 'COMMAND_RETURNED'
+                      AND json_extract(attrs, '$.task_lifecycle') = 'CANCELLED'
+                    ORDER BY seq LIMIT 1) AS terminal_seq
+                UNION ALL
+                SELECT (SELECT seq FROM event
+                    WHERE workspace_id = ?7 AND type = 'product.operation'
+                      AND json_extract(attrs, '$.task_id') = ?2
+                      AND json_extract(attrs, '$.operation') = 'CANCEL'
+                      AND phase = 'completed'
+                      AND json_extract(attrs, '$.task_lifecycle') = 'CANCELLED'
+                      AND json_extract(attrs, '$.status') IS NOT 'REFUSED'
+                    ORDER BY seq LIMIT 1)
+            )))
+    END
+END
+"""
+_OPEN_ANCHOR = """
+CASE ?9
+    WHEN 'goal' THEN (SELECT event_id FROM event
+        WHERE workspace_id = ?7 AND type = 'product.operation'
+          AND json_extract(attrs, '$.subject.goal_id') = ?2 ORDER BY seq LIMIT 1)
+    WHEN 'road' THEN (SELECT event_id FROM event
+        WHERE workspace_id = ?7 AND type = 'road.approved'
+          AND subject_kind = 'road' AND subject_id = ?2 ORDER BY seq LIMIT 1)
+    WHEN 'task' THEN (SELECT event_id FROM event
+        WHERE workspace_id = ?7 AND type = 'product.operation'
+          AND json_extract(attrs, '$.task_id') = ?2 ORDER BY seq LIMIT 1)
+END
+"""
+
 _QUESTION_ROWS = f"""
 WITH anchors AS (
     SELECT opened.workspace_id, opened.seq AS opening, closed.seq AS terminal,
+           opened.event_id AS opening_id, closed.event_id AS terminal_id,
            opened.occurred_us AS start_us, closed.occurred_us AS end_us,
            (SELECT event_id FROM event ORDER BY seq LIMIT 1) AS epoch
     FROM event AS opened
-    JOIN event AS closed ON closed.event_id = ?5 AND closed.workspace_id = opened.workspace_id
-    WHERE opened.event_id = ?6 AND opened.workspace_id = ?7
+    JOIN event AS closed ON closed.event_id = COALESCE(?5, ({_CLOSED_ANCHOR}))
+        AND closed.workspace_id = opened.workspace_id
+    WHERE opened.event_id = COALESCE(?6, ({_OPEN_ANCHOR})) AND opened.workspace_id = ?7
       AND closed.seq > opened.seq AND closed.occurred_us >= opened.occurred_us
       AND ?2 IN (opened.subject_id, json_extract(opened.attrs, '$.subject.goal_id'),
           json_extract(opened.attrs, '$.subject.road_id'),
-          json_extract(opened.attrs, '$.subject.task_id'),
+          json_extract(opened.attrs, '$.task_id'), json_extract(opened.attrs, '$.subject.task_id'),
           json_extract(opened.attrs, '$.subject.update_task_id'))
       AND ?2 IN (closed.subject_id, json_extract(closed.attrs, '$.subject.goal_id'),
           json_extract(closed.attrs, '$.subject.road_id'),
+          json_extract(closed.attrs, '$.task_id'),
+          json_extract(closed.attrs, '$.observation.task_id'),
           json_extract(closed.attrs, '$.subject.task_id'),
           json_extract(closed.attrs, '$.subject.update_task_id'))
 )
@@ -177,20 +233,22 @@ SELECT anchors.start_us, anchors.end_us, anchors.epoch,
            'cache_read_tokens', json_extract(e.attrs, '$."gen_ai.usage.cache_read.input_tokens"'),
            'cache_write_tokens',
                json_extract(e.attrs, '$."gen_ai.usage.cache_creation.input_tokens"')
-       )
+       ), anchors.opening_id, anchors.terminal_id
 FROM anchors
 LEFT JOIN event AS e INDEXED BY event_workspace
-  ON e.workspace_id = anchors.workspace_id AND e.seq > anchors.opening AND e.seq <= anchors.terminal
+  ON e.workspace_id = anchors.workspace_id
+ AND e.seq >= anchors.opening + (?9 IS NULL) AND e.seq <= anchors.terminal
  AND e.type IN ({_QUESTION_KINDS})
  AND (e.type NOT IN ('{telemetry.SPAN_PRODUCT_OPERATION}', '{telemetry.SPAN_CLI_CALL}')
       OR e.phase IS NOT NULL)
  AND (e.type <> '{telemetry.EVENT_AGENT_ACTIVITY}'
       OR json_extract(e.attrs, '$.event_kind') = 'NATIVE_AGENT_USAGE')
  AND (?3 IS NULL OR COALESCE({_QUESTION_GOAL}, ?3) = ?3)
- AND (?1 <> 'DAILY' OR COALESCE({_QUESTION_ROAD}, ?2) = ?2)
+ AND ((?1 <> 'DAILY' AND COALESCE(?9, '') <> 'road')
+      OR COALESCE({_QUESTION_ROAD}, ?2) = ?2)
  AND (
      (?1 IN ('GOAL', 'FIRST_USE') AND {_QUESTION_GOAL} = ?2)
-     OR (?1 = 'DAILY' AND {_QUESTION_ROAD} = ?2)
+     OR ((?1 = 'DAILY' OR ?9 = 'road') AND {_QUESTION_ROAD} = ?2)
      OR (?1 = 'REVIEW' AND {_QUESTION_TASK} = ?2)
      OR {_QUESTION_TASK} IN (SELECT value FROM json_each(?4))
  )
@@ -287,13 +345,20 @@ class LogObservations:
         if scope.outcome == "OPEN":
             raise ValueError("observation.question_open")
         opening, terminal = scope.opening_id, scope.terminal_id
-        if opening is None or terminal is None:
+        if scope.locator is None and (opening is None or terminal is None):
             raise ValueError("observation.question_trace_unavailable")
         if any(
             OBSERVATION_ID.fullmatch(handle) is None
             for handle in (scope.question_id, opening, terminal)
+            if handle is not None
         ):
             raise ValueError("observation.question_scope_invalid")
+
+        from .question_digest import (  # lazy: closed question projection only
+            MAXIMUM_QUESTION_ROWS,
+            collect_question_rows,
+            project_question,
+        )
 
         def read() -> QuestionRows:
             with self._log.read_pages(
@@ -307,12 +372,21 @@ class LogObservations:
                     opening,
                     self._workspace,
                     MAXIMUM_QUESTION_ROWS + 1,
+                    scope.locator,
+                    scope.result_ref.reference if scope.result_ref is not None else None,
+                    "SUCCEEDED" if scope.outcome == "COMPLETE" else "CANCELLED",
                 ),
                 page_size=MAXIMUM_READ_PAGE,
             ) as pages:
                 return collect_question_rows(chain.from_iterable(pages))
 
-        return project_question(scope, _guarded(read))
+        try:
+            rows = _guarded(read)
+        except ValueError as error:
+            if scope.locator is not None and str(error) == "observation.question_scope_invalid":
+                raise ValueError("observation.question_trace_unavailable") from error
+            raise
+        return project_question(scope, rows)
 
     def observations_after(
         self, cursor: ObservationReadCursor | None, *, limit: int

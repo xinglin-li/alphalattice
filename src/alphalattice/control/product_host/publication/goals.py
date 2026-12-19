@@ -331,6 +331,7 @@ class GoalStore:
             goal_id = UUID(json.loads(path.read_bytes())["goal_id"])
         except (KeyError, ValueError, OSError) as error:
             raise ValueError("goal.session_binding_invalid") from error
+
         head = self.head(goal_id)
         return head if head is not None and head.state == "OPEN" else None
 

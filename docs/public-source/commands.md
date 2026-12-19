@@ -161,6 +161,12 @@ Shows what stopped a Task, what stays verified and what recovery its owner permi
 
 - Required `<task>`.
 
+### reflection read
+
+Reads the recorded digest of one closed question.
+
+- Supply one set of arguments (`--goal`) or (`--road-id`) or (`--task`).
+
 ### road cancel
 
 Ends a road CANCELLED and asks its running step's Task to stop at its safe point; finished steps stay for a later road.

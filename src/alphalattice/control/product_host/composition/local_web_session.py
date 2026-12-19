@@ -2046,7 +2046,8 @@ def build_local_web_application(
 
     def recorded_operation(request: PortfolioResearchOperationRequest) -> dict[str, object]:
         answer = operations.execute(request, caller="EXTERNAL_AUTOMATION")
-        references.record(answer)
+        if request.operation != "REFLECTION_READ":
+            references.record(answer)
         return answer
 
     @web.route(

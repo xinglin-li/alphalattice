@@ -20,6 +20,7 @@ from alphalattice.control.product_host.composition.review_updates import (
 )
 from alphalattice.control.task_control.contracts import (
     TaskLifecycle,
+    TaskRecord,
     TaskSafeProjection,
 )
 from alphalattice.control.workspace_runtime.content_store import (
@@ -105,6 +106,33 @@ class PortfolioOperationsResults(_PortfolioOperationsCore):
             "failure_code": code,
         }
 
+    def review_artifact_reference(self, task: TaskRecord) -> ArtifactReference | None:
+        """Open the publication belonging to this review Task's sealed input."""
+        if self._review is None:
+            return None
+        view = self._review.review_publications.find_for_review_key(task.input.input_hash)
+        if view is None:
+            return None
+        return ArtifactReference(
+            _PUBLISHED_ARTIFACTS[_REVIEW_TASK_KIND], view.publication.publication_hash
+        )
+
+    def recorded_review_artifact_reference(self, task: TaskRecord) -> ArtifactReference | None:
+        """Open this completed Task's recorded publication for historical readback."""
+        if self.review_artifacts is None:
+            return None
+        from ....oversight.chief_risk_officer.publication.portfolio_review import (  # lazy: on use
+            PortfolioReviewPublicationService,
+        )
+
+        publications = PortfolioReviewPublicationService(self.review_artifacts)
+        publication = publications.recorded_for_review_key(task.input.input_hash)
+        if publication is None:
+            return None
+        return ArtifactReference(
+            _PUBLISHED_ARTIFACTS[_REVIEW_TASK_KIND], publication.publication_hash
+        )
+
     def artifact_reference(self, command_kind: str, task_id: UUID) -> ArtifactReference | None:
         """Open the owner's published result for a returned command, if it has one.
 
@@ -133,10 +161,7 @@ class PortfolioOperationsResults(_PortfolioOperationsCore):
             if self._review is None:
                 return None
             task = self.workspace_session.task_control_registry.task(task_id)
-            view = self._review.review_publications.find_for_review_key(task.input.input_hash)
-            if view is None:
-                return None
-            return ArtifactReference(published, view.publication.publication_hash)
+            return self.review_artifact_reference(task)
         if command_kind == PORTFOLIO_RUN_COMMAND:
             if self.service is None or self.application is None:
                 return None

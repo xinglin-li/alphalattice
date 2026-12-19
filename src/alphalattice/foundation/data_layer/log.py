@@ -216,6 +216,15 @@ class HostLog:
                     "it from its last backup",
                     code="data_layer.chain_broken",
                 )
+            # Index existing observation references before the Host serves read requests.
+            con.executescript("""
+                CREATE INDEX IF NOT EXISTS event_reflection_goal
+                ON event(workspace_id, json_extract(attrs, '$.subject.goal_id'), seq)
+                WHERE type = 'product.operation';
+                CREATE INDEX IF NOT EXISTS event_reflection_task
+                ON event(workspace_id, json_extract(attrs, '$.task_id'), seq)
+                WHERE type = 'product.operation';
+                """)
         except BaseException:
             try:
                 if con is not None:

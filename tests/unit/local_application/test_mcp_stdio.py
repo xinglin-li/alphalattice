@@ -26,6 +26,22 @@ _ISSUE = {
 _PREPARATION_TASK = str(UUID(int=1, version=4))
 
 
+@pytest.mark.proves("local_application.a_reflection_tool_takes_one_read_selector")
+def test_the_reflection_tool_takes_one_read_selector() -> None:
+    """Each question selector is sufficient, and no request can name two."""
+    key = str(UUID(int=1))
+    assert mcp_stdio._ANNOTATIONS["reflection_read"].read_only_hint is True
+    for field in ("goal_id", "road_id", "task_id"):
+        assert tool_request("reflection_read", {field: key}) == {
+            "operation": "REFLECTION_READ",
+            field: key,
+        }
+    for invalid in ({}, {"goal_id": key, "road_id": key}, {"task_id": key, "subscribe": True}):
+        with pytest.raises(MCPError) as refused:
+            tool_request("reflection_read", invalid)
+        assert refused.value.error.code == -32602
+
+
 @pytest.mark.proves("local_application.mcp_tools_bind_only_declared_read_fields")
 @pytest.mark.parametrize(
     ("name", "arguments", "expected"),

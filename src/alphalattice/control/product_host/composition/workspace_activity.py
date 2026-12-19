@@ -44,7 +44,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from threading import Lock
 from time import perf_counter
-from typing import Any, Final, cast
+from typing import TYPE_CHECKING, Any, Final, cast
 from uuid import UUID, uuid4
 
 from pydantic_core import to_jsonable_python
@@ -144,6 +144,9 @@ from alphalattice.interface.local_application.questions import asked_questions, 
 from alphalattice.kernel.clock import clock_metadata, utc_now
 from alphalattice.kernel.execution import ThreadWork, execution_port
 from alphalattice.protocols.plugin_contract.agent_host import WakeStatus
+
+if TYPE_CHECKING:
+    from alphalattice.control.observation_runtime.question_digest import QuestionScope
 
 """Under `<workspace>/runtime`, the same store the Desk publishers use."""
 
@@ -308,6 +311,7 @@ class WorkspaceActivity:
             operations.goals.profile = lambda goal: self.goal_profile(
                 goal, operations.heartbeats.runtime_paths
             )
+            operations.read_question_digest = self.question_digest
             operations.request_offered = self._wake_changed
         dispatcher.on_command_returned = self.command_returned
         drive = registry.started
@@ -960,6 +964,12 @@ class WorkspaceActivity:
                 "elapsed_ms": int((perf_counter() - started) * 1000),
             },
         }
+
+    def question_digest(self, scope: QuestionScope) -> bytes:
+        """Read one closed question without recording a new observation."""
+        if self._reads is None:
+            raise ValueError("observation.question_trace_unavailable")
+        return self._reads.question_digest(scope)
 
     def _profile_rows(self, goal: Goal) -> tuple[list[Any], list[Any], int, list[Any]]:
         ledger, head = self._reads, 0

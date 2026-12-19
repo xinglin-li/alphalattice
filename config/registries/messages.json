@@ -2,6 +2,42 @@
   "schema": "alphalattice.message-catalog",
   "version": 1,
   "entries": {
+    "observation.question_open": {
+      "owner": "alphalattice.control.observation_runtime",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "The question is still open or can be resumed. Reflect after it closes.",
+        "zh-CN": "该问题仍未结束，或可以继续处理。请在结束后再回顾。"
+      }
+    },
+    "observation.reflection_read": {
+      "owner": "alphalattice.control.observation_runtime",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "Read question reflection",
+        "zh-CN": "读取问题复盘"
+      }
+    },
+    "observation.question_scope_invalid": {
+      "owner": "alphalattice.control.observation_runtime",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "Choose a Goal, road, or review Task ID from an answer in this workspace.",
+        "zh-CN": "请从此工作区的答复中选择一个目标、流程或评审任务 ID。"
+      }
+    },
+    "observation.question_trace_unavailable": {
+      "owner": "alphalattice.control.observation_runtime",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "The Host has no readable trace for that closed question. Use its recorded result.",
+        "zh-CN": "宿主没有该已结束问题的可读轨迹。请查看已记录的结果。"
+      }
+    },
     "agent_bundle.analyst_part_corrections_spent": {
       "owner": "alphalattice.control.product_host",
       "kind": "MESSAGE",

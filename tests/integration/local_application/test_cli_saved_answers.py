@@ -827,6 +827,23 @@ def test_every_read_reads_its_whole_selection_again_from_its_answer() -> None:
     for operation in sorted(table["reads"]):
         fields = table["fields"][operation]
         allowed = frozenset(fields["allowed"])
+        if operation == "REFLECTION_READ":
+            for (selector,) in table["alternatives"][operation]:
+                request = {"operation": operation, selector: str(uuid4())}
+                body = {"status": "REFLECTION_READ", "goal_id": str(uuid4())}
+                saved = named_read(request, body)
+                assert client.continued(operation, saved, {}, allowed) == request
+                with pytest.raises(
+                    client.LocalResearchClientError, match="bound_reference_override"
+                ):
+                    client.continued(operation, saved, {selector: str(uuid4())}, allowed)
+            bare = named_read({"operation": operation}, {"status": "REFLECTION_READ"})
+            with pytest.raises(
+                client.LocalResearchClientError, match=r"observation\.question_scope_invalid"
+            ):
+                client.continued(operation, bare, {}, allowed)
+            defaults_checked += 1
+            continue
         targets = {name: str(uuid4()) for name in ("task_id", "goal_id") if name in allowed}
         named = {
             name: (str(uuid4()) if name.endswith("_id") else "a" * 64)

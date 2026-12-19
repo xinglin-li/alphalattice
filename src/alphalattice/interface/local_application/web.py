@@ -776,8 +776,10 @@ class LocalWebApplication:
         wake_fields: dict[str, object] = {}
         try:
             who = admitted.provenance
+            reflection_read = operation == "REFLECTION_READ"
             if (
-                self.wake_delivery is not None
+                not reflection_read
+                and self.wake_delivery is not None
                 and who is not None
                 and who.vendor == "codex"
                 and who.session is not None
@@ -790,16 +792,31 @@ class LocalWebApplication:
             writes = route.mutates and not route.admits_read(operation, command_table()["reads"])
             if self.admission is not None and route.workspace_admission:
                 action = partial(self.admission, action, writes)
-            if admitted.call is not None and route.traced and not route.otlp:
+            if (
+                not reflection_read
+                and admitted.call is not None
+                and route.traced
+                and not route.otlp
+            ):
                 record(admitted.call, admitted.provenance)
-            traced = route.traced and not route.otlp and (route.external_client or writes)
+            traced = (
+                not reflection_read
+                and route.traced
+                and not route.otlp
+                and (route.external_client or writes)
+            )
             with _step(route, operation, admitted, traced=traced):
                 answer = with_binding_notice(action())
-                if not route.otlp and route.path not in {
-                    CALL_PATH,
-                    WORKBENCH_LINK_PATH,
-                    "/api/client/session/event",
-                }:
+                if (
+                    not reflection_read
+                    and not route.otlp
+                    and route.path
+                    not in {
+                        CALL_PATH,
+                        WORKBENCH_LINK_PATH,
+                        "/api/client/session/event",
+                    }
+                ):
                     answer = self._offer_workbench(answer, admitted.provenance, operation=operation)
         except LocalWebError as error:
             return self._refuse(

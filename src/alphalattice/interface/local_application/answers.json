@@ -332,6 +332,22 @@
    }
   ]
  },
+ "REFLECTION_READ": {
+  "fields": [
+   {
+    "name": "status",
+    "kind": "string",
+    "required": true,
+    "meaning": "REFLECTION_READ for one closed question."
+   },
+   {
+    "name": "digest",
+    "kind": "object",
+    "required": true,
+    "meaning": "The bounded, versioned observation digest and its coverage."
+   }
+  ]
+ },
  "GOAL_NARRATIVE": {
   "fields": [
    {

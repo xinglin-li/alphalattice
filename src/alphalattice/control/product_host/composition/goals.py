@@ -72,6 +72,7 @@ from alphalattice.interface.local_application.cli_contract import (
     REQUEST_PROVENANCE,
     RequestProvenance,
     join,
+    reflection_offer,
     refusal_words,
     shell,
     worded,
@@ -2444,7 +2445,7 @@ class GoalApplication:
             "export": {"operation": "GOAL_EXPORT", "goal_hash": goal.goal_hash},
         }
         if goal.state != "OPEN":
-            return base
+            return {**base, **reflection_offer("goal_id", identity["goal_id"])}
         base["take"] = {"operation": "GOAL_TAKE", **identity}
         # First use keeps the person's sentence and offers submission from its verified read.
         if goal.declaration.kind == "FIRST_USE":

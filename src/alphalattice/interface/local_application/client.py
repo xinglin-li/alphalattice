@@ -1139,6 +1139,15 @@ def continued(
     # answer offers for the same operation (a revision read again as the latest);
     # `--action` chooses a next request by name.
     again = isinstance(kept, dict) and kept.get("operation") == operation
+    if operation == "REFLECTION_READ" and isinstance(kept, dict) and again:
+        saved_fields = {name for name in allowed & kept.keys() if kept[name] is not None}
+        if len(saved_fields) != 1:
+            raise LocalResearchClientError("observation.question_scope_invalid")
+        selector = next(iter(saved_fields))
+        competing = sorted((allowed & given.keys()) - saved_fields)
+        if competing:
+            raise LocalResearchClientError("local_client.bound_reference_override:" + competing[0])
+        return _request_fields({"operation": operation, selector: kept[selector]}, given)
     matches = [
         request
         for request in offered.values()
@@ -5247,7 +5256,8 @@ def run(
         replaced_output = output_replacement(output, line=getattr(args, "command_line", ()))
         attach = (
             LocalResearchClient
-            if (document.get("operation") or getattr(args, "operation", None)) == "HOST_STOP"
+            if (document.get("operation") or getattr(args, "operation", None))
+            in {"HOST_STOP", "REFLECTION_READ"}
             else attached
         )
         client = attach(

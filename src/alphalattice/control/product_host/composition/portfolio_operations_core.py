@@ -126,6 +126,7 @@ from alphalattice.kernel.execution import TIMERS, Timers
 from alphalattice.protocols.actor_execution.contracts import AgentExecutionBinding
 
 if TYPE_CHECKING:
+    from alphalattice.control.observation_runtime.question_digest import QuestionScope
     from alphalattice.control.product_host.composition.decision_advancement import (
         DecisionAdvancementApplication,
     )
@@ -216,6 +217,7 @@ class ArtifactReference:
 
 
 _REVIEW_TASK_KIND: Final = "chief_risk_officer.portfolio_review"
+_REFLECTABLE_REVIEW_STATES: Final = frozenset({TaskLifecycle.SUCCEEDED, TaskLifecycle.CANCELLED})
 """The CRO review's publication Task (`portfolio_review_task.TASK_KIND`), read back to its
 publication."""
 _PUBLISHED_ARTIFACTS: dict[str, str] = {
@@ -397,6 +399,8 @@ class _PortfolioOperationsCore:
     activity. Optional: every path below runs identically without one, and an
     observer that raises is counted here and otherwise ignored."""
 
+    read_question_digest: Callable[[QuestionScope], bytes] | None = None
+    """The served observation ledger reader for an owner-bound question."""
     read_native_usage: Callable[[], dict[str, object]] | None = None
     """Reads the bound Sessions' usage now (`NativeUsageReader.read`); None without a Host."""
     stop_host: Callable[[], dict[str, object]] | None = None

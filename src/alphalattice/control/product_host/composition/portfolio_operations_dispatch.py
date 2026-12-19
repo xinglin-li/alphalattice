@@ -138,6 +138,9 @@ class PortfolioOperationsDispatch(_PortfolioOperationsCore):
         agent_execution: AgentExecutionBinding | None = None,
     ) -> dict[str, object]:
         """Run one operation; a keyed answer's one deadline bounds every gate wait it meets."""
+        if request.operation == "REFLECTION_READ":
+            with self.dispatcher.serving_request(resume_writer=False):
+                return self._execute(request, caller=caller, agent_execution=agent_execution)
         if caller == "EXTERNAL_AUTOMATION" and request.operation == "HOST_STOP":
             # Shutdown needs the process and its Activity log, even while its workspace is lent.
             with self.dispatcher.serving_request(resume_writer=False):

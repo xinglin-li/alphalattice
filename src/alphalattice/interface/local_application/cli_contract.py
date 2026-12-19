@@ -1833,7 +1833,7 @@ def client_refusal(code: str) -> ClientRefusal:
     if code == "workspace_backup.generation_before_blake3":
         words = refusal_words(code)
         return ClientRefusal("REFUSED", words["next_action"], words["detail"])
-    if code == HOST_RESIDENT_INVALID:
+    if code in {HOST_RESIDENT_INVALID, "observation.question_scope_invalid"}:
         words = refusal_words(code)
         return ClientRefusal("INVALID_INPUT", words["next_action"], words["detail"])
     for prefix, refusal in _CLIENT_REFUSALS:
@@ -1856,6 +1856,7 @@ READ_OPERATIONS: frozenset[str] = frozenset(
         "GOAL_LIST",
         "GOAL_SHOW",
         "GOAL_NARRATIVE",
+        "REFLECTION_READ",
         "GOAL_PROFILE",
         "GOAL_REFERENCE",
         "GOAL_EXPORT",
@@ -2656,6 +2657,17 @@ def entry(
     if not action and BOUND_WORKSPACE.get() == resolved:
         return (*prefix, *options)
     return (*prefix, "--workspace", str(resolved), *options)
+
+
+# Enable when the successor comparison and proposal routes are available.
+REFLECTION_OFFERS_ENABLED = False
+
+
+def reflection_offer(field: str, value: str) -> dict[str, dict[str, str]]:
+    """Project a filled request from the caller's already-held terminal answer."""
+    if not REFLECTION_OFFERS_ENABLED:
+        return {}
+    return {"reflect": {"operation": "REFLECTION_READ", field: value}}
 
 
 def command(

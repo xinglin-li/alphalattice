@@ -440,6 +440,12 @@ REGISTER: dict[tuple[str, str, str], str] = {
     ): "a command that returned before its Task's turn came is kept and driven again once the "
     "running place is free; a Task in any other state has nothing left for it",
     (
+        "control/product_host/composition/portfolio_operations_core.py",
+        "_REFLECTABLE_REVIEW_STATES",
+        "CANCELLED,SUCCEEDED",
+    ): "A review Task can be read for reflection only once it succeeds or is cancelled. "
+    "A blocked Task can still be resumed.",
+    (
         "control/product_host/composition/research_update_automation.py",
         "_MOVING",
         "CANCEL_REQUESTED,QUEUED,RECOVERY_REQUIRED,RUNNING",

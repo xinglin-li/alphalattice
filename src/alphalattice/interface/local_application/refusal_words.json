@@ -1,4 +1,19 @@
 {
+ "observation.question_open": {
+  "message_id": "observation.question_open",
+  "detail": "observation.question_open",
+  "next_action": "REFLECT_AFTER_THE_QUESTION_CLOSES"
+ },
+ "observation.question_scope_invalid": {
+  "message_id": "observation.question_scope_invalid",
+  "detail": "observation.question_scope_invalid",
+  "next_action": "USE_THE_RECORDED_QUESTION_REFERENCE"
+ },
+ "observation.question_trace_unavailable": {
+  "message_id": "observation.question_trace_unavailable",
+  "detail": "observation.question_trace_unavailable",
+  "next_action": "READ_THE_RECORDED_RESULT"
+ },
  "local_client.first_use_setup_missing": {
   "message_id": "first_use.setup_missing.release_folder",
   "detail": "first_use.setup_missing.release_folder",

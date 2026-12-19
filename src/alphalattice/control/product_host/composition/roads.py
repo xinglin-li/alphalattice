@@ -47,7 +47,11 @@ from alphalattice.foundation.data_layer.chain import canonical
 from alphalattice.foundation.data_layer.history import held
 from alphalattice.foundation.data_layer.log import uuid7
 from alphalattice.foundation.data_layer.project import ROAD_ANSWER_TEXT_VERSION
-from alphalattice.interface.local_application.cli_contract import REQUEST_PROVENANCE, command
+from alphalattice.interface.local_application.cli_contract import (
+    REQUEST_PROVENANCE,
+    command,
+    reflection_offer,
+)
 from alphalattice.interface.local_application.review_evidence import (
     REVIEW_DETAIL,
     analyst_dispatch_invocation,
@@ -1876,6 +1880,8 @@ class Roads:
                 "detail": REFUSED_AT_START_DETAIL,
                 "next_requests": dict(refs.get("next_requests") or {}),
             }
+        if offer := reflection_offer("road_id", state.road_id):
+            answer["next_requests"] = {**answer.get("next_requests", {}), **offer}
         return answer
 
 

@@ -35,6 +35,6 @@ def test_the_hosts_start_imports_no_declared_adapter_module() -> None:
     started = spawn.run(
         [sys.executable, "-c", PROBE, *START], capture_output=True, text=True, check=True
     )
-    assert not adapters & set(json.loads(started.stdout)), sorted(
-        adapters & set(json.loads(started.stdout))
-    )
+    loaded = set(json.loads(started.stdout))
+    assert not adapters & loaded, sorted(adapters & loaded)
+    assert "alphalattice.control.observation_runtime.question_digest" not in loaded

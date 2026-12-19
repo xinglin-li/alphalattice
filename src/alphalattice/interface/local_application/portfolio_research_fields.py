@@ -40,6 +40,7 @@ requirements = {
         frozenset(),
         frozenset({"goal_id", "goal_hash", "goal_seen", "wait_seconds"}),
     ),
+    "REFLECTION_READ": (frozenset(), frozenset({"goal_id", "road_id", "task_id"})),
     "GOAL_REFERENCE": (
         frozenset({"goal_hash", "goal_reference_id"}),
         frozenset({"goal_hash", "goal_reference_id"}),

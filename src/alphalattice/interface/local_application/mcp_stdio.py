@@ -354,6 +354,11 @@ def _request(
                         deadline,
                         progress,
                     )
+                elif document["operation"] == "REFLECTION_READ":
+                    answer = LocalResearchClient(workspace, require_current_build=True).request(
+                        document
+                    )
+                    raw = None  # the bounded digest fits inline and needs no saved-answer resource
                 else:
                     client = attached(workspace)
                     if approval_task_id is not None:
@@ -594,6 +599,7 @@ def tool_request(name: str, arguments: dict[str, Any]) -> dict[str, Any]:
 
 _ANNOTATIONS: Final = {
     "wait_task": types.ToolAnnotations(read_only_hint=True),
+    "reflection_read": types.ToolAnnotations(read_only_hint=True),
     # It starts a loopback Host or reuses one and initializes only an empty workspace: an
     # additive change on this machine alone, which a client may admit without asking.
     "serve_workspace": types.ToolAnnotations(

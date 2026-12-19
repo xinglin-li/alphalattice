@@ -34,6 +34,7 @@ type PortfolioResearchOperation = Literal[
     "GOAL_REVISE",
     "GOAL_SHOW",
     "GOAL_NARRATIVE",
+    "REFLECTION_READ",
     "GOAL_PROFILE",
     "GOAL_REFERENCE",
     "GOAL_ATTACH",
