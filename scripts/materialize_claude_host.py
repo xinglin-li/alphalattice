@@ -416,7 +416,8 @@ SKILL_COMMANDS: tuple[RoleCommand, ...] = (
     RoleCommand(
         f'review continue --dir "{SESSION}/analysts"',
         "Sends the answers sub-agents wrote in the folder but did not submit, then runs the "
-        "road on to its next checkpoint.",
+        "road on to its next checkpoint; when an open road holds the update, it refuses "
+        "`road.update_held` and offers that road's run request.",
         ("--dir",),
     ),
     RoleCommand(
@@ -481,6 +482,12 @@ SKILL_COMMANDS: tuple[RoleCommand, ...] = (
     ),
     _PREVIEW,
     _TASK,
+    RoleCommand(
+        "reflection read --goal <goal>",
+        "The recorded digest of one closed question; `--road-id <road>` or `--task <task>` "
+        "names a road or review instead.",
+        ("--goal",),
+    ),
     _WAIT,
 )
 """The lead's commands in the Skill's `## Commands`: every command its shortest paths use."""

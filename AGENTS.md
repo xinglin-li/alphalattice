@@ -366,8 +366,9 @@ On Claude Code run each in the foreground with `--max-wait 540`, acting on its
 answer. On Codex use the wait above for an active native Goal. Otherwise use
 `--notify codex-queue` and follow the queued read. Never read the road's Tasks
 or wait on activity between checkpoints.
-`review continue --dir "<workspace>/output/<session>/analysts"` sends unsent answers.
-Without `--update` it reviews the whole-support book, when someone asks for that.
+`review continue --dir "<workspace>/output/<session>/analysts"` sends unsent answers;
+on a held update it offers the holding road's step. Without `--update` it reviews
+the whole-support book.
 Once the date's review is published, `research-update show` offers its committee.
 
 ## Convene the committee

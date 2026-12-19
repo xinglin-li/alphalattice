@@ -23,8 +23,9 @@ Read only that material, the user layer and a file a lesson names.
 The lead calls you through the alphalattice-maintenance Skill. Read its SKILL.md whole first:
 it holds the layout, the memory format, the bounds and the cleanup. No release writes the user
 layer, so what you write survives every upgrade, and every session of either host reads it.
-For this release, preserve earlier workspaces, machine data roots and backups for their
-original release. The named earlier-format refusal directs you there. Use a fresh absolute
+From 0.2.14 or 0.2.13, 0.2.15 opens the same data root and workspace in place. From a release
+before 0.2.10, preserve its workspaces, machine data roots and backups for that release (the
+named earlier-format refusal directs you there) and use a fresh absolute
 `ALPHALATTICE_DATA_ROOT` and a new workspace with the new release. A detached Host stops
 when idle by default. The person can opt in to residency with `--resident` for one launch
 or `ALPHALATTICE_HOST_RESIDENT=1` for future launches.

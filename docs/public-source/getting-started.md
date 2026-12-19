@@ -206,9 +206,10 @@ gives the exact consent words, activity disclosure and controls for stopping acc
 
 ## Measured preparation and CPU budget
 
-In the [0.2.3 release run](release-notes.md#023), first use with a Codex lead
-took 7,097.5 seconds (about 118 minutes, including a recorded pause), and the
-largest observed Host memory was 8.66 GB.
+In 0.2.14's measured runs, first use reached the committee's report in 32.7
+minutes with Claude Code and Haiku and 33.8 minutes with Codex and GPT-6 Luna,
+with a peak resident memory of 5.2 GB and 4.9 GB; the
+[0.2.14 release notes](release-notes.md#0214) hold the table.
 
 ```powershell
 alphalattice cpu-budget show

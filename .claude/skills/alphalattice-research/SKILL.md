@@ -74,7 +74,8 @@ Hold positions only from the first actionable session; sessions before it are a 
 ## Reflect on a closed question
 
 Read the digest once when the person asks to reflect on a Goal, Daily or review. Send the filled
-`REFLECTION_READ` request when the answer offers one. Otherwise use `reflection_read` with the
+`REFLECTION_READ` request when the answer offers one. Otherwise use `reflection_read`, or
+`alphalattice reflection read --goal <goal>` (`--road-id <road>`, `--task <task>`), with the
 answer's Goal, road or review Task ID. If the person leaves the question unspecified, use this
 session's latest closed answer and send its ID. The Host authorizes the read in the connected
 workspace. The session provides context for choosing a question. A missing trace or an open
@@ -104,7 +105,7 @@ Each command's exact form; the [Command contract](references/operating.md) cover
 - `alphalattice strategy-book controls --package <package>`: The installed strategy's activation, book, horizon and review standing.
 - `alphalattice strategy-book review --package <package> --dir "<workspace>/output/<session>/analysts"`: Starts the Host's review road: it runs or reuses the book, prepares its Evidence and writes the Analyst bundles, and answers at the first checkpoint.
 - `alphalattice road run --road-id <road> --road-checkpoint <n>`: The answer's run request: once the answers the checkpoint names are in, it answers at the next checkpoint, the CRO's brief and then the published review; before then, `road.caller_step_owed` with the steps still owed.
-- `alphalattice review continue --dir "<workspace>/output/<session>/analysts"`: Sends the answers sub-agents wrote in the folder but did not submit, then runs the road on to its next checkpoint.
+- `alphalattice review continue --dir "<workspace>/output/<session>/analysts"`: Sends the answers sub-agents wrote in the folder but did not submit, then runs the road on to its next checkpoint; when an open road holds the update, it refuses `road.update_held` and offers that road's run request.
 - `alphalattice committee open --update <task>`: Opens the committee on a date's positions; offers each specialist's bundle.
 - `alphalattice bundle prepare --role ALPHA --task <task> --dir "<workspace>/output/<session>/committee/alpha"`: A specialist's bundle; on a date's update, its view of the positions and the floor.
 - `alphalattice committee wait --update <task> --role PM --key <key>`: Waits, as one member, for what the floor addresses to it, the settled debate, or its close.
@@ -121,6 +122,7 @@ Each command's exact form; the [Command contract](references/operating.md) cover
 - `alphalattice issue list --output "<workspace>/output/<session>/issues.json"`: Open data cases and their preview requests.
 - `alphalattice issue preview <id> --option <id> --output "<workspace>/output/<session>/preview.json"`: Previews one offered option; applies nothing.
 - `alphalattice task show <task>`: A Task's actual state and permitted next step.
+- `alphalattice reflection read --goal <goal>`: The recorded digest of one closed question; `--road-id <road>` or `--task <task>` names a road or review instead.
 - `alphalattice activity wait --task <task>`: One wait, never a poll: returns when the Task ends, needs a decision or is deferred.
 
 ## Authority and evidence

@@ -35,7 +35,9 @@ digit. `--seen` takes a message's number: the answer's `seen`, so message M7 is 
 | ENDED | The member's thread has ended. | Return the receipt it gave to your lead. |
 
 `committee.not_open` names the update without an open floor: run `committee open --update <task>`
-on the date's published review. `committee.daily_setting_human_only` means the daily setting is the
+on the date's published review. `committee.update_task_unknown` means a member's
+`bundle prepare --task` named no update Task the Host holds: name the date's update Task, the
+one `committee open --update` used. `committee.daily_setting_human_only` means the daily setting is the
 person's: relay their words with `--person-said` only to the question the Host offered, with
 its `--question-id`. Once they have answered it, `person_confirmation.question_answered`
 refuses another relay and the setting stands: a change is the person's own command.

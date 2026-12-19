@@ -39,7 +39,7 @@ locally and is open source.
 
    The agent asks once whether AlphaLattice may keep this workspace's network on
    for daily updates, fetching market data and SEC filings within the default budget
-   (3 per issuer, 600 documents and 3 GB overall). The first use continues without
+   (3 per issuer of at most 10 MB each, 600 documents and 3 GB overall). The first use continues without
    waiting for your answer. Your yes stays in force until you tell it to stop;
    network use is disclosed, including for automated updates. Activity records it
    when available and names observation gaps.
