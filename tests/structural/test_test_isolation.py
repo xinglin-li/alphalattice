@@ -145,7 +145,17 @@ def test_a_test_that_leaves_history_recording_fails_at_its_own_teardown(tmp_path
 @pytest.mark.proves("testing.a_test_leaking_its_interpreter_or_a_person_root_fails_by_name")
 @pytest.mark.parametrize(
     "case",
-    [*LEAKS, *ROOTS, *STORES, *ENTRIES, *SUPPORT_ROOTS, *HOMES, "started-process", "cache-root"],
+    [
+        *LEAKS,
+        *ROOTS,
+        *STORES,
+        *ENTRIES,
+        *SUPPORT_ROOTS,
+        *HOMES,
+        "started-process",
+        "cache-root",
+        "own-root-patch",
+    ],
     ids=str,
 )
 def test_a_test_that_leaks_its_interpreter_or_reaches_a_person_root_fails_by_name(
@@ -183,6 +193,11 @@ assert store == Path(sys.argv[2]).resolve(), "child resolved a different model s
         )
         assert redirected.returncode == 1 and "child resolved a different home" in redirected.stderr
         return
+    if case == "own-root-patch":  # a test's own patch unwinds first, back to its machine's root
+        machine = Path(os.environ[history.DATA_ROOT_ENV])
+        assert machine.parent == environment.DATA_ROOT  # the root fixture's, already set
+        monkeypatch.setenv(history.DATA_ROOT_ENV, str(tmp_path / "own"))
+        return  # the teardown guard fails this test if its patch unwinds after the machine's
     if case == "cache-root":  # the user's cache: the session's own, never the person's (1207-L-12)
         from alphalattice.kernel.config import port
 

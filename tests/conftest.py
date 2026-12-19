@@ -153,6 +153,15 @@ def native_host_services() -> Iterator[None]:
         yield
 
 
+@pytest.fixture
+def monkeypatch(_one_machine_per_test: None, monkeypatch: pytest.MonkeyPatch) -> pytest.MonkeyPatch:
+    """The test environment's `monkeypatch`, set up after the test's machine, so its patches
+    unwind before the machine restores the process's root; an autouse fixture that requests
+    `monkeypatch` would otherwise set it up first, and its undo would bring back the removed
+    per-test root (1219-T1-2)."""
+    return monkeypatch
+
+
 @pytest.fixture(autouse=True)
 def _one_machine_per_test(request: pytest.FixtureRequest) -> Iterator[None]:
     """Each test is one machine: its data root is made the first time it opens a workspace, a
