@@ -26,7 +26,7 @@ import pytest
 import yaml
 from blake3 import blake3
 from markdown_it import MarkdownIt
-from scripts.release import install_smoke, wheel_smoke
+from scripts.release import install_smoke, wheel_build, wheel_smoke
 from scripts.release.wheel_build import resource_files, runtime_requirements
 
 from alphalattice.capabilities.domain_contracts import project_layout, spawn
@@ -1171,9 +1171,16 @@ def test_both_guides_start_with_the_editable_leg_and_name_the_installed_leg(
     assert tomllib.loads(shipped)["mcp_servers"]["alphalattice"]["command"] == "alphalattice-mcp"
     wheel, folder = tmp_path / "dist" / released, tmp_path / "release folder"
     wheel.parent.mkdir()
+    dist_info = f"alphalattice-{project['version']}.dist-info"
     with zipfile.ZipFile(wheel, "w") as package:
-        metadata = f"Requires-Python: >={series.group(1)},<4\n"
-        package.writestr("alphalattice-0.dist-info/METADATA", metadata)
+        metadata = (
+            f"Metadata-Version: 2.4\nName: alphalattice\nVersion: {project['version']}\n"
+            f"Requires-Python: >={series.group(1)},<4\n"
+        )
+        package.writestr(f"{dist_info}/METADATA", metadata)
+        package.writestr(
+            f"{dist_info}/WHEEL", "Wheel-Version: 1.0\nRoot-Is-Purelib: true\nTag: py3-none-any\n"
+        )
         for name in install_smoke.SIDECARS:
             package.writestr(install_smoke.RUNTIME + name, name)
     install_smoke.release_assets(folder, wheel)
@@ -1296,7 +1303,7 @@ def test_a_built_wheel_holds_the_exact_runtime_content_set(
         if missing is not None:
             assert built.returncode != 0
             if missing.endswith("workbench.html"):
-                assert b"local_web.assets_stale" in built.stderr, built.stderr.decode("utf-8")
+                assert b"install_smoke.assets_stale" in built.stderr, built.stderr.decode("utf-8")
                 assert b"workbench.html" in built.stderr
                 assert b"scripts/build_local_web_ui.py --product" in built.stderr
             else:
@@ -1842,3 +1849,219 @@ def test_the_bash_smoke_starts_the_git_bash_that_path_names(
     gone = False
     with pytest.raises(AssertionError, match=r"wheel_smoke\.detached_identity_unproved"):
         wheel_smoke.smoke(["fixture"], cwd=tmp_path, launch_workspace="owned")
+
+
+@pytest.mark.proves("local_application.release_install_uses_verified_wheel_assets")
+@pytest.mark.parametrize(
+    ("case", "refusal"),
+    [
+        ("locked", None),
+        ("lock-drift", "lock_mismatch"),
+        ("retrieval-drift", "lock_mismatch"),
+        ("asset-changed", "asset_mismatch"),
+        ("export-changed", "lock_export_mismatch"),
+        ("missing-requirement", "wheel_requirements_mismatch"),
+        ("changed-optional-requirement", "wheel_requirements_mismatch"),
+        ("missing-extra-declaration", "wheel_extras_mismatch"),
+        ("override-through-active-extra", None),
+        ("override-through-unselected-extra", "override_unneeded"),
+        ("retained-override", "override_not_dropped"),
+        ("unverified-platform", "platform_unverified"),
+        ("missing-metadata-version", "wheel_metadata_invalid"),
+        ("wrong-wheel-tag", "wheel_tag"),
+    ],
+    ids=lambda value: value if isinstance(value, str) else "pass",
+)
+def test_packaging_uses_the_wheel_lock_and_the_exact_installed_graph(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, case: str, refusal: str | None
+) -> None:
+    """requirement: the release installer uses only assets verified against the embedded lock."""
+    root, assets = tmp_path / "tree", tmp_path / "release"
+    (root / "config").mkdir(parents=True)
+    assets.mkdir()
+    wheel = assets / "alphalattice-0.2.16-py3-none-any.whl"
+    selection = "linux" if case == "override-through-unselected-extra" else "win32"
+    lock = f"""[manifest]
+overrides = [{{name = "hf-xet", marker = "python_full_version < '0'"}}]
+[[package]]
+name = "alphalattice"
+version = "0.2.16"
+dependencies = [{{name = "huggingface-hub"}}]
+[package.optional-dependencies]
+semantic = [{{name = "semantic-extra", extra = ["cache"]}}]
+[package.metadata]
+provides-extras = ["semantic"]
+requires-dist = [
+    {{name = "huggingface-hub", specifier = ">=1,<2"}},
+    {{name = "semantic-extra", extras = ["cache"], marker = "extra == 'semantic'"}},
+]
+[[package]]
+name = "semantic-extra"
+version = "2.0"
+[package.optional-dependencies]
+cache = [{{name = "huggingface-hub", extra = ["files"], marker = "sys_platform == '{selection}'"}}]
+[[package]]
+name = "huggingface-hub"
+version = "1.30.0"
+""".encode()
+    if case == "retained-override":
+        lock += b'[[package]]\nname = "hf-xet"\n'
+    retrieval = b"hf-xet==1.6.0\n"
+    (root / "uv.lock").write_bytes(lock)
+    (root / "config/requirements-retrieval.lock").write_bytes(retrieval)
+    expected = (
+        "huggingface-hub==1.30.0\nsemantic-extra==2.0; sys_platform == 'win32'\n"
+        + retrieval.decode()
+    )
+    override = "hf-xet; python_version < '0'\n"
+    with zipfile.ZipFile(wheel, "w") as package:
+        version = "" if case == "missing-metadata-version" else "Version: 0.2.16\n"
+        extra = "" if case == "missing-extra-declaration" else "Provides-Extra: semantic\n"
+        base = "" if case == "missing-requirement" else "Requires-Dist: huggingface-hub<2,>=1\n"
+        optional = (
+            "semantic-extra" if case == "changed-optional-requirement" else "semantic-extra[cache]"
+        )
+        package.writestr(
+            "alphalattice-0.2.16.dist-info/METADATA",
+            f"Metadata-Version: 2.4\nName: alphalattice\n{version}{extra}{base}"
+            f'Requires-Dist: {optional}; extra == "semantic"\n',
+        )
+        platform = "win_amd64" if case == "wrong-wheel-tag" else "any"
+        package.writestr("alphalattice-0.2.16.dist-info/WHEEL", f"Tag: py3-none-{platform}\n")
+        package.writestr("alphalattice/_runtime/uv.lock", lock)
+        package.writestr("alphalattice/_runtime/config/requirements-retrieval.lock", retrieval)
+        package.writestr(install_smoke.RUNTIME + "runtime-requirements.txt", expected)
+        package.writestr(install_smoke.RUNTIME + "runtime-overrides.txt", override)
+    if case in {"missing-metadata-version", "wrong-wheel-tag"}:
+        with pytest.raises(ValueError, match=rf"install_smoke\.{refusal}"):
+            install_smoke.write_sidecars(wheel, assets)
+        assert set(assets.iterdir()) == {wheel}
+        return
+    install_smoke.write_sidecars(wheel, assets)
+    manifest = json.loads((assets / install_smoke.RELEASE_MANIFEST).read_text(encoding="utf-8"))
+    assert manifest["version"] == "0.2.16" and manifest["wheel"] == wheel.name
+    assert manifest["sha256"] == {
+        path.name: hashlib.sha256(path.read_bytes()).hexdigest()
+        for path in assets.iterdir()
+        if path.name != install_smoke.RELEASE_MANIFEST
+    }
+    if case == "lock-drift":
+        (root / "uv.lock").write_bytes(lock + b"# changed\n")
+    if case == "retrieval-drift":
+        (root / "config/requirements-retrieval.lock").write_bytes(retrieval + b"another==1\n")
+    if case == "asset-changed":
+        (assets / "alphalattice-runtime-overrides.txt").write_text("", encoding="utf-8")
+    monkeypatch.setattr(install_smoke, "ROOT", root)
+    host = "darwin" if case == "unverified-platform" else "win32"
+    monkeypatch.setattr(
+        install_smoke, "sys", SimpleNamespace(platform=host, executable="locked-python")
+    )
+    monkeypatch.setattr(install_smoke, "default_environment", lambda: {"sys_platform": "win32"})
+    monkeypatch.setattr(
+        wheel_build,
+        "runtime_requirements",
+        lambda root: "" if case == "export-changed" else expected,
+    )
+    monkeypatch.setattr(wheel_build, "runtime_overrides", lambda root: override)
+    versions = {"alphalattice": "0.2.16", "huggingface-hub": "1.30.0", "semantic-extra": "2.0"}
+    hub_requirement = (
+        'hf-xet; extra == "files"' if case.startswith("override-through-") else "hf-xet"
+    )
+    calls = []
+    folder = tmp_path / "fresh"
+
+    def installed(command, cwd, **kwargs):
+        calls.append(command)
+        assert cwd == folder
+        if command[0] == "uv":
+            assert command[:5] == ["uv", "tool", "install", "--no-config", "--default-index"]
+            assert command[5] == "https://pypi.org/simple" and wheel.as_uri() in command
+            assert kwargs["env"]["UV_TOOL_DIR"] == str(folder / "tools")
+            assert command[-6:] == [
+                "--with-requirements",
+                (assets / "alphalattice-runtime-requirements.txt").as_uri(),
+                "--constraints",
+                (assets / "alphalattice-runtime-requirements.txt").as_uri(),
+                "--overrides",
+                (assets / "alphalattice-runtime-overrides.txt").as_uri(),
+            ]
+            return None
+        assert command[0] == str(folder / "tools/alphalattice/Scripts/python.exe")
+        return SimpleNamespace(
+            stdout=json.dumps(
+                [
+                    dict(
+                        name=name,
+                        version=version,
+                        requires=[hub_requirement] if name == "huggingface-hub" else [],
+                    )
+                    for name, version in versions.items()
+                ]
+            )
+        )
+
+    monkeypatch.setattr(install_smoke, "run", installed)
+    if refusal is not None:
+        with pytest.raises(ValueError, match=rf"install_smoke\.{refusal}"):
+            install_smoke.check_packaging(wheel, folder)
+    else:
+        try:
+            report = install_smoke.check_packaging(wheel, folder)
+        except ValueError as error:
+            pytest.fail(str(error), pytrace=False)
+        assert report["installed"] == versions and report["dropped"] == ["hf-xet"]
+        assert report["unverified_platforms"] == ["macOS", "Linux"]
+    pre_install = {
+        "lock-drift",
+        "retrieval-drift",
+        "asset-changed",
+        "export-changed",
+        "missing-requirement",
+        "changed-optional-requirement",
+        "missing-extra-declaration",
+        "retained-override",
+        "unverified-platform",
+    }
+    assert len(calls) == (0 if case in pre_install else 2)
+
+
+@pytest.mark.proves("local_application.release_build_records_one_wheel")
+@pytest.mark.parametrize(
+    ("existing", "built", "refusal"),
+    [
+        pytest.param(0, 1, None, id="one-build"),
+        pytest.param(1, 0, "wheel_already_built", id="existing-wheel"),
+        pytest.param(0, 2, "wheel_count", id="multiple-wheels"),
+    ],
+)
+def test_ci_release_build_records_one_wheel(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, existing: int, built: int, refusal: str | None
+) -> None:
+    """requirement: the release builder invokes uv once and records exactly one wheel."""
+    output = tmp_path / "dist"
+    output.mkdir()
+    wheel = output / "alphalattice-0.2.16-py3-none-any.whl"
+    if existing:
+        wheel.touch()
+    calls = []
+
+    def build(command, cwd):
+        assert command == ["uv", "build", "--no-sources", "--wheel", "--out-dir", str(output)]
+        assert cwd == wheel_build.ROOT
+        calls.append("build")
+        for number in range(built):
+            (wheel if number == 0 else output / f"other-{number}.whl").touch()
+
+    def record(wheel_path, folder, *, lock_root):
+        assert (wheel_path, folder, lock_root) == (wheel, output, wheel_build.ROOT)
+        calls.append("record")
+
+    monkeypatch.setattr(install_smoke, "run", build)
+    monkeypatch.setattr(install_smoke, "write_sidecars", record)
+    if refusal:
+        with pytest.raises(ValueError, match=rf"install_smoke\.{refusal}"):
+            wheel_build.build_release(output)
+        assert calls == ([] if existing else ["build"])
+    else:
+        assert wheel_build.build_release(output) == wheel
+        assert calls == ["build", "record"]

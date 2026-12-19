@@ -3556,6 +3556,26 @@
       "layer": "integration",
       "seconds": 10
     },
+    "local_application.release_build_records_one_wheel": {
+      "description": "The release builder invokes a source-free uv wheel build once and records the one wheel with its assets.",
+      "owner": "alphalattice.interface.local_application",
+      "layer": "integration",
+      "seconds": 1,
+      "lower_layer": "The builder coordinates the destination directory, the uv process boundary and the release asset writer."
+    },
+    "local_application.release_install_checks_exact_package_versions": {
+      "description": "The Windows release install matches all locked versions after the active lock exclusions and refuses an obsolete exclusion.",
+      "owner": "alphalattice.interface.local_application",
+      "layer": "unit",
+      "seconds": 1
+    },
+    "local_application.release_install_uses_verified_wheel_assets": {
+      "description": "The packaging check validates Core Metadata and exact release assets against the embedded lock before starting a fresh Windows install.",
+      "owner": "alphalattice.interface.local_application",
+      "layer": "integration",
+      "seconds": 1,
+      "lower_layer": "The packaging check binds the wheel archive, release sidecars and lock inputs to the actual installer boundary."
+    },
     "local_application.repo_link_first_use_passes_the_install_smoke": {
       "description": "If the install smoke's repo-link leg ran only on the public Verify, a change to the thin CLI or the smokes could ship a red offline first use that no private stage ran.",
       "owner": "alphalattice.interface.local_application",

@@ -10,6 +10,73 @@ from scripts.release import install_smoke
 TEST_SOURCE = "scripts/release/install_smoke.py"
 
 
+@pytest.mark.proves("local_application.release_install_checks_exact_package_versions")
+@pytest.mark.parametrize(
+    ("case", "refusal"),
+    [
+        pytest.param("locked", None, id="locked"),
+        pytest.param("wrong-version", "installed_graph_mismatch", id="wrong-version"),
+        pytest.param("missing-extra", "installed_graph_mismatch", id="missing-extra"),
+        pytest.param("unexpected-package", "installed_graph_mismatch", id="unexpected-package"),
+        pytest.param(
+            "dropped-package-present", "installed_graph_mismatch", id="dropped-package-present"
+        ),
+        pytest.param("obsolete-override", "override_unneeded", id="obsolete-override"),
+    ],
+)
+def test_release_install_requires_the_exact_locked_versions(case: str, refusal: str | None) -> None:
+    """requirement: exact installed versions are required and an obsolete override is refused."""
+    pins = {"alphalattice": "0.2.16", "hub": "1.0", "extra": "2.0", "hf-xet": "1.6"}
+    installed = {"alphalattice": "0.2.16", "hub": "1.0", "extra": "2.0"}
+    if case == "wrong-version":
+        installed["hub"] = "1.1"
+    elif case == "missing-extra":
+        installed.pop("extra")
+    elif case == "unexpected-package":
+        installed["unknown"] = "1"
+    elif case == "dropped-package-present":
+        installed["hf-xet"] = "1.6"
+    inventory = [
+        dict(
+            name=name,
+            version=version,
+            requires=["hf-xet"] if name == "hub" and case != "obsolete-override" else [],
+        )
+        for name, version in installed.items()
+    ]
+    if refusal is not None:
+        with pytest.raises(ValueError, match=rf"install_smoke\.{refusal}"):
+            install_smoke.checked_graph(pins, {"hf-xet"}, inventory, {}, {})
+    else:
+        assert install_smoke.checked_graph(pins, {"hf-xet"}, inventory, {}, {}) == installed
+
+
+@pytest.mark.proves("local_application.release_install_checks_exact_package_versions")
+@pytest.mark.parametrize(
+    ("line", "expected"),
+    [
+        pytest.param("Hub==1.0", {"hub": "1.0"}, id="exact"),
+        pytest.param("hub==1.0; sys_platform == 'darwin'", {}, id="inactive-exact"),
+        pytest.param("hub", None, id="bare"),
+        pytest.param("hub @ https://example.invalid/hub.whl", None, id="direct-reference"),
+        pytest.param("hub>=1,<2", None, id="range"),
+        pytest.param("hub==1.*", None, id="wildcard"),
+        pytest.param("hub===custom", None, id="non-version"),
+        pytest.param("hub=>1", None, id="malformed"),
+        pytest.param("hub; sys_platform == 'darwin'", None, id="inactive-invalid"),
+    ],
+)
+def test_release_lock_refuses_inexact_pins_by_name(line: str, expected: dict | None) -> None:
+    """requirement: each lock record declares one exact version, or names the invalid line."""
+    environment = {"sys_platform": "win32"}
+    if expected is not None:
+        assert install_smoke.locked_versions(line, environment) == expected
+    else:
+        with pytest.raises(ValueError, match=r"^install_smoke\.lock_pin_invalid:") as error:
+            install_smoke.locked_versions(line, environment)
+        assert str(error.value) == f"install_smoke.lock_pin_invalid: {line}"
+
+
 @pytest.mark.proves("local_application.the_install_smoke_launches_its_build_on_its_python")
 @pytest.mark.parametrize(
     ("requires", "python", "refusal", "guide_shell"),
@@ -41,7 +108,8 @@ def test_the_smoke_launches_its_wheel_on_the_python_that_wheel_declares(
     with zipfile.ZipFile(wheel, "w") as package:
         package.writestr(
             "alphalattice-0.0.0.dist-info/METADATA",
-            f"Metadata-Version: 2.4\nName: alphalattice\nRequires-Python: {requires}\n",
+            "Metadata-Version: 2.4\nName: alphalattice\nVersion: 0.0.0\n"
+            f"Requires-Python: {requires}\n",
         )
     command = [
         "uvx",
