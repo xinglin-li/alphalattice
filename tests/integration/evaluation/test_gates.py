@@ -36,6 +36,32 @@ print(action, "done")
 """
 
 
+DRIVEN = r"""import json, sys
+from pathlib import Path
+from types import SimpleNamespace
+sys.path[:0] = [{root!r}, str(Path({root!r}) / "src")]
+from scripts.agent_eval.environments import paths, preflight
+from scripts.agent_eval.runners import native_leg as leg
+leg.real.WINDOWS, leg.launch = True, lambda run, launch_id: 0  # Windows; it drives at the wait
+leg.spawn.check_output, preflight.settled = lambda *a, **k: "a" * 40, lambda now: ["2026-11-05"]
+paths.paths = lambda: SimpleNamespace(path=lambda name: Path({exports!r}))
+def child(argv, **kwargs):  # a step's child: its export's record, a first use whose Goal ended
+    fresh = Path(argv[argv.index("--run") + 1])
+    fresh.mkdir(parents=True, exist_ok=True)
+    if "export" in argv:
+        tree = str(Path({exports!r}) / fresh.parent.name)
+        (fresh / "preflight.json").write_text(json.dumps(dict(target=tree)))
+    if "native" in argv:
+        [root.mkdir(parents=True, exist_ok=True) for root in leg.stage_roots(fresh.parent)]
+        (fresh / "workspace-records.json").write_text(json.dumps(dict(goal=dict(state="COMPLETE"))))
+    return SimpleNamespace(returncode=0)
+leg.spawn.run_root = child
+if sys.argv[1] == "wait":
+    leg.drive(Path(sys.argv[3]), leg.read(Path(sys.argv[3]))["launch_id"])
+sys.exit(leg.main(sys.argv[1:]))
+"""
+
+
 def test_both_hosts_legs_give_every_native_gate_and_their_questions_join_the_log(
     tmp_path, monkeypatch, capsys
 ):
@@ -106,3 +132,16 @@ def test_both_hosts_legs_give_every_native_gate_and_their_questions_join_the_log
     assert named == [
         f"gates.red: {h} fault-walk {walked.format(h)}" for h in ("claude-code", "codex")
     ]
+
+    # On Windows the gate's own start and wait reach the real leg: a Codex leg keeps its first
+    # use and names its Daily, which runs in a release folder, unmeasured; its sample is scored.
+    monkeypatch.undo()
+    driven = tmp_path / "driven.py"
+    driven.write_text(DRIVEN.format(root=str(gates.ROOT), exports=str(tmp_path / "exports")))
+    run = tmp_path / "010300-release-gates-0a9aaadf" / "native"
+    windows = gates.run_gates(SHA, run, leg=(sys.executable, str(driven)))
+    leg = json.loads((run / "codex" / "leg.json").read_bytes())
+    assert leg["steps"]["first_use"]["done"] and leg["stop"]["step"] == "daily"
+    assert leg["stop"]["reason"].startswith("native_leg.release_folder_required")
+    codex = ("native-codex", "resource-budget", "fault-walk")
+    assert windows["hosts"]["codex"]["verdicts"] == dict.fromkeys(codex, False)

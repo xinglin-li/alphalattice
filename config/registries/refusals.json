@@ -145,6 +145,8 @@
 "task_control.telemetry_log_unavailable": {"owner": "alphalattice.control.task_control", "category": "UNAVAILABLE", "classification_note": "The optional observation could not be written or read from the log; its reader reports unavailable and retains its last valid observation."},
 "explorer.wall_deadline": {"owner": "devtools.evaluation", "category": "RESOURCE_EXHAUSTED", "classification_note": "The bounded explorer walk exceeded its wall deadline; inspect the trace before another walk."},
 "fresh_folder.output_inside_repository": {"owner": "devtools.evaluation", "category": "FAILED_PRECONDITION", "classification_note": "Use a person folder outside any Git repository."},
+"real_use.wheel_unbuilt": {"owner": "devtools.evaluation", "category": "FAILED_PRECONDITION", "classification_note": "Read the named step in the run's wheel.log, repair it, and start a new real use."},
+"native_leg.release_folder_required": {"owner": "devtools.evaluation", "category": "FAILED_PRECONDITION", "classification_note": "Start the Windows Codex leg with --real-use and the candidate wheel, or --real-use alone to build it."},
 "native_leg.journey_not_owned": {"owner": "devtools.evaluation", "category": "FAILED_PRECONDITION", "classification_note": "Use the original person folder recorded for this run allocation."},
 "native_leg.run_not_owned": {"owner": "devtools.evaluation", "category": "PERMISSION_DENIED", "classification_note": "Use an active run allocated by tools/run_dir.py and its own physical folder."},
 "request_capture.person_folder": {"owner": "devtools.evaluation", "category": "PERMISSION_DENIED", "classification_note": "Remove request-body capture from the environment of the named person folder."},
