@@ -123,6 +123,7 @@ from ..sources.recorded_library import (
 from ..sources.sec_edgar import SecEdgarSource, SecHeldResponse
 from .coverage import (
     COVERAGE_RUN_PURPOSE,
+    UNIT_LIMIT,
     UNKNOWN_SELECTION_RESERVATION,
     AlternativeEvidenceCoverageRun,
     AlternativeEvidenceCoverageUnit,
@@ -1468,7 +1469,13 @@ class AlternativeEvidenceDocumentTaskAdapter:
             except Exception as error:  # every source failure is named, never swallowed
                 failures[entity] = f"{type(error).__name__}: {str(error)[:200]}"
                 continue
-        for entity, plan in reader.plan_observed_filings(tuple(observed)).items():
+        # The guarded source plans a unit's issuers at a time, as each unit's acquisition sends
+        # them: a whole book's indexes in one child exceed its memory lease, and every issuer
+        # would then pack on its reservation with nothing it read earlier carried.
+        plans: dict[str, SecFilingSelectionPlan | ValueError] = {}
+        for start in range(0, len(observed), UNIT_LIMIT):
+            plans |= reader.plan_observed_filings(tuple(observed[start : start + UNIT_LIMIT]))
+        for entity, plan in plans.items():
             if isinstance(plan, ValueError):
                 failures[entity] = f"{type(plan).__name__}: {str(plan)[:200]}"
                 continue
