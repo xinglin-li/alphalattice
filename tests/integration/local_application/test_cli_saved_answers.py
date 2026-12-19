@@ -406,7 +406,7 @@ def test_an_accepted_bundle_heads_the_compact_answer_before_its_queued_task_deta
 ) -> None:
     """Accepted submission succeeds while its queued Task remains visible and followable."""
     task = str(uuid4())
-    fake_host.answer = {
+    accepted = {
         "status": "ACCEPTED",
         "answer_status": "ACCEPTED",
         "task_id": task,
@@ -416,10 +416,24 @@ def test_an_accepted_bundle_heads_the_compact_answer_before_its_queued_task_deta
         "next_requests": {"task": {"operation": "STATUS", "task_id": task}},
         "payload": "x" * 20_000,
     }
-    source = tmp_path / "answer.json"
+    bundle = (tmp_path / "bundle").resolve()
+    bundle.mkdir()
+
+    def reply(document: dict[str, Any]) -> dict[str, Any]:
+        if document["operation"] == "ROAD_PROPOSE":
+            assert document["bundle_directory"] == str(bundle)
+            return {
+                "status": "ROAD_PROPOSED",
+                "bound_folder": str(bundle),
+                "bundle_reference": "blake3:" + "b" * 64,
+            }
+        return accepted
+
+    fake_host.answer = reply
+    source = bundle / "answer.json"
     source.write_text("{}", "utf-8")
     saved = tmp_path / "saved.json"
-    options = ["--dir", str(tmp_path), "--file", str(source), "--output", str(saved)]
+    options = ["--dir", str(bundle), "--file", str(source), "--output", str(saved)]
     arguments = ["--workspace", str(tmp_path), "--view", view, "bundle", "submit", *options]
     assert cli.main(arguments, serve=lambda _: 99) == 0
     stdout = capsys.readouterr().out
@@ -442,11 +456,11 @@ def test_an_accepted_bundle_heads_the_compact_answer_before_its_queued_task_deta
     shown_task = task[:12] if view == "compact" else task
     assert answer["task_id"] == shown_task and answer["outcome"] == "OK"
     assert answer["data"]["task_lifecycle"] == "QUEUED"
-    assert answer["data"]["receipt"] == fake_host.answer["receipt"]
+    assert answer["data"]["receipt"] == accepted["receipt"]
     assert answer["next_requests"]["task"] == {"operation": "STATUS", "task_id": shown_task}
     assert list(answer)[-1] == "data"
     assert f'"output_file": {json.dumps(str(saved.resolve()))}' in stdout[:9000]
-    assert json.loads(saved.read_text("utf-8")) == fake_host.answer
+    assert json.loads(saved.read_text("utf-8")) == accepted
     # A committee answer's step leads its data where the owner keeps it, in each view, and a
     # waiting member's reply, or its wait whose cap came first, prints its bounded wait from
     # the cursor past the messages it returned (3, not the request's 0).

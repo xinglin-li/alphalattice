@@ -19,7 +19,10 @@ from uuid import UUID
 
 from pydantic import ValidationError
 
-from alphalattice.capabilities.domain_contracts.project_layout import tool_command
+from alphalattice.capabilities.domain_contracts.project_layout import (
+    bundle_workspace_location,
+    tool_command,
+)
 from alphalattice.control.workspace_runtime.content_store import replace_shared_file
 from alphalattice.evidence.alternative_evidence.analysis.contracts import ANALYST_ANSWER_TEXT_FIELDS
 from alphalattice.evidence.alternative_evidence.analysis.read_model import earlier_findings
@@ -88,6 +91,8 @@ from alphalattice.protocols.actor_execution.bundles import (
     bundle_slot,
     compose_bundle,
     pack_sections,
+    relocated_agent_bundle,
+    reopened_bundle_places,
     split_analyst_bundle,
 )
 
@@ -364,13 +369,19 @@ def _analyst_issuer_answer_limits(
 class EvidenceReviewBundles:
     """Every agent bundle the section hands out, over the application it serves."""
 
-    def __init__(self, app: EvidenceReviewApplication) -> None:
+    def __init__(
+        self,
+        app: EvidenceReviewApplication,
+        *,
+        binding: tuple[str, AgentBundleRecord] | None = None,
+    ) -> None:
         """Bind bounded evidence deliveries to the retained review application.
 
         Args:
             app: Deterministic evidence review application owner.
         """
         self.app = app
+        self._binding = binding
 
     def settled_analyst_part(self, bundle: AgentBundleRecord) -> AgentAnswerRecord | None:
         """Read the settled answer for this part from the existing answer store."""
@@ -698,7 +709,19 @@ class EvidenceReviewBundles:
         analyst_limits: AnalystAnswerLimits | None = None,
     ) -> dict[str, object]:
         """Keep every role's existing write-once bundle association and public read contract."""
-        key = bundle_directory_key(directory)
+        held = self.agent_bundle(directory)
+        origin = bundle_workspace_location(Path(directory))
+        if (
+            origin is not None and origin.resolve() != self.app.workspace.resolve() and held is None
+        ) or (
+            held is not None
+            and held.bundle_directory != bundle_directory_key(directory)
+            and self.app.artifacts.exists(BUNDLE_CATEGORY, bundle_slot(directory))
+        ):
+            raise PortfolioEvidenceReviewError("agent_bundle.directory_holds_another_bundle")
+        key = bundle_directory_key(directory) if held is None else held.bundle_directory
+        if held is not None and held.analyst_parts:
+            analyst_parts = tuple(self.sealed_directory(part) for part in analyst_parts)
         record = AgentBundleRecord(
             role=role,
             bundle_directory=key,
@@ -708,7 +731,7 @@ class EvidenceReviewBundles:
             analyst_parts=analyst_parts,
             analyst_issuers=analyst_issuers,
             analyst_limits=analyst_limits,
-            record_hash=bundle_slot(key),
+            record_hash=bundle_slot(key) if held is None else held.record_hash,
         )
         try:
             self.app.artifacts.publish(BUNDLE_CATEGORY, record.record_hash, record)
@@ -800,11 +823,85 @@ class EvidenceReviewBundles:
         return (*opened, *earlier_findings(tuple(readings)))
 
     def agent_bundle(self, directory: str) -> AgentBundleRecord | None:
-        """The bundle the Host prepared in this directory, if it prepared one."""
+        """Resolve the write-once binding for both preparing and answering one bundle."""
+        if self._binding is not None and bundle_directory_key(directory) == self._binding[0]:
+            return self._binding[1]
+        path = Path(directory)
+        origin = bundle_workspace_location(path)
+        if origin is not None and origin.resolve() != self.app.workspace.resolve():
+            return relocated_agent_bundle(path, self.app.workspace, self._slot, origin=origin)
         slot = bundle_slot(directory)
-        if not self.app.artifacts.exists(BUNDLE_CATEGORY, slot):
-            return None
+        if self.app.artifacts.exists(BUNDLE_CATEGORY, slot):
+            return self._slot(slot)
+        return None
+
+    def _slot(self, slot: str) -> AgentBundleRecord:
         return self.app.artifacts.load(BUNDLE_CATEGORY, slot, AgentBundleRecord)
+
+    def sealed_directory(self, directory: str) -> str:
+        """The name the binding sealed, or the supplied name when there is no binding."""
+        held = self.agent_bundle(directory)
+        if held is None or held.bundle_directory == bundle_directory_key(directory):
+            return directory
+        return held.bundle_directory
+
+    def binds_reopened(self, directory: Path, origin: Path) -> bool:
+        """Prove a collection member against the same origin and an exact sealed binding."""
+        return bundle_workspace_location(directory) == origin and (
+            relocated_agent_bundle(directory, self.app.workspace, self._slot, origin=origin)
+            is not None
+        )
+
+    def bundle_by_reference(self, reference: str) -> AgentBundleRecord | None:
+        """Read the exact sealed record named by an owned checkpoint."""
+        try:
+            return self._slot(reference)
+        except FileNotFoundError:
+            return None
+
+    def reopened_directory(
+        self,
+        directory: str,
+        reference: str | None = None,
+        *,
+        origins: Callable[[], tuple[Path, ...]] | None = None,
+    ) -> str:
+        """Place a road's old bundle only where the new workspace holds its sealed record."""
+        path, workspace = Path(directory), self.app.workspace.resolve()
+        if not path.is_absolute() or path.resolve().is_relative_to(workspace):
+            return directory
+        try:
+            record = self._slot(bundle_slot(directory) if reference is None else reference)
+        except FileNotFoundError:
+            return directory
+        if record.bundle_directory != bundle_directory_key(directory) or record.role not in {
+            "ANALYST",
+            "CRO",
+        }:
+            return directory
+        places = []
+        for candidate in reopened_bundle_places(workspace, record.bundle_directory):
+            place = candidate.resolve()
+            if workspace not in place.parents or not place.is_dir():
+                continue
+            origin = bundle_workspace_location(place)
+            if (
+                origin is not None
+                and bundle_directory_key(str(origin / place.relative_to(workspace)))
+                == record.bundle_directory
+            ):
+                places.append(place)
+        if not places and origins is not None:
+            for origin in origins():
+                if path.is_relative_to(origin):
+                    place = (workspace / path.relative_to(origin)).resolve()
+                    if (
+                        workspace in place.parents
+                        and place.is_dir()
+                        and bundle_workspace_location(place) is None
+                    ):
+                        places.append(place)
+        return str(places[0]) if len(places) == 1 else directory
 
 
 ANALYST_READS_PATH: Final = Path("runtime") / "review-analyst-reads.json"

@@ -446,7 +446,8 @@ def _combined(
     for parent, part_folders in partitions.items():
         held = owner.agent_bundle(parent)
         if held is None or held.analyst_parts != tuple(
-            bundle_directory_key(str(folder)) for folder in part_folders
+            part.bundle_directory
+            for part, _reference in (checked[folder] for folder in part_folders)
         ):
             return None, refused(invalid)
         references, findings, notes = [], [], []
@@ -630,14 +631,16 @@ def _published(walk: RoadWalk, folder: str, receipts: list[dict[str, Any]]) -> d
 
 
 def _folder_refusal(
-    host: Any, folder: str, state: RoadState | None, caller: OperationCaller
+    host: Any,
+    folder: str,
+    state: RoadState | None,
+    bundle: AgentBundleRecord | None,
+    caller: OperationCaller,
 ) -> dict[str, Any] | None:
     """Offer the holding road before filing a standalone bundle or reading an ended road."""
     update = state.inputs.get("update_task_id") if state is not None else None
-    if state is None and host.review is not None:
-        bundle = EvidenceReviewBundles(host.review).agent_bundle(folder)
-        if bundle is not None and bundle.role in {"ANALYST", "CRO"}:
-            update = bundle.submission.get("update_task_id")
+    if state is None and bundle is not None and bundle.role in {"ANALYST", "CRO"}:
+        update = bundle.submission.get("update_task_id")
     if update and (holder := host.roads.ledger.outside_update_holder(str(update))) is not None:
         return {**refused("road.update_held"), "next_requests": {"review": holder.run_request()}}
     if state is None:
@@ -657,7 +660,6 @@ def _folder_refusal(
         for receipt in refs.get("receipts", ())
         if receipt.get("bundle_directory")
     )
-    bundle = EvidenceReviewBundles(host.review).agent_bundle(folder)
     if (bundle is None and not published) or (bundle is not None and bundle.role != "CRO"):
         return None  # an Analyst or collection can still read the end
     book = publication["subject"] if bundle is None else bundle_book(bundle.submission)
@@ -1078,7 +1080,14 @@ def _refs(final: Mapping[str, Any]) -> dict[str, Any]:
         refs["analyst_bundles"] = [
             {
                 key: bundle[key]
-                for key in ("unit", "bundle_directory", "answer_file", "analyst_parent", "date")
+                for key in (
+                    "unit",
+                    "bundle_directory",
+                    "bundle_reference",
+                    "answer_file",
+                    "analyst_parent",
+                    "date",
+                )
                 if key in bundle
             }
             for bundle in bundles

@@ -607,7 +607,13 @@ def test_an_agent_verb_registers_its_running_task_and_its_rerun_keeps_every_answ
     planned = {"operation": "WORKSPACE_PREPARE_CONFIRM", "preparation_plan_hash": "p"}
     trained = {"operation": "MODEL_TRAINING_INPUT_PREPARE", "experiment_plan_hash": "p"}
     route = {"operation": "MODEL_TRAINING_INPUT_PLAN", "component_id": "G2"}
+    folder = (live.workspace / "answer bundles").resolve()
     answers = {
+        "ROAD_PROPOSE": {
+            "status": "ROAD_PROPOSED",
+            "bound_folder": str(folder),
+            "bundle_reference": "blake3:" + "b" * 64,
+        },
         "ACTIVITY_LIST": {"observer": {"codex_queue": {"present": False}}},
         "CONTROLS": {"status": "CONTROLS", "template": {}},
         "RUN": running,
@@ -627,7 +633,6 @@ def test_an_agent_verb_registers_its_running_task_and_its_rerun_keeps_every_answ
         return original(client, document, **options)
 
     monkeypatch.setattr(LocalResearchClient, "request", request)
-    folder = tmp_path / "answer bundles"
     folder.mkdir()
     if verb == "review continue":
         (folder / "answer.json").write_text("{}\n", encoding="utf-8")
@@ -666,7 +671,7 @@ def test_an_agent_verb_refuses_unavailable_wakes_before_any_work(
     live, codex, monkeypatch, capsys, tmp_path, verb, native_host_services
 ):
     """An unavailable wake stops an agent verb before it changes the workspace."""
-    folder = tmp_path / "answer bundles"
+    folder = live.workspace / "answer bundles"
     folder.mkdir()
     if verb == "review continue":
         (folder / "answer.json").write_text("{}\n", encoding="utf-8")

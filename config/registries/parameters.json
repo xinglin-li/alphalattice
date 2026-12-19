@@ -1,5 +1,15 @@
 {
 "entries": {
+"src/alphalattice/capabilities/domain_contracts/project_layout.py::_BUNDLE_LOCATOR_BYTES::1024": {
+"class": "LIMIT",
+"count": 1,
+"description": "Express the existing bundle workspace locator read bound in bytes per KiB."
+},
+"src/alphalattice/capabilities/domain_contracts/project_layout.py::_BUNDLE_LOCATOR_BYTES::128": {
+"class": "LIMIT",
+"count": 1,
+"description": "Keep the existing 128 KiB limit for bundle workspace locators and earlier README markers."
+},
 "src/alphalattice/evidence/alternative_evidence/sources/contracts.py::_companyfact_fields::10": {
 "class": "LIMIT",
 "count": 1,

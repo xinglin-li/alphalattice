@@ -53,6 +53,7 @@ def test_every_capped_client_waiter_has_its_cap_rule_reviewed() -> None:
         "_review_steps",
         "_continue_steps",
         "_propose_review_folder",
+        "_authorize_bundle_answer",
         "_wake_thread",
         "_codex_queue_thread",
         "run",
@@ -69,10 +70,13 @@ def test_every_capped_client_waiter_has_its_cap_rule_reviewed() -> None:
         "_review_steps",
         "_continue_steps",
         "_propose_review_folder",
+        "_authorize_bundle_answer",
         "_wake_thread",
         "_codex_queue_thread",
     }
     assert "_flow_allowance" in calls["_propose_review_folder"]
+    # Authorization checks the slot or delegates its existing cap to one folder proposal.
+    assert "_propose_review_folder" in calls["_authorize_bundle_answer"]
     # The CLI's one cap covers _follow and the single storage read after it.
     # test_status_follow checks the remaining budget and the no-read outcomes.
     assert "_follow" in calls["run"]
@@ -125,7 +129,9 @@ def test_every_host_deadline_owner_has_its_wait_or_nonwait_reviewed() -> None:
             "_review_steps",
             "_continue_steps",
             # A folder proposal spends the verb's remaining deadline on one Host request.
+            # Answer authorization uses that same proposal if the sealed slot did not bind it.
             "_propose_review_folder",
+            "_authorize_bundle_answer",
             "_wake_thread",
             "_codex_queue_thread",
             # The transport spends one deadline on connect, request and reply.

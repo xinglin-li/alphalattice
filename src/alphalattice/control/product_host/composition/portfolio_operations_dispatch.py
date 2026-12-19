@@ -267,8 +267,28 @@ class PortfolioOperationsDispatch(_PortfolioOperationsCore):
             }:
                 from . import committee  # lazy: these requests can carry a committee membership
 
+                bundle_reference = None
+                if (
+                    request.operation == "AGENT_ANSWER_SUBMIT"
+                    and request.committee_key is not None
+                    and request.bundle_directory is not None
+                    and self.review is not None
+                ):
+                    from .evidence_review_bundles import (  # lazy: keyed review answers
+                        EvidenceReviewBundles,
+                    )
+
+                    bundle = EvidenceReviewBundles(self.review).agent_bundle(
+                        request.bundle_directory
+                    )
+                    bundle_reference = None if bundle is None else bundle.record_hash
                 member, goal = committee.member_goal(
-                    self.goals.store, request, goal, provenance, self.goals.clock()
+                    self.goals.store,
+                    request,
+                    goal,
+                    provenance,
+                    self.goals.clock(),
+                    bundle_reference=bundle_reference,
                 )
             if goal is None and opens_goal(request.operation, provenance, member=member):
                 goal = self._open_session_goal(request.operation, provenance)

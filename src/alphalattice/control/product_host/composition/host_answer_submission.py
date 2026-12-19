@@ -5,11 +5,13 @@ from __future__ import annotations
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from functools import partial
+from pathlib import Path
 from time import monotonic
 from typing import Any, cast
 
 from pydantic import ValidationError
 
+from alphalattice.capabilities.domain_contracts.project_layout import bundle_workspace_location
 from alphalattice.control.product_host.composition import committee
 from alphalattice.control.product_host.composition.answer_turns import (
     ANALYST_PART_ANSWERS,
@@ -92,10 +94,21 @@ def submit_agent_answer(
     try:
         # The bundle's own submission and answer.
         assert request.bundle_directory is not None
-        bundle = EvidenceReviewBundles(self.review).agent_bundle(request.bundle_directory)
+        directory = Path(request.bundle_directory)
+        origin = bundle_workspace_location(directory)
+        if origin is not None and origin.resolve() != self.review.workspace.resolve():
+            bundle = self.roads.prepared_bundle(request.bundle_directory)
+        if bundle is None:
+            bundle = EvidenceReviewBundles(self.review).agent_bundle(request.bundle_directory)
         if bundle is None:
             missing: dict[str, object] = agent_bundle_refusal("agent_bundle.not_prepared")
             return missing
+        if (
+            not FILING.get()
+            and bundle.role in {"ANALYST", "CRO"}
+            and self.roads.answer_received_elsewhere(bundle)
+        ):
+            return agent_bundle_refusal("agent_bundle.answer_settled", role=bundle.role)
         if bundle.analyst_parts:
             if not FILING.get() or len(ANALYST_PART_ANSWERS.get()) != len(bundle.analyst_parts):
                 return agent_bundle_refusal("agent_bundle.analyst_parts_invalid", role=bundle.role)

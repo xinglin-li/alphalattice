@@ -17,7 +17,7 @@ from __future__ import annotations
 
 import os
 import re
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from pathlib import Path
@@ -26,6 +26,7 @@ from typing import Final, Literal, Self
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
+from alphalattice.capabilities.domain_contracts.project_layout import bundle_workspace_location
 from alphalattice.kernel.identity import BLAKE3_PATTERN, blake3_digest
 from alphalattice.protocols.actor_execution.answers import SPECIALIST_REFERENCE_COUNT
 
@@ -40,6 +41,7 @@ one tool call's output, counted at four bytes a token, and cuts the middle of th
 BUNDLE_FILE_LINES: int = 1500
 BUNDLE_LINE_CHARACTERS: int = 1000
 BUNDLE_INDEX = "README.md"
+BUNDLE_CATEGORY = "agent-bundles"
 BUNDLE_ON_REQUEST = "more.md"
 """Excerpts the index lists for reading on request; the brief is sized without them."""
 BUNDLE_MATERIAL = "## Material"
@@ -169,6 +171,59 @@ class AgentBundleRecord(BaseModel):  # type: ignore[misc]
         if self.record_hash != bundle_slot(self.bundle_directory):
             raise ValueError("agent_bundle.record_slot_mismatch")
         return self
+
+
+def relocated_agent_bundle(
+    directory: Path,
+    workspace: Path,
+    read_slot: Callable[[str], AgentBundleRecord],
+    *,
+    origin: Path | None = None,
+) -> AgentBundleRecord | None:
+    """Use the locator to name the old slot in the selected workspace's sealed store."""
+    try:
+        place, root = directory.resolve(), workspace.resolve()
+        relative = place.relative_to(root)
+        if not relative.parts:
+            return None
+        origin = origin if origin is not None else bundle_workspace_location(place)
+        if origin is None or origin == root:
+            return None
+        original = bundle_directory_key(str(origin / relative))
+    except (OSError, ValueError):
+        return None
+    try:
+        record = read_slot(bundle_slot(original))
+    except FileNotFoundError:
+        return None
+    return (
+        record
+        if record.bundle_directory == original and record.role in {"ANALYST", "CRO"}
+        else None
+    )
+
+
+def bundle_origin(directory: Path, workspace: Path, original: str) -> Path | None:
+    """The original root of a verified binding already placed at this directory."""
+    try:
+        relative = directory.resolve().relative_to(workspace.resolve())
+    except ValueError:
+        return None
+    path = Path(original)
+    depth = len(relative.parts)
+    if 0 < depth < len(path.parts):
+        origin = path.parents[depth - 1]
+        if bundle_directory_key(str(origin / relative)) == original:
+            return origin
+    return None
+
+
+def reopened_bundle_places(workspace: Path, original: str) -> Iterator[Path]:
+    """Possible new spellings of a sealed absolute name, using only its path suffixes."""
+    for relative in reversed(Path(original).parents):
+        suffix = Path(original).relative_to(relative)
+        if suffix.parts:
+            yield workspace / suffix
 
 
 @dataclass(frozen=True, slots=True)

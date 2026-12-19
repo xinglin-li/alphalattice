@@ -176,6 +176,16 @@ def lead_scene(request, tmp_path, monkeypatch, recording_history):
                 goal_id=None if goal is None else str(goal.goal_id),
             )
 
+        def request(self, document, **_):
+            assert document["operation"] == "ROAD_PROPOSE"
+            folder = str((workspace / "bundle").resolve())
+            assert document["bundle_directory"] == folder
+            return {
+                "status": "ROAD_PROPOSED",
+                "bound_folder": folder,
+                "bundle_reference": "blake3:" + "b" * 64,
+            }
+
         def exchange(self, document):
             scene.order.append(document["operation"])
             request = PortfolioResearchRequestDocument.model_validate(
@@ -348,7 +358,7 @@ def test_explicit_goal_receives_its_snapshot_while_the_parent_keeps_another_goal
         if operation == "GOAL_SUBMIT"
         else {
             "operation": operation,
-            "bundle_directory": str(scene.project / "bundle"),
+            "bundle_directory": str(scene.workspace / "bundle"),
             "agent_answer": {"text": "Synthetic exact Goal answer seam."},
         }
     )
@@ -513,7 +523,7 @@ def test_submit_reads_before_send_and_usage_failure_preserves_cli_output(
         if operation == "GOAL_SUBMIT"
         else {
             "operation": operation,
-            "bundle_directory": str(scene.project / "bundle"),
+            "bundle_directory": str(scene.workspace / "bundle"),
             "agent_answer": {"text": "Synthetic accepted answer seam."},
         }
     )

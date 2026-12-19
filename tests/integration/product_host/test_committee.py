@@ -1206,7 +1206,7 @@ def _assert_readme_routes(
         "task_id": TASK,
         "analysis_context_hash": fixture_digest("launcher analysis context"),
     }
-    artifacts = AlternativeEvidenceArtifactStore(tmp_path / "answers")
+    artifacts = AlternativeEvidenceArtifactStore(workspace / "runtime" / "artifacts")
 
     def fixture_analysis(request, *, accepted_bundle, **_fields):
         """File the synthetic analysis result where the real receipt owner reads it."""
@@ -1260,6 +1260,7 @@ def _assert_readme_routes(
     monkeypatch.setattr(EvidenceReviewBundles, "prepare_agent_bundle", prepare_bundle)
     preparation = SimpleNamespace(
         review=SimpleNamespace(
+            workspace=workspace,
             artifacts=artifacts,
             _answer_turns_lock=Lock(),
             _answer_turns={},
@@ -1270,7 +1271,11 @@ def _assert_readme_routes(
             release_reader=lambda _: None,
         ),
         goals=SimpleNamespace(store=store),
-        roads=SimpleNamespace(holding=lambda _: None),
+        roads=SimpleNamespace(
+            holding=lambda _: None,
+            prepared_bundle=lambda _: None,
+            answer_received_elsewhere=lambda _: False,
+        ),
         workspace_session=SimpleNamespace(workspace=workspace),
         _agent_run=lambda: None,
         _dated=lambda _, **_options: (readback, EVIDENCE),
@@ -1287,7 +1292,7 @@ def _assert_readme_routes(
         resolver=_Resolver(_resolved()),
     )
     goal = str(UUID(int=7))
-    analyst_directory = tmp_path / "uvx ANALYST review bundle"
+    analyst_directory = workspace / "uvx ANALYST review bundle"
     cases = (
         ("uvx", "CRO", UUID(TASK), goal, "COMMITTEE_SUBMIT"),
         ("uvx", "ANALYST", None, goal, "AGENT_ANSWER_SUBMIT"),
@@ -1305,7 +1310,7 @@ def _assert_readme_routes(
                 lambda captured=mode: uvx if captured == "uvx" else None,
             )
             monkeypatch.setattr(project_layout, "tool_command", lambda: (str(stale),))
-            directory = tmp_path / f"{mode} {role} {'floor' if task_id else 'review'} bundle"
+            directory = workspace / f"{mode} {role} {'floor' if task_id else 'review'} bundle"
             request = Request(
                 operation="AGENT_BUNDLE_PREPARE",
                 agent_role=role,
@@ -2679,6 +2684,7 @@ def test_a_roles_bundle_carries_its_view_of_a_dates_positions(
         updates=object(),
         dispatcher=SimpleNamespace(clock=lambda: NOW),
         goals=SimpleNamespace(store=store),
+        roads=SimpleNamespace(prepared_bundle=lambda _: None),
         _date_risk=lambda *_: {},
         _file_floor=lambda *_: None,
         workspace_session=SimpleNamespace(

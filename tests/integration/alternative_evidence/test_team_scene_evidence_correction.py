@@ -693,8 +693,8 @@ def test_the_two_commands_carry_each_specialist_from_its_bundle_to_a_receipt(
 
     exchange, accepted = LocalResearchClient.exchange, []
 
-    def lost_reply(client, document):
-        result = exchange(client, document)
+    def lost_reply(client, document, **options):
+        result = exchange(client, document, **options)
         if document.get("operation") == "AGENT_ANSWER_SUBMIT":
             accepted.append(result[0])
             raise LocalResearchClientError(
@@ -864,14 +864,24 @@ def test_the_two_commands_carry_each_specialist_from_its_bundle_to_a_receipt(
         assert detail["bundle_reference"] == subject["bundle_reference"]
     # A directory the Host never prepared, or a bundle whose evidence moved
     # on, is refused by name and nothing is read.
-    stranger = tmp_path / "elsewhere"
+    stranger = service.session.workspace / "elsewhere"
     stranger.mkdir()
     (stranger / "answer.json").write_text("{}", encoding="utf-8")
-    code, refused = run(
-        *workspace,
-        *("bundle", "submit", "--dir", str(stranger)),
-        *("--file", str(stranger / "answer.json")),
+    code = main(
+        [
+            "--view",
+            "full",
+            *workspace,
+            "bundle",
+            "submit",
+            "--dir",
+            str(stranger),
+            "--file",
+            str(stranger / "answer.json"),
+        ],
+        serve=lambda _: 99,
     )
+    refused = json.loads(capsys.readouterr().out)
     assert code == 2 and refused["failure_code"] == "agent_bundle.not_prepared"
 
 

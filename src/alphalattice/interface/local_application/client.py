@@ -12,8 +12,8 @@ import subprocess
 import sys
 import time
 from collections import deque
-from collections.abc import Callable, Mapping
-from contextlib import suppress
+from collections.abc import Callable, Mapping, Sequence
+from contextlib import ExitStack, suppress
 from contextvars import ContextVar
 from dataclasses import dataclass, field
 from datetime import date
@@ -21,9 +21,12 @@ from functools import partial
 from itertools import count
 from pathlib import Path
 from threading import Lock, Timer
-from typing import Any, BinaryIO, Final, Literal, Self, TextIO, cast
+from typing import TYPE_CHECKING, Any, BinaryIO, Final, Literal, Self, TextIO, cast
 from urllib.parse import urlencode, urlsplit
 from uuid import UUID
+
+if TYPE_CHECKING:
+    from alphalattice.protocols.actor_execution.bundles import AgentBundleRecord
 
 from alphalattice.capabilities.domain_contracts.persistence import replace_with_retry
 from alphalattice.capabilities.domain_contracts.waits import CEILING as WAIT_CEILING
@@ -858,6 +861,66 @@ def _bundle_output(
         raise LocalResearchClientError("local_client.bundle_write_refused") from error
 
 
+def _bundle_binding(
+    workspace: Path,
+    directory: Path,
+    *,
+    origin: Path | None = None,
+    reference: str | None = None,
+) -> AgentBundleRecord | None:
+    """Read the selected workspace's exact or relocated bundle slot."""
+    from alphalattice.capabilities.domain_contracts.project_layout import (  # lazy: bundle locator
+        bundle_workspace_location,
+    )
+    from alphalattice.evidence.alternative_evidence.publication.artifacts import (  # lazy: slot
+        AlternativeEvidenceArtifactStore,
+    )
+    from alphalattice.protocols.actor_execution.bundles import (  # lazy: slot read
+        BUNDLE_CATEGORY,
+        AgentBundleRecord,
+        bundle_slot,
+        relocated_agent_bundle,
+    )
+
+    store = AlternativeEvidenceArtifactStore(workspace / "runtime" / "artifacts")
+
+    def read_slot(slot: str) -> AgentBundleRecord:
+        return store.load(BUNDLE_CATEGORY, slot, AgentBundleRecord)
+
+    try:
+        if reference is not None:
+            return read_slot(reference)
+        origin = origin if origin is not None else bundle_workspace_location(directory)
+        if origin is not None and origin.resolve() != workspace.resolve():
+            return relocated_agent_bundle(directory, workspace, read_slot, origin=origin)
+        return read_slot(bundle_slot(str(directory.resolve())))
+    except FileNotFoundError:
+        return None
+
+
+def _bundle_output_workspace(
+    directory: Path, workspace: Path | None, reference: object
+) -> Path | None:
+    """Keep the locator of a reopened folder when the Host prepared its own sealed binding."""
+    from alphalattice.capabilities.domain_contracts.project_layout import (  # lazy: bundle locator
+        bundle_workspace_location,
+    )
+
+    if workspace is None or not isinstance(reference, str):
+        return workspace
+
+    from alphalattice.protocols.actor_execution.bundles import bundle_origin  # lazy: relocation
+
+    bound = _bundle_binding(workspace, directory, reference=reference)
+    if bound is None:
+        return workspace
+    origin = bundle_origin(directory, workspace, bound.bundle_directory)
+    previous = bundle_workspace_location(directory)
+    if origin is not None and previous is not None and previous == origin:
+        return previous
+    return origin or workspace
+
+
 def _write_bundle(
     directory: Path,
     body: dict[str, Any],
@@ -873,14 +936,10 @@ def _write_bundle(
     output = {str(item.get("name", "")): item.get("text") for item in files}
     if any(not n or Path(n).name != n or not isinstance(t, str) for n, t in output.items()):
         raise LocalResearchClientError("local_client.bundle_response_invalid")
-    expected: dict[str, str] = {
-        **(
-            {BUNDLE_WORKSPACE: json.dumps({"workspace": str(workspace.resolve())}) + "\n"}
-            if workspace is not None
-            else {}
-        ),
-        **output,
-    }
+    original = _bundle_output_workspace(directory, workspace, body.get("bundle_reference"))
+    expected: dict[str, str] = dict(output)
+    if original is not None:
+        expected[BUNDLE_WORKSPACE] = json.dumps({"workspace": str(original.resolve())}) + "\n"
     proof = body.get("previous_index")
     proof = proof if workspace is not None and isinstance(proof, dict) else {}
     try:
@@ -888,11 +947,15 @@ def _write_bundle(
             directory, expected, retries=retries, previous_index_digest=proof.get("digest")
         )
         directory.mkdir(parents=True, exist_ok=True)
-        for name, text in expected.items():
-            if name in kept:
-                continue
-            with (directory / name).open("x", encoding="utf-8", newline="\n") as stream:
-                stream.write(text)
+        with ExitStack() as staged:
+            for name, text in expected.items():
+                if name in kept:
+                    continue
+                target = directory / name
+                with target.open("x", encoding="utf-8", newline="\n") as stream:
+                    staged.callback(target.unlink, missing_ok=True)
+                    stream.write(text)
+            staged.pop_all()
     except OSError as error:
         raise LocalResearchClientError("local_client.bundle_write_refused") from error
     answer = directory / "answer.json"
@@ -1014,6 +1077,11 @@ def document_field(documents: list[str], given: str) -> tuple[str, object]:
 
 
 def _next_request(args: argparse.Namespace) -> dict[str, Any]:
+    return _complete_next_request(args, _next_request_template(args))
+
+
+def _next_request_template(args: argparse.Namespace) -> dict[str, Any]:
+    """Read the offered request and its routing fields without opening choices."""
     primary_file = getattr(args, "primary_file", None)
     if (
         sum(
@@ -1053,8 +1121,20 @@ def _next_request(args: argparse.Namespace) -> dict[str, Any]:
             "local_client.next_request_required:" + ",".join(sorted(offered))
         )
     template = _whole(offered[action], str(action))
-    if not isinstance(template.get("operation"), str):
+    if not isinstance(template, dict) or not isinstance(template.get("operation"), str):
         raise LocalResearchClientError("local_client.next_request_invalid")
+    return template
+
+
+def _missing_next_choices(fields: Sequence[str]) -> LocalResearchClientError:
+    return LocalResearchClientError("local_client.next_request_needs_choice:" + ",".join(fields))
+
+
+def _complete_next_request(args: argparse.Namespace, template: dict[str, Any]) -> dict[str, Any]:
+    """Read choices only after the offered request is routed."""
+    if args.from_response is None:
+        return template
+    primary_file = getattr(args, "primary_file", None)
     fields = _document(args.file) if args.file else {}
     if primary_file is not None:
         table = command_table()
@@ -1075,7 +1155,7 @@ def _chosen(request: dict[str, Any]) -> dict[str, Any]:
     """The request, once every choice its owner left is given."""
     left = choices(request)
     if left:
-        raise LocalResearchClientError("local_client.next_request_needs_choice:" + ",".join(left))
+        raise _missing_next_choices(left)
     return request
 
 
@@ -1112,7 +1192,12 @@ def continuation(
 
 
 def continued(
-    operation: str, bundle: dict[str, Any], given: dict[str, Any], allowed: frozenset[str]
+    operation: str,
+    bundle: dict[str, Any],
+    given: dict[str, Any],
+    allowed: frozenset[str],
+    *,
+    require_choices: bool = True,
 ) -> dict[str, Any]:
     """Continue the saved answer into an operation.
 
@@ -1210,7 +1295,8 @@ def continued(
             + ",".join(sorted(n for n, r in offered.items() if r.get("operation") == operation))
         )
     if matches:
-        return _chosen(_request_fields(_whole(matches[0], operation), given))
+        bound = _request_fields(_whole(matches[0], operation), given)
+        return _chosen(bound) if require_choices else bound
     document: dict[str, Any] = {"operation": operation}
     if "task_id" in allowed:
         # A saved answer's Task read follows the Task the answer started, as `--wait` does;
@@ -3094,10 +3180,16 @@ class _Chain:
             target, body, self.client.workspace, prefix=_entry_of(self.client), retries=retries
         )
         keys = ("status", "index", "files", "answer_file", "submit_command", "submit_arguments")
+        binding = (
+            {"bundle_reference": written["bundle_reference"]}
+            if "bundle_reference" in written
+            else {}
+        )
         # The Host's measure of an Analyst brief, so the road packs briefs into Analysts.
         measured = ("read_through", "analyst_tokens")
         return {
             **{k: written.get(k) for k in keys},
+            **binding,
             **{k: written[k] for k in measured if k in written},
             "bundle_directory": written.get("bundle_directory", str(target)),
         }
@@ -3727,6 +3819,46 @@ def _propose_review_folder(
     return client.request(locate, timeout=_flow_allowance(deadline, locate))
 
 
+def _review_folder_needs_proof(workspace: Path, directory: Path) -> bool:
+    """Keep workspace locators separate from authority to read answer files."""
+    from alphalattice.capabilities.domain_contracts.project_layout import (  # lazy: review routes
+        bundle_workspace_location,
+        review_folder_requires_binding,
+    )
+
+    try:
+        return review_folder_requires_binding(
+            directory, workspace, bundle_workspace_location(directory)
+        )
+    except (OSError, ValueError) as error:
+        raise LocalResearchClientError("local_client.bundle_workspace_invalid") from error
+
+
+def _authorize_bundle_answer(
+    client: LocalResearchClient,
+    directory: Path,
+    deadline: float,
+    *,
+    located: Mapping[str, Any] | None = None,
+) -> None:
+    """Require an exact bundle binding before opening the answer."""
+    folder = directory.resolve()
+    needs_workspace_proof = _review_folder_needs_proof(client.workspace, folder)
+    if not needs_workspace_proof and _bundle_binding(client.workspace, folder) is not None:
+        return
+    if located is None:
+        located = _propose_review_folder(client, folder, deadline)
+    if located.get("failure_code") == "agent_bundle.answer_settled":
+        raise LocalResearchClientError("agent_bundle.answer_settled")
+    if located.get("bound_folder") == str(folder) and is_blake3(located.get("bundle_reference")):
+        return
+    raise LocalResearchClientError(
+        "local_client.workspace_context_mismatch"
+        if needs_workspace_proof
+        else "agent_bundle.not_prepared"
+    )
+
+
 def _continue_steps(client: LocalResearchClient, args: argparse.Namespace) -> dict[str, Any]:
     """`review continue`: on the review road whose checkpoints named these folders, send the
     answers it still awaits from them and run it to its next checkpoint. A named road that has
@@ -3737,7 +3869,10 @@ def _continue_steps(client: LocalResearchClient, args: argparse.Namespace) -> di
     thread = _wake_thread(client, args, deadline)
     cro = getattr(args, "cro_root", None)
     package = args.strategy_package_id
+    requires_proof = _review_folder_needs_proof(client.workspace, root)
     located = _propose_review_folder(client, root, deadline)
+    if requires_proof and located.get("bound_folder") != str(root):
+        raise LocalResearchClientError("local_client.workspace_context_mismatch")
     if outcome_of(located) != "OK":
         return located
     if not located.get("road_id"):
@@ -3746,6 +3881,7 @@ def _continue_steps(client: LocalResearchClient, args: argparse.Namespace) -> di
             root,
             package=package,
             cro_root=None if cro is None else Path(cro).resolve(),
+            located=located,
         )
     awaited = [Path(folder) for folder in located.get("answers_awaited") or ()]
     collection = located.get("analyst_collection")
@@ -3798,19 +3934,12 @@ def _continue_steps(client: LocalResearchClient, args: argparse.Namespace) -> di
 
 def _review_update_folders(workspace: Path, folders: list[Path]) -> tuple[Path, ...]:
     """Read the held bindings before filing and select one folder for each dated update."""
-    from alphalattice.evidence.alternative_evidence.publication.artifacts import (  # lazy: bundles
-        AlternativeEvidenceArtifactStore,
-    )
-    from alphalattice.protocols.actor_execution.bundles import (  # lazy: recorded bundle bindings
-        AgentBundleRecord,
-        bundle_slot,
-    )
-
-    bindings = AlternativeEvidenceArtifactStore(workspace / "runtime" / "artifacts")
     representatives: dict[UUID, Path] = {}
     for folder in folders:
         try:
-            binding = bindings.load("agent-bundles", bundle_slot(str(folder)), AgentBundleRecord)
+            binding = _bundle_binding(workspace, folder)
+            if binding is None:
+                raise FileNotFoundError("agent_bundle.not_prepared")
             book = binding.submission
             if book.keys().isdisjoint(
                 {"update_task_id", "update_publication_hash", "position_basis"}
@@ -3835,6 +3964,7 @@ def review_continue(
     package: str | None,
     cro_root: Path | None,
     answers: Mapping[Path, Mapping[str, Any]] | None = None,
+    located: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     """The review's answers sent from their folders to their first correction or publication,
     then its offer followed: the CRO's bundle after the Analysts', the publication after the
@@ -3860,11 +3990,17 @@ def review_continue(
                 **pending,
             }
     folders = _answer_folders(root, package) if answers is None else list(answers)
-    if answers is None and folders != [root]:
-        for folder in _review_update_folders(chain.client.workspace, folders):
-            located = _propose_review_folder(chain.client, folder, chain.deadline)
-            if outcome_of(located) != "OK":
-                return located
+    if answers is None:
+        if folders == [root]:
+            _authorize_bundle_answer(chain.client, root, chain.deadline, located=located)
+        else:
+            for folder in folders:
+                if _review_folder_needs_proof(chain.client.workspace, folder):
+                    _authorize_bundle_answer(chain.client, folder, chain.deadline)
+            for folder in _review_update_folders(chain.client.workspace, folders):
+                held = _propose_review_folder(chain.client, folder, chain.deadline)
+                if outcome_of(held) != "OK":
+                    return held
     filed = file_answers(chain, folders, answers)
     if isinstance(filed, dict):
         return filed
@@ -5270,6 +5406,9 @@ def run(
             saved=saved_output,
             replace=replaced_output,
         )
+        routed_bundle = getattr(args, "answer_bundle", None)
+        if routed_bundle is not None:
+            _authorize_bundle_answer(client, routed_bundle, _deadline(args.request_timeout))
         if callable(document_override):
             document = document_override()
         if args.command == "activity-wait":
@@ -5297,6 +5436,12 @@ def run(
                 and args.format != "json"
             ):
                 raise LocalResearchClientError("local_client.dated_position_requires_json")
+            if document.get("operation") == "AGENT_ANSWER_SUBMIT":
+                folder = document.get("bundle_directory")
+                if isinstance(folder, str) and (
+                    routed_bundle is None or Path(folder).resolve() != routed_bundle.resolve()
+                ):
+                    _authorize_bundle_answer(client, Path(folder), _deadline(args.request_timeout))
             if before_send is not None:
                 before_send(document)
             if args.wait and document.get("task_id"):

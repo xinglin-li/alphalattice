@@ -670,7 +670,7 @@ def update_offer(host: Any, body: dict[str, Any], caller: str) -> dict[str, Any]
     }
 
 
-def _member_thread(request: Any) -> tuple[str, tuple[str, ...]]:
+def _member_thread(request: Any, bundle_reference: str | None) -> tuple[str, tuple[str, ...]]:
     """The thread a member's own request speaks on and the roles its key may hold.
 
     A bundle prepare carries no key (it hands one over); any other request has no thread ("").
@@ -680,12 +680,20 @@ def _member_thread(request: Any) -> tuple[str, tuple[str, ...]]:
     if request.operation == "COMMITTEE_SUBMIT" and request.committee_role in ROLES[1:]:
         return str(request.update_task_id or ""), (request.committee_role,)
     if request.operation == "AGENT_ANSWER_SUBMIT" and request.bundle_directory:
-        return thread_id(bundle_slot(request.bundle_directory)), tuple(REVIEWERS)
+        return thread_id(bundle_reference or bundle_slot(request.bundle_directory)), tuple(
+            REVIEWERS
+        )
     return "", ()
 
 
 def member_goal(
-    store: GoalStore, request: Any, held: Any, provenance: Any, now: datetime
+    store: GoalStore,
+    request: Any,
+    held: Any,
+    provenance: Any,
+    now: datetime,
+    *,
+    bundle_reference: str | None = None,
 ) -> tuple[bool, Any]:
     """Whether a request is a member's own on an open thread, and the goal it counts toward.
 
@@ -696,7 +704,7 @@ def member_goal(
     none; otherwise it keeps `held`, the goal it named or its Session holds. A key is checked
     against the thread's seed alone, so no ledger is read twice for it.
     """
-    thread, roles = _member_thread(request)
+    thread, roles = _member_thread(request, bundle_reference)
     kept = store.committee(thread) if thread else None
     goal = None if kept is None else store.head(UUID(kept["goal_id"]))
     if kept is None or goal is None or goal.state != "OPEN" or getattr(provenance, "goal_id", None):

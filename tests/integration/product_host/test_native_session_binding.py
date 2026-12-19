@@ -874,7 +874,7 @@ def test_only_a_person_turns_usage_reading_off_and_then_nothing_is_read(
         }
     )
     assert opened["status"] == "GOAL_SAVED", opened
-    analysts = (live.workspace.parent / "analysts").resolve()
+    analysts = (live.workspace / "analysts").resolve()
     (analysts / "analyst-u01").mkdir(parents=True)
     (analysts / cli.BUNDLE_WORKSPACE).write_text(
         json.dumps({"workspace": str(live.workspace.resolve())}) + "\n", encoding="utf-8"

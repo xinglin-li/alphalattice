@@ -259,6 +259,7 @@ from alphalattice.protocols.actor_execution.answers import (
     answer_view,
     screen_specialist_answer,
 )
+from alphalattice.protocols.actor_execution.bundles import BUNDLE_CATEGORY as BUNDLE_CATEGORY
 from alphalattice.protocols.actor_execution.bundles import AgentBundleRecord
 
 EVIDENCE_REFRESH_COMMAND = "alternative_evidence.scoped_refresh"
@@ -537,7 +538,6 @@ class ReviewOutcome:
 
 
 ANSWER_CATEGORY = "agent-answers"
-BUNDLE_CATEGORY = "agent-bundles"
 
 
 def agent_answer_result(

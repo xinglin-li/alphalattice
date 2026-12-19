@@ -42,22 +42,25 @@ import time
 from collections.abc import Callable, Iterator, Sequence
 from contextlib import suppress
 from contextvars import ContextVar
+from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final, Literal
 
+from alphalattice.capabilities.domain_contracts.project_layout import (
+    BUNDLE_WORKSPACE as BUNDLE_WORKSPACE,
+)
 from alphalattice.capabilities.domain_contracts.project_layout import (
     DATA_ROOT_OPTION,
     DataRootInvalid,
     WorkspaceDataRootRefusal,
     absolute_data_root,
+    bundle_workspace_location,
 )
 from alphalattice.interface.local_application import call_span, cli_invocation
 from alphalattice.interface.local_application.cli_contract import (
     ANSWER_LANGUAGE,
     BOUND_WORKSPACE,
-    BUNDLE_WORKSPACE,
     EXIT_CODES,
-    MAXIMUM_REQUEST_BODY_BYTES,
     READ_VIEW,
     SESSION_LAUNCHES,
     SURFACE_USE,
@@ -1796,10 +1799,20 @@ def _command_line(
         # Read anywhere on the line; left out, it is the session's binding's.
         try:
             directory = _routing_bundle(parser, args)
+            routed = args.routed_document
+            operations = (
+                (routed.get("operation"),)
+                if isinstance(routed, dict)
+                else getattr(args, "operations", ())
+            )
+            args.answer_bundle = directory if "AGENT_ANSWER_SUBMIT" in operations else None
             args.workspace, bound, chosen_by = _workspace(
                 cli_invocation.workspace(getattr(args, "workspace", None)),
                 directory,
                 args.request_timeout,
+                defer_bundle_check=getattr(args, "client_command", None) == ("review", "continue")
+                or "AGENT_ANSWER_SUBMIT" in operations,
+                review_bundle="AGENT_BUNDLE_PREPARE" in operations,
             )
         except LocalResearchClientError as error:
             return _refused(error, started, line=arguments)
@@ -1834,40 +1847,18 @@ def bundle_workspace(directory: Path | None) -> Path | None:
 
     if directory is None:
         return None
-    locator = directory / BUNDLE_WORKSPACE
     try:
-        if locator.is_file():
-            with locator.open("rb") as stream:
-                raw = stream.read(MAXIMUM_REQUEST_BODY_BYTES + 1)
-            if len(raw) > MAXIMUM_REQUEST_BODY_BYTES:
-                raise ValueError
-            record = json.loads(raw)
-        elif (directory / "README.md").is_file():
-            # Read already-written packets; new locators stay out of the human packet.
-            with (directory / "README.md").open("rb") as stream:
-                line = stream.readline(MAXIMUM_REQUEST_BODY_BYTES + 1)
-            marker = b"<!-- AlphaLattice workspace: "
-            if not line.startswith(marker):
-                return None
-            if len(line) > MAXIMUM_REQUEST_BODY_BYTES or not line.rstrip().endswith(b" -->"):
-                raise ValueError
-            record = json.loads(line[len(marker) :].rstrip()[:-4])
-        else:
-            return None
-        if not isinstance(record, dict) or set(record) != {"workspace"}:
-            raise ValueError
-        value = record["workspace"]
-        if not isinstance(value, str) or not Path(value).is_absolute() or "\x00" in value:
-            raise ValueError
-        value.encode("utf-8")
-        return Path(value)
+        return bundle_workspace_location(directory)
     except (OSError, UnicodeError, ValueError) as error:
         raise LocalResearchClientError("local_client.bundle_workspace_invalid") from error
 
 
 def _routing_bundle(parser: _Parser, args: argparse.Namespace) -> Path | None:
     """Read a named request once before an inherited binding can misroute its bundle."""
-    args.routed_document = None
+    args.routed_document = args.routed_request = args.routed_response = None
+    submit = "AGENT_ANSWER_SUBMIT" in getattr(args, "operations", ())
+    if submit and (directory := getattr(args, "bundle_directory", None)) is not None:
+        return Path(directory)
     try:
         if args.noun == "request":
             from alphalattice.interface.local_application import client  # lazy: route request
@@ -1878,7 +1869,36 @@ def _routing_bundle(parser: _Parser, args: argparse.Namespace) -> Path | None:
                 "primary_file": args.file if args.from_response is not None else None,
                 "file": args.choices if args.from_response is not None else args.file,
             }
-            args.routed_document = client._next_request(argparse.Namespace(**fields))
+            continuation_args = argparse.Namespace(**fields)
+            template = client._next_request_template(continuation_args)
+            if (
+                args.from_response is not None
+                and template.get("operation") == "AGENT_ANSWER_SUBMIT"
+            ):
+                if not isinstance(template.get("bundle_directory"), str):
+                    raise client._missing_next_choices(("bundle_directory",))
+                args.routed_document = template
+                args.routed_request = partial(
+                    client._complete_next_request, continuation_args, template
+                )
+            else:
+                args.routed_document = client._complete_next_request(continuation_args, template)
+        elif submit and args.from_answer is not None:
+            from alphalattice.interface.local_application import (  # lazy: saved submit routing
+                client,
+            )
+
+            args.routed_response = client._response_document(args.from_answer)
+            template = client.continued(
+                "AGENT_ANSWER_SUBMIT",
+                args.routed_response,
+                {},
+                _fields("AGENT_ANSWER_SUBMIT")[1],
+                require_choices=False,
+            )
+            if not isinstance(template.get("bundle_directory"), str):
+                raise client._missing_next_choices(("bundle_directory",))
+            return Path(template["bundle_directory"])
         elif any("bundle_directory" in _fields(op)[1] for op in getattr(args, "operations", ())):
             args.routed_document = _line_document(parser, args)()
     except LocalResearchClientError as error:
@@ -1906,6 +1926,9 @@ def _workspace(
     named: Path | None,
     directory: Path | None = None,
     timeout: float = DEFAULT_HTTP_WAIT_SECONDS,
+    *,
+    defer_bundle_check: bool = False,
+    review_bundle: bool = False,
 ) -> tuple[Path, Path | None, Literal["OPTION", "BINDING", "BUNDLE"]]:
     """The workspace a command works in, the one its agent session is bound to, and which chose
     it.
@@ -1947,6 +1970,12 @@ def _workspace(
     intended = bundle_workspace(directory)
     selected = named if named is not None else bound
     if intended is not None and selected is not None and intended.resolve() != selected.resolve():
+        assert directory is not None
+        reopened_place = selected.resolve() in directory.resolve().parents
+        if (defer_bundle_check and reopened_place) or (
+            review_bundle and _owns_reopened_bundle(directory, selected, intended)
+        ):
+            return selected, bound, "OPTION" if named is not None else "BINDING"
         raise _binding_mismatch(
             selected,
             intended,
@@ -1963,6 +1992,16 @@ def _workspace(
     if found is not None:
         raise LocalResearchClientError("local_client.workspace_bound_to_another_session")
     raise LocalResearchClientError("local_client.workspace_unbound")
+
+
+def _owns_reopened_bundle(directory: Path, selected: Path, origin: Path) -> bool:
+    """Check a reopened preparation's slot in the selected workspace."""
+    from alphalattice.interface.local_application import client  # lazy: review routing
+
+    note_loaded(client.__name__)
+    with suppress(OSError, ValueError, LocalResearchClientError):
+        return client._bundle_binding(selected, directory, origin=origin) is not None
+    return False
 
 
 def bound_workspace() -> Path | None:
@@ -2567,6 +2606,7 @@ def _command(
         "output": args.output,
         "command_line": args.command_line,
         "command_words": (args.noun, getattr(args, "verb", None)),  # its print's bound
+        "answer_bundle": getattr(args, "answer_bundle", None),
     }
     if getattr(args, "client_command", None) == ("backup", "restore"):
         return _restore(args, started, restore)
@@ -2639,7 +2679,7 @@ def _command(
     def after(document: dict[str, Any], answer: dict[str, Any]) -> None:
         _read_lead(document, workspace=args.workspace, goal=args.goal, after=True, answer=answer)
 
-    routed = args.routed_document
+    routed = args.routed_request or args.routed_document
     if isinstance(routed, LocalResearchClientError):
 
         def delayed() -> dict[str, Any]:
@@ -2784,7 +2824,12 @@ def _line_document(parser: _Parser, args: argparse.Namespace) -> Callable[[], di
 
             note_loaded(client.__name__)
 
-            line = client.continuation(operation, args.from_answer, fields, allowed)
+            response = getattr(args, "routed_response", None)
+            line = (
+                client.continuation(operation, args.from_answer, fields, allowed)
+                if response is None
+                else client.continued(operation, response, fields, allowed)
+            )
         if said is None:
             return line
         from alphalattice.interface.local_application.portfolio_research import (  # lazy: consent

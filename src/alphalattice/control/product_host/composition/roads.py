@@ -33,13 +33,17 @@ from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager, suppress
 from contextvars import ContextVar
 from dataclasses import dataclass, field
-from functools import partial
+from functools import cache, partial
 from pathlib import Path
 from threading import Lock
 from time import monotonic
 from typing import TYPE_CHECKING, Any, Final, Literal, cast
 from uuid import UUID
 
+from alphalattice.capabilities.domain_contracts.project_layout import (
+    bundle_workspace_location,
+    review_folder_requires_binding,
+)
 from alphalattice.capabilities.domain_contracts.waits import CEILING
 from alphalattice.control.product_host.composition.plain_refusals import refused
 from alphalattice.control.task_control.contracts import START_REFUSALS, TaskLifecycle
@@ -61,10 +65,43 @@ from alphalattice.protocols.actor_execution.answers import answer_digest
 from alphalattice.protocols.actor_execution.bundles import answer_read
 
 if TYPE_CHECKING:
+    from typing import Protocol
+
     from alphalattice.foundation.data_layer.log import HostLog
     from alphalattice.interface.local_application.portfolio_research import OperationCaller
+    from alphalattice.protocols.actor_execution.bundles import AgentBundleRecord
 
     from .operation_route_families import WorkspaceOperationCall
+
+    class _RoadBundleBindings(Protocol):
+        """The bundle owner's three reads used by the road ledger."""
+
+        def reopened_directory(
+            self,
+            directory: str,
+            reference: str | None = None,
+            *,
+            origins: Callable[[], tuple[Path, ...]] | None = None,
+        ) -> str:
+            """Place an original sealed bundle in the open workspace."""
+            ...
+
+        def sealed_directory(self, directory: str) -> str:
+            """Read the write-once name for this folder."""
+            ...
+
+        def agent_bundle(self, directory: str) -> AgentBundleRecord | None:
+            """Read the selected workspace's slot for one bundle."""
+            ...
+
+        def bundle_by_reference(self, reference: str) -> AgentBundleRecord | None:
+            """Read the sealed record a checkpoint names."""
+            ...
+
+        def binds_reopened(self, directory: Path, origin: Path) -> bool:
+            """Verify a reopened folder against its named origin."""
+            ...
+
 
 AnswerKind = Literal[
     "JUDGEMENT", "PERSON_DECISION", "REFUSED", "ENDED", "STILL_RUNNING", "CARRIED_FORWARD"
@@ -257,7 +294,11 @@ class RoadSpec:
     a walk's chain whenever the answer is read (`Roads.asked`): fields added to the checkpoint's
     answer, never kept in the checkpoint, which keeps references only."""
     folder_refusal: (
-        Callable[[Any, str, RoadState | None, OperationCaller], dict[str, Any] | None] | None
+        Callable[
+            [Any, str, RoadState | None, AgentBundleRecord | None, OperationCaller],
+            dict[str, Any] | None,
+        ]
+        | None
     ) = None
     """Check the owner's record before continuing an unmatched folder or reading a road's end."""
     accepted_answer: Callable[[Any, str, str], tuple[bool, dict[str, Any] | None]] | None = None
@@ -445,13 +486,101 @@ class UpdateRoad:
         return {"operation": "ROAD_RUN", "road_id": self.road_id}
 
 
+def _bundle_places(packet: dict[str, Any], translate: Callable[[str], str]) -> dict[str, Any]:
+    """Place reference paths relative to the bundle bindings the road actually holds."""
+    places: dict[str, str] = {}
+    for folder in packet.get("answer_folders") or ():
+        placed = translate(folder)
+        if _folder_key(placed) == _folder_key(folder):
+            continue
+        old, new = Path(folder), Path(placed)
+        for source, target in zip((old, *old.parents), (new, *new.parents), strict=False):
+            if os.path.normcase(source.name) != os.path.normcase(target.name):
+                break
+            places[_folder_key(str(source))] = str(target)
+
+    if not places:
+        return packet
+
+    def place(value: str) -> str:
+        path = Path(value)
+        if path.name == "answer.json" and (parent := places.get(_folder_key(str(path.parent)))):
+            return str(Path(parent) / path.name)
+        return places.get(_folder_key(value), value)
+
+    def brief(item: dict[str, Any]) -> dict[str, Any]:
+        return {
+            key: place(value)
+            if value and key in {"bundle_directory", "answer_file", "analyst_parent"}
+            else value
+            for key, value in item.items()
+        }
+
+    result = dict(packet)
+    for name in ("analyst_bundles", "corrections", "receipts"):
+        if result.get(name):
+            result[name] = [brief(item) for item in result[name]]
+    if result.get("cro_bundle"):
+        result["cro_bundle"] = brief(result["cro_bundle"])
+    if result.get("answer_folders"):
+        result["answer_folders"] = [place(folder) for folder in result["answer_folders"]]
+    if result.get("analyst_packs"):
+        result["analyst_packs"] = [
+            [place(folder) for folder in pack] for pack in result["analyst_packs"]
+        ]
+    if result.get("analyst_collection"):
+        result["analyst_collection"] = place(result["analyst_collection"])
+    return result
+
+
 class RoadLedger:
     """The road events in the Host's log, read back by the road's id."""
 
-    def __init__(self, workspace_id: str, log: Callable[[], HostLog] = held) -> None:
+    def __init__(
+        self,
+        workspace_id: str,
+        log: Callable[[], HostLog] = held,
+        *,
+        bundle_owner: Callable[[], _RoadBundleBindings | None] | None = None,
+    ) -> None:
         """Write to and read from the held log, for one workspace."""
         self.workspace_id = workspace_id
         self._log = log
+        self._bundle_owner = bundle_owner
+
+    @property
+    def _bundles(self) -> _RoadBundleBindings | None:
+        return None if self._bundle_owner is None else self._bundle_owner()
+
+    def _read_refs(self, packet: dict[str, Any]) -> dict[str, Any]:
+        bundles = self._bundles if packet.get("answer_folders") else None
+        if bundles is None:
+            return packet
+        references = {
+            row["bundle_directory"]: row["bundle_reference"]
+            for row in (*packet.get("analyst_bundles", ()), packet.get("cro_bundle") or {})
+            if row.get("bundle_directory") and row.get("bundle_reference")
+        }
+        origins = cache(self._workspace_origins)
+        return _bundle_places(
+            packet,
+            lambda directory: bundles.reopened_directory(
+                directory, references.get(directory), origins=origins
+            ),
+        )
+
+    def _workspace_origins(self) -> tuple[Path, ...]:
+        """Locations recorded for the selected workspace's own durable identity."""
+        return tuple(
+            Path(row[0])
+            for row in self._log().read(
+                "SELECT DISTINCT json_extract(attrs, '$.folder') FROM event"
+                " WHERE workspace_id = ? AND subject_id = ? AND subject_kind = 'workspace'"
+                " AND type IN ('workspace.created', 'workspace.opened')",
+                (self.workspace_id, self.workspace_id),
+            )
+            if row[0]
+        )
 
     def _prepared(self) -> HostLog:
         log = self._log()
@@ -621,7 +750,7 @@ class RoadLedger:
                 if attrs.get("advancing"):
                     state["advancing"] = True
             elif kind == "road.checkpoint":
-                packet = None if text is None else json.loads(text)
+                packet = None if text is None else self._read_refs(json.loads(text))
                 state["checkpoint"] = (seq, attrs["kind"], attrs["step"], packet)
                 state["last"] = packet or {}
                 if packet and "kept" in packet:  # a checkpoint no walk kept for keeps the last
@@ -650,9 +779,11 @@ class RoadLedger:
             elif kind == "road.ended":
                 state["advancing"] = False
                 state["ended"] = attrs["outcome"]
-                state["ended_refs"] = None if text is None else json.loads(text)
+                state["ended_refs"] = None if text is None else self._read_refs(json.loads(text))
             elif kind == "road.answer":
                 folder, digest = attrs["folder"], attrs["digest"]
+                if (bundles := self._bundles) is not None:
+                    folder = _folder_key(bundles.reopened_directory(folder))
                 state.setdefault("inbox", {})[folder] = digest
                 kept = state.setdefault("accepted", {})
                 if text is None:
@@ -742,7 +873,7 @@ class RoadLedger:
             else None
         )
 
-    def located(self, road: str, folder: str, workspace: Path) -> str | None:
+    def located(self, road: str, folder: str, workspace: Path) -> RoadState | None:
         """The newest road of this name, unended first, whose checkpoints name this folder.
 
         An open road that stopped before briefs still owns its approved collection."""
@@ -765,11 +896,8 @@ class RoadLedger:
                 ):
                     approvals.append(str(road_id))
                 continue
-            folders = packet.get("answer_folders") or ()
-            places = {p for folder in folders for p in (Path(folder), Path(folder).parent)}
-            if collection := packet.get("analyst_collection"):
-                places.add(Path(collection))
-            if named in {_folder_key(str(place)) for place in places}:
+            packet = self._read_refs(packet)
+            if named in _answer_places(packet):
                 found.append(str(road_id))
         states = [
             state
@@ -779,7 +907,7 @@ class RoadLedger:
             and (state.ended is None or road_id in found)
         ]
         unended = [state for state in states if state.ended is None]
-        return next((state.road_id for state in unended or states), None)
+        return next(iter(unended or states), None)
 
     def unended(self) -> list[str]:
         """Every approved road of this workspace with no end, oldest first."""
@@ -795,7 +923,9 @@ class RoadLedger:
 
     def checkpoint(self, road_id: str, kind: str, step: str, packet: Mapping[str, Any]) -> int:
         """Record the walk's answer; the seq a decision on it names."""
-        return self._record("road.checkpoint", road_id, {"kind": kind, "step": step}, packet)
+        bundles = self._bundles if packet.get("answer_folders") else None
+        refs = packet if bundles is None else _bundle_places(dict(packet), bundles.sealed_directory)
+        return self._record("road.checkpoint", road_id, {"kind": kind, "step": step}, refs)
 
     def answered(
         self,
@@ -804,13 +934,34 @@ class RoadLedger:
         digest: str,
         submitter: Mapping[str, str],
         accepted: Mapping[str, Any] | None = None,
+        *,
+        workspace: Path | None = None,
     ) -> None:
         """Record an answer the road received, by its folder, content digest and submitting
         Session, at once: the inbox a restarted Host reads its road on from. An answer its
         thread `accepted` is recorded as the road read it, the one the road files."""
         attrs = {"folder": folder, "digest": digest, **submitter}
+        if workspace is not None:
+            attrs["received_at_workspace"] = _folder_key(str(workspace.resolve()))
         version = None if accepted is None else ROAD_ANSWER_TEXT_VERSION
         self._record("road.answer", road_id, attrs, accepted, actor="agent", version=version)
+
+    def answer_received_elsewhere(self, sealed: str, workspace: Path) -> bool:
+        """The first copy that submitted this sealed bundle is the only one that may retry."""
+        if (log := self._read()) is None:
+            return False
+        rows = log.read(
+            "SELECT json_extract(attrs, '$.received_at_workspace') FROM event"
+            " WHERE subject_kind = ? AND workspace_id = ? AND type = 'road.answer'"
+            " AND json_extract(attrs, '$.folder') = ? ORDER BY seq LIMIT 1",
+            (_SUBJECT, self.workspace_id, sealed),
+        )
+        if not rows:
+            return False
+        received = rows[0][0]
+        if received is None:  # old receipts were only issued at the sealed folder
+            return _inside(Path(sealed), workspace) is None
+        return received != _folder_key(str(workspace.resolve()))
 
     def decided(
         self,
@@ -847,6 +998,8 @@ class Roads:
         operations: Any,
         specs: tuple[RoadSpec, ...],
         live: frozenset[Any],
+        *,
+        bundle_owner: Callable[[], _RoadBundleBindings | None] | None = None,
     ) -> None:
         """Advance the registered roads on the Host's own threads, recording to its log.
 
@@ -856,7 +1009,8 @@ class Roads:
         self.specs = {spec.name: spec for spec in specs}
         self._live = live
         registry = operations.workspace_session.task_control_registry
-        self.ledger = RoadLedger(registry.workspace_id)
+        self.ledger = RoadLedger(registry.workspace_id, bundle_owner=bundle_owner)
+        self._bundle_owner = bundle_owner
         self._lock = Lock()
         self._road_locks: dict[str, Lock] = {}
         self._waiting: dict[str, tuple[str, str, dict[str, Any] | None]] = {}
@@ -895,10 +1049,27 @@ class Roads:
         holding its update, or its own end after the folder's owner checks it. An unmatched
         folder has no road id."""
         spec = self.specs[road]
-        located = (
+        state = (
             None if folder is None else self.ledger.located(spec.name, folder, self._workspace())
         )
-        state = None if located is None else self.ledger.read(located)
+        ownership: dict[str, Any] = {}
+        bound = None
+        if folder is not None and self._bundle_owner is not None:
+            origin = bundle_workspace_location(Path(folder))
+            bundles = self._bundle_owner()
+            bound = None if bundles is None else self._checkpoint_bundle(state, bundles, folder)
+            if bound is None and bundles is not None:
+                bound = bundles.agent_bundle(folder)
+            if bound is not None:
+                if self.answer_received_elsewhere(bound):
+                    return refused("agent_bundle.answer_settled")
+                ownership.update(bound_folder=folder, bundle_reference=bound.record_hash)
+            elif review_folder_requires_binding(Path(folder), self._workspace(), origin):
+                if bundles is None or not self._owns_reopened_folder(
+                    bundles, folder, origin, state
+                ):
+                    return refused(FOLDER_OUTSIDE)
+                ownership["bound_folder"] = folder
         if folder is None:
             try:
                 inputs = self._recorded(spec, bound_inputs(spec, given))
@@ -911,23 +1082,25 @@ class Roads:
             if joined is not None:
                 inputs = dict(joined.inputs)
         else:
-            inputs, approved = ({} if state is None else dict(state.inputs)), located
+            inputs, approved = ({}, None) if state is None else (dict(state.inputs), state.road_id)
             check = spec.folder_refusal
             if (
                 (state is None or state.ended is not None)
                 and check is not None
-                and (refusal := check(self.operations, folder, state, caller)) is not None
+                and (refusal := check(self.operations, folder, state, bound, caller)) is not None
             ):
-                return refusal
+                return {**refusal, **ownership}
         awaited: dict[str, Any] = {}
         if state is not None and (elsewhere := self._held_elsewhere(state)) is not None:
             return elsewhere
         if state is not None and state.ended is None and (held_at := state.checkpoint):
-            awaited = {
-                "checkpoint_seq": held_at[0],
-                "step": held_at[2],
-                "answers_awaited": _awaited_folders(state, held_at),
-            }
+            awaited.update(
+                {
+                    "checkpoint_seq": held_at[0],
+                    "step": held_at[2],
+                    "answers_awaited": _awaited_folders(state, held_at),
+                }
+            )
             if collection := (held_at[3] or {}).get("analyst_collection"):
                 awaited["analyst_collection"] = collection
         return {
@@ -937,6 +1110,7 @@ class Roads:
             "road_inputs": self._shown(spec, inputs),
             **({"road_id": approved} if approved else {}),
             **({"ended": state.ended} if state is not None and state.ended else {}),
+            **ownership,
             **awaited,
             "steps": [
                 {
@@ -1185,11 +1359,27 @@ class Roads:
         except ValueError:
             return dict(inputs)
 
+    def _owns_reopened_folder(
+        self,
+        bundles: _RoadBundleBindings,
+        folder: str,
+        origin: Path | None,
+        state: RoadState | None,
+    ) -> bool:
+        """A checkpoint's own named collection or bundle with a sealed member here."""
+        if origin is None or state is None or state.ended is not None or state.checkpoint is None:
+            return False
+        refs = state.checkpoint[3] or {}
+        if _folder_key(folder) not in _answer_places(refs):
+            return False
+        return any(
+            bundles.binds_reopened(Path(member), origin)
+            for member in refs.get("answer_folders") or ()
+            if Path(member).is_relative_to(Path(folder))
+        )
+
     def _held_elsewhere(self, state: RoadState) -> dict[str, Any] | None:
-        """An unended road held at a checkpoint whose recorded folders (its Analysts' bundles and
-        answers, its collection, its CRO's bundle) lie outside this workspace, as a road copied
-        with its workspace after that checkpoint holds them, refused by name with its cancel:
-        none of them is handed out, since the copy holds none of their files."""
+        """Refuse a checkpoint with any answer folder still outside the workspace."""
         refs = (state.checkpoint[3] or {}) if state.checkpoint and state.ended is None else {}
         folders = [
             *(refs.get("answer_folders") or ()),
@@ -1319,6 +1509,36 @@ class Roads:
         for road_id in placeless:
             self.advance(road_id)
 
+    def prepared_bundle(self, folder: str) -> AgentBundleRecord | None:
+        """An open road's sealed binding at the selected workspace's place."""
+        bundles = None if self._bundle_owner is None else self._bundle_owner()
+        if bundles is None:
+            return None
+        state = self.ledger.located("evidence-review", folder, self._workspace())
+        return self._checkpoint_bundle(state, bundles, folder)
+
+    @staticmethod
+    def _checkpoint_bundle(
+        state: RoadState | None, bundles: _RoadBundleBindings, folder: str
+    ) -> AgentBundleRecord | None:
+        if state is None or state.checkpoint is None:
+            return None
+        refs = state.checkpoint[3] or {}
+        for row in (*refs.get("analyst_bundles", ()), refs.get("cro_bundle") or {}):
+            if row.get("bundle_directory") and _folder_key(row["bundle_directory"]) == _folder_key(
+                folder
+            ):
+                if reference := row.get("bundle_reference"):
+                    return bundles.bundle_by_reference(reference)
+                return bundles.agent_bundle(folder)
+        return None
+
+    def answer_received_elsewhere(self, bundle: AgentBundleRecord) -> bool:
+        """A later copy cannot submit a bundle the road received from another place."""
+        return bundle.role in {"ANALYST", "CRO"} and self.ledger.answer_received_elsewhere(
+            bundle.bundle_directory, self._workspace()
+        )
+
     def holding(self, folder: str) -> tuple[str, int] | None:
         """The unended road held at a checkpoint that names this answer folder, and which an
         `answers` step continues, with that checkpoint's seq: its answers are the road's to
@@ -1358,9 +1578,7 @@ class Roads:
         before is acknowledged and moves nothing back; any other answer is not the road's
         (False)."""
         named = _folder_key(folder)
-        with self._lock:  # the checkpoint and the end are written under it too
-            now = folder_answer(folder)
-            holds = None if now is None else now[1]
+        with self._lock, self.ledger._log().unit():
             state = self.ledger.read(road_id)
             if (
                 state is None
@@ -1369,10 +1587,18 @@ class Roads:
                 or state.checkpoint[0] != checkpoint
             ):
                 return False
-            if holds == digest and now is not None:
+            workspace = self._workspace()
+            bundles = self.ledger._bundles
+            sealed = named if bundles is None else _folder_key(bundles.sealed_directory(folder))
+            if self.ledger.answer_received_elsewhere(sealed, workspace):
+                raise ValueError("agent_bundle.answer_settled")
+            now = folder_answer(folder)
+            if now is not None and now[1] == digest:
                 if state.inbox.get(named) != digest:
                     kept = now[0] if accepted else None
-                    self.ledger.answered(road_id, named, digest, submitter, kept)
+                    self.ledger.answered(
+                        road_id, sealed, digest, submitter, kept, workspace=workspace
+                    )
             elif digest not in state.received.get(named, frozenset()):
                 return False
         self._queue_advance(road_id)  # a replay too: the road files what it holds once free
@@ -1974,6 +2200,14 @@ def folder_answer(folder: str) -> tuple[dict[str, Any], str] | None:
 def _folder_key(folder: str) -> str:
     """One spelling of an answer folder, as the inbox keys it."""
     return os.path.normcase(os.path.abspath(folder))
+
+
+def _answer_places(refs: Mapping[str, Any]) -> set[str]:
+    folders = (Path(folder) for folder in refs.get("answer_folders") or ())
+    places = {str(place) for folder in folders for place in (folder, folder.parent)}
+    if collection := refs.get("analyst_collection"):
+        places.add(collection)
+    return {_folder_key(place) for place in places}
 
 
 def _moved_past(state: RoadState | None, seen: int) -> bool:

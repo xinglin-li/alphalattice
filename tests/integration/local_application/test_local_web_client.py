@@ -1300,8 +1300,32 @@ def test_cli_reports_an_interrupted_response_body_without_retrying_work(
     assert "private transport detail" not in json.dumps(body)
     assert timeouts == [120.0]
     assert read_only_live.session.task_control_registry.tasks() == tasks_before
-    bundle = tmp_path / "analyst"
+    from alphalattice.evidence.alternative_evidence.publication.artifacts import (
+        AlternativeEvidenceArtifactStore,
+    )
+    from alphalattice.protocols.actor_execution.bundles import (
+        BUNDLE_CATEGORY,
+        AgentBundleRecord,
+        bundle_directory_key,
+        bundle_slot,
+    )
+
+    bundle = read_only_live.workspace / "analyst"
     bundle.mkdir()
+    directory = bundle_directory_key(str(bundle.resolve()))
+    slot = bundle_slot(directory)
+    store = AlternativeEvidenceArtifactStore(read_only_live.workspace / "runtime" / "artifacts")
+    store.publish(
+        BUNDLE_CATEGORY,
+        slot,
+        AgentBundleRecord(
+            role="ANALYST",
+            bundle_directory=directory,
+            submission={"operation": "EVIDENCE_ANALYSIS_SUBMIT"},
+            files=("README.md",),
+            record_hash=slot,
+        ),
+    )
     answer = bundle / "answer.json"
     answer.write_text(json.dumps(member["agent_answer"]), encoding="utf-8")
     code = main(

@@ -2065,11 +2065,16 @@ def _answers(root: Path, *names: str, workspace: Path | None = None) -> Path:
                 BUNDLE_CATEGORY,
                 slot,
                 AgentBundleRecord(
-                    role="ANALYST",
+                    role="CRO" if name == "cro" else "ANALYST",
                     bundle_directory=directory,
                     record_hash=slot,
                     files=("README.md",),
-                    submission={"operation": "EVIDENCE_ANALYSIS_SUBMIT", **_ReviewHost.BOOK},
+                    submission={
+                        "operation": "CRO_REVIEW_SUBMIT"
+                        if name == "cro"
+                        else "EVIDENCE_ANALYSIS_SUBMIT",
+                        **_ReviewHost.BOOK,
+                    },
                 ),
             )
     return root
@@ -2097,7 +2102,7 @@ def test_review_continue_submits_the_analysts_and_writes_the_cros_bundle(
     partial = case == "partial"
     host = _ReviewHost(tmp_path / "workspace", places=1)
     root = _answers(
-        tmp_path / "analysts",
+        host.workspace / "analysts",
         "analyst-u1",
         *(() if partial else ("analyst-u2",)),
         workspace=host.workspace,
@@ -2235,7 +2240,7 @@ def _assert_review_continue_host_loss(tmp_path, monkeypatch, capsys, accepted):
 
     workspace = tmp_path / "workspace"
     workspace.mkdir()
-    collection = _answers(tmp_path / "answers", "analyst-u1", "analyst-u2", workspace=workspace)
+    collection = _answers(workspace / "answers", "analyst-u1", "analyst-u2", workspace=workspace)
     task = str(uuid4())
     connection = client_module.LocalResearchConnection(
         workspace=str(workspace),
@@ -2286,7 +2291,9 @@ def test_review_continue_names_each_correction_and_goes_no_further(tmp_path: Pat
     """requirement: an answer the Host asks to correct is named with its
     problems; the accepted ones stand, and nothing past the submissions runs."""
     host = _ReviewHost(tmp_path / "workspace", correct="analyst-u2")
-    root = _answers(tmp_path / "analysts", "analyst-u1", "analyst-u2", workspace=host.workspace)
+    root = _answers(
+        host.workspace / "analysts", "analyst-u1", "analyst-u2", workspace=host.workspace
+    )
     answer = client_module._continue_steps(host, _continue_args(root))  # type: ignore[arg-type]
 
     assert answer["status"] == "REVIEW_ANSWERS_NEED_CORRECTION"
@@ -2297,11 +2304,11 @@ def test_review_continue_names_each_correction_and_goes_no_further(tmp_path: Pat
     # A folder with no answer, as a day with nothing new leaves it, offers the named strategy's
     # last review (the review of a28b30c73: unscoped, it named another strategy's).
     with pytest.raises(client_module.LocalResearchClientError) as missing:
-        client_module._continue_steps(host, _continue_args(tmp_path / "none"))  # type: ignore[arg-type]
+        client_module._continue_steps(host, _continue_args(host.workspace / "none"))  # type: ignore[arg-type]
     refusal, unscoped = client_failure(str(missing.value), {}, None, 1.0, False)
     assert "NOTHING_NEW" in refusal.detail and "--package" in refusal.detail and not unscoped
     with pytest.raises(client_module.LocalResearchClientError) as named:
-        client_module._continue_steps(host, _continue_args(tmp_path / "none", package="pkg"))  # type: ignore[arg-type]
+        client_module._continue_steps(host, _continue_args(host.workspace / "none", package="pkg"))  # type: ignore[arg-type]
     scoped, offered = client_failure(str(named.value), {}, None, 1.0, False)
     last = offered["next_requests"]["last_review"]
     assert scoped == refusal and last["strategy_package_id"] == "pkg"
@@ -2312,7 +2319,8 @@ def test_a_dated_review_goes_on_to_the_committee_its_evidence_offers(tmp_path: P
     """requirement: a dated update's published review answers with the committee its Evidence
     offers, ahead of an inactive strategy's activation."""
     host = _ReviewHost(tmp_path / "workspace", dated=True)
-    args = _continue_args(_answers(tmp_path, "cro") / "cro", package="pkg")
+    root = _answers(host.workspace, "cro", workspace=host.workspace) / "cro"
+    args = _continue_args(root, package="pkg")
     answer = client_module._continue_steps(host, args)  # type: ignore[arg-type]
 
     assert answer["status"] == "REVIEW_PUBLISHED", answer
@@ -2330,7 +2338,7 @@ def test_review_continue_publishes_the_cros_review_and_reads_the_activation_offe
     """requirement: after the CRO's answer its publication is followed and
     the answer is Evidence's state with the strategy's activation offer and reviewed holdings."""
     host = _ReviewHost(tmp_path / "workspace")
-    root = _answers(tmp_path, "cro") / "cro"
+    root = _answers(host.workspace, "cro", workspace=host.workspace) / "cro"
     (root / "workspace.json").write_text(
         json.dumps({"workspace": str(host.workspace.resolve())}) + "\n", encoding="utf-8"
     )

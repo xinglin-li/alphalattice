@@ -1049,10 +1049,19 @@ class _PortfolioOperationsCore:
         """The workspace's registered roads, composed at the first road call or Host start."""
         with self._owner_lock:
             if self._roads is None:
+                from .evidence_review_bundles import (  # lazy: review-road composition
+                    EvidenceReviewBundles,
+                )
                 from .evidence_road import EVIDENCE_REVIEW  # lazy: the roads' steps load with them
                 from .roads import Roads  # lazy: the owner loads with its first use.
 
-                self._roads = Roads(self, (EVIDENCE_REVIEW,), _LIVE_LIFECYCLES)
+                def bundle_owner() -> EvidenceReviewBundles | None:
+                    review = self.review
+                    return None if review is None else EvidenceReviewBundles(review)
+
+                self._roads = Roads(
+                    self, (EVIDENCE_REVIEW,), _LIVE_LIFECYCLES, bundle_owner=bundle_owner
+                )
             return self._roads
 
     @property

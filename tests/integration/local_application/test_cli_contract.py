@@ -1050,6 +1050,8 @@ def test_a_metric_read_alone_carries_its_unit(tmp_path: Path, capsys: Any, fake_
         "file",
         "same",
         "foreign",
+        "diagnosis",
+        "write-refused",
         pytest.param(
             "review",
             marks=pytest.mark.proves("local_application.a_lead_refusal_names_its_exact_recovery"),
@@ -1073,12 +1075,15 @@ def test_a_metric_read_alone_carries_its_unit(tmp_path: Path, capsys: Any, fake_
     ],
 )
 def test_bundle_preparation_accepts_only_a_new_or_empty_directory(
-    tmp_path: Path, capsys: Any, fake_host: Any, existing: str
+    tmp_path: Path, capsys: Any, fake_host: Any, existing: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Bundle output continues its own files and refuses unrelated content without overwriting;
     a review folder resumes the open road bound to it, and one
     holding other output keeps the new-folder recovery."""
     folder = tmp_path / "bundle"
+    if existing == "diagnosis":
+        _assert_bundle_diagnosis_leaves_hosts_stopped(tmp_path, folder, capsys, monkeypatch)
+        return
     if existing.endswith("review"):
         folder.mkdir()
         (folder / "kept").write_bytes(b"kept")
@@ -1126,6 +1131,18 @@ def test_bundle_preparation_accepts_only_a_new_or_empty_directory(
         *("--workspace", str(tmp_path), "--view", "full", "bundle", "prepare"),
         *("--role", "ALPHA", "--task", str(uuid4()), "--dir", str(folder)),
     ]
+    if existing == "write-refused":
+        fake_host.answer["files"].append({"name": "brief.md", "text": "Read this too.\n"})
+        open_file = Path.open
+
+        def open_output(path: Path, *args: Any, **options: Any) -> Any:
+            if path == folder / "brief.md":
+                assert (folder / "README.md").is_file()
+                assert not (folder / "workspace.json").exists()
+                raise OSError("the second output could not be created")
+            return open_file(path, *args, **options)
+
+        monkeypatch.setattr(Path, "open", open_output)
     if existing in {"same", "foreign"}:
         assert main(line, serve=lambda _: 99) == 0
         capsys.readouterr()
@@ -1138,6 +1155,9 @@ def test_bundle_preparation_accepts_only_a_new_or_empty_directory(
         assert fake_host.sent == []
         kept = {"nonempty": folder / "kept", "retry": folder / "retry-2" / "kept", "file": folder}
         assert kept[existing].read_bytes() == b"kept"
+    elif existing == "write-refused":
+        assert answer["local_failure"]["failure_code"] == "local_client.bundle_write_refused"
+        assert list(folder.iterdir()) == []
     elif existing == "foreign":
         assert result == 0
         assert answer["local_failure"]["failure_code"] == "local_client.bundle_directory_exists"
@@ -1147,10 +1167,72 @@ def test_bundle_preparation_accepts_only_a_new_or_empty_directory(
         assert (folder / "README.md").read_text("utf-8") == "Read.\n"
 
 
-def test_a_next_command_keeps_the_context_its_answer_came_in(
-    tmp_path: Path, capsys: Any, fake_host: Any
+def _assert_bundle_diagnosis_leaves_hosts_stopped(
+    workspace: Path, folder: Path, capsys: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Next commands and bundle submission preserve the caller's view, language and goal."""
+    """A mismatched prepare diagnoses the selected and requested workspace passively."""
+    intended = workspace / "other-workspace"
+    folder.mkdir()
+    (folder / "workspace.json").write_text(
+        json.dumps({"workspace": str(intended)}), encoding="utf-8"
+    )
+    inspected: list[Path] = []
+
+    def stopped(root: Path, **options: Any) -> Any:
+        inspected.append(root)
+        assert not options.get("answering"), "diagnosis must use the passive transport"
+        raise client.LocalResearchClientError("local_client.service_not_running")
+
+    def start(_args: Any) -> int:
+        pytest.fail("mismatch diagnosis must never start a Host")
+
+    monkeypatch.setattr(client, "LocalResearchClient", stopped)
+    result = main(
+        [
+            "--workspace",
+            str(workspace),
+            "bundle",
+            "prepare",
+            "--role",
+            "ALPHA",
+            "--task",
+            str(uuid4()),
+            "--dir",
+            str(folder),
+        ],
+        serve=start,
+    )
+    answer = json.loads(capsys.readouterr().out)
+    assert result == 1 and answer["failure_code"] == "local_client.workspace_context_mismatch"
+    assert inspected == [workspace, intended]
+    assert answer["binding_context"]["hosts"] == {
+        "selected": {"status": "UNAVAILABLE", "failure_code": "local_client.service_not_running"},
+        "requested": {"status": "UNAVAILABLE", "failure_code": "local_client.service_not_running"},
+    }
+
+
+@pytest.mark.parametrize(
+    "action",
+    [
+        "continuation",
+        "review",
+        "bundle",
+        "request",
+        "choices",
+        "bundle-from",
+        "linked-outside",
+        "unbound-bundle",
+        "unbound-choices",
+        "unbound-review",
+    ],
+)
+def test_a_next_command_keeps_the_context_its_answer_came_in(
+    tmp_path: Path, capsys: Any, fake_host: Any, monkeypatch: pytest.MonkeyPatch, action: str
+) -> None:
+    """Next commands preserve caller context and refuse a foreign bundle before reading it."""
+    if action != "continuation":
+        _assert_unproved_review_folder_refused(action, tmp_path, capsys, fake_host, monkeypatch)
+        return
 
     task, goal = str(uuid4()), str(uuid4())
     body = {
@@ -1201,6 +1283,94 @@ def test_a_next_command_keeps_the_context_its_answer_came_in(
     if "submit_command" in bundle:
         words = shlex.split(bundle["submit_command"], posix=False)
         assert "--goal" in words and "goal-g" in [w.strip("'\"") for w in words]
+
+
+def _assert_unproved_review_folder_refused(
+    action: str, tmp_path: Path, capsys: Any, fake_host: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Neither ancestry nor a workspace locator proves a bundle."""
+    unbound = action.startswith("unbound-")
+    action = action.removeprefix("unbound-")
+    workspace = tmp_path / "selected"
+    folder = workspace / "review"
+    if action == "linked-outside":
+        outside = tmp_path / "other" / folder.name
+        outside.mkdir(parents=True)
+        workspace.mkdir()
+        if os.name == "nt":
+            import _winapi
+
+            _winapi.CreateJunction(str(outside), str(folder))
+        else:
+            folder.symlink_to(outside, target_is_directory=True)
+    else:
+        folder.mkdir(parents=True)
+        if not unbound or action == "choices":
+            origin = workspace if unbound else tmp_path / "other"
+            (folder / "workspace.json").write_text(
+                json.dumps({"workspace": str(origin)}), encoding="utf-8"
+            )
+    answer_file = folder.resolve() / "answer.json"
+    answer_file.write_text(
+        '{"agent_answer":{"findings":[]}}'
+        if action == "choices"
+        else '{"answer":"belongs to another workspace"}',
+        encoding="utf-8",
+    )
+    fake_host.answer = {"status": "ROAD_PROPOSED", "road": "evidence-review"}
+    monkeypatch.setattr(
+        client.LocalResearchClient,
+        "connection",
+        SimpleNamespace(url="http://127.0.0.1:3210"),
+        raising=False,
+    )
+    open_file = Path.open
+
+    def read(path: Path, *args: Any, **kwargs: Any) -> Any:
+        assert path.resolve() != answer_file, (
+            "the workspace must be proved before reading this answer"
+        )
+        return open_file(path, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "open", read)
+    prefix = ["--workspace", str(workspace)]
+    if action in {"request", "choices", "bundle-from"}:
+        offer = tmp_path / "offer.json"
+        offer.write_text(
+            json.dumps(
+                {
+                    "next_requests": {
+                        "submit": {
+                            "operation": "AGENT_ANSWER_SUBMIT",
+                            "bundle_directory": str(folder),
+                            "agent_answer": None,
+                        }
+                    }
+                }
+            ),
+            encoding="utf-8",
+        )
+        command = (
+            ["bundle", "submit"] if action == "bundle-from" else ["request", "--action", "submit"]
+        )
+        args = [
+            *prefix,
+            *command,
+            "--from",
+            str(offer),
+            "--choices" if action == "choices" else "--file",
+            str(answer_file),
+        ]
+    else:
+        words = ["review", "continue"] if action == "review" else ["bundle", "submit"]
+        args = [*prefix, *words, "--dir", str(folder)]
+        if action in {"bundle", "linked-outside"}:
+            args += ["--file", str(folder / "answer.json")]
+    result = cli.main(args, serve=lambda _: 99)
+    assert result != 0
+    failure = "agent_bundle.not_prepared" if unbound else "local_client.workspace_context_mismatch"
+    assert json.loads(capsys.readouterr().out)["failure_code"] == failure
+    assert [request["operation"] for request in fake_host.sent] == ["ROAD_PROPOSE"]
 
 
 def test_each_wait_takes_the_reread_its_compact_answer_offers() -> None:

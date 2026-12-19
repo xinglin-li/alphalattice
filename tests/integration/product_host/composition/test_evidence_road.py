@@ -14,6 +14,7 @@ import json
 import os
 import re
 import shlex
+import shutil
 import threading
 import time
 from collections.abc import Iterator
@@ -77,8 +78,19 @@ def host(tmp_path: Path, http_book: Any, native_host_services: None) -> Iterator
     authority = build_authority(tmp_path=tmp_path, report=report, model_authority_admitted=False)
     now, started = [_NOW], []
 
-    def start(spelling: Path = workspace) -> Any:
-        started.append(start_service(spelling, authority, tmp_path, clock=lambda: now[0]))
+    def start(spelling: Path = workspace, *, workspace_artifacts: bool = False) -> Any:
+        admitted = authority
+        if workspace_artifacts:
+            from tests.alternative_evidence_desk.planted_corpus import _runtime
+
+            runtime = _runtime(spelling / "runtime")
+            admitted = dataclasses.replace(
+                authority,
+                artifacts=runtime.artifacts,
+                evidence_runtime=runtime,
+                evidence_publications=runtime.publications,
+            )
+        started.append(start_service(spelling, admitted, tmp_path, clock=lambda: now[0]))
         started[-1].now = now
         return started[-1]
 
@@ -249,6 +261,281 @@ def test_a_review_sent_in_another_folder_joins_the_books_walking_road(
     cutoff = (_NOW - timedelta(hours=1)).isoformat()
     other = _run(service, wait_seconds=1, **_inputs(service, "dated", evidence_as_of=cutoff))
     assert other["road_id"] != first["road_id"], other
+
+
+@pytest.mark.proves("product_host.a_road_keeps_its_folders_inside_its_workspace")
+@pytest.mark.parametrize(
+    "where",
+    [
+        "in-place",
+        "copied-collection",
+        "copied-cold-host",
+        "moved-bundle",
+        "reprepare",
+        "stored-reference",
+        "in-flight-copy",
+        "occupied-slot",
+        "legacy-checkpoint",
+        "reprepare-after-write",
+        "second-copy",
+    ],
+)
+def test_an_open_review_reuses_its_sealed_bundles_at_the_reopened_workspace(
+    host: Any,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    where: str,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """An open road projects its sealed paths when it reopens and keeps the original binding."""
+    from alphalattice.control.product_host.composition.evidence_review_bundles import (
+        EvidenceReviewBundles,
+    )
+    from alphalattice.control.product_host.composition.roads import RoadLedger
+
+    original = host(workspace_artifacts=True)
+    _sub_agents_read(original)
+    with monkeypatch.context() as legacy:
+        if where == "legacy-checkpoint":
+            checkpoint = RoadLedger.checkpoint
+
+            def pre_reference(ledger: Any, road: str, kind: str, step: str, packet: Any) -> int:
+                for row in packet.get("analyst_bundles", ()):
+                    row.pop("bundle_reference", None)
+                return checkpoint(ledger, road, kind, step, packet)
+
+            legacy.setattr(RoadLedger, "checkpoint", pre_reference)
+        held = _run(original, **_inputs(original, "review"))
+    assert (held["status"], held["step"]) == ("JUDGEMENT", "briefs"), held
+    road, checkpoint = held["road_id"], held["checkpoint_seq"]
+    folders = _answer_the_briefs(original, held["checkpoint"])
+    origin = Path(original.session.workspace)
+    relative = folders[0].relative_to(origin)
+    binding = EvidenceReviewBundles(original.review).agent_bundle(str(folders[0]))
+    assert binding is not None
+    ledger = original.session.operations.roads.ledger
+    raw = RoadLedger(ledger.workspace_id, log=ledger._log).read(road)
+    assert raw is not None and raw.checkpoint[3]["answer_folders"] == [
+        str(path) for path in folders
+    ]
+    if where == "legacy-checkpoint":
+        assert all("bundle_reference" not in item for item in raw.checkpoint[3]["analyst_bundles"])
+    reopened, root = original, origin
+    if where == "second-copy":
+        original.session.stop()
+        root = tmp_path / "reopened"
+        shutil.copytree(origin, root)
+        first = host(origin, workspace_artifacts=True)
+        sent = _lead(
+            first, capsys, "bundle", "submit", "--dir", str(folders[0]),
+            "--file", str(folders[0] / "answer.json"),
+        )  # fmt: skip
+        assert sent["status"] == "ACCEPTED", sent
+        first.session.stop()
+        reopened = host(root, workspace_artifacts=True)
+    elif where != "in-place":
+        original.session.stop()
+        root = tmp_path / "reopened"
+        if where == "moved-bundle":
+            origin.rename(root)
+        else:
+            shutil.copytree(origin, root)
+        if where == "copied-cold-host":
+            _continue_with_cold_review_host(root, road, host, capsys, monkeypatch)
+            return
+        reopened = host(root, workspace_artifacts=True)
+    from alphalattice.protocols.actor_execution.bundles import BUNDLE_CATEGORY, bundle_slot
+
+    folder = root / relative
+    if where == "second-copy":
+        open_file = Path.open
+
+        reads: list[Path] = []
+
+        def record_read(path: Path, *args: Any, **options: Any) -> Any:
+            if path == folder / "answer.json":
+                reads.append(path)
+            return open_file(path, *args, **options)
+
+        monkeypatch.setattr(Path, "open", record_read)
+        refused = _lead(
+            reopened, capsys, "bundle", "submit", "--dir", str(folder),
+            "--file", str(folder / "answer.json"), exits=None, view="summary",
+        )  # fmt: skip
+        assert refused.get("failure_code") == "agent_bundle.answer_settled", refused
+        assert reads == [], "a second copy may not reopen the settled answer"
+        assert EvidenceReviewBundles(reopened.review).agent_bundle(str(folder)) == binding
+        return
+    if where == "in-flight-copy":
+        reopened.review.artifacts._path(BUNDLE_CATEGORY, binding.record_hash).unlink()
+        refused = _run(reopened, road_id=road)
+        assert refused.get("failure_code") == "road.folder_outside_workspace", refused
+        still_held = reopened.session.operations.roads.ledger.read(road)
+        assert still_held is not None and not still_held.received
+        return
+    if where == "stored-reference":
+        from alphalattice.control.product_host.composition import evidence_review_bundles
+
+        stored = raw.checkpoint[3]["analyst_bundles"][0]["bundle_reference"]
+        assert stored == binding.record_hash
+
+        def derive_slot(_directory: str) -> str:
+            pytest.fail("a sealed checkpoint already holds the bundle reference")
+
+        monkeypatch.setattr(evidence_review_bundles, "bundle_slot", derive_slot)
+        assert EvidenceReviewBundles(reopened.review).reopened_directory(
+            str(folders[0]), stored
+        ) == str(folder)
+        return
+
+    placed = _run(reopened, road_id=road)
+    assert (placed.get("status"), placed.get("checkpoint_seq")) == ("JUDGEMENT", checkpoint), placed
+    assert placed["checkpoint"]["answer_folders"] == [
+        str(root / path.relative_to(origin)) for path in folders
+    ]
+    reopened_ledger = reopened.session.operations.roads.ledger
+    assert (
+        RoadLedger(reopened_ledger.workspace_id, log=reopened_ledger._log).read(road).checkpoint
+        == raw.checkpoint
+    )
+
+    if where == "legacy-checkpoint":
+        return
+    if where in {"reprepare", "reprepare-after-write", "occupied-slot"}:
+        if where == "occupied-slot":
+            slot = bundle_slot(str(folder))
+            occupied = type(binding).model_validate(
+                {
+                    **binding.model_dump(),
+                    "bundle_directory": bundle_directory_key(str(folder)),
+                    "record_hash": slot,
+                    "role": "CRO",
+                }
+            )
+            reopened.review.artifacts.publish(BUNDLE_CATEGORY, slot, occupied)
+        fields = {
+            k: v
+            for k, v in binding.submission.items()
+            if k not in {"operation", "analysis_context_hash"}
+        }
+        from alphalattice.interface.local_application.cli_contract import flag
+
+        selected = [item for key, value in fields.items() for item in (flag(key), value)]
+        arguments = ("bundle", "prepare", "--role", "ANALYST", "--dir", str(folder), *selected)
+        if where == "reprepare-after-write":
+            held_files = tuple((reopened.review.artifacts.root / BUNDLE_CATEGORY).glob("*.json"))
+            for filename in (*binding.files, "answer.json", "workspace.json"):
+                (folder / filename).unlink()
+            open_file = Path.open
+
+            @contextlib.contextmanager
+            def partial_write(path: Path, *args: Any, **options: Any) -> Iterator[Any]:
+                with open_file(path, *args, **options) as stream:
+
+                    def fail_write(body: str) -> int:
+                        stream.write(body[:1])
+                        raise OSError("the bundle file could not be fully written")
+
+                    yield SimpleNamespace(write=fail_write)
+
+            def refuse_write(path: Path, *args: Any, **options: Any) -> Any:
+                if path == folder / binding.files[-1] and args[:1] == ("x",):
+                    return partial_write(path, *args, **options)
+                return open_file(path, *args, **options)
+
+            with monkeypatch.context() as failure:
+                failure.setattr(Path, "open", refuse_write)
+                refused = _lead(reopened, capsys, *arguments, exits=None, view="summary")
+            failure_code = refused.get("local_failure", refused).get("failure_code")
+            assert failure_code == "local_client.bundle_write_refused", refused
+            assert list(folder.iterdir()) == []
+            assert (
+                reopened.review.artifacts.load(BUNDLE_CATEGORY, binding.record_hash, type(binding))
+                == binding
+            )
+        prepared = _lead(
+            reopened, capsys, *arguments, exits=None if where == "occupied-slot" else 0
+        )
+        if where == "occupied-slot":
+            assert prepared.get("failure_code") == "agent_bundle.directory_holds_another_bundle", (
+                prepared
+            )
+            assert reopened.review.artifacts.load(BUNDLE_CATEGORY, slot, type(binding)) == occupied
+            return
+        assert prepared["status"] == "AGENT_BUNDLE_READY", prepared
+        assert "local_failure" not in prepared, prepared
+        assert prepared["bundle_reference"] == binding.record_hash, prepared
+        assert not reopened.review.artifacts.exists(BUNDLE_CATEGORY, bundle_slot(str(folder)))
+        if where == "reprepare-after-write":
+            assert (
+                tuple((reopened.review.artifacts.root / BUNDLE_CATEGORY).glob("*.json"))
+                == held_files
+            )
+            assert {p.name for p in folder.iterdir()} == {*binding.files, "workspace.json"}
+            from alphalattice.capabilities.domain_contracts.project_layout import (
+                bundle_workspace_location,
+            )
+
+            assert bundle_workspace_location(folder) == origin
+            return
+    if where == "copied-collection":
+        continued = _lead(
+            reopened, capsys, "review", "continue", "--dir", str(root / "output" / "review")
+        )
+        assert (continued["road_id"], continued["step"]) == (road, "analyses"), continued
+    else:
+        sent = _lead(reopened, capsys, "bundle", "submit", "--dir", str(folder),
+                     "--file", str(folder / "answer.json"))  # fmt: skip
+        assert sent["status"] == "ACCEPTED", sent
+        state = reopened_ledger.read(road)
+        assert state is not None and bundle_directory_key(str(folder)) in state.received
+    assert EvidenceReviewBundles(reopened.review).agent_bundle(str(folder)) == binding
+
+
+def _continue_with_cold_review_host(
+    root: Path,
+    road: str,
+    host: Any,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Start the real test Host only on normal CLI attachment and count its folder proposal."""
+    from alphalattice.interface.local_application.thin_cli import HostContact
+
+    connect, request = client.connect_current_host, client.LocalResearchClient.request
+    services, proposals = [], []
+
+    def contact(workspace: Path, timeout: float, **options: Any) -> Any:
+        if workspace == root.resolve() and not services:
+            if options.get("mode") != "start":
+                return HostContact("REFUSED", failure_code="local_client.service_not_running")
+            services.append(host(root, workspace_artifacts=True))
+        return connect(workspace, timeout, **options)
+
+    def count(transport: Any, document: Any = None, **options: Any) -> Any:
+        if (
+            transport.workspace == root.resolve()
+            and document
+            and document["operation"] == "ROAD_PROPOSE"
+        ):
+            proposals.append(document["bundle_directory"])
+        return request(transport, document, **options)
+
+    def drain() -> None:
+        if services:
+            services[0].drain()
+            services[0].session.activity.drain_wakes()
+
+    monkeypatch.setattr(client, "connect_current_host", contact)
+    monkeypatch.setattr(client.LocalResearchClient, "request", count)
+    lead = SimpleNamespace(
+        session=SimpleNamespace(workspace=root, activity=SimpleNamespace(drain_wakes=lambda: None)),
+        drain=drain,
+    )
+    collection = str(root / "output" / "review")
+    continued = _lead(lead, capsys, "review", "continue", "--dir", collection)
+    assert (continued["road_id"], continued["step"]) == (road, "analyses"), continued
+    assert len(services) == 1 and proposals == [collection]
 
 
 @pytest.mark.proves("product_host.a_road_admits_each_finished_step_once")
@@ -748,9 +1035,14 @@ def test_a_first_use_filing_stops_at_a_spent_part_before_its_unit_completes(
         def __init__(self, _review: Any) -> None:
             pass
 
-        def agent_bundle(self, _folder: str) -> Any:
+        def agent_bundle(self, folder: str) -> Any:
             keys = tuple(bundle_directory_key(str(part)) for part in parts)
-            return SimpleNamespace(submission="s", analyst_issuers=("A",), analyst_parts=keys)
+            return SimpleNamespace(
+                submission="s",
+                analyst_issuers=("A",),
+                analyst_parts=keys,
+                bundle_directory=bundle_directory_key(folder),
+            )
 
         def settled_analyst_part(self, part: Any) -> Any:
             settled.append(part)
@@ -1719,6 +2011,7 @@ class _RoadDoor:
     """A Host whose road awaits two Analyst folders; it answers ROAD_RUN as `run` says."""
 
     def __init__(self, root: Path, run: dict[str, Any], ended: str | None = None) -> None:
+        self.workspace = root.parent
         self.awaited = [root / "a", root / "b"]
         self.run, self.sent, self.offer = run, list[dict[str, Any]](), dict[str, Any]()
         self.ended, self.evidence = ended, dict[str, Any]()

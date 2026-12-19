@@ -2147,7 +2147,7 @@ def test_review_continue_carries_a_real_book_from_its_analyst_to_its_published_r
         assert not worker.is_alive(), "review continue did not end"
         return result[0]
 
-    analysts = tmp_path / "analysts"
+    analysts = service.session.workspace / "analysts"
     code, analyst = run(
         *workspace,
         *("bundle", "prepare", "--role", "ANALYST"),

@@ -31,6 +31,9 @@ from uuid import UUID
 
 from alphalattice.capabilities.domain_contracts.environment import package_versions
 from alphalattice.capabilities.domain_contracts.project_layout import (
+    BUNDLE_WORKSPACE as BUNDLE_WORKSPACE,
+)
+from alphalattice.capabilities.domain_contracts.project_layout import (
     REFUSAL_WORDS_RESOURCE,
     WorkspaceDataRootRefusal,
     held_serve_data_root,
@@ -443,7 +446,6 @@ _ZH_TABLE: Final = Path(__file__).parent / "assets" / "workbench-source" / "js" 
 _ZH_STRING: Final = r"""(?:"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*')"""
 _ZH_ENTRY: Final = re.compile(rf"^\s*({_ZH_STRING})\s*:\s*({_ZH_STRING}),?\s*$", re.M)
 
-BUNDLE_WORKSPACE: Final = "workspace.json"
 
 """The largest request body this service will read, named rather than implied.
 
@@ -1830,7 +1832,14 @@ def client_refusal(code: str) -> ClientRefusal:
     if code in {"local_client.workspace_context_mismatch", "local_client.bundle_workspace_invalid"}:
         words = runtime_json(REFUSAL_WORDS_RESOURCE)[code]
         return ClientRefusal("INVALID_INPUT", words["next_action"], words["detail"])
-    if code == "workspace_backup.generation_before_blake3":
+    if code == "agent_bundle.answer_settled":
+        return ClientRefusal(
+            "REFUSED",
+            "RETURN_THE_RECEIPT_TO_YOUR_LEAD",
+            "The Host already received this answer from another copy of the workspace. "
+            "Return the first submission's receipt to your lead.",
+        )
+    if code in {"agent_bundle.not_prepared", "workspace_backup.generation_before_blake3"}:
         words = refusal_words(code)
         return ClientRefusal("REFUSED", words["next_action"], words["detail"])
     if code in {HOST_RESIDENT_INVALID, "observation.question_scope_invalid"}:

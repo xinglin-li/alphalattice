@@ -80,6 +80,49 @@ _LAUNCH_ANCESTORS: Final = 4
 entry trampoline sit within three."""
 
 
+BUNDLE_WORKSPACE: Final = "workspace.json"
+_BUNDLE_LOCATOR_BYTES: Final = 128 * 1024
+
+
+def bundle_workspace_location(directory: Path) -> Path | None:
+    """Read the workspace named by a bundle's locator or an earlier README marker."""
+    locator = directory / BUNDLE_WORKSPACE
+    if locator.is_file():
+        with locator.open("rb") as stream:
+            raw = stream.read(_BUNDLE_LOCATOR_BYTES + 1)
+    elif (index := directory / "README.md").is_file():
+        with index.open("rb") as stream:
+            line = stream.readline(_BUNDLE_LOCATOR_BYTES + 1)
+        marker, trailer = b"<!-- AlphaLattice workspace: ", b" -->"
+        if not line.startswith(marker):
+            return None
+        if len(line) > _BUNDLE_LOCATOR_BYTES or not line.rstrip().endswith(trailer):
+            raise ValueError("bundle workspace locator")
+        raw = line.removeprefix(marker).rstrip().removesuffix(trailer)
+    else:
+        return None
+    if len(raw) > _BUNDLE_LOCATOR_BYTES:
+        raise ValueError("bundle workspace locator")
+    record = json.loads(raw)
+    value = (
+        record.get("workspace")
+        if isinstance(record, dict) and set(record) == {"workspace"}
+        else None
+    )
+    if not isinstance(value, str) or not Path(value).is_absolute() or "\x00" in value:
+        raise ValueError("bundle workspace locator")
+    value.encode("utf-8")
+    return Path(value)
+
+
+def review_folder_requires_binding(directory: Path, workspace: Path, origin: Path | None) -> bool:
+    """An outside folder or a different workspace locator needs proof from the selected owner."""
+    root = workspace.resolve()
+    return root not in directory.resolve().parents or (
+        origin is not None and origin.resolve() != root
+    )
+
+
 def installation_kind(
     direct_url: Mapping[str, object] | None, prefix: Path, *, source_tree: bool = False
 ) -> str:

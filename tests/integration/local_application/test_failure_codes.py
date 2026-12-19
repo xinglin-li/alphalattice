@@ -271,7 +271,9 @@ def test_a_contract_failure_answers_one_located_shape(
         host = SimpleNamespace(
             review=SimpleNamespace(_answer_turn=lambda _: nullcontext()),
             goals=SimpleNamespace(store=SimpleNamespace(committee=lambda _: None)),
-            roads=SimpleNamespace(holding=lambda _: None),  # no review road holds this folder
+            roads=SimpleNamespace(
+                holding=lambda _: None, answer_received_elsewhere=lambda _: False
+            ),
             _agent_run=lambda: None,
         )
 
