@@ -3556,6 +3556,18 @@
       "layer": "integration",
       "seconds": 10
     },
+    "local_application.pypi_publish_grants_identity_only_to_uploads": {
+      "description": "The public release workflow grants the PyPI OIDC permission only to its two ordered upload jobs, with verification and Windows rehearsal outside those grants.",
+      "owner": "alphalattice.interface.local_application",
+      "layer": "contract",
+      "seconds": 1
+    },
+    "local_application.pypi_publish_verifies_the_approved_release": {
+      "description": "PyPI publication refuses an unapproved repository, version, release commit or asset before upload, and index readback refuses a file with different bytes.",
+      "owner": "alphalattice.interface.local_application",
+      "layer": "unit",
+      "seconds": 1
+    },
     "local_application.release_build_records_one_wheel": {
       "description": "The release builder invokes a source-free uv wheel build once and records the one wheel with its assets.",
       "owner": "alphalattice.interface.local_application",

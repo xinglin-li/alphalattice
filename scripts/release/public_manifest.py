@@ -458,6 +458,7 @@ RULES = [
             ".pre-commit-config.yaml",
             ".githooks/**",
             ".github/workflows/ci.yml",
+            ".github/workflows/publish-pypi.yml",
             ".github/workflows/supply-chain.yml",
             ".github/gitleaks.toml",
             ".test_durations",

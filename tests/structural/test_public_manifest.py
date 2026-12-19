@@ -86,6 +86,7 @@ def test_the_copied_scanner_imports_the_callers_product_source(tmp_path):
         (".github/ISSUE_TEMPLATE/feature_request.yml", "PUBLIC", "PUBLIC_DOC"),
         (".github/PULL_REQUEST_TEMPLATE.md", "PUBLIC", "PUBLIC_DOC"),
         (".github/workflows/ci.yml", "PUBLIC", "PUBLIC_BUILD"),
+        (".github/workflows/publish-pypi.yml", "PUBLIC", "PUBLIC_BUILD"),
         (".github/workflows/supply-chain.yml", "PUBLIC", "PUBLIC_BUILD"),
         (".github/gitleaks.toml", "PUBLIC", "PUBLIC_BUILD"),
         (".test_durations", "PUBLIC", "PUBLIC_BUILD"),
@@ -1150,6 +1151,49 @@ def test_private_browser_dependencies_keep_their_callers_private(path, reason):
     assert found[:2] == ("PRIVATE", "PRIVATE_TEST") and found[2]
     if reason is not None:
         assert found[2] == reason
+
+
+@pytest.mark.proves("local_application.pypi_publish_grants_identity_only_to_uploads")
+def test_pypi_publish_permissions_follow_the_release_jobs():
+    import yaml
+
+    root = Path(__file__).resolve().parents[2]
+    path = root / ".github/workflows/publish-pypi.yml"
+    source = path.read_text(encoding="utf-8")
+    workflow = yaml.safe_load(source)
+    assert workflow["on"] == {"release": {"types": ["published"]}}
+    assert workflow["permissions"] == {}
+    jobs = workflow["jobs"]
+    assert {name: job.get("environment") for name, job in jobs.items()} == {
+        "verify": None,
+        "testpypi": "testpypi",
+        "rehearse": None,
+        "pypi": "pypi",
+        "readback": None,
+    }
+    assert {
+        name: job["permissions"]
+        for name, job in jobs.items()
+        if "id-token" in job.get("permissions", {})
+    } == {"testpypi": {"id-token": "write"}, "pypi": {"id-token": "write"}}
+    assert jobs["testpypi"]["needs"] == "verify"
+    assert jobs["rehearse"]["needs"] == ["verify", "testpypi"]
+    assert jobs["rehearse"]["runs-on"] == "windows-latest"
+    assert jobs["pypi"]["needs"] == ["verify", "rehearse"]
+    assert jobs["readback"]["needs"] == ["verify", "pypi"]
+    assert "'xinglin-li/alphalattice'" in jobs["verify"]["if"]
+    assert "github.event.repository.private == false" in jobs["verify"]["if"]
+    for job, index in (("testpypi", "https://test.pypi.org"), ("pypi", "https://pypi.org")):
+        upload = jobs[job]["steps"][-1]["run"]
+        assert "--trusted-publishing always" in upload
+        assert f"--check-url {index}/simple/" in upload
+    assert {
+        name
+        for name, job in jobs.items()
+        if any("uv publish" in step.get("run", "") for step in job["steps"])
+    } == {"testpypi", "pypi"}
+    supply = (root / ".github/workflows/supply-chain.yml").read_text(encoding="utf-8")
+    assert "publish-pypi" not in supply and "sbom" not in source
 
 
 def test_every_test_path_the_public_ci_runs_exists_and_is_public(tmp_path):

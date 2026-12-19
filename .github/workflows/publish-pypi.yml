@@ -1,0 +1,152 @@
+name: Publish to PyPI
+
+"on":
+  release:
+    types: [published]
+
+permissions: {}
+
+concurrency:
+  group: publish-pypi-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    if: ${{ github.repository == 'xinglin-li/alphalattice' && github.event.repository.private == false }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    permissions:
+      contents: read
+    outputs:
+      version: ${{ steps.release.outputs.version }}
+      wheel: ${{ steps.release.outputs.wheel }}
+      sha256: ${{ steps.release.outputs.sha256 }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@c18668ad3cf93ea998bef934396af7bb5c839dc7 # v10.2.0
+        with:
+          version: "0.11.28"
+          enable-cache: false
+      - name: Verify the final release and its assets
+        id: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PYTHONPATH: src
+        run: uv run --no-project --python 3.14 --with packaging==26.4 --default-index https://pypi.org/simple/ python -m scripts.release.publish_pypi verify "$RUNNER_TEMP/release-assets"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: verified-pypi-release
+          path: ${{ runner.temp }}/release-assets
+          if-no-files-found: error
+          overwrite: true
+
+  testpypi:
+    needs: verify
+    environment: testpypi
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: verified-pypi-release
+          path: ${{ runner.temp }}/release-assets
+      - uses: astral-sh/setup-uv@c18668ad3cf93ea998bef934396af7bb5c839dc7 # v10.2.0
+        with:
+          version: "0.11.28"
+          enable-cache: false
+      - name: Upload the verified wheel to TestPyPI
+        env:
+          WHEEL: ${{ needs.verify.outputs.wheel }}
+        run: |
+          uv publish --trusted-publishing always --publish-url https://test.pypi.org/legacy/ \
+            --check-url https://test.pypi.org/simple/ "$RUNNER_TEMP/release-assets/$WHEEL"
+
+  rehearse:
+    needs: [verify, testpypi]
+    runs-on: windows-latest
+    timeout-minutes: 25
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: verified-pypi-release
+          path: ${{ runner.temp }}/release-assets
+      - uses: astral-sh/setup-uv@c18668ad3cf93ea998bef934396af7bb5c839dc7 # v10.2.0
+        with:
+          version: "0.11.28"
+          enable-cache: false
+      - name: Read TestPyPI and check the Windows launcher
+        shell: pwsh
+        env:
+          VERSION: ${{ needs.verify.outputs.version }}
+          WHEEL: ${{ needs.verify.outputs.wheel }}
+          DIGEST: ${{ needs.verify.outputs.sha256 }}
+          PYTHONPATH: src
+        run: |
+          $assets = Join-Path $env:RUNNER_TEMP 'release-assets'
+          uv run --no-project --python 3.14 python -m scripts.release.publish_pypi readback testpypi $env:VERSION $env:DIGEST $assets
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          uv run --locked --default-index https://pypi.org/simple/ python -m scripts.release.install_smoke --index-rehearsal --wheel (Join-Path $assets $env:WHEEL) --out (Join-Path $env:RUNNER_TEMP 'testpypi-rehearsal.json')
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: testpypi-rehearsal
+          path: ${{ runner.temp }}/testpypi-rehearsal.json
+          if-no-files-found: error
+          overwrite: true
+
+  pypi:
+    needs: [verify, rehearse]
+    environment: pypi
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: verified-pypi-release
+          path: ${{ runner.temp }}/release-assets
+      - uses: astral-sh/setup-uv@c18668ad3cf93ea998bef934396af7bb5c839dc7 # v10.2.0
+        with:
+          version: "0.11.28"
+          enable-cache: false
+      - name: Upload the verified wheel to PyPI
+        env:
+          WHEEL: ${{ needs.verify.outputs.wheel }}
+        run: |
+          uv publish --trusted-publishing always --publish-url https://upload.pypi.org/legacy/ \
+            --check-url https://pypi.org/simple/ "$RUNNER_TEMP/release-assets/$WHEEL"
+
+  readback:
+    needs: [verify, pypi]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@c18668ad3cf93ea998bef934396af7bb5c839dc7 # v10.2.0
+        with:
+          version: "0.11.28"
+          enable-cache: false
+      - name: Verify the wheel served by PyPI
+        env:
+          VERSION: ${{ needs.verify.outputs.version }}
+          DIGEST: ${{ needs.verify.outputs.sha256 }}
+          PYTHONPATH: src
+        run: |
+          uv run --no-project --python 3.14 python -m scripts.release.publish_pypi readback pypi \
+            "$VERSION" "$DIGEST" "$RUNNER_TEMP/pypi-readback"

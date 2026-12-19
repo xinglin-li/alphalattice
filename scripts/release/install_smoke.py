@@ -16,7 +16,6 @@ import argparse
 import functools
 import hashlib
 import http.server
-import io
 import json
 import os
 import re
@@ -32,15 +31,17 @@ import xml.etree.ElementTree as ET
 from collections import Counter
 from collections.abc import Callable
 from pathlib import Path
-from zipfile import BadZipFile, ZipFile
+from zipfile import ZipFile
 
 from packaging.markers import Marker, default_environment
 from packaging.metadata import Metadata
 from packaging.requirements import Requirement
-from packaging.tags import Tag
-from packaging.utils import canonicalize_name, parse_wheel_filename
+from packaging.utils import canonicalize_name
 from packaging.version import Version
 from scripts.release import wheel_build, wheel_smoke
+from scripts.release.wheel_bundle import RELEASE_MANIFEST as RELEASE_MANIFEST
+from scripts.release.wheel_bundle import RUNTIME as RUNTIME
+from scripts.release.wheel_bundle import SIDECARS, release_bundle, wheel_metadata
 
 from alphalattice.capabilities.domain_contracts import spawn
 from alphalattice.capabilities.domain_contracts.project_layout import launch_prefix
@@ -48,9 +49,6 @@ from alphalattice.interface.local_application.thin_cli import AGENT_SESSION_VARI
 from alphalattice.kernel.config import maintainer_entry
 
 ROOT = Path(__file__).resolve().parents[2]
-RUNTIME = "alphalattice/_runtime/config/release/"
-SIDECARS = ("runtime-requirements.txt", "runtime-overrides.txt")
-RELEASE_MANIFEST = "alphalattice-release-manifest.json"
 PYPI = "https://pypi.org/simple"
 UV_INSTALL = "https://docs.astral.sh/uv/getting-started/installation/"
 PLUGIN = "alphalattice@alphalattice-tools"
@@ -59,65 +57,6 @@ FIRST_USE_NODE = (
     "tests/integration/product_host/test_first_use_goal.py::"
     "test_a_first_use_decides_its_own_preparations_data_issue_and_its_preparation_goes_on"
 )
-
-
-def wheel_metadata(package: ZipFile, wheel: Path) -> Metadata:
-    """Check the distribution identity and parse its Core Metadata."""
-    try:
-        project, version, build, tags = parse_wheel_filename(wheel.name)
-        (name,) = (item for item in package.namelist() if item.endswith(".dist-info/METADATA"))
-        metadata = Metadata.from_email(package.read(name), validate=True)
-    except (ValueError, ExceptionGroup) as error:
-        raise ValueError(f"install_smoke.wheel_metadata_invalid: {wheel.name}: {error}") from error
-    if project != "alphalattice" or build or tags != {Tag("py3", "none", "any")}:
-        raise ValueError(
-            f"install_smoke.wheel_tag: expected one AlphaLattice py3-none-any wheel, "
-            f"found {wheel.name}"
-        )
-    if canonicalize_name(metadata.name) != project or metadata.version != version:
-        raise ValueError(
-            f"install_smoke.wheel_identity_mismatch: {wheel.name} versus "
-            f"{metadata.name} {metadata.version}"
-        )
-    return metadata
-
-
-def release_bundle(
-    wheel: Path, *, lock_root: Path | None = None
-) -> tuple[dict[str, bytes], bytes, Metadata]:
-    """Read the wheel once and bind its extracted bytes to its release manifest."""
-    try:
-        raw = wheel.read_bytes()
-        with ZipFile(io.BytesIO(raw)) as package:
-            metadata = wheel_metadata(package, wheel)
-            headers = [name for name in package.namelist() if name.endswith(".dist-info/WHEEL")]
-            if len(headers) != 1:
-                raise ValueError(
-                    f"install_smoke.wheel_tag: expected one WHEEL header in {wheel.name}"
-                )
-            tags = package.read(headers[0]).decode("utf-8").splitlines()
-            if [line for line in tags if line.startswith("Tag: ")] != ["Tag: py3-none-any"]:
-                raise ValueError(f"install_smoke.wheel_tag: WHEEL tag differs for {wheel.name}")
-            files = {f"alphalattice-{name}": package.read(RUNTIME + name) for name in SIDECARS}
-            if lock_root is not None:
-                wheel_build.checked_runtime_lock(
-                    lock_root, lambda name: package.read("alphalattice/_runtime/" + name)
-                )
-                lock = package.read("alphalattice/_runtime/uv.lock")
-            else:
-                lock = b""
-    except (BadZipFile, KeyError, OSError) as error:
-        raise ValueError(f"install_smoke.wheel_unreadable: {wheel.name}: {error}") from error
-    manifest = {
-        "version": str(metadata.version),
-        "wheel": wheel.name,
-        "sha256": {
-            name: hashlib.sha256(data).hexdigest()
-            for name, data in {wheel.name: raw, **files}.items()
-        },
-    }
-    files[RELEASE_MANIFEST] = (json.dumps(manifest, indent=2) + "\n").encode("utf-8")
-    return files, lock, metadata
 
 
 def write_sidecars(wheel: Path, output: Path, *, lock_root: Path | None = None) -> None:
@@ -442,6 +381,8 @@ def wheel_launcher(
     argv = command.copy()
     argv[argv.index("--from") + 1] = location
     argv[argv.index("--with-requirements") + 1] = requirements
+    if "--constraints" in argv:
+        argv[argv.index("--constraints") + 1] = requirements
     argv[argv.index("--overrides") + 1] = overrides
     return argv
 
@@ -796,6 +737,11 @@ def plugin_server(
     isolated = os.pathsep.join(p for p in paths if not any(shutil.which(n, path=p) for n in tools))
     program = shutil.which(spec["command"], path=isolated)
     assert program is not None, "The plugin manifest needs its release launcher."
+    return initialize_mcp([program, *spec["args"]], release, environment | {"PATH": isolated})
+
+
+def initialize_mcp(command: list[str], folder: Path, environment: dict[str, str]) -> dict[str, str]:
+    """Read the installed MCP server's initialize answer and wait for its clean exit."""
     packet = {
         "jsonrpc": "2.0",
         "id": 1,
@@ -807,15 +753,14 @@ def plugin_server(
         },
     }
     result = spawn.run(
-        [program, *spec["args"]],
-        cwd=release,
+        command,
+        cwd=folder,
         text=True,
         input=json.dumps(packet) + "\n",
         capture_output=True,
         timeout=300,
         env={
             **environment,
-            "PATH": isolated,
             "ALPHALATTICE_NETWORK_DISABLED": "1",
         },
     )
@@ -823,6 +768,48 @@ def plugin_server(
     reply = json.loads(result.stdout)
     assert reply["id"] == 1 and reply["result"]["serverInfo"]["name"] == "alphalattice"
     return reply["result"]["serverInfo"]
+
+
+def index_rehearsal(wheel: Path, output: Path) -> dict[str, object]:
+    """Run the documented launcher on the verified TestPyPI file, using PyPI dependencies."""
+    command, _ = documented_launcher(wheel=wheel)
+    launcher = wheel_launcher(
+        command,
+        wheel,
+        wheel.as_uri(),
+        *((wheel.parent / f"alphalattice-{name}").as_uri() for name in SIDECARS),
+    )
+    options = launcher[: launcher.index("alphalattice")]
+    options[1:1] = ["--no-config", "--default-index", PYPI]
+    env = {
+        name: value
+        for name, value in os.environ.items()
+        if name
+        not in {
+            "PYTHONHOME",
+            "PYTHONPATH",
+            "UV_INDEX",
+            "UV_INDEX_URL",
+            "UV_EXTRA_INDEX_URL",
+            "UV_DEFAULT_INDEX",
+            "UV_FIND_LINKS",
+            "UV_NO_INDEX",
+        }
+    }
+    with tempfile.TemporaryDirectory(dir=output.parent, prefix="pypi-rehearsal-") as temporary:
+        folder = Path(temporary)
+        env.update(
+            ALPHALATTICE_DATA_ROOT=str(folder / "data"),
+            ALPHALATTICE_CACHE_ROOT=str(folder / "cache"),
+            ALPHALATTICE_MODEL_STORE=str(folder / "models"),
+            ALPHALATTICE_BACKUP_ROOT=str(folder / "backup"),
+            ALPHALATTICE_NETWORK_DISABLED="1",
+        )
+        help_result = run([*options, "alphalattice", "--help"], folder, env=env)
+        assert "serve" in help_result.stdout, "install_smoke.launcher_help_missing"
+        server = initialize_mcp([*options, "alphalattice-mcp"], folder, env)
+        assert server["version"] == wheel.name.split("-")[1], "install_smoke.index_mcp_version"
+        return {"launcher_help": "PASS", "mcp": server}
 
 
 def absent_uv(block: str, shell: str, folder: Path) -> None:
@@ -1016,6 +1003,7 @@ def main() -> None:
     parser.add_argument("--wheel", type=Path, required=True)
     parser.add_argument("--out", type=Path, required=True)
     modes = parser.add_mutually_exclusive_group()
+    modes.add_argument("--index-rehearsal", action="store_true")
     modes.add_argument("--assets-only", action="store_true")
     modes.add_argument(
         "--packaging", action="store_true", help="Install and compare the release lock on Windows."
@@ -1036,9 +1024,12 @@ def main() -> None:
         if args.first_use or args.prepare_first_use:
             first_use(args.wheel.resolve(), args.out.resolve(), prepare_only=args.prepare_first_use)
             return
-        if not args.claude:
+        if args.index_rehearsal:
+            result = index_rehearsal(args.wheel.resolve(), args.out.resolve())
+        elif not args.claude:
             parser.error("--claude is required for the install check")
-        result = verify(args.wheel.resolve(), args.out.resolve(), args.claude)
+        else:
+            result = verify(args.wheel.resolve(), args.out.resolve(), args.claude)
     except subprocess.CalledProcessError as error:
         raise SystemExit(
             f"install_smoke.command_failed: {error.cmd} exited {error.returncode}\n"
