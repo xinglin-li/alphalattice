@@ -1764,6 +1764,13 @@
   ],
   "large": [
     {
+      "pattern": "tests/integration/portfolio_strategy_lab/test_updated_recommendation_review.py::test_update_review_recovery_revalidates_its_exact_source*",
+      "owner": "tests.workspace_readiness",
+      "reason": "Reads the prepared readiness workspace, 120 listings over the sufficient set's standard, larger than the optimal development set, so the nightly runs it and no merge stage does.",
+      "size_contract": "nightly_only",
+      "admitted": "2026-12-19: Reads the prepared readiness workspace, 120 listings over the sufficient set's standard, larger than the optimal development set, so the nightly runs it and no merge stage does."
+    },
+    {
       "pattern": "tests/integration/task_control/test_tasks_at_once.py::test_preparation_tasks_release_market_selection_tables",
       "owner": "tests.workspace_task_runner",
       "reason": "Runs each real preparation Task twice in one Host using the 120-listing offline readiness shape, preserving its installed Factor and training history floors.",
@@ -1785,7 +1792,7 @@
       "admitted": "2026-11-14: the whole-tree scan took 25.906 s here; the goal places the slower tool in the nightly."
     },
     {
-      "pattern": "tests/integration/product_host/test_input_revisions.py::test_update_capture_copy_and_recovery_leave_defaults_and_reports_unchanged",
+      "pattern": "tests/integration/product_host/test_input_revisions.py::test_update_capture_copy_and_recovery_leave_defaults_and_reports_unchanged*",
       "owner": "tests.workspace_readiness",
       "reason": "The published Factor anchor and its successor require cross-sectional redundancy and full installed walk-forward support before comparing ownership and readback.",
       "admitted": "2026-11-02: the cold setup exceeded the 60-second Medium bound; retain this classification until the shared seed is measured within it.",
@@ -2242,6 +2249,11 @@
   ],
   "budget_admissions": [
     {
+      "budget": "large:tests/integration/portfolio_strategy_lab/test_updated_recommendation_review.py::test_update_review_recovery_revalidates_its_exact_source*",
+      "value": 900,
+      "admitted": "2026-12-19: the existing Large hang guard on a test the data-set census moved to the nightly, since it builds more than the optimal development set."
+    },
+    {
       "budget": "large:tests/integration/product_host/test_strategy_activation.py::test_a_selected_portfolio_book_runs_in_daily_and_refuses_missing_risk*",
       "value": 900,
       "admitted": "2026-12-03: The required live install, activation and Daily case uses the existing 900-second Large hang guard."
@@ -2312,7 +2324,7 @@
       "admitted": "2026-11-18: The 100,000-chunk build and its 62 timed queries ran 73 s on mac1 and about 100 s on the main PC; a Large test is killed only as hung, at the large timeout of 900 s"
     },
     {
-      "budget": "large:tests/integration/product_host/test_input_revisions.py::test_update_capture_copy_and_recovery_leave_defaults_and_reports_unchanged",
+      "budget": "large:tests/integration/product_host/test_input_revisions.py::test_update_capture_copy_and_recovery_leave_defaults_and_reports_unchanged*",
       "value": 900,
       "admitted": "2026-11-14: Cold input-revision setup ran 317-408 s in six nightly runs on 11-13 and 11-14; three times the slowest exceeds 900 s, so 900 s holds and no lower step fits"
     },

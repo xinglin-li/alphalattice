@@ -5936,6 +5936,13 @@
       "seconds": 1,
       "lower_layer": "The guard reads the registered key and axis owners from the checkout."
     },
+    "testing.larger_set_tests_run_only_in_the_nightly": {
+      "description": "A test that builds a data set larger than the optimal development set is refused unless a nightly_only Large rule keeps each of its ids out of the merge stage.",
+      "lower_layer": "The guard reads the whole tests tree, its conftest scopes and the size registry as committed, which a unit fixture cannot stand in for.",
+      "owner": "devtools.testing",
+      "layer": "integration",
+      "seconds": 10
+    },
     "testing.layer_contract": {
       "description": "Registered unit layers obey resource and own-phase time boundaries, while integration layers retain their declared database and file access.",
       "owner": "devtools.testing",
