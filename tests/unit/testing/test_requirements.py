@@ -138,6 +138,66 @@ def test_an_areas_integration_share_may_only_fall():
     unit = SimpleNamespace(node="tests/unit/risk/test_y.py::test_y", ids=(), digest="unit")
     assert pyramid([moved, unit, added], [old, unit], rows, old_rows)
 
+    # 1215-T1-2: an unchanged test moved in its layer is the same test, and a function removed
+    # from a file that stays retires when its only project dependencies are deleted modules; a
+    # genuinely new node meets the ratchet. Identities are the gate's own (file_holders).
+    def read(path, text):
+        return requirements.file_holders(f"tests/{path}", text)
+
+    body = "def test_a():\n    assert 1\n"
+    kept = read("unit/evaluation/test_u.py", "def test_u():\n    assert 1\n")
+    there, here = (
+        read("integration/agent_eval/test_a.py", body),
+        read("integration/evaluation/test_a.py", body),
+    )
+    assert pyramid([*here, *kept], [*there, *kept]) == []  # evaluation 0/1 -> 1/2 by a move alone
+    edited = read("integration/evaluation/test_a.py", body.replace("1", "2"))
+    assert pyramid([*edited, *kept], [*there, *kept])  # a changed body is new work
+    assert pyramid([*here, *kept], [*read("unit/agent_eval/test_a.py", body), *kept])  # layer raise
+    added = read("integration/evaluation/test_n.py", body.replace("test_a", "test_n"))
+    assert pyramid([*here, *kept, *added], [*there, *kept])
+    imports = "from scripts.retired.gone import run\nfrom scripts.live import keep\n"
+    stays, held = (
+        "def test_kept(): keep()\n",
+        read("integration/retire/test_i.py", "def test_i(): pass\n"),
+    )
+    removed = {"scripts/retired/gone.py"}
+
+    def retires(gone, deleted=removed):
+        path, text = "tests/unit/retire/test_r.py", imports + gone + stays
+        before, after = (
+            requirements.file_holders(path, text),
+            read("unit/retire/test_r.py", imports + stays),
+        )
+        return (
+            pyramid(
+                [*after, *held],
+                [*before, *held],
+                retired_tests={path: text},
+                removed_sources=deleted,
+            )
+            == []
+        )
+
+    assert retires("def test_gone(): run()\n")
+    assert retires("def test_gone(tmp_path): run(tmp_path)\n")  # pytest's own fixture
+    assert not retires("def test_gone(): run()\n", deleted=set())
+    assert not retires("def test_gone(): run(keep)\n")  # a live import
+    assert not retires("def helper(): keep()\ndef test_gone(): run(); helper()\n")  # live helper
+    assert not retires("def test_gone(live_store): run(live_store)\n")  # a project fixture
+    # FIX r2: helpers and the file's own fixtures are followed; any dynamic lookup stays live.
+    assert retires("def helper(): run()\ndef test_gone(): helper()\n")
+    fixture = """import pytest
+
+@pytest.fixture
+def made(tmp_path): return run(tmp_path)
+"""
+    assert retires(fixture + "def test_gone(made): assert made\n")
+    assert not retires("def test_gone(request): run(request.getfixturevalue('live_store'))\n")
+    assert not retires("def test_gone(): getattr(run, 'x' + str(1))()\n")  # a computed name
+    assert not retires("from scripts.live import open\ndef test_gone(): run(open)\n")  # shadowed
+    assert not retires("CONSTANT = keep()\ndef test_gone(): run(CONSTANT)\n")  # top-level code
+
 
 @pytest.mark.proves("testing.integration_share_only_falls")
 def test_a_new_row_above_unit_says_why_a_lower_layer_cannot_prove_it(tmp_path, monkeypatch):

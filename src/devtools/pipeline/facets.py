@@ -470,10 +470,26 @@ def cache_contract(source: str) -> set[object]:
     return {*held, *(call for call in cache_teardowns(tree) if call.split(".", 1)[0] in names)}
 
 
+def operation_fields(source: str) -> set[object]:
+    """Each operation's required request fields in the operation table (operations.json): the
+    contract the web handlers' registered request bodies are seeded from (1215-C1-1)."""
+    fields = json.loads(source or "{}").get("fields", {})
+    return {(name, field) for name, row in fields.items() for field in row.get("required", ())}
+
+
+def owner_contract(source: str) -> AbstractSet[object]:
+    """What a web handler's owner contract reads: the operation table's required fields, else the
+    exception classes a module declares (class_declarations); no Python module starts with '{'."""
+    return (
+        operation_fields(source) if source.lstrip().startswith("{") else class_declarations(source)
+    )
+
+
 FACETS: dict[str, Callable[[str], AbstractSet[object]]] = {
     "deadline_owners": deadline_names,
     "lifecycle_sets": lifecycle_sets,
     "class_declarations": class_declarations,
+    "owner_contract": owner_contract,
     "defined_tests": defined_tests,
     "cache_holdings": cache_holdings,
     "cache_contract": cache_contract,

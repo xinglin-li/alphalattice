@@ -1717,10 +1717,8 @@ def _test_budget(*, staged: bool, base_ref: str = "develop") -> bool:
                 "scripts/",
             ).split("\0")
         ) - {""}
-        removed_tests = {
-            path: blobs[f"{base}:{path}"]
-            for path in changed_tests & before
-            if (path not in indexed if staged else not (ROOT / path).is_file())
+        removed_tests = {  # each changed test file's base text: a function retires by its body
+            path: blobs[f"{base}:{path}"] for path in changed_tests & before
         }
         registry = requirements.REGISTRY.as_posix()
         here = git("ls-files", "--", registry).strip() if staged else (ROOT / registry).is_file()

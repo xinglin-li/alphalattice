@@ -69,9 +69,10 @@
       ]
     },
     "tests/integration/product_host/test_local_web_service.py::test_every_web_handler_preserves_every_typed_owner_exception": {
-      "facet": "class_declarations",
+      "facet": "owner_contract",
       "within": [
-        "src/alphalattice/*.py"
+        "src/alphalattice/*.py",
+        "src/alphalattice/interface/local_application/operations.json"
       ]
     },
     "tests/structural/test_book_declarations.py::test_no_owner_exports_a_declaration_as_a_whole_request": {

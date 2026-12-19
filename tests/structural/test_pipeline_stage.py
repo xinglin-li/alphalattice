@@ -323,6 +323,11 @@ def test_a_stage_runs_each_row_by_its_one_provider_into_a_receipt_that_verifies(
             typed,
         )
         assert facets(anywhere, error + " x = 1", error + " x = 2") == ()
+        # 1215-C1-1: the handlers' request bodies are seeded from each operation's required fields
+        table = "src/alphalattice/interface/local_application/operations.json"
+        plan = '{"fields": {"PLAN": {"allowed": ["package"], "required": [%s]}}, "x": "%s"}'
+        assert facets(table, plan % ('"package"', "a"), plan % ("", "a")) == (typed,)
+        assert facets(table, plan % ('"package"', "a"), plan % ('"package"', "b")) == ()
         assert facets(
             anywhere,
             "from .one import Base\nclass E(Base): pass",

@@ -31,6 +31,7 @@ from alphalattice.control.product_host.composition.local_web_session import (
     LocalPortfolioWebSession,
 )
 from alphalattice.control.product_host.composition.plain_refusals import explain
+from alphalattice.control.task_control.contracts import TaskRecord
 from alphalattice.control.workspace_runtime.content_store import ContentAddressedStore
 from alphalattice.interface.local_application.cli import main
 from alphalattice.interface.local_application.cli_contract import error_projection
@@ -45,6 +46,7 @@ from alphalattice.investment.portfolio_strategy_lab.application.task import (
     PORTFOLIO_PUBLIC_TASK_KIND,
     portfolio_research_task_input,
 )
+from alphalattice.kernel.execution.events import EVENTS
 from alphalattice.kernel.identity import blake3_filename
 from devtools.evaluation.golden_workspaces import remove_tree
 from tests._support.alternative_evidence_desk_fixtures import (
@@ -70,6 +72,27 @@ from tests.portfolio_strategy_lab.host_requests import (
 from tests.workspace_maintenance.local_data_provider import HeldDataProvider
 
 HELD_DATA_CLOCK = datetime(2026, 9, 11, tzinfo=UTC)
+SETTLE_SECONDS = 360
+"""The bound of every wait on a Task reaching its provider stop or its end, sized for a full
+run's load (1217-T1-1)."""
+
+
+def provider_stopped(live) -> TaskRecord:
+    """Activation's update attempt, once it stands at its provider stop (1217-T1-1): its Task, read
+    by its identity, has left QUEUED and RUNNING and its command no longer runs. It waits on the
+    dispatcher's event for that Task alone, published when its command returns, within
+    SETTLE_SECONDS; no other work holds it and no tick rescans the registry."""
+    registry = live.session.task_control_registry
+    (attempt,) = [t.task_id for t in registry.tasks() if t.task_kind == ADVANCEMENT_TASK_KIND]
+    deadline = time.monotonic() + SETTLE_SECONDS
+    with EVENTS.subscribed(("task", str(attempt))) as returned:  # before the read it is about
+        heard = 0
+        while (task := registry.task(attempt)).lifecycle.value in {"QUEUED", "RUNNING"} or (
+            live.dispatcher.command_running(attempt)
+        ):
+            left = deadline - time.monotonic()
+            heard = returned.wait(heard, timeout=max(left, 0.001), what=f"update attempt {attempt}")
+        return task
 
 
 @pytest.mark.usefixtures("review_on_the_store")
@@ -621,7 +644,7 @@ def test_a_selected_portfolio_book_runs_in_daily_and_refuses_missing_risk(
 
         def expect_settled(sent, status="SUCCEEDED"):
             task_id = UUID(str(sent["task_id"]))
-            live.dispatcher.drain_for_tests(timeout=360)
+            live.dispatcher.drain_for_tests(timeout=SETTLE_SECONDS)
             task = live.session.task_control_registry.task(task_id)
             assert task.lifecycle.value == status, (
                 f"{task.task_kind} {task_id}: {task.failure_code}\n"
@@ -1419,7 +1442,7 @@ def test_an_update_the_provider_defers_waits_with_it_and_resumes_once_due(
         clock=lambda: clock[0],
     ) as (live, cli, attempts):
         # Activation admits this same update; let that attempt reach its provider stop.
-        live.dispatcher.drain_for_tests()
+        provider_stopped(live)
         registry = live.session.task_control_registry
         plan, deferred_at = tmp_path / "plan.json", tmp_path / "deferred.json"
         code, planned = cli(
@@ -1525,7 +1548,7 @@ def test_an_update_stopped_for_its_audit_resumes_as_itself_once_the_audit_is_con
     ) as (live, cli, attempts):
         # Activation admits the update; its data stage binds the candidate retry's universe, then
         # the restated bar stops it for the audit.
-        live.dispatcher.drain_for_tests()
+        provider_stopped(live)
         registry = live.session.task_control_registry
         (stopped,) = [t for t in registry.tasks() if t.task_kind == ADVANCEMENT_TASK_KIND]
         task = str(stopped.task_id)
@@ -1732,7 +1755,7 @@ def test_a_plan_answers_the_update_that_waits_and_a_cancelled_one_leaves_a_way_o
         clock=lambda: clock[0],
     ) as (live, cli, _attempts):
         # Activation admits this same update; let that attempt reach its provider stop.
-        live.dispatcher.drain_for_tests()
+        provider_stopped(live)
         registry = live.session.task_control_registry
         plan = tmp_path / "plan.json"
         # Activation admitted Monday's update, the latest settled close: its plan, run, waits.

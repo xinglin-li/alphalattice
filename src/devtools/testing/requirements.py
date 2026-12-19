@@ -13,6 +13,7 @@ in the private legacy count list, which only shrinks.
 from __future__ import annotations
 
 import ast
+import builtins
 import copy
 import hashlib
 import json
@@ -766,8 +767,14 @@ def _area_layers(tests: Iterable[Holder]) -> dict[str, Counter[str]]:
     return areas
 
 
-def _removed_imports(node: ast.AST, removed: set[str]) -> set[str] | None:
-    """Resolve project imports only when their exact modules have been removed."""
+_DYNAMIC = {"__import__", "import_module", "run_module", "run_path", "exec", "eval"}
+_DEFINITIONS = (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)
+_BUILTINS = frozenset(dir(builtins))
+
+
+def _import_names(node: ast.AST, removed: set[str]) -> tuple[set[str], set[str]]:
+    """The names an import binds to deleted project modules, and those it binds to what may still
+    run project code: a live project module, a relative import or a dynamic import route."""
 
     def deleted(module: str) -> bool:
         path = module.replace(".", "/") + ".py"
@@ -777,53 +784,129 @@ def _removed_imports(node: ast.AST, removed: set[str]) -> set[str] | None:
         modules = [(item.name, item.asname or item.name.split(".")[0]) for item in node.names]
     elif isinstance(node, ast.ImportFrom):
         if node.level:
-            return None
+            return set(), {item.asname or item.name for item in node.names}
         module = node.module or ""
         modules = [
             (module if deleted(module) else f"{module}.{item.name}", item.asname or item.name)
             for item in node.names
         ]
     else:
-        return set()
-    names: set[str] = set()
+        return set(), set()
+    dead: set[str] = set()
+    live: set[str] = set()
     for module, name in modules:
-        if module.split(".", 1)[0] in {"importlib", "runpy", "subprocess", "os"}:
-            return None
-        if module.split(".", 1)[0] in {"scripts", "devtools", "alphalattice", "tests"}:
-            if name == "*" or not deleted(module):
-                return None
-            names.add(name)
-    return names
+        root = module.split(".", 1)[0]
+        project = root in {"scripts", "devtools", "alphalattice", "tests"}
+        if root in {"importlib", "runpy", "subprocess", "os"} or (
+            project and (name == "*" or not deleted(module))
+        ):
+            live.add(name)
+        elif project:
+            dead.add(name)
+    return dead, live
 
 
-def _removed_test_source(text: str, removed: set[str]) -> bool:
-    """A retired test file names only deleted project modules and no dynamic import route."""
+_PYTEST_FIXTURES = frozenset(
+    {"tmp_path", "tmp_path_factory", "monkeypatch", "capsys", "capfd", "caplog"}
+)
+"""Fixtures pytest itself provides, none of which runs project code (not `request`, whose
+getfixturevalue reaches any fixture by a string)."""
+
+
+def _dynamic(node: ast.AST) -> bool:
+    """A lookup the ast cannot resolve: a dynamic import route, a fixture fetched by name, or a
+    getattr whose name is not a literal."""
+    if not isinstance(node, ast.Call):
+        return False
+    name = node.func.id if isinstance(node.func, ast.Name) else getattr(node.func, "attr", "")
+    if name in _DYNAMIC or name == "getfixturevalue":
+        return True
+    return name == "getattr" and not (len(node.args) > 1 and isinstance(node.args[1], ast.Constant))
+
+
+def _retired_functions(text: str, removed: set[str]) -> set[str]:
+    """The test functions of a file's base text whose every project name is proved deleted
+    (1215-T1-2), failing closed: each name the body reaches resolves to a deleted module's import,
+    directly or through the file's own helpers and fixtures, which are followed by the ast; a
+    non-project import, a builtin no import shadows, a name the code binds itself, and pytest's own
+    fixtures are no project code. A live import (a builtin it shadows included), any other fixture
+    or name, and a dynamic lookup anywhere it reaches (or in the file's code outside its tests and
+    helpers) keep the function live. At least one deleted name is reached."""
     try:
         tree = ast.parse(text)
     except SyntaxError:
-        return False
-    names: set[str] = set()
+        return set()
+    dead: set[str] = set()
+    live: set[str] = set()
+    imported: set[str] = set()
     for node in ast.walk(tree):
-        if isinstance(node, ast.Call):
-            name = (
-                node.func.id if isinstance(node.func, ast.Name) else getattr(node.func, "attr", "")
-            )
-            if name in {"__import__", "import_module", "run_module", "run_path", "exec", "eval"}:
-                return False
-        found = _removed_imports(node, removed)
-        if found is None:
-            return False
-        names.update(found)
+        bound = _import_names(node, removed)
+        dead |= bound[0]
+        live |= bound[1]
+        if isinstance(node, ast.Import | ast.ImportFrom):
+            imported |= {item.asname or item.name.split(".")[0] for item in node.names}
+    dead -= live  # a name also bound to live code is live
+    external = imported - dead - live
+    defined = {
+        node.name: node
+        for node in tree.body
+        if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef)
+    }
+    others = [
+        node
+        for node in tree.body
+        if not isinstance(node, (*_DEFINITIONS, ast.Import, ast.ImportFrom))
+    ]
+    if any(_dynamic(part) for node in others for part in ast.walk(node)):
+        return set()  # the file's own code could reach anything
+    assigned = {  # names the file's own top-level code binds: unresolved, so live
+        part.id
+        for node in others
+        for part in ast.walk(node)
+        if isinstance(part, ast.Name) and isinstance(part.ctx, ast.Store)
+    }
+    verdicts: dict[str, bool | None] = {}  # name -> reaches a deleted name; None while resolving
+
+    def reach(node: ast.AST) -> bool | None:
+        """True when every name `node` reaches is resolved and one is deleted, False when none is
+        deleted, None when one is live or unresolved."""
+        parts = list(ast.walk(node))
+        if any(_dynamic(part) for part in parts):
+            return None
+        args = node.args if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef) else None
+        own = {a.arg for a in (*args.posonlyargs, *args.args, *args.kwonlyargs)} if args else set()
+        local = {p.id for p in parts if isinstance(p, ast.Name) and isinstance(p.ctx, ast.Store)}
+        local |= {p.arg for p in parts if isinstance(p, ast.arg)} - own
+        used = {p.id for p in parts if isinstance(p, ast.Name) and isinstance(p.ctx, ast.Load)}
+        found = False
+        for name in sorted((used - local) | own):
+            if name in live or name in assigned:
+                return None
+            if name in dead:
+                found = True
+            elif name in defined:
+                if name not in verdicts:
+                    verdicts[name] = None
+                    verdicts[name] = reach(defined[name])
+                if verdicts[name] is None:
+                    return None
+                found = found or bool(verdicts[name])
+            elif name in own and name in _PYTEST_FIXTURES:
+                continue
+            elif name in own or not (name in external or name in _BUILTINS):
+                return None  # a fixture or name this file does not define
+        return found
+
     tests = [
         node
         for node in ast.walk(tree)
-        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
+        if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef)
         and node.name.startswith("test_")
     ]
-    return bool(names and tests) and all(
-        any(isinstance(part, ast.Name) and part.id in names for part in ast.walk(test))
-        for test in tests
-    )
+    retired: dict[str, bool] = {}
+    for test in tests:
+        retired[test.name] = retired.get(test.name, True) and reach(test) is True
+    return {name for name, ok in retired.items() if ok}
 
 
 def _retired_area(
@@ -833,20 +916,41 @@ def _retired_area(
     retired_tests: Mapping[str, str],
     removed_sources: set[str],
 ) -> bool:
+    """An area whose share rises only by moves and retirements keeps it (1215-T1-2): a node whose
+    definition is unchanged under a new id in the same layer is the same test, and each other
+    removed node is a function whose own body used only deleted modules (`_retired_functions` of
+    its file's base text). A genuinely new node meets the ratchet."""
     old = {test.node: test for test in previous}
     new = {test.node: test for test in current}
-    if new.keys() - old.keys():
-        return False
-    removed = [node for node in old.keys() - new.keys() if node.split("/")[2:3] == [area]]
+
+    def place(node: str) -> tuple[str, str]:  # (layer, area)
+        parts = node.partition("::")[0].split("/")
+        return (parts[1], parts[2]) if len(parts) > 3 else ("", "")
+
+    gone: dict[tuple[str, str], list[str]] = {}
+    for node in sorted(old.keys() - new.keys()):
+        if digest := getattr(old[node], "digest", ""):
+            gone.setdefault((digest, place(node)[0]), []).append(node)
+    moved = []
+    for node in sorted(new.keys() - old.keys()):
+        origins = gone.get((getattr(new[node], "digest", ""), place(node)[0]))
+        if not origins or not getattr(new[node], "digest", ""):
+            return False
+        moved.append((origins.pop(0), node))
+    carried = {origin for origin, _ in moved}
+    removed = [n for n in old.keys() - new.keys() if n not in carried and place(n)[1] == area]
+    touched = removed or any(area in (place(a)[1], place(b)[1]) for a, b in moved)
     unchanged = all(
         getattr(test, "digest", "") == getattr(old[node], "digest", "")
         for node, test in new.items()
-        if node in old and node.split("/")[2:3] == [area]
+        if node in old and place(node)[1] == area
     )
-    return bool(removed and unchanged) and all(
-        (path := node.partition("::")[0]) in retired_tests
-        and _removed_test_source(retired_tests[path], removed_sources)
-        for node in removed
+    retired = {  # only the files a removed node came from
+        path: _retired_functions(retired_tests[path], removed_sources)
+        for path in {node.partition("::")[0] for node in removed} & retired_tests.keys()
+    }
+    return bool(touched and unchanged) and all(
+        node.rpartition("::")[2] in retired.get(node.partition("::")[0], ()) for node in removed
     )
 
 
