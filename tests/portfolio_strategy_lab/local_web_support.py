@@ -39,7 +39,7 @@ from alphalattice.control.product_host.composition.research_workspace import (
     ResearchWorkspaceManifest,
     named_workspace_id,
 )
-from alphalattice.control.product_host.composition.web_launcher import main
+from alphalattice.control.product_host.serving import main
 from alphalattice.interface.local_application.portfolio_research import (
     PortfolioResearchRequestDocument as PortfolioResearchAgentRequest,
 )

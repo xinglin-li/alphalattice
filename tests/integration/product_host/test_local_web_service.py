@@ -3427,7 +3427,8 @@ def test_only_a_hosts_own_process_hands_its_heap_to_its_exit(
     tmp_path, monkeypatch, own_process, platform, hard, soft_at_start
 ):
     """Serving raises the owned Host's soft limit before startup and freezes its heap at exit."""
-    from alphalattice.control.product_host.composition import local_web_session, web_launcher
+    from alphalattice.control.product_host import serving as web_launcher
+    from alphalattice.control.product_host.composition import local_web_session
     from alphalattice.kernel import resources
 
     order: list[str] = []

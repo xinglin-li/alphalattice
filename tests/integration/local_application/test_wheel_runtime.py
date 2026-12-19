@@ -31,11 +31,11 @@ from scripts.release.wheel_build import resource_files, runtime_requirements
 
 from alphalattice.capabilities.domain_contracts import project_layout, spawn
 from alphalattice.capabilities.domain_contracts.waits import WaitTimeout
+from alphalattice.control.product_host import serving as web_launcher
 from alphalattice.control.product_host.composition import (
     entry,
     evidence_authority_setup,
     retrieval_pack_setup,
-    web_launcher,
 )
 from alphalattice.foundation.data_layer.log import hold
 from alphalattice.interface.local_application import (

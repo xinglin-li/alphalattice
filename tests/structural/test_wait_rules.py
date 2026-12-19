@@ -224,6 +224,59 @@ def _git(root):
     return ["git", "-c", "user.name=t", "-c", "user.email=t@t", "-C", str(root)]
 
 
+@pytest.mark.proves("architecture.wait_baseline_only_falls")
+@pytest.mark.parametrize("mutation", [None, "edited", "added", "unproved"])
+def test_moved_callable_carries_only_its_base_findings(tmp_path, monkeypatch, capsys, mutation):
+    from scripts import check_counts
+
+    _counted(monkeypatch, tmp_path)
+    old, new = "scripts/old_wait.py", "scripts/new_wait.py"
+    body = "def pause():\n    time.sleep(period)\n"
+    git = _counted_repo(tmp_path, {old: body})
+    baseline = tmp_path / check_counts.WAITS.baseline
+    rows = tmp_path / check_counts.ROW_SIDES[1]
+    site = {"path": old, "scope": "pause", "what": "a pausing loop", "count": 1}
+    rows.write_text(json.dumps({"sites": [site]}), "utf-8")
+    spawn.run([*git, "add", "-A"], check=True, timeout=30)
+    spawn.run([*git, "commit", "-qm", "existing site"], check=True, timeout=30)
+    (tmp_path / old).write_text(body if mutation == "unproved" else "# process entry\n", "utf-8")
+    landing = body
+    if mutation == "edited":
+        landing = body.replace("sleep(period)", "sleep(other_period)")
+    if mutation == "added":
+        landing += "\ndef extra():\n    time.sleep(period)\n"
+    (tmp_path / new).write_text(landing, "utf-8")
+    payload = json.loads(baseline.read_text("utf-8"))
+    payload["counts"] = {f"{new}::sleep-outside-wait": 2 if mutation == "added" else 1}
+    baseline.write_text(json.dumps(payload), "utf-8")
+    count = 2 if mutation == "added" else 1
+    rows.write_text(json.dumps({"sites": [site | {"path": new, "count": count}]}), "utf-8")
+    spawn.run([*git, "add", "-A"], check=True, timeout=30)
+    capsys.readouterr()
+    source_batches = []
+    run = spawn.run
+
+    def record_blob_batch(argv, **kwargs):
+        if argv == ["git", "cat-file", "--batch"]:
+            specs = kwargs["input"].decode().splitlines()
+            if any(spec.endswith(".py") for spec in specs):
+                source_batches.append(specs)
+        return run(argv, **kwargs)
+
+    monkeypatch.setattr(spawn, "run", record_blob_batch)
+    assert check_counts.main(["--staged"]) == (1 if mutation else 0)
+    assert len(source_batches) == 1
+    expected = {f":{new}"}
+    if mutation != "unproved":
+        expected.update((f"HEAD:{old}", f":{old}"))
+    assert {spec for spec in source_batches[0] if spec.endswith(".py")} == expected
+    if mutation:
+        report = capsys.readouterr().err
+        held = 1 if mutation == "added" else 0
+        assert f"{new}::sleep-outside-wait rose above its base's count" in report
+        assert f"{new} | pause | a pausing loop rose to {count} above its base's {held}" in report
+
+
 def _counted_repo(root, files):
     """A Git repository at ``root`` holding ``files``, both count baselines seeded and committed by
     the ratchets already pointed at it; its git argv."""

@@ -1,11 +1,14 @@
 """Shared Git blob input for registry and test-shape guards."""
 
+import ast
 import io
 import json
 import os
 import re
 import subprocess
+from collections import Counter
 from collections.abc import Iterable, Mapping
+from dataclasses import dataclass
 from functools import cached_property
 from pathlib import Path
 
@@ -121,6 +124,126 @@ def unique_moves(pairs: list[tuple[list[str], str]]) -> Moves:
         for key, paths in added.items()
         if len(paths) == 1 and len(removed.get(key, [])) == 1
     }
+
+
+@dataclass(frozen=True)
+class CallableSite:
+    path: str
+    scope: str
+    start: int
+    end: int
+
+
+CallableMove = tuple[CallableSite, CallableSite]
+_CallableBodies = dict[tuple[str, str], tuple[CallableSite, str] | None]
+LocatedFinding = tuple[str, str, int]  # path, rule, line
+
+
+def _callables(sources: Mapping[str, str]) -> _CallableBodies:
+    """Name each callable by its lexical scope and retain its unchanged source bytes."""
+    found: _CallableBodies = {}
+
+    def visit(path: str, lines: list[str], owner: ast.AST, scope: str = "") -> None:
+        for node in ast.iter_child_nodes(owner):
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                name = scope + node.name
+                start = min((item.lineno for item in node.decorator_list), default=node.lineno)
+                stop = node.end_lineno or node.lineno
+                key = (path, name)
+                found[key] = (
+                    None
+                    if key in found
+                    else (CallableSite(path, name, start, stop), "".join(lines[start - 1 : stop]))
+                )
+                visit(path, lines, node, name + ".")
+            elif isinstance(node, ast.ClassDef):
+                visit(path, lines, node, scope + node.name + ".")
+            else:
+                visit(path, lines, node, scope)
+
+    for path, source in sources.items():
+        visit(path, source.splitlines(keepends=True), ast.parse(source, filename=path))
+    return found
+
+
+def callable_moves(before: Mapping[str, str], after: Mapping[str, str]) -> tuple[CallableMove, ...]:
+    """Pair a removed callable with its unique byte-equal successor at a different path."""
+    old, new = _callables(before), _callables(after)
+
+    def by_source(
+        rows: _CallableBodies, other: _CallableBodies
+    ) -> dict[tuple[str, str], list[CallableSite]]:
+        groups: dict[tuple[str, str], list[CallableSite]] = {}
+        for key in rows.keys() - other.keys():
+            if record := rows[key]:
+                site, body = record
+                groups.setdefault((site.scope, body), []).append(site)
+        return groups
+
+    removed, added = by_source(old, new), by_source(new, old)
+    return tuple(
+        (sites[0], added[key][0])
+        for key, sites in removed.items()
+        if len(sites) == 1 and len(added.get(key, ())) == 1 and sites[0].path != added[key][0].path
+    )
+
+
+def callable_move_refs(
+    pairs: list[tuple[list[str], str]], base: str, head: str
+) -> tuple[dict[str, str], dict[str, str]]:
+    """Select both sides of the changed Python files for a Git batch read."""
+    before = {
+        base + ":" + path: path for meta, path in pairs if path.endswith(".py") and meta[4] != "A"
+    }
+    after = {head + path: path for meta, path in pairs if path.endswith(".py") and meta[4] != "D"}
+    return before, after
+
+
+def callable_move_texts(
+    before: Mapping[str, str], after: Mapping[str, str], blobs: Mapping[str, str]
+) -> tuple[dict[str, str], dict[str, str]]:
+    """Project move sources from the caller's batch and refuse missing snapshots."""
+    for inputs in (before, after):
+        if missing := inputs.keys() - blobs.keys():
+            raise ValueError(f"callable move source unreadable: {min(missing)}")
+    return (
+        {path: blobs[ref] for ref, path in before.items()},
+        {path: blobs[ref] for ref, path in after.items()},
+    )
+
+
+def callable_move_sources(
+    root: Path, pairs: list[tuple[list[str], str]], base: str, head: str
+) -> tuple[dict[str, str], dict[str, str]]:
+    """Read the changed Python files when this guard has no broader batch."""
+    before, after = callable_move_refs(pairs, base, head)
+    return callable_move_texts(before, after, read_blobs([*before, *after], root))
+
+
+def carry_callable_findings(
+    held: dict[str, int],
+    moves: tuple[CallableMove, ...],
+    before: Iterable[LocatedFinding],
+    after: Iterable[LocatedFinding],
+) -> dict[str, int]:
+    """Transfer only already-held findings at matching lines in an exact move."""
+    remaining = Counter(held)
+    carried: Counter[str] = Counter()
+    observed = Counter(after)
+    for path, rule, line in before:
+        containing = [
+            move for move in moves if move[0].path == path and move[0].start <= line <= move[0].end
+        ]
+        if not containing:
+            continue
+        start, landed = min(containing, key=lambda move: move[0].end - move[0].start)
+        target = (landed.path, rule, landed.start + line - start.start)
+        key = f"{path}::{rule}"
+        if remaining[key] and observed[target]:
+            remaining[key] -= 1
+            observed[target] -= 1
+            carried[f"{landed.path}::{rule}"] += 1
+    return dict(remaining + carried)
 
 
 class CostIdentity:

@@ -30,8 +30,16 @@ from pathlib import Path, PurePosixPath
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 from alphalattice.capabilities.domain_contracts import spawn
 from alphalattice.kernel.config import maintainer_entry
+from devtools.architecture.git_inputs import (
+    LocatedFinding,
+    callable_move_sources,
+    callable_moves,
+    carry_callable_findings,
+    staged_changes,
+    staged_moves,
+    unique_moves,
+)
 from devtools.architecture.git_inputs import read_blobs as _blobs
-from devtools.architecture.git_inputs import staged_changes, staged_moves, unique_moves
 from devtools.testing import os_marks
 from devtools.testing.layout import (
     REGISTRIES,
@@ -1163,10 +1171,10 @@ def _semgrep_selftest(rules: str, cases: str) -> None:
             raise ValueError("semgrep rule cases are incomplete or failed")
 
 
-def semgrep_antipatterns(snapshots: dict[str, str], rules: str) -> dict[str, int]:
-    """Run the slower rules on the same committed or staged source snapshots."""
+def _semgrep_findings(snapshots: dict[str, str], rules: str) -> list[LocatedFinding]:
+    """Read source findings with their locations for the existing allowance check."""
     if not snapshots:
-        return {}
+        return []
     with _scanner_folder("antipattern-") as folder:
         root = Path(folder)
         config = root / "rules.yml"
@@ -1204,11 +1212,14 @@ def semgrep_antipatterns(snapshots: dict[str, str], rules: str) -> dict[str, int
         scanned = {Path(path).as_posix() for path in report["paths"]["scanned"]}
         if missing := set(snapshots) - scanned:
             raise ValueError(f"semgrep skipped source: {sorted(missing)[0]}")
-        counts = Counter()
-        for row in report["results"]:
-            path = Path(row["path"]).as_posix()
-            counts[f"{path}::{row['check_id'].split('.')[-1]}"] += 1
-        return dict(counts)
+        return [
+            (Path(row["path"]).as_posix(), row["check_id"].split(".")[-1], row["start"]["line"])
+            for row in report["results"]
+        ]
+
+
+def semgrep_antipatterns(snapshots: dict[str, str], rules: str) -> dict[str, int]:
+    return dict(Counter(f"{path}::{rule}" for path, rule, _ in _semgrep_findings(snapshots, rules)))
 
 
 def _astgrep_rows(root: Path, target: str) -> list[tuple[str, str, int]]:
@@ -1392,7 +1403,6 @@ def _antipattern_problems(
     head: str,
     *,
     moves: dict[str, str],
-    semgrep: bool = False,
     readers: Iterable[str] = (),
 ) -> list[str]:
     """``readers`` are test files the change left alone that import a changed tests/ helper."""
@@ -1417,10 +1427,12 @@ def _antipattern_problems(
             }
     if held is not None:
         seeds = seeded_rules(held, baseline, staged)
+        source_rules = _semgrep_rule_ids(texts.get(head + ANTIPATTERN_SEMGREP, ""))
+        # The source step judges its own allowance against the base and its located findings.
         found += [
             line
             for line in antipattern_growth(held, baseline)
-            if line.split(": ", 1)[0].partition("::")[2] not in seeds
+            if line.split(": ", 1)[0].partition("::")[2] not in seeds | source_rules
         ]
     missing = [path for path in sources if head + path not in texts]
     if missing:
@@ -1457,19 +1469,6 @@ def _antipattern_problems(
             p: texts[head + p] for p in sources if p.startswith("tests/") and p.endswith(".py")
         }
         measured.update(astgrep_antipatterns(tests, test_rules))
-    if semgrep:
-        if SEMGREP_SELFTEST_INPUTS.intersection(staged):
-            _semgrep_selftest(texts[head + ANTIPATTERN_SEMGREP], texts[head + ANTIPATTERN_CASES])
-        measured.update(
-            semgrep_antipatterns(
-                {
-                    path: texts[head + path]
-                    for path in sources
-                    if path.endswith(".py") and not path.startswith("tests/")
-                },
-                texts[head + ANTIPATTERN_SEMGREP],
-            )
-        )
     return found + antipattern_growth(baseline, measured)
 
 
@@ -2320,10 +2319,60 @@ def _shape_args(argv: list[str] | None) -> argparse.Namespace:
     return parser.parse_args(argv)
 
 
-def _semgrep_only(staged: list[str], sources: list[str], head: str) -> int:
-    """The semgrep source rules alone, held to the anti-pattern baseline as ``--semgrep`` holds
-    them: the hook and every stage run them as their own step, beside this check's other
-    rules, so a guard run judges each rule once."""
+def _semgrep_rule_ids(rules: str) -> set[str]:
+    return set(re.findall(r"(?m)^  - id: (\S+)$", rules))
+
+
+def _semgrep_allowance(
+    staged: list[str],
+    head: str,
+    parents: tuple[str, ...],
+    baseline: dict[str, int],
+    rules: str,
+    measured: list[LocatedFinding],
+    root: Path,
+) -> list[str]:
+    """Judge source allowances at their owner, carrying only existing findings on exact bodies."""
+    if not set(ANTIPATTERN_SIDES).intersection(staged):
+        return []
+    source_rules = _semgrep_rule_ids(rules)
+    declared = {key: n for key, n in baseline.items() if key.partition("::")[2] in source_rules}
+    blobs = _blobs([f"{parent}:{side}" for parent in parents for side in ANTIPATTERN_SIDES], root)
+    allowed: Counter[str] = Counter()
+    for parent in parents:
+        previous = antipattern_sides(blobs, parent + ":")
+        if antipattern_growth(previous, declared):
+            pairs = staged_changes(root, base=parent, tree="HEAD" if head == "HEAD:" else None)
+            whole = unique_moves(pairs)
+            previous = relocated_antipatterns(previous, whole)
+            origins = {
+                path
+                for key in previous
+                for path, _, rule in [key.partition("::")]
+                if rule in source_rules
+            }
+            if origins and antipattern_growth(previous, declared):
+                old, new = callable_move_sources(root, pairs, parent, head)
+                moves = tuple(
+                    pair
+                    for pair in callable_moves(old, new)
+                    if pair[0].path in origins and pair[1].path not in whole
+                )
+                original_files = {site.path: old[site.path] for site, _ in moves}
+                previous = carry_callable_findings(
+                    previous, moves, _semgrep_findings(original_files, rules), measured
+                )
+        allowed |= Counter(previous)
+    seeds = seeded_rules(allowed, baseline, staged)
+    return antipattern_growth(
+        allowed, {key: n for key, n in declared.items() if key.partition("::")[2] not in seeds}
+    )
+
+
+def _semgrep_only(
+    staged: list[str], sources: list[str], head: str, parents: tuple[str, ...]
+) -> int:
+    """Check source findings and the allowances that credit them."""
     python = [path for path in sources if path.endswith(".py") and not path.startswith("tests/")]
     try:
         texts = _blobs(
@@ -2332,10 +2381,13 @@ def _semgrep_only(staged: list[str], sources: list[str], head: str) -> int:
         )
         if SEMGREP_SELFTEST_INPUTS.intersection(staged):
             _semgrep_selftest(texts[head + ANTIPATTERN_SEMGREP], texts[head + ANTIPATTERN_CASES])
-        measured = semgrep_antipatterns(
-            {path: texts[head + path] for path in python}, texts[head + ANTIPATTERN_SEMGREP]
+        rules = texts[head + ANTIPATTERN_SEMGREP]
+        measured = _semgrep_findings({path: texts[head + path] for path in python}, rules)
+        baseline = antipattern_sides(texts, head)
+        found = _semgrep_allowance(staged, head, parents, baseline, rules, measured, ROOT)
+        found += antipattern_growth(
+            baseline, Counter(f"{path}::{rule}" for path, rule, _ in measured)
         )
-        found = antipattern_growth(antipattern_sides(texts, head), measured)
     except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as error:
         print(
             f"TEST-LAYOUT staged snapshot unreadable: {error}; restore the Git index and retry",
@@ -2421,8 +2473,10 @@ def main(argv: list[str] | None = None) -> int:
             or (path.startswith(".github/workflows/") and path.endswith((".yml", ".yaml")))
         ],
     )
-    if args.semgrep_only:
-        return _semgrep_only(staged, anti_sources, head)
+    if args.semgrep_only or args.semgrep:
+        source_exit = _semgrep_only(staged, anti_sources, head, parents)
+        if args.semgrep_only or source_exit:
+            return source_exit
     try:
         moved, identical = _shape_moves(parents[0] if args.base else None)
         origin = {path: moved.get(path, path) for path in selected}
@@ -2450,8 +2504,7 @@ def main(argv: list[str] | None = None) -> int:
             + [f"{card_base}:{since[path]}" for path in selected if card_base]
             + [head + path for path in ANTIPATTERN_SIDES]
             + [head + TEST_ANTIPATTERN_RULES, head + TEST_ANTIPATTERN_CASES]
-            + ([head + ANTIPATTERN_SEMGREP] if args.semgrep else [])
-            + ([head + ANTIPATTERN_CASES] if args.semgrep else [])
+            + ([head + ANTIPATTERN_SEMGREP] if set(ANTIPATTERN_SIDES).intersection(staged) else [])
             + [parent + ":" + path for parent in parents for path in ANTIPATTERN_SIDES]
             + ([head + "config/registries/requirements.json"] if candidates else [])
             + [head + "pyproject.toml"]
@@ -2466,7 +2519,6 @@ def main(argv: list[str] | None = None) -> int:
                 parents,
                 head,
                 moves=moved,
-                semgrep=args.semgrep,
                 readers=readers,
             ),
             None,

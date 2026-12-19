@@ -702,7 +702,7 @@ assert set(expected["modules"]) <= sys.modules.keys()
 assert "alphalattice.control.workspace_runtime.reader_threads" not in sys.modules
 assert "alphalattice.interface.local_application.capability_options" not in sys.modules
 assert "alphalattice.interface.local_application.client" not in sys.modules
-assert "alphalattice.control.product_host.composition.web_launcher" not in sys.modules
+assert "alphalattice.control.product_host.serving" not in sys.modules
 
 with contextlib.redirect_stdout(stdout):
     assert main(["--workspace", str(workspace), "serve", "--detach", "--stop-on-stdin"]) == 2
@@ -717,7 +717,7 @@ with contextlib.redirect_stdout(stdout):
     ]) == 1
 receipt = receipts[-1]
 assert receipt["command"] == "problem report"
-assert "alphalattice.control.product_host.composition.web_launcher" not in receipt["modules"]
+assert "alphalattice.control.product_host.serving" not in receipt["modules"]
 assert {
     "alphalattice.interface.local_application.native_bridge",
     "alphalattice.interface.local_application.native_setup",

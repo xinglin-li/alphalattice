@@ -128,7 +128,7 @@ def _launched_lines(tmp_path, monkeypatch, capsys, environ, language):
     """What an attached `--no-browser` serve line prints under `--lang`, until the step after its
     ready lines is out: the CLI forwards the language, and the launcher's main, begun in English
     as a new interpreter is, selects it with its own parser."""
-    from alphalattice.control.product_host.composition import web_launcher
+    from alphalattice.control.product_host import serving as web_launcher
     from alphalattice.control.product_host.composition.local_web_session import (
         LocalPortfolioWebSession,
     )
@@ -193,7 +193,7 @@ def test_a_no_browser_launch_offers_the_workbench_step_only_to_an_agent(
 ):
     """A person who runs `serve` reads the link and the stop line; an agent session reads its
     next action, OPEN_THE_WORKBENCH, after them, in the language its launcher was given."""
-    from alphalattice.control.product_host.composition.web_launcher import workbench_step
+    from alphalattice.control.product_host.serving import workbench_step
 
     assert workbench_step(environ) == step
     if step is not None:  # a `--lang zh` serve line's launch prints the step in Chinese
@@ -247,7 +247,7 @@ def test_attached_launcher_stops_on_explicit_stdin_or_eof(
 
     from scripts import run_local_portfolio_web
 
-    from alphalattice.control.product_host.composition import web_launcher
+    from alphalattice.control.product_host import serving as web_launcher
     from alphalattice.interface.local_application.cli import main
 
     calls, launched = [], threading.Event()
@@ -316,7 +316,8 @@ def test_attached_launcher_stops_on_explicit_stdin_or_eof(
 
 def _check_start_refusal(tmp_path, monkeypatch, capsys, kind):
     from alphalattice.capabilities.data.errors import DataError
-    from alphalattice.control.product_host.composition import local_web_session, web_launcher
+    from alphalattice.control.product_host import serving as web_launcher
+    from alphalattice.control.product_host.composition import local_web_session
 
     if kind == "extension":
         code = "data_layer.extension_unavailable"
@@ -359,7 +360,8 @@ def _check_start_refusal(tmp_path, monkeypatch, capsys, kind):
 
 
 def _check_attached_stop_deadline(tmp_path, monkeypatch):
-    from alphalattice.control.product_host.composition import local_web_session, web_launcher
+    from alphalattice.control.product_host import serving as web_launcher
+    from alphalattice.control.product_host.composition import local_web_session
 
     tick = 10.0
     spent = []
@@ -561,7 +563,7 @@ print('stderr-ok', file=sys.stderr)
 """
     program = f"""
 import _winapi, msvcrt, os, subprocess, sys
-from alphalattice.control.product_host.composition.web_launcher import attached_child
+from alphalattice.control.product_host.serving import attached_child
 if sys.argv[3] == 'True':
     for kind in (-10, -11, -12):
         os.set_handle_inheritable(_winapi.GetStdHandle(kind), False)
@@ -639,7 +641,7 @@ def test_a_served_detached_host_expires_only_after_its_held_work_finishes(
 ):
     from alphalattice.control.observation_runtime.policy import PRODUCT_OPERATION_SCHEMA
     from alphalattice.control.observation_runtime.telemetry import process_metrics
-    from alphalattice.control.product_host.composition import web_launcher
+    from alphalattice.control.product_host import serving as web_launcher
     from alphalattice.control.workspace_runtime.writer_lease import WorkspaceWriterLease
     from alphalattice.foundation.data_layer import recall
     from alphalattice.interface.local_application import cli, dispatcher, thin_cli
@@ -838,7 +840,8 @@ def test_a_detached_host_outlives_the_turn_that_started_it(
     a new workspace or an initialized one, serves a later client until `host stop`, with its
     key in no log; a second launch is refused by name and leaves no log."""
     if workspace_state == "invalid-residency":
-        from alphalattice.control.product_host.composition import entry, web_launcher
+        from alphalattice.control.product_host import serving as web_launcher
+        from alphalattice.control.product_host.composition import entry
 
         workspace = tmp_path / "new-workspace"
         monkeypatch.setenv("ALPHALATTICE_HOST_RESIDENT", "true")
@@ -866,7 +869,7 @@ def test_a_detached_host_outlives_the_turn_that_started_it(
         return
     if workspace_state == "attached":
         from alphalattice.capabilities.domain_contracts import spawn
-        from alphalattice.control.product_host.composition import web_launcher
+        from alphalattice.control.product_host import serving as web_launcher
 
         calls = []
         monkeypatch.setattr(spawn, "attached", lambda *a, **k: calls.append((a, k)) or 7)
@@ -885,7 +888,7 @@ def test_a_detached_host_outlives_the_turn_that_started_it(
         return
     if workspace_state == "timeout":
         from alphalattice.capabilities.domain_contracts import spawn
-        from alphalattice.control.product_host.composition import web_launcher
+        from alphalattice.control.product_host import serving as web_launcher
 
         stopped, held = [], []
 
@@ -909,7 +912,7 @@ def test_a_detached_host_outlives_the_turn_that_started_it(
         )
         return
     if workspace_state == "cp1252":
-        from alphalattice.control.product_host.composition import web_launcher
+        from alphalattice.control.product_host import serving as web_launcher
 
         observe_starts(monkeypatch, lambda *a, **k: pytest.fail("output spawned"))
         data = BytesIO()
@@ -1078,7 +1081,7 @@ def test_a_detached_launch_hears_its_host_on_the_ready_pipe(
     only when the Host does neither; an ended Host is judged by the log it left at its end, and
     the serving check, or a losing start's check of the serving Host, has only what is left."""
     # A served start also relays its Host's line saying it observes its memory budget, and why.
-    from alphalattice.control.product_host.composition import web_launcher
+    from alphalattice.control.product_host import serving as web_launcher
 
     if end in {"held-same", "held-other", "occupied-other"}:
         _assert_held_root_reply(tmp_path, monkeypatch, capsys, end)
@@ -1187,7 +1190,7 @@ def test_a_detached_launch_hears_its_host_on_the_ready_pipe(
 def _assert_held_root_reply(tmp_path, monkeypatch, capsys, end):
     """A held root names the authenticated Host even when it serves another workspace, whichever
     refusal the timing gives the losing start: the data-root lock's or the writer lease's."""
-    from alphalattice.control.product_host.composition import web_launcher
+    from alphalattice.control.product_host import serving as web_launcher
 
     same_workspace = end == "held-same"
     serving = tmp_path / "serving"
@@ -1240,7 +1243,7 @@ def _detached_spawns(monkeypatch, escape: str, *, real: bool) -> SimpleNamespace
 
     A real spawn is kept only where a real Host must run; elsewhere an exited stand-in returns.
     """
-    from alphalattice.control.product_host.composition import web_launcher
+    from alphalattice.control.product_host import serving as web_launcher
 
     record = SimpleNamespace(spawned=[], flags=[], fault_handlers=[], outputs=None)
 
@@ -1305,7 +1308,7 @@ def test_a_detached_launch_refuses_what_it_cannot_serve(
     tmp_path, monkeypatch, capsys, escape, lang, panel_host, native_host_services
 ):
     """Detached refusals keep ownership checks and offer the agent panel before a person act."""
-    from alphalattice.control.product_host.composition import web_launcher
+    from alphalattice.control.product_host import serving as web_launcher
     from alphalattice.interface.local_application import retrieval_environment
     from alphalattice.interface.local_application.cli import main
 
@@ -1685,7 +1688,7 @@ def test_a_detached_launch_refuses_what_it_cannot_serve(
                 ((held, command, environment),) = launches
                 # Both interpreters run isolated, on no inherited PYTHON* or data-root variable;
                 # the Host's import path is the installation's own source root alone.
-                source = Path(web_launcher.__file__).resolve().parents[4]
+                source = resolve_playpen_root(Path(__file__)) / "src"
                 assert held and command[1:5] == ["-I", "-X", "faulthandler", "-c"]
                 assert f"sys.path.insert(0, {str(source)!r})" in command[5]
                 for started, given in (*implicit, (command, environment)):
@@ -1803,7 +1806,7 @@ def test_the_launchers_module_loads_no_numerical_library() -> None:
     one-thread setting: imported, it loads no numerical library, so BLAS starts on one thread."""
     root = resolve_playpen_root(Path(__file__))
     probe = (
-        "import sys; import alphalattice.control.product_host.composition.web_launcher; "
+        "import sys; import alphalattice.control.product_host.serving; "
         "print(sorted({'numpy', 'scipy', 'lightgbm', 'sklearn'} & set(sys.modules)))"
     )
     env = {**os.environ, "PYTHONPATH": str(root / "src")}

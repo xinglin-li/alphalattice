@@ -516,6 +516,12 @@ RULES = [
         ),
     },
     {
+        "rule": "PUBLIC_HOST_PROCESS_ENTRY",
+        "kind": "PUBLIC",
+        "patterns": ["src/alphalattice/control/product_host/composition/web_launcher.py"],
+        "reason": "The installed launcher starts the Local Web Host at this Python module address.",
+    },
+    {
         "rule": "PUBLIC_RUNTIME",
         "kind": "PUBLIC",
         "patterns": ["src/alphalattice/*.py", "src/alphalattice/**/*.py"],

@@ -257,9 +257,7 @@ def test_a_stage_runs_each_row_by_its_one_provider_into_a_receipt_that_verifies(
         assert (
             "tests/integration/product_host/test_workspace_activity.py::"
             "test_cursor_reconnect_restart_and_typed_read_refusals"
-            in stage.helper_holders(
-                ROOT, {"src/alphalattice/control/product_host/composition/web_launcher.py"}
-            )
+            in stage.helper_holders(ROOT, {"src/alphalattice/control/product_host/serving.py"})
         )
         old, new = "a" * 40, "b" * 40
 

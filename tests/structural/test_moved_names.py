@@ -115,11 +115,16 @@ def test_a_patch_at_a_module_that_uses_the_name_itself_passes_a_hoist_elsewhere(
     assert moved_name_problems(changes, sources) == []
 
 
-def test_a_staged_check_reads_the_index_not_an_unstaged_repair(synthetic_history, tmp_path: Path):
-    """A stale consumer still staged is refused, though the working tree already repairs it."""
+@pytest.mark.parametrize("flatten_package", [False, True])
+def test_a_staged_check_reads_the_index_not_an_unstaged_repair(
+    synthetic_history, tmp_path: Path, flatten_package: bool
+):
+    """A consumer of a removed symbol is refused even when the module keeps its import name."""
     git, commit = synthetic_history
+    source = "src/where/__init__.py" if flatten_package else "src/where.py"
+    kept = "def kept():\n    return 'the module keeps this published symbol'\n"
     for path, text in {
-        "src/where.py": "def old(): ...\n",
+        source: kept + "def old(): ...\n",
         "tests/use.py": "from where import old\n",
         "scripts/marker.py": "",
         "config/registries/test-sizes.json": "{}",
@@ -129,8 +134,12 @@ def test_a_staged_check_reads_the_index_not_an_unstaged_repair(synthetic_history
         (tmp_path / path).parent.mkdir(parents=True, exist_ok=True)
         (tmp_path / path).write_text(text, encoding="utf-8", newline="\n")
     commit("Consumer")
-    (tmp_path / "src/where.py").write_text("def new(): ...\n", encoding="utf-8", newline="\n")
-    git("add", "src/where.py")
+    if flatten_package:
+        (tmp_path / source).rename(tmp_path / "src/where.py")
+    (tmp_path / "src/where.py").write_text(
+        kept + "def new(): ...\n", encoding="utf-8", newline="\n"
+    )
+    git("add", "-A", "src")
     (tmp_path / "tests/use.py").write_text(
         "from where import new\n", encoding="utf-8", newline="\n"
     )

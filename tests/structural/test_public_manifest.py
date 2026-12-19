@@ -148,6 +148,11 @@ def test_the_copied_scanner_imports_the_callers_product_source(tmp_path):
         ("scripts/antipattern_examples.py.txt", "PUBLIC", "PUBLIC_VERIFICATION"),
         ("scripts/unexamined.py", "UNSETTLED", None),
         ("config/unexamined.yaml", "UNSETTLED", None),
+        (
+            "src/alphalattice/control/product_host/composition/web_launcher.py",
+            "PUBLIC",
+            "PUBLIC_HOST_PROCESS_ENTRY",
+        ),
         ("src/alphalattice/unreached.py", "UNSETTLED", None),
     ],
     ids=str,

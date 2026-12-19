@@ -159,7 +159,7 @@
         "scripts/",
         "alphalattice.control.product_host.composition.evidence_authority_setup",
         "alphalattice.control.product_host.composition.retrieval_pack_setup",
-        "alphalattice.control.product_host.composition.web_launcher",
+        "alphalattice.control.product_host.serving",
         "alphalattice.interface.local_application.retrieval_environment"
       ],
       "inputs": [

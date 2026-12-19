@@ -235,7 +235,7 @@ _SERVED_HOST = textwrap.dedent(
     from alphalattice.control.product_host.composition.local_web_session import (
         LocalPortfolioWebSession,
     )
-    from alphalattice.control.product_host.composition.web_launcher import served_process
+    from alphalattice.control.product_host.serving import served_process
     from alphalattice.interface.local_application.dispatcher import CommandAdmission
     from tests.portfolio_strategy_lab.local_web_support import _manifest, _resolved, _Resolver
 
@@ -299,7 +299,7 @@ def test_a_served_host_whose_task_never_stops_ends_its_tree_and_itself(tmp_path)
     """A served Host whose Task never reaches a safe point ends within its stop's bound, from
     the stop to the process's exit: it names the Task, ends the tree of two the Task started,
     and exits."""
-    from alphalattice.control.product_host.composition.web_launcher import STOP_EXPIRED_EXIT
+    from alphalattice.control.product_host.serving import STOP_EXPIRED_EXIT
 
     bound = 2.0
     workspace = tmp_path / "workspace"
@@ -350,7 +350,7 @@ _REFUSED_CLOSE = textwrap.dedent(
     """
     from contextlib import contextmanager
 
-    from alphalattice.control.product_host.composition import web_launcher
+    from alphalattice.control.product_host import serving as web_launcher
     from alphalattice.control.product_host.composition.local_web_session import HostStopExpired
     from alphalattice.kernel.execution.spawn import TreeNotStopped
 
@@ -372,7 +372,7 @@ def test_a_serving_close_refused_at_the_stops_deadline_is_named_and_the_host_sti
     """A stop past its bound ends the process even when the serving scope's close, spending
     only what the stop's deadline left, cannot confirm its observer by then: the refusal is
     named beside what still runs, and the exit code is the stop's own."""
-    from alphalattice.control.product_host.composition.web_launcher import STOP_EXPIRED_EXIT
+    from alphalattice.control.product_host.serving import STOP_EXPIRED_EXIT
 
     script = tmp_path / "refused_close.py"
     script.write_text(_REFUSED_CLOSE, encoding="utf-8")

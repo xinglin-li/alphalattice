@@ -51,10 +51,10 @@
       "default": {
         "value": null,
         "resolution": "Absent means no inherited launch handshake; the parent supplies an ephemeral value when detaching.",
-        "source": "src/alphalattice/control/product_host/composition/web_launcher.py:332"
+        "source": "src/alphalattice/control/product_host/serving.py:332"
       },
       "defined_by": [
-        "src/alphalattice/control/product_host/composition/web_launcher.py::main"
+        "src/alphalattice/control/product_host/serving.py::main"
       ],
       "definition_line": 332,
       "identity_bearing": false,
@@ -62,7 +62,7 @@
       "identity_basis": "The raw environment override is not an identity parameter; resolved artifact bytes, declarations or policy seals retain their own identities.",
       "readers": {
         "literal": [
-          "src/alphalattice/control/product_host/composition/web_launcher.py:332",
+          "src/alphalattice/control/product_host/serving.py:332",
           "src/alphalattice/interface/local_application/web.py:211"
         ]
       },
@@ -128,7 +128,7 @@
           "src/alphalattice/interface/local_application/thin_cli.py:411",
           "src/alphalattice/interface/local_application/thin_cli.py:562",
           "src/alphalattice/control/product_host/composition/entry.py:40",
-          "src/alphalattice/control/product_host/composition/web_launcher.py:622",
+          "src/alphalattice/control/product_host/serving.py:622",
           "src/alphalattice/interface/local_application/client.py:224",
           "tests/integration/local_application/test_runtime_launchers.py:556",
           "tests/integration/local_application/test_runtime_launchers.py:559",
@@ -736,8 +736,8 @@
           "scripts/release/wheel_smoke.py:55",
           "src/alphalattice/control/product_host/composition/entry.py:79",
           "src/alphalattice/control/product_host/composition/entry.py:80",
-          "src/alphalattice/control/product_host/composition/web_launcher.py:167",
-          "src/alphalattice/control/product_host/composition/web_launcher.py:170",
+          "src/alphalattice/control/product_host/serving.py:167",
+          "src/alphalattice/control/product_host/serving.py:170",
           "tests/integration/product_host/test_evidence_review_workspace.py:1187",
           "tests/integration/product_host/test_evidence_review_workspace.py:1197",
           "tests/integration/product_host/test_evidence_review_workspace.py:1201",
@@ -7027,10 +7027,10 @@
       "type": "Path",
       "default": {
         "required": true,
-        "source": "src/alphalattice/control/product_host/composition/web_launcher.py:309"
+        "source": "src/alphalattice/control/product_host/serving.py:309"
       },
       "defined_by": [
-        "src/alphalattice/control/product_host/composition/web_launcher.py::main"
+        "src/alphalattice/control/product_host/serving.py::main"
       ],
       "definition_line": 309,
       "identity_bearing": false,
@@ -7060,9 +7060,9 @@
           "src/alphalattice/control/product_host/composition/goals.py:2368",
           "src/alphalattice/control/product_host/composition/portfolio_research_operations.py:5248",
           "src/alphalattice/control/product_host/composition/research_history.py:249",
-          "src/alphalattice/control/product_host/composition/web_launcher.py:216",
-          "src/alphalattice/control/product_host/composition/web_launcher.py:309",
-          "src/alphalattice/control/product_host/composition/web_launcher.py:7",
+          "src/alphalattice/control/product_host/serving.py:216",
+          "src/alphalattice/control/product_host/serving.py:309",
+          "src/alphalattice/control/product_host/serving.py:7",
           "src/alphalattice/control/product_host/storage/backup.py:910",
           "src/alphalattice/evidence/alternative_evidence/runtime/policy.py:46",
           "src/alphalattice/interface/local_application/assets/workbench-source/js/app/components.js:2303",
@@ -7374,10 +7374,10 @@
       "type": "int",
       "default": {
         "value": 0,
-        "source": "src/alphalattice/control/product_host/composition/web_launcher.py:311"
+        "source": "src/alphalattice/control/product_host/serving.py:311"
       },
       "defined_by": [
-        "src/alphalattice/control/product_host/composition/web_launcher.py::main"
+        "src/alphalattice/control/product_host/serving.py::main"
       ],
       "definition_line": 311,
       "identity_bearing": false,
@@ -7385,9 +7385,9 @@
       "identity_basis": "Port, display, detach and shutdown settings route the Host; they do not alter installed scientific values.",
       "readers": {
         "literal": [
-          "src/alphalattice/control/product_host/composition/web_launcher.py:15",
-          "src/alphalattice/control/product_host/composition/web_launcher.py:218",
-          "src/alphalattice/control/product_host/composition/web_launcher.py:311",
+          "src/alphalattice/control/product_host/serving.py:15",
+          "src/alphalattice/control/product_host/serving.py:218",
+          "src/alphalattice/control/product_host/serving.py:311",
           "src/alphalattice/interface/local_application/cli.py:1897",
           "src/alphalattice/interface/local_application/cli.py:408",
           "tests/integration/local_application/test_cli_contract.py:178"
@@ -7403,10 +7403,10 @@
       "type": "bool",
       "default": {
         "value": false,
-        "source": "src/alphalattice/control/product_host/composition/web_launcher.py:316"
+        "source": "src/alphalattice/control/product_host/serving.py:316"
       },
       "defined_by": [
-        "src/alphalattice/control/product_host/composition/web_launcher.py::main"
+        "src/alphalattice/control/product_host/serving.py::main"
       ],
       "definition_line": 316,
       "identity_bearing": false,
@@ -7415,9 +7415,9 @@
       "readers": {
         "literal": [
           "scripts/release/wheel_smoke.py:88",
-          "src/alphalattice/control/product_host/composition/web_launcher.py:14",
-          "src/alphalattice/control/product_host/composition/web_launcher.py:220",
-          "src/alphalattice/control/product_host/composition/web_launcher.py:316",
+          "src/alphalattice/control/product_host/serving.py:14",
+          "src/alphalattice/control/product_host/serving.py:220",
+          "src/alphalattice/control/product_host/serving.py:316",
           "src/alphalattice/interface/local_application/assets/workbench-source/js/app/live-views.js:141",
           "src/alphalattice/interface/local_application/assets/workbench-source/js/data/zh.js:5998",
           "src/alphalattice/interface/local_application/cli.py:406",
@@ -7447,10 +7447,10 @@
       "type": "bool",
       "default": {
         "value": false,
-        "source": "src/alphalattice/control/product_host/composition/web_launcher.py::main"
+        "source": "src/alphalattice/control/product_host/serving.py::main"
       },
       "defined_by": [
-        "src/alphalattice/control/product_host/composition/web_launcher.py::main"
+        "src/alphalattice/control/product_host/serving.py::main"
       ],
       "identity_bearing": false,
       "identity_scope": "Host launch/lifecycle",
@@ -7458,7 +7458,7 @@
       "readers": {
         "literal": [
           "src/alphalattice/interface/local_application/cli.py",
-          "src/alphalattice/control/product_host/composition/web_launcher.py"
+          "src/alphalattice/control/product_host/serving.py"
         ]
       },
       "reader_basis": "The command and detached child pass the switch to the launcher that owns Host lifetime."
@@ -7471,10 +7471,10 @@
       "type": "bool",
       "default": {
         "value": false,
-        "source": "src/alphalattice/control/product_host/composition/web_launcher.py:318"
+        "source": "src/alphalattice/control/product_host/serving.py:318"
       },
       "defined_by": [
-        "src/alphalattice/control/product_host/composition/web_launcher.py::main"
+        "src/alphalattice/control/product_host/serving.py::main"
       ],
       "definition_line": 318,
       "identity_bearing": false,
@@ -7483,9 +7483,9 @@
       "readers": {
         "literal": [
           "scripts/release/wheel_smoke.py:88",
-          "src/alphalattice/control/product_host/composition/web_launcher.py:206",
-          "src/alphalattice/control/product_host/composition/web_launcher.py:318",
-          "src/alphalattice/control/product_host/composition/web_launcher.py:68",
+          "src/alphalattice/control/product_host/serving.py:206",
+          "src/alphalattice/control/product_host/serving.py:318",
+          "src/alphalattice/control/product_host/serving.py:68",
           "src/alphalattice/interface/local_application/assets/workbench-source/js/app/live-views.js:141",
           "src/alphalattice/interface/local_application/cli.py:404",
           "tests/integration/product_host/test_evidence_review_workspace.py:1191",
@@ -7506,10 +7506,10 @@
       "type": "bool",
       "default": {
         "value": false,
-        "source": "src/alphalattice/control/product_host/composition/web_launcher.py:324"
+        "source": "src/alphalattice/control/product_host/serving.py:324"
       },
       "defined_by": [
-        "src/alphalattice/control/product_host/composition/web_launcher.py::main"
+        "src/alphalattice/control/product_host/serving.py::main"
       ],
       "definition_line": 324,
       "identity_bearing": false,
@@ -7517,8 +7517,8 @@
       "identity_basis": "Port, display, detach and shutdown settings route the Host; they do not alter installed scientific values.",
       "readers": {
         "literal": [
-          "src/alphalattice/control/product_host/composition/web_launcher.py:206",
-          "src/alphalattice/control/product_host/composition/web_launcher.py:324",
+          "src/alphalattice/control/product_host/serving.py:206",
+          "src/alphalattice/control/product_host/serving.py:324",
           "src/alphalattice/interface/local_application/assets/workbench-source/js/data/zh.js:5998",
           "src/alphalattice/interface/local_application/cli.py:405",
           "src/alphalattice/interface/local_application/cli_contract.py:1671",
@@ -7625,7 +7625,7 @@
       "identity_basis": "The idle period paces Host shutdown only; zero disables it and no scientific identity includes it.",
       "readers": {
         "literal": [
-          "src/alphalattice/control/product_host/composition/web_launcher.py",
+          "src/alphalattice/control/product_host/serving.py",
           "src/alphalattice/control/product_host/composition/local_web_session.py"
         ]
       },

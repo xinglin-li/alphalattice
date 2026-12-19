@@ -101,7 +101,7 @@
     "src/alphalattice/control/product_host/composition/task_supervision.py": "COMPOSITION",
     "src/alphalattice/control/product_host/composition/upgrade_overview.py": "COMPOSITION",
     "src/alphalattice/control/product_host/composition/verification_sweep.py": "COMPOSITION",
-    "src/alphalattice/control/product_host/composition/web_launcher.py": "COMPOSITION",
+    "src/alphalattice/control/product_host/composition/web_launcher.py": {"kind": "COMPOSITION", "description": "Preserves the installed module command for Host processes."},
     "src/alphalattice/control/product_host/composition/workspace.py": "COMPOSITION",
     "src/alphalattice/control/product_host/composition/workspace_activity.py": "COMPOSITION",
     "src/alphalattice/control/product_host/composition/workspace_folder.py": {"kind": "COMPOSITION", "description": "Answers whether a folder can become a research workspace, for a launch that has not loaded the Host."},
@@ -163,7 +163,8 @@
     "src/alphalattice/control/product_host/storage/input_references.py": "COMPOSITION",
     "src/alphalattice/control/product_host/storage/inventory.py": "COMPOSITION",
     "src/alphalattice/control/product_host/storage/plan_previews.py": "COMPOSITION",
-    "src/alphalattice/control/product_host/storage/retention.py": "COMPOSITION"
+    "src/alphalattice/control/product_host/storage/retention.py": "COMPOSITION",
+    "src/alphalattice/control/product_host/serving.py": {"kind": "COMPOSITION", "description": "Owns Serve policy and the Local Web Host process lifetime."}
   },
   "note": "G2 (LAWS.md OW6): the Host's modules. DOMAIN ones the owner map moves to their owners and only go; a new module is registered here as COMPOSITION, or goes to its owner.",
   "schema": "alphalattice.playpen.registry.host-modules"

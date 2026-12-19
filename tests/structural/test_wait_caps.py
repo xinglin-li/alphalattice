@@ -172,7 +172,7 @@ def test_every_host_deadline_owner_has_its_wait_or_nonwait_reviewed() -> None:
             ("control/product_host/composition/committee.py", "read_addressed"),
             # A detached start spends one deadline on its Host's ready byte, its exit and the
             # serving check, and stops a Host that said neither by it.
-            ("control/product_host/composition/web_launcher.py", "_heard_from"),
+            ("control/product_host/serving.py", "_heard_from"),
             ("control/workspace_runtime/database.py", "_acquire"),
             # An access outside the engine waits for a live instance on the one deadline it sets,
             # re-reading the books at each wake, and refuses by name at its end.
@@ -192,9 +192,9 @@ def test_every_host_deadline_owner_has_its_wait_or_nonwait_reviewed() -> None:
             ("interface/local_application/mcp_stdio.py", "_request"),
             ("interface/local_application/mcp_stdio.py", "_wait_task"),
             # The launcher sets one deadline, then spends its remainder on drain and teardown.
-            ("control/product_host/composition/web_launcher.py", "begin_stop"),
-            ("control/product_host/composition/web_launcher.py", "stopping"),
-            ("control/product_host/composition/web_launcher.py", "_serve"),
+            ("control/product_host/serving.py", "begin_stop"),
+            ("control/product_host/serving.py", "stopping"),
+            ("control/product_host/serving.py", "_serve"),
             # A failed start uses the same deadline as the attached launcher's final teardown.
             ("control/product_host/composition/local_web_session.py", "start"),
             # Shutdown spends one allowance across its owners. A live owner keeps the lease.

@@ -1348,6 +1348,30 @@ def test_each_converged_owner_refuses_a_new_bypass_by_name(module, source, refus
 
 
 @pytest.mark.proves("architecture.import_law_refuses_higher_levels_and_retired_names")
+def test_serve_assembly_cannot_use_the_host_process_entry_as_a_launcher() -> None:
+    root = Path(__file__).resolve().parents[2]
+    policy = load_package_architecture_registry(root / "config/package-architecture.json")
+    policy = policy.model_copy(update={"legacy_lazy_imports": {}})
+    host = "alphalattice.control.product_host"
+    entry = f"{host}.composition.entry"
+    process_entry = f"{host}.composition.web_launcher"
+    owner = f"{host}.serving"
+    for source in (
+        f"from {process_entry} import main",
+        "from .web_launcher import main",
+    ):
+        assert import_contract_violations({entry: source}, registry=policy) == (
+            f"{entry}:1: owned-import {process_entry}.main; use {owner}",
+        )
+    old_launch = f"command = ['-m', {process_entry!r}]"
+    assert import_contract_violations({entry: old_launch}, registry=policy) == (
+        f"{entry}:1: retired-literal {process_entry!r}",
+    )
+    bound = f"def serve():\n    from {owner} import serve_profile  # lazy: serve profile\n"
+    assert import_contract_violations({entry: bound, owner: ""}, registry=policy) == ()
+
+
+@pytest.mark.proves("architecture.import_law_refuses_higher_levels_and_retired_names")
 def test_recorded_source_edges_stay_behind_the_guarded_entry() -> None:
     """Refuse direct Evidence source edges and Host imports in the guarded closure."""
     policy = load_package_architecture_registry(
@@ -1514,3 +1538,43 @@ def test_a_deleted_files_named_unit_is_stale() -> None:
     unit = "src/alphalattice/control/high/store.py::<module>::connect"
     assert vacated_bypasses([unit], {"src/alphalattice/control/high/store.py"}) == []
     assert vacated_bypasses([unit], set()) == [f"stale-owner-bypass {unit}"]
+
+
+@pytest.mark.proves("architecture.import_law_refuses_higher_levels_and_retired_names")
+@pytest.mark.parametrize("mutation", [None, "edited", "added", "unproved"])
+def test_legacy_import_allowances_follow_only_the_moved_callable(tmp_path, mutation):
+    from devtools.architecture import registries
+    from devtools.architecture.git_inputs import CensusInputs
+
+    git = ["git", "-c", "user.name=test", "-c", "user.email=test@example.test", "-C", str(tmp_path)]
+    old, new = "src/alphalattice/legacy.py", "src/alphalattice/owner.py"
+    stay = "def legacy_entry():\n    import os\n"
+    moving = "def launch():\n    import time\n"
+    old_path = tmp_path / old
+    old_path.parent.mkdir(parents=True)
+    old_path.write_text(stay + "\n\n" + moving, "utf-8")
+    spawn.run([*git, "init", "-q"], check=True, timeout=30)
+    spawn.run([*git, "add", "-A"], check=True, timeout=30)
+    spawn.run([*git, "commit", "-qm", "source with two scoped imports"], check=True, timeout=30)
+
+    if mutation != "unproved":
+        old_path.write_text(stay, "utf-8")
+    if mutation == "edited":
+        moving += "    return time.monotonic()\n"
+    retained = f"{old}::legacy_entry::import os"
+    held = {retained: 1, f"{old}::launch::import time": 1}
+    landed = f"{new}::launch::import time"
+    needed = {retained: 1, landed: 1}
+    refused = landed if mutation in {"edited", "unproved"} else None
+    if mutation == "added":
+        moving += "\n\ndef extra():\n    import sys\n"
+        refused = f"{new}::extra::import sys"
+        needed[refused] = 1
+    (tmp_path / new).write_text(moving, "utf-8")
+    spawn.run([*git, "add", "-A"], check=True, timeout=30)
+    snapshot = CensusInputs(tmp_path, None, set(), set())
+
+    errors = registries.legacy_import_growth(held, needed, {}, snapshot)
+    assert errors == (
+        [f"import-hygiene: retained import allowance grew {refused}"] if refused else []
+    )

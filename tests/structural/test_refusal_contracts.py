@@ -84,7 +84,10 @@ def test_every_product_text_naming_the_workspace_flag_is_a_kept_full_form() -> N
     """Every product text naming the workspace flag is a kept full form."""
 
     kept = {
-        ("control/product_host/composition/entry.py", "serve"): "the launcher's own option",
+        (
+            "control/product_host/serving.py",
+            "serve_profile",
+        ): "the launcher's own option",
         ("control/product_host/composition/evidence_authority_setup.py", "<module>"): (
             "its words: the launcher receives only --workspace"
         ),
@@ -110,12 +113,8 @@ def test_every_product_text_naming_the_workspace_flag_is_a_kept_full_form() -> N
         ("control/product_host/composition/goals.py", "goal_prompt.command"): (
             "a /goal prompt opens another session's initial phase"
         ),
-        ("control/product_host/composition/web_launcher.py", "<module>"): (
-            "the Local Web launcher script's usage"
-        ),
-        ("control/product_host/composition/web_launcher.py", "main"): (
-            "the Local Web launcher script's own option"
-        ),
+        ("control/product_host/serving.py", "<module>"): ("the Local Web launcher script's usage"),
+        ("control/product_host/serving.py", "main"): ("the Local Web launcher script's own option"),
         ("control/product_host/plugins/authoring.py", "<module>"): (
             "a scaffolded plugin's own test verifies it in the workspace it sits in"
         ),
@@ -123,13 +122,13 @@ def test_every_product_text_naming_the_workspace_flag_is_a_kept_full_form() -> N
             "the source setup script's command template"
         ),
         ("interface/local_application/cli.py", "_command"): "serve's arguments to its launcher",
-        ("control/product_host/composition/web_launcher.py", "_detach"): (
+        ("control/product_host/serving.py", "_detach"): (
             "a detached Host's arguments to its own launcher"
         ),
-        ("control/product_host/composition/web_launcher.py", "stop_command"): (
+        ("control/product_host/serving.py", "stop_command"): (
             "the stop line: the person's own launch and this workspace's host stop"
         ),
-        ("control/product_host/composition/web_launcher.py", "link_command"): (
+        ("control/product_host/serving.py", "link_command"): (
             "a reuse's fresh link: the person's own launch and this workspace's workbench link"
         ),
         ("interface/local_application/cli.py", "_global_options"): "the option and its help",

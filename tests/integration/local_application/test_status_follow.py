@@ -406,7 +406,7 @@ def _assert_strategy_build_after_host_loss(
     monkeypatch, tmp_path, launch, returns_after, new_host, request_timeout, loss
 ):
     """A missing Host cannot make a strategy build or review publish a stale Task status."""
-    from alphalattice.control.product_host.composition.web_launcher import READY_SECONDS
+    from alphalattice.control.product_host.serving import READY_SECONDS
 
     task = str(uuid4())
     admission = {"status": "TASK_ADMITTED", "task_id": task, "lifecycle": "QUEUED"}
