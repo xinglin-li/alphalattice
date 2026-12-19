@@ -3222,11 +3222,10 @@ def _exercise_first_use_launcher(
             "-I",
             "-c",
             "release boot",
-            "alphalattice-1-py3-none-any.whl",
+            "alphalattice==1",
+            "https://github.com/xinglin-li/alphalattice/releases/download/v1/alphalattice-runtime-requirements.txt",
             "pin",
-            "alphalattice-runtime-requirements.txt",
-            "pin",
-            "alphalattice-runtime-overrides.txt",
+            "https://github.com/xinglin-li/alphalattice/releases/download/v1/alphalattice-runtime-overrides.txt",
             "pin",
         ]
     (project / ".codex/config.toml").write_text(

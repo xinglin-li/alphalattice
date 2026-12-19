@@ -162,7 +162,8 @@ class _ConfigurationDiffers(NativeBridgeError):
 
 
 def _release_folder(project: Path) -> bool:
-    """The downloaded folder declares an isolated release boot in its Codex server settings."""
+    """The project declares the isolated release boot in its Codex server settings: the
+    release's two runtime files by location (a tag's URL, or a local file URI) and sha256."""
     try:
         profile = native_profile(HOST_CODEX)
         with (project / profile.configuration).open("rb") as stream:
@@ -178,7 +179,7 @@ def _release_folder(project: Path) -> bool:
             and server["command"] == "uv"
             and arguments[:5]
             == ["run", "--no-project", "--no-config", "--isolated", "--managed-python"]
-            and arguments[-4::2]
+            and [str(location).rsplit("/", 1)[-1] for location in arguments[-4::2]]
             == ["alphalattice-runtime-requirements.txt", "alphalattice-runtime-overrides.txt"]
         )
     except (OSError, ValueError, KeyError, TypeError):

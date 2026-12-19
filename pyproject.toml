@@ -101,7 +101,7 @@ where = ["src"]
 include = ["alphalattice*"]
 
 [tool.setuptools.cmdclass]
-build_py = "scripts.release.wheel_build.BuildPy"
+build_py = "scripts.release.wheel_build_command.BuildPy"
 
 [tool.setuptools.package-dir]
 "" = "src"

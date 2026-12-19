@@ -1,25 +1,21 @@
-"""Setuptools build command carrying explicit runtime data without private checkout files."""
+"""The release wheel's runtime data and its build: the runtime lock export, the resolver
+overrides, the resource files and the release build. Importing it changes no interpreter
+state; setuptools' command, which needs the checkout on sys.path in the isolated build, is
+scripts/release/wheel_build_command.py."""
 
 from __future__ import annotations
 
 import argparse
-import json
 import re
-import shutil
 import subprocess
-import sys
 import tomllib
 from collections.abc import Callable
 from pathlib import Path
 
-from setuptools.command.build_py import build_py
+from alphalattice.capabilities.domain_contracts import runtime_resources, spawn
+from alphalattice.kernel.config import maintainer_entry
 
 ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(ROOT))
-sys.path.insert(0, str(ROOT / "src"))
-from alphalattice.capabilities.domain_contracts import runtime_resources, spawn  # noqa: E402
-from alphalattice.kernel.config import maintainer_entry  # noqa: E402
-from alphalattice.kernel.identity import integrity_blake3_path  # noqa: E402
 
 MANIFEST = ROOT / runtime_resources.RUNTIME_MANIFEST
 LOCK_FILES = ("uv.lock", "config/requirements-retrieval.lock")
@@ -88,48 +84,6 @@ def checked_runtime_lock(root: Path, embedded: Callable[[str], bytes]) -> None:
             raise ValueError(f"install_smoke.lock_unreadable: {name}: {error}") from error
         if not matches:
             raise ValueError(f"install_smoke.lock_mismatch: {name} differs from the wheel's copy")
-
-
-class BuildPy(build_py):
-    """Build product modules and their declared data for an installed wheel."""
-
-    def run(self) -> None:
-        if not self.editable_mode:
-            from scripts.build_local_web_ui import render_outputs, stale_outputs
-
-            if stale := stale_outputs(render_outputs()):
-                raise ValueError(
-                    f"install_smoke.assets_stale: local_web.assets_stale: {', '.join(stale)}. "
-                    "Run python scripts/build_local_web_ui.py --product before building the wheel."
-                )
-            staging = Path(self.build_lib).resolve() / "alphalattice"
-            if not staging.is_relative_to((ROOT / "build").resolve()):
-                raise ValueError("wheel.staging_path_outside_build")
-            if staging.exists():
-                shutil.rmtree(staging)
-        super().run()
-        if self.editable_mode:
-            return
-        target = Path(self.build_lib) / "alphalattice" / "_runtime"
-        for relative in resource_files():
-            destination = target / relative
-            destination.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copyfile(ROOT / relative, destination)
-        document = json.loads(MANIFEST.read_text(encoding="utf-8"))
-        hashes = {
-            path: integrity_blake3_path(ROOT / path)
-            for path in sorted(document["development_source_hashes"])
-        }
-        (target / "config/release/source-hashes.json").write_text(
-            json.dumps(hashes, sort_keys=True, indent=2) + "\n", encoding="utf-8", newline="\n"
-        )
-        (target / "config/release/runtime-requirements.txt").write_text(
-            runtime_requirements(), encoding="utf-8", newline="\n"
-        )
-        (target / "config/release/runtime-overrides.txt").write_text(
-            runtime_overrides(), encoding="utf-8", newline="\n"
-        )
-        checked_runtime_lock(ROOT, lambda name: (target / name).read_bytes())
 
 
 def build_release(output: Path) -> Path:

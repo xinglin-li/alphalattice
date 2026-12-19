@@ -1096,12 +1096,14 @@ def _retired_names(relative: str, candidates: list[str], names: set[str]) -> lis
 def _a_command(phrase: tuple[str, ...], *, guide: bool, verbs: set[str]) -> bool:
     """Whether a phrase whose first word is no CLI noun still reads as a command.
 
-    With the root command's prefix, or a word and then a flag, it does; in a guide, a noun and
-    a CLI verb with no prefix does too, unless the noun is a tool outside the product.
+    With the root command's prefix it does. A word and then a flag does, and in a guide a noun
+    and a CLI verb with no prefix does too, unless the word is a tool outside the product.
     """
     prefix, noun, verb, rest = phrase
-    retired = guide and verb in verbs and noun not in _OUTSIDE_TOOLS
-    return bool(prefix) or retired or (verb is None and rest.lstrip().startswith("--"))
+    outside = noun in _OUTSIDE_TOOLS
+    retired = guide and verb in verbs and not outside
+    flagged = verb is None and rest.lstrip().startswith("--") and not outside
+    return bool(prefix) or retired or flagged
 
 
 def _goal_store_receivers(constructor: ast.FunctionDef) -> set[str]:

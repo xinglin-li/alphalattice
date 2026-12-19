@@ -98,6 +98,9 @@ research intent.
 
 ## Before you start
 
+- **uv:** [Install uv](https://docs.astral.sh/uv/getting-started/installation/) first. The
+  command above starts AlphaLattice through it, fetching Python 3.14 and the pinned release on
+  its first run, which needs the network.
 - **Environment:** Windows is the supported platform. The 0.2.15 checkout and wheel use
   Python 3.14, uv and locked dependencies, with Claude Code or Codex. On Linux and macOS, CI checks
   installation and an offline first use; other use there is not guaranteed. On

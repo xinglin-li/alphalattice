@@ -1164,11 +1164,9 @@ def test_both_guides_start_with_the_editable_leg_and_name_the_installed_leg(
         lines = (ROOT / name).read_text(encoding="utf-8").splitlines()
         named = [python.findall(line) for line in lines if released in line]
         assert all(found == [series.group(1)] for found in named if found), name
-    # Codex starts project servers once, at session start, with the person's token. The release
-    # folder release preparation writes declares the sha256 of its three files; a checkout's
-    # declaration keeps the installed command.
-    shipped = (ROOT / ".codex/config.toml").read_text(encoding="utf-8")
-    assert tomllib.loads(shipped)["mcp_servers"]["alphalattice"]["command"] == "alphalattice-mcp"
+    # Codex starts project servers once, at session start, with the person's token. A local
+    # release folder's declaration names its wheel and runtime files by file URI, each by sha256.
+
     wheel, folder = tmp_path / "dist" / released, tmp_path / "release folder"
     wheel.parent.mkdir()
     dist_info = f"alphalattice-{project['version']}.dist-info"
@@ -1186,24 +1184,31 @@ def test_both_guides_start_with_the_editable_leg_and_name_the_installed_leg(
     install_smoke.release_assets(folder, wheel)
     pinned = tomllib.loads((folder / ".codex/config.toml").read_text(encoding="utf-8"))
     server = pinned["mcp_servers"]["alphalattice"]
-    names = [released, *(f"alphalattice-{name}" for name in install_smoke.SIDECARS)]
+    files = [folder / released, *(folder / f"alphalattice-{n}" for n in install_smoke.SIDECARS)]
     prefix = [*install_smoke.BOOT_LAUNCH, "--python", series.group(1), "python", "-I", "-c"]
     launch, boot_at = server["args"], len(prefix)
     assert server["command"] == "uv" and launch[:boot_at] == prefix
     assert {"--no-project", "--no-config", "--isolated", "--managed-python"} <= set(prefix)
-    assert launch[boot_at + 1 :: 2] == names and server["startup_timeout_sec"] >= 300
-    hashes = [hashlib.sha256((folder / name).read_bytes()).hexdigest() for name in names]
+    assert launch[boot_at + 1 :: 2] == [file.as_uri() for file in files]
+    assert server["startup_timeout_sec"] >= 300
+    hashes = [hashlib.sha256(file.read_bytes()).hexdigest() for file in files]
     assert launch[boot_at + 2 :: 2] == hashes
     # The boot runs no uv or interpreter of the folder: a planted uv.exe and .venv stay idle,
-    # and the trusted uv starts windowless from the verified private copy.
+    # and the trusted uv starts windowless from the verified private copies, on PyPI alone.
     (folder / "uv.exe").write_bytes(b"planted")
     (folder / ".venv/Scripts").mkdir(parents=True)
     trusted, launched = tmp_path / "tools" / "uv.exe", []
     monkeypatch.chdir(folder)
+    monkeypatch.setenv("UV_DEFAULT_INDEX", "https://mirror.invalid/simple")
+    monkeypatch.setenv("UV_INDEX", "https://other.invalid/simple")
 
     def call(command: list[str], **options: object) -> int:
         launched.append((command, Path.cwd(), sorted(p.name for p in Path.cwd().iterdir())))
+        environment = options.get("env") or {}
+        assert isinstance(environment, dict)
         launched.append((options.get("creationflags"), options.get("stdin") is sys.stdin))
+        launched.append(sorted(key for key in environment if key.startswith("UV_INDEX")))
+        launched.append(environment.get("UV_DEFAULT_INDEX"))
         return 0
 
     def boot(uv: Path) -> str:
@@ -1217,14 +1222,20 @@ def test_both_guides_start_with_the_editable_leg_and_name_the_installed_leg(
     assert boot(folder / "uv.exe").startswith("release_boot.untrusted_tool")
     assert not launched
     assert boot(trusted) == "0"
-    (command, cwd, held), flags = launched
+    (command, cwd, held), flags, indexes, default = launched
     assert command[:3] == [str(trusted), "tool", "run"] and "--no-config" in command
-    assert cwd != folder.resolve() and held == sorted(names)
+    assert command[command.index("--from") + 1] == f"./{released}"
+    assert command[command.index("--default-index") + 1] == "https://pypi.org/simple"
+    assert (indexes, default) == ([], None)  # no inherited index reaches uv
+    assert cwd != folder.resolve() and held == sorted(file.name for file in files)
     assert flags == (getattr(subprocess, "CREATE_NO_WINDOW", 0), True)  # its handles passed
-    (folder / names[1]).write_bytes(b"changed")
-    assert boot(trusted).startswith(f"release_boot.hash_mismatch: {names[1]}")
-    (folder / names[1]).unlink()
-    assert boot(trusted).startswith(f"release_boot.file_missing: {names[1]}")
+    for changed in (files[0], files[1]):  # the wheel, then a runtime file
+        original = changed.read_bytes()
+        changed.write_bytes(b"changed")
+        assert boot(trusted).startswith(f"release_boot.hash_mismatch: {changed.as_uri()}")
+        changed.write_bytes(original)
+    files[1].unlink()
+    assert boot(trusted).startswith(f"release_boot.download_failed: {files[1].as_uri()}")
     # The locked install asks nothing and stays online unless the person asks otherwise.
     copy = ".claude/skills/alphalattice-research/references/operating.md"
     for name in (owner, copy):
@@ -2065,3 +2076,24 @@ def test_ci_release_build_records_one_wheel(
     else:
         assert wheel_build.build_release(output) == wheel
         assert calls == ["build", "record"]
+
+
+@pytest.mark.proves("pipeline.release_modules_change_no_interpreter_state")
+def test_the_release_modules_import_with_no_path_change_or_setuptools() -> None:
+    """Graders and tests import install_smoke and wheel_build: a fresh interpreter's sys.path is
+    unchanged and setuptools unloaded afterwards; only the build's command adds the checkout."""
+    probe = (
+        "import sys; before = list(sys.path); "
+        "import scripts.release.install_smoke, scripts.release.wheel_build; "
+        "print(sys.path == before, 'setuptools' in sys.modules)"
+    )
+    done = spawn.run(
+        [sys.executable, "-c", probe],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=120,
+        stdin=subprocess.DEVNULL,
+    )
+    assert done.stdout.split() == ["True", "False"], done.stderr[-2000:]

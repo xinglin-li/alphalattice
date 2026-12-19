@@ -1,6 +1,9 @@
 """The install smoke launches the wheel it built with the documented command's flags."""
 
+import hashlib
 import itertools
+import json
+import tomllib
 import zipfile
 from pathlib import Path
 
@@ -179,3 +182,61 @@ def test_a_release_folder_twin_is_not_read_as_the_published_launcher(
     monkeypatch.setattr(install_smoke, "ROOT", tmp_path)
     argv, _ = install_smoke.documented_launcher()
     assert argv[argv.index("--from") + 1] == "https://x/a.whl"
+
+
+@pytest.mark.proves("pipeline.the_cut_pins_the_checkout_to_its_release")
+def test_the_cut_pins_the_checkout_to_its_wheels_published_release(tmp_path: Path) -> None:
+    """The cut writes the plugin, its marketplace entry and Codex's server from the cut wheel:
+    its version from PyPI, its tag's runtime files by the sha256 of the wheel's own copies,
+    keeping Codex's tool policy."""
+    installed = {"command": "alphalattice-mcp", "args": []}
+    market = {"plugins": [{"name": "alphalattice", "version": "0"}]}
+    files = {
+        ".claude-plugin/plugin.json": json.dumps(
+            {"version": "0", "mcpServers": {"alphalattice": installed}}
+        ),
+        ".claude-plugin/marketplace.json": json.dumps(market),
+        ".codex/config.toml": (
+            '[agents.a]\nconfig_file = "agents/a.toml"\n\n[mcp_servers.alphalattice]\n'
+            'command = "alphalattice-mcp"\nenabled_tools = ["wait_task", "serve_workspace"]\n'
+            "tool_timeout_sec = 540\n\n[after]\nkept = 1\n"
+        ),
+    }
+    for name, text in files.items():
+        (tmp_path / name).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / name).write_text(text, encoding="utf-8")
+    wheel = tmp_path / "alphalattice-9.8.7-py3-none-any.whl"
+    with zipfile.ZipFile(wheel, "w") as package:
+        metadata = "Metadata-Version: 2.4\r\nName: alphalattice\r\nVersion: 9.8.7\r\n"
+        package.writestr(
+            "alphalattice-9.8.7.dist-info/METADATA", metadata + "Requires-Python: >=3.14,<4\r\n"
+        )
+        package.writestr(
+            "alphalattice-9.8.7.dist-info/WHEEL", "Wheel-Version: 1.0\nTag: py3-none-any\n"
+        )
+        for name in install_smoke.SIDECARS:
+            package.writestr(install_smoke.RUNTIME + name, f"{name} bytes")
+
+    install_smoke.pin_checkout(tmp_path, wheel)
+
+    plugin = json.loads((tmp_path / ".claude-plugin/plugin.json").read_text(encoding="utf-8"))
+    market = json.loads((tmp_path / ".claude-plugin/marketplace.json").read_text(encoding="utf-8"))
+    codex = tomllib.loads((tmp_path / ".codex/config.toml").read_text(encoding="utf-8"))
+    server = codex["mcp_servers"]["alphalattice"]
+    args = server["args"]
+    boot = args.index("-c") + 1
+    assert plugin["version"] == market["plugins"][0]["version"] == "9.8.7"
+    assert plugin["mcpServers"]["alphalattice"] == {"command": "uv", "args": args}
+    assert args[boot + 1] == "alphalattice==9.8.7" and "--python" in args[:boot]
+    assert args[args.index("--python") + 1] == "3.14"
+    assert args[boot + 2 :: 2] == [
+        f"https://github.com/xinglin-li/alphalattice/releases/download/v9.8.7/alphalattice-{name}"
+        for name in install_smoke.SIDECARS
+    ]
+    assert args[boot + 3 :: 2] == [
+        hashlib.sha256(f"{name} bytes".encode()).hexdigest() for name in install_smoke.SIDECARS
+    ]
+    policy = (server["enabled_tools"], server["tool_timeout_sec"])
+    assert policy == (["wait_task", "serve_workspace"], 540)
+    assert codex["after"] == {"kept": 1} and codex["agents"]["a"]["config_file"] == "agents/a.toml"
+    assert server["startup_timeout_sec"] == install_smoke.NATIVE_STARTUP_SECONDS <= 600

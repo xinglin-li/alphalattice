@@ -1,13 +1,18 @@
 r"""Prepare release-wheel sidecars and prove the public install commands without an agent turn.
 
-For the 0.2.15 release, extract the sidecars from the cut wheel with this command.
+At the cut, bind the checkout's plugin, marketplace and Codex server to the cut wheel's
+release, then extract the sidecars from the same wheel.
 
+    uv run --locked python -m scripts.release.install_smoke \
+        --wheel <release-wheel> --pin-checkout --out <asset-directory>
     uv run --locked python -m scripts.release.install_smoke \
         --wheel <release-wheel> --assets-only --out <asset-directory>
 
-The wheel and its three release assets are taken from the same build. The
-asset directory's `.codex/config.toml` binds the Codex declaration to the
-wheel and its two runtime files.
+Attach the wheel and its three release assets, all from the same build, to the GitHub
+release of the version's tag: `alphalattice-runtime-requirements.txt`,
+`alphalattice-runtime-overrides.txt` and the manifest of their hashes. The native hosts
+start `alphalattice==<version>` from PyPI with the two runtime files, by their sha256; the
+asset directory's `.codex/config.toml` is the same published declaration.
 """
 
 from __future__ import annotations
@@ -44,7 +49,6 @@ from scripts.release.wheel_bundle import RUNTIME as RUNTIME
 from scripts.release.wheel_bundle import SIDECARS, release_bundle, wheel_metadata
 
 from alphalattice.capabilities.domain_contracts import spawn
-from alphalattice.capabilities.domain_contracts.project_layout import launch_prefix
 from alphalattice.interface.local_application.thin_cli import AGENT_SESSION_VARIABLES
 from alphalattice.kernel.config import maintainer_entry
 
@@ -387,116 +391,178 @@ def wheel_launcher(
     return argv
 
 
-def recorded_release_launch(wheel: Path) -> tuple[str, ...]:
-    """The pinned CLI launch for the wheel and sidecars in a downloaded release folder."""
-    command, _ = documented_launcher(wheel=wheel)
-    local = wheel_launcher(
-        command, wheel, f"./{wheel.name}", *(f"./alphalattice-{name}" for name in SIDECARS)
-    )[:-4]
-    resolver = shutil.which(local[0])
-    if resolver is None:
-        raise FileNotFoundError("install_smoke.release_resolver_missing: uvx")
-    local[0] = str(Path(resolver).absolute())
-    launch = launch_prefix((), [local], search="", cwd=wheel.parent)
-    assert launch is not None
-    return launch
+RELEASE_ASSET = (
+    "https://github.com/xinglin-li/alphalattice/releases/download/v{version}/alphalattice-{name}"
+)
+"""Where a release's two runtime files are published: its tag's GitHub release, never a
+standing URL, since a published version's files are final."""
 
-
-def pin_plugin(folder: Path, wheel: Path) -> None:
-    """Bind the run's plugin copy to the release resolver and select the MCP entry point."""
-    path = folder / ".claude-plugin/plugin.json"
-    manifest = json.loads(path.read_text(encoding="utf-8"))
-    launch = recorded_release_launch(wheel)
-    server = manifest["mcpServers"]["alphalattice"]
-    server.update(command=launch[0], args=[*launch[1:-1], "alphalattice-mcp"])
-    path.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
-
+NATIVE_STARTUP_SECONDS = 600
+"""Codex's wait for the server's start: a first start builds the tool environment and may fetch
+Python. Measured cold start with margin, at most 600."""
 
 RELEASE_BOOT = """\
-import hashlib, os, subprocess, sys, tempfile
+import hashlib, os, subprocess, sys, tempfile, urllib.parse, urllib.request
 from pathlib import Path
-project, names = Path.cwd().resolve(), sys.argv[1::2]
+project, pins = Path.cwd().resolve(), sys.argv[1:]
 uv = Path(os.environ.get("UV") or ".")
 for tool in (uv, Path(sys.executable)):
     if not tool.is_absolute() or tool.resolve().is_relative_to(project):
         sys.exit(f"release_boot.untrusted_tool: {tool} is not uv's own, outside {project}; "
                  "start the session from a folder that holds no uv or Python of its own")
+if len(pins) not in (5, 6):
+    sys.exit("release_boot.declaration_unreadable: name each release file with its sha256")
+selector, files = (pins[0], pins[1:]) if len(pins) == 5 else (None, pins)
+names = [Path(urllib.parse.unquote(urllib.parse.urlsplit(at).path)).name for at in files[::2]]
+index = ("UV_INDEX", "UV_DEFAULT_INDEX", "UV_INDEX_URL", "UV_EXTRA_INDEX_URL", "UV_FIND_LINKS",
+         "UV_NO_INDEX", "UV_INDEX_STRATEGY")
+env = {key: value for key, value in os.environ.items() if key not in index}
 with tempfile.TemporaryDirectory(prefix="alphalattice-boot-", ignore_cleanup_errors=True) as copy:
-    for name, expected in zip(names, sys.argv[2::2]):
+    for name, location, expected in zip(names, files[::2], files[1::2]):
         try:
-            data = Path(project, name).read_bytes()
-        except OSError:
-            sys.exit(f"release_boot.file_missing: {name} is not in {project}; "
-                     "put the release's three files back beside this folder's guide")
+            with urllib.request.urlopen(location, timeout=120) as response:
+                data = response.read()
+        except OSError as error:
+            sys.exit(f"release_boot.download_failed: {location}: {error}; "
+                     "each start fetches the release's runtime files, so it needs the network")
         if hashlib.sha256(data).hexdigest() != expected:
-            sys.exit(f"release_boot.hash_mismatch: {name} is not the release this folder "
-                     "declares; download the release's three files again")
+            sys.exit(f"release_boot.hash_mismatch: {location} is not the file this release "
+                     "declares; reinstall the plugin or the project configuration")
         Path(copy, name).write_bytes(data)
-    wheel, requirements, overrides = (f"./{name}" for name in names)
+    requirements, overrides = (f"./{name}" for name in names[-2:])
     serve = ("import os, sys; os.chdir(sys.argv.pop(1)); from alphalattice.control."
              "product_host.composition.mcp_entry import main; sys.exit(main())")
     os.chdir(copy)
     code = subprocess.call(
         [str(uv), "tool", "run", "--no-config", "--isolated", "--managed-python",
-         "--python", PYTHON_SERIES, "--from", wheel, "--with-requirements", requirements,
+         "--default-index", PYPI_INDEX, "--python", PYTHON_SERIES,
+         "--from", selector or f"./{names[0]}", "--with-requirements", requirements,
          "--constraints", requirements, "--overrides", overrides,
          "python", "-I", "-c", serve, str(project)],
-        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        env=env, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
         stdin=sys.stdin, stdout=sys.stdout, stderr=sys.stderr,
     )
     os.chdir(project)
 sys.exit(code)
 """
-"""The release folder's MCP boot. It starts only the three release files whose sha256 the
-folder's declaration names, copied into a private directory before uv reads them. uv is named
-by the absolute path the outer `uv run` gives it (`UV`), never searched for, and the boot
-refuses a uv or interpreter inside the opened folder. uv reads no configuration there and
-gets relative names in the private copy, since it splits a path at its spaces; the server
-returns to the project folder before it starts. A windowless child has no console to inherit
-its standard handles through, so the boot passes them, or the server never hears the client.
-A missing or changed file refuses the boot."""
+"""The native hosts' MCP boot. A published release names its exact PyPI version and its two
+runtime files; a local release names its wheel too. The boot fetches each named file, checks
+its sha256 and writes it into a private directory, and uv reads only those copies: the local
+wheel by its verified copy, the published one from PyPI alone, with every inherited index
+setting removed. uv is named by the absolute path the outer `uv run` gives it (`UV`), never
+searched for, and the boot refuses a uv or interpreter inside the opened folder. uv reads no
+configuration there and gets relative names in the private copy, since it splits a path at its
+spaces; the server returns to the project folder before it starts. A windowless child has no
+console to inherit its standard handles through, so the boot passes them, or the server never
+hears the client. A changed file refuses the boot; each start fetches the runtime files, so
+offline it refuses by the file it could not fetch."""
 
 BOOT_LAUNCH = ("run", "--no-project", "--no-config", "--isolated", "--managed-python")
 """The outer stage's uv flags, each from `uv run --help` (uv 0.11.28): `--no-project` avoids
 discovering the project or workspace, `--no-config` avoids discovering configuration files
 (`pyproject.toml`, `uv.toml`), `--isolated` runs the command in an isolated virtual environment,
-and `--managed-python` requires a uv-managed Python, so no interpreter of the folder runs."""
+and `--managed-python` requires a uv-managed Python (fetched when absent), so no interpreter of
+the folder runs."""
 
 
-def pin_codex(folder: Path, wheel: Path) -> None:
-    """Bind the release folder's Codex server to the verified boot of the files beside it.
+def boot_script(python: str) -> str:
+    """The release boot the hosts run, as the cut writes it and parity reads it: RELEASE_BOOT
+    with the wheel's Python series and PyPI's index rendered in."""
+    return RELEASE_BOOT.replace("PYTHON_SERIES", repr(python)).replace("PYPI_INDEX", repr(PYPI))
+
+
+def boot(files: list[tuple[str, bytes]], python: str, selector: str = "") -> dict[str, object]:
+    """uv's server entry for the release boot: each named file's location with the sha256 of its
+    bytes, after the PyPI `selector` of a published release, and the Python series the wheel
+    declares."""
+    pinned = [part for location, data in files for part in (location, sha256(data))]
+    script = boot_script(python)
+    named = [selector] if selector else []
+    launch = [*BOOT_LAUNCH, "--python", python, "python", "-I", "-c", script, *named, *pinned]
+    return {"command": "uv", "args": launch}
+
+
+def sha256(data: bytes) -> str:
+    """A file's sha256, as the boot checks it."""
+    return hashlib.sha256(data).hexdigest()
+
+
+def local_boot(wheel: Path) -> dict[str, object]:
+    """The boot of a wheel built on this machine: the wheel and the two runtime files beside it,
+    each by file URI and sha256; a runtime file the folder lacks is refused by name."""
+    files = [wheel, *(wheel.parent / f"alphalattice-{name}" for name in SIDECARS)]
+    if missing := [file.name for file in files if not file.is_file()]:
+        raise FileNotFoundError(f"install_smoke.runtime_file_missing: {', '.join(missing)}")
+    return boot([(file.as_uri(), file.read_bytes()) for file in files], declared_python(wheel))
+
+
+def published_boot(version: str, runtime: list[bytes], python: str) -> dict[str, object]:
+    """The boot of a published release: its exact PyPI version and its tag's two runtime files."""
+    located = [
+        (RELEASE_ASSET.format(version=version, name=name), data)
+        for name, data in zip(SIDECARS, runtime, strict=True)
+    ]
+    return boot(located, python, f"alphalattice=={version}")
+
+
+def wheel_release(wheel: Path) -> tuple[str, dict[str, object]]:
+    """A cut wheel's version and published boot, read from the wheel's own release bundle."""
+    files, _, metadata = release_bundle(wheel)
+    version = str(metadata.version)
+    runtime = [files[f"alphalattice-{name}"] for name in SIDECARS]
+    return version, published_boot(version, runtime, declared_python(wheel))
+
+
+def write_plugin(folder: Path, server: dict[str, object], version: str | None = None) -> None:
+    """Set the plugin manifest's server, and its version and the marketplace's when given."""
+    path = folder / ".claude-plugin/plugin.json"
+    manifest = json.loads(path.read_text(encoding="utf-8"))
+    manifest["mcpServers"]["alphalattice"] = server
+    if version is not None:
+        manifest["version"] = version
+        market = folder / ".claude-plugin/marketplace.json"
+        listing = json.loads(market.read_text(encoding="utf-8"))
+        (entry,) = (item for item in listing["plugins"] if item["name"] == "alphalattice")
+        entry["version"] = version
+        market.write_text(json.dumps(listing, indent=2) + "\n", encoding="utf-8", newline="\n")
+    path.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8", newline="\n")
+
+
+def write_codex(folder: Path, server: dict[str, object]) -> None:
+    """Set the project's Codex server to the boot, keeping its tool policy and timeouts.
 
     Codex starts a project's servers once, at session start, so the server must start before
     any install; it runs with the person's token from a folder a turn can write, so it runs
     only the bytes the declaration names.
     """
     path = folder / ".codex/config.toml"
-    names = (wheel.name, *(f"alphalattice-{name}" for name in SIDECARS))
-    pinned = [
-        part
-        for name in names
-        for part in (name, hashlib.sha256((folder / name).read_bytes()).hexdigest())
-    ]
-    python = declared_python(wheel)
-    boot = RELEASE_BOOT.replace("PYTHON_SERIES", repr(python))
-    launch = [*BOOT_LAUNCH, "--python", python, "python", "-I", "-c"]
-    server = (
-        'command = "uv"\n'
-        f"args = {json.dumps([*launch, boot, *pinned])}\n"
-        "startup_timeout_sec = 600\n"
-    )
     text = path.read_text(encoding="utf-8")
-    if text.count('\ncommand = "alphalattice-mcp"\n') != 1:
+    header = "\n[mcp_servers.alphalattice]\n"
+    if text.count(header) != 1:
         raise ValueError("install_smoke.codex_server_missing: name the release's .codex folder")
+    head, rest = text.split(header)
+    body, after, tail = rest.partition("\n[")
+    started = ("command = ", "args = ", "startup_timeout_sec = ")
+    kept = [line for line in body.split("\n") if not line.startswith(started)]
+    lines = [
+        f"command = {json.dumps(server['command'])}",
+        f"args = {json.dumps(server['args'])}",
+        f"startup_timeout_sec = {NATIVE_STARTUP_SECONDS}",
+    ]
     path.write_text(
-        text.replace('\ncommand = "alphalattice-mcp"\n', "\n" + server), encoding="utf-8"
+        head + header + "\n".join([*lines, *kept]) + after + tail, encoding="utf-8", newline="\n"
     )
 
 
-def release_assets(folder: Path, wheel: Path) -> None:
-    """Write the release folder a person downloads: the wheel, its two sidecars from the wheel
-    itself, and the Codex declaration bound to those three files. A folder that holds no
-    declaration of its own gets this checkout's, which names the installed server."""
+def pin_plugin(folder: Path, wheel: Path) -> None:
+    """Bind a plugin copy to a local wheel and the runtime files beside it."""
+    write_plugin(folder, local_boot(wheel))
+
+
+def release_assets(folder: Path, wheel: Path, *, published: bool = False) -> None:
+    """Write a release folder: the wheel, its two runtime files from the wheel itself, and the
+    Codex declaration, bound to the published release or, by default, to these local files. A
+    folder that holds no declaration of its own gets this checkout's."""
     folder.mkdir(parents=True, exist_ok=True)
     if (folder / wheel.name).resolve() != wheel.resolve():
         shutil.copyfile(wheel, folder / wheel.name)
@@ -505,12 +571,21 @@ def release_assets(folder: Path, wheel: Path) -> None:
     if not declaration.is_file():
         declaration.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(ROOT / ".codex/config.toml", declaration)
-    pin_codex(folder, folder / wheel.name)
+    local = folder / wheel.name
+    write_codex(folder, wheel_release(local)[1] if published else local_boot(local))
+
+
+def pin_checkout(root: Path, wheel: Path) -> None:
+    """At the cut, bind the checkout's plugin, marketplace and Codex configuration to the cut
+    wheel's published release: its PyPI version and its tag's runtime files by sha256."""
+    version, server = wheel_release(wheel)
+    write_plugin(root, server, version)
+    write_codex(root, server)
 
 
 def pins() -> tuple[Callable[[Path, Path], None], Callable[[Path, Path], None]]:
     """The steps that bind a release folder's plugin candidate and the folder itself to its
-    release files, read when called."""
+    local wheel, read when called."""
     return pin_plugin, release_assets
 
 
@@ -730,12 +805,13 @@ def plugin_server(
     release: Path,
     environment: dict[str, str],
 ) -> dict[str, str]:
-    """Start the release manifest's resolver without installed tools on PATH."""
+    """Start the release manifest's boot with no AlphaLattice installed on PATH."""
     spec = manifest["mcpServers"]["alphalattice"]
     paths = environment.get("PATH", "").split(os.pathsep)
-    tools = ("uv", "uvx", "alphalattice-mcp")
+    tools = ("alphalattice", "alphalattice-mcp")
     isolated = os.pathsep.join(p for p in paths if not any(shutil.which(n, path=p) for n in tools))
-    program = shutil.which(spec["command"], path=isolated)
+    # uv is resolved before the strip: it may share a folder with an installed AlphaLattice.
+    program = shutil.which(spec["command"], path=environment.get("PATH", ""))
     assert program is not None, "The plugin manifest needs its release launcher."
     return initialize_mcp([program, *spec["args"]], release, environment | {"PATH": isolated})
 
@@ -1006,6 +1082,11 @@ def main() -> None:
     modes.add_argument("--index-rehearsal", action="store_true")
     modes.add_argument("--assets-only", action="store_true")
     modes.add_argument(
+        "--pin-checkout",
+        action="store_true",
+        help="Bind this checkout's plugin, marketplace and Codex server to the cut release.",
+    )
+    modes.add_argument(
         "--packaging", action="store_true", help="Install and compare the release lock on Windows."
     )
     modes.add_argument("--first-use", action="store_true")
@@ -1016,7 +1097,10 @@ def main() -> None:
     args = parser.parse_args()
     try:
         if args.assets_only:
-            release_assets(args.out, args.wheel)
+            release_assets(args.out, args.wheel, published=True)
+            return
+        if args.pin_checkout:
+            pin_checkout(ROOT, args.wheel)
             return
         if args.packaging:
             print(json.dumps(check_packaging(args.wheel.resolve(), args.out.resolve())))

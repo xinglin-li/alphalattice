@@ -461,7 +461,7 @@ def test_a_command_a_text_names_is_one_the_cli_has(
     text.write_text(
         "Run `schema show STATUS`, `study controls` and `request --from x`; not "
         "`capabilities --operation STATUS`, `study frobnicate` or `study show --sectoin run`. "
-        "Prose such as `uv sync --locked` is no command.\n",
+        "Prose such as `uv sync --locked` or an outside tool's `uv --version` is no command.\n",
         encoding="utf-8",
     )
     guide = tmp_path / "AGENTS.md"  # a guide: a retired command or name, beside outside ones

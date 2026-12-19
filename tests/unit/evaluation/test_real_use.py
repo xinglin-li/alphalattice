@@ -66,11 +66,10 @@ def test_the_folder_holds_the_release_files_and_the_named_wheel_without_local_se
     manifest = ".claude-plugin/plugin.json"
     (source / manifest).write_text(json.dumps(installed), encoding="utf-8")
     settings = SETTINGS | {"plugin_files": [*SETTINGS["plugin_files"], ".claude-plugin"]}
-    resolver = str(tmp_path / "Resolver folder" / "uvx")
     monkeypatch.setattr(
         install_smoke,
-        "recorded_release_launch",
-        lambda local_wheel: (resolver, "--from", local_wheel.as_uri(), "alphalattice"),
+        "local_boot",
+        lambda local_wheel: {"command": "uv", "args": ["--from", local_wheel.as_uri()]},
     )
 
     folder = real.make_folder(
@@ -82,8 +81,8 @@ def test_the_folder_holds_the_release_files_and_the_named_wheel_without_local_se
     assert (tmp_path / "journey" / "plugin-candidate" / ".claude" / "settings.json").is_file()
     release_manifest = json.loads((folder.parent / "plugin-candidate" / manifest).read_bytes())
     assert release_manifest["mcpServers"]["alphalattice"] == {
-        "command": resolver,
-        "args": ["--from", (folder / wheel.name).as_uri(), "alphalattice-mcp"],
+        "command": "uv",
+        "args": ["--from", (folder / wheel.name).as_uri()],
     }
     assert json.loads((source / manifest).read_bytes()) == installed
     pinned: list[tuple[Path, ...]] = []  # the release folder's Codex server, bound to its files

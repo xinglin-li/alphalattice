@@ -40,9 +40,10 @@ def test_each_role_card_becomes_one_subagent_with_its_sandbox_tools(materialize)
         "alphalattice_portfolio",
         "alphalattice_risk",
     }
-    # The plugin's own MCP server, launched as installed, for a client that approves its tools.
+    # The plugin's own MCP server, for a client that approves its tools; its launch is the
+    # release boot the parity test holds.
     plugin = json.loads((ROOT / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8"))
-    assert plugin["mcpServers"] == {"alphalattice": {"command": "alphalattice-mcp", "args": []}}
+    assert list(plugin["mcpServers"]) == ["alphalattice"]
     # The plugin installs only the subagents its manifest lists, so every card is listed there.
     assert {Path(entry).stem for entry in plugin["agents"]} == set(cards)
     scripts = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))

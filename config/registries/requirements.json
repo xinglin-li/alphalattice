@@ -4314,6 +4314,13 @@
       "layer": "unit",
       "seconds": 1
     },
+    "pipeline.native_launchers_name_one_release": {
+      "description": "The plugin, its marketplace entry and Codex's project server start the project version from PyPI through the reviewed release boot, with that version's tag's two runtime files, and both READMEs name the same files.",
+      "owner": "devtools.pipeline",
+      "layer": "integration",
+      "seconds": 5,
+      "lower_layer": "The check reads the tracked manifests, the Codex configuration and both README files together."
+    },
     "pipeline.new_maintainer_commands_pin_their_write_roots": {
       "description": "The gate refuses a new maintainer command or hook that omits the shared write-root boundary.",
       "owner": "devtools.pipeline",
@@ -4409,6 +4416,13 @@
         "decided": "2026-11-15: the excess is shared build-once fixtures and tool stubs that remove child processes; every case kept"
       }
     },
+    "pipeline.release_modules_change_no_interpreter_state": {
+      "description": "Importing the release modules that graders and tests read (install_smoke, wheel_build) changes no sys.path and loads no setuptools; only the wheel build's own setuptools command puts the checkout on sys.path.",
+      "owner": "devtools.pipeline",
+      "layer": "integration",
+      "seconds": 5,
+      "lower_layer": "Only a fresh interpreter shows what an import adds to sys.path and sys.modules."
+    },
     "pipeline.result_cache_hits_only_on_unchanged_inputs": {
       "description": "A result-cache entry hits only while every file, listing, probe and variable value its group read is unchanged, and its declared key is the same.",
       "owner": "devtools.pipeline",
@@ -4475,6 +4489,12 @@
       "layer": "integration",
       "seconds": 5,
       "lower_layer": "The guard's main sequences its checks in one process over a tree, and no unit test of one check can show that all of them run to their ends."
+    },
+    "pipeline.the_cut_pins_the_checkout_to_its_release": {
+      "description": "The cut writes the plugin, its marketplace entry and Codex's project server from the cut wheel: its exact PyPI version and its tag's two runtime files by the sha256 of the wheel's own copies, keeping Codex's tool policy.",
+      "owner": "devtools.pipeline",
+      "layer": "unit",
+      "seconds": 1
     },
     "pipeline.the_hook_keeps_its_bytecode_outside_the_checkout": {
       "description": "If the hook obeyed a caller's ban on bytecode, every check would compile the product's modules again on every commit; if it wrote bytecode into the checkout, the tree would carry caches.",

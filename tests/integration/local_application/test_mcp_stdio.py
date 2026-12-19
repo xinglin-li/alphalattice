@@ -665,16 +665,15 @@ def _bound(live, tmp_path):
 
 
 def _installed(project, env, log):
-    """The server as the plugin launches it, by name on the path of an installed tool, on a wire
-    in the agent project."""
-    plugin = json.loads((ROOT / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8"))
-    server = plugin["mcpServers"]["alphalattice"]
+    """The server the plugin starts, installed or through the release boot: the installed
+    tool's MCP entry point by name on its own path, on a wire in the agent project. The boot
+    itself is proved in test_wheel_runtime."""
     path = sysconfig.get_path("scripts")
     assert shutil.which("uv", path=path) is None
     assert shutil.which("uvx", path=path) is None
-    found = shutil.which(server["command"], path=path)
-    assert found is not None, server
-    return _connected([found, *server["args"]], None, log, cwd=project, env={**env, "PATH": path})
+    found = shutil.which("alphalattice-mcp", path=path)
+    assert found is not None, path
+    return _connected([found], None, log, cwd=project, env={**env, "PATH": path})
 
 
 @pytest.mark.proves("local_application.mcp_stdio_reaches_the_workspace_door")

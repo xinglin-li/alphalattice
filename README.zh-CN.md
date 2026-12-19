@@ -74,6 +74,7 @@ if (-not (Get-Command uvx -ErrorAction SilentlyContinue)) { throw 'Install uv / 
 
 ## 开始之前
 
+- **uv：** 请先[安装 uv](https://docs.astral.sh/uv/getting-started/installation/)。上面的命令通过 uv 启动 AlphaLattice，首次运行时会下载 Python 3.14 和固定版本的发布包，需要联网。
 - **环境：** Windows 是受支持的平台。0.2.15 源码检出和安装包使用 Python 3.14、uv 和锁定依赖，配合 Claude Code 或 Codex。在 Linux 和 macOS 上，CI 检查安装和离线首次使用；其他使用场景尚无保证。在 macOS 上，请安装 OpenMP 运行库：
 
   ```bash
