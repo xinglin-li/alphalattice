@@ -7,12 +7,13 @@ changing itself for good; the hook's decisions are the staging holder's unit tab
 
 from __future__ import annotations
 
+import contextlib
 import ctypes
 import json
 import os
 import subprocess
 import sys
-from collections.abc import Collection
+from collections.abc import Collection, Iterator
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -188,6 +189,7 @@ UNREADABLE = "D:P(A;OICI;0x1101bf;;;OW)"  # every file right but READ_CONTROL an
 UNREAD_REFUSED = "a child that refused by name on a folder whose owner may not read it"
 REUSED = "task_control.plugin_staging_reused"
 OTHER = "S-1-5-18"  # SYSTEM, an account that owns no folder this test makes
+DACL_DECIDES = (UNCLEARED, UNREAD, UNREAD_REFUSED)  # the Host itself meets the folder's DACL
 
 
 @pytest.mark.proves("task_control.a_guarded_plugin_runs_confined_in_its_own_child")
@@ -242,7 +244,8 @@ def test_a_plugin_runs_confined_in_its_child_and_each_wrong_reach_is_refused_by_
     when WMI fails, its own peak in its receipt, and each wrong reach, the null device's too, is
     refused by name, while no plugin module named as the slice's decoder reaches that read."""
     if dacl is not None:
-        _label_form(tmp_path, monkeypatch, dacl, owners, refused)
+        with _dacl_decides() if refused in DACL_DECIDES else contextlib.nullcontext():
+            _label_form(tmp_path, monkeypatch, dacl, owners, refused)
         return
     workspace, artifacts, outside = tmp_path / "workspace", tmp_path / "artifacts", tmp_path / "x"
     workspace.mkdir()
@@ -387,6 +390,93 @@ def _descriptor(path: Path, info: int) -> str:
         held, 1, info, ctypes.byref(text), None
     )
     return str(text.value)
+
+
+def _file_privileges(adjust: int | None = None, names: Collection[str] = ()) -> tuple[str, ...]:
+    """The file privileges (`plugin_guard._FILE_PRIVILEGES`) this process's token holds enabled;
+    with `adjust`, first set those attributes (0 disables, SE_PRIVILEGE_ENABLED 0x2 enables) on
+    each of `names` (all of them when none is named) the token holds."""
+    advapi = ctypes.WinDLL("advapi32", use_last_error=True)
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel.GetCurrentProcess.restype = ctypes.c_void_p
+    advapi.OpenProcessToken.argtypes = [
+        ctypes.c_void_p,
+        ctypes.c_uint32,
+        ctypes.POINTER(ctypes.c_void_p),
+    ]
+    advapi.GetTokenInformation.argtypes = [
+        ctypes.c_void_p,
+        ctypes.c_int,
+        ctypes.c_void_p,
+        ctypes.c_uint32,
+        ctypes.POINTER(ctypes.c_uint32),
+    ]
+    advapi.AdjustTokenPrivileges.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.c_void_p]
+    advapi.AdjustTokenPrivileges.argtypes += [ctypes.c_uint32, ctypes.c_void_p, ctypes.c_void_p]
+    luids = {}
+    for name in plugin_guard._FILE_PRIVILEGES:
+        luid = plugin_guard._PrivilegeEntry()
+        assert advapi.LookupPrivilegeValueW(None, name, ctypes.byref(luid)), ctypes.get_last_error()
+        luids[(luid.low, luid.high)] = name
+    token = ctypes.c_void_p()
+    # TOKEN_ADJUST_PRIVILEGES | TOKEN_QUERY
+    assert advapi.OpenProcessToken(kernel.GetCurrentProcess(), 0x28, ctypes.byref(token))
+    try:
+
+        def held() -> list[plugin_guard._PrivilegeEntry]:  # TokenPrivileges: a count, then entries
+            size = ctypes.c_uint32()
+            advapi.GetTokenInformation(token, 3, None, 0, ctypes.byref(size))
+            buffer = ctypes.create_string_buffer(size.value)
+            assert advapi.GetTokenInformation(token, 3, buffer, size, ctypes.byref(size))
+            count = ctypes.c_uint32.from_buffer(buffer).value
+            return list((plugin_guard._PrivilegeEntry * count).from_buffer(buffer, 4))
+
+        if adjust is not None:
+            wanted = set(names or luids.values())
+            chosen = [entry for entry in held() if luids.get((entry.low, entry.high)) in wanted]
+            for entry in chosen:
+                entry.attributes = adjust
+            if chosen:
+
+                class Changes(ctypes.Structure):  # TOKEN_PRIVILEGES
+                    _fields_ = [
+                        ("count", ctypes.c_uint32),
+                        ("entries", plugin_guard._PrivilegeEntry * len(chosen)),
+                    ]
+
+                changes = Changes(len(chosen))
+                for index, entry in enumerate(chosen):
+                    changes.entries[index] = entry
+                assert advapi.AdjustTokenPrivileges(token, 0, ctypes.byref(changes), 0, None, None)
+                assert ctypes.get_last_error() == 0  # never ERROR_NOT_ALL_ASSIGNED
+        return tuple(
+            luids[(entry.low, entry.high)]
+            for entry in held()
+            if (entry.low, entry.high) in luids and entry.attributes & 0x2
+        )
+    finally:
+        kernel.CloseHandle(token)
+
+
+@contextlib.contextmanager
+def _dacl_decides() -> Iterator[None]:
+    """The precondition of a case whose Host meets a folder's DACL: this process cannot supersede
+    it. A token a service, an SSH session or an MSYS shell launched may hold the file privileges
+    enabled; GitHub's hosted Windows runner's tests run with SeBackupPrivilege and
+    SeRestorePrivilege enabled, and with them the Host clears and reads the label, as it should.
+    They are disabled for the case and enabled again after; a token that keeps one enabled skips
+    the case by name with what it measured."""
+    enabled = _file_privileges() if sys.platform == "win32" else ()
+    if enabled and _file_privileges(adjust=0, names=enabled):
+        _file_privileges(adjust=0x2, names=enabled)
+        pytest.skip(
+            f"this token keeps {', '.join(enabled)} enabled: the folder's DACL cannot decide"
+        )
+    try:
+        yield
+    finally:
+        if enabled:
+            assert _file_privileges(adjust=0x2, names=enabled) == enabled  # as the case found it
 
 
 def _forged_child(args: object, **kwargs: Any) -> subprocess.CompletedProcess[bytes]:
