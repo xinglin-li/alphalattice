@@ -86,7 +86,8 @@ tool window ends, send that read. With structured `--output`, it also saves the
 admission and names `output_file` before stage progress; without it, no file is saved.
 
 Complete a goal by the versioned [procedure](.agents/skills/alphalattice-research/references/goals.md)
-with actual criterion answers, references, findings and unresolved work. Its
+with actual criterion answers (yours, from the recorded evidence, never the person's),
+references, findings and unresolved work. Its
 completion offer binds inline references and returns the `report`, sealed ids/hashes
 and `workbench.launch_url` together: fill it and submit once; use its returned artifacts without repeating
 Goal reads or exports. Repair a returned `report_error` with its offered export,

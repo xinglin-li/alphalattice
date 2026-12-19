@@ -1977,6 +1977,7 @@ def _assert_update_road_answer(
     result = host._delivery_export(app, request, _CALLER)
     if road_state == "REVIEW_PUBLISHED":
         assert result["next_action"] == "COMPLETE_THE_FIRST_USE_GOAL"
+        assert "are yours, taken from the recorded evidence, never the person's" in result["detail"]
         assert result["next_requests"]["goal"]["goal_id"] == str(UUID(int=7))
     else:
         assert result == exported
