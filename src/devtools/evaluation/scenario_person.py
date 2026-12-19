@@ -210,10 +210,12 @@ class ScenarioPerson:
         """Return the prompt, terminal state, stop name and whether the person supplied words.
         ``turn`` holds
         the runner's ``prompt``, ``terminal``, its unanswered Host ``coded`` questions,
-        ``unavailable`` and ``acted``; ``scripted`` maps each code the script just answered to
-        (question, words).
+        ``unavailable``, ``unresolved`` (its Host reads failed) and ``acted``; ``scripted`` maps
+        each code the script just answered to (question, words).
         A Host question takes precedence over the agent's words, which often relay it, and an act
-        answers its own turn."""
+        answers its own turn. A Host that cannot be read cannot have asked again: an answered
+        question it still shows is never put to the person, and the turn ends on the Host's
+        named read failure."""
         for code, (question, said) in sorted(scripted.items()):
             self.scripted(question, said, code=code, session=session)
         prompt, terminal, coded = turn["prompt"], turn["terminal"], turn["coded"]
@@ -221,7 +223,9 @@ class ScenarioPerson:
         repeated = {row["code"] for row in findings}
         if terminal or repeated:
             replies = []
-            for code in dict.fromkeys([*(coded if terminal else ()), *sorted(repeated)]):
+            unread = turn["unavailable"] or turn.get("unresolved")
+            asks = [c for c in coded if not (unread and c in self._replies)] if terminal else []
+            for code in dict.fromkeys([*asks, *sorted(repeated)]):
                 host_code = None if code.rstrip("*_` ").endswith(("?", "\uff1f")) else code
                 reply = self.answer(
                     words(code),
@@ -331,6 +335,7 @@ def routed(
         terminal=decided["terminal"],
         coded=[p for p in decided["unanswered"] if p not in turn["ignore"]],
         unavailable=decided["unavailable"],
+        unresolved=decided.get("host_read_unresolved", False),
         acted=turn["acted"],
         question_reasked=decided["question_reasked"],
     )

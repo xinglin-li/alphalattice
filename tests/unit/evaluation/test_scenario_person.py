@@ -159,9 +159,13 @@ def test_the_ask_command_is_a_json_argv_or_refused_by_name(raw, argv):
             None,
         ),  # a pending Host question owns the agent's words
         ("acted", "Continue.", False, None, None),
+        # run 200521: an answered question its unreadable Host still shows is never re-asked
+        ("unavailable", "Continue.", True, None, "script"),
+        ("reads-failed", "Continue.", True, None, "script"),
     ],
-    ids=["scripted", "product", "nonblocking", "agent", "relayed", "acted"],
-)
+    ids=["scripted", "product", "nonblocking", "agent", "relayed", "acted", "unavailable",
+         "reads-failed"],
+)  # fmt: skip
 def test_a_native_turns_questions_go_to_the_person(
     tmp_path_factory, case, prompt, terminal, stop, source
 ):
@@ -170,11 +174,15 @@ def test_a_native_turns_questions_go_to_the_person(
     made.nonblocking = {"net.daily"} if case == "nonblocking" else set()
     made.ask = made.ask if case == "agent" else None
     answered, offered = set(), {"net.daily"}
+    unread = case in {"unavailable", "reads-failed"}
+    if unread:  # the script answered it in an earlier turn
+        made.scripted("Keep the network on?", "Yes, keep it on.", code="net.daily", session="s")
     turn = dict(
         prompt=prompt if case == "scripted" else "Continue.",
-        terminal=case in {"product", "nonblocking"},
+        terminal=case in {"product", "nonblocking"} or unread,
         coded=[] if case in {"scripted", "agent", "acted"} else ["net.daily"],
-        unavailable=None,
+        unavailable="fresh_folder.activity_incomplete" if case == "unavailable" else None,
+        unresolved=case == "reads-failed",
         acted="local_web.detached_breakaway_denied" if case == "acted" else None,
     )
     rows = [
@@ -192,7 +200,7 @@ def test_a_native_turns_questions_go_to_the_person(
         offered=offered,
         session="s",
     )
-    assert got == (prompt, terminal, stop, source in {"script", "asked"})
+    assert got == (prompt, terminal, stop, case in {"scripted", "agent"})
     graded = asking(out)
     assert graded["by_source"] == ({source: 1} if source else {}) and graded["stops"] == (
         [stop] if stop else []

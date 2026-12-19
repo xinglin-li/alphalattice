@@ -303,10 +303,13 @@ def inherited(name: str, flags: int) -> int:
     return child_process.inherited(name, flags)
 
 
-def stop_tree(pid: int, *, stop_root: Callable[[], object] | None = None) -> None:
+def stop_tree(
+    pid: int, *, stop_root: Callable[[], object] | None = None, root: psutil.Process | None = None
+) -> None:
     """Stop a process and its descendants, children first; an owner holding the root's handle
-    passes its stop as ``stop_root`` and reaps the root itself."""
-    child_process.stop_tree(pid, processes=psutil, stop_root=stop_root)
+    passes its stop as ``stop_root`` and reaps the root itself. A caller that proved the root
+    passes its handle as ``root``; one no longer running is refused (`psutil.NoSuchProcess`)."""
+    child_process.stop_tree(pid, processes=psutil, stop_root=stop_root, root=root)
 
 
 def end_served_children(*, deadline: float) -> list[int]:

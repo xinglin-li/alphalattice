@@ -2,12 +2,17 @@
 
 import json
 import re
+import shutil
 import socket
+import subprocess
+import sys
 from pathlib import Path
-from time import time
+from time import monotonic, time
 from types import SimpleNamespace
 from typing import Any
 from urllib.parse import urlsplit
+
+from alphalattice.capabilities.domain_contracts import spawn
 
 
 def served(fresh: Path, legs: dict[str, Any]) -> dict[str, str]:
@@ -841,15 +846,140 @@ def reported_host(result, workspace, owned, processes, now):
         return row, None
 
 
-def finish_listener_stop(row, process, port, deadline, processes, monotonic):
+_STACK_LINES = ("Thread ", "    ")  # py-spy's thread header and its indented frames
+
+
+def owned_by(process, owned: re.Pattern[str]) -> bool:
+    """Whether a live process belongs to the run tree: its command line or executable names the
+    tree as a whole path, else, when its command line is unreadable, its working folder does."""
+    info = spawn.process_fields(process, ("cmdline", "exe"))
+    words = " ".join(info["cmdline"] or []) + " " + str(info["exe"])
+    if info["cmdline"] is None and not owned.search(words):
+        words = str(spawn.process_fields(process, ("cwd",))["cwd"])
+    return bool(owned.search(words))
+
+
+def ended_unread(out: Path) -> bool:
+    """Whether the leg ended on a Host it could not read: a day's recorded owner facts name the
+    Host unavailable. A record that exists but cannot be read counts as unread (fail closed)."""
+    return any(
+        map(
+            _names_unavailable,
+            (out / "workspace-records.json", out / "daily/workspace-records.json"),
+        )
+    )
+
+
+def _names_unavailable(records: Path) -> bool:
+    try:
+        return bool(json.loads(records.read_bytes()).get("unavailable"))
+    except FileNotFoundError:  # a day that recorded no unavailability
+        return False
+    except (OSError, ValueError, AttributeError):
+        return True
+
+
+def _capture(member, out: Path) -> tuple[str, bool]:
+    """One proved process's Python stacks, read from outside by py-spy, never an in-process
+    sampler (one broke mapped reads): its file name, or why none counts. Kept only while the same
+    process (its pid and birth, `is_running`) still runs after the dump, with thread headers and
+    frames alone (no locals are read), never its command line or other output."""
+    pid = member.pid
+    found = shutil.which("py-spy", path=str(Path(sys.executable).parent))
+    if found is None:
+        return f"py-spy is not installed beside {sys.executable}", False
+    try:
+        done = spawn.run(
+            [found, "dump", "--pid", str(pid)], capture_output=True, text=True, timeout=60
+        )
+        kept = [line for line in done.stdout.splitlines() if line.startswith(_STACK_LINES)]
+        if not member.is_running():
+            return f"process {pid} ended or its pid was reused during the capture", False
+        if done.returncode != 0:
+            return f"py-spy failed: exit {done.returncode}", False
+        if not any(line.startswith("Thread ") for line in kept):
+            return "py-spy returned no frames", False
+        target = out / f"host-{pid}-stacks-evidence.txt"
+        target.write_text("\n".join(kept) + "\n", encoding="utf-8")
+    except OSError as error:
+        return f"capture refused: {type(error).__name__}", False
+    except subprocess.TimeoutExpired:
+        return "py-spy timed out", False
+    return target.name, True
+
+
+def record_stacks(row, root, out: Path, processes) -> None:
+    """Record the stacks of a proved Host (``root``, the handle its launch record proved) and of
+    each descendant selected from that handle, never from a reopened pid: ``stacks`` names each
+    kept file and ``stacks_missing`` each process's reason, apart from any stop receipt."""
+    if not root.is_running():
+        row["stacks_missing"] = {str(row["pid"]): "ended or its pid was reused before capture"}
+        return
+    try:
+        members = [root, *root.children(recursive=True)]
+    except processes.Error as error:
+        row["stacks_missing"] = {str(row["pid"]): f"descendants unread: {type(error).__name__}"}
+        return
+    outcomes = {member.pid: _capture(member, out) for member in members}
+    row["stacks"] = [name for name, kept in outcomes.values() if kept]
+    row["stacks_missing"] = {str(pid): why for pid, (why, kept) in outcomes.items() if not kept}
+
+
+def _waited(process, deadline, processes, monotonic) -> bool:
+    """Whether a process ended by the deadline (or is already gone)."""
     try:
         process.wait(timeout=max(0, deadline - monotonic()))
-        process_gone = not process.is_running()
+    except processes.TimeoutExpired:
+        return False
     except processes.NoSuchProcess:
-        process_gone = True
-    except processes.Error as error:
-        process_gone = False
-        row["reason"] = f"process {process.pid}: {type(error).__name__}"
+        return True
+    return True
+
+
+def _force_stop(row, process, processes) -> None:
+    """End a proved Host that outlived its stop through the process owner, selecting and killing
+    its tree from the proved handle; a vanished or reborn root skips the stop with its reason."""
+    try:
+        spawn.stop_tree(row["pid"], root=process)
+        row["forced_stop"] = True
+    except processes.NoSuchProcess:
+        row["forced_stop_skipped"] = f"process {row['pid']} ended or its pid was reused"
+    except (processes.Error, RuntimeError) as error:  # RuntimeError: spawn.tree_not_stopped
+        row["reason"] = f"process {row['pid']}: {type(error).__name__}"
+
+
+def finish_stops(pinned, reported, wait, out: Path, processes, now, refused) -> None:
+    """Stop each pinned (row, process, port, client) Host and confirm it and each reported (row,
+    process) Host, whose pid and birth its launch record proved (`reported_host`). A leg that
+    ended on a Host it could not read first records each proved live Host's stacks; then every
+    pinned Host is sent HOST_STOP, all are waited by one deadline, and only a proved survivor is
+    force-stopped. A pinned listener known only from its descriptor is never sampled or forced:
+    if it survives it is named an unproved survivor. A failed capture never stops the teardown."""
+    if ended_unread(out):
+        for row, process in reported:
+            record_stacks(row, process, out, processes)
+    for row, _process, _port, client in pinned:
+        try:
+            client.request({"operation": "HOST_STOP"})
+        except refused as error:
+            row["reason"] = f"{type(error).__name__}: {error}"
+    deadline = monotonic() + wait
+    for _row, process, _port, _client in pinned:
+        _waited(process, deadline, processes, monotonic)
+    for row, process in reported:
+        if not _waited(process, deadline, processes, monotonic):
+            _force_stop(row, process, processes)
+        row["process_gone"] = not process.is_running()
+        if row["process_gone"]:
+            row["exit_observed_at"] = now()
+        else:
+            row.setdefault("reason", "reported Host process still live")
+    for row, process, port, _client in pinned:
+        _listener_stopped(row, process, port, processes)
+
+
+def _listener_stopped(row, process, port, processes) -> None:
+    process_gone = not process.is_running()
     try:
         port_closed = not any(
             c.status == processes.CONN_LISTEN and c.laddr and c.laddr.port == port
@@ -861,19 +991,7 @@ def finish_listener_stop(row, process, port, deadline, processes, monotonic):
     row.update(
         process_gone=process_gone, port_closed=port_closed, stopped=process_gone and port_closed
     )
-    if not row["stopped"] and "reason" not in row:
-        row["reason"] = "process or port still live"
-
-
-def finish_reported_stop(row, process, deadline, processes, monotonic, now):
-    try:
-        process.wait(timeout=max(0, deadline - monotonic()))
-        row["process_gone"] = not process.is_running()
-    except processes.NoSuchProcess:
-        row["process_gone"] = True
-    except processes.Error as error:
-        row["reason"] = f"process {process.pid}: {type(error).__name__}"
-    if row["process_gone"]:
-        row["exit_observed_at"] = now()
-    else:
-        row.setdefault("reason", "reported Host process still live")
+    if not process_gone:
+        row.setdefault("reason", "unproved survivor: neither sampled nor stopped")
+    elif not port_closed:
+        row.setdefault("reason", "port still live")

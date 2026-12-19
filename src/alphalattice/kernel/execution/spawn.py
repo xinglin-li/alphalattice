@@ -730,10 +730,15 @@ def stop_tree(
     processes: ProcessObservations,
     stop_root: Callable[[], object] | None = None,
     deadline: float | None = None,
+    root: Any = None,
 ) -> None:
-    """Stop a process and its descendants, children first."""
+    """Stop a process and its descendants, children first. A caller that proved the root passes
+    its handle as ``root``: descendants are selected from it and it is killed through it, never
+    through a reopened pid, and a root no longer running as that process is refused as gone."""
+    if root is not None and not root.is_running():  # gone, or its pid now names another process
+        raise processes.NoSuchProcess(pid)
     try:
-        parent = processes.Process(pid)
+        parent = root if root is not None else processes.Process(pid)
         members = parent.children(recursive=True)
     except processes.NoSuchProcess:
         return
