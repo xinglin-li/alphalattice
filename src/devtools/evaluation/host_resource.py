@@ -978,6 +978,42 @@ def finish_stops(pinned, reported, wait, out: Path, processes, now, refused) -> 
         _listener_stopped(row, process, port, processes)
 
 
+def settle(rows, reported, processes, now, errors: list[str]) -> None:
+    """The final record from the final observations, after every stop: each pinned Host row by its
+    pid and creation time and its port, each reported (row, process) by its process; an earlier
+    stop's row never decides. A reason goes once its row proves stopped."""
+    try:
+        listening = {
+            c.laddr.port
+            for c in processes.net_connections(kind="tcp")
+            if c.status == processes.CONN_LISTEN and c.laddr
+        }
+    except (OSError, processes.Error) as error:
+        errors.append(f"listener inventory after the stops: {type(error).__name__}: {error}")
+        return
+    for row in rows:
+        gone, closed = not _pinned_alive(row, processes), row.get("port") not in listening
+        row.update(process_gone=gone, port_closed=closed, stopped=gone and closed)
+        if row["stopped"]:
+            row.pop("reason", None)
+    for row, process in reported:
+        row["process_gone"] = not _pinned_alive(
+            {"pid": process.pid, "birth": process.create_time()}, processes
+        )
+        if row["process_gone"]:
+            row.setdefault("exit_observed_at", now())
+            row.pop("reason", None)
+
+
+def _pinned_alive(row, processes) -> bool:
+    """The row's process runs: its pid lives with that creation time and is not a zombie."""
+    try:
+        process = processes.Process(row["pid"])
+        return process.create_time() == row["birth"] and process.status() != processes.STATUS_ZOMBIE
+    except (processes.NoSuchProcess, KeyError):
+        return False
+
+
 def _listener_stopped(row, process, port, processes) -> None:
     process_gone = not process.is_running()
     try:
