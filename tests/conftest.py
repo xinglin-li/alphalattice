@@ -111,7 +111,8 @@ def _interpreter_leak(item: pytest.Item) -> str:
     """What a finished test left changed in its interpreter, every fixture's teardown done; ""
     for an item whose setup recorded nothing, such as a test's own stand-in."""
     before = item.stash.get(_INTERPRETER, None)
-    return "" if before is None else isolation.interpreter_leak(item.nodeid, before)
+    restored = item.stash.get(_RESTORED, set())
+    return "" if before is None else isolation.interpreter_leak(item.nodeid, before, restored)
 
 
 def _unit_contract(request: pytest.FixtureRequest) -> bool:
@@ -436,13 +437,18 @@ builtins.__import__ = _stamping_import
 @pytest.hookimpl(wrapper=True)
 def pytest_fixture_setup(fixturedef: Any, request: pytest.FixtureRequest) -> Iterator[Any]:
     """A Host a fixture starts belongs to that fixture's scope: its test, class, module or
-    package, or the session ("")."""
+    package, or the session (""). A wider-scoped fixture's change to the product roots is never
+    the running test's (`_wider_fixture`)."""
     _stamp_hosts()
     _SCOPES.append(request.node.nodeid)
+    before = isolation.product_roots() if fixturedef.scope != "function" else None
     try:
-        return (yield)
+        result = yield
     finally:
         _SCOPES.pop()
+    if before is not None:
+        _wider_fixture(fixturedef, before)
+    return result
 
 
 @pytest.hookimpl(wrapper=True)
@@ -978,6 +984,57 @@ def pytest_runtest_setup(item: pytest.Item) -> Iterator[None]:
     item.stash[_INTERPRETER] = isolation.interpreter_state()  # read by _interpreter_leak
     environment.guard_person_roots()  # a Host root outside this run's own fails the test by name
     return (yield)
+
+
+_WIDER: dict[int, tuple[dict[str, str | None], set[str], dict[str, str | None]]] = {}
+"""Each live wider-scoped fixture's product roots before its setup, the roots its setup changed,
+and, once its scope ends, the roots as its own teardown starts."""
+_RESTORED = pytest.StashKey[set[str]]()
+
+
+def _fold(roots: dict[str, str | None]) -> dict[str, str | None]:
+    """The running test's baseline takes a wider-scoped fixture's change, so it is never the
+    test's; the baseline before, or {} with no test running."""
+    if not _RUNNING or (before := _RUNNING[-1].stash.get(_INTERPRETER, None)) is None:
+        return {}
+    _RUNNING[-1].stash[_INTERPRETER] = (before[0], before[1], {**before[2], **roots})
+    return before[2]
+
+
+def _wider_fixture(fixturedef: Any, before: dict[str, str | None]) -> None:
+    """A wider-scoped fixture's setup change joins the running test's baseline; a finalizer that
+    runs just before its own teardown reads the roots then, so its scope's end judges the
+    teardown alone."""
+    after = isolation.product_roots()
+    changed = {name for name, value in after.items() if value != before[name]}
+    _fold({name: after[name] for name in changed})
+    started: dict[str, str | None] = {}
+    fixturedef.addfinalizer(lambda: started.update(isolation.product_roots()))
+    _WIDER[id(fixturedef)] = (before, changed, started)
+
+
+def pytest_fixture_post_finalizer(fixturedef: Any, request: pytest.FixtureRequest) -> None:
+    """At its scope's end, a wider-scoped fixture's teardown puts back every root its setup or
+    its teardown changed; one it left changed is put back and the fixture named. A root the
+    running test left changed when the teardown began stays that test's leak."""
+    if (record := _WIDER.pop(id(fixturedef), None)) is None:
+        return
+    before, changed, started = record
+    ended = isolation.product_roots()
+    touched = changed | {name for name, value in ended.items() if started.get(name) != value}
+    left = sorted(name for name in touched if ended[name] != before[name])
+    for name in touched:
+        value = before[name]
+        os.environ.pop(name, None) if value is None else os.environ.__setitem__(name, value)
+    baseline = _fold({name: before[name] for name in touched})
+    outstanding = {name for name in touched & baseline.keys() if started[name] != baseline[name]}
+    if outstanding:  # the teardown put back what the test changed: still the test's leak
+        _RUNNING[-1].stash.setdefault(_RESTORED, set()).update(outstanding)
+    if left:
+        raise AssertionError(
+            f"tests.fixture_state_leaked: fixture {fixturedef.argname} left {left} changed at its "
+            "scope's end; put them back in its teardown"
+        )
 
 
 @pytest.hookimpl(wrapper=True)

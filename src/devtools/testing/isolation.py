@@ -6,6 +6,7 @@ from __future__ import annotations
 import os
 import shutil
 import sys
+from collections.abc import Iterable
 from pathlib import Path
 
 _PRODUCT_ROOTS = (
@@ -17,17 +18,23 @@ ROOTS = (*_PRODUCT_ROOTS, "ALPHALATTICE_MODEL_STORE")
 State = tuple[list[str], str, dict[str, str | None]]
 
 
+def product_roots() -> dict[str, str | None]:
+    """The product root variables now."""
+    return {name: os.environ.get(name) for name in _PRODUCT_ROOTS}
+
+
 def interpreter_state() -> State:
     """The import path, working directory and product root variables as a test starts."""
-    return list(sys.path), os.getcwd(), {name: os.environ.get(name) for name in _PRODUCT_ROOTS}
+    return list(sys.path), os.getcwd(), product_roots()
 
 
 def _paths(entries: list[str]) -> set[str]:
     return {os.path.normcase(os.path.abspath(entry)) for entry in entries if entry}
 
 
-def interpreter_leak(nodeid: str, before: State) -> str:
-    """The test's leak by name, or "" when it left nothing; the state is put back either way."""
+def interpreter_leak(nodeid: str, before: State, restored: Iterable[str] = ()) -> str:
+    """The test's leak by name, or "" when it left nothing; the state is put back either way.
+    ``restored`` names roots the test left changed that a wider fixture's teardown put back."""
     path, cwd, roots = before
     added = sorted(_paths(sys.path) - _paths(path))
     removed = sorted(_paths(path) - _paths(sys.path))
@@ -38,7 +45,7 @@ def interpreter_leak(nodeid: str, before: State) -> str:
     changes += [f"sys.path lost {removed}"] if removed else []
     changes += [f"the working directory moved from {cwd}"] if moved else []
     for name, previous in roots.items():
-        if os.environ.get(name) != previous:
+        if os.environ.get(name) != previous or name in restored:
             changes.append(f"the environment changed {name}")
             if previous is None:
                 os.environ.pop(name, None)

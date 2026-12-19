@@ -22,8 +22,57 @@ from tests.structural.isolation_support import check_support_roots
 
 TEST_SCOPE = "whole-tree"  # tests/conftest.py runs these guards around every test
 PROBE = "tests/unit/test_probe.py::test_case"
+
+
+ROOT = "ALPHALATTICE_CACHE_ROOT"
+
+
+def _module_fixture(setup, serves, teardown):
+    """A module fixture's life around the running probe: its setup, the tests it serves, then, at
+    its scope's end, its finalizers, its own teardown and the post-finalizer; that one's failure."""
+    finalizers = []
+    fixture = SimpleNamespace(scope="module", argname="wide", addfinalizer=finalizers.append)
+    run = conftest.pytest_fixture_setup(fixture, SimpleNamespace(node=SimpleNamespace(nodeid="")))
+    next(run)
+    setup()
+    with pytest.raises(StopIteration):
+        run.send(None)
+    serves()
+    for finalizer in reversed(finalizers):
+        finalizer()
+    teardown()
+    try:
+        conftest.pytest_fixture_post_finalizer(fixture, None)
+    except AssertionError as error:
+        return str(error)
+    return ""
+
+
+def _wider(place):
+    """A module fixture's setup and teardown change a product root, never the running test's
+    change; one whose teardown leaves a root changed, its setup's or its own, is named."""
+    own = os.environ[ROOT]  # the run's own, set before any test
+    wide, back = (lambda: os.environ.__setitem__(ROOT, str(place / "wide"))), lambda: None
+    restore = lambda: os.environ.__setitem__(ROOT, own)
+    named = "tests.fixture_state_leaked: fixture wide left ['ALPHALATTICE_CACHE_ROOT']"
+    assert _module_fixture(wide, back, restore) == ""
+    assert _module_fixture(wide, back, back).startswith(named)  # and put back
+    assert _module_fixture(back, back, wide).startswith(named)  # its teardown's own root
+    assert os.environ[ROOT] == own
+
+
+def _hidden(place):
+    """A root the test leaves changed stays its leak when a wider fixture's teardown restores it."""
+    own = os.environ[ROOT]
+    test = lambda: os.environ.__setitem__(ROOT, str(place / "test"))
+    wide = lambda: os.environ.__setitem__(ROOT, str(place / "wide"))
+    assert _module_fixture(wide, test, lambda: os.environ.__setitem__(ROOT, own)) == ""
+
+
 LEAKS = {  # what a test body does to the interpreter, and what its teardown then names
     "clean": (lambda _place: None, ""),
+    "wider-fixture-root": (_wider, ""),
+    "wider-fixture-restores-a-test-leak": (_hidden, "left the environment changed " + ROOT),
     "path-gained": (lambda place: site.addsitedir(str(place)), "left sys.path gained"),
     "cwd-moved": (os.chdir, "left the working directory moved from"),
     "product-root-changed": (
@@ -81,19 +130,23 @@ def _hooks(body):
         nodeid=PROBE,
         config=SimpleNamespace(_tmp_path_factory=factory),
     )
-    setup = conftest.pytest_runtest_setup(item)
-    next(setup)
-    with pytest.raises(StopIteration):
-        next(setup)
-    body()
-    teardown = conftest.pytest_runtest_teardown(item, None)
-    next(teardown)
+    conftest._RUNNING.append(item)  # the probe is the running test until its teardown ends
     try:
+        setup = conftest.pytest_runtest_setup(item)
+        next(setup)
+        with pytest.raises(StopIteration):
+            next(setup)
+        body()
+        teardown = conftest.pytest_runtest_teardown(item, None)
         next(teardown)
-    except AssertionError as error:
-        return str(error)
-    except StopIteration:
-        return ""
+        try:
+            next(teardown)
+        except AssertionError as error:
+            return str(error)
+        except StopIteration:
+            return ""
+    finally:
+        conftest._RUNNING.pop()
     raise AssertionError("the teardown wrapper yielded twice")
 
 
