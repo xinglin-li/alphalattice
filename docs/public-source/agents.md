@@ -1,5 +1,5 @@
 # Work with research agents
-Last checked: 2026-12-17 against 0.2.14 at develop `044c516ec58c78468e9ba151e10b3518815640ff`
+Last checked: 2026-12-18 against 0.2.15 at develop `007a37d7667012826b00e497e6bd9dce196876f1`
 
 Claude Code or Codex leads your research; AlphaLattice calculates, validates and
 records it. The installing agent continues in the same session, and a session

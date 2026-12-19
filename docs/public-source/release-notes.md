@@ -1,7 +1,12 @@
 # AlphaLattice release notes
-Last checked: 2026-12-17 against 0.2.14
+Last checked: 2026-12-18 against 0.2.15
 
-Latest released version: [0.2.14](#0214). Earlier measurements describe their own versions.
+Latest released version: [0.2.15](#0215). Earlier measurements describe their own versions.
+
+## 0.2.15
+
+AlphaLattice 0.2.15 opens a 0.2.14 or 0.2.13 data root and research workspace in place.
+See [Upgrading](upgrading.md#upgrade-from-0214) for the steps.
 
 ## 0.2.14
 

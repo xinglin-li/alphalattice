@@ -1,5 +1,5 @@
 # Write and verify a plugin
-Last checked: 2026-12-17 against 0.2.14 at develop `044c516ec58c78468e9ba151e10b3518815640ff`
+Last checked: 2026-12-18 against 0.2.15 at develop `007a37d7667012826b00e497e6bd9dce196876f1`
 
 AlphaLattice supports workspace factor plugins and installed Evidence source
 plugins. This guide uses the installed CLI to build a custom factor that
@@ -119,7 +119,7 @@ plugin identity.
 | `capability_id`, `plugin_id` | The workspace plugin's name for both fields. |
 | `code_role_hash` | The tagged BLAKE3 fingerprint of the name, entry, manifest and listed files. |
 | `effect_mode` | The declaration of what the capability can change. |
-| `execution_mode` | `SANDBOX_SUBPROCESS` for workspace plugins. Built-in capabilities use `TRUSTED_POOL`. |
+| `execution_mode` | `SANDBOX_SUBPROCESS` for workspace plugins, and for Evidence sources and agent hosts, bundled or installed. Other built-in capabilities use `TRUSTED_POOL`. |
 | `lease` | The resources and network permission declared for one run. |
 | `input_schema`, `output_schema` | The JSON Schemas of the inputs and answer. Use schemas whose references resolve locally without fetching remote resources. |
 | `inputs` | Optional catalog table names, empty by default. |
@@ -244,6 +244,9 @@ security boundary for hostile code.
 | `task_control.plugin_guard_unavailable` | `schema` | Run under standard CPython with its audit hook available. |
 | `task_control.plugin_confinement_failed` | `schema` | Rerun and report the system if the guard still cannot start. |
 | `task_control.plugin_staging_unlabelable` | `schema` | On Windows, run as the account that owns the workspace folder, with the right to change its permissions. |
+| `task_control.plugin_staging_label_uncleared` | `schema` | On Windows, run as the account that owns the workspace folder, with the right to read and change its permissions. |
+| `task_control.plugin_staging_unentered` | `schema` | Move the workspace to a shorter folder, or enable Windows long paths. |
+| `task_control.plugin_staging_unproved` | `schema` | Replace the link in the workspace's staging folder with a folder and rerun. |
 | `task_control.plugin_child_unanswered` | `schema` | Rerun and report the system if the child still exits without a valid answer. |
 
 A refusal without `failed.check` can occur before Verify answers. Use the
