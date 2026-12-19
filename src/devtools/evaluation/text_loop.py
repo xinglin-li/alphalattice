@@ -1,23 +1,26 @@
 """One flywheel loop on Claude Code: a run's friction steps, each forked with one changed text.
 
 A friction step is a recorded tool result that failed (a product refusal, or any other error
-that is not the product's own admission) and that the run later recovered from: its key is the
-run's own eventual call of the same action whose recorded result proves it succeeded, either a
-result with no error or the product's admission (exit 3, outcome PENDING); a call with no
-recorded result proves nothing. Keys are in the step evaluator's action form. Up to three are
-taken, one per distinct refusal code first; a step with an agent in flight is skipped, since its
-fork would be told that agent failed.
+that is not the product's own admission) and that the run later recovered from by a call of the
+same invocation whose recorded result proves it succeeded, either a result with no error or the
+product's admission (exit 3, outcome PENDING); a call with no recorded result proves nothing. Its
+key, read through the step evaluator's one invocation, is that recovery's verb and the first
+argument it gave that the failed call did not; with none, the next call whose invocation differs
+from the failed call's. Up to three are taken, one per distinct refusal code first, or the steps a
+plan names by request id; a step with an agent in flight is skipped, since its fork would be told
+that agent failed.
 
 Each step is forked three times per arm by the step evaluator, the changed arm given the
 recorded result with one proposed text in its place. Each fork's first request is held before it
 runs, so the report shows what each fork proposed, never what it would have done. A fork's first
-action matches when it equals the key, in the action form alone, which does not establish that
-its arguments would succeed; a fork that ends in text matches nothing; a refused fork leaves the
+request matches when it holds the key, its verb and the key's argument, which does not establish
+that the request would succeed; a fork that ends in text matches nothing; a refused fork leaves the
 denominator and is reported. An arm with fewer than two readings, or cut short, is incomplete
 and its step is dropped. The changed text gains when its arm matches the key at least twice more
 than the recorded arm. Each fork's own cost is read, unrounded, before the next starts: the loop
 starts no fork once its forks have spent the cap, nor after a fork that started a session and
-has no cost.
+has no cost; one fork's overshoot past the cap is reported. A fork runs in the step's own recorded
+folder, and a change to that folder during a fork stops the run, naming the path.
 
 The loop proposes and measures; it changes no product text. Each proposal names where its
 original text sits in the product's own text: its package and the message catalog it reads,
@@ -28,9 +31,9 @@ PYTHONPATH=src uv run --group flywheel python -m devtools.evaluation.text_loop f
     TRANSCRIPT...
 PYTHONPATH=src uv run --group flywheel python -m devtools.evaluation.text_loop run PLAN OUT \\
     --fresh-root FRESH
-PLAN is a JSON object: transcripts, changes (each friction step's row uuid to its [old, new])
-and, when the recorded folder is gone, agent_files. OUT is a new folder inside an active run
-allocation; FRESH is where each run allocation's working folders sit, outside every repository.
+PLAN is a JSON object: transcripts, changes (each friction step's row uuid to its [old, new]) and,
+to rerun chosen steps, requests (their tool request ids). OUT is a new folder inside an active run
+allocation; FRESH is the fresh root, outside every repository.
 """
 
 from __future__ import annotations
@@ -44,7 +47,18 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 
 import devtools.evaluation.step_fork as step_fork
-from devtools.evaluation.step_fork import ARMS, Record, Runner, StepRefused, action
+from devtools.evaluation.step_fork import (
+    ARMS,
+    FolderChanged,
+    Key,
+    Record,
+    Runner,
+    StepRefused,
+    action,
+    invocation,
+    matches,
+    step_key,
+)
 
 FRICTIONS = 3
 REPEATS = 3
@@ -66,6 +80,7 @@ EXIT = re.compile(r"\AExit code (\d+)$", re.MULTILINE)
 PENDING_EXIT = 3
 FAILED = frozenset({"refused", "failed"})
 RECOVERED = frozenset({"succeeded", "pending"})
+HELP = frozenset({"--help", "-h"})  # a usage read's arguments: it recovers no operation
 
 
 @dataclass(frozen=True)
@@ -79,6 +94,8 @@ class Friction:
     code: str | None
     is_error: bool
     key: str
+    key_arg: str | None
+    key_exact: list[str] | None  # a removal-only recovery's whole remaining arguments
     key_request: str
 
 
@@ -122,39 +139,49 @@ def outcome(block: Record | None) -> tuple[str, str | None]:
     return "failed", None
 
 
+def recovers(request: Record, shown: str, name: str) -> bool:
+    """Whether a later call recovers the failed operation: the same invocation, proven by its
+    recorded result, and not a read of its usage (--help, -h), which runs nothing."""
+    found = invocation(request)
+    return shown in RECOVERED and found.verb == name and not HELP & set(found.args)
+
+
 def frictions(
-    transcripts: list[Path], limit: int = FRICTIONS
+    transcripts: list[Path], limit: int = FRICTIONS, requests: list[str] | None = None
 ) -> tuple[list[Friction], list[Record]]:
-    """The run's friction steps, one per distinct refusal code first, and those it skipped."""
+    """The run's friction steps, one per distinct refusal code first, or the steps named by
+    request id in their given order; and those it skipped."""
     found: list[Friction] = []
     skipped: list[Record] = []
     for transcript in transcripts:
         rows = step_fork.transcript_rows(transcript)
         calls = [(index, use) for index, row in enumerate(rows) for use in step_fork.tool_uses(row)]
+        asks = [  # each call read from its own row's recorded folder
+            {"tool": use["name"], "input": use.get("input"), "cwd": rows[index].get("cwd")}
+            for index, use in calls
+        ]
         outcomes = [outcome(step_fork.tool_result(rows, use["id"])) for _, use in calls]
         for number, (index, use) in enumerate(calls):
             shown, code = outcomes[number]
-            if shown not in FAILED:
+            if shown not in FAILED or (requests is not None and use["id"] not in requests):
                 continue
-            name = action({"tool": use["name"], "input": use.get("input")})
+            name = action(asks[number])
             row = rows[index]
-            where = {"transcript": str(transcript), "at": row["uuid"], "action": name}
+            where = {"transcript": str(transcript), "at": row["uuid"], "request": use["id"]}
+            where["action"] = name
             if len(step_fork.tool_uses(row)) != 1:
                 skipped.append(where | {"skipped": "not_one_tool_request"})
                 continue
             if waiting := step_fork.in_flight(rows, index):
                 skipped.append(where | {"skipped": "agents_in_flight", "agents": waiting})
                 continue
-            later = (
-                calls[after][1]["id"]
-                for after in range(number + 1, len(calls))
-                if outcomes[after][0] in RECOVERED
-                and action({"tool": calls[after][1]["name"], "input": calls[after][1].get("input")})
-                == name
-            )
-            if (key_request := next(later, None)) is None:
+            later = range(number + 1, len(calls))
+            back = next((n for n in later if recovers(asks[n], outcomes[n][0], name)), None)
+            if back is None:
                 skipped.append(where | {"skipped": "no_recovery"})
                 continue
+            key, position = step_key(asks[number], asks[back], asks[number + 1 :])
+            read_from = back if position is None else number + 1 + position
             block = step_fork.tool_result(rows, use["id"]) or {}
             found.append(
                 Friction(
@@ -164,10 +191,14 @@ def frictions(
                     action=name,
                     code=code,
                     is_error=bool(block.get("is_error")),
-                    key=name,
-                    key_request=key_request,
+                    key=key.verb,
+                    key_arg=key.arg,
+                    key_exact=None if key.exact is None else sorted(key.exact),
+                    key_request=calls[read_from][1]["id"],
                 )
             )
+    if requests is not None:
+        return sorted(found, key=lambda friction: requests.index(friction.request)), skipped
     seen: set[str] = set()
     first, rest = [], []
     for friction in found:
@@ -204,16 +235,17 @@ class ProductText:
         return [f"{relative}:{n}" for relative, n, line in self.lines if old in line]
 
 
-def score(arm: Record, key: str, repeats: int = REPEATS) -> Record:
-    """An arm's matches over its readings: a refused fork leaves the denominator, a fork that
-    ends in text reads as none and misses, and an arm under two readings or cut short is
-    incomplete."""
-    readings = [found for found in arm["actions"] if found != "refused"]
-    matches = sum(found == key for found in readings)
+def score(arm: Record, key: Key, cwd: str, repeats: int = REPEATS) -> Record:
+    """An arm's matches over its readings: a fork's first request holds the key or not; a refused
+    fork leaves the denominator, a fork that ends in text has no request and misses, and an arm
+    under two readings or cut short is incomplete."""
+    pairs = zip(arm["actions"], arm["first_requests"], strict=True)
+    readings = [request for found, request in pairs if found != "refused"]
+    held = sum(matches(key, request and request | {"cwd": cwd}) for request in readings)
     return {
-        "matches": matches,
+        "matches": held,
         "readings": len(readings),
-        "match_rate": f"{matches}/{len(readings)}",
+        "match_rate": f"{held}/{len(readings)}",
         "agreement": arm["agreement"],
         "complete": len(readings) >= READINGS and arm["forks"] == repeats,
         "refused": arm["refused"],
@@ -239,8 +271,9 @@ def run(
     dollars: float = LOOP_DOLLARS,
 ) -> Record:
     """Fork each friction step with its proposed text and report each arm against the key."""
-    found, skipped = frictions([Path(path) for path in plan["transcripts"]])
-    out, _ = step_fork.owned_destinations(out, fresh_root)
+    chosen = plan.get("requests")
+    found, skipped = frictions([Path(path) for path in plan["transcripts"]], requests=chosen)
+    out = step_fork.owned_destination(out)
     out.mkdir(parents=True)
     changes = plan.get("changes") or {}
     product = ProductText(product_root) if changes else None
@@ -265,9 +298,7 @@ def run(
             entry["outcome"] = f"incomplete: {stop}"
             continue
         request = {"transcript": friction.transcript, "at": friction.at, "change": [old, new]}
-        request |= {"repeats": REPEATS} | (
-            {"agent_files": plan["agent_files"]} if plan.get("agent_files") else {}
-        )
+        request["repeats"] = REPEATS
         try:
             report = step_fork.evaluate(
                 request,
@@ -277,6 +308,12 @@ def run(
                 config_dir=config_dir,
                 dollars=dollars - spent,
             )
+        except FolderChanged as changed:  # its forks ran: their spend and unknown costs stand
+            spent += changed.spent
+            unknown += [f"step-{number}/{fork}" for fork in changed.unknown]
+            stop = f"the recorded folder changed: {changed}"
+            entry |= {"outcome": f"stopped: {changed}", "own_cost_usd": changed.spent}
+            continue
         except StepRefused as refusal:
             entry["outcome"] = f"refused: {refusal}"
             continue
@@ -286,8 +323,16 @@ def run(
             stop = "a started fork's cost is unknown"
         elif report["stopped_at_dollars"]:
             stop = "the loop's cost cap was reached"
-        arms = {arm: score(report["arms"][arm], friction.key) for arm in ARMS}
-        entry |= {"arms": arms, "own_cost_usd": report["own_cost_usd"]}
+        exact = None if friction.key_exact is None else frozenset(friction.key_exact)
+        key = Key(friction.key, friction.key_arg, exact)
+        cwd = report["folder"]["path"]  # where every fork ran, as the step's own row did
+        arms = {arm: score(report["arms"][arm], key, cwd) for arm in ARMS}
+        following = report["recorded_next_request"]
+        entry |= {"arms": arms, "own_cost_usd": report["own_cost_usd"], "folder": report["folder"]}
+        entry["recorded_next"] = {
+            "action": report["recorded_next"],
+            "holds_the_key": matches(key, following and following | {"cwd": cwd}),
+        }
         if report["costs_unknown"]:
             entry["outcome"] = f"incomplete: {stop}"
         elif not all(arms[arm]["complete"] for arm in ARMS):
@@ -299,6 +344,7 @@ def run(
         "transcripts": plan["transcripts"],
         "dollars": dollars,
         "own_cost_usd": spent,
+        "overshoot_usd": max(0.0, spent - dollars),
         "costs_unknown": unknown,
         "stopped": stop,
         "steps": steps,
@@ -316,7 +362,7 @@ def main(argv: list[str] | None = None) -> int:
     running.add_argument("plan", type=Path)
     running.add_argument("out", type=Path)
     running.add_argument(
-        "--fresh-root", type=Path, required=True, help="where each run's working folders sit"
+        "--fresh-root", type=Path, required=True, help="where the recorded real-use folders sit"
     )
     arguments = parser.parse_args(argv)
     try:

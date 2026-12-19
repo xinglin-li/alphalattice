@@ -2757,6 +2757,12 @@
       "layer": "unit",
       "seconds": 1
     },
+    "evaluation.step_fork_entry_admits_only_the_configured_root": {
+      "description": "The workshop's step evaluator entry runs the public command on the configured fresh root alone and refuses any other root a caller names.",
+      "owner": "devtools.evaluation",
+      "layer": "unit",
+      "seconds": 1
+    },
     "evaluation.step_fork_reads_a_step_and_refuses_its_hazards": {
       "description": "A recorded lead step is read with its result, model and next action, and a step no fork reproduces faithfully, such as one with agents in flight or from a subagent transcript, is refused by name.",
       "owner": "devtools.evaluation",
@@ -2771,13 +2777,19 @@
       "seconds": 20
     },
     "evaluation.step_fork_reports_each_arms_agreement": {
-      "description": "A step's forks are bounded per call, given the recorded or changed text by arm in a new folder outside every repository, and reported with each arm's actions, agreement, seconds and usage, their transcripts kept in the output.",
+      "description": "A step's forks are bounded per call, given the recorded or changed text by arm, and reported with each arm's actions, agreement, seconds and usage, their transcripts kept in the output.",
+      "owner": "devtools.evaluation",
+      "layer": "unit",
+      "seconds": 1
+    },
+    "evaluation.step_fork_runs_in_the_recorded_folder_unchanged": {
+      "description": "A fork runs in its step row's own folder inside a run or fresh root, held by a lock and proved unchanged after each fork, and only its own transcript is moved.",
       "owner": "devtools.evaluation",
       "layer": "unit",
       "seconds": 1
     },
     "evaluation.text_loop_finds_friction_steps": {
-      "description": "A run's friction steps are its failed results it later recovered from, keyed by its own eventual call whose recorded result proves success, one per distinct refusal code first, skipping any step with an agent in flight.",
+      "description": "A run's friction steps are failed results it later recovered from, keyed by the recovery's invocation and first new argument, one per refusal code first or named by request id.",
       "owner": "devtools.evaluation",
       "layer": "unit",
       "seconds": 1
@@ -2789,13 +2801,13 @@
       "seconds": 1
     },
     "evaluation.text_loop_reads_each_arm_against_its_key": {
-      "description": "Each arm counts its first actions that equal the key over its readings, a text ending misses, a refused fork leaves the count, and a gain is two more matches.",
+      "description": "Each arm counts its first requests that hold the key, its verb and argument, over its readings, a text ending misses, a refused fork leaves the count, and a gain is two more matches.",
       "owner": "devtools.evaluation",
       "layer": "unit",
       "seconds": 1
     },
     "evaluation.text_loop_stops_at_its_cost_cap": {
-      "description": "The loop reads each fork's own cost, unrounded, before the next and starts none once its forks have spent the cap or after a started fork without a cost, naming the arms it cut incomplete.",
+      "description": "The loop reads each fork's own cost, unrounded, before the next and starts none once its forks have spent the cap or after a started fork without a cost, naming the arms it cut incomplete and reporting one fork's overshoot.",
       "owner": "devtools.evaluation",
       "layer": "unit",
       "seconds": 1

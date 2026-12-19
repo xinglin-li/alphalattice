@@ -14,26 +14,43 @@ report names each arm's actions with their agreement, seconds and usage.
 Each fork runs in its own child process whose environment carries no ANTHROPIC_* variable and none
 of a calling Claude Code session's, so it runs on the sign-in alone and reaches no model API. The
 process-tree owner runs it and, at its deadline, ends and reaps the whole tree (Claude Code
-included) before the call cleans up. Both destinations are run-owned and resolved before anything
-is created or copied. The output is a new folder inside an active run allocation. The working
-folder is that allocation's own folder under the fresh root the caller names, outside every
-repository, and holds only the recorded session's agent files. Each fork's session is kept from
-its init, so its transcript is moved into the output when the call ends, whether the fork
-finished, failed or timed out; the working folder is then removed.
+included) before the call cleans up. The output is a new folder inside an active run allocation.
+
+A fork runs in the step row's own recorded folder, resolved (links and junctions read through)
+inside a run root or the fresh root the caller names and never inside the person's own
+AlphaLattice folders; a missing folder is refused, never replaced. Its project is the nearest of
+it and its parents inside that root holding an agent guide, as Claude Code finds its CLAUDE.md.
+Nothing removes or rewrites either: a manifest of the project (each file's size, mtime_ns and,
+under 1 MiB, its change digest; each directory; each link with its target, never followed;
+launcher caches left out by name and listed) is read once as the step's baseline, then before
+each fork, which starts only if it matches, and after it; any change stops the run, naming its
+path, with what the step's forks spent. A lock held on a byte
+past the end of the agent guide, which writes nothing, refuses a second call on that project.
+Each fork's session is kept from its init, so its transcript, found by its session id in the
+project folder of the folder it ran in, is moved alone into the output, whether the fork
+finished, failed or timed out.
+
+Every key, match and action is read through one invocation: a shell request's first product
+invocation, else its first command; a subagent; or a tool and its input. The product runs as its
+executable or as python -m, directly or through uvx or uv run (their options, splats among
+them, skipped); cd, Set-Location, pwd, assignments (export included) and $env: are skipped by
+name, and a variable holding a command is read as that command. ;, &, |, newlines and a script
+block's braces separate commands; PowerShell text is split without backslash escapes. Arguments
+take one form: --flag=v for --flag v, / for \\, redirections left out.
 
 Run from the checkout with the flywheel group:
 PYTHONPATH=src uv run --group flywheel python -m devtools.evaluation.step_fork evaluate \
     REQUEST OUT --fresh-root FRESH
-REQUEST is a JSON object: transcript, at (the tool request's uuid), change ([old, new]), repeats
-and, when the recorded folder is gone, agent_files (a folder holding its agent files). OUT is a new
-folder inside an active run allocation. FRESH is the folder outside every repository where each
-run allocation's working folders sit.
+REQUEST is a JSON object: transcript, at (the tool request's uuid), change ([old, new]) and
+repeats. OUT is a new folder inside an active run allocation. FRESH is the fresh root, outside
+every repository, where the recorded real-use folders sit.
 """
 
 from __future__ import annotations
 
 import argparse
 import asyncio
+import errno
 import json
 import os
 import re
@@ -44,29 +61,53 @@ import subprocess
 import sys
 import time
 from collections import Counter
-from collections.abc import AsyncIterator, Callable, Mapping
+from collections.abc import AsyncIterator, Callable, Iterable, Iterator, Mapping
+from contextlib import contextmanager
 from dataclasses import dataclass
 from functools import partial
 from pathlib import Path
 from typing import Any
 
 from alphalattice.capabilities.domain_contracts import spawn
-from devtools.evaluation.real_use import ALLOCATION, export_name, require_outside_repository
+from alphalattice.kernel.identity import change_xxh3_128_hex
+from devtools.evaluation.real_use import (
+    ALLOCATION,
+    person_roots,
+    require_outside_repository,
+)
 from devtools.evaluation.request_replay import RUN_NOT_OWNED, owned_folder, workshop_run_root
+
+if sys.platform == "win32":
+    import msvcrt
+else:
+    import fcntl
 
 ARMS = ("recorded", "changed")
 FORK_BUDGET = 24
 FORK_SECONDS = 300
-AGENT_FILES = (".claude/agents", ".claude/skills", ".agents/skills", "AGENTS.md", "CLAUDE.md")
 DROPPED_VARIABLES = ("ANTHROPIC_", "CLAUDE")  # a model API's, or a calling Claude Code session's
 LOGIN_VARIABLE = "CLAUDE_CONFIG_DIR"  # where the sign-in lives, kept so the fork finds it
 DENY_REASON = "step evaluator: the first tool request is read, never run"
 SOURCE_ROOT = Path(__file__).resolve().parents[2]
 OWN_CODE = re.compile(r"step_fork\.[a-z_]+: [\w, ]+")  # the child's named refusal, names only
-OPERATORS = ";&|"  # what joins a shell command's parts; its action is the first part that runs
-ASSIGNED = re.compile(r"[A-Za-z_]\w*=")
+SEPARATORS = ";&|\n"  # what separates a shell command's commands
+BLOCKS = frozenset({"{", "}"})  # a script block's braces, as in try { ... }, separate them too
+ASSIGNED = re.compile(r"\$?[A-Za-z_][\w:]*=")  # X=v, $f=v, $env:X=v
+LAUNCHERS = frozenset({"cd", "set-location", "pwd"})  # commands that run nothing of their own
+MOVES = frozenset({"cd", "set-location"})  # those that move the folder a path is read from
+DRIVE = re.compile(r"^/([A-Za-z])(?=/|$)")  # /d/x, Git Bash's spelling of d:/x
+VALUED = frozenset({"--from", "--with", "--with-requirements", "--overrides", "--python", "-p"})
+REDIRECT = re.compile(r"[\d*]*[<>]{1,2}\S*")  # >, 2>&1, 2>/dev/null, *>&1
 EXECUTABLE = re.compile(r"(?:^|[/\\])alphalattice(?:\.exe)?$", re.IGNORECASE)
+PYTHON = re.compile(r"(?:^|[/\\])python[\d.]*(?:\.exe)?$", re.IGNORECASE)
+MODULE = re.compile(r"alphalattice(?:\.\w+)*")
 VERB_WORD = re.compile(r"[a-z][\w-]*")
+CACHES = frozenset({".venv", "__pycache__", "uv-cache", ".uv-cache", "uv-tools"})
+HASHED_BELOW = 1 << 20  # a manifest digests each file smaller than this
+DIRECTORY, LINK = -1, -2  # a manifest entry's size field for a directory, and for a link
+LOCK_FILES = ("CLAUDE.md", "AGENTS.md")  # held, never written, to hold the folder
+LOCK_AT = 1 << 40  # the held byte, past the end of the file
+HELD = frozenset({errno.EACCES, errno.EAGAIN, errno.EWOULDBLOCK, errno.EDEADLK})
 # A background task's completion as the host delivers it into the conversation, read from its start.
 NOTICE = re.compile(
     r"<task-notification>\s*<task-id>[^<]*</task-id>\s*<tool-use-id>([^<]+)</tool-use-id>"
@@ -81,6 +122,15 @@ type Runner = Callable[[Record, Path], Record]
 
 class StepRefused(ValueError):
     """A step the evaluator cannot fork faithfully, named with its recovery."""
+
+
+class FolderChanged(StepRefused):
+    """The recorded folder changed during a fork: the run stops, naming the path, with what the
+    step's forks spent and which started with no cost, the changing fork's included."""
+
+    def __init__(self, message: str, *, spent: float, unknown: list[str]) -> None:
+        super().__init__(message)
+        self.spent, self.unknown = spent, list(unknown)
 
 
 @dataclass(frozen=True)
@@ -217,7 +267,8 @@ def read_step(transcript: Path, at: str) -> Step:
     )
     following = (use for row in rows[index + 1 :] for use in tool_uses(row))
     first = next(following, None)
-    folders = [row["cwd"] for row in rows if row.get("cwd")]
+    if not rows[index].get("cwd"):
+        raise StepRefused(f"step_fork.step_folder_unrecorded: row {at} records no cwd")
     costs = [row["totalCostUSD"] for row in rows if row.get("type") == "cost-state"]
     return Step(
         transcript=transcript,
@@ -227,7 +278,7 @@ def read_step(transcript: Path, at: str) -> Step:
         is_error=bool(block.get("is_error")),
         model=rows[index]["message"]["model"],
         effort=rows[index].get("effort"),
-        folder=Path(folders[0]) if folders else transcript.parent,
+        folder=Path(rows[index]["cwd"]),
         recorded_next=None if first is None else {"tool": first["name"], "input": first["input"]},
         restored_cost_usd=float(costs[-1]) if costs else 0.0,
     )
@@ -242,51 +293,205 @@ def changed_text(step: Step, old: str, new: str) -> str:
     return step.recorded.replace(old, new)
 
 
-def action(request: Record | None) -> str:
-    """The action a tool request names: its subagent, its CLI verb or command, or its tool."""
+@dataclass(frozen=True)
+class Invocation:
+    """A tool request read for its key: the product's verb (or the command, or the tool) and its
+    arguments in their order, --flag=v and --flag v alike and path separators as /."""
+
+    verb: str
+    args: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class Key:
+    """What a fork's first request must hold to match a step: its invocation's verb and, when
+    the recovery gave one, the first argument the failed call did not; for a recovery that only
+    removed arguments, exactly its remaining arguments, so the failed invocation misses."""
+
+    verb: str
+    arg: str | None
+    exact: frozenset[str] | None = None
+
+    def __str__(self) -> str:
+        if self.exact is not None:
+            return " ".join([self.verb, *sorted(self.exact)])
+        return self.verb if self.arg is None else f"{self.verb} {self.arg}"
+
+
+def invocation(request: Record | None) -> Invocation:
+    """The one reading every key, match and action is made from: a shell request's first product
+    invocation (launchers skipped by name), else its first command; a subagent; or a tool. A path
+    argument is read from the request's cwd, when it names one, as moved by the command's cd."""
     if not request:
-        return "none"
+        return Invocation("none", ())
     tool, data = request["tool"], request.get("input") or {}
+    here = _path(request["cwd"], None) if request.get("cwd") else None
     if tool == "Agent":
-        return f"Agent:{data.get('subagent_type')}"
+        return Invocation(f"Agent:{data.get('subagent_type')}", ())
     if tool in ("Bash", "PowerShell"):
-        return f"{tool}:{_command_action(str(data.get('command', '')))}"
-    return str(tool)
+        command = str(data.get("command", ""))
+        verb, args = _shell(command, powershell=tool == "PowerShell", here=here)
+        return Invocation(f"{tool}:{verb}", args)
+    given = sorted((k, v) for k, v in data.items() if isinstance(v, str | int | float | bool))
+    return Invocation(str(tool), _arguments([f"{k}={v}" for k, v in given], here))
 
 
-def _command_action(command: str) -> str:
-    """The first part of a shell command that runs, past cd and assignments: the CLI and its verb
-    after the global options (each takes a value), or the command's first word."""
-    lexer = shlex.shlex(command, posix=True, punctuation_chars=OPERATORS)
-    lexer.whitespace_split = True
+def action(request: Record | None) -> str:
+    """The action a tool request names: its invocation's verb."""
+    return invocation(request).verb
+
+
+def step_key(
+    failed: Record, recovered: Record, following: Iterable[Record]
+) -> tuple[Key, int | None]:
+    """A step's key and where it was read: the recovered call's invocation and the first argument
+    it gave that the failed call did not (None); with none, the next call whose invocation, its
+    verb or its arguments in any order, differs from the failed call's (its position in
+    ``following``): its first new argument, or, when it only removed arguments, its verb and
+    exactly its remaining arguments."""
+    before, after = invocation(failed), invocation(recovered)
+    given = set(before.args)
+    arg = next((found for found in after.args if found not in given), None)
+    if arg is not None:
+        return Key(after.verb, arg), None
+    for position, call in enumerate(following):
+        found = invocation(call)
+        if found.verb != before.verb or set(found.args) != given:
+            new = next((a for a in found.args if a not in given), None)
+            removed = found.verb == before.verb and new is None
+            return Key(found.verb, new, frozenset(found.args) if removed else None), position
+    return Key(after.verb, None), None
+
+
+def matches(key: Key, request: Record | None) -> bool:
+    """Whether a request holds the key: its verb, and the key's argument among its own, or
+    exactly the key's remaining arguments."""
+    found = invocation(request)
+    if found.verb != key.verb:
+        return False
+    if key.exact is not None:
+        return set(found.args) == key.exact
+    return key.arg is None or key.arg in found.args
+
+
+def _commands(command: str, *, powershell: bool) -> list[list[str]]:
+    """A shell text's commands, split at ; & |, newlines and a script block's braces (a
+    redirection's & aside); PowerShell keeps its backslashes."""
+    lexer = shlex.shlex(command, posix=True, punctuation_chars=SEPARATORS)
+    lexer.whitespace, lexer.whitespace_split = " \t\r", True
+    if powershell:
+        lexer.escape = ""
     try:
-        tokens = [*lexer, OPERATORS[0]]
+        tokens = [*lexer, SEPARATORS[0]]
     except ValueError:  # an unclosed quote: read the words as written
-        tokens = [*command.split(), OPERATORS[0]]
-    aliases: dict[str, str] = {}
+        tokens = [*command.split(), SEPARATORS[0]]
+    commands: list[list[str]] = []
     words: list[str] = []
+    joined = False
     for token in tokens:
-        if token.strip(OPERATORS):
+        if token == "&" and words and re.fullmatch(r"[\d*]*[<>]{1,2}", words[-1]):
+            words[-1], joined = words[-1] + token, True  # 2>&1 is one redirection
+        elif token.strip(SEPARATORS) and joined:
+            words[-1], joined = words[-1] + token, False  # the redirection's target
+        elif token.strip(SEPARATORS) and token not in BLOCKS:
             words.append(token)
+        elif words:  # a separator, or a script block's brace
+            commands.append(words)
+            words = []
+    return commands
+
+
+def _product(words: list[str]) -> tuple[str, list[str]] | None:
+    """The product's name and the words after it, run as its executable or as python -m."""
+    if words and EXECUTABLE.search(words[0]):
+        return "alphalattice", words[1:]
+    if (
+        len(words) > 2
+        and PYTHON.search(words[0])
+        and words[1] == "-m"
+        and MODULE.fullmatch(words[2])
+    ):
+        return words[2], words[3:]
+    return None
+
+
+def _through_launcher(words: list[str]) -> tuple[str, list[str]] | None:
+    """The product run by uvx or uv run, past the launcher's options (a PowerShell splat,
+    @name, among them)."""
+    rest = words[1:] if words[0] == "uvx" else words[2:]
+    while rest and rest[0].startswith(("-", "@")):
+        rest = rest[2:] if rest[0] in VALUED else rest[1:]
+    return _product(rest)
+
+
+def _shell(command: str, *, powershell: bool, here: str | None) -> tuple[str, tuple[str, ...]]:
+    aliases: dict[str, str] = {}
+    first: tuple[str, tuple[str, ...]] | None = None
+    for words in _commands(command, powershell=powershell):
+        if len(words) > 2 and words[1] == "=" and words[0].startswith("$"):
+            aliases[words[0].removeprefix("$")] = words[2]  # $name = value
             continue
+        words = words[1:] if words[0] == "export" else words
         while words and ASSIGNED.match(words[0]):
             name, _, value = words.pop(0).partition("=")
-            aliases[name] = value
-        if words and words[0] != "cd":
-            program = aliases.get(words[0].removeprefix("$").strip("{}"), words[0])
-            if not EXECUTABLE.search(program):
-                return words[0]
-            rest = words[1:]
-            while rest and rest[0].startswith("--"):
-                rest = rest[1:] if "=" in rest[0] else rest[2:]
-            verb = []
-            for word in rest[:2]:
-                if not VERB_WORD.fullmatch(word):
-                    break
-                verb.append(word)
-            return " ".join(["alphalattice", *verb])
-        words = []
-    return ""
+            aliases[name.removeprefix("$")] = value
+        if words and (name := words[0].removeprefix("$").strip("{}")) in aliases:
+            value = aliases[name]  # one program path, or a command line of its own
+            alone = EXECUTABLE.search(value) or PYTHON.search(value)
+            words = [*([value] if alone else shlex.split(value, posix=not powershell)), *words[1:]]
+        places = [word for word in words[1:] if not word.startswith("-")]
+        if words and words[0].lower() in MOVES and places:  # cd moves where paths are read from
+            moved = _path(places[-1], None)
+            absolute = re.match(r"[a-z]:(/|$)|/", moved)
+            here = moved if absolute else (f"{here}/{moved}" if here else None)
+        if not words or words[0].lower() in LAUNCHERS or words[0].lower().startswith("$env:"):
+            continue
+        launched = words[0] == "uvx" or words[:2] == ["uv", "run"]
+        found = _through_launcher(words) if launched else _product(words)
+        if found is None:
+            first = first or (words[0], _arguments(words[1:], here))
+            continue
+        name, product = found
+        options: list[str] = []
+        while product and product[0].startswith("-"):  # a global option takes a value
+            take = 1 if "=" in product[0] else 2
+            options, product = options + product[:take], product[take:]
+        verb: list[str] = []
+        for word in product[:2]:
+            if not VERB_WORD.fullmatch(word):
+                break
+            verb.append(word)
+        return " ".join([name, *verb]), _arguments(options + product[len(verb) :], here)
+    return first or ("", ())
+
+
+def _path(value: str, here: str | None) -> str:
+    """A path in one form: / for \\, a drive as d:/, and relative to ``here`` when under it."""
+    found = DRIVE.sub(lambda drive: f"{drive[1]}:", value.replace("\\", "/"))
+    found = found[0].lower() + found[1:] if re.match(r"[A-Za-z]:(/|$)", found) else found
+    base = here.rstrip("/") + "/" if here else None
+    found = found[len(base) :] if base and found.casefold().startswith(base.casefold()) else found
+    while found.startswith("./"):
+        found = found[2:]
+    return found
+
+
+def _arguments(tokens: list[str], here: str | None = None) -> tuple[str, ...]:
+    """Arguments as one form: --flag=v for --flag v, each value a path in one form (see _path),
+    redirections left out."""
+    found: list[str] = []
+    rest = list(tokens)
+    while rest:
+        token, rest = rest[0], rest[1:]
+        if REDIRECT.fullmatch(token):
+            rest = rest[1:] if token[-1] in "<>" else rest  # its target goes with it
+            continue
+        valued = rest and not rest[0].startswith("-") and not REDIRECT.fullmatch(rest[0])
+        if token.startswith("--") and "=" not in token and valued:
+            token, rest = f"{token}={rest[0]}", rest[1:]
+        flag, equals, value = token.partition("=") if token.startswith("-") else ("", "", token)
+        found.append(flag + equals + _path(value, here) if value else token)
+    return tuple(found)
 
 
 def _dropped(name: str) -> bool:
@@ -299,20 +504,9 @@ def fork_environment(environ: Mapping[str, str]) -> dict[str, str]:
     return kept | {"PYTHONPATH": str(SOURCE_ROOT)}
 
 
-def _agent_files(agent_files: Path) -> list[str]:
-    present = [name for name in AGENT_FILES if (agent_files / name).exists()]
-    if not present:
-        raise StepRefused(
-            f"step_fork.agent_files_absent: {agent_files} holds none of {', '.join(AGENT_FILES)}; "
-            "name the folder holding the recorded session's agent files"
-        )
-    return present
-
-
-def owned_destinations(out: Path, fresh_root: Path) -> tuple[Path, Path]:
-    """The output, a new folder inside an active run allocation, and the working folder, that
-    allocation's own fresh-export folder: both resolved, and refused by name, before anything is
-    created or copied."""
+def owned_destination(out: Path) -> Path:
+    """The output, a new folder inside an active run allocation, resolved and refused by name
+    before anything is created or copied."""
     out = out.absolute()
     run = next((folder for folder in out.parents if ALLOCATION.fullmatch(folder.name)), None)
     if run is None:
@@ -320,26 +514,124 @@ def owned_destinations(out: Path, fresh_root: Path) -> tuple[Path, Path]:
     owned = owned_folder(run, out.relative_to(run).as_posix(), workshop_run_root(run))
     if owned.exists():
         raise StepRefused(f"step_fork.output_exists: {owned}; name a new output folder")
+    return owned
+
+
+def agent_guide(folder: Path, roots: Iterable[Path]) -> Path:
+    """The agent guide a fork in ``folder`` reads: the nearest of the folder and its parents
+    inside a run or fresh root that holds one, as Claude Code finds its CLAUDE.md."""
+    allowed = [root.resolve() for root in roots]
+    for candidate in (folder, *folder.parents):
+        if not any(candidate.is_relative_to(root) for root in allowed):
+            break
+        if guide := next((candidate / n for n in LOCK_FILES if (candidate / n).is_file()), None):
+            return guide
+    raise StepRefused(
+        f"step_fork.agent_files_absent: no {' or '.join(LOCK_FILES)} in {folder} or a parent "
+        "inside its root; the step's recorded folder must hold the session's agent files"
+    )
+
+
+def fork_folder(step: Step, roots: Iterable[Path], persons: Iterable[Path]) -> Path:
+    """The folder a fork runs in: the step row's own recorded cwd, resolved (links and junctions
+    read through; on Windows, case does not matter), inside a run or fresh root and never inside
+    the person's own folders; a missing folder is refused, never replaced."""
     try:
-        folder = fresh_root.resolve() / export_name("step-fork", owned)
-        require_outside_repository(folder.parent)
-    except ValueError as error:
-        raise StepRefused(f"step_fork.folder_not_owned: {error}") from None
-    if folder.exists():
-        raise StepRefused(f"step_fork.folder_exists: {folder}; name a new output folder")
-    return owned, folder
+        folder = step.folder.resolve(strict=True)
+    except OSError:
+        folder = None
+    if folder is None or not folder.is_dir():
+        raise StepRefused(
+            f"step_fork.step_folder_missing: {step.folder}; the step's folder is gone"
+        )
+    if any(folder.is_relative_to(person.resolve()) for person in persons):
+        raise StepRefused(f"step_fork.step_folder_personal: {folder} is in the person's own data")
+    if not any(folder.is_relative_to(root.resolve()) for root in roots):
+        raise StepRefused(f"step_fork.step_folder_not_owned: {folder} is in no run or fresh root")
+    return folder
 
 
-def _prepare(folder: Path, agent_files: Path, present: list[str]) -> None:
-    """Create the call's own working folder, new, holding only the agent files."""
-    folder.mkdir()
-    for name in present:
-        source, target = agent_files / name, folder / name
-        if source.is_dir():
-            shutil.copytree(source, target)
-        else:
-            target.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(source, target)
+def _unreadable(error: OSError) -> None:
+    raise error
+
+
+def _cache(name: str) -> bool:
+    return name in CACHES or name.startswith(".venv-")
+
+
+def folder_manifest(folder: Path) -> tuple[dict[str, tuple[int, int, str | None]], list[str]]:
+    """Every entry under the folder: a file with its size, mtime_ns and, under 1 MiB, its change
+    digest; a directory; a link or junction with its target, never followed. Launcher caches are
+    left out by name and listed. An unreadable folder raises."""
+    entries: dict[str, tuple[int, int, str | None]] = {}
+    left: list[str] = []
+    for current, folders, names in os.walk(folder, onerror=_unreadable):
+        here, walked = Path(current), []
+        for name in sorted(folders):
+            path, place = here / name, (here / name).relative_to(folder).as_posix()
+            if _cache(name):
+                left.append(place)
+            elif path.is_symlink() or path.is_junction():
+                entries[place] = (LINK, 0, os.readlink(path))
+            else:
+                entries[place], walked = (DIRECTORY, 0, None), [*walked, name]
+        folders[:] = walked
+        for name in sorted(names):
+            path, place = here / name, (here / name).relative_to(folder).as_posix()
+            if path.is_symlink():
+                entries[place] = (LINK, 0, os.readlink(path))
+                continue
+            stat = path.lstat()
+            digest = change_xxh3_128_hex(path.read_bytes()) if stat.st_size < HASHED_BELOW else None
+            entries[place] = (stat.st_size, stat.st_mtime_ns, digest)
+    return entries, sorted(left)
+
+
+def changed_path(
+    before: Mapping[str, tuple[int, int, str | None]],
+    after: Mapping[str, tuple[int, int, str | None]],
+) -> str | None:
+    """The first path added, removed or changed between two manifests."""
+    return next(
+        (
+            path
+            for path in sorted(before.keys() | after.keys())
+            if before.get(path) != after.get(path)
+        ),
+        None,
+    )
+
+
+def _hold(handle: Any, *, release: bool = False) -> None:
+    if sys.platform == "win32":
+        handle.seek(LOCK_AT)
+        msvcrt.locking(handle.fileno(), msvcrt.LK_UNLCK if release else msvcrt.LK_NBLCK, 1)
+    else:
+        fcntl.flock(handle.fileno(), fcntl.LOCK_UN if release else fcntl.LOCK_EX | fcntl.LOCK_NB)
+
+
+@contextmanager
+def held_folder(guide: Path) -> Iterator[None]:
+    """Hold the guide's folder alone for a call: an exclusive lock on a byte past the end of
+    the guide, which writes nothing there. A folder another call holds is refused."""
+    with guide.open("rb") as handle:
+        try:
+            _hold(handle)
+        except OSError as error:
+            if error.errno not in HELD:
+                raise
+            raise StepRefused(
+                f"step_fork.folder_in_use: another call holds {guide.parent}"
+            ) from error
+        try:
+            yield
+        finally:
+            _hold(handle, release=True)
+
+
+def project_folder(projects: Path, folder: Path) -> Path:
+    """Claude Code's project folder for a working folder: its path, each other character -."""
+    return projects / re.sub(r"[^A-Za-z0-9]", "-", str(folder))
 
 
 def _arm(step: Step, arm: str, forks: list[Record]) -> Record:
@@ -385,26 +677,17 @@ def own_cost(step: Step, fork: Record) -> float | None:
     return None if fork.get("fork_session") else 0.0
 
 
-def _keep_transcripts(forks: list[Record], projects: Path, out: Path, original: str) -> list[str]:
-    """Move each fork's own transcript (and its session folder) out of Claude Code's projects
-    folder, never the recorded session's; an unreadable projects folder raises, never reads as
-    empty."""
-    with os.scandir(projects) as entries:
-        folders = [Path(entry.path) for entry in entries if entry.is_dir()]
+def _keep_transcripts(forks: list[Record], project: Path, out: Path, original: str) -> list[str]:
+    """Move each fork's own transcript, found by its session id in the project folder of the
+    folder it ran in, into the output; nothing else there is touched."""
     kept, missing = out / "transcripts", []
     for session in (fork.get("fork_session") for fork in forks):
-        found = [f / f"{session}.jsonl" for f in folders if (f / f"{session}.jsonl").is_file()]
-        if not session or session == original or not found:
+        found = project / f"{session}.jsonl"
+        if not session or session == original or not found.is_file():
             missing.append(str(session))
             continue
         kept.mkdir(parents=True, exist_ok=True)
-        for path in (found[0], found[0].with_suffix("")):
-            if path.exists():
-                shutil.move(path, kept / path.name)
-        with os.scandir(found[0].parent) as left:
-            empty = next(left, None) is None
-        if empty:
-            found[0].parent.rmdir()
+        shutil.move(found, kept / found.name)
     return missing
 
 
@@ -486,60 +769,87 @@ def evaluate(
     step = read_step(Path(request["transcript"]), request["at"])
     old, new = request["change"]
     texts = {"recorded": step.recorded, "changed": changed_text(step, old, new)}
-    present = _agent_files(Path(request.get("agent_files") or step.folder))
-    out, folder = owned_destinations(out, fresh_root)
-    out.mkdir(parents=True)
-    copy = out / "recorded" / step.transcript.name
-    copy.parent.mkdir()
-    shutil.copy2(step.transcript, copy)
-    (out / "forks").mkdir()
-    _prepare(folder, Path(request.get("agent_files") or step.folder), present)
-    forks: dict[str, list[Record]] = {arm: [] for arm in ARMS}
-    spent, capped = 0.0, False
-    unknown: list[str] = []  # forks that started a session and have no cost
-    try:
-        for repeat in range(1, repeats + 1):
-            for arm in ARMS:
-                if capped := dollars is not None and spent >= dollars:
-                    break
-                fork_request = {
-                    "transcript": str(copy),
-                    "at": step.at,
-                    "tool_use_id": step.tool_use_id,
-                    "text": texts[arm],
-                    "is_error": step.is_error,
-                    "model": step.model,
-                    "effort": step.effort,
-                    "folder": str(folder),
-                }
-                record = out / "forks" / f"{arm}-{repeat}.json"
-                forks[arm].append(runner(fork_request, record) | {"arm": arm, "repeat": repeat})
-                if (cost := own_cost(step, forks[arm][-1])) is None:
-                    unknown.append(record.stem)
-                    capped = dollars is not None
+    out = owned_destination(out)
+    try:  # a repository's own agent files would reach a fork under it
+        require_outside_repository(fresh_root.resolve())
+    except ValueError as error:
+        raise StepRefused(f"step_fork.folder_not_owned: {error}") from None
+    persons = person_roots(os.environ, Path.home(), nt=os.name == "nt")
+    roots = (workshop_run_root(out), fresh_root)
+    folder = fork_folder(step, roots, persons)
+    guide = agent_guide(folder, roots)
+    project = guide.parent  # the folder the fork's agent files come from; it holds the cwd
+    with held_folder(guide):
+        first_manifest, left = folder_manifest(project)  # the step's one baseline
+        manifest = first_manifest  # the latest reading, after the last fork
+        out.mkdir(parents=True)
+        copy = out / "recorded" / step.transcript.name
+        copy.parent.mkdir()
+        shutil.copy2(step.transcript, copy)
+        (out / "forks").mkdir()
+        forks: dict[str, list[Record]] = {arm: [] for arm in ARMS}
+        spent, capped = 0.0, False
+        unknown: list[str] = []  # forks that started a session and have no cost
+        home = config_dir or Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude")
+        try:
+            for repeat in range(1, repeats + 1):
+                for arm in ARMS:
+                    if capped := dollars is not None and spent >= dollars:
+                        break
+                    fork_request = {
+                        "transcript": str(copy),
+                        "at": step.at,
+                        "tool_use_id": step.tool_use_id,
+                        "text": texts[arm],
+                        "is_error": step.is_error,
+                        "model": step.model,
+                        "effort": step.effort,
+                        "folder": str(folder),
+                    }
+                    record = out / "forks" / f"{arm}-{repeat}.json"
+                    before, seen = folder_manifest(project)  # checked against the baseline first
+                    if (path := changed_path(first_manifest, before)) is not None:
+                        message = f"step_fork.folder_changed: {project / path}"
+                        raise FolderChanged(message, spent=spent, unknown=unknown)
+                    forks[arm].append(runner(fork_request, record) | {"arm": arm, "repeat": repeat})
+                    if (cost := own_cost(step, forks[arm][-1])) is None:
+                        unknown.append(record.stem)
+                        capped = dollars is not None
+                    else:
+                        spent += cost
+                    manifest, seen_after = folder_manifest(project)
+                    left = sorted({*left, *seen, *seen_after})
+                    if (path := changed_path(first_manifest, manifest)) is not None:
+                        message = f"step_fork.folder_changed: {project / path}"
+                        raise FolderChanged(message, spent=spent, unknown=unknown)
                     if capped:
                         break
-                else:
-                    spent += cost
-            if capped:
-                break
-    finally:
-        shutil.rmtree(folder, ignore_errors=True)
-        home = config_dir or Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude")
-        every = [fork for arm in ARMS for fork in forks[arm]]
-        missing = _keep_transcripts(every, home / "projects", out, step.transcript.stem)
+                if capped:
+                    break
+        finally:
+            every = [fork for arm in ARMS for fork in forks[arm]]
+            sessions = project_folder(home / "projects", folder)
+            missing = _keep_transcripts(every, sessions, out, step.transcript.stem)
     arms = {arm: _arm(step, arm, forks[arm]) for arm in ARMS}
     return {
         "transcript": str(step.transcript),
         "at": step.at,
         "model": step.model,
         "effort": step.effort,
-        "fork_folder": str(folder),
+        "folder": {
+            "path": str(folder),
+            "project": str(project),
+            "files": len(first_manifest),
+            "caches_left_out": left,
+            "unchanged": changed_path(first_manifest, manifest) is None,
+        },
         "recorded_next": action(step.recorded_next),
+        "recorded_next_request": step.recorded_next,
         "change": {"places": step.recorded.count(old)},
         "arms": arms,
         "changed_moves_modal": arms["changed"]["modal"] != arms["recorded"]["modal"],
         "own_cost_usd": spent,
+        "overshoot_usd": max(0.0, spent - dollars) if dollars is not None else 0.0,
         "costs_unknown": unknown,
         "stopped_at_dollars": capped,
         "transcripts_missing": missing,
@@ -719,7 +1029,7 @@ def main(argv: list[str] | None = None) -> int:
     evaluating.add_argument("request", type=Path)
     evaluating.add_argument("out", type=Path)
     evaluating.add_argument(
-        "--fresh-root", type=Path, required=True, help="where each run's working folders sit"
+        "--fresh-root", type=Path, required=True, help="where the recorded real-use folders sit"
     )
     forking = commands.add_parser("fork", help="the evaluator's child: one fork")
     forking.add_argument("request", type=Path)

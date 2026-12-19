@@ -1,6 +1,8 @@
 """The step evaluator reads a recorded Claude Code step and reports its forks, offline."""
 
+import contextlib
 import json
+import shutil
 from pathlib import Path
 
 import pytest
@@ -33,13 +35,13 @@ def _transcript(tmp_path, rows, name="lead.jsonl"):
     return path
 
 
-def _lead(tmp_path, *before):
+def _lead(tmp_path, *before, folder=None):
     """A lead session: a review step, its result, then the agent's next request."""
     rows = [
         {"type": "cost-state", "totalCostUSD": 0.5},
         *before,
         _assistant("at", ("t1", "Bash", _bash(f"alphalattice {WORKSPACE} review continue")))
-        | {"cwd": str(tmp_path / "leg")},
+        | {"cwd": str(folder or tmp_path / "fresh" / "leg")},
         _result("t1", [{"type": "text", "text": "DISPATCH_CRO: start the CRO"}]),
         _assistant("next", ("t2", "Agent", {"subagent_type": "alphalattice_cro"})),
     ]
@@ -48,15 +50,21 @@ def _lead(tmp_path, *before):
 
 @pytest.mark.proves("evaluation.step_fork_reads_a_step_and_refuses_its_hazards")
 def test_a_recorded_step_reads_its_result_model_and_next_action(tmp_path):
-    """The step carries its recorded text, model, folder, restored cost and next action."""
-    step = step_fork.read_step(_lead(tmp_path), "at")
+    """The step carries its recorded text, model, its own row's folder, restored cost and next
+    action."""
+    earlier = {"type": "system", "cwd": str(tmp_path / "elsewhere")}
+    step = step_fork.read_step(_lead(tmp_path, earlier), "at")
 
     assert (step.tool_use_id, step.recorded, step.is_error) == (
         "t1",
         "DISPATCH_CRO: start the CRO",
         False,
     )
-    assert (step.model, step.effort, step.folder) == ("claude-haiku-5-5", "high", tmp_path / "leg")
+    assert (step.model, step.effort, step.folder) == (
+        "claude-haiku-5-5",
+        "high",
+        tmp_path / "fresh" / "leg",
+    )
     assert step.restored_cost_usd == 0.5
     assert step_fork.action(step.recorded_next) == "Agent:alphalattice_cro"
     assert step_fork.changed_text(step, "start", "brief") == "DISPATCH_CRO: brief the CRO"
@@ -356,7 +364,7 @@ class _Forks:
 
     def __call__(self, request, record):
         arm, repeat = record.stem.rsplit("-", 1)
-        folder = self.projects / "fork-folder"
+        folder = step_fork.project_folder(self.projects, Path(request["folder"]))
         folder.mkdir(parents=True, exist_ok=True)
         session = f"{arm}-{repeat}-session"
         (folder / f"{session}.jsonl").write_text("{}\n", encoding="utf-8")
@@ -374,7 +382,7 @@ class _Forks:
 
 
 def _request(tmp_path, transcript, **extra):
-    leg = tmp_path / "leg"
+    leg = tmp_path / "fresh" / "leg"
     (leg / ".claude" / "agents").mkdir(parents=True, exist_ok=True)
     (leg / "CLAUDE.md").write_text("guide", encoding="utf-8")
     return {
@@ -471,27 +479,57 @@ def test_an_interrupted_fork_never_votes():
     assert (reading["requests"], reading["result"]) == (1, partial["result"])
 
 
-@pytest.mark.proves("evaluation.step_fork_reports_each_arms_agreement")
-def test_the_forks_leave_their_transcripts_in_the_output_and_no_folder(tmp_path):
-    """Fork transcripts move into the output; the fork folder and its emptied project go."""
-    answers = dict.fromkeys(step_fork.ARMS)
-    request = _request(tmp_path, _lead(tmp_path), repeats=1)
+@pytest.mark.proves("evaluation.step_fork_runs_in_the_recorded_folder_unchanged")
+@pytest.mark.parametrize("below", ["", "workspaces/w"], ids=["its-project", "below-its-project"])
+def test_the_forks_leave_their_transcripts_in_the_output_and_no_folder(tmp_path, below):
+    """Each fork runs in its step's recorded folder, even below the project whose guide it reads,
+    leaves that project byte-identical but for launcher caches, and has only its own transcript
+    moved into the output."""
+    leg = (tmp_path / "fresh" / "leg").resolve()
+    cwd = leg / below
+    request = _request(tmp_path, _lead(tmp_path, folder=cwd), repeats=1)
+    cwd.mkdir(parents=True, exist_ok=True)
+    projects = tmp_path / "home" / "projects"
+    project = step_fork.project_folder(projects, cwd)
+    (projects / "other").mkdir(parents=True)
+    (projects / "other" / "recorded-1-session.jsonl").write_text("{}\n", encoding="utf-8")
+    before = {p: p.read_bytes() for p in leg.rglob("*") if p.is_file()}
+    forks = _Forks(projects, dict.fromkeys(step_fork.ARMS))
 
-    report = _evaluate(tmp_path, request, _Forks(tmp_path / "home" / "projects", answers))
+    def runner(fork_request, record):
+        answer = forks(fork_request, record)
+        assert fork_request["folder"] == str(cwd)
+        (project / answer["fork_session"]).mkdir()
+        (leg / ".venv").mkdir(exist_ok=True)
+        (leg / ".venv" / f"{record.stem}.pth").write_text("cache", encoding="utf-8")
+        return answer
+
+    report = _evaluate(tmp_path, request, runner)
 
     out = tmp_path / ALLOCATED / "out"
     kept = sorted(p.name for p in (out / "transcripts").iterdir())
     assert kept == ["changed-1-session.jsonl", "recorded-1-session.jsonl"]
     assert report["transcripts_missing"] == []
-    assert not (tmp_path / "home" / "projects" / "fork-folder").exists()
-    assert list((tmp_path / "fresh").iterdir()) == []
-    assert report["fork_folder"] == str(tmp_path / "fresh" / "step-fork-0123abcd-out")
+    assert sorted(p.name for p in project.iterdir()) == ["changed-1-session", "recorded-1-session"]
+    assert step_fork.project_folder(projects, Path("C:/a b/x.y")).name == "C--a-b-x-y"
+    assert (projects / "other" / "recorded-1-session.jsonl").is_file()
+    assert [p.name for p in (tmp_path / "fresh").iterdir()] == ["leg"]
+    after = {p: p.read_bytes() for p in leg.rglob("*") if p.is_file() and ".venv" not in p.parts}
+    assert after == before
+    assert report["folder"] | {"files": None} == {
+        "path": str(cwd),
+        "project": str(leg),
+        "files": None,
+        "caches_left_out": [".venv"],
+        "unchanged": True,
+    }
 
 
 @pytest.mark.proves("evaluation.step_fork_reports_each_arms_agreement")
 def test_a_failed_fork_closes_its_own_session_and_never_the_recorded_one(tmp_path):
     """A fork refused after init is still closed by its session; the recorded session stays."""
-    projects = tmp_path / "home" / "projects" / "fork-folder"
+    leg = (tmp_path / "fresh" / "leg").resolve()
+    projects = step_fork.project_folder(tmp_path / "home" / "projects", leg)
     projects.mkdir(parents=True)
     (projects / "lead.jsonl").write_text("{}\n", encoding="utf-8")  # the recorded session's own
 
@@ -521,7 +559,7 @@ def test_an_existing_output_folder_is_refused_before_any_write(tmp_path):
     with pytest.raises(step_fork.StepRefused, match=r"step_fork[.]output_exists"):
         _evaluate(tmp_path, request, _Forks(tmp_path, {}), out=out)
     assert [p.name for p in out.iterdir()] == ["forks"]
-    assert list((tmp_path / "fresh").iterdir()) == []
+    assert [p.name for p in (tmp_path / "fresh").iterdir()] == ["leg"]
 
 
 @pytest.mark.proves("evaluation.step_fork_reports_each_arms_agreement")
@@ -547,7 +585,7 @@ def test_an_output_outside_an_active_run_is_refused_before_anything_is_made(tmp_
             fresh_root=tmp_path / "fresh",
         )
     assert not (tmp_path / where).exists()
-    assert list((tmp_path / "fresh").iterdir()) == []
+    assert [p.name for p in (tmp_path / "fresh").iterdir()] == ["leg"]
 
 
 @pytest.mark.proves("evaluation.step_fork_reports_each_arms_agreement")
@@ -557,16 +595,107 @@ def test_a_call_past_the_fork_budget_is_refused(tmp_path, repeats):
     request = _request(tmp_path, _lead(tmp_path), repeats=repeats)
     with pytest.raises(step_fork.StepRefused, match=r"step_fork[.]over_budget"):
         _evaluate(tmp_path, request, _Forks(tmp_path, {}))
-    assert list((tmp_path / "fresh").iterdir()) == []
+    assert [p.name for p in (tmp_path / "fresh").iterdir()] == ["leg"]
     assert not (tmp_path / ALLOCATED / "out").exists()
 
 
-@pytest.mark.proves("evaluation.step_fork_reports_each_arms_agreement")
-def test_a_working_folder_inside_a_repository_is_refused(tmp_path):
-    """A fresh-exports root whose repository's agent files would reach the fork is refused."""
+def _in_a_repository(tmp_path, monkeypatch):
     (tmp_path / "fresh" / ".git").mkdir(parents=True)
-    request = _request(tmp_path, _lead(tmp_path))
-    with pytest.raises(step_fork.StepRefused, match=r"step_fork[.]folder_not_owned"):
-        _evaluate(tmp_path, request, _Forks(tmp_path, {}))
-    assert [p.name for p in (tmp_path / "fresh").iterdir()] == [".git"]
-    assert not (tmp_path / ALLOCATED / "out").exists()
+
+
+def _gone(tmp_path, monkeypatch):
+    shutil.rmtree(tmp_path / "fresh" / "leg")
+
+
+def _unguided(tmp_path, monkeypatch):
+    (tmp_path / "fresh" / "bare" / "leg").mkdir(parents=True)
+
+
+def _between(tmp_path, monkeypatch):
+    """An outside writer changes the folder after the first fork, between two readings."""
+    leg, reading = tmp_path / "fresh" / "leg", step_fork.folder_manifest
+    calls = []
+
+    def read(folder):
+        calls.append(folder)
+        if len(calls) == 4:  # the baseline, before and after the first fork, then this
+            (leg / "between.md").write_text("written between forks", encoding="utf-8")
+        return reading(folder)
+
+    monkeypatch.setattr(step_fork, "folder_manifest", read)
+
+    def runner(request, record):
+        assert not (leg / "between.md").exists(), "a fork launched on a changed folder"
+        return {"fork_session": None, "first_request": None, "requests": 0, "wall_seconds": 1}
+
+    return runner
+
+
+def _personal(tmp_path, monkeypatch):
+    monkeypatch.setattr(step_fork, "person_roots", lambda *_, **__: [tmp_path / "fresh"])
+
+
+def _held(tmp_path, monkeypatch):
+    return step_fork.held_folder((tmp_path / "fresh" / "leg" / "CLAUDE.md").resolve())
+
+
+def _changing(change, only=None):
+    def arrange(tmp_path, monkeypatch):
+        (tmp_path / "fresh" / "leg" / "empty").mkdir()
+
+        def runner(request, record):
+            if only in (None, record.stem):
+                change(Path(request["folder"]))
+            return {"fork_session": None, "first_request": None, "requests": 0, "wall_seconds": 1}
+
+        return runner
+
+    return arrange
+
+
+_written = _changing(lambda leg: (leg / "notes.md").write_text("an agent's note", "utf-8"))
+_a_folder_made = _changing(lambda leg: (leg / "made").mkdir())
+_removed = _changing(lambda leg: (leg / "empty").rmdir())
+_written_last = _changing(lambda leg: (leg / "last.md").write_text("x", "utf-8"), only="changed-2")
+
+
+@pytest.mark.proves("evaluation.step_fork_runs_in_the_recorded_folder_unchanged")
+@pytest.mark.parametrize(
+    "arrange,where,refusal,made",
+    [
+        pytest.param(_in_a_repository, None, "folder_not_owned", False, id="in-a-repository"),
+        pytest.param(_gone, None, "step_folder_missing", False, id="the-recorded-folder-gone"),
+        pytest.param(_unguided, "fresh/bare", "agent_files_absent", False, id="no-agent-guide"),
+        pytest.param(_personal, None, "step_folder_personal", False, id="in-the-persons-own-data"),
+        pytest.param(None, "elsewhere", "step_folder_not_owned", False, id="outside-every-root"),
+        pytest.param(
+            None, "fresh/../elsewhere", "step_folder_not_owned", False, id="read-resolved"
+        ),
+        pytest.param(_held, None, "folder_in_use", False, id="held-by-another-call"),
+        pytest.param(_written, None, "folder_changed: .*notes[.]md", True, id="changed-by-a-fork"),
+        pytest.param(_a_folder_made, None, "folder_changed: .*made", True, id="a-directory-made"),
+        pytest.param(_removed, None, "folder_changed: .*empty", True, id="a-directory-removed"),
+        pytest.param(_between, None, "folder_changed: .*between", True, id="changed-between-forks"),
+        pytest.param(
+            _written_last, None, "folder_changed: .*last", True, id="changed-by-the-last-fork"
+        ),
+    ],
+)
+def test_a_folder_the_fork_may_not_use_is_refused(
+    tmp_path, monkeypatch, arrange, where, refusal, made
+):
+    """A fork runs only in its step row's own folder, resolved inside a run or fresh root, outside
+    the person's folders and every repository, under an agent guide no other call holds, and a
+    fork that changes it stops the run by path."""
+    folder = None if where is None else tmp_path / where / "leg"
+    if folder is not None:
+        (tmp_path / "elsewhere" / "leg").mkdir(parents=True)
+        (tmp_path / "elsewhere" / "leg" / "CLAUDE.md").write_text("guide", encoding="utf-8")
+    request = _request(tmp_path, _lead(tmp_path, folder=folder))
+    given = arrange(tmp_path, monkeypatch) if arrange is not None else None
+    runner = given if callable(given) else _Forks(tmp_path, {})
+    holding = given if hasattr(given, "__enter__") else contextlib.nullcontext()
+    with holding, pytest.raises(step_fork.StepRefused, match=rf"step_fork[.]{refusal}"):
+        _evaluate(tmp_path, request, runner)
+    assert (tmp_path / ALLOCATED / "out").exists() is made
+    assert not list((tmp_path / "fresh").glob("step-fork-*"))

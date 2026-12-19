@@ -4093,8 +4093,9 @@ def evaluation_imports(sources: Mapping[str, str], entry: str) -> list[tuple[str
     """Evaluation imports past its forms, stdlib, YAML, Inspect AI (the release gates' runner,
     adopted 2026-11-09), the Claude Agent SDK (the step fork's host, adopted 2026-12-18), the
     kernel's files owner, the observation digest's pure aggregation seam, the product's process-tree
-    owner (`spawn` from the domain contracts, which reaps a child's whole tree) and the
-    `module:name` entry. Dynamic imports are also refused."""
+    owner (`spawn` from the domain contracts, which reaps a child's whole tree), the digest door's
+    change digest (`change_xxh3_128_hex`, the step fork's folder manifest) and the `module:name`
+    entry. Dynamic imports are also refused."""
     (module, _, name), failures = entry.partition(":"), []
     for path, text in sources.items():
         for node in ast.walk(ast.parse(text)):
@@ -4114,6 +4115,10 @@ def evaluation_imports(sources: Mapping[str, str], entry: str) -> list[tuple[str
                     or (
                         node.module == "alphalattice.capabilities.domain_contracts"
                         and all(alias.name == "spawn" for alias in node.names)
+                    )
+                    or (
+                        node.module == "alphalattice.kernel.identity"
+                        and all(alias.name == "change_xxh3_128_hex" for alias in node.names)
                     )
                 )
                 if not allowed:
