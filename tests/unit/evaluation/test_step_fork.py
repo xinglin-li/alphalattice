@@ -28,7 +28,8 @@ def _bash(command):
 
 def _transcript(tmp_path, rows, name="lead.jsonl"):
     path = tmp_path / name
-    path.write_text("".join(json.dumps(row) + "\n" for row in rows), encoding="utf-8")
+    session = {"sessionId": path.stem}
+    path.write_text("".join(json.dumps(row | session) + "\n" for row in rows), encoding="utf-8")
     return path
 
 
@@ -108,6 +109,16 @@ def test_a_step_no_fork_reproduces_is_refused_by_name(tmp_path, before, at, code
 
 
 @pytest.mark.proves("evaluation.step_fork_reads_a_step_and_refuses_its_hazards")
+def test_a_hosts_stream_output_is_refused_as_no_session_transcript(tmp_path):
+    """A file whose rows name no session of its own name resumes nothing, so no fork starts."""
+    stream = tmp_path / "lead.jsonl"
+    rows = [{"type": "assistant", "uuid": "at", "session_id": "s1"}]
+    stream.write_text("".join(json.dumps(row) + "\n" for row in rows), encoding="utf-8")
+    with pytest.raises(step_fork.StepRefused, match=r"step_fork[.]not_a_session_transcript"):
+        step_fork.read_step(stream, "at")
+
+
+@pytest.mark.proves("evaluation.step_fork_reads_a_step_and_refuses_its_hazards")
 @pytest.mark.parametrize(
     "before",
     [
@@ -184,6 +195,30 @@ def test_a_changed_text_absent_from_the_result_is_refused(tmp_path):
             {"tool": "Bash", "input": _bash('W="V:/a b"; ls -la "$W" | head; find "$W"')},
             "Bash:ls",
             id="command-after-an-assignment",
+        ),
+        pytest.param(
+            {
+                "tool": "Bash",
+                "input": _bash("D:/'A B/alphalattice.exe' bundle submit --workspace W"),
+            },
+            "Bash:alphalattice bundle submit",
+            id="quoted-executable-before-its-options",
+        ),
+        pytest.param(
+            {
+                "tool": "Bash",
+                "input": _bash(
+                    "cd x && A='C:/a b/alphalattice.EXE' && \"$A\" --view summary --goal g "
+                    "--workspace w committee daily --person-said 'yes | no'"
+                ),
+            },
+            "Bash:alphalattice committee daily",
+            id="an-alias-and-global-options",
+        ),
+        pytest.param(
+            {"tool": "PowerShell", "input": _bash("& 'C:/x/alphalattice.exe' --goal=g goal show")},
+            "PowerShell:alphalattice goal show",
+            id="call-operator",
         ),
         pytest.param({"tool": "Read", "input": {"file_path": "x"}}, "Read", id="other-tool"),
         pytest.param(None, "none", id="no-request"),

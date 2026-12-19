@@ -37,6 +37,7 @@ import asyncio
 import json
 import os
 import re
+import shlex
 import shutil
 import statistics
 import subprocess
@@ -62,8 +63,10 @@ LOGIN_VARIABLE = "CLAUDE_CONFIG_DIR"  # where the sign-in lives, kept so the for
 DENY_REASON = "step evaluator: the first tool request is read, never run"
 SOURCE_ROOT = Path(__file__).resolve().parents[2]
 OWN_CODE = re.compile(r"step_fork\.[a-z_]+: [\w, ]+")  # the child's named refusal, names only
-SEGMENT = re.compile(r"&&|\|\||[;|]")  # a shell command's parts; its action is the first that runs
-ASSIGNED = re.compile(r"\w+=")
+OPERATORS = ";&|"  # what joins a shell command's parts; its action is the first part that runs
+ASSIGNED = re.compile(r"[A-Za-z_]\w*=")
+EXECUTABLE = re.compile(r"(?:^|[/\\])alphalattice(?:\.exe)?$", re.IGNORECASE)
+VERB_WORD = re.compile(r"[a-z][\w-]*")
 # A background task's completion as the host delivers it into the conversation, read from its start.
 NOTICE = re.compile(
     r"<task-notification>\s*<task-id>[^<]*</task-id>\s*<tool-use-id>([^<]+)</tool-use-id>"
@@ -71,9 +74,6 @@ NOTICE = re.compile(
     re.DOTALL,
 )
 CLOSED = frozenset({"completed", "failed", "killed", "stopped", "cancelled"})
-VERB = re.compile(
-    r"--workspace (?:\"[^\"]*\"|'[^']*'|\S+) (?:--view summary )?([a-z][\w-]*(?: [a-z][\w-]*)?)"
-)
 
 type Record = dict[str, Any]
 type Runner = Callable[[Record, Path], Record]
@@ -99,25 +99,33 @@ class Step:
     restored_cost_usd: float
 
 
-def _rows(transcript: Path) -> list[Record]:
+def transcript_rows(transcript: Path) -> list[Record]:
+    """A Claude Code session transcript's rows, named by the session the file is named for; a
+    host's stream output, which no session resumes, is refused."""
     try:
         lines = transcript.read_text(encoding="utf-8").splitlines()
-        return [json.loads(line) for line in lines if line.strip()]
+        rows = [json.loads(line) for line in lines if line.strip()]
     except (OSError, UnicodeDecodeError, json.JSONDecodeError) as error:
         raise StepRefused(
             f"step_fork.transcript_unreadable: {transcript}: {type(error).__name__}; "
             "name a lead session's .jsonl transcript"
         ) from error
+    if not any(row.get("sessionId") == transcript.stem for row in rows):
+        raise StepRefused(
+            f"step_fork.not_a_session_transcript: no row of {transcript.name} names session "
+            f"{transcript.stem}; name the session's own transcript in Claude Code's projects folder"
+        )
+    return rows
 
 
-def _tool_uses(row: Record) -> list[Record]:
+def tool_uses(row: Record) -> list[Record]:
     content = (row.get("message") or {}).get("content")
     if row.get("type") != "assistant" or not isinstance(content, list):
         return []
     return [block for block in content if block.get("type") == "tool_use"]
 
 
-def _result(rows: list[Record], tool_use_id: str) -> Record | None:
+def tool_result(rows: list[Record], tool_use_id: str) -> Record | None:
     for row in rows:
         content = (row.get("message") or {}).get("content")
         if row.get("type") == "user" and isinstance(content, list):
@@ -162,13 +170,13 @@ def _delivered_notice(row: Record) -> tuple[str, str] | None:
     return None if found is None else (found.group(1), found.group(2))
 
 
-def _in_flight(rows: list[Record], index: int) -> list[str]:
+def in_flight(rows: list[Record], index: int) -> list[str]:
     """Background tasks launched up to the step whose delivered completion precedes it in none."""
-    requested = [use["id"] for row in rows[: index + 1] for use in _tool_uses(row)]
+    requested = [use["id"] for row in rows[: index + 1] for use in tool_uses(row)]
     background = _launched(rows) | {
         use["id"]
         for row in rows[: index + 1]
-        for use in _tool_uses(row)
+        for use in tool_uses(row)
         if (use.get("input") or {}).get("run_in_background")
     }
     notices = [_delivered_notice(row) for row in rows[:index]]
@@ -178,7 +186,7 @@ def _in_flight(rows: list[Record], index: int) -> list[str]:
 
 def read_step(transcript: Path, at: str) -> Step:
     """Read the tool request ``at`` of a lead transcript, refusing a fork-point hazard by name."""
-    rows = _rows(transcript)
+    rows = transcript_rows(transcript)
     if any(row.get("isSidechain") or row.get("agentId") for row in rows):
         raise StepRefused(
             "step_fork.subagent_transcript: a subagent's transcript does not resume; "
@@ -187,18 +195,18 @@ def read_step(transcript: Path, at: str) -> Step:
     index = next((i for i, row in enumerate(rows) if row.get("uuid") == at), None)
     if index is None:
         raise StepRefused(f"step_fork.step_absent: no row {at} in {transcript.name}")
-    uses = _tool_uses(rows[index])
+    uses = tool_uses(rows[index])
     if len(uses) != 1:
         raise StepRefused(
             f"step_fork.not_one_tool_request: row {at} makes {len(uses)} tool requests; "
             "name an assistant row with exactly one"
         )
-    if waiting := _in_flight(rows, index):
+    if waiting := in_flight(rows, index):
         raise StepRefused(
             f"step_fork.agents_in_flight: {', '.join(waiting)} still run at {at}, and a fork is "
             "told they failed; name a step after their notifications"
         )
-    block = _result(rows, uses[0]["id"])
+    block = tool_result(rows, uses[0]["id"])
     if block is None:
         raise StepRefused(f"step_fork.no_recorded_result: {uses[0]['id']} has no recorded result")
     content = block.get("content")
@@ -207,7 +215,7 @@ def read_step(transcript: Path, at: str) -> Step:
         if isinstance(content, str)
         else "\n".join(part.get("text", "") for part in content or [])
     )
-    following = (use for row in rows[index + 1 :] for use in _tool_uses(row))
+    following = (use for row in rows[index + 1 :] for use in tool_uses(row))
     first = next(following, None)
     folders = [row["cwd"] for row in rows if row.get("cwd")]
     costs = [row["totalCostUSD"] for row in rows if row.get("type") == "cost-state"]
@@ -242,13 +250,43 @@ def action(request: Record | None) -> str:
     if tool == "Agent":
         return f"Agent:{data.get('subagent_type')}"
     if tool in ("Bash", "PowerShell"):
-        command = str(data.get("command", ""))
-        if verb := VERB.search(command):
-            return f"{tool}:alphalattice {verb.group(1)}"
-        segments = (part.split() for part in SEGMENT.split(command))
-        words = next((s for s in segments if s and s[0] != "cd" and not ASSIGNED.match(s[0])), [])
-        return f"{tool}:{words[0] if words else ''}"
+        return f"{tool}:{_command_action(str(data.get('command', '')))}"
     return str(tool)
+
+
+def _command_action(command: str) -> str:
+    """The first part of a shell command that runs, past cd and assignments: the CLI and its verb
+    after the global options (each takes a value), or the command's first word."""
+    lexer = shlex.shlex(command, posix=True, punctuation_chars=OPERATORS)
+    lexer.whitespace_split = True
+    try:
+        tokens = [*lexer, OPERATORS[0]]
+    except ValueError:  # an unclosed quote: read the words as written
+        tokens = [*command.split(), OPERATORS[0]]
+    aliases: dict[str, str] = {}
+    words: list[str] = []
+    for token in tokens:
+        if token.strip(OPERATORS):
+            words.append(token)
+            continue
+        while words and ASSIGNED.match(words[0]):
+            name, _, value = words.pop(0).partition("=")
+            aliases[name] = value
+        if words and words[0] != "cd":
+            program = aliases.get(words[0].removeprefix("$").strip("{}"), words[0])
+            if not EXECUTABLE.search(program):
+                return words[0]
+            rest = words[1:]
+            while rest and rest[0].startswith("--"):
+                rest = rest[1:] if "=" in rest[0] else rest[2:]
+            verb = []
+            for word in rest[:2]:
+                if not VERB_WORD.fullmatch(word):
+                    break
+                verb.append(word)
+            return " ".join(["alphalattice", *verb])
+        words = []
+    return ""
 
 
 def _dropped(name: str) -> bool:
@@ -320,22 +358,31 @@ def _arm(step: Step, arm: str, forks: list[Record]) -> Record:
         "forks": len(forks),
         "refused": [fork["refused"] for fork in forks if fork.get("refused")],
         "actions": actions,
+        "first_requests": [fork.get("first_request") for fork in forks],
         "modal": modal,
         "agreement": f"{count}/{len(forks)}",
         "matches_recorded": sum(a == action(step.recorded_next) for a in readings),
         "requests": [fork.get("requests") for fork in forks],
         "seconds": seconds,
-        "seconds_median": statistics.median(seconds),
+        "seconds_median": statistics.median(seconds) if seconds else None,
         "cache_write_tokens": [u.get("cache_creation_input_tokens") for u in usage],
         "cache_read_tokens": [u.get("cache_read_input_tokens") for u in usage],
         "output_tokens": [u.get("output_tokens") for u in usage],
         "own_cost_usd": [
-            round(result["total_cost_usd"] - step.restored_cost_usd, 4)
-            for result in results
-            if result.get("total_cost_usd") is not None
+            round(cost, 4) for fork in forks if (cost := own_cost(step, fork)) is not None
         ],
         "fork_sessions": [fork.get("fork_session") for fork in forks],
     }
+
+
+def own_cost(step: Step, fork: Record) -> float | None:
+    """What one fork spent past the restored session's cost, from its result: 0 for a fork that
+    never started a session, and unknown (None) for one that started a session and has no cost,
+    such as a fork stopped at its deadline."""
+    total = (fork.get("result") or {}).get("total_cost_usd")
+    if total is not None:
+        return float(total) - step.restored_cost_usd
+    return None if fork.get("fork_session") else 0.0
 
 
 def _keep_transcripts(forks: list[Record], projects: Path, out: Path, original: str) -> list[str]:
@@ -423,8 +470,13 @@ def evaluate(
     runner: Runner,
     fresh_root: Path,
     config_dir: Path | None = None,
+    dollars: float | None = None,
 ) -> Record:
-    """Fork the request's step N times per arm and report each arm's actions and agreement."""
+    """Fork the request's step N times per arm and report each arm's actions and agreement.
+
+    With ``dollars``, each fork's own cost is read from its result before the next starts, and
+    the call starts no fork once its forks have spent that much, nor after a fork that started a
+    session and has no cost, since what it spent is unknown."""
     repeats = int(request["repeats"])
     if not 1 <= repeats * len(ARMS) <= FORK_BUDGET:
         raise StepRefused(
@@ -443,9 +495,13 @@ def evaluate(
     (out / "forks").mkdir()
     _prepare(folder, Path(request.get("agent_files") or step.folder), present)
     forks: dict[str, list[Record]] = {arm: [] for arm in ARMS}
+    spent, capped = 0.0, False
+    unknown: list[str] = []  # forks that started a session and have no cost
     try:
         for repeat in range(1, repeats + 1):
             for arm in ARMS:
+                if capped := dollars is not None and spent >= dollars:
+                    break
                 fork_request = {
                     "transcript": str(copy),
                     "at": step.at,
@@ -458,6 +514,15 @@ def evaluate(
                 }
                 record = out / "forks" / f"{arm}-{repeat}.json"
                 forks[arm].append(runner(fork_request, record) | {"arm": arm, "repeat": repeat})
+                if (cost := own_cost(step, forks[arm][-1])) is None:
+                    unknown.append(record.stem)
+                    capped = dollars is not None
+                    if capped:
+                        break
+                else:
+                    spent += cost
+            if capped:
+                break
     finally:
         shutil.rmtree(folder, ignore_errors=True)
         home = config_dir or Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude")
@@ -474,6 +539,9 @@ def evaluate(
         "change": {"places": step.recorded.count(old)},
         "arms": arms,
         "changed_moves_modal": arms["changed"]["modal"] != arms["recorded"]["modal"],
+        "own_cost_usd": spent,
+        "costs_unknown": unknown,
+        "stopped_at_dollars": capped,
         "transcripts_missing": missing,
     }
 

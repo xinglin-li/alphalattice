@@ -2776,6 +2776,30 @@
       "layer": "unit",
       "seconds": 1
     },
+    "evaluation.text_loop_finds_friction_steps": {
+      "description": "A run's friction steps are its failed results it later recovered from, keyed by its own eventual call whose recorded result proves success, one per distinct refusal code first, skipping any step with an agent in flight.",
+      "owner": "devtools.evaluation",
+      "layer": "unit",
+      "seconds": 1
+    },
+    "evaluation.text_loop_forks_one_changed_text": {
+      "description": "A friction step's changed arm is given its recorded result with one proposed text replaced, and only text the product's source holds, named by file and line, is forked.",
+      "owner": "devtools.evaluation",
+      "layer": "unit",
+      "seconds": 1
+    },
+    "evaluation.text_loop_reads_each_arm_against_its_key": {
+      "description": "Each arm counts its first actions that equal the key over its readings, a text ending misses, a refused fork leaves the count, and a gain is two more matches.",
+      "owner": "devtools.evaluation",
+      "layer": "unit",
+      "seconds": 1
+    },
+    "evaluation.text_loop_stops_at_its_cost_cap": {
+      "description": "The loop reads each fork's own cost, unrounded, before the next and starts none once its forks have spent the cap or after a started fork without a cost, naming the arms it cut incomplete.",
+      "owner": "devtools.evaluation",
+      "layer": "unit",
+      "seconds": 1
+    },
     "evaluation.the_path_explorer_follows_a_lost_connection": {
       "description": "If the path explorer resent a request whose connection was lost, cut work could run twice, and a served Host that died would read as a missing Task.",
       "owner": "devtools.evaluation",

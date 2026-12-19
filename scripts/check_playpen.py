@@ -837,6 +837,7 @@ def _maintainer_entries_without_roots(root: Path) -> list[Path]:
             "evaluation/gates.py",
             "evaluation/request_replay.py",
             "evaluation/step_fork.py",
+            "evaluation/text_loop.py",
         )
     }
 
