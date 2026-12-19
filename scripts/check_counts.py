@@ -11,8 +11,9 @@ form that turns columnar data into Python rows, a single-record read credited by
 staged files are read as staged, in one Git read for all; a file's findings above its baseline are
 refused, each by line with its repair. A baseline holds the cases that existed when its rules came
 in: it only falls,
-a change that raises it above its base (HEAD for a commit, the merge base with --base otherwise) is
-refused, and ``--update`` lowers it. When a classifier changes, the new classifier measures
+a change that raises it above its base (the merge base with --base, for a commit as outside one,
+so a commit restoring the target's own form is judged against the target) is refused, and
+``--update`` lowers it. When a classifier changes, the new classifier measures
 both trees so it can recognize existing findings without admitting new ones. A byte-identical
 move keeps its old path's counts; the commit
 that moves a counted file carries them to its new path with ``--update``. A file the public
@@ -344,15 +345,11 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--base",
         default="HEAD",
-        help="outside a commit, a change may not raise the baseline "
-        "above its merge base with this revision's",
+        help="a change may not raise the baseline above its merge base with this revision's",
     )
     args = parser.parse_args(argv)
-    if args.staged:
-        base, pairs = "HEAD", staged_changes(ROOT, timeout=60)
-    else:
-        base = _git("merge-base", args.base, "HEAD").strip()
-        pairs = staged_changes(ROOT, base=base, tree="HEAD", timeout=60)
+    base = _git("merge-base", args.base, "HEAD").strip()
+    pairs = staged_changes(ROOT, base=base, tree=None if args.staged else "HEAD", timeout=60)
     changed = {path for _, path in pairs}
     recount = {ratchet for ratchet in RATCHETS if ratchet.classifier in changed}
     all_paths = _git("ls-files", "-z").split("\0") if recount or not args.staged else []

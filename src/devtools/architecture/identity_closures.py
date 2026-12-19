@@ -33,6 +33,10 @@ from pathlib import Path
 from typing import Any
 
 from alphalattice.capabilities.domain_contracts import source_identity
+from alphalattice.capabilities.domain_contracts.identity_successors import (
+    IdentitySuccessorError,
+    recorded_moves,
+)
 from alphalattice.capabilities.domain_contracts.source_identity import (
     IDENTITY_ROLES_PATH,
     current_module_name,
@@ -366,6 +370,25 @@ def installed_control_value_identity() -> str:
     """
 
     return str(control_arithmetic_rule_identity())
+
+
+def successor_problems(root: Path) -> list[str]:
+    """The recorded successors a tree cannot keep, read as they are: the ledger's own refusal of a
+    second successor for one predecessor, and each role no row (installed or retired) of the
+    identity-roles table binds. Two changes that each move one role merge cleanly as files; this
+    reads what they merged into."""
+
+    try:
+        moves = recorded_moves(root)
+    except IdentitySuccessorError as error:
+        return [f"{error}; record the later move from the role's current value instead"]
+    table = json.loads((root / IDENTITY_ROLES_PATH).read_text(encoding="utf-8"))
+    bound = {str(entry["role"]) for entry in (*table["roles"], *table["retired"])}
+    return [
+        f"identity.successor_unbound: {role} is no role of config/identity-roles.json; "
+        "add its row, or record the move under the role it names"
+        for role in sorted({move.role for move in moves} - bound)
+    ]
 
 
 def inventory(root: Path) -> dict[str, object]:

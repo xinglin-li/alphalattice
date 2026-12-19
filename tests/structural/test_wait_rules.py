@@ -183,6 +183,19 @@ def test_the_commit_refuses_a_new_case_and_a_raised_baseline(tmp_path, monkeypat
         in capsys.readouterr().err
     )
 
+    # A commit is judged against its merge base with the target: a branch that removed a case and
+    # lowered its baseline, then restores the target's own form, raises nothing the target held.
+    spawn.run([*git, "reset", "-q", "--hard"], check=True, timeout=30)
+    spawn.run([*git, "branch", "target"], check=True, timeout=30)
+    (tmp_path / "src/a.py").write_text("import time\n", "utf-8")
+    assert check_counts.main(["--all", "--update"]) == 0
+    spawn.run([*git, "add", "-A"], check=True, timeout=30)
+    spawn.run([*git, "commit", "-qm", "the case removed"], check=True, timeout=30)
+    spawn.run([*git, "checkout", "target", "--", "."], check=True, timeout=30)  # the target's form
+    assert check_counts.main(["--staged"]) == 1  # against the branch's own head it rises
+    assert "rose above its base's count" in capsys.readouterr().err
+    assert check_counts.main(["--staged", "--base", "target"]) == 0
+
     crossings = tmp_path / check_counts.ROW_CROSSINGS.baseline
     ledger = json.loads(crossings.read_text(encoding="utf-8"))
     kept = "src/alphalattice/c.py::row-crossing[fetchall]"
@@ -255,6 +268,7 @@ def test_moved_callable_carries_only_its_base_findings(tmp_path, monkeypatch, ca
     capsys.readouterr()
     source_batches = []
     run = spawn.run
+    base = run([*git, "rev-parse", "HEAD"], capture_output=True, text=True, check=True, timeout=30)
 
     def record_blob_batch(argv, **kwargs):
         if argv == ["git", "cat-file", "--batch"]:
@@ -268,7 +282,7 @@ def test_moved_callable_carries_only_its_base_findings(tmp_path, monkeypatch, ca
     assert len(source_batches) == 1
     expected = {f":{new}"}
     if mutation != "unproved":
-        expected.update((f"HEAD:{old}", f":{old}"))
+        expected.update((f"{base.stdout.strip()}:{old}", f":{old}"))  # read at the merge base
     assert {spec for spec in source_batches[0] if spec.endswith(".py")} == expected
     if mutation:
         report = capsys.readouterr().err

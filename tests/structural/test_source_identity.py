@@ -399,6 +399,7 @@ sector_research.method.ZERO_SECTOR_FORECAST=blake3:7dfb551d1fca4c326a0638121a756
 def test_every_recorded_role_is_in_the_roles_table_and_resolves() -> None:
     """Each installed role keeps its cutover and effective recorded BLAKE3 values current."""
     import identity_readout
+    from devtools.architecture.identity_closures import successor_problems
 
     table = json.loads((ROOT / "config" / "identity-roles.json").read_text(encoding="utf-8"))
     roles = {entry["role"]: entry for entry in table["roles"]}
@@ -408,7 +409,7 @@ def test_every_recorded_role_is_in_the_roles_table_and_resolves() -> None:
     assert not set(roles) & set(retired), "a retired role is still installed"
     for role, entry in retired.items():
         assert set(entry) == {"role", "retired_by", "reason"} and all(entry.values()), role
-    assert {move.role for move in recorded_moves(ROOT)} <= set(roles) | set(retired)
+    assert successor_problems(ROOT) == []  # the hook's identity-successors rule
     for role, entry in roles.items():
         assert entry["comparison"] in {"IS_CURRENT", "EXACT"}, role
         assert entry["closure"] in {"LISTED", "BY_RULE"}, role
