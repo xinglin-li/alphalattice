@@ -374,6 +374,12 @@ SKILL_COMMANDS: tuple[RoleCommand, ...] = (
         "Writes a redacted local problem report; show it and ask before sending it.",
     ),
     RoleCommand(
+        "goal list",
+        "Goals newest first, a page at a time (`--cursor` with the page's `next_cursor`), each "
+        "with its kind and state: a `FIRST_USE` goal in state `COMPLETE` makes a dated sentence "
+        "that date's Daily.",
+    ),
+    RoleCommand(
         'first-use prepare --sentence "Positions for 2026-10-09, reviewed." --date 2026-10-09',
         "Opens the first use from the person's exact sentence and prepares numerical inputs "
         "through the preceding formation session's information cutoff; activation publishes "

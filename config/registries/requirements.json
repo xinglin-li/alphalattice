@@ -3240,6 +3240,12 @@
       "layer": "integration",
       "seconds": 2
     },
+    "local_application.a_published_reviews_next_action_keeps_its_words": {
+      "description": "A published review that names its next action from the dated read carries that read's words with it, so the road's end says what to do now.",
+      "owner": "alphalattice.interface.local_application",
+      "layer": "unit",
+      "seconds": 1
+    },
     "local_application.a_read_of_a_running_task_offers_its_wait": {
       "description": "A pending write, or a read finding its Task still running, offers that Task's wait, beside no other wait.",
       "owner": "alphalattice.interface.local_application",

@@ -7,6 +7,7 @@ from typing import Any
 
 import pytest
 
+from alphalattice.interface.local_application import client
 from alphalattice.interface.local_application.client import offers_task_wait
 
 TEST_SOURCE = "src/alphalattice/interface/local_application/client.py"
@@ -63,3 +64,22 @@ def test_an_answer_offers_its_tasks_wait_when_that_is_its_next_move(case: str) -
     )
 
     assert found is bool(offered)
+
+
+@pytest.mark.proves("local_application.a_published_reviews_next_action_keeps_its_words")
+def test_a_published_review_carries_its_next_actions_words() -> None:
+    """A dated read's next action reaches the published review with its own words."""
+    evidence = {
+        "state": "REVIEW_PUBLISHED",
+        "next_action": "COMPLETE_THE_GOAL",
+        "detail": "Complete the Session's open goal now.",
+        "next_requests": {"complete": {"operation": "GOAL_SUBMIT"}},
+    }
+    chain = argparse.Namespace(steps=[])
+
+    published = client._review_published(chain, None, evidence, [])
+
+    assert (published["next_action"], published["detail"]) == (
+        "COMPLETE_THE_GOAL",
+        "Complete the Session's open goal now.",
+    )

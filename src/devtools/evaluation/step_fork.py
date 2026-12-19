@@ -2,11 +2,12 @@
 
 A recorded lead session is resumed at one of its tool requests (the Agent SDK's resume_session_at
 with fork_session), and the fork is given that request's result: the recorded text, or the
-recorded text with one changed text in its place. A PreToolUse hook denies every tool request the
-fork makes before it runs, so nothing executes, and asks the session to end (continue false); if
-the host starts another model message past that first request anyway, the evaluator interrupts it
-there, and its usage is then partial. The first request is the reading: a fork that makes a
-second one is a failed reading, never a vote. The fork
+recorded text with one changed text in its place; a text the result does not hold is changed
+wherever it appears in the entries before the step (a Skill's text, an earlier answer). A
+PreToolUse hook denies every tool request the fork makes before it runs, so nothing executes,
+and asks the session to end (continue false); if the host starts another model message past that
+first request anyway, the evaluator interrupts it there, and its usage is then partial. The first
+request is the reading: a fork that makes a second one is a failed reading, never a vote. The fork
 starts with no MCP server and no plugin but Claude Code's built-in ones, proved before its prompt
 is sent and again at its init, and refuses by name otherwise. Each arm repeats N times; the
 report names each arm's actions with their agreement, seconds and usage.
@@ -63,7 +64,7 @@ import time
 from collections import Counter
 from collections.abc import AsyncIterator, Callable, Iterable, Iterator, Mapping
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from functools import partial
 from pathlib import Path
 from typing import Any
@@ -147,14 +148,23 @@ class Step:
     folder: Path
     recorded_next: Record | None
     restored_cost_usd: float
+    lines: tuple[str, ...] = field(default=(), repr=False, compare=False)  # the rows as read
+    rows: tuple[Record, ...] = field(default=(), repr=False, compare=False)  # and as decoded
 
 
 def transcript_rows(transcript: Path) -> list[Record]:
     """A Claude Code session transcript's rows, named by the session the file is named for; a
     host's stream output, which no session resumes, is refused."""
+    return transcript_lines(transcript)[1]
+
+
+def transcript_lines(transcript: Path) -> tuple[list[str], list[Record]]:
+    """A session transcript's non-blank lines as read and each one's row, read once."""
     try:
-        lines = transcript.read_text(encoding="utf-8").splitlines()
-        rows = [json.loads(line) for line in lines if line.strip()]
+        lines = [
+            line for line in transcript.read_text(encoding="utf-8").splitlines() if line.strip()
+        ]
+        rows = [json.loads(line) for line in lines]
     except (OSError, UnicodeDecodeError, json.JSONDecodeError) as error:
         raise StepRefused(
             f"step_fork.transcript_unreadable: {transcript}: {type(error).__name__}; "
@@ -165,7 +175,7 @@ def transcript_rows(transcript: Path) -> list[Record]:
             f"step_fork.not_a_session_transcript: no row of {transcript.name} names session "
             f"{transcript.stem}; name the session's own transcript in Claude Code's projects folder"
         )
-    return rows
+    return lines, rows
 
 
 def tool_uses(row: Record) -> list[Record]:
@@ -236,7 +246,7 @@ def in_flight(rows: list[Record], index: int) -> list[str]:
 
 def read_step(transcript: Path, at: str) -> Step:
     """Read the tool request ``at`` of a lead transcript, refusing a fork-point hazard by name."""
-    rows = transcript_rows(transcript)
+    lines, rows = transcript_lines(transcript)
     if any(row.get("isSidechain") or row.get("agentId") for row in rows):
         raise StepRefused(
             "step_fork.subagent_transcript: a subagent's transcript does not resume; "
@@ -281,7 +291,38 @@ def read_step(transcript: Path, at: str) -> Step:
         folder=Path(rows[index]["cwd"]),
         recorded_next=None if first is None else {"tool": first["name"], "input": first["input"]},
         restored_cost_usd=float(costs[-1]) if costs else 0.0,
+        lines=tuple(lines),
+        rows=tuple(rows),
     )
+
+
+def earlier_changed(step: Step, old: str, new: str) -> tuple[str, int]:
+    """The step's transcript, from the rows its reading decoded, with ``old`` replaced by ``new`` in
+    the text of every entry before the step's request (as a new release's text would read), and
+    how many places changed; the step and every later entry as recorded."""
+    found = 0
+
+    def swap(value: Any) -> Any:
+        nonlocal found
+        if isinstance(value, str):
+            found += value.count(old)
+            return value.replace(old, new)
+        if isinstance(value, list):
+            return [swap(item) for item in value]
+        return {k: swap(v) for k, v in value.items()} if isinstance(value, dict) else value
+
+    lines = list(step.lines)
+    for number, entry in enumerate(step.rows):
+        if entry.get("uuid") == step.at:
+            break
+        if (changed := swap(entry)) != entry:
+            lines[number] = json.dumps(changed, ensure_ascii=False)
+    if not old or not found:
+        raise StepRefused(
+            "step_fork.change_absent: the changed text's original is neither in the step's result "
+            "nor before it"
+        )
+    return "".join(line + "\n" for line in lines), found
 
 
 def changed_text(step: Step, old: str, new: str) -> str:
@@ -768,7 +809,13 @@ def evaluate(
         )
     step = read_step(Path(request["transcript"]), request["at"])
     old, new = request["change"]
-    texts = {"recorded": step.recorded, "changed": changed_text(step, old, new)}
+    # a text the result lacks is changed before the step, the result as recorded
+    earlier = bool(old) and old not in step.recorded
+    early, places = earlier_changed(step, old, new) if earlier else (None, 0)
+    texts = {
+        "recorded": step.recorded,
+        "changed": step.recorded if earlier else changed_text(step, old, new),
+    }
     out = owned_destination(out)
     try:  # a repository's own agent files would reach a fork under it
         require_outside_repository(fresh_root.resolve())
@@ -786,6 +833,11 @@ def evaluate(
         copy = out / "recorded" / step.transcript.name
         copy.parent.mkdir()
         shutil.copy2(step.transcript, copy)
+        copies = dict.fromkeys(ARMS, copy)
+        if early is not None:  # the changed arm reads its own copy, with the earlier text changed
+            copies["changed"] = out / "changed" / step.transcript.name
+            copies["changed"].parent.mkdir()
+            copies["changed"].write_text(early, encoding="utf-8")
         (out / "forks").mkdir()
         forks: dict[str, list[Record]] = {arm: [] for arm in ARMS}
         spent, capped = 0.0, False
@@ -797,7 +849,7 @@ def evaluate(
                     if capped := dollars is not None and spent >= dollars:
                         break
                     fork_request = {
-                        "transcript": str(copy),
+                        "transcript": str(copies[arm]),
                         "at": step.at,
                         "tool_use_id": step.tool_use_id,
                         "text": texts[arm],
@@ -845,7 +897,7 @@ def evaluate(
         },
         "recorded_next": action(step.recorded_next),
         "recorded_next_request": step.recorded_next,
-        "change": {"places": step.recorded.count(old)},
+        "change": {"places": places if earlier else step.recorded.count(old), "earlier": earlier},
         "arms": arms,
         "changed_moves_modal": arms["changed"]["modal"] != arms["recorded"]["modal"],
         "own_cost_usd": spent,

@@ -55,6 +55,7 @@ from alphalattice.control.product_host.composition.committee_materials import (
 from alphalattice.control.product_host.composition.committee_words import (
     ALIAS_RULE,
     BELOW_FINDING,
+    COMPLETE_CRITERIA,
     COMPLETE_DATE,
     COMPLETE_FIRST_USE,
     COMPLETE_HERE,
@@ -415,8 +416,7 @@ def offer(host: Any, review: dict[str, Any], book: Any, caller: str) -> dict[str
                 _date_goal(host.goals),
                 review,
                 "COMPLETE_THE_GOAL",
-                "Give the PM's view in your final message and complete the Session's open goal "
-                "before ending the turn.",
+                COMPLETE_DATE,
                 partial(_completion, host.goals, caller),  # its completion, whole, offered here
             )
     return review
@@ -551,7 +551,7 @@ def _complete(
     shown: Callable[[Any], dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """An open goal's completion, offered where its road ends, with the read that writes it;
-    given the goal's own read (`shown`), the completion it offers, whole."""
+    given the goal's own read (`shown`), the completion it offers, whole, and no read beside it."""
     if goal is None or goal.state != "OPEN" or answer.get("status") == "REFUSED":
         return answer
     read = {"operation": "GOAL_SHOW", "goal_id": str(goal.goal_id)}
@@ -563,6 +563,12 @@ def _complete(
         and (complete := shown(goal)["next_requests"].get("complete"))
     ):
         offered["complete"], how = complete, COMPLETE_HERE
+        del offered["goal"]  # the whole completion is the one way on: no goal read competes
+    criteria = "; ".join(
+        f"`{c.criterion_id}`: {c.text.rstrip('.')}" for c in goal.declaration.criteria
+    )
+    if criteria:
+        how = f"{how} {COMPLETE_CRITERIA.format(criteria=criteria)}"
     return answer | {
         "next_action": action,
         "detail": f"{answer.get('detail', '')} {words} {how}".strip(),

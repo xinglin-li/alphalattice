@@ -2070,7 +2070,7 @@ def test_the_daily_committee_is_the_persons_and_the_first_use_asks_it_once(
     assert asked["next_action"] == "COMPLETE_THE_FIRST_USE_GOAL", asked
     # The report offers the completion its goal's own read gives, whole, read for its caller.
     read = {"operation": "GOAL_SHOW", "goal_id": str(UUID(int=7))}
-    assert asked["next_requests"] == {"goal": read, "complete": complete}, asked
+    assert asked["next_requests"] == {"complete": complete}, asked  # no goal read beside it
     assert (
         committee.COMPLETE_HERE in asked["detail"] and committee.COMPLETE_HOW not in asked["detail"]
     )
@@ -2136,13 +2136,20 @@ def test_the_daily_committee_is_the_persons_and_the_first_use_asks_it_once(
     assert answered["next_action"] == "COMPLETE_THE_FIRST_USE_GOAL"  # asked, so the road ends
     assert answered["next_requests"] == {"goal": read}, answered  # none offered: its read
     assert committee.COMPLETE_HOW in answered["detail"], answered["detail"]
+    # each criterion's text rides with the completion, so no read is needed to learn what it asks
+    assert "`positions`: The positions stand, argued." in answered["detail"], answered["detail"]
     goals.attributed_goal = lambda _: SimpleNamespace(
-        goal_id=UUID(int=8), state="OPEN", declaration=SimpleNamespace(kind="RESEARCH")
+        goal_id=UUID(int=8), state="OPEN", declaration=SimpleNamespace(kind="RESEARCH", criteria=())
     )
     for task in (TASK, "the-next-dates-task"):
         later = committee.delivery_completed(goals, task, {"status": "EXPORTED"}, _CALLER)
         assert later["next_action"] == "COMPLETE_THE_GOAL"
         assert "ask_now" not in later and "person_questions" not in later
+        # with no completion offered, the date's words lead to its goal read, never past it
+        assert (
+            committee.COMPLETE_DATE in later["detail"] and committee.COMPLETE_HOW in later["detail"]
+        )
+        assert "comes first" not in later["detail"], later["detail"]
     # The review's Analyst reads are the same kind of standing answer: more than one bundle
     # asks the coded question until a relayed answer covers that many.
     from alphalattice.control.product_host.composition import evidence_review_bundles as reads
@@ -2343,9 +2350,9 @@ def test_a_silent_member_reads_not_addressed_when_the_time_boxes_end(
     # regression (the first daily): a date's road ends at the PM's view or the committee's report,
     # and each offers the Session's open goal's completion, as the first use's last answer does.
     read = {"operation": "GOAL_SHOW", "goal_id": str(UUID(int=7))}
-    assert viewed["next_requests"]["goal"] == read
-    # regression (a lead's Daily): the PM's view offers the goal's completion whole, so the lead
-    # fills it through a file instead of reading the goal and rebuilding the request.
+    # regression (a lead's Daily): the PM's view offers the goal's completion whole, and no goal
+    # read beside it, so the lead fills it through a file instead of reading the goal first.
+    assert "goal" not in viewed["next_requests"]
     assert viewed["next_requests"]["complete"] == completion
     assert committee.COMPLETE_HERE in viewed["detail"]
     has_open_goal = False
@@ -2453,7 +2460,7 @@ def test_only_the_leads_superseded_refusal_is_offered_its_published_committee(
     assert committee.DAILY_VIEW[True] in viewed["message"]
     assert committee.LEAD_PUBLISHED not in viewed["message"]
     open_goal[0] = SimpleNamespace(
-        goal_id=UUID(int=7), state="OPEN", declaration=SimpleNamespace(kind="RESEARCH")
+        goal_id=UUID(int=7), state="OPEN", declaration=SimpleNamespace(kind="RESEARCH", criteria=())
     )
     completing = way("agent_bundle.preparation_stale")
     assert completing["next_action"] == "COMPLETE_THE_GOAL"

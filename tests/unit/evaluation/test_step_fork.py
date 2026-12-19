@@ -173,6 +173,29 @@ def test_a_changed_text_absent_from_the_result_is_refused(tmp_path):
 
 
 @pytest.mark.proves("evaluation.step_fork_reads_a_step_and_refuses_its_hazards")
+def test_an_earlier_text_is_changed_wherever_it_was_read_before_the_step(tmp_path):
+    """A text read before the step (a Skill's) is changed in every entry before it; the step's own
+    result and the entries after it stay as recorded, and a text found nowhere is refused."""
+    skill = {"type": "user", "isMeta": True, "message": {"content": "Skill: run first use"}}
+    blob = {"type": "api-request-blob", "message": {"content": [{"text": "run first use"}]}}
+    path = _lead(tmp_path, skill, blob)
+    with path.open("a", encoding="utf-8") as later:
+        later.write(json.dumps({"type": "user", "message": {"content": "run first use"}}) + "\n")
+    step = step_fork.read_step(path, "at")
+    path.unlink()  # built from the rows the step's reading decoded, never read again
+    text, places = step_fork.earlier_changed(step, "run first use", "plan the Daily")
+    rows = [json.loads(line) for line in text.splitlines()]
+    assert places == 2
+    assert [row["message"]["content"] for row in rows[1:3]] == [
+        "Skill: plan the Daily",
+        [{"text": "plan the Daily"}],
+    ]
+    assert text.splitlines()[3:] == list(step.lines[3:])
+    with pytest.raises(step_fork.StepRefused, match=r"step_fork[.]change_absent"):
+        step_fork.earlier_changed(step, "found nowhere", "x")
+
+
+@pytest.mark.proves("evaluation.step_fork_reads_a_step_and_refuses_its_hazards")
 @pytest.mark.parametrize(
     "request_,expected",
     [

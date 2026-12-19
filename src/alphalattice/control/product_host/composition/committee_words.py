@@ -156,8 +156,10 @@ COMPLETE_FIRST_USE: Final = (
 """What the first use's last answer says while its goal stands open."""
 
 COMPLETE_DATE: Final = (
-    "This date's road ends once the person has its report or the PM's view: give it to them, "
-    "then complete the Session's open goal."
+    "This date's review is published. Complete the Session's open goal now, before your final "
+    "message: its outcome and each criterion's answer are yours, taken from the recorded "
+    "positions and review, never the person's, so send it without asking them; then give them "
+    "the report or the PM's view."
 )
 """What a date's last answer says while the Session's goal stands open."""
 
@@ -169,11 +171,17 @@ COMPLETE_HOW: Final = (
 """How a goal's completion is written, from the read its road's end offers."""
 
 COMPLETE_HERE: Final = (
-    "Its completion is offered here, its references selected (`next_requests.complete`): write "
-    "your judgment in its outcome, summary and each criterion's answer, send it with "
-    "`request --file <file>`, and send each attach its answer offers for a reference it lacks."
+    "Its completion is offered here whole, its references selected (`next_requests.complete`), "
+    "so no goal read comes first: write its `goal_submission` as shown to a file, with your "
+    "judgment in its outcome, summary and each criterion's answer, and send it now as that "
+    "request's own command, `goal submit <goal_id> --revision <goal_hash> --file <file>`, with "
+    "the request's goal_id and goal_hash (shortened ids and hashes are made whole when sent); "
+    "then send each attach its answer offers for a reference it lacks."
 )
 """How a goal's completion is written where its road's end offers it whole."""
+
+COMPLETE_CRITERIA: Final = "Its criteria, each yours to answer from the record: {criteria}."
+"""Each criterion the completion answers, by id and text, so no read is needed to learn them."""
 
 NO_PM_STANCE: Final = (
     "The PM gave no stance, so the floor never reached its debate; its time box closed it "

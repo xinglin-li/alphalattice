@@ -3751,9 +3751,11 @@ def _review_published(
     }
     if package:
         result = _activation_offer(chain, package, result)
-    if "next_action" in evidence:  # a dated review's committee as its floor stands
+    if "next_action" in evidence:  # a dated review's committee as its floor stands, in its words
         result["next_requests"] = {**evidence["next_requests"], **result.get("next_requests", {})}
         result["next_action"] = evidence["next_action"]
+        if evidence.get("detail"):
+            result["detail"] = evidence["detail"]
     return result
 
 
