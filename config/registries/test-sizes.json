@@ -1182,7 +1182,8 @@
       "size": "medium"
     },
     {
-      "pattern": "tests/integration/product_host/test_strategy_activation.py*",
+      "pattern": "tests/integration/product_host/test_strategy_activation_*.py*",
+      "description": "Runs an activated reviewed book forward, chooses which session its update runs next, and refuses what activation cannot read or hold.",
       "owner": "tests.portfolio_strategy_lab",
       "size": "medium"
     },
@@ -1765,7 +1766,7 @@
   "large": [
     {
       "pattern": "tests/integration/portfolio_strategy_lab/test_updated_recommendation_review.py::test_update_review_recovery_revalidates_its_exact_source*",
-      "owner": "tests.workspace_readiness",
+      "owner": "tests.alternative_evidence_desk",
       "reason": "Reads the prepared readiness workspace, 120 listings over the sufficient set's standard, larger than the optimal development set, so the nightly runs it and no merge stage does.",
       "size_contract": "nightly_only",
       "admitted": "2026-12-19: Reads the prepared readiness workspace, 120 listings over the sufficient set's standard, larger than the optimal development set, so the nightly runs it and no merge stage does."
@@ -1812,7 +1813,7 @@
       "size_contract": "nightly_only"
     },
     {
-      "pattern": "tests/integration/product_host/test_strategy_activation.py::test_the_daily_update_resumes_its_deferral_then_goes_on_to_the_next_session*",
+      "pattern": "tests/integration/product_host/test_strategy_activation_updates.py::test_the_daily_update_resumes_its_deferral_then_goes_on_to_the_next_session*",
       "owner": "tests.portfolio_strategy_lab",
       "reason": "Daily automation resumes an installed strategy with an activated book over 521 formations while its published update becomes the next session's parent.",
       "timeout_seconds": 5400,
@@ -2058,7 +2059,7 @@
       "size_contract": "nightly_only"
     },
     {
-      "pattern": "tests/integration/product_host/test_strategy_activation.py::test_a_plan_answers_the_update_that_waits_and_a_cancelled_one_leaves_a_way_on*",
+      "pattern": "tests/integration/product_host/test_strategy_activation_updates.py::test_a_plan_answers_the_update_that_waits_and_a_cancelled_one_leaves_a_way_on*",
       "owner": "tests.portfolio_strategy_lab",
       "reason": "Cancellation and Data continuation act on the installed book's accepted research update; activation needs an admitted book over 521 formations and its installed lifecycle.",
       "timeout_seconds": 2100,
@@ -2066,28 +2067,28 @@
       "size_contract": "nightly_only"
     },
     {
-      "pattern": "tests/integration/product_host/test_strategy_activation.py::test_a_selected_portfolio_book_runs_in_daily_and_refuses_missing_risk*",
+      "pattern": "tests/integration/product_host/test_strategy_activation_runs.py::test_a_selected_portfolio_book_runs_in_daily_and_refuses_missing_risk*",
       "owner": "tests.portfolio_strategy_lab",
       "reason": "A selected book needs the sufficient test data set for Alpha training, the linked Risk window and the served Daily update.",
       "admitted": "2026-12-03: The Lead requires the full install, activation and Daily in the existing activation holder.",
       "size_contract": "nightly_only"
     },
     {
-      "pattern": "tests/integration/product_host/test_strategy_activation.py::test_a_reviewed_research_book_runs_forward_when_a_person_activates_it*",
+      "pattern": "tests/integration/product_host/test_strategy_activation_runs.py::test_a_reviewed_research_book_runs_forward_when_a_person_activates_it*",
       "owner": "tests.portfolio_strategy_lab",
       "reason": "Ordinary activation requires the installed whole book past 521 formations, fitted on the installed 1,260-session lifecycle and tied to its review.",
       "admitted": "2026-10-22: historical maximum over the Medium limit; returns to Medium when measured under 60 s",
       "size_contract": "nightly_only"
     },
     {
-      "pattern": "tests/integration/product_host/test_strategy_activation.py::test_an_update_the_provider_defers_waits_with_it_and_resumes_once_due*",
+      "pattern": "tests/integration/product_host/test_strategy_activation_updates.py::test_an_update_the_provider_defers_waits_with_it_and_resumes_once_due*",
       "owner": "tests.portfolio_strategy_lab",
       "reason": "The owning update starts from the admitted checkpoint of an installed whole book with over 521 formations and resumes on its own working membership.",
       "admitted": "2026-10-22: historical maximum over the Medium limit; returns to Medium when measured under 60 s",
       "size_contract": "nightly_only"
     },
     {
-      "pattern": "tests/integration/product_host/test_strategy_activation.py::test_an_update_stopped_for_its_audit_resumes_as_itself_once_the_audit_is_confirmed*",
+      "pattern": "tests/integration/product_host/test_strategy_activation_updates.py::test_an_update_stopped_for_its_audit_resumes_as_itself_once_the_audit_is_confirmed*",
       "owner": "tests.portfolio_strategy_lab",
       "reason": "The owning update starts from the admitted checkpoint of an installed whole book with over 521 formations, stops for its audit after binding its own working membership, and resumes on it.",
       "admitted": "2026-12-03: measured 145 s on a Windows host, over the Medium limit; returns to Medium when measured under 60 s",
@@ -2254,12 +2255,17 @@
       "admitted": "2026-12-19: the existing Large hang guard on a test the data-set census moved to the nightly, since it builds more than the optimal development set."
     },
     {
-      "budget": "large:tests/integration/product_host/test_strategy_activation.py::test_a_selected_portfolio_book_runs_in_daily_and_refuses_missing_risk*",
+      "budget": "large:tests/integration/product_host/test_strategy_activation_runs.py::test_a_selected_portfolio_book_runs_in_daily_and_refuses_missing_risk*",
       "value": 900,
       "admitted": "2026-12-03: The required live install, activation and Daily case uses the existing 900-second Large hang guard."
     },
     {
-      "budget": "large:tests/integration/product_host/test_strategy_activation.py::test_an_update_stopped_for_its_audit_resumes_as_itself_once_the_audit_is_confirmed*",
+      "budget": "large:tests/integration/product_host/test_strategy_activation_runs.py::test_a_reviewed_research_book_runs_forward_when_a_person_activates_it*",
+      "value": 900,
+      "admitted": "2026-12-19: the activation holder's split by concern moved this case unchanged into its own file; it keeps the 900-second Large guard it held, which a move can carry to only one of the split files."
+    },
+    {
+      "budget": "large:tests/integration/product_host/test_strategy_activation_updates.py::test_an_update_stopped_for_its_audit_resumes_as_itself_once_the_audit_is_confirmed*",
       "value": 900,
       "admitted": "2026-12-03: registered nightly-only beside its own-move siblings; the real road's audit stop and resume took 145 s on a Windows host, and as a Large test it is killed only as hung, at 900 s"
     },
@@ -2623,7 +2629,7 @@
         "pyproject.toml",
         "uv.lock",
         "tests/integration/architecture/*",
-        "tests/integration/product_host/test_strategy_activation.py",
+        "tests/integration/product_host/test_strategy_activation_*.py",
         "tests/structural/conftest.py",
         "tests/structural/pytest_support.py",
         "tests/structural/source_shape_samples.py",

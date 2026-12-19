@@ -6,6 +6,7 @@ import gc
 import json
 import socket
 import sys
+import time
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from datetime import datetime
@@ -20,11 +21,16 @@ from alphalattice.capabilities.domain_contracts.waits import wait_until
 from alphalattice.control.product_host.composition.local_web_session import (
     LocalPortfolioWebSession,
 )
+from alphalattice.control.task_control.contracts import TaskRecord
 from alphalattice.foundation.market_data_ops.sources.providers import MarketDataProvider
 from alphalattice.interface.local_application.cli import main
 from alphalattice.interface.local_application.portfolio_research import (
     PortfolioResearchOperationRequest,
 )
+from alphalattice.investment.portfolio_strategy_lab.application.advancement_task import (
+    ADVANCEMENT_TASK_KIND,
+)
+from alphalattice.kernel.execution.events import EVENTS
 from devtools.evaluation.golden_workspaces import remove_tree
 from tests.portfolio_strategy_lab.host_requests import _activation_result
 from tests.portfolio_strategy_lab.local_web_support import _json
@@ -135,3 +141,26 @@ def lifecycle_settled(
         return state if state in {"SUCCEEDED", "BLOCKED", "CANCELLED"} else None
 
     return wait_until(ended, timeout=timeout, what=f"Task {task_id} settles")
+
+
+SETTLE_SECONDS = 360
+"""The bound of every wait on a Task reaching its provider stop or its end, sized for a full
+run's load (1217-T1-1)."""
+
+
+def provider_stopped(live) -> TaskRecord:
+    """Activation's update attempt, once it stands at its provider stop (1217-T1-1): its Task, read
+    by its identity, has left QUEUED and RUNNING and its command no longer runs. It waits on the
+    dispatcher's event for that Task alone, published when its command returns, within
+    SETTLE_SECONDS; no other work holds it and no tick rescans the registry."""
+    registry = live.session.task_control_registry
+    (attempt,) = [t.task_id for t in registry.tasks() if t.task_kind == ADVANCEMENT_TASK_KIND]
+    deadline = time.monotonic() + SETTLE_SECONDS
+    with EVENTS.subscribed(("task", str(attempt))) as returned:  # before the read it is about
+        heard = 0
+        while (task := registry.task(attempt)).lifecycle.value in {"QUEUED", "RUNNING"} or (
+            live.dispatcher.command_running(attempt)
+        ):
+            left = deadline - time.monotonic()
+            heard = returned.wait(heard, timeout=max(left, 0.001), what=f"update attempt {attempt}")
+        return task

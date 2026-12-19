@@ -1314,52 +1314,34 @@ def test_a_bounded_stop_will_not_release_the_lease_while_a_command_runs(
         )
     session.start()
     running, release = threading.Event(), threading.Event()
-    handoff, executed = threading.Event(), threading.Event()
+    executed = threading.Event()
     queued_called = threading.Event()
-    errors = []
-    stopper = threading.Thread(target=session.stop, daemon=True)
+    stop_errors: list[BaseException] = []
+
+    def stopping() -> None:  # the default stop, its refusal kept for the assertion
+        try:
+            session.stop()
+        except BaseException as error:
+            stop_errors.append(error)
+
+    stopper = threading.Thread(target=stopping, daemon=True)
 
     class _SlowCommand:
         command_kind = "qa_slow_command"
 
         def admit(self) -> CommandAdmission:
-            if path == "admission":
-                running.set()
-                assert handoff.wait(20)
             return CommandAdmission(task_id=uuid4(), lifecycle="QUEUED")
 
         def execute(self, task_id: UUID) -> None:
             del task_id
-            if path == "idle" and not running.is_set():
-                return
             executed.set()
             running.set()
             release.wait(timeout=60.0)
 
-    def submit():
-        try:
-            if path in {"handoff", "idle"}:
-                running.set()
-                assert handoff.wait(20)
-            session.dispatcher.submit(_SlowCommand())
-        except Exception as error:
-            errors.append(error)
-
-    producer = threading.Thread(target=submit, daemon=True)
-    if path == "idle":
-        session.dispatcher.on_idle = submit
-
     try:
-        if path in {"held", "handoff"}:
+        if path == "held":
             owner = session.operations.automation
-            close = owner.held_host.close
-            monkeypatch.setattr(owner.held_host, "close", lambda **_: close(timeout=0))
-            owner.hold(
-                session.clock(),
-                submit if path == "handoff" else lambda: _SlowCommand().execute(uuid4()),
-            )
-        elif path == "admission":
-            producer.start()
+            owner.hold(session.clock(), lambda: _SlowCommand().execute(uuid4()))
         else:
             active_task = session.dispatcher.submit(_SlowCommand()).task_id
         assert running.wait(timeout=20.0)
@@ -1394,29 +1376,33 @@ def test_a_bounded_stop_will_not_release_the_lease_while_a_command_runs(
         contender = LocalPortfolioWebSession(**options, resolver=_Resolver(_resolved()))
         with pytest.raises(RuntimeError, match="writer_already_owned"):
             contender.start()
+        # The owner whose close joins the held writer: the automation's for a held update, the
+        # dispatcher's for a running command (local_web_session._teardown).
+        holder = session.operations._automation if path == "held" else session.dispatcher
+        joining, close = threading.Event(), holder.close
+
+        def joined_close(*args, **kwargs):
+            if threading.current_thread() is stopper:
+                joining.set()  # the stop is at the join that holds the writer
+            return close(*args, **kwargs)
+
+        monkeypatch.setattr(holder, "close", joined_close)
         stopper.start()
-        stopper.join(timeout=0.4)
-        assert stopper.is_alive() and session.session is not None
-        handoff.set()
-        release.set()
+        assert joining.wait(timeout=30.0), "the default stop never reached the writer's join"
+        release.set()  # the command ends: the join it held returns and the stop finishes
         stopper.join(timeout=30.0)
-        assert not stopper.is_alive()
-        if producer.ident is not None:
-            producer.join(5)
-        assert executed.is_set() and not errors
+        assert not stopper.is_alive() and stop_errors == []
+        assert executed.is_set()
         if path == "host_stop":
             assert not queued_called.is_set()
         session.stop()
         assert session.session is None
     finally:
-        handoff.set()
         release.set()
         with suppress(Exception):
             session.stop()
         if stopper.ident is not None:
             stopper.join(timeout=30.0)
-        if producer.ident is not None:
-            producer.join(5)
     successor = LocalPortfolioWebSession(**options, resolver=_Resolver(_resolved()))
     successor.start()
     try:

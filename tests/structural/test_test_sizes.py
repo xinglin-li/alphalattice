@@ -857,6 +857,69 @@ def _memory_checks_read_no_host():
 GUARD_SCALE = {"timeout": 6000, "guard-runs": 10}
 
 
+def _collect_here(monkeypatch, capsys, public, args, root, given):
+    """A collect case's pytest run in this process, with no cold child interpreter whose start a
+    loaded machine could push past a bound: the child's whole environment (child_environment: the
+    platform and carried keys, then ``given``), its working folder, the public policy every size
+    owner reads, and its arguments, importing each case's own file by path. The SIZE_ITEMS line
+    and exit code are what the child printed and returned."""
+    from types import SimpleNamespace
+
+    from devtools.testing import collection, layout, requirements, sizes
+
+    read = sizes.load_policy
+    for module in (sizes, collection, layout, requirements):  # each binds load_policy at its import
+        monkeypatch.setattr(module, "load_policy", lambda _root: read(public))
+    environment = child_environment(**given)  # the one projection a child's spawn also takes
+    for key in list(os.environ):
+        if key not in environment:
+            monkeypatch.delenv(key)
+    for key, value in environment.items():
+        monkeypatch.setenv(key, value)
+    monkeypatch.chdir(root)
+    rows = []
+
+    class Reader:
+        def pytest_collection_finish(self, session):
+            for item in session.items:
+                marker = item.get_closest_marker("timeout")
+                rows.append(
+                    dict(
+                        item.user_properties,
+                        timeout_marker=marker.args[0] if marker else None,
+                        markers=sorted(
+                            {
+                                m.name
+                                for m in item.iter_markers()
+                                if m.name in {"small", "medium", "large"}
+                            }
+                        ),
+                    )
+                )
+
+    capsys.readouterr()
+    # the suite conftest makes and removes this process's roots (tests/pytest_environment.py):
+    # loaded here it would replace the outer session's, so the collection owner it registers is
+    # loaded alone, as the bare cases do
+    at = args.index("tests.conftest")
+    args = [*args[:at], "devtools.testing.collection", "--noconftest", *args[at + 1 :]]
+    loaded = set(sys.modules)
+    try:
+        code = pytest.main([*args, "--import-mode=importlib", "--capture=no"], plugins=[Reader()])
+    finally:  # each case's own test_example.py, never another's of that name; suite modules stay
+        for name in set(sys.modules) - loaded:
+            if Path(getattr(sys.modules[name], "__file__", None) or root).is_relative_to(
+                public.parent
+            ):
+                del sys.modules[name]
+    out = capsys.readouterr()
+    return SimpleNamespace(
+        returncode=int(code),
+        stdout=out.out + "SIZE_ITEMS=" + json.dumps(rows) + "\n",
+        stderr=out.err,
+    )
+
+
 @pytest.mark.parametrize(
     "declared",
     [
@@ -867,7 +930,9 @@ GUARD_SCALE = {"timeout": 6000, "guard-runs": 10}
     ids=lambda declared: "-".join(declared) or "undeclared",
 )
 @pytest.mark.proves("testing.layer_contract")
-def test_collection_resolves_owned_size_or_names_the_conflict(tmp_path, monkeypatch, declared):
+def test_collection_resolves_owned_size_or_names_the_conflict(
+    tmp_path, monkeypatch, capsys, declared
+):
     """Owned size declarations enforce their bounds and provenance, refusing invalid catalogs."""
     if declared == ("required-file",):
         from types import SimpleNamespace
@@ -1555,7 +1620,7 @@ def test_collection_resolves_owned_size_or_names_the_conflict(tmp_path, monkeypa
         mandatory.parent.mkdir(parents=True)
         mandatory.write_text(header + "@pytest.mark.large\ndef test_mandatory(): pass\n")
     if registered:
-        target = str(root / "tests/integration/product_host/test_strategy_activation.py")
+        target = str(root / "tests/integration/product_host/test_strategy_activation_updates.py")
         target += "::test_the_daily_update_resumes_its_deferral_then_goes_on_to_the_next_session"
     guard_runs = case == "guard-runs"
     sibling_race = guard_runs or case == "sibling-race"
@@ -1641,22 +1706,28 @@ def test_collection_resolves_owned_size_or_names_the_conflict(tmp_path, monkeypa
     command += [str(target)] if bare else ["--no-cov", str(target)]
     if lane:
         command += ["--keep-duplicates", str(target), str(mandatory)]
-    result = spawn.run(
-        command,
-        cwd=root,
-        env=child_environment(
-            PYTHONPATH=str(root / "src"),
-            # the registered node is nightly_only (the person, 11-19): collected in its own lane
-            ALPHALATTICE_TEST_LANE=lane or ("nightly" if registered else ""),
-            ALPHALATTICE_PIPELINE_STAGE=post_stage,
-            **({"PYTEST_DISABLE_PLUGIN_AUTOLOAD": "1", "PYTEST_PLUGINS": ""} if bare else {}),
-        ),
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        timeout=45,
-        creationflags=getattr(subprocess, "BELOW_NORMAL_PRIORITY_CLASS", 0),
+    given = dict(
+        # the registered node is nightly_only (the person, 11-19): collected in its own lane
+        ALPHALATTICE_TEST_LANE=lane or ("nightly" if registered else ""),
+        ALPHALATTICE_PIPELINE_STAGE=post_stage,
     )
+    if not (bare or sibling_race or registered):  # a collect case with no timer runs here
+        result = _collect_here(monkeypatch, capsys, public, command[3:], root, given)
+    else:  # the guard's timer and the sibling race need their own process, ended by exit or bound
+        result = spawn.run(
+            command,
+            cwd=root,
+            env=child_environment(
+                PYTHONPATH=str(root / "src"),
+                **given,
+                **({"PYTEST_DISABLE_PLUGIN_AUTOLOAD": "1", "PYTEST_PLUGINS": ""} if bare else {}),
+            ),
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            timeout=45,
+            creationflags=getattr(subprocess, "BELOW_NORMAL_PRIORITY_CLASS", 0),
+        )
     if sibling_race:
         assert not sibling.exists() and sibling.with_name(sibling.name + "-moved").is_dir()
     if post_stage == "commit":

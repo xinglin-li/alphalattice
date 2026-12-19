@@ -2098,6 +2098,21 @@
       "layer": "unit",
       "seconds": 1
     },
+    "data_platform.a_deferred_update_resumes_once_due_on_its_own_universe": {
+      "description": "If an update the provider deferred did not resume once due on the universe its own data stage moved, or another writer's bind did not change its binding, the Daily would publish on the wrong universe or never.",
+      "lower_layer": "It crosses the data update, the Host's dispatch and the research update on an installed book's real stores, which no unit of one function holds.",
+      "owner": "alphalattice.control.data_platform",
+      "layer": "integration",
+      "seconds": 900,
+      "exception": {
+        "kinds": [
+          "large",
+          "over_budget"
+        ],
+        "why": "An installed book's real road: activation, a provider deferral and the Host's dispatch on real stores; measured 107 to 216 s on the Windows workshop host.",
+        "decided": "2026-12-19: nightly-only at its existing 900 s Large guard, as its own-move siblings are; it read no declared evidence root, so its real_evidence marker went."
+      }
+    },
     "data_platform.a_new_plan_after_a_cancel_reuses_its_listing_progress": {
       "description": "A new data update plan after a cancelled cycle succeeds and fetches none of the listings the cancelled cycle already fetched.",
       "owner": "alphalattice.control.data_platform",
@@ -4867,6 +4882,21 @@
       "seconds": 6,
       "lower_layer": "The mover is the real dispatcher's idle and foreground-idle hooks over the real Task registry and mutation gate; only a started Host has them together."
     },
+    "product_host.a_plan_answers_a_waiting_update_and_a_cancel_leaves_a_way_on": {
+      "description": "If a plan did not answer the update that waits, or a cancelled update stranded its workspace with no way on, the person could not finish or restart that Daily.",
+      "lower_layer": "It crosses the data update, the Host's dispatch and the research update on an installed book's real stores, which no unit of one function holds.",
+      "owner": "alphalattice.control.product_host",
+      "layer": "integration",
+      "seconds": 900,
+      "exception": {
+        "kinds": [
+          "large",
+          "over_budget"
+        ],
+        "why": "An installed book's real road: activation, a provider deferral and the Host's dispatch on real stores; measured 107 to 216 s on the Windows workshop host.",
+        "decided": "2026-12-19: nightly-only at its existing 900 s Large guard, as its own-move siblings are; it read no declared evidence root, so its real_evidence marker went."
+      }
+    },
     "product_host.a_preparation_reusing_local_data_shows_no_preliminary_view": {
       "description": "A preparation over the workspace's qualified local data loads no listings, so its preview answers that no preliminary view exists, naming its source mode, never a universe or market view it did not freeze.",
       "lower_layer": "The view reads the stage record a real preparation over a real workspace's bound local data writes, which no unit can compose.",
@@ -5278,6 +5308,21 @@
       "layer": "integration",
       "lower_layer": "It reads the Host composition's committee materials, which the unit layer contract keeps out of unit tests.",
       "seconds": 4
+    },
+    "product_host.the_daily_automation_resumes_a_deferral_then_plans_the_next_session": {
+      "description": "If the Host's daily automation did not resume a provider's deferral at its retry time, publish that session once its bars are final and plan the next session on that publication, the Daily would stall behind a deferral.",
+      "lower_layer": "It crosses the data update, the Host's dispatch and the research update on an installed book's real stores, which no unit of one function holds.",
+      "owner": "alphalattice.control.product_host",
+      "layer": "integration",
+      "seconds": 900,
+      "exception": {
+        "kinds": [
+          "large",
+          "over_budget"
+        ],
+        "why": "An installed book's real road: activation, a provider deferral and the Host's dispatch on real stores; measured 107 to 216 s on the Windows workshop host.",
+        "decided": "2026-12-19: nightly-only at its existing 900 s Large guard, as its own-move siblings are; it read no declared evidence root, so its real_evidence marker went."
+      }
     },
     "product_host.the_hosts_start_imports_no_adapter_module": {
       "description": "A fresh interpreter importing the Host's entry and its web session holds no module an adapter family's entry point names.",
