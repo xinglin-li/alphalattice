@@ -1558,6 +1558,7 @@ def test_collection_resolves_owned_size_or_names_the_conflict(tmp_path, monkeypa
         target = str(root / "tests/integration/product_host/test_strategy_activation.py")
         target += "::test_the_daily_update_resumes_its_deferral_then_goes_on_to_the_next_session"
     guard_runs = case == "guard-runs"
+    sibling_race = guard_runs or case == "sibling-race"
     bare = case in GUARD_SCALE  # the live guard alone: no suite conftest to start (11-28)
     call_duration = (
         " @pytest.hookimpl(tryfirst=True)\n"
@@ -1587,7 +1588,7 @@ def test_collection_resolves_owned_size_or_names_the_conflict(tmp_path, monkeypa
         + call_duration
         + "raise SystemExit(pytest.main(sys.argv[1:],plugins=[Reader()]))\n"
     )
-    if case == "sibling-race":
+    if sibling_race:
         sibling = tmp_path.parent / (tmp_path.name + "-sibling")
         sibling.mkdir()
         script = (
@@ -1619,6 +1620,8 @@ def test_collection_resolves_owned_size_or_names_the_conflict(tmp_path, monkeypa
             "-o",
             "addopts=",
             "--rootdir",
+            str(tmp_path),
+            "--confcutdir",
             str(tmp_path),
         ]
     elif not registered:
@@ -1654,7 +1657,7 @@ def test_collection_resolves_owned_size_or_names_the_conflict(tmp_path, monkeypa
         timeout=45,
         creationflags=getattr(subprocess, "BELOW_NORMAL_PRIORITY_CLASS", 0),
     )
-    if case == "sibling-race":
+    if sibling_race:
         assert not sibling.exists() and sibling.with_name(sibling.name + "-moved").is_dir()
     if post_stage == "commit":
         assert result.returncode == 5 and "SIZE_ITEMS=[]" in result.stdout

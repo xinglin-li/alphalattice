@@ -26,6 +26,10 @@ LEAKS = {  # what a test body does to the interpreter, and what its teardown the
     "clean": (lambda _place: None, ""),
     "path-gained": (lambda place: site.addsitedir(str(place)), "left sys.path gained"),
     "cwd-moved": (os.chdir, "left the working directory moved from"),
+    "product-root-changed": (
+        lambda place: os.environ.__setitem__("ALPHALATTICE_CACHE_ROOT", str(place / "leaked")),
+        "left the environment changed ALPHALATTICE_CACHE_ROOT",
+    ),
 }
 OUTSIDE = Path(sys.executable).parent  # a folder no run owns, never written or read here
 ROOTS = {  # the named variable, the platform default's base, the resolved root; refused?
@@ -211,29 +215,31 @@ assert store == Path(sys.argv[2]).resolve(), "child resolved a different model s
 
         package, root, named = SUPPORT_ROOTS[case]
         module = _support if package == "_support" else importlib.import_module(f"tests.{package}")
-        check_support_roots(module, root, named, tmp_path, monkeypatch)
+        with monkeypatch.context() as patch:
+            check_support_roots(module, root, named, tmp_path, patch)
         return
     if case in ENTRIES:
         from tests.researcher_methodology_surface import real_workspace
 
         entry, named = ENTRIES[case]
-        for _module, _resolver, variable, _home in environment.PERSON_RESOLVERS:
-            if named:
-                monkeypatch.setenv(variable, str(tmp_path / variable))
-            else:
-                monkeypatch.delenv(variable, raising=False)
+        with monkeypatch.context() as patch:
+            for _module, _resolver, variable, _home in environment.PERSON_RESOLVERS:
+                if named:
+                    patch.setenv(variable, str(tmp_path / variable))
+                else:
+                    patch.delenv(variable, raising=False)
 
-        def reached() -> None:  # the helper's first work after its roots are judged
-            raise LookupError("reached its work")
+            def reached() -> None:  # the helper's first work after its roots are judged
+                raise LookupError("reached its work")
 
-        monkeypatch.setattr(real_workspace.FeatureCatalog, "load", reached)
-        expected = (
-            (LookupError, "^reached its work$")
-            if named
-            else (RuntimeError, rf"^tests\.person_root_unnamed: {entry} would open ")
-        )
-        with pytest.raises(expected[0], match=expected[1]):
-            getattr(real_workspace, entry)(**({"root": tmp_path} if "build" in entry else {}))
+            patch.setattr(real_workspace.FeatureCatalog, "load", reached)
+            expected = (
+                (LookupError, "^reached its work$")
+                if named
+                else (RuntimeError, rf"^tests\.person_root_unnamed: {entry} would open ")
+            )
+            with pytest.raises(expected[0], match=expected[1]):
+                getattr(real_workspace, entry)(**({"root": tmp_path} if "build" in entry else {}))
         return
     if case in LEAKS:
         leak, named = LEAKS[case]
