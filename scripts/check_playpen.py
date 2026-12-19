@@ -829,8 +829,16 @@ def _maintainer_entries_without_roots(root: Path) -> list[Path]:
         )
     }
     # The gates launch product children through the native leg's owned roots.
-    # Replay reads named files under its run and never opens the product's roots.
-    owned_run_modules = {modules / "evaluation/gates.py", modules / "evaluation/request_replay.py"}
+    # Replay reads named files under its run and never opens the product's roots; the step fork
+    # reads a recorded transcript and denies the fork's first tool request before it runs.
+    owned_run_modules = {
+        modules / relative
+        for relative in (
+            "evaluation/gates.py",
+            "evaluation/request_replay.py",
+            "evaluation/step_fork.py",
+        )
+    }
 
     def unreadable(error: OSError) -> None:
         raise error

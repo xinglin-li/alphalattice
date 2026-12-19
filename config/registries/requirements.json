@@ -2733,6 +2733,31 @@
       "layer": "integration",
       "seconds": 10
     },
+    "evaluation.step_fork_child_reaches_no_model_api": {
+      "description": "A fork's child carries no ANTHROPIC_ variable and none of a calling Claude Code session's, refuses when one is present, and starts with no MCP server or plugin.",
+      "owner": "devtools.evaluation",
+      "layer": "unit",
+      "seconds": 1
+    },
+    "evaluation.step_fork_reads_a_step_and_refuses_its_hazards": {
+      "description": "A recorded lead step is read with its result, model and next action, and a step no fork reproduces faithfully, such as one with agents in flight or from a subagent transcript, is refused by name.",
+      "owner": "devtools.evaluation",
+      "layer": "unit",
+      "seconds": 1
+    },
+    "evaluation.step_fork_reaps_its_child_tree_before_cleanup": {
+      "description": "A step fork that reaches its deadline returns only after its whole process tree has exited, its session still named for cleanup.",
+      "owner": "devtools.evaluation",
+      "layer": "integration",
+      "lower_layer": "It needs a real child and grandchild running past their deadline, which no in-memory unit holds.",
+      "seconds": 20
+    },
+    "evaluation.step_fork_reports_each_arms_agreement": {
+      "description": "A step's forks are bounded per call, given the recorded or changed text by arm in a new folder outside every repository, and reported with each arm's actions, agreement, seconds and usage, their transcripts kept in the output.",
+      "owner": "devtools.evaluation",
+      "layer": "unit",
+      "seconds": 1
+    },
     "evaluation.the_path_explorer_follows_a_lost_connection": {
       "description": "If the path explorer resent a request whose connection was lost, cut work could run twice, and a served Host that died would read as a missing Task.",
       "owner": "devtools.evaluation",

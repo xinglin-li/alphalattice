@@ -148,6 +148,8 @@
 "native_leg.journey_not_owned": {"owner": "devtools.evaluation", "category": "FAILED_PRECONDITION", "classification_note": "Use the original person folder recorded for this run allocation."},
 "native_leg.run_not_owned": {"owner": "devtools.evaluation", "category": "PERMISSION_DENIED", "classification_note": "Use an active run allocated by tools/run_dir.py and its own physical folder."},
 "request_capture.person_folder": {"owner": "devtools.evaluation", "category": "PERMISSION_DENIED", "classification_note": "Remove request-body capture from the environment of the named person folder."},
+"step_fork.change_absent": {"owner": "devtools.evaluation", "category": "INVALID_ARGUMENT", "classification_note": "Name a changed text whose original appears in the step's recorded result."},
+"step_fork.subagent_transcript": {"owner": "devtools.evaluation", "category": "INVALID_ARGUMENT", "classification_note": "A subagent's transcript does not resume; fork a step of its lead session."},
 "request_capture.data_unproved": {"owner": "devtools.evaluation", "category": "FAILED_PRECONDITION", "classification_note": "Use an admitted, run-owned evaluation dataset before enabling native request capture."},
 "request_capture.outside_run": {"owner": "devtools.evaluation", "category": "INVALID_ARGUMENT", "classification_note": "Use the named leg's physical requests directory and files within it."},
 "request_capture.missing": {"owner": "devtools.evaluation", "category": "NOT_FOUND", "classification_note": "Name an existing native capture file owned by this run."},

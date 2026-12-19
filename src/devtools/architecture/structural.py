@@ -4091,8 +4091,10 @@ def content_store_absence_violations(sources: Mapping[str, str]) -> tuple[str, .
 
 def evaluation_imports(sources: Mapping[str, str], entry: str) -> list[tuple[str, int, str]]:
     """Evaluation imports past its forms, stdlib, YAML, Inspect AI (the release gates' runner,
-    adopted 2026-11-09), the kernel's files owner, the observation digest's pure aggregation seam
-    and the `module:name` entry. Dynamic imports are also refused."""
+    adopted 2026-11-09), the Claude Agent SDK (the step fork's host, adopted 2026-12-18), the
+    kernel's files owner, the observation digest's pure aggregation seam, the product's process-tree
+    owner (`spawn` from the domain contracts, which reaps a child's whole tree) and the
+    `module:name` entry. Dynamic imports are also refused."""
     (module, _, name), failures = entry.partition(":"), []
     for path, text in sources.items():
         for node in ast.walk(ast.parse(text)):
@@ -4101,19 +4103,25 @@ def evaluation_imports(sources: Mapping[str, str], entry: str) -> list[tuple[str
                 failures += [(path, node.lineno, "outside package")] if node.level != 1 else []
             elif isinstance(node, ast.ImportFrom):
                 allowed = (
-                    node.module == module and all(alias.name == name for alias in node.names)
-                ) or (
-                    node.module == "alphalattice.control.observation_runtime.question_digest"
-                    and all(
-                        alias.name in {"CauseCall", "cause_totals", "exclusive_intervals"}
-                        for alias in node.names
+                    (node.module == module and all(alias.name == name for alias in node.names))
+                    or (
+                        node.module == "alphalattice.control.observation_runtime.question_digest"
+                        and all(
+                            alias.name in {"CauseCall", "cause_totals", "exclusive_intervals"}
+                            for alias in node.names
+                        )
+                    )
+                    or (
+                        node.module == "alphalattice.capabilities.domain_contracts"
+                        and all(alias.name == "spawn" for alias in node.names)
                     )
                 )
                 if not allowed:
                     names = [node.module or ""]
             for imported in names:
+                libraries = {"yaml", "inspect_ai", "claude_agent_sdk"}
                 if not (
-                    imported.split(".")[0] in sys.stdlib_module_names | {"yaml", "inspect_ai"}
+                    imported.split(".")[0] in sys.stdlib_module_names | libraries
                     or imported.startswith("devtools.evaluation.")
                     or imported == "alphalattice.kernel.files"
                 ):
