@@ -2561,6 +2561,12 @@
       "layer": "integration",
       "seconds": 5
     },
+    "evaluation.daily_committee_grade_follows_the_setting": {
+      "description": "The Daily grader passes its committee check only on the answer the product gives for the person's setting: OFF offers and convenes none, UNANSWERED offers it, ON delivers its report.",
+      "owner": "devtools.evaluation",
+      "layer": "unit",
+      "seconds": 1
+    },
     "evaluation.first_failed_native_phase_ends_the_run": {
       "description": "A controller run ends at its first native phase with a nonzero exit, NATIVE_FAILED, and a run whose phases all exit zero ends STOPPED_BY_HARNESS, with its owner and Host stopped either way.",
       "owner": "devtools.evaluation",
