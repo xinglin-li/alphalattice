@@ -3351,6 +3351,20 @@
       "layer": "integration",
       "seconds": 5
     },
+    "local_application.an_interrupted_task_recovers_once_its_one_command_returns": {
+      "description": "A second request for a Task whose command still runs waits for that command, so the Task has one execution and one scratch scope at a time; once an interrupted attempt returns, its recovery runs once to the end.",
+      "owner": "alphalattice.interface.local_application",
+      "layer": "integration",
+      "lower_layer": "The dispatcher's worker threads, its running set and a Task's scratch folder act together; the worker pool's process handles keep it out of a unit.",
+      "seconds": 10,
+      "exception": {
+        "kinds": [
+          "growth"
+        ],
+        "why": "The case needs the dispatcher's worker pool, which a unit test cannot reach under the layer contract, so it is one integration case with its own fixture command and status reads.",
+        "decided": "2026-12-20: this row's growth is admitted; the case stays its own integration function"
+      }
+    },
     "local_application.an_invalid_data_root_is_refused_before_any_command": {
       "description": "A data root override naming no absolute folder is refused as a usage error before any command runs, never read as another root.",
       "lower_layer": "The refusal is the console entry's, a composition module a unit test may not import.",
