@@ -282,35 +282,34 @@ def check_packaging(wheel: Path, folder: Path) -> dict[str, object]:
         for key, value in os.environ.items()
         if not key.upper().startswith(("UV_", "PIP_"))
     }
-    with tempfile.TemporaryDirectory(prefix="al-") as temporary:
-        scratch = Path(temporary)
-        tools = scratch / "u"
-        env.update(UV_TOOL_DIR=str(tools), UV_TOOL_BIN_DIR=str(scratch / "b"))
-        run(
-            [
-                "uv",
-                "tool",
-                "install",
-                "--no-config",
-                "--default-index",
-                PYPI,
-                "--python",
-                sys.executable,
-                wheel.as_uri(),
-                "--with-requirements",
-                requirements.as_uri(),
-                "--constraints",
-                requirements.as_uri(),
-                "--overrides",
-                overrides.as_uri(),
-            ],
-            scratch,
-            env=env,
-        )
-        inventory = run(
-            [str(tools / "alphalattice/Scripts/python.exe"), "-I", "-S", "-c", INSTALLED_METADATA],
-            scratch,
-        )
+    # The installed tool is this check's output: the release workflow runs folder/bin next.
+    tools = folder / "u"
+    env.update(UV_TOOL_DIR=str(tools), UV_TOOL_BIN_DIR=str(folder / "bin"))
+    run(
+        [
+            "uv",
+            "tool",
+            "install",
+            "--no-config",
+            "--default-index",
+            PYPI,
+            "--python",
+            sys.executable,
+            wheel.as_uri(),
+            "--with-requirements",
+            requirements.as_uri(),
+            "--constraints",
+            requirements.as_uri(),
+            "--overrides",
+            overrides.as_uri(),
+        ],
+        folder,
+        env=env,
+    )
+    inventory = run(
+        [str(tools / "alphalattice/Scripts/python.exe"), "-I", "-S", "-c", INSTALLED_METADATA],
+        folder,
+    )
     result = {
         "wheel": wheel.name,
         "verified_platform": "Windows",
