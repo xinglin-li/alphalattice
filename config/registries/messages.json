@@ -208,6 +208,10 @@
       "owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [],
       "words": {"en": "The Host's endpoint record is not a plain file in the data root's machine/host-endpoints folder, so it is not used.", "zh-CN": "Host 的端点记录不是数据根目录 machine/host-endpoints 文件夹中的普通文件，因此不予使用。"}
     },
+    "local_client.output_exists_choose_another_path": {
+      "owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [],
+      "words": {"en": "The output cannot replace this file; only a saved refusal without an admitted Task can be replaced. Run the command in next_commands as given: it already names an unused output path.", "zh-CN": "无法替换此输出文件；只有未受理任务的已保存拒绝答复可以替换。请按原样运行 next_commands 中的命令：它已经指定了一个未使用的输出路径。"}
+    },
     "local_client.plugin_unavailable": {
       "owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [],
       "words": {"en": "Writing and verifying plugins is the entry's own: run `plugin new <name>` or `plugin verify <name>` through the installed command.", "zh-CN": "编写和验证插件属于入口自身：请通过已安装的命令运行 `plugin new <name>` 或 `plugin verify <name>`。"}

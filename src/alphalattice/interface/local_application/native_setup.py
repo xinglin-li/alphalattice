@@ -60,6 +60,7 @@ from alphalattice.interface.local_application.cli_contract import (
     command,
     command_table,
     join,
+    reads_stdin,
     refusal_words,
     shell,
     terminal_serve_command,
@@ -2154,7 +2155,9 @@ def main() -> int:
     output_error: client.LocalResearchClientError | None = None
     replace = False
     try:
-        replace = client.output_replacement(output, line=args.command_line, prefix=())
+        replace = client.output_replacement(
+            output, line=args.command_line, prefix=(), stdin=reads_stdin(args)
+        )
         if args.command == "configure":
             result = _configure(args.host, args.workspace)
         elif args.command == "install-tool":

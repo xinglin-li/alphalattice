@@ -67,6 +67,7 @@ from alphalattice.interface.local_application.cli_contract import (
     offered_requests,
     outcome_of,
     output_retry,
+    reads_stdin,
     refused,
     shell,
     task_state,
@@ -1368,9 +1369,14 @@ def continued(
 
 
 def output_replacement(
-    path: Path | None, *, line: tuple[str, ...] = (), prefix: tuple[str, ...] | None = None
+    path: Path | None,
+    *,
+    line: tuple[str, ...] = (),
+    prefix: tuple[str, ...] | None = None,
+    stdin: bool = False,
 ) -> bool:
-    """Only a complete refusal can be replaced; protect admitted Tasks."""
+    """Only a complete refusal can be replaced; protect admitted Tasks. `stdin`: the command's
+    reader took its input stream (`reads_stdin`)."""
     if path is None or not path.exists():
         return False
     if path.is_file() and not path.is_symlink() and not path.is_junction():
@@ -1380,7 +1386,7 @@ def output_replacement(
             if refused(previous) and not (task_state(previous) or held):
                 return True
     error = LocalResearchClientError("local_client.output_exists_choose_another_path")
-    error.next_commands = output_retry(line, _next_output(path), prefix=prefix)
+    error.next_commands = output_retry(line, _next_output(path), prefix=prefix, stdin=stdin)
     raise error
 
 
@@ -5391,7 +5397,9 @@ def run(
         if sum(getattr(args, field, None) == Path("-") for field in ("file", "from_response")) > 1:
             raise LocalResearchClientError("local_client.document_multiple_stdin_sources")
         output = getattr(args, "output", None)
-        replaced_output = output_replacement(output, line=getattr(args, "command_line", ()))
+        replaced_output = output_replacement(
+            output, line=getattr(args, "command_line", ()), stdin=reads_stdin(args)
+        )
         attach = (
             LocalResearchClient
             if (document.get("operation") or getattr(args, "operation", None))

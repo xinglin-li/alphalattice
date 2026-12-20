@@ -85,6 +85,7 @@ from alphalattice.interface.local_application.cli_contract import (
     offered_requests,
     operation_schema,
     outcome_of,
+    reads_stdin,
     refusal_words,
     shell,
     terminal_serve_command,
@@ -1791,7 +1792,9 @@ def _command_line(
             note_loaded(client.__name__)
 
             try:
-                client.output_replacement(args.output, line=args.command_line)
+                client.output_replacement(
+                    args.output, line=args.command_line, stdin=reads_stdin(args)
+                )
             except LocalResearchClientError as error:
                 return _refused(error, started, line=arguments)
         if getattr(args, "client_command", None) in WORKSPACE_FREE:
@@ -2072,7 +2075,9 @@ def _saved_answer(args: argparse.Namespace, started: float) -> int:
     note_loaded(client.__name__)
 
     try:
-        replace = client.output_replacement(args.output, line=args.command_line)
+        replace = client.output_replacement(
+            args.output, line=args.command_line, stdin=reads_stdin(args)
+        )
         body = client.saved_answer(
             args.saved_answer, section=args.section, list_sections=args.list_sections
         )

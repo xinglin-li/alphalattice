@@ -1642,6 +1642,14 @@ _CLIENT_REFUSALS: Final[tuple[tuple[str, ClientRefusal], ...]] = (
         ),
     ),
     (
+        "local_client.output_exists_choose_another_path",
+        ClientRefusal(
+            "INVALID_INPUT",
+            "CHOOSE_UNUSED_OUTPUT_PATH",
+            "local_client.output_exists_choose_another_path",
+        ),
+    ),
+    (
         "local_client.output_",
         ClientRefusal(
             "INVALID_INPUT",
@@ -1845,6 +1853,11 @@ def client_refusal(code: str) -> ClientRefusal:
     if code in {HOST_RESIDENT_INVALID, "observation.question_scope_invalid"}:
         words = refusal_words(code)
         return ClientRefusal("INVALID_INPUT", words["next_action"], words["detail"])
+    if code == "local_client.output_exists_choose_another_path" and _RETRY.get() != "runnable":
+        # Words only what the retry backs: a command without its stdin, or no command at all.
+        detail = "read.summary_output_for_stdin" if _RETRY.get() == "stdin" else None
+        family = client_refusal("local_client.output_")
+        return family if detail is None else family._replace(detail=detail)
     for prefix, refusal in _CLIENT_REFUSALS:
         # A prefix ends in `_`, `:` or `.`: a code's family, a code's subjects, an owner's codes.
         if code == prefix or (prefix.endswith(("_", ":", ".")) and code.startswith(prefix)):
@@ -2780,17 +2793,49 @@ def _relayed(confirmation: object, quoting: str) -> str:
     )
 
 
+_RETRY: ContextVar[Literal["runnable", "stdin", "none"]] = ContextVar("retry", default="runnable")
+"""What the retry `output_retry` built last in this context backs, which the output refusal
+raised with it words (`client_refusal`): a command run as given, one whose stdin it lacks, none."""
+
+
+_STDIN_DOCUMENTS = (
+    "file",
+    "primary_file",
+    "saved_answer",
+    "from_answer",
+    "from_response",
+    "choices",
+)
+
+
+def reads_stdin(args: object) -> bool:
+    """Whether the parsed command's reader takes its input stream: a document given as `-`, or
+    a field read from `@-` (`cli._value`); never an argument's text (`--file request=-` names a
+    file)."""
+    values = vars(args).values() if hasattr(args, "__dict__") else ()
+    return any(str(getattr(args, name, None)) == "-" for name in _STDIN_DOCUMENTS) or any(
+        value == "@-" for value in values
+    )
+
+
 def output_retry(
-    line: tuple[str, ...], path: Path, *, prefix: tuple[str, ...] | None = None
+    line: tuple[str, ...],
+    path: Path,
+    *,
+    prefix: tuple[str, ...] | None = None,
+    stdin: bool = False,
 ) -> list[str] | None:
-    """Keep the parsed command, replacing only its effective output option."""
+    """Keep the parsed command, replacing only its effective output option; `stdin` says its
+    reader took its input stream (`reads_stdin`), which the retry does not carry."""
     parts = list(line)
     end = parts.index("--") if "--" in parts else len(parts)
+    _RETRY.set("none")
     for index in range(end - 1, -1, -1):
         option, equal, _value = parts[index].partition("=")
         if len(option) > 2 and option.startswith("--") and "--output".startswith(option):
             parts[index : index + (1 if equal else 2)] = [f"--output={path}"]
             entry = command_prefix() if prefix is None else prefix
+            _RETRY.set("stdin" if stdin else "runnable")
             return [join([*entry, *parts], shell())]
     return None
 

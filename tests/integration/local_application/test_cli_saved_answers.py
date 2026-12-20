@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import argparse
+import io
 import json
 import shlex
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 from uuid import uuid4
 
@@ -381,7 +383,28 @@ def test_a_retry_replaces_only_a_saved_refusal(
         assert cli.main(arguments, serve=lambda _: 99) == 1
         refused = json.loads(capsys.readouterr().out)
         assert refused["failure_code"] == "local_client.output_exists_choose_another_path"
+        assert refused["detail"].startswith("The output cannot replace this file;")  # as measured
+        assert refused["detail"].endswith("as given: it already names an unused output path.")
         assert saved.read_text("utf-8") == held and len(fake_host.sent) == 2
+    # A save with no command line to retry (cli._saved: a restore's or an unbind's answer) names
+    # no path, so it reads the family's words, not the next_commands sentence.
+    failure = cli._saved(SimpleNamespace(output=saved), {"status": "OK"})["local_failure"]
+    assert failure["failure_code"] == "local_client.output_exists_choose_another_path"
+    assert failure["detail"].endswith("Choose an unused writable path.")
+    # A retry that reads stdin lacks its input stream, so it reads the stdin words instead.
+    monkeypatch.setattr("sys.stdin", io.TextIOWrapper(io.BytesIO(b'{"operation": "TASKS"}')))
+    piped = [*arguments[:2], "request", "--file", "-", "--output", str(saved)]
+    assert cli.main(piped, serve=lambda _: 99) == 1
+    stdin = json.loads(capsys.readouterr().out)
+    assert stdin["failure_code"] == "local_client.output_exists_choose_another_path"
+    assert stdin["detail"].startswith("Input read from stdin cannot be sent again")
+    assert shlex.split(stdin["next_commands"][0])[-3:-1] == ["--file", "-"]
+    # A file named `request=-` is a disk file, not the input stream: the measured words.
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "request=-").write_text('{"operation": "TASKS"}', "utf-8")
+    named = [*arguments[:2], "request", "--file", "request=-", "--output", str(saved)]
+    assert cli.main(named, serve=lambda _: 99) == 1
+    assert json.loads(capsys.readouterr().out)["detail"].endswith("an unused output path.")
     retry = shlex.split(refused["next_commands"][0])[1:]
     assert "--data-root" not in retry
     assert cli.main(retry, serve=lambda _: 99) == 0

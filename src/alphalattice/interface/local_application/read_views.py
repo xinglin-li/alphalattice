@@ -33,7 +33,9 @@ def emit_owner(
     view: str | None = getattr(args, "view", None)
     if output is not None and replace is None and output_error is None:
         try:
-            replace = client.output_replacement(output, line=line, prefix=())
+            replace = client.output_replacement(
+                output, line=line, prefix=(), stdin=contract.reads_stdin(args)
+            )
         except client.LocalResearchClientError as error:
             output_error, result = error, {}
     if output is not None and output_error is None:
