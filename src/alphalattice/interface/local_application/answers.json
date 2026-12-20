@@ -654,7 +654,7 @@
     "name": "delivery_gaps",
     "kind": "array",
     "required": true,
-    "meaning": "Each delivery whose linked review or Risk study needs an explicit selection, with its field."
+    "meaning": "Each delivery whose linked review or Risk study needs an explicit selection, with its field, and each delivery its owner could not export, as `DELIVERY_UNAVAILABLE` with the owner's refusal and its next step."
    },
    {
     "name": "html",
@@ -919,6 +919,12 @@
     "kind": "string",
     "required": false,
     "meaning": "The agent's declared outcome: `ACHIEVED`, `PARTLY_ACHIEVED` or `NOT_ACHIEVED`. Only with `COMPLETE`."
+   },
+   {
+    "name": "deliveries_unavailable",
+    "kind": "array",
+    "required": false,
+    "meaning": "Each delivery the completion's export could not read, as `DELIVERY_UNAVAILABLE` with the owner's refusal and its next step. Only with `COMPLETE`, and only when one is."
    }
   ]
  },

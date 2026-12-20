@@ -502,14 +502,32 @@ class GoalReferenceReadScope:
         request: PortfolioResearchOperationRequest,
         reader: Callable[[PortfolioResearchOperationRequest, str], dict[str, Any]],
         caller: str,
+        head: Mapping[str, Any] | None = None,
     ) -> dict[str, Any]:
-        """One owner read, answered once per request for the same exact document."""
+        """One owner read, answered once per request for the same exact document.
+
+        A read for a goal, by the identity of its head this request already holds, is sent as
+        that goal's, never as the goal the caller's request names or its Session holds: an open
+        goal counts it, and a closed goal's read names no goal and no Session, so it neither
+        refuses nor records under any.
+        """
         key = canonical_hash(dict(document))
         cached = self._responses.get(key)
         if cached is not None:
             self.owner_read_cache_hits += 1
             return cached
-        body = reader(request, caller)
+        sent = REQUEST_PROVENANCE.get()
+        token = REQUEST_PROVENANCE.set(
+            sent
+            if head is None or sent is None
+            else replace(sent, goal_id=head["goal_id"])
+            if head["state"] == "OPEN"
+            else replace(sent, goal_id=None, session=None)
+        )
+        try:
+            body = reader(request, caller)
+        finally:
+            REQUEST_PROVENANCE.reset(token)
         self._responses[key] = body
         self.owner_read_count += 1
         return body
@@ -2069,6 +2087,13 @@ class GoalApplication:
                 body = self.readback(sealed, caller, scope=scope, verified=checked, head=sealed)
                 result["report"] = self.export(sealed, body, caller, scope=scope)
                 result["closure_message_id"] = "goal.closure.complete"
+                # A delivery the export could not read is the answer's, not only its report's.
+                if unavailable := [
+                    gap
+                    for gap in result["report"]["delivery_gaps"]
+                    if gap["status"] == "DELIVERY_UNAVAILABLE"
+                ]:
+                    result["deliveries_unavailable"] = unavailable
             except Exception as error:
                 result["closure_message_id"] = "goal.closure.report_unavailable"
                 result["report_error"] = {
@@ -2757,6 +2782,9 @@ class GoalApplication:
         from alphalattice.interface.local_application.experiment_report import render_goal
 
         scope = scope or GoalReferenceReadScope()
+        # The goal's head as the readback holds it, once per export: the head completion just
+        # sealed, or the one a saved revision's readback resolved, whatever revision is exported.
+        head = body["head"]
         deliveries = []
         seals: set[str] = set()
         delivery_gaps = []
@@ -2816,11 +2844,25 @@ class GoalApplication:
                     request=delivery_request,
                     reader=self.read,
                     caller=caller,
+                    head=head,
                 )
-                if seal := exported.get("export_hash"):
-                    if seal in seals:
-                        continue
-                    seals.add(seal)
+                seal = exported.get("export_hash")
+                if not seal:  # unsealed is no delivery: its owner's refusal and way on
+                    delivery_gaps.append(
+                        {
+                            "status": "DELIVERY_UNAVAILABLE",
+                            "delivery": delivery,
+                            **{
+                                key: exported[key]
+                                for key in ("failure_code", "next_action", "next_requests")
+                                if key in exported
+                            },
+                        }
+                    )
+                    continue
+                if seal in seals:
+                    continue
+                seals.add(seal)
                 deliveries.append(exported)
         snapshot = {
             **body,
