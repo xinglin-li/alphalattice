@@ -135,6 +135,11 @@ def test_both_hosts_legs_give_every_native_gate_and_their_questions_join_the_log
 
     # On Windows the gate's own start and wait reach the real leg: a Codex leg keeps its first
     # use and names its Daily, which runs in a release folder, unmeasured; its sample is scored.
+    # The real leg is the private evaluation runner, which the public export does not carry.
+    pytest.importorskip(
+        "scripts.agent_eval.runners.native_leg",
+        reason="the private native leg runner is not exported",
+    )
     monkeypatch.undo()
     driven = tmp_path / "driven.py"
     driven.write_text(DRIVEN.format(root=str(gates.ROOT), exports=str(tmp_path / "exports")))
