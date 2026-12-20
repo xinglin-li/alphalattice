@@ -3516,7 +3516,8 @@
       "description": "The install smoke reports the original doctor response when a required readiness field is absent.",
       "owner": "alphalattice.interface.local_application",
       "layer": "unit",
-      "seconds": 1
+      "seconds": 1,
+      "retired": "2026-12-19: the install smoke returns to the 0.2.15 candidate's form; the doctor-report change waits for 0.2.16 with its macOS proof"
     },
     "local_application.installed_launcher_with_retrieval_needs_no_setup": {
       "description": "An installed launcher given the release's runtime requirements finds the retrieval runtime where it runs, so first use offers no setup and nothing is built.",
