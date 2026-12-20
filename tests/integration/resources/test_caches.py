@@ -59,6 +59,9 @@ _MODULE_STATE = {
     "src/alphalattice/interface/local_application/native_usage.py::_PROCESS_HOSTS": (
         "the process's installed native host profile reader"
     ),
+    "src/alphalattice/control/product_host/composition/application_session.py::_KEPT_WIDTHS": (
+        "each running Task's admitted kept-worker width, removed at its release"
+    ),
     "src/alphalattice/control/workspace_runtime/database.py::_IDLE": "instances kept idle",
     "src/alphalattice/control/workspace_runtime/database.py::_CLOSING": "closes in flight",
     "src/alphalattice/control/workspace_runtime/database.py::_HANDOFFS": "handed-off opens",

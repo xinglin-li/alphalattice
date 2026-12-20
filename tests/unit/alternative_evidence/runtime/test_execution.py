@@ -537,6 +537,38 @@ def test_a_task_whose_estimate_does_not_fit_waits_for_a_release(
     assert waits == [None if together else held_for]
 
 
+@pytest.mark.proves("alternative_evidence.task_leases_reserve_the_host_tree_budget")
+def test_a_waiter_reserves_from_the_tree_its_grant_reads(monkeypatch) -> None:
+    """A Task's reservation is taken from the reading its grant decides on, never one taken
+    before its wait: the held bytes that rise while it waits narrow what it reserves."""
+    from alphalattice.evidence.alternative_evidence.runtime.execution import TaskCpuLeases
+
+    budget, quiet = _quiet_host()
+    leases, held = TaskCpuLeases(), [4]
+    leases.bind_tree_budget(lambda: (held[0], 10))
+    begun = _waits(monkeypatch, leases)
+    seen: list[tuple[object, int]] = []
+
+    def room(reading, cores: int) -> int:  # what is left under 8 of the 10 bytes
+        seen.append((reading, cores))
+        return max(0, 8 - reading[0])
+
+    def join() -> None:
+        with leases.lease(UUID(int=2), 6, 2, policy=(budget, quiet), reserve=room):
+            seen.append(("granted", 0))
+
+    run = Thread(target=join, name="second")
+    with leases.lease(UUID(int=1), 6, 2, policy=(budget, quiet), reserve=3):
+        assert begun.get(timeout=5) == "MainThread"
+        run.start()
+        assert begun.get(timeout=5) == "second"
+        held[0] = 6  # the tree grows while the second waits
+    run.join(5)
+    assert not run.is_alive()
+    assert seen[0][0] == (4, 10) and seen[-2][0] == (6, 10) and seen[-1] == ("granted", 0)
+    assert leases.memory_wait(UUID(int=2)) is None  # released with its lease
+
+
 @pytest.mark.proves("alternative_evidence.the_dailys_task_waits_at_most_one_stage_for_cores")
 def test_a_waiter_that_must_run_alone_waits_for_a_parked_task_to_end(monkeypatch) -> None:
     """A Task parked behind the Daily's Task still counts as running: a later waiter refused

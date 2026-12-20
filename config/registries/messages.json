@@ -369,6 +369,24 @@
         "zh-CN": "Host 达到内存上限并被终止，正在运行的工作也已停止，未记录的内容没有保留。Host 重新启动后，该任务会以此代码标记为停止。再次发送工作前，请先查看该任务。"
       }
     },
+    "spawn.kept_workers_unfittable": {
+      "owner": "alphalattice.control.product_host",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "The Host holds too much memory to start this study's workers within its budget, so none were started. Let the running Tasks finish, then run the study again.",
+        "zh-CN": "Host 占用的内存过多，无法在预算内启动此研究的工作进程，因此没有启动任何工作进程。请等正在运行的任务结束后，再重新运行此研究。"
+      }
+    },
+    "spawn.kept_workers_unread": {
+      "owner": "alphalattice.control.product_host",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "The Host's memory could not be read in full before this study's workers started, so none were started. Run the study again; the Host log names what could not be read.",
+        "zh-CN": "启动此研究的工作进程之前，未能完整读取 Host 的内存占用，因此没有启动任何工作进程。请重新运行此研究；Host 日志中记录了未能读取的内容。"
+      }
+    },
     "spawn.tree_memory_limit.recovery": {
       "owner": "alphalattice.interface.local_application",
       "kind": "MESSAGE",
