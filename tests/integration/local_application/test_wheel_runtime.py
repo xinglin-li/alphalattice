@@ -1979,15 +1979,18 @@ version = "1.30.0"
         'hf-xet; extra == "files"' if case.startswith("override-through-") else "hf-xet"
     )
     calls = []
-    folder = tmp_path / "fresh"
+    folder = tmp_path / ("long-output-" + "x" * 83) / "fresh"
+    scratch = []
 
     def installed(command, cwd, **kwargs):
         calls.append(command)
-        assert cwd == folder
         if command[0] == "uv":
             assert command[:5] == ["uv", "tool", "install", "--no-config", "--default-index"]
             assert command[5] == "https://pypi.org/simple" and wheel.as_uri() in command
-            assert kwargs["env"]["UV_TOOL_DIR"] == str(folder / "tools")
+            scratch.append(cwd)
+            assert cwd.is_dir() and not cwd.is_relative_to(folder.parent)
+            assert kwargs["env"]["UV_TOOL_DIR"] == str(cwd / "u")
+            assert kwargs["env"]["UV_TOOL_BIN_DIR"] == str(cwd / "b")
             assert command[-6:] == [
                 "--with-requirements",
                 (assets / "alphalattice-runtime-requirements.txt").as_uri(),
@@ -1997,7 +2000,8 @@ version = "1.30.0"
                 (assets / "alphalattice-runtime-overrides.txt").as_uri(),
             ]
             return None
-        assert command[0] == str(folder / "tools/alphalattice/Scripts/python.exe")
+        assert cwd == scratch[0]
+        assert command[0] == str(cwd / "u/alphalattice/Scripts/python.exe")
         return SimpleNamespace(
             stdout=json.dumps(
                 [
@@ -2034,6 +2038,7 @@ version = "1.30.0"
         "unverified-platform",
     }
     assert len(calls) == (0 if case in pre_install else 2)
+    assert all(not root.exists() for root in scratch)
 
 
 @pytest.mark.proves("local_application.release_build_records_one_wheel")

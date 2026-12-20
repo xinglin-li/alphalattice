@@ -3512,6 +3512,12 @@
       "seconds": 2,
       "lower_layer": "Dispatch words its refusal from the refusal registry file, which the unit layer refuses to read."
     },
+    "local_application.install_smoke_preserves_doctor_report": {
+      "description": "The install smoke reports the original doctor response when a required readiness field is absent.",
+      "owner": "alphalattice.interface.local_application",
+      "layer": "unit",
+      "seconds": 1
+    },
     "local_application.installed_launcher_with_retrieval_needs_no_setup": {
       "description": "An installed launcher given the release's runtime requirements finds the retrieval runtime where it runs, so first use offers no setup and nothing is built.",
       "owner": "alphalattice.interface.local_application",
