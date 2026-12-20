@@ -1440,13 +1440,13 @@ class WorkspacePreparationApplication:
                 retry_plan = self._of(task)
                 if retry_plan.existing_inputs is None:
                     self._sources_allowed()
-                task = registry.mark_recovery_required(
+                reopened = registry.mark_recovery_required(
                     task_id=task.task_id,
                     failure_code=task.failure_code or "workspace_preparation.retry_due",
                     observed_at=self.clock(),
                     allow_blocked=task.lifecycle is TaskLifecycle.BLOCKED,
                 )
-                return CommandAdmission(task.task_id, task.lifecycle.value)
+                return CommandAdmission.reopened(task, reopened)
             plan = self._planned(plan_hash)
             if plan is None:
                 raise ValueError("workspace_preparation.preview_required")

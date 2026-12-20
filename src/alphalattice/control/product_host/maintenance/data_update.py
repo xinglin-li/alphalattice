@@ -1948,13 +1948,13 @@ class WorkspaceDataUpdateApplication:
         ):
             supplemented = self._supplemented(plan)
             if supplemented is not None:
-                task = self.resume_stopped(*supplemented)
-                return CommandAdmission(task_id=task.task_id, lifecycle=task.lifecycle.value)
+                return CommandAdmission.reopened(
+                    supplemented[0], self.resume_stopped(*supplemented)
+                )
         if plan.change is not None and existing is None:
             raise ValueError("workspace_data_update.human_confirmation_required")
         if existing is not None:
-            existing = self.resume_stopped(existing, plan)
-            return CommandAdmission(task_id=existing.task_id, lifecycle=existing.lifecycle.value)
+            return CommandAdmission.reopened(existing, self.resume_stopped(existing, plan))
         if (
             read_workspace_inputs(
                 self.session.workspace, plan.binding, allow_transition=plan.change is not None

@@ -526,6 +526,8 @@ class DecisionAdvancementApplication:
         self.calibration.additional_input = self._completed_input
         data.cycle_owner = self._cycle_owner
         self._waiting: dict[str, tuple[UUID, str, datetime]] = {}
+        # A stopped Task `resuming` confirmed on its own move, by plan: its id and version.
+        self._confirmed: dict[str, tuple[UUID, str]] = {}
         # Each running Task's Feature steps as its current execution verified them, carried to
         # that execution's later stages in this process (task_control.carried).
         self._verified: dict[UUID, tuple[UUID, _VerifiedFeatures]] = {}
@@ -1040,10 +1042,20 @@ class DecisionAdvancementApplication:
         envelope, goal, workflow = task_contract(plan)
         registry = self.session.task_control_registry
         duplicate = registry.duplicate_admission(input_envelope=envelope, plan=workflow)
+        confirmed = self._confirmed.pop(plan.content_hash, None)
         if duplicate is not None and duplicate.record.lifecycle is not TaskLifecycle.DEFERRED:
             active = duplicate.record
+            # The stopped Task `resuming` confirmed, at the version it confirmed: resumed as that
+            # Task's confirmed recovery. Any other stopped Task waits for its own recovery.
+            resumes = active.lifecycle is TaskLifecycle.RECOVERY_REQUIRED and confirmed == (
+                active.task_id,
+                active.record_hash,
+            )
             return CommandAdmission(
-                active.task_id, active.lifecycle.value, joined=duplicate.duplicate_active
+                active.task_id,
+                active.lifecycle.value,
+                joined=duplicate.duplicate_active,
+                expected_task_hash=active.record_hash if resumes else None,
             )
         retained = (
             duplicate.record
@@ -1061,12 +1073,13 @@ class DecisionAdvancementApplication:
         )
         if retained is not None:
             # Its data stage's stop a rerun resumes reopens it, as the data update's own does.
+            found = retained
             try:
                 retained = self.data.resume_stopped(retained, plan.data_plan)
             except ValueError as error:
                 if str(error) != retained.failure_code:
                     raise
-            return CommandAdmission(retained.task_id, retained.lifecycle.value)
+            return CommandAdmission.reopened(found, retained)
         self._fresh(plan)
         if (
             read_workspace_inputs(self.session.workspace, plan.data_plan.binding)
@@ -1089,6 +1102,7 @@ class DecisionAdvancementApplication:
         refused.
         """
         self._waiting.pop(identity, None)
+        self._confirmed.pop(identity, None)
         plan = self.prepare(identity)
         stopped = self._stopped(task_contract(plan)[0])
         if stopped is None:
@@ -1106,6 +1120,7 @@ class DecisionAdvancementApplication:
             self._waiting[plan.content_hash] = (stopped.task_id, stopped.record_hash, retry)
         else:
             self.index.commit(_OWN_MOVES, plan.content_hash, record)
+            self._confirmed[plan.content_hash] = (stopped.task_id, stopped.record_hash)
         return plan
 
     def _input(self, plan: DecisionAdvancementPlan) -> str:

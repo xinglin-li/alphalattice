@@ -154,10 +154,12 @@ def execute(
                     DecisionAdvancementCommand(operations.research_updates, plan)
                 )
                 if sent.disposition == "JOINED":
+                    way_on = sent.answer().get("next_requests")  # a stopped Task's recovery
                     return {
                         "status": "REUSED_IN_FLIGHT",
                         "task_id": str(sent.task_id),
                         "lifecycle": sent.lifecycle,
+                        **({} if way_on is None else {"next_requests": way_on}),
                     }
                 return operations._run_answer(sent, plan.data_plan)
             except (ValueError, KeyError, FileNotFoundError) as error:
