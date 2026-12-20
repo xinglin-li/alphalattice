@@ -15,6 +15,7 @@
 "road.briefs_holder_ended": {"owner": "product_host", "category": "FAILED_PRECONDITION", "classification_note": "The road that briefed a date's carried book findings is no longer open; the person decides whether the update's review starts again."},
 "goal.first_use_committee_pending": {"owner": "product_host", "category": "FAILED_PRECONDITION", "classification_note": "The first-use committee must close before the Goal can seal."},
 "goal.first_use_review_pending": {"owner": "product_host", "category": "FAILED_PRECONDITION", "classification_note": "The first-use goal requires its recorded review road to publish."},
+"evidence_cro.review_needs_its_road": {"owner": "product_host", "category": "FAILED_PRECONDITION", "classification_note": "An update's review publishes only through its review road. Start the road from the offered review request."},
 "road.update_held": {"owner": "product_host", "category": "FAILED_PRECONDITION", "classification_note": "An open road holds this update. Continue from its offered run."},
 "road.folder_outside_workspace": {"owner": "product_host", "category": "INVALID_ARGUMENT", "classification_note": "A road folder lies outside the workspace the road reviews; name one inside it."},
 "road.step_stopped": {"owner": "product_host", "category": "FAILED_PRECONDITION", "classification_note": "A step's request stopped without a code; read the step's answer and run the road again."},

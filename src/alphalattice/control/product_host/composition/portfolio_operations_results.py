@@ -675,7 +675,7 @@ class PortfolioOperationsResults(_PortfolioOperationsCore):
         )
 
         book = self.review.default_selector(selector) or book_evidence.BookSelector()
-        selection = self.review.select_evidence(
+        selection, sealed = self.review.select_evidence(
             selector=book,
             analysis_publication_hash=analysis_publication_hash,
             chosen_by=chosen_by,
@@ -690,7 +690,12 @@ class PortfolioOperationsResults(_PortfolioOperationsCore):
             # The book the choice was recorded for, and its review read against it.
             "review_selector": book.request_fields(),
             "next_requests": {
-                **review_requests(book.request_fields()),
+                **review_requests(
+                    book.request_fields(),
+                    None
+                    if sealed.update_subject is None
+                    else sealed.update_subject.strategy_package_id,
+                ),
                 # This choice already names an admitted analysis. Its exact
                 # dossier stays readable independently of further source work.
                 "dossier": {"operation": "CRO_REVIEW_DOSSIER", **book.request_fields()},

@@ -208,7 +208,9 @@ class HistoryEntry:
 
             value["book"] = {k: v for k, v in value["book"].items() if v is not None}
             assert self.book is not None
-            value["book_summary"] = EvidenceCroProjector.book_summary(self.book)
+            value["book_summary"] = EvidenceCroProjector.book_summary(
+                self.book, self.strategy_package_id
+            )
         value["next_requests"] = self.requests()
         return value
 
@@ -231,7 +233,7 @@ class HistoryEntry:
             )
 
             fields = self.book.request_fields()
-            offered.update(review_requests(fields))
+            offered.update(review_requests(fields, self.strategy_package_id))
             if self.review_publication_hash is not None:
                 offered["export"] = {
                     "operation": "EVIDENCE_CRO_EXPORT",

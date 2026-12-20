@@ -1155,6 +1155,9 @@ class EvidenceReviewApplication:
     install_delegation: Callable[[str, str], str | None] = lambda _setup, _caller: None
     """The delegation an offered install's setup is admitted under now for this caller, by the
     install's own admission (its owner supplies it); None where that install would be refused."""
+    update_held: Callable[[str], bool] = lambda _task: False
+    """Whether an open review road holds this update Task now, read fresh from the Host's road
+    ledger (its owner supplies it); unsupplied, no road holds one, so its review is refused."""
     _unit_obligation_cache: dict[
         tuple[str, datetime],
         dict[tuple[str, ...], tuple[str, AlternativeEvidenceResearchObligation]],
@@ -1634,13 +1637,14 @@ class EvidenceReviewApplication:
         selector: BookSelector,
         analysis_publication_hash: str,
         chosen_by: str = "HUMAN",
-    ) -> AdmittedEvidenceSelection:
+    ) -> tuple[AdmittedEvidenceSelection, SealedBook]:
         """Record which analysis this book's review is to be read against.
 
         Refuses anything that could not produce a truthful review: a publication
         this scope's question does not match, or one that is no longer current.
         The record is appended, never overwritten, so the previous answer and
-        both publications remain readable.
+        both publications remain readable. Returns the record and the verified book
+        it was recorded for, whose subject names the strategy a date's review road runs.
         """
 
         resolved = self.resolve_book(selector)
@@ -1666,7 +1670,7 @@ class EvidenceReviewApplication:
             chosen_by=chosen_by,
         )
         self.artifacts.publish(SELECTIONS_CATEGORY, selection.selection_hash, selection)
-        return selection
+        return selection, resolved.book
 
     def _select_unit_evidence(
         self, resolved: ResolvedBookScope
@@ -3088,7 +3092,36 @@ class EvidenceReviewApplication:
         carried = self._carry_forward(dossier, dispatcher=dispatcher)
         if carried is not None:
             return carried
+        if (outside := self.road_refusal(dossier)) is not None:
+            return outside
         return self._submit_review(dossier, reviewer, dispatcher)
+
+    def road_refusal(self, dossier: PortfolioReviewDossier) -> ReviewOutcome | None:
+        """An update's review publishes only while an open review road holds the update.
+
+        The road ledger is read fresh: with no road on the update, or after its road ended, the
+        review is refused by name before anything is written, its one next step the road's start
+        on the update. A study book, a carried-forward review and a road's own work pass.
+        """
+        subject = dossier.update_subject
+        if subject is None:
+            return None
+        from .research_experiment_plan import review_road_start  # lazy: the offers' owner
+
+        task = str(subject.update_task_id)
+        if self.update_held(task):
+            return None
+        code = "evidence_cro.review_needs_its_road"
+        return ReviewOutcome(
+            disposition="REFUSED_REVIEW_NEEDS_ITS_ROAD",
+            failure_code=code,
+            detail=str(refusal_words(code)["detail"]),
+            # The road's start nests its inputs one level, as every ROAD_RUN request does.
+            next_requests=cast(
+                "dict[str, dict[str, str]]",
+                {"review": review_road_start(task, subject.strategy_package_id)},
+            ),
+        )
 
     def _carry_forward(
         self, dossier: PortfolioReviewDossier, *, dispatcher: LocalBackgroundDispatcher
@@ -3721,6 +3754,9 @@ class EvidenceReviewApplication:
             "schema_hash": schema_hash,
         }
         with self._answer_turn(binding):
+            # Under the answer's turn, before its first write: outside the update's road, none.
+            if (outside := self.road_refusal(dossier)) is not None:
+                return outside
             record = self._next_answer(
                 binding,
                 answer,
@@ -4905,6 +4941,7 @@ class EvidenceReviewApplication:
                 verify_update_subject=self._verify_update_subject,
                 verify_experiment_subject=self._verify_experiment_subject,
                 verify_external_review_context=self._verify_external_review_context,
+                update_held=lambda task: self.update_held(task),
             ),
         )
 

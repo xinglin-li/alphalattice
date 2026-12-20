@@ -584,6 +584,11 @@ class _PortfolioOperationsCore:
                 self._review.close_source()
                 self._review = None
 
+    def _update_held(self, task: str) -> bool:
+        """Whether an open review road holds this update Task, read fresh from the road ledger."""
+        road = self.roads.ledger.update_road(task)
+        return road is not None and road.ended is None
+
     def _configure_review(self, review: EvidenceReviewApplication) -> None:
         review.read_experiment = lambda task_id, session: self.experiments.readback(
             task_id, session
@@ -592,6 +597,7 @@ class _PortfolioOperationsCore:
             REQUEST_PROVENANCE.get(), caller
         )
         review.install_delegation = self._install_delegation
+        review.update_held = self._update_held
         if self.application is not None:
             review.read_update = self._read_review_update
             review.installed_packages = self.application.resolver.installed_packages

@@ -272,6 +272,14 @@
       "owner": "alphalattice.control.product_host", "kind": "MESSAGE", "arguments": [],
       "words": {"en": "Complete first use after its review road publishes the review. If this answer offers a road, continue it first.", "zh-CN": "请在初次使用的审查路线发布审查结果后完成目标。如果答复提供了路线，请先继续该路线。"}
     },
+    "evidence_cro.review_needs_its_road.label": {
+      "owner": "alphalattice.control.product_host", "kind": "MESSAGE", "arguments": [],
+      "words": {"en": "Not reviewed: no open review road holds this date's update; start its review road.", "zh-CN": "未审查：目前没有尚未结束的审查路线持有此日期的更新；请启动它的审查路线。"}
+    },
+    "evidence_cro.review_needs_its_road": {
+      "owner": "alphalattice.control.product_host", "kind": "MESSAGE", "arguments": [],
+      "words": {"en": "An update's positions are reviewed only through the review road, and no open road holds this update, so nothing was written. Start the road on this update with the offered review request, naming a new folder for its bundles.", "zh-CN": "更新的持仓只能通过审查路线审查，而目前没有尚未结束的路线持有此更新，因此没有写入任何内容。请使用答复中提供的审查请求在此更新上启动路线，并为其资料包指定一个新文件夹。"}
+    },
     "road.update_held": {
       "owner": "alphalattice.control.product_host", "kind": "MESSAGE", "arguments": [],
       "words": {"en": "An open review road holds this update. Continue from its offered run request.", "zh-CN": "此更新已有一条尚未结束的审查路线。请使用答复中提供的路线运行请求继续。"}

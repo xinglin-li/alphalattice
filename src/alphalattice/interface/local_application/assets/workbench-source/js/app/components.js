@@ -1784,6 +1784,7 @@ function pctText(s, threshold = null) {
 const CODE_WORDS = {
   'alternative_evidence.scoped_refresh': 'Refresh Evidence',
   'REFUSED_SOURCE_CONSENT_REQUIRED': 'Set the SEC source consent',
+  'REFUSED_REVIEW_NEEDS_ITS_ROAD': 'evidence_cro.review_needs_its_road.label', // an update's review goes only through its road
   'evidence_review.retrieval_environment_not_loaded': 'Retrieval environment not loaded',
   "risk_research.installed_risk_surface_absent": "Installed risk surface not available",
   "risk_research.date_risk_unavailable": "Risk for this date not available",

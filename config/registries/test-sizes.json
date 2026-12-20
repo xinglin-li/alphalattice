@@ -1772,6 +1772,13 @@
       "admitted": "2026-12-19: Reads the prepared readiness workspace, 120 listings over the sufficient set's standard, larger than the optimal development set, so the nightly runs it and no merge stage does."
     },
     {
+      "pattern": "tests/integration/portfolio_strategy_lab/test_updated_recommendation_review.py::test_updated_book_uses_exact_source_not_the_default_result*",
+      "owner": "tests.alternative_evidence_desk",
+      "reason": "One test of 190 statements proves an update book's exact-source review end to end on a real Host: 17.6 s for setup and call when run alone on Windows, 30 to 39 s under the commit stage's ten workers, past the 30 s Medium bound, so the nightly runs it until it is split by behaviour.",
+      "size_contract": "nightly_only",
+      "admitted": "2026-12-20: measured 30.47 s and 38.86 s under ten workers against 17.6 s alone at its base; returns to Medium when split under 30 s"
+    },
+    {
       "pattern": "tests/integration/task_control/test_tasks_at_once.py::test_preparation_tasks_release_market_selection_tables",
       "owner": "tests.workspace_task_runner",
       "reason": "Runs each real preparation Task twice in one Host using the 120-listing offline readiness shape, preserving its installed Factor and training history floors.",
@@ -2473,6 +2480,11 @@
       "budget": "large:tests/integration/product_host/test_committee.py::test_the_alpha_strength_reads_a_sealed_study_by_its_books_own_task_and_program*",
       "value": 900,
       "admitted": "2026-12-16: registered nightly-only beside the other sampled-study cases, as the sealed case must resolve a real Alpha study's Task through a live Host; it took 215.5 s at the commit stage and 102 s solo, and as a Large test it is killed only as hung, at 900 s."
+    },
+    {
+      "budget": "large:tests/integration/portfolio_strategy_lab/test_updated_recommendation_review.py::test_updated_book_uses_exact_source_not_the_default_result*",
+      "value": 900,
+      "admitted": "2026-12-20: registered nightly-only at its measured size, 30.47 s and 38.86 s under the commit stage's ten workers against 17.6 s alone at its base; as a Large test it is killed only as hung, at 900 s, until it is split by behaviour."
     }
   ],
   "note": "Pytest-timeout enforces setup, call and teardown together at a size's hang guard (limits: Bazel's small 60, medium 300 and large 900 s), which kills a test only as hung; a size's speed is its admission limit, judged solo and reported, never a kill under load. Large declarations form a shrink-only list. Every test budget (a size limit, an admission limit, the growth floor, a Large timeout) only falls; a raised or added one carries a budget_admissions row with its value and a dated decision. Resource confinement is a separate boundary.",

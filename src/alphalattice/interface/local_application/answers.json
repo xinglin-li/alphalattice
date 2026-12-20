@@ -8541,7 +8541,7 @@
     "name": "disposition",
     "kind": "string",
     "required": false,
-    "meaning": "What the Host did with the answer: `ADMITTED` (published as a Task), `REUSED_EXACT` (already published), `EVIDENCE_REFRESH_IN_PROGRESS` or a `REFUSED_` code; absent on a correction."
+    "meaning": "What the Host did with the answer: `ADMITTED` (published as a Task), `REUSED_EXACT` (already published), `EVIDENCE_REFRESH_IN_PROGRESS` or a `REFUSED_` code; absent on a correction. A date's review outside an open review road is `REFUSED_REVIEW_NEEDS_ITS_ROAD`, with `failure_code` `evidence_cro.review_needs_its_road` and `next_requests.review` the road's start."
    },
    {
     "name": "detail",
@@ -8583,7 +8583,7 @@
     "name": "failure_code",
     "kind": "string",
     "required": false,
-    "meaning": "Why the answer was returned, as a code: `chief_risk_officer.answer_problems`; on a correction only."
+    "meaning": "Why the answer was returned, as a code: `chief_risk_officer.answer_problems` on a correction, or `evidence_cro.review_needs_its_road` when no open review road holds the date's update."
    },
    {
     "name": "next_action",
@@ -8627,7 +8627,7 @@
     "name": "next_requests",
     "kind": "object",
     "required": true,
-    "meaning": "The request that submits the answer: `submit`, the bundle directory bound and `agent_answer` left to fill. A split Analyst unit offers `submit_part_01` and the remaining parts by number. A carried-forward review offers `task` and `book` instead."
+    "meaning": "The request that submits the answer: `submit`, the bundle directory bound and `agent_answer` left to fill. A split Analyst unit offers `submit_part_01` and the remaining parts by number. A carried-forward review offers `task` and `book` instead. A CRO bundle on a date's positions no open review road holds is refused (`evidence_cro.review_needs_its_road`) and offers `review`, the road's start."
    },
    {
     "name": "status",
@@ -10347,7 +10347,7 @@
     "name": "next_requests",
     "kind": "object",
     "required": false,
-    "meaning": "With a publication held by an open review road, `review` offers only that road's `ROAD_RUN` request. An unheld publication offers `review` and `evidence_preview` for its Evidence state and preparation. For a Task stopped where its plan's rerun resumes it, or deferred, `resume`, that rerun, a deferred one's once `retry_after_at` has passed. After the review is published, the agent's read can offer the date's `committee`, its `committee_report` once the floor has closed, or the open goal's `goal` read when it ends the date's road."
+    "meaning": "With a publication held by an open review road, `review` offers only that road's `ROAD_RUN` request. An unheld publication offers `review`, the review road's start on this update and its strategy (`strategy-book review --update <task> --package <package> --dir <dir>`, a new folder, the agent's one input), `evidence_state` for its Evidence and CRO read, and `evidence_preview` for its preparation. For a Task stopped where its plan's rerun resumes it, or deferred, `resume`, that rerun, a deferred one's once `retry_after_at` has passed. After the review is published, the agent's read can offer the date's `committee`, its `committee_report` once the floor has closed, or the open goal's `goal` read when it ends the date's road."
    },
    {
     "name": "review_standing",

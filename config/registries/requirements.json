@@ -5070,6 +5070,13 @@
       "seconds": 1,
       "lower_layer": "It reads the scrub cycle's own thread priority in the trust table holder, whose cases run the real file facts."
     },
+    "product_host.an_update_review_publishes_only_through_its_road": {
+      "description": "If a date's review could publish outside its review road, an update run by hand and offered the bare review would publish it with no Analyst coverage and no committee; every offer of it names the road's start.",
+      "owner": "alphalattice.control.product_host",
+      "layer": "integration",
+      "seconds": 5,
+      "lower_layer": "It needs the Host's road ledger on a real log and the update's sealed readback together, which no unit holds."
+    },
     "product_host.analyst_reads_stand_for_the_workspace": {
       "description": "An Analyst-read answer to a question that said it stands covers a later review within its limits; past a limit it asks once, an older answer covers only its own review.",
       "owner": "alphalattice.control.product_host",

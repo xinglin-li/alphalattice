@@ -3421,3 +3421,235 @@ def test_a_road_records_its_folders_inside_its_workspace_and_reads_them_where_it
     folders = {Path(b["bundle_directory"]) for b in answer["checkpoint"]["analyst_bundles"]}
     assert folders and all(f.is_relative_to(tmp_path / "ws" / "review") for f in folders), folders
     assert not (tmp_path / "old-place").exists()
+
+
+_UPDATE: Final = str(UUID(int=11))
+
+
+@pytest.mark.proves("product_host.an_update_review_publishes_only_through_its_road")
+@pytest.mark.parametrize(
+    "row",
+    [
+        pytest.param("update-run-by-hand-offers-the-road", id="update-run-by-hand-offers-the-road"),
+        pytest.param("road-held-keeps-its-holding-road", id="road-held-keeps-its-holding-road"),
+        pytest.param("bare-route-refuses-with-the-road", id="bare-route-refuses-with-the-road"),
+        pytest.param(
+            "ended-road-refuses-a-cro-only-review", id="ended-road-refuses-a-cro-only-review"
+        ),
+        pytest.param("road-publishes", id="road-publishes"),
+        pytest.param(
+            "published-review-replays-without-its-road",
+            id="published-review-replays-without-its-road",
+        ),
+        pytest.param("carried-forward-review-reopens", id="carried-forward-review-reopens"),
+        pytest.param("study-book-unchanged", id="study-book-unchanged"),
+    ],
+)
+def test_an_updates_review_is_offered_and_published_only_through_its_road(
+    tmp_path: Path, row: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Replay the offer and the publication of a date's review against the road ledger, through
+    the review owner's admission and through the CRO Task's own stages, which a recovered Task
+    resumes without that admission."""
+    from alphalattice.control.product_host.composition.evidence_review_application import (
+        EvidenceReviewApplication,
+        ReviewOutcome,
+    )
+    from alphalattice.control.product_host.composition.evidence_road import EVIDENCE_REVIEW
+    from alphalattice.control.product_host.composition.portfolio_research_operations import (
+        PortfolioResearchOperations,
+    )
+    from alphalattice.control.product_host.composition.roads import RoadLedger
+    from alphalattice.control.product_host.publication.goals import GoalStore
+    from alphalattice.foundation.data_layer import create_data_root
+    from alphalattice.foundation.data_layer.log import HostLog
+    from alphalattice.oversight.chief_risk_officer.runtime import portfolio_review_task
+    from tests._support.committee_fixtures import committee_readback
+
+    readback = committee_readback(_UPDATE, _NOW)
+    package = str(readback["strategy_package_id"])
+    start = {
+        "operation": "ROAD_RUN",
+        "road": "evidence-review",
+        "road_inputs": {"update_task_id": _UPDATE, "strategy_package_id": package},
+    }
+    create_data_root(tmp_path / "road-log")
+    with HostLog.open(tmp_path / "road-log") as log:
+        ledger = RoadLedger("workspace", log=lambda: log)
+        if row in {
+            "road-held-keeps-its-holding-road",
+            "road-publishes",
+            "ended-road-refuses-a-cro-only-review",
+        }:
+            inputs = {"strategy_package_id": package, "update_task_id": _UPDATE}
+            road = ledger.approve(EVIDENCE_REVIEW, inputs, caller="HUMAN", wake=None, requester={})
+            if row == "ended-road-refuses-a-cro-only-review":
+                ledger.ended(road, "ENDED", {"status": "REVIEW_PUBLISHED"})
+        operations = SimpleNamespace(roads=SimpleNamespace(ledger=ledger))
+        review = SimpleNamespace(
+            update_held=lambda task: PortfolioResearchOperations._update_held(operations, task)
+        )
+        review.road_refusal = lambda dossier: EvidenceReviewApplication.road_refusal(
+            review, dossier
+        )
+        subject = SimpleNamespace(
+            update_task_id=UUID(_UPDATE),
+            strategy_package_id=package,
+            update_publication_hash="f" * 64,
+        )
+        dossier = SimpleNamespace(
+            update_subject=None if row == "study-book-unchanged" else subject,
+            dossier_hash="d" * 64,
+            book_authority="RESEARCH_UPDATE",
+            report_hash=None,
+            experiment_subject=None,
+            result_hash=None,
+            issuer_scope_hash="s" * 64,
+            analysis_publication_hash="a" * 64,
+        )
+        if row in {"update-run-by-hand-offers-the-road", "road-held-keeps-its-holding-road"}:
+            host = SimpleNamespace(
+                roads=SimpleNamespace(ledger=ledger),
+                review=None,
+                dispatcher=SimpleNamespace(clock=lambda: _NOW),
+                goals=SimpleNamespace(store=GoalStore(tmp_path, "workspace")),
+                _date_risk=lambda *_: {},
+            )
+            offered = PortfolioResearchOperations._positions(host, dict(readback), "HUMAN")
+            requests = offered["next_requests"]
+            if row == "road-held-keeps-its-holding-road":
+                assert requests == {"review": {"operation": "ROAD_RUN", "road_id": road}}
+            else:
+                selector = readback["review_selector"]
+                assert requests["review"] == start
+                assert requests["evidence_state"] == {"operation": "EVIDENCE_CRO", **selector}
+            return
+        if row == "carried-forward-review-reopens":
+            carried = ReviewOutcome("REVIEW_CARRIED_FORWARD", "Nothing the CRO read has changed.")
+            app = SimpleNamespace(
+                **vars(review),
+                _review_selector=lambda selector: selector,
+                model_authority_admitted=True,
+                review_actor=object(),
+                _resolve_review_dossier=lambda *_, **__: dossier,
+                _carry_forward=lambda *_, **__: carried,
+                _submit_review=lambda *_: pytest.fail("a carried review is never filed anew"),
+            )
+            assert (
+                EvidenceReviewApplication.review(app, dispatcher=None, selector=object()) is carried
+            )
+            return
+        if row == "study-book-unchanged":
+            from alphalattice.control.product_host.composition.research_experiment_plan import (
+                review_requests,
+            )
+
+            study = {"result_hash": "a" * 64}
+            assert review_requests(study, package)["review"] == {
+                "operation": "EVIDENCE_CRO",
+                **study,
+            }
+            assert review.road_refusal(dossier) is None
+            return
+        # Every write either owner would make is counted: the review filed by the owner's
+        # admission, the CRO Task's assessment and its publication.
+        writes: list[str] = []
+        published = ReviewOutcome("REVIEW_PUBLISHED", "Published through its road.")
+        app = SimpleNamespace(
+            **vars(review),
+            _review_selector=lambda selector: selector,
+            model_authority_admitted=True,
+            review_actor=object(),
+            _resolve_review_dossier=lambda *_, **__: dossier,
+            _carry_forward=lambda *_, **__: None,
+            _submit_review=lambda *_: writes.append("review") or published,
+        )
+        prior = None
+        if row == "published-review-replays-without-its-road":
+            publication = SimpleNamespace(
+                dossier_hash=dossier.dossier_hash,
+                decision_receipt_hash="r" * 64,
+                publication_hash="blake3:" + "a" * 64,
+                update_subject=None,
+            )
+            prior = SimpleNamespace(publication=publication)
+        adapter = SimpleNamespace(
+            resources=SimpleNamespace(
+                update_held=review.update_held,
+                actor=object(),
+                publications=SimpleNamespace(
+                    find_for_review_key=lambda _key: prior,
+                    publish=lambda **_: writes.append("publication"),
+                ),
+            ),
+            _dossier=lambda _task: dossier,
+            _verify_external_context=lambda *_: None,
+            _verify_subject=lambda _dossier: None,
+            _receipt=lambda _task: SimpleNamespace(
+                carried_forward=False, receipt_hash="r" * 64, decision_policy_hash="e" * 64
+            ),
+        )
+        adapter._require_its_road = lambda d, carried: (
+            portfolio_review_task.PortfolioReviewTaskAdapter._require_its_road(
+                adapter, d, carried=carried
+            )
+        )
+
+        # The publish stage's own compile and seal take a whole dossier; here they keep what they
+        # are given, so the row reaches the publication writer with the update it names.
+        monkeypatch.setattr(
+            portfolio_review_task,
+            "compile_portfolio_review_recommendation",
+            lambda **_: SimpleNamespace(recommendation_hash="c" * 64),
+        )
+        monkeypatch.setattr(
+            portfolio_review_task,
+            "seal_contract",
+            lambda _contract, _field, **fields: SimpleNamespace(
+                **fields, publication_hash="blake3:" + "b" * 64
+            ),
+        )
+        adapter.resources.clock = lambda: _NOW
+        adapter._execute = lambda **given: (
+            portfolio_review_task.PortfolioReviewTaskAdapter._execute(adapter, **given)
+        )
+        adapter.resources.publications.publish = lambda *, publication: writes.append(publication)
+        task = SimpleNamespace(input=SimpleNamespace(input_hash="k" * 64))
+        stage = SimpleNamespace(stage_id="publish_portfolio_review")
+
+        def resumed() -> object:
+            """The publish stage as Task Control runs it for a recovered Task."""
+            return portfolio_review_task.PortfolioReviewTaskAdapter.execute_stage(
+                adapter, task=task, execution=None, work_item=stage
+            )
+
+        if row == "published-review-replays-without-its-road":
+            # The review this Task already published replays exactly, with no road to hold it.
+            result = resumed()
+            assert result.evidence, result
+            assert result.evidence[0].content_hash == "blake3:" + "a" * 64, result
+            assert writes == []
+            return
+        outcome = EvidenceReviewApplication.review(app, dispatcher=None, selector=object())
+        if row == "road-publishes":
+            assert outcome is published and writes == ["review"]
+            result = resumed()
+            assert result.evidence, result
+            assert result.evidence[0].content_hash == "blake3:" + "b" * 64, result
+            filed = [write for write in writes if write != "review"]
+            assert len(filed) == 1 and filed[0].update_subject is subject, filed
+            return
+        assert outcome.failure_code == "evidence_cro.review_needs_its_road", outcome
+        assert outcome.disposition == "REFUSED_REVIEW_NEEDS_ITS_ROAD"
+        assert outcome.next_requests == {"review": start}
+        # A recovered CRO Task resumes its publication with no admission: Task Control records
+        # the named refusal, which reads in its own words with the road's start as its next step.
+        from alphalattice.control.product_host.composition.task_recovery import stop_detail
+        from alphalattice.interface.local_application.cli_contract import refusal_words
+
+        result = resumed()
+        assert result.failure_code == "evidence_cro.review_needs_its_road", result
+        words = refusal_words(result.failure_code)
+        assert words["next_action"] == "START_THE_REVIEW_ROAD"
+        assert stop_detail("CRO_REVIEW", result.failure_code, "TASK_CONTROL") == words["detail"]
+        assert writes == [], "nothing was filed, assessed or published"

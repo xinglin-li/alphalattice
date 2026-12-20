@@ -562,6 +562,8 @@ class EvidenceReviewBundles:
                         "book": {"operation": "EVIDENCE_CRO", **chosen.request_fields()},
                     },
                 )
+            if (outside := self.app.road_refusal(dossier)) is not None:
+                return outside
             subject = dossier.update_subject
             installed = None
             if subject:

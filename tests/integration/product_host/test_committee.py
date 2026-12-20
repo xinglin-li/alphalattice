@@ -1933,8 +1933,12 @@ def _assert_update_road_answer(
         result = host._positions(app, dict(readback), "HUMAN")["next_requests"]
         if road_state == "OPEN":
             assert result == {"review": run}
-        else:
-            assert result["review"] == {"operation": "EVIDENCE_CRO", **selector}
+        else:  # an unheld date is reviewed only through a new road on it
+            assert result["review"]["road_inputs"] == {
+                "update_task_id": selector["update_task_id"],
+                "strategy_package_id": readback["strategy_package_id"],
+            }
+            assert result["evidence_state"] == {"operation": "EVIDENCE_CRO", **selector}
             assert result["evidence_preview"] == {"operation": "EVIDENCE_PREVIEW", **selector}
         return
     if operation == "prepare":
