@@ -625,7 +625,12 @@ def _render(
             else set()
         )
         by_flag = {"--" + table["flags"][f]: f for f in allowed if f in table["flags"]}
-        lines.append(f"- `{COMMAND} {command.form}`: {command.does}")
+        prefix = (
+            f'{COMMAND} --workspace "<workspace>"'
+            if owner == "skill" and command is _WORKSPACE
+            else COMMAND
+        )
+        lines.append(f"- `{prefix} {command.form}`: {command.does}")
         named = [word for word in words if word.startswith("--")] + list(command.options)
         for flag in named:
             if flag not in flags[(noun, verb)]:

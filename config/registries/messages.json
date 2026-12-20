@@ -1766,8 +1766,8 @@
       "kind": "MESSAGE",
       "arguments": [],
       "words": {
-        "en": "Fill the remaining judgments and send this one request; its references are selected.",
-        "zh-CN": "填写余下的判断并发送这一条请求；引用已选好。"
+        "en": "Fill goal_submission.outcome with ACHIEVED, PARTLY_ACHIEVED or NOT_ACHIEVED. Write a nonempty summary. Set each criterion's answer to MET, NOT_MET or NOT_ASSESSED. For NOT_ASSESSED, give the reason in note. The references are already selected. Send the filled request once.",
+        "zh-CN": "将 goal_submission.outcome 填为 ACHIEVED、PARTLY_ACHIEVED 或 NOT_ACHIEVED，并填写非空的 summary。每项标准的 answer 可填 MET、NOT_MET 或 NOT_ASSESSED。填写 NOT_ASSESSED 时，在 note 中说明原因。引用已选好，填完后提交一次。"
       }
     },
     "host.closing": {

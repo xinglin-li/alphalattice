@@ -2269,6 +2269,7 @@ const CODE_WORDS = {
   RESEARCH_INPUT_PLAN: 'Input publication PLAN', RESEARCH_INPUT_CONFIRM: 'Input publication confirmed', WORKSPACE_PREPARE_PLAN: 'Preparation PLAN', WORKSPACE_PREPARE_CONFIRM: 'Preparation confirmed', DATA_UPDATE_PLAN: 'Data update PLAN', DATA_UPDATE_RUN: 'Data update RUN',
   CASE_SAVE: 'Research case saved', CANCEL: 'Cancel requested', RECOVER: 'Resume requested', PLAN: 'PLAN', RUN: 'RUN',
   RESEARCH_PREPARATION: 'Research preparation', DEVELOPMENT_REPLAY: 'Development replay', DISCOVERY_ONLY_SELECTED_OPERATIONS_REVALIDATE: 'Discovery only · selected operations re-validate',
+  AWAITING_PREPARATION: 'No maintained data yet',
   INITIALIZATION_REQUIRED: 'initialization required', FEATURE_BUILDING: 'Features being built', RESEARCH_READY: 'research-ready', MANIFEST_UPDATE_PENDING: 'membership transition pending', ONBOARDING_IN_PROGRESS: 'onboarding in progress',
   SOURCE_VERIFICATION_BLOCKED: 'source verification blocked', SOURCE_CHECK_REQUIRED: 'source check required', LOCAL_DATA_PRESENT: 'local data present · no research input',
   // a recorded fold's metrics: the words the Alpha tables use

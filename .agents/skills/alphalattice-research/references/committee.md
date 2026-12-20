@@ -10,6 +10,8 @@ A refused committee message answers `committee.message_refused:<RULE>` with the 
 message corrected under `next_requests.corrected`: send that as it stands. Otherwise fix the field
 the rule names and send again. A member's key is in its own bundle; the PM's is the open's `pm_key`.
 
+Before writing, read the floor with `committee show`. Check every `T<n>` alias in the message text against `agenda.aliases` and `agenda.raised`, including aliases used in a range.
+
 Messages name points (T1), holdings (H3), messages (M4) and facts (S2) by alias, and type no other
 digit. `--seen` takes a message's number: the answer's `seen`, so message M7 is `--seen 7`.
 

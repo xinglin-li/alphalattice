@@ -87,6 +87,10 @@ def test_each_role_card_becomes_one_subagent_with_its_sandbox_tools(materialize)
             assert "failure code" in body and "lead" in body
         assert (fields["model"], fields["effort"]) == ("haiku", "medium")
         assert body.strip().endswith(card["developer_instructions"].strip())
+        if name in {"alphalattice_alpha", "alphalattice_risk", "alphalattice_committee_cro"}:
+            words = "`committee_message.positions` as a JSON object keyed by agenda"
+            example = '`{"H3":"OBJECT","H5":"SUPPORT"}`'
+            assert words in card["developer_instructions"] and example in body, name
         role_file = f"`.alphalattice/user/cards/{name}.md`"
         method = body.rpartition("# Local method")[2]
         if name != "alphalattice_maintainer":
@@ -220,6 +224,43 @@ def test_the_skill_carries_every_command_its_paths_use(materialize):
     }
     assert used and used <= listed | persons, used - listed - persons
     assert not listed & persons, listed & persons
+
+    for owner in (".agents", ".claude"):
+        guides = ROOT / owner / "skills/alphalattice-research"
+        documents = {
+            name: (guides / name).read_text(encoding="utf-8")
+            for name in (
+                "SKILL.md",
+                "references/committee.md",
+                "references/research-lead.md",
+                "references/cro-handoff.md",
+            )
+        }
+        workspace_commands = re.findall(
+            r"`(alphalattice[^`]*workspace show)`", documents["SKILL.md"]
+        )
+        assert (
+            workspace_commands == ['alphalattice --workspace "<workspace>" workspace show'] * 3
+        ), owner
+        agenda = next(
+            (p for p in documents.pop("references/committee.md").split("\n\n") if "`T<n>`" in p), ""
+        )
+        assert all(
+            term in agenda
+            for term in (
+                "Before writing",
+                "`committee show`",
+                "`agenda.aliases`",
+                "`agenda.raised`",
+                "range",
+            )
+        ), owner
+        assert "agenda_points" not in agenda, owner
+        for name, daily in documents.items():
+            assert re.search(
+                r"declines the Daily committee,[^.]*without offering to convene", daily
+            ), (owner, name)
+            assert "mention the committee offered" not in daily, (owner, name)
 
 
 def test_both_default_hosts_register_no_product_hooks(materialize):
@@ -408,7 +449,7 @@ def test_both_agent_guides_read_the_dates_before_activation_and_review_the_posit
     skill = ROOT / ".agents/skills/alphalattice-research"  # the Claude copy is byte-exact
     rule = re.search(
         r"follow its offered next action, never the daily setting: .+?"
-        r" the committee offered in one line",
+        r" without offering to convene it\.",
         (skill / "SKILL.md").read_text(encoding="utf-8"),
     )
     assert rule and all(

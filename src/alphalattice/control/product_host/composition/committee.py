@@ -91,7 +91,10 @@ from alphalattice.control.product_host.composition.committee_words import (
     WAIT_REVEAL,
     WAIT_TURNS,
 )
-from alphalattice.control.product_host.composition.goal_check import READING_GOAL_REFERENCE
+from alphalattice.control.product_host.composition.goal_check import (
+    COMPLETION_GUIDANCE,
+    READING_GOAL_REFERENCE,
+)
 from alphalattice.control.product_host.composition.plain_refusals import explain
 from alphalattice.control.product_host.publication.goals import GoalStore
 from alphalattice.control.task_control.registry import TaskNotFoundError
@@ -562,7 +565,7 @@ def _complete(
         and not READING_GOAL_REFERENCE.get()
         and (complete := shown(goal)["next_requests"].get("complete"))
     ):
-        offered["complete"], how = complete, COMPLETE_HERE
+        offered["complete"], how = complete, f"{COMPLETE_HERE} {worded(COMPLETION_GUIDANCE)}"
         del offered["goal"]  # the whole completion is the one way on: no goal read competes
     criteria = "; ".join(
         f"`{c.criterion_id}`: {c.text.rstrip('.')}" for c in goal.declaration.criteria

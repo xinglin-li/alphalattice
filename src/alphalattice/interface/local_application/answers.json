@@ -9021,7 +9021,7 @@
     "name": "status",
     "kind": "string",
     "required": true,
-    "meaning": "`PUBLISHED` when the update read has a published receipt, else `NO_UPDATE_PUBLICATION`."
+    "meaning": "`AWAITING_PREPARATION` on an unbound workspace read without a Task, `PUBLISHED` when the update has a receipt, or `NO_UPDATE_PUBLICATION` on a bound read with no receipt."
    },
    {
     "name": "inputs",
@@ -9135,7 +9135,7 @@
     "name": "detail",
     "kind": "string",
     "required": false,
-    "meaning": "Why a `DEFERRED` update waits and how it resumes, in words; carried only when deferred."
+    "meaning": "Why a deferred update waits and how it resumes, or how the first preparation sets up data updates on an unbound workspace."
    },
    {
     "name": "next_requests",

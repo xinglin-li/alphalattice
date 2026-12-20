@@ -2355,6 +2355,8 @@ def test_a_silent_member_reads_not_addressed_when_the_time_boxes_end(
     assert "goal" not in viewed["next_requests"]
     assert viewed["next_requests"]["complete"] == completion
     assert committee.COMPLETE_HERE in viewed["detail"]
+    assert "ACHIEVED, PARTLY_ACHIEVED or NOT_ACHIEVED" in viewed["detail"]
+    assert "MET, NOT_MET or NOT_ASSESSED" in viewed["detail"]
     has_open_goal = False
     without_goal = offered(other)
     assert without_goal["next_action"] == "GIVE_THE_PM_VIEW"

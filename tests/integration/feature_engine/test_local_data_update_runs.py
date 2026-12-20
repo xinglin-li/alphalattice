@@ -1450,6 +1450,10 @@ def test_plan_and_binding_refusals_preserve_portfolio(qualified, tmp_path):
     try:
         with pytest.raises(RuntimeError, match="writer_already_owned"):
             bind_existing_data_workspace(workspace)
+        readback = _json(service, "/api/data-update")
+        context = _json(service, "/api/session?context=1")["research_context"]
+        assert context["data_update"] == readback
+        assert readback["status"] == "NO_UPDATE_PUBLICATION" and readback["inputs"] is not None
         plan = _json(service, "/api/data-update/plan", method="POST", payload={})
         market = MarketDataRepository(workspace)
         record = market.readiness.load("us-current-index-research")

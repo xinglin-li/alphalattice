@@ -1072,6 +1072,27 @@ def test_cli_attaches_to_the_existing_host_and_reopens_exact_results(
     }
     assert context["inputs"]["status"] == "REFUSED"
     assert context["tasks"]["tasks"] == []
+    for name, answer, status, failure in (
+        ("workspace show", context["data_update"], "AWAITING_PREPARATION", None),
+        (
+            "selected update",
+            _json(live, f"/api/data-update?task_id={uuid4()}"),
+            "REFUSED",
+            "workspace_data_update.not_configured",
+        ),
+        (
+            "update plan",
+            _json(live, "/api/data-update/plan", method="POST", payload={}),
+            "REFUSED",
+            "workspace_data_update.not_configured",
+        ),
+    ):
+        assert answer["status"] == status and answer.get("failure_code") == failure, name
+        if failure is None:
+            assert "error_info" not in answer and "failure_code" not in answer
+            assert answer["detail"] == "The first workspace preparation sets up data updates."
+            assert answer["inputs"] is None and answer["next_action"] is None
+            assert answer == _json(live, "/api/data-update")
     assert context["actions"][0]["configured"] is (
         live.operations.data_update is not None
         and live.operations.workspace_manifest.data_update is not None

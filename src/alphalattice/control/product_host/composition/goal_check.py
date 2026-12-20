@@ -40,6 +40,7 @@ from alphalattice.interface.local_application.portfolio_research import (
 # unless a successor that succeeded continued it.
 MOVING = frozenset({"QUEUED", "RUNNING", "CANCEL_REQUESTED"})
 NO_EVIDENCE = "goal.criterion_evidence_required"
+COMPLETION_GUIDANCE = "goal.closure.ready"
 READING_GOAL_REFERENCE: ContextVar[bool] = ContextVar("reading_goal_reference", default=False)
 """An owner read that supplies evidence to a Goal, without embedding its completion offer."""
 WAITING = frozenset({"DEFERRED", "REVIEW_PENDING", "BLOCKED", "RECOVERY_REQUIRED"})
@@ -545,4 +546,4 @@ def offer_completion(
     for criterion in request["goal_submission"]["criteria"]:
         criterion["answer"] = None
     body["next_requests"]["complete"] = request
-    body["detail"] = "goal.closure.ready"
+    body["detail"] = worded(COMPLETION_GUIDANCE)

@@ -2243,6 +2243,15 @@ def test_an_open_goal_offers_its_completion_to_fill(goal_app, tmp_path):
         GoalSubmission.model_validate(filled)
 
     offered = shown["next_requests"]
+    form = offered["complete"]["goal_submission"]
+    for advice in (
+        "goal_submission.outcome with ACHIEVED, PARTLY_ACHIEVED or NOT_ACHIEVED",
+        "Write a nonempty summary",
+        "each criterion's answer to MET, NOT_MET or NOT_ASSESSED",
+    ):
+        assert advice in shown["detail"]
+    assert form["outcome"] is None and form["summary"] is None
+    assert all(criterion["answer"] is None for criterion in form["criteria"])
     assert offered["submit"]["goal_submission"] is None
     assert offered["revise"]["goal_declaration"] is None
     assert offered["revise"]["change_reason"] is None
@@ -2288,7 +2297,7 @@ def test_an_open_goal_offers_its_completion_to_fill(goal_app, tmp_path):
         "EXTERNAL_AUTOMATION",
         SESSION,
     )
-    current = yaml.safe_load(app.operate(show, "HUMAN")["yaml"])
+    current = app.operate(show, "HUMAN")["next_requests"]["complete"]
     sealed = app.operate(written(current), "EXTERNAL_AUTOMATION", SESSION)
     assert sealed["goal_id"] == str(UUID(int=1)), sealed
     assert app.store.head(UUID(str(another["goal_id"]))).state == "OPEN"
