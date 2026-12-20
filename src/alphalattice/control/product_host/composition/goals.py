@@ -40,6 +40,7 @@ from alphalattice.control.product_host.composition.first_use_road import (
     daily_road,
     first_use_command,
     first_use_update_road,
+    record_first_use,
     undated,
 )
 from alphalattice.control.product_host.composition.goal_check import (
@@ -2035,6 +2036,10 @@ class GoalApplication:
                     "claim": "Nothing was sealed. Each item names what the record lacks; the "
                     "Host does not judge whether the summary is true.",
                 }
+            if goal.declaration.kind == "FIRST_USE":
+                # Before the seal, which every reader of the record checks: a later session on
+                # either host serves this workspace, never one it names anew.
+                record_first_use(self.workspace)
             completion = GoalCompletion(
                 checked_at=self.clock(),
                 sessions=tuple(GoalSession.model_validate(s) for s in record["sessions"]),

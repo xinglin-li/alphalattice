@@ -10,6 +10,7 @@ from uuid import UUID
 import pytest
 from mcp import MCPError
 
+from alphalattice.capabilities.domain_contracts.project_layout import record_research_workspace
 from alphalattice.interface.local_application import mcp_stdio
 from alphalattice.interface.local_application.cli_contract import command_table
 from alphalattice.interface.local_application.mcp_stdio import TOOLS, tool_request
@@ -99,6 +100,7 @@ def test_the_reflection_tool_takes_one_read_selector() -> None:
         ("resolve_data_issue", _ISSUE, None),
         ("resolve_data_issue", {**_ISSUE, "task_id": _PREPARATION_TASK, "approve": True}, None),
         ("serve_workspace", {"workspace": "w"}, {"operation": "SERVE", "workspace": "w"}),
+        ("serve_workspace", {}, {"operation": "SERVE"}),
         (
             "serve_workspace",
             {"workspace": "w", "port": 8080, "no_resident": True},
@@ -139,6 +141,7 @@ def test_the_reflection_tool_takes_one_read_selector() -> None:
         "missing-preparation-id",
         "tool-approval-cannot-grant",
         "serve-a-workspace",
+        "serve-the-recorded-workspace",
         "serve-keeps-its-launch-settings",
         "serve-takes-no-data-root",
         "serve-takes-no-consent",
@@ -267,6 +270,36 @@ def test_the_tools_are_the_registrys_journey_each_named_by_its_command(
         workspace,
         recorded,
     )
+
+    # regression (Codex Daily, 12-20): a later session's start with no workspace named serves
+    # the one the project recorded when its first use completed, in a release folder too.
+    release = tmp_path / "release"
+    first = release / "workspaces" / "first-use"
+    unrecorded = mcp_stdio.serve_target({}, cwd=release)
+    assert isinstance(unrecorded, dict)
+    assert unrecorded["failure_code"] == "local_client.research_workspace_unrecorded"
+    assert unrecorded["next_action"] == "NAME_A_WORKSPACE_INSIDE_THE_OPENED_FOLDER"
+    record_research_workspace(release, first)  # as its first use's goal completes
+    recorded = mcp_stdio.serve_target({}, cwd=release)
+    assert recorded == (first.resolve(), release.resolve() / "alphalattice-data")
+    record_research_workspace(release, tmp_path / "elsewhere")  # outside: never recorded
+    assert mcp_stdio.serve_target({}, cwd=release) == recorded
+    record = release / ".alphalattice" / "research-workspace.json"
+    record.write_text(json.dumps({"workspace": "../elsewhere"}), encoding="utf-8")
+    unreadable = mcp_stdio.serve_target({}, cwd=release)
+    assert isinstance(unreadable, dict)
+    assert unreadable["failure_code"] == "local_client.research_workspace_record_unreadable"
+    # A metadata folder linked into another project's is neither read nor written through.
+    linked, foreign = tmp_path / "linked", tmp_path / "foreign" / ".alphalattice"
+    foreign.mkdir(parents=True)
+    linked.mkdir()
+    (linked / ".alphalattice").symlink_to(foreign, target_is_directory=True)
+    record_research_workspace(linked, linked / "workspaces" / "first-use")
+    assert list(foreign.iterdir()) == []
+    (foreign / "research-workspace.json").write_bytes(record.read_bytes())
+    refused = mcp_stdio.serve_target({}, cwd=linked)
+    assert isinstance(refused, dict)
+    assert refused["failure_code"] == "local_client.research_workspace_record_unreadable"
 
     # Its answer is the launch line and the Workbench step, or the launch's own answer.
     printed = "STARTED: it serves.\nPortfolio Research workspace: http://h/launch?key=k\n"

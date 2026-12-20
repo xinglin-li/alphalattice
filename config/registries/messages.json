@@ -2091,6 +2091,28 @@
         "zh-CN": "所指的工作区不是 {project}（代理打开的文件夹）中的文件夹，因此本服务器不为它启动 Host。请指定该文件夹内的工作区，例如 workspaces/my-research。"
       }
     },
+    "local_client.research_workspace_unrecorded.detail": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [
+        "project"
+      ],
+      "words": {
+        "en": "No first use has completed in {project}, the folder the agent opened, so no research workspace is recorded for this server to start. Name the workspace to start inside that folder, such as workspaces/my-research.",
+        "zh-CN": "{project}（代理打开的文件夹）中还没有完成首用，因此没有记录可供本服务器启动的研究工作区。请指定该文件夹内要启动的工作区，例如 workspaces/my-research。"
+      }
+    },
+    "local_client.research_workspace_record_unreadable.detail": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [
+        "project"
+      ],
+      "words": {
+        "en": "The research workspace record .alphalattice/research-workspace.json in {project} is not one this product wrote, or names a folder outside it, so this server starts nothing from it. Name the research workspace to start inside that folder.",
+        "zh-CN": "{project} 中的研究工作区记录 .alphalattice/research-workspace.json 不是本产品写入的，或指向该文件夹之外，因此本服务器不据此启动任何内容。请指定该文件夹内要启动的研究工作区。"
+      }
+    },
     "research_workspace.data_root_among_workspaces.detail": {
       "owner": "alphalattice.control.product_host.composition",
       "kind": "MESSAGE",

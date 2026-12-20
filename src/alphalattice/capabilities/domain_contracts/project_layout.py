@@ -40,6 +40,7 @@ from alphalattice.capabilities.domain_contracts.runtime_resources import (
 )
 from alphalattice.kernel.config import DATA_ROOT_ENV, Change, data_root, declare
 from alphalattice.kernel.config import current as process_config
+from alphalattice.kernel.files import replace_with_retry
 from alphalattice.kernel.identity import verified_install_file
 
 
@@ -380,6 +381,74 @@ def project_data_root(workspace: Path, project: Path) -> Path | None:
     ):
         return local
     return None
+
+
+RESEARCH_WORKSPACE_RECORD: Final = PurePosixPath(".alphalattice/research-workspace.json")
+"""The project's one record of its research workspace, written when its first use completes."""
+_RECORD_SCHEMA: Final = "alphalattice.research-workspace.v1"
+RECORD_UNREADABLE: Final = "local_client.research_workspace_record_unreadable"
+
+
+def _record_path(project: Path, *paths: Path) -> Path:
+    """The record's path in the project's own metadata folder, the folder and `paths` beside the
+    record reached through no link.
+
+    Raises:
+        ValueError: `local_client.research_workspace_record_unreadable`: a link or junction would
+            take the record outside the project.
+    """
+    path = project / RESEARCH_WORKSPACE_RECORD
+    linked = (p for p in (path.parent, path, *paths) if p.is_symlink() or p.is_junction())
+    if next(linked, None) is not None or not path.resolve().is_relative_to(project):
+        raise ValueError(RECORD_UNREADABLE)
+    return path
+
+
+def record_research_workspace(project: Path, workspace: Path) -> None:
+    """Record `workspace` as the project's research workspace, relative to the project, so a
+    later session on either host serves it (`recorded_research_workspace`); nothing outside the
+    project is recorded, nor written through a link out of its metadata folder."""
+    project, workspace = project.resolve(), workspace.resolve()
+    if not workspace_in_project(workspace, project):
+        return
+    staged = (project / RESEARCH_WORKSPACE_RECORD).with_name(
+        f".research-workspace.json.{os.getpid()}.tmp"
+    )
+    try:
+        path = _record_path(project, staged)
+    except ValueError:
+        return
+    path.parent.mkdir(parents=True, exist_ok=True)
+    named = workspace.relative_to(project).as_posix()
+    staged.write_text(json.dumps({"schema": _RECORD_SCHEMA, "workspace": named}), "utf-8")
+    replace_with_retry(staged, path)  # whole or absent; each reader checks its completion
+
+
+def recorded_research_workspace(project: Path) -> Path | None:
+    """The research workspace the project's record names, None when it holds none.
+
+    Raises:
+        ValueError: `local_client.research_workspace_record_unreadable`: the record is not one this
+            product wrote, names a folder outside the project, or is reached through a link.
+    """
+    project = project.resolve()
+    try:
+        data = _record_path(project).read_bytes()
+    except FileNotFoundError:
+        return None
+    except OSError as error:
+        raise ValueError(RECORD_UNREADABLE) from error
+    try:
+        document = json.loads(data)
+    except (ValueError, RecursionError):
+        document = None
+    named = document.get("workspace") if isinstance(document, dict) else None
+    if not isinstance(named, str) or document != {"schema": _RECORD_SCHEMA, "workspace": named}:
+        raise ValueError(RECORD_UNREADABLE)
+    workspace = (project / named).resolve()
+    if not workspace_in_project(workspace, project):
+        raise ValueError(RECORD_UNREADABLE)
+    return workspace
 
 
 def held_serve_data_root(workspace: Path, project: Path) -> Path | None:

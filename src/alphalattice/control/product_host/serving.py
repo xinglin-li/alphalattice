@@ -944,7 +944,10 @@ def serve_profile(
 
     # Before anything starts: the project's completed first use in another workspace is its
     # daily road, unless the person said yes to separate new research.
-    if not selected.new_research and (road := serve_road(selected.workspace)) is not None:
+    # A held start runs in the folder its MCP server, and so its agent, opened.
+    held = process_config().secret(HOST_HELD_VARIABLE) is not None
+    opened = Path.cwd().resolve() if held else None
+    if not selected.new_research and (road := serve_road(selected.workspace, opened=opened)):
         print(json.dumps(road))
         return 2
     arguments = [a for a in arguments if a != "--new-research"]

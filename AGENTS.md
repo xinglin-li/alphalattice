@@ -165,7 +165,7 @@ Claude Code startup and network permission are separate. Declare a Terminal pane
 On Claude Code desktop, use `run_in_terminal`; after a refused detach, follow
 `terminal_routes`. Only without a Terminal panel route, offer the command for the person's terminal.
 In other Windows Codex folders, use a serve refusal's
-`mcp_tool` arguments with `serve_workspace` to start outside the turn sandbox, then retry.
+`mcp_tool` arguments with `serve_workspace` and retry.
 If the tool is absent, tell the person and stop.
 
 Use a new workspace for new research. Read or restore a store this release refuses in its
@@ -229,7 +229,7 @@ follow the unchanged offer or ask where required.
 A project has one first use. Read its binding and `workspace show` each new session.
 Once its `FIRST_USE` Goal is complete and its strategy runs forward, a date's
 sentence follows Daily in that workspace.
-Trying `serve` in another new workspace or `first-use prepare` again refuses
+Trying `serve` in another workspace or `first-use prepare` again refuses
 before a second first use (`local_client.first_use_completed`), names the workspace
 and offers `research-update plan`. Only retry with `--new-research` when the person
 asks for separate research in one line.
@@ -434,7 +434,8 @@ send its attaches. The person can change the Daily setting with
 
 ## Run an installed strategy forward
 
-A new session runs forward in the workspace its project binding names, never a new one. On
+A new session runs forward in the workspace first use recorded, never a new one
+(Windows Codex: `serve_workspace` naming none). On
 every fresh session read `strategy-book controls --package <package>` (`runs_forward`) for
 `activation`, its book and horizon before a forward plan, and show the person
 the offer's `review_holdings`: the book's last sealed holdings, not next positions.

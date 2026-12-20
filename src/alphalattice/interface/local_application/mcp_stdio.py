@@ -29,6 +29,7 @@ from alphalattice.capabilities.domain_contracts.environment import package_versi
 from alphalattice.capabilities.domain_contracts.project_layout import (
     WorkspaceDataRootRefusal,
     held_serve_data_root,
+    recorded_research_workspace,
     workspace_in_project,
 )
 from alphalattice.control.workspace_runtime.verified_facts import write_sealed_file
@@ -125,7 +126,8 @@ _SERVE_SCHEMA: dict[str, Any] = {
             "maxLength": 4096,
             "description": "The research workspace folder inside the folder the agent opened: "
             "absolute, or relative to it. A new folder is initialized without preparing data; "
-            "this server chooses its data root as the CLI does.",
+            "this server chooses its data root as the CLI does. Omit it once the project's first "
+            "use has completed: this server serves the research workspace it recorded then.",
         },
         "port": {
             "type": "integer",
@@ -143,7 +145,6 @@ _SERVE_SCHEMA: dict[str, Any] = {
             "resident.",
         },
     },
-    "required": ["workspace"],
     "additionalProperties": False,
 }
 _ISSUE_CHOICE = (
@@ -497,7 +498,13 @@ def serve_target(
             **words,
             "detail": str(words["detail"]).format(installation=installation, project=project),
         }
-    workspace = (project / arguments["workspace"]).resolve()
+    if "workspace" not in arguments:
+        recorded = _recorded_workspace(project)
+        if isinstance(recorded, dict):
+            return recorded
+        workspace = recorded
+    else:
+        workspace = (project / arguments["workspace"]).resolve()
     if not workspace_in_project(workspace, project):
         words = refusal_words(WORKSPACE_OUTSIDE_PROJECT)
         return {
@@ -511,6 +518,26 @@ def serve_target(
         return workspace, held_serve_data_root(workspace, project)
     except WorkspaceDataRootRefusal as error:
         return workspace_data_root_refusal(error)
+
+
+def _recorded_workspace(project: Path) -> Path | dict[str, Any]:
+    """The research workspace the project recorded when its first use completed, or the
+    refusal: none recorded, or a record this product cannot read."""
+    try:
+        workspace = recorded_research_workspace(project)
+    except ValueError as error:
+        code = str(error)
+    else:
+        if workspace is not None:
+            return workspace
+        code = RESEARCH_WORKSPACE_UNRECORDED
+    words = refusal_words(code)
+    return {
+        "status": "REFUSED",
+        "failure_code": code,
+        **words,
+        "detail": str(words["detail"]).format(project=project),
+    }
 
 
 def served_answer(workspace: Path, status: int, printed: str) -> dict[str, Any]:
@@ -563,6 +590,8 @@ _UNBOUND: Final = "local_client.workspace_unbound"
 
 WORKSPACE_OUTSIDE_PROJECT: Final = "local_client.workspace_outside_project"
 """A start named a workspace outside the folder its agent opened."""
+RESEARCH_WORKSPACE_UNRECORDED: Final = "local_client.research_workspace_unrecorded"
+"""A start named no workspace in a project whose first use has recorded none."""
 INSTALLATION_INSIDE_PROJECT: Final = "local_client.installation_inside_project"
 """A held start whose own installation lies inside the folder its agent opened."""
 

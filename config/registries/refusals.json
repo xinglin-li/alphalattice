@@ -9962,6 +9962,16 @@
 "category": "FAILED_PRECONDITION",
 "classification_note": "The alphalattice MCP server starts a Host only for a workspace inside the folder its agent opened."
 },
+"local_client.research_workspace_unrecorded": {
+"owner": "local_client",
+"category": "FAILED_PRECONDITION",
+"classification_note": "The alphalattice MCP server starts the recorded research workspace only once the project's first use has recorded one."
+},
+"local_client.research_workspace_record_unreadable": {
+"owner": "local_client",
+"category": "FAILED_PRECONDITION",
+"classification_note": "The project's research workspace record is not one the product wrote, or names a folder outside the project."
+},
 "local_client.workspace_unbound": {
 "owner": "local_client",
 "category": "FAILED_PRECONDITION"

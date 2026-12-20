@@ -3752,6 +3752,21 @@
         "product_host.storage.backup"
       ]
     },
+    "research-workspace-record": {
+      "summary": "the agent project's record of its research workspace, written when its first use completes, which a later session on either host serves",
+      "class": "reference",
+      "tier": 1,
+      "home": "outside the data layer: the project's .alphalattice folder, beside the person's user layer, naming the workspace by its path inside the project",
+      "location": "agent-project",
+      "bytes": null,
+      "writers": [
+        "domain_contracts.project_layout:record_research_workspace"
+      ],
+      "readers": [
+        "local_application.mcp_stdio",
+        "product_host.composition.first_use_road"
+      ]
+    },
     "host-installs": {
       "summary": "the product's installs on the machine: native host declarations and hooks, and the retrieval environment",
       "class": "backup-install",
