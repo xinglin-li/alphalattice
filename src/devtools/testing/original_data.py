@@ -20,12 +20,12 @@ be release_only and name no reason until it is decided.
 import ast
 import json
 import re
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from fnmatch import fnmatchcase
 from pathlib import Path
 from typing import Any
 
-from devtools.testing.sizes import _rule
+from devtools.testing.sizes import _rule, defaults_owner
 
 REASONS = frozenset({"upgrade replay", "restore replay"})
 """The reasons a test keeps original data: a 0.2.7 workspace's upgrade or restore, replayed on its
@@ -45,10 +45,17 @@ READERS = frozenset(
 type Function = ast.FunctionDef | ast.AsyncFunctionDef
 
 
-def _registry(path: Path, key: str) -> Any:
+def _read(path: Path) -> Any:
     try:
-        return json.loads(path.read_text(encoding="utf-8"))[key]
-    except (OSError, ValueError, KeyError) as error:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as error:
+        raise ValueError(f"original_data.unreadable: {path}: {error}") from error
+
+
+def _registry(path: Path, key: str, read: Any = None) -> Any:
+    try:
+        return (_read(path) if read is None else read)[key]
+    except KeyError as error:
         raise ValueError(f"original_data.unreadable: {path}: {error}") from error
 
 
@@ -60,15 +67,18 @@ def markers(root: Path) -> frozenset[str]:
     return frozenset({*declared, *keys, *READERS})
 
 
-def large(root: Path) -> list[dict[str, Any]]:
-    """The Large rules; an unreadable size registry is refused by name."""
+def large(root: Path) -> tuple[list[dict[str, Any]], Callable[[str], str]]:
+    """The Large rules and a node's defaults owner (sizes.defaults_owner), which each refusal names
+    so the row a writer adds takes it, from one read of the size registry; an unreadable registry
+    is refused by name."""
     path = root / "config/registries/test-sizes.json"
-    rules = _registry(path, "large")
+    read = _read(path)
+    rules = _registry(path, "large", read)
     if not isinstance(rules, list) or not all(
         isinstance(rule, dict) and isinstance(rule.get("pattern"), str) for rule in rules
     ):
         raise ValueError(f"original_data.unreadable: {path}: not a list of rules")
-    return rules
+    return rules, lambda node: defaults_owner(node, {"defaults": _registry(path, "defaults", read)})
 
 
 def _names(node: ast.AST) -> set[str]:
@@ -278,12 +288,15 @@ def unentered(root: Path, nodes: Iterable[str], deciding: frozenset[str]) -> lis
     """Each node with an id no nightly_only or release_only Large rule keeps out of the merge
     stage, and each one not in `deciding` with an id whose rule is not nightly_only with a reason
     that keeps original data."""
-    rules = large(root)
+    rules, owner = large(root)
     refused = []
     for node in sorted(nodes):
         cases = _effective(node, rules)
         if any(rule is None or rule.get("size_contract") not in CONTRACTS for rule in cases):
-            refused.append(f"{node}: a case has no nightly_only or release_only Large rule")
+            refused.append(
+                f"{node}: a case has no nightly_only or release_only Large rule; "
+                f"add a nightly_only Large rule with owner {owner(node)}"
+            )
         elif node not in deciding and not all(
             rule is not None
             and rule.get("size_contract") == "nightly_only"
@@ -291,7 +304,8 @@ def unentered(root: Path, nodes: Iterable[str], deciding: frozenset[str]) -> lis
             for rule in cases
         ):
             refused.append(
-                f"{node}: kept, it needs a nightly_only rule naming an original_data reason"
+                f"{node}: kept, it needs a nightly_only rule naming an original_data reason, "
+                f"with owner {owner(node)}"
             )
     return refused
 
@@ -551,14 +565,19 @@ def larger(
 def uncontracted(root: Path, nodes: Iterable[str]) -> list[str]:
     """Each node with an id no nightly_only Large rule keeps in the nightly and out of the merge
     stage."""
-    rules = large(root)
-    return [
-        f"{node}: a case has no nightly_only Large rule"
+    rules, owner = large(root)
+    refused = [
+        node
         for node in sorted(nodes)
         if any(
             rule is None or rule.get("size_contract") != "nightly_only"
             for rule in _effective(node, rules)
         )
+    ]
+    return [
+        f"{node}: a case has no nightly_only Large rule; "
+        f"add a nightly_only Large rule with owner {owner(node)}"
+        for node in refused
     ]
 
 

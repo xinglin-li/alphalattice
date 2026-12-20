@@ -2557,3 +2557,80 @@ def test_the_published_policy_keeps_the_whole_tree_rule_without_its_private_node
         for name in sources
         if classify(name, set(), set(), set(), declared=declared)[0] == "PRIVATE"
     ]
+
+
+# The suite's own collection of the files given: every conftest loads, as a stage collects, and a
+# first Reader records each node and its size markers before any collection hook can refuse it.
+COLLECT_NODES = (
+    "import json,sys\nimport pytest\n"
+    "class Reader:\n"
+    " nodes={}\n errors=[]\n"
+    " @pytest.hookimpl(tryfirst=True)\n"
+    " def pytest_collection_modifyitems(self,items):\n"
+    "  sizes={'small','medium','large'}\n"
+    "  self.nodes.update({i.nodeid:sorted({m.name for m in i.iter_markers() if m.name in sizes})\n"
+    "   for i in items})\n"
+    "  items[:]=[]\n"
+    " def pytest_collectreport(self,report):\n"
+    "  if report.failed: self.errors.append(report.nodeid)\n"
+    "reader=Reader()\n"
+    "pytest.main(['--collect-only','-q','-p','no:cacheprovider',*sys.argv[1:]],plugins=[reader])\n"
+    "print('SIZE_NODES='+json.dumps(dict(nodes=reader.nodes,errors=reader.errors)))\n"
+)
+
+
+@pytest.mark.proves("testing.a_large_row_takes_its_nodes_defaults_owner")
+def test_a_large_row_takes_its_nodes_defaults_owner():
+    """A Large row whose owner is not its node's defaults owner is refused where it is written."""
+    from fnmatch import fnmatchcase
+
+    from devtools.testing.sizes import large_owner_conflicts, load_policy
+
+    root = Path(__file__).resolve().parents[2]
+    policy = load_policy(root)
+    listed = spawn.check_output(["git", "ls-files", "-z", "--", "tests"], cwd=root)
+    tracked = [name for name in listed.decode("utf-8").split("\0") if name.endswith(".py")]
+    files = sorted(
+        {
+            name
+            for row in policy["large"]
+            for name in tracked
+            if fnmatchcase(name, row["pattern"].partition("::")[0])
+        }
+    )
+    child = spawn.run(
+        [sys.executable, "-c", COLLECT_NODES, *files],
+        cwd=root,
+        env=child_environment(),
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        timeout=600,
+    )
+    line = [row for row in child.stdout.splitlines() if row.startswith("SIZE_NODES=")]
+    assert line, child.stdout[-2000:] + child.stderr[-2000:]
+    found = json.loads(line[-1].removeprefix("SIZE_NODES="))
+    collected = found["nodes"]
+    assert found["errors"] == [] and collected, found["errors"]
+    assert large_owner_conflicts(policy, collected) == []
+
+    # A parametrized case a Large row's character class matches (a supported glob, never a sample)
+    case = next(
+        node
+        for node in collected
+        if node.endswith("]")
+        and "[" in node
+        and any(fnmatchcase(node, r["pattern"]) for r in policy["large"])
+    )
+    base, _, param = case[:-1].partition("[")
+    owner = next(r for r in policy["large"] if fnmatchcase(case, r["pattern"]))["owner"]
+    glob = f"{base}[[]{param[:-1]}[{param[-1]}x][]]"
+    assert fnmatchcase(case, glob) and glob.removesuffix("[]]") not in case
+    narrower = {"pattern": base + "[[]" + param + "[]]", "owner": owner + ".narrower"}
+    for planted, refused in (
+        ({"large": [{"pattern": glob, "owner": owner + ".another"}]}, "owner_conflict:" + case),
+        ({"defaults": [*policy["defaults"], narrower]}, "owner_conflict:" + case),
+        ({"large": [{"pattern": base + "_gone*", "owner": owner}]}, "large_row_stale"),
+    ):
+        found_refused = large_owner_conflicts({**policy, **planted}, collected)
+        assert any(refused in line for line in found_refused), (planted, found_refused)

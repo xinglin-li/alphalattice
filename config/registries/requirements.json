@@ -5846,6 +5846,13 @@
       "seconds": 30,
       "lower_layer": "It times whole Panel-sized loops in pairs until the cost's margin is within 1%, in a serial run of its own, beyond a unit test's one second."
     },
+    "testing.a_large_row_takes_its_nodes_defaults_owner": {
+      "description": "Each collected node a Large size row matches is classified as collection would, so a row naming another owner than its node's defaults, or matching no collected test, is refused where written.",
+      "lower_layer": "The guard collects the committed tests with the suite's own conftests in a child pytest, which a unit fixture cannot stand in for.",
+      "owner": "devtools.testing",
+      "layer": "integration",
+      "seconds": 30
+    },
     "testing.a_merge_is_budgeted_against_the_tip_it_lands_on": {
       "description": "The commit hook measures a merge's test budget against the tip its committer names in ALPHALATTICE_TEST_BUDGET_BASE, so a merge onto a tip ahead of develop is not charged with the changes beneath it; unset, the base is develop.",
       "owner": "devtools.testing",
