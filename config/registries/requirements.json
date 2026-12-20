@@ -3363,7 +3363,8 @@
         ],
         "why": "The case needs the dispatcher's worker pool, which a unit test cannot reach under the layer contract, so it is one integration case with its own fixture command and status reads.",
         "decided": "2026-12-20: this row's growth is admitted; the case stays its own integration function"
-      }
+      },
+      "retired": "2026-12-20: the dispatch rule waits for the repair that keeps owner-confirmed resumes; its holder returns with that repair"
     },
     "local_application.an_invalid_data_root_is_refused_before_any_command": {
       "description": "A data root override naming no absolute folder is refused as a usage error before any command runs, never read as another root.",

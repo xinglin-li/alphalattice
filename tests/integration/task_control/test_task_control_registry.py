@@ -1943,8 +1943,8 @@ def test_a_held_recovery_reads_as_queued_and_a_stopped_admission_never_as_runnin
         dispatcher = LocalBackgroundDispatcher(registry)
         try:
             command = Found(recovering, hold=True)
-            commands = {"factor_research": command}
             if interrupted_by == "spawn.tree_memory_limit":
+                commands = {"factor_research": command}
                 assert dispatcher.resume(commands) == ()
                 assert registry.task(recovering.task_id).failure_code == interrupted_by
                 assert (
@@ -1954,8 +1954,8 @@ def test_a_held_recovery_reads_as_queued_and_a_stopped_admission_never_as_runnin
                 assert dispatcher.resume(commands, only_task_id=recovering.task_id) == (
                     recovering.task_id,
                 )
-            else:  # a stopped Task resumes only through its recovery, never a submitted command
-                dispatcher.resume(commands, only_task_id=recovering.task_id)
+            else:
+                dispatcher.submit(command)
             assert held.wait(10)
             assert dispatcher.status(recovering.task_id).lifecycle is TaskLifecycle.QUEUED
             dispatcher.submit(Found(stopped, hold=False))

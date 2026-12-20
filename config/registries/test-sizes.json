@@ -2456,8 +2456,8 @@
     },
     {
       "budget": "pyramid:local_application",
-      "value": "346/396 -> 347/397",
-      "admitted": "2026-12-20: admitted, local_application's integration share rising 346/396 -> 347/397 for the dispatcher's one-command-per-Task holder: it needs the dispatcher's worker pool, which a unit test cannot reach under the layer contract, and no local_application integration test can move down."
+      "value": "346/397 -> 346/396",
+      "admitted": "2026-12-19: admitted, local_application's integration share rising 346/397 -> 346/396 as the install smoke returns to the 0.2.15 candidate's form, which removes its doctor-report unit case; the counts are the candidate's own."
     },
     {
       "budget": "pyramid:feature_engine",

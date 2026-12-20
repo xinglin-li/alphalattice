@@ -2942,7 +2942,12 @@ class ResearchExperimentApplication:
                 raise AuthoringError("experience.hypothesis_existing_run")
             return self._existing_task_answer(task)
         sent = self.dispatcher.submit(ResearchExperimentCommand(self, plan, actor, hypothesis_id))
-        return sent.answer()  # a stopped Task's answer names its recovery
+        return {
+            "status": sent.disposition,
+            "task_id": str(sent.task_id) if sent.task_id else None,
+            "lifecycle": sent.lifecycle,
+            "failure_code": sent.refusal_detail,
+        }
 
     @staticmethod
     def _admit_actor(
