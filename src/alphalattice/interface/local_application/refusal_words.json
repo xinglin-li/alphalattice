@@ -1654,6 +1654,16 @@
   "detail": "Every waiting Task place is occupied. Read `alphalattice task list` and `alphalattice cpu-budget show`; the agent may change `tasks_waiting` with `alphalattice cpu-budget set --queue <tasks_waiting>` before submitting another Task, or wait for a queued Task to finish or cancel it.",
   "next_action": "READ_TASKS_OR_CHANGE_TASKS_WAITING"
  },
+ "local_client.short_reference_ambiguous": {
+  "message_id": "local_client.short_reference_ambiguous",
+  "detail": "local_client.short_reference_ambiguous",
+  "next_action": "SEND_THE_WHOLE_VALUE"
+ },
+ "local_client.short_reference_unknown": {
+  "message_id": "local_client.short_reference_unknown",
+  "detail": "local_client.short_reference_unknown",
+  "next_action": "SEND_THE_WHOLE_VALUE"
+ },
  "local_client.codex_queue_unavailable": {
   "detail": "Background wakes need a Codex thread and a runnable `codex queue`. Run `python -m alphalattice.interface.local_application.native_setup doctor`; ask once before installing the Codex CLI outside the lock, then the agent installs it and sends the same request again. Until it is available, wait inside this turn without `--notify`.",
   "next_action": "WAIT_IN_THE_TURN"

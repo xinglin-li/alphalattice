@@ -12,6 +12,7 @@ import os
 import re
 import shlex
 import shutil
+import subprocess
 import sys
 from contextlib import chdir, nullcontext
 from datetime import UTC, datetime, timedelta
@@ -23,7 +24,7 @@ from uuid import uuid4
 
 import pytest
 
-from alphalattice.capabilities.domain_contracts import project_layout, waits
+from alphalattice.capabilities.domain_contracts import project_layout, spawn, waits
 from alphalattice.capabilities.domain_contracts.project_layout import command_prefix
 from alphalattice.control.product_host.composition.evidence_review_application import (
     BUNDLE_CATEGORY,
@@ -47,12 +48,13 @@ from alphalattice.control.task_control.contracts import TaskLifecycle
 from alphalattice.evidence.alternative_evidence.publication.artifacts import (
     AlternativeEvidenceArtifactStore,
 )
-from alphalattice.interface.local_application import client as client_module
 from alphalattice.interface.local_application import (
+    cli_contract,
     native_bridge,
     native_setup,
     retrieval_environment,
 )
+from alphalattice.interface.local_application import client as client_module
 from alphalattice.interface.local_application.cli import command_parser, main
 from alphalattice.interface.local_application.cli_contract import (
     AGENT_HOST_WAITS,
@@ -607,16 +609,22 @@ def test_a_wait_on_each_stage_returns_as_a_stage_is_verified(monkeypatch, capsys
 
 
 @pytest.mark.proves("local_application.a_capped_wait_offers_a_wait_that_waits")
-@pytest.mark.parametrize("end", ["cap", "host-loss", "replacement"])
+@pytest.mark.parametrize("end", ["cap", "cap-null", "cap-explicit", "host-loss", "replacement"])
 def test_max_wait_is_the_waiters_only_timer(monkeypatch, tmp_path, capsys, end) -> None:
     """The CLI keeps the follow outcome and reads storage only from its answering Host."""
     task_id = str(uuid4())
     running = {"status": "RUNNING", "lifecycle": "RUNNING", "task_id": task_id}
+    if end == "cap-null":
+        running["next_action"] = None
+    if end == "cap-explicit":
+        running["next_action"] = "OPEN_REVIEW"
+        running["next_command"] = "alphalattice task show " + task_id
+    capped = end.startswith("cap")
     ended = {**running, "status": "SUCCEEDED", "lifecycle": "SUCCEEDED"}
     storage = {"reclaimable_bytes": 7}
     lost = client_module.LocalResearchClientError("local_client.service_not_running")
     shelf = {**ended, "storage": storage}
-    stub = _Admitting({}, [running, running if end == "cap" else lost, shelf], tmp_path)
+    stub = _Admitting({}, [running, running if capped else lost, shelf], tmp_path)
     stub.connection = SimpleNamespace(launch="foreground" if end == "host-loss" else "detached")
     replacement = _Admitting({}, [ended, shelf], tmp_path)
     replacement_read = replacement.request
@@ -632,7 +640,7 @@ def test_max_wait_is_the_waiters_only_timer(monkeypatch, tmp_path, capsys, end) 
 
     def request(document, timeout=None):
         nonlocal now
-        if end == "cap" and document.get("wait_seconds"):
+        if capped and document.get("wait_seconds"):
             now += 1.0
         return read(document, timeout)
 
@@ -649,7 +657,7 @@ def test_max_wait_is_the_waiters_only_timer(monkeypatch, tmp_path, capsys, end) 
     output = tmp_path / "answer.json"
     command = ["--workspace", str(tmp_path), "task", "show", task_id, "--wait", "--max-wait"]
     exit_code = main(
-        [*command, "1" if end == "cap" else "10", "--section", "storage", "--output", str(output)],
+        [*command, "1" if capped else "10", "--section", "storage", "--output", str(output)],
         serve=lambda _: pytest.fail("no serve"),
     )
     final = json.loads(output.read_text("utf-8"))
@@ -668,6 +676,11 @@ def test_max_wait_is_the_waiters_only_timer(monkeypatch, tmp_path, capsys, end) 
         assert event["event"] == "MAX_WAIT_REACHED" and task_id in event["read"]
         assert final["lifecycle"] == "RUNNING" and outcome_of(final) == "PENDING"
         assert "storage" not in final and exit_code == 3
+        if end == "cap-explicit":
+            assert reported["next_action"] == "OPEN_REVIEW"
+            assert reported["next_command"] == running["next_command"]
+            return
+        assert reported["next_command"] == reported["next_commands"]["wait"]
         # The wait at its cap leads with its own step: read its status, then the same wait.
         assert final["next_action"] == "READ_ITS_STATUS_AND_WAIT_AGAIN"
         assert reported["next_action"] == "READ_ITS_STATUS_AND_WAIT_AGAIN"
@@ -698,7 +711,7 @@ def test_max_wait_is_the_waiters_only_timer(monkeypatch, tmp_path, capsys, end) 
         assert waited["next_commands"]["wait"] == reported["next_commands"]["wait"]
         assert "--wait" not in shlex.split(event["read"])
     assert [d.get("status_section") for d in stub.sent] == [None, None]
-    if end != "cap":
+    if not capped:
         return
 
     admitted = {"status": "TASK_ADMITTED", "task_id": task_id, "lifecycle": "QUEUED"}
@@ -2471,6 +2484,120 @@ def _first_use(
         return client_module._first_use_steps(host, args)  # type: ignore[arg-type]
 
 
+def _assert_first_use_continues_on_the_same_task(
+    tmp_path,
+    monkeypatch,
+    capsys,
+    view: str,
+) -> None:
+    """A real CLI cap resumes the owner-held preparation using a free answer path."""
+    host = _FirstUseHost(tmp_path)
+    host.forward = {"strategy_package_id": "pkg", "status": "ACTIVE"}
+    task_id = str(uuid4())
+    now = 0.0
+    admissions = []
+    reads = []
+    held = False
+    finishing = False
+    original = host.request
+
+    def receive(document, timeout=None):
+        nonlocal now, held
+        operation = document["operation"]
+        if operation == "WORKSPACE_PREPARE_CONFIRM":
+            assert not held
+            held = True
+            admissions.append(task_id)
+            return {"status": "ADMITTED", "lifecycle": "QUEUED", "task_id": task_id}
+        if operation == "WORKSPACE_PREPARE_PLAN" and held and not host.prepared:
+            return {"status": "REUSED_EXACT", "lifecycle": "RUNNING", "task_id": task_id}
+        if operation == "STATUS":
+            reads.append(document["task_id"])
+            if finishing:
+                host.prepared = True
+                return {"status": "SUCCEEDED", "lifecycle": "SUCCEEDED", "task_id": task_id}
+            if document.get("wait_seconds"):
+                now += 2
+            return {"status": "RUNNING", "lifecycle": "RUNNING", "task_id": task_id}
+        return original(document, timeout)
+
+    monkeypatch.setattr(host, "request", receive)
+    monkeypatch.setattr(client_module, "attached", lambda *a, **k: host)
+    monkeypatch.setattr(client_module, "LocalResearchClient", lambda *a, **k: host)
+    monkeypatch.setattr(native_bridge, "first_use_setup", lambda *_: ({}, None))
+    monkeypatch.setattr(client_module.time, "monotonic", lambda: now)
+    powershell = view == "powershell"
+    saved = view != "stdout"
+    sentence = "Positions for Monday."
+    if powershell:
+        sentence = (
+            "Positions for \u201cMonday\u201d from the person\u2019s \u201eopening\u201c notes.\n"
+            'Use "C:\\research\\" and keep the $100 limit in C:\\research\\'
+        )
+        echo = tmp_path / "echo.py"
+        echo.write_text("import json, sys\nprint(json.dumps(sys.argv[1:]))\n", encoding="utf-8")
+        monkeypatch.setattr(
+            cli_contract, "command_prefix", lambda **_: ("alphalattice-echo", echo.name)
+        )
+    monkeypatch.setenv("ALPHALATTICE_SHELL", "powershell" if powershell else "posix")
+    monkeypatch.chdir(tmp_path)
+    saved_path = tmp_path / "answer.json"
+    if not saved:
+        saved_path.write_text("an earlier answer", encoding="utf-8")
+    prefix = ["--workspace", str(tmp_path)]
+    argv = [
+        *prefix,
+        "first-use",
+        "prepare",
+        "--sentence",
+        sentence,
+        "--date",
+        "2026-10-12",
+        "--max-wait",
+        "1",
+        *(["--output", str(saved_path)] if saved else []),
+    ]
+    assert main(argv, serve=lambda _: pytest.fail("no serve")) == 3
+    answer = json.loads(capsys.readouterr().out)
+    assert next(iter(answer)) == "data", answer
+    asks = answer["data"]["first_use"]["ask_now"]
+    assert asks and all(next(iter(item)) == "relay" for item in asks)
+    if saved:
+        saved_asks = json.loads(saved_path.read_text(encoding="utf-8"))["first_use"]["ask_now"]
+        assert asks == saved_asks
+    printed = answer["next_command"]
+    if powershell:
+        script = tmp_path / "continue.ps1"
+        executable = sys.executable.replace("'", "''")
+        script.write_text(
+            f"Set-Alias alphalattice-echo '{executable}'\n{printed}\n", encoding="utf-8-sig"
+        )
+        ran = spawn.run(
+            ["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(script)],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            stdin=subprocess.DEVNULL,
+            timeout=30,
+            check=True,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        )
+        words = json.loads(ran.stdout)
+    else:
+        words = shlex.split(printed)
+    assert words[words.index("--sentence") + 1] == sentence
+    goal = host.goal
+    assert words[words.index("--goal") + 1] == goal
+    resumed = Path(words[words.index("--output") + 1])
+    assert resumed.parent == tmp_path and resumed != saved_path and not resumed.exists()
+
+    finishing = True
+    workspace = words[words.index("--workspace") :]
+    assert main(workspace, serve=lambda _: pytest.fail("no serve")) == 0
+    assert resumed.is_file() and admissions == [task_id] and set(reads) == {task_id}
+    assert host.goal == goal
+
+
 @pytest.mark.proves("local_application.first_use_offers_delegated_network")
 def test_first_use_offers_delegated_network_before_daily_consent(tmp_path, setup_done):
     """The plan's delegated opening is sent by the flow, which plans again: no agent step."""
@@ -3043,11 +3170,25 @@ def test_a_delegated_preparation_takes_each_evidence_step_the_host_offers_once(
     assert not (held / "models").exists()  # refused before the store is written
 
 
+@pytest.mark.parametrize(
+    "view",
+    [
+        "owner",
+        "stdout",
+        "saved",
+        pytest.param(
+            "powershell",
+            marks=pytest.mark.skipif(sys.platform != "win32", reason="Needs Windows PowerShell"),
+        ),
+    ],
+)
 def test_a_first_use_answer_lays_out_the_whole_first_use_and_what_it_did_not_record(
-    tmp_path: Path, setup_done: dict[str, str], monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, setup_done: dict[str, str], monkeypatch: pytest.MonkeyPatch, capsys, view: str
 ) -> None:
-    """requirement (plan first): every answer echoes the date's sessions, names what this
-    session's setup lacks, carries each later step's command and names an unrecorded sentence."""
+    """The answer offers the next command, including after an admitted Task outlives its wait."""
+    if view != "owner":
+        _assert_first_use_continues_on_the_same_task(tmp_path, monkeypatch, capsys, view)
+        return
     monkeypatch.chdir(tmp_path)  # a project with no declaration for this session's host
     monkeypatch.delenv("CLAUDE_CODE_SESSION_ID", raising=False)
     monkeypatch.setenv("CODEX_THREAD_ID", "thread-1")

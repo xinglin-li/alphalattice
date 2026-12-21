@@ -320,10 +320,17 @@ def test_a_door_refusal_filled_with_its_subject_reads_in_chinese(
         cli_contract.ANSWER_LANGUAGE.reset(token)
 
 
+@pytest.mark.parametrize("spelling", ["printed", "whole", "short", "ambiguous", "unknown", "relay"])
 def test_every_printed_command_reads_back_as_the_request_it_came_from(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: Any, fake_host: Any
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: Any, fake_host: Any, spelling: str
 ) -> None:
-    """Printed requests preserve their alternative, typed values, quoting and inline document."""
+    """Printed requests preserve their typed values when the client reads them back."""
+    if spelling == "relay":
+        _assert_the_same_relay_for_a_compact_id(tmp_path)
+        return
+    if spelling != "printed":
+        _assert_the_typed_id_readback(tmp_path, spelling)
+        return
     misread = []
     read = 0
     seen = set()
@@ -439,6 +446,107 @@ def test_every_printed_command_reads_back_as_the_request_it_came_from(
             assert json.loads(arguments[arguments.index("--file") + 1]) == document
         assert cli.main(arguments, serve=lambda _: 99) == 0, capsys.readouterr().out
     assert fake_host.sent == requests
+
+
+def _assert_the_typed_id_readback(tmp_path, spelling):
+    """Exercise each verb and typed UUID and publication field at its parsed CLI boundary."""
+    from alphalattice.control.product_host.composition.reference_prefixes import ReferenceLedger
+
+    task = str(uuid4())[:-1] + "a"
+    publication = "blake3:" + "e" * 64
+    ledger = ReferenceLedger(tmp_path)
+    if spelling == "ambiguous":
+        ledger.record([task, task[:-1] + "b", publication, publication[:-1] + "f"])
+    elif spelling != "unknown":
+        ledger.record([task, publication])
+    table = command_table()
+    fields = {
+        name
+        for name in table["references"]
+        if name.endswith(("_task_id", "_publication_hash"))
+        or name in {"task_id", "goal_id", "watch"}
+    }
+    read = set()
+    documents = (
+        {
+            "operation": "COMMITTEE_SUBMIT",
+            "update_task_id": task,
+            "committee_key": "fixture",
+            "committee_role": "CRO",
+            "committee_message": {"kind": "STANCE", "text": "Review the evidence."},
+        },
+        {
+            "operation": "EXPERIMENT_CURATE",
+            "task_id": task,
+            "experiment_curation": {
+                "expected_receipt_hash": publication,
+                "choices": [],
+                "limitations_acknowledged": [],
+            },
+        },
+    )
+    for request in (*documents, *_offered_shapes()):
+        operation = request["operation"]
+        for field in fields & request.keys():
+            if (operation, field) in read:
+                continue
+            expected = (
+                publication if field.endswith("_hash") else [task] if field == "watch" else task
+            )
+            given = {**request, field: expected}
+            shown = (
+                given
+                if spelling == "whole"
+                else {**given, **client.short_references({field: expected})}
+            )
+            line = command(shown, prefix=("alphalattice", "--workspace", "W"), quoting="posix")
+            if line is None or "<" in line:
+                continue
+            parsed = request_of(shlex.split(line)[1:])
+            if spelling in {"unknown", "ambiguous"}:
+                with pytest.raises(
+                    client.LocalResearchClientError, match=f"short_reference_{spelling}$"
+                ):
+                    client.whole_references(parsed, tmp_path)
+            else:
+                client.whole_references(parsed, tmp_path)
+                assert parsed[field] == expected, (operation, field)
+            read.add((operation, field))
+    assert read == {
+        (operation, field)
+        for operations in table["commands"].values()
+        for operation in operations
+        for field in fields.intersection(table["fields"][operation]["allowed"])
+    }
+
+
+def _assert_the_same_relay_for_a_compact_id(tmp_path):
+    """A relay binds the actual request sent to the Host, with its whole Task ID."""
+    from alphalattice.control.product_host.composition.reference_prefixes import ReferenceLedger
+
+    task = str(uuid4())
+    ReferenceLedger(tmp_path).record({"task_id": task})
+    requests = []
+    for selector in (task, task[:12]):
+        line = command(
+            {"operation": "STRATEGY_ACTIVATE", "task_id": selector},
+            prefix=("alphalattice", "--workspace", str(tmp_path)),
+            quoting="posix",
+        )
+        assert line is not None
+        requests.append(
+            request_of(
+                [
+                    *shlex.split(line)[1:],
+                    "--asked",
+                    "Activate the strategy?",
+                    "--person-said",
+                    "Yes",
+                ]
+            )
+        )
+    assert requests[0] == requests[1]
+    assert requests[1]["task_id"] == task
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="Windows PowerShell is a Windows shell")

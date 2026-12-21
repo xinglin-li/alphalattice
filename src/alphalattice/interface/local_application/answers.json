@@ -12204,7 +12204,7 @@
     "name": "next_action",
     "kind": "string",
     "required": false,
-    "meaning": "The next action its checkpoint names (for the evidence review, `DISPATCH_ANALYSTS`, `READ_EACH_BUNDLE_HERE`, `DISPATCH_CRO` or `CONVENE_THE_COMMITTEE`), the same as `checkpoint.next_action`. An ended road gives its recorded next action here, including a Goal completion when it offers one."
+    "meaning": "The next action its checkpoint names (for the evidence review, `DISPATCH_ANALYSTS`, `READ_EACH_BUNDLE_HERE`, `DISPATCH_CRO` or `CONVENE_THE_COMMITTEE`), the same as `checkpoint.next_action`. An ended road gives its recorded next action here, including a Goal completion when it offers one. When a running road has no owner step, the CLI fills `READ_ITS_STATUS_AND_WAIT_AGAIN` and prints the command that continues the road."
    },
    {
     "name": "detail",

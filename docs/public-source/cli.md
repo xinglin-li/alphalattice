@@ -428,7 +428,8 @@ The agent verbs `first-use prepare` and `strategy build` follow each Task they s
 its end; `strategy-book review`, `review continue` and `road run` wait for the review road's
 next checkpoint. On Claude Code, run a wait or an agent verb in the foreground with
 `--max-wait 540` (the Bash call's `timeout` at 600000) and act on its printed answer, which
-leads with its step; an answer at its cap offers the same command again. On Codex, they accept
+leads with its step. At the first-use cap, run the continuation the answer prints with its fresh
+`--output`. On Codex, the agent verbs accept
 `--notify codex-queue` to return at once while the Host keeps its notification; a notice
 names the continuation when the Task ends, needs a decision or is deferred, for `strategy
 build` also when its Risk study first offers the Strategy controls, and for the

@@ -234,9 +234,9 @@ before a second first use (`local_client.first_use_completed`), names the worksp
 and offers `research-update plan`. Only retry with `--new-research` when the person
 asks for separate research in one line.
 
-Start first use with the exact sentence and date (today if omitted). On Claude Code, run
-its launch, continuations and waits in the foreground with `--max-wait 540` (Bash `timeout`
-600000); an answer at its cap offers the same command again.
+Use the exact sentence and date (default today). On Claude Code, run first use,
+continuations and waits in the foreground (`--max-wait 540`, Bash `timeout` 600000).
+At the cap, run the printed continuation with its fresh `--output`.
 On Codex, add `--notify codex-queue` if no goal is active. With a goal, use the Codex wait below.
 
 ```powershell

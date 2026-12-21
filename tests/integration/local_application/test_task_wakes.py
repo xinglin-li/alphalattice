@@ -21,7 +21,7 @@ from alphalattice.capabilities.domain_contracts import spawn
 from alphalattice.capabilities.domain_contracts.project_layout import command_prefix
 from alphalattice.control.task_control.contracts import TaskEvidence, TaskStageReceipt
 from alphalattice.control.task_control.queue import write_queue_setting
-from alphalattice.interface.local_application import native_bridge
+from alphalattice.interface.local_application import cli_invocation, native_bridge
 from alphalattice.interface.local_application.cli import main
 from alphalattice.interface.local_application.client import LocalResearchClient
 from alphalattice.interface.local_application.dispatcher import CommandAdmission
@@ -448,11 +448,17 @@ def _check_one_profile_for_a_missing_reach_probe(tmp_path, monkeypatch):
     assert lookups == ["codex"]
 
 
-@pytest.mark.parametrize("sandboxed", [True, False], ids=["sandboxed", "different-home"])
+@pytest.mark.parametrize("caller", ["sandboxed", "different-home", "current", "unset", "stale"])
 def test_a_host_that_cannot_reach_codex_refuses_the_wake_and_waits_in_the_turn(
-    live, codex, monkeypatch, sandboxed, tmp_path
+    live, codex, monkeypatch, caller, tmp_path, capsys
 ):
-    """An unreadable or different Codex home must not promise a wake."""
+    """Only the exact reachable caller can register a wake."""
+    if caller in {"current", "unset", "stale"}:
+        _assert_wait_uses_the_callers_thread_and_compact_task(
+            live, codex, monkeypatch, capsys, caller
+        )
+        return
+    sandboxed = caller == "sandboxed"
     if sandboxed:
         with monkeypatch.context() as probe:
             _check_one_profile_for_a_missing_reach_probe(tmp_path / "missing-probe", probe)
@@ -496,6 +502,56 @@ def test_a_host_that_cannot_reach_codex_refuses_the_wake_and_waits_in_the_turn(
         monkeypatch.setenv("CODEX_HOME", str(live.workspace))
         assert client.request(registration)["failure_code"] == "local_client.codex_unreachable"
         assert codex.probes() == [THREAD, THREAD]
+
+
+def _assert_wait_uses_the_callers_thread_and_compact_task(
+    live, codex, monkeypatch, capsys, caller
+) -> None:
+    """Forwarding must keep the caller's thread, and refusal never holds a delivery."""
+    task = _task(live, "caller")
+    task_id = str(task.task_id)
+    read = LocalResearchClient(live.workspace).request({"operation": "STATUS", "task_id": task_id})
+    assert read["task_id"] == task_id
+    monkeypatch.setenv("CODEX_THREAD_ID", codex.other_thread)  # the serving process is separate
+    environment = cli_environment()
+    environment.pop("CODEX_THREAD_ID", None)
+    if caller != "unset":
+        environment["CODEX_THREAD_ID"] = THREAD if caller == "current" else codex.other_thread
+    forward = cli_invocation.Call(live.workspace, environment, sys.stdout, sys.stderr)
+    scope = cli_invocation.CLI_CALL.set(forward)
+    try:
+        main(
+            [
+                "--workspace",
+                str(live.workspace),
+                "--view",
+                "full",
+                "activity",
+                "wait",
+                "--task",
+                task_id[:12],
+                "--notify",
+                "codex-queue",
+            ],
+            serve=lambda _: pytest.fail("no serve"),
+        )
+    finally:
+        cli_invocation.CLI_CALL.reset(scope)
+    answer = json.loads(capsys.readouterr().out)
+    registrations = live.session.task_control_registry.wake_registrations(task.task_id)
+    if caller == "current":
+        assert answer["data"]["wake"]["thread_id"] == THREAD
+        assert task_id in answer["data"]["wake"]["read_command"]
+        assert len(registrations) == 1
+        assert codex.probes() == [THREAD]
+    else:
+        code = "codex_queue_unavailable" if caller == "unset" else "codex_thread_not_found"
+        assert answer["failure_code"] == "local_client." + code
+        assert answer["next_action"] == "WAIT_IN_THE_TURN"
+        assert not registrations
+        if caller == "stale":
+            assert codex.probes() == [codex.other_thread]
+    assert not codex.calls()
 
 
 def test_a_missing_queue_refuses_before_the_host_holds_a_wake(live, codex, monkeypatch):

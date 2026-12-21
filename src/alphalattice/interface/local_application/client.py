@@ -1724,13 +1724,21 @@ _STILL_RUNNING: Final = {
 """A wait's own step at its cap: its work goes on; read its status, then wait again."""
 
 
-def _capped(body: dict[str, Any]) -> dict[str, Any]:
-    """A wait's answer at its cap (``MAX_WAIT_REACHED``) with its own step where the read names
-    none (`_STILL_RUNNING`); any other answer as it is."""
+def _at_wait_cap(body: dict[str, Any]) -> bool:
     event = body.get("wait_event")
-    if not isinstance(event, dict) or event.get("event") != "MAX_WAIT_REACHED":
+    return body.get("wait_status") == "MAX_WAIT_REACHED" or (
+        isinstance(event, dict) and event.get("event") == "MAX_WAIT_REACHED"
+    )
+
+
+def _capped(body: dict[str, Any]) -> dict[str, Any]:
+    """Fill the running answer's missing step while keeping the Host's own step."""
+    if body.get("next_action") is not None or (
+        body.get("status") != "STILL_RUNNING" and not _at_wait_cap(body)
+    ):
         return body
-    return {**{key: value for key, value in _STILL_RUNNING.items() if key not in body}, **body}
+    missing = {key: value for key, value in _STILL_RUNNING.items() if body.get(key) is None}
+    return {**body, **missing}
 
 
 def answer_budget() -> int:
@@ -1988,6 +1996,13 @@ STEP_SECTIONS: Final = {"first_use": "road"}
 first use's road, whose next step its `next_command` already gives."""
 
 
+def first_use_has_asks(body: Any) -> bool:
+    """Whether this answer carries its first-use relays."""
+    first_use = body.get("first_use") if isinstance(body, Mapping) else None
+    asks = first_use.get("ask_now") if isinstance(first_use, Mapping) else None
+    return isinstance(asks, list) and bool(asks)
+
+
 def step_payload(body: Mapping[str, Any], budget: int) -> tuple[dict[str, Any], list[str]]:
     """The parts of ``body`` its next move reads, each whole while together, with the section
     paths of what they leave out, they fit three quarters of ``budget``, the bytes the drawing
@@ -2003,7 +2018,10 @@ def step_payload(body: Mapping[str, Any], budget: int) -> tuple[dict[str, Any], 
     beside the step and its evidence stays at its full answer."""
     drawn: dict[str, list[tuple[Any, list[str], int]]] = {}
     room = budget * 3 // 4
-    for key in STEP_PAYLOAD:
+    parts: tuple[str, ...] = STEP_PAYLOAD
+    if first_use_has_asks(body):
+        parts = ("first_use", *(part for part in STEP_PAYLOAD if part != "first_use"))
+    for key in parts:
         if key not in body:
             continue
         part, left = body[key], []
@@ -2058,7 +2076,14 @@ def _members(
     other members smallest first, each whole while it fits; a mapping member too large whole drawn
     the same way; the section paths of the members left out, which its full answer holds; and the
     bytes the drawing prints."""
-    order = sorted(part, key=lambda key: (key not in _IMPORTANT, members[key][0]))
+    order = sorted(
+        part,
+        key=lambda key: (
+            path == "first_use" and key != "ask_now",
+            key not in _IMPORTANT,
+            members[key][0],
+        ),
+    )
     shown: dict[str, Any] = {}
     marks: list[str] = []
     spent = marked = 2  # each one's brackets
@@ -2725,34 +2750,30 @@ def _follow(
 
     def final(current: dict[str, Any], kind: str, **extra: Any) -> dict[str, Any]:
         """The last read, with the admission, its next requests and the event it ended on."""
-        return {
-            **current,
-            **kept_read,
-            "admission": body,
-            **(
-                {"next_requests": body["next_requests"]}
-                if not current.get("next_requests") and body.get("next_requests")
-                else {}
-            ),
-            "wait_event": wait_event(
-                kind,
-                document,
-                prefix=_entry_of(client),
-                task_id=None if trial else str(task),
-                feature_trial_id=trial,
-                lifecycle=task_state(current),
-                verified_stage_count=current.get("verified_stage_count")
-                if kind == "STAGE_VERIFIED"
-                else None,
-            ),
-            # A wait at its cap says its own step where an answer leads (`_capped`).
-            **(
-                {k: v for k, v in _STILL_RUNNING.items() if k not in current}
-                if kind == "MAX_WAIT_REACHED"
-                else {}
-            ),
-            **extra,
-        }
+        return _capped(
+            {
+                **current,
+                **kept_read,
+                "admission": body,
+                **(
+                    {"next_requests": body["next_requests"]}
+                    if not current.get("next_requests") and body.get("next_requests")
+                    else {}
+                ),
+                "wait_event": wait_event(
+                    kind,
+                    document,
+                    prefix=_entry_of(client),
+                    task_id=None if trial else str(task),
+                    feature_trial_id=trial,
+                    lifecycle=task_state(current),
+                    verified_stage_count=current.get("verified_stage_count")
+                    if kind == "STAGE_VERIFIED"
+                    else None,
+                ),
+                **extra,
+            }
+        )
 
     if deadline is None:
         deadline = _deadline(max_wait)
@@ -3003,7 +3024,10 @@ def _wait_for_goal(
 
 
 def _codex_thread() -> str:
-    """The Codex thread the Host is to wake, named by the host's own session."""
+    """The documented thread from this invocation, including a forwarded caller's environment.
+
+    The Host's reach probe decides whether that exact thread can receive a wake.
+    """
     thread = agent_session_values(cli_invocation.environment())["codex"].strip()
     if not thread:
         raise LocalResearchClientError("local_client.codex_queue_unavailable")
@@ -3262,14 +3286,20 @@ def _chain(client: LocalResearchClient, args: argparse.Namespace, name: str) -> 
     if getattr(args, "notify", None) == "codex-queue":
         wake = (
             _codex_queue_thread(client, deadline),
-            join([*_entry_of(client), *_rerun(args)], shell()),
+            _rerun(_entry_of(client), args),
         )
     return _Chain(
         client, name, deadline, wake=wake, receipt=getattr(args, "_follow_receipt", _follow_receipt)
     )
 
 
-def _rerun(args: argparse.Namespace, *, continuation: dict[str, Any] | None = None) -> list[str]:
+def _rerun(
+    prefix: tuple[str, ...],
+    args: argparse.Namespace,
+    *,
+    continuation: dict[str, Any] | None = None,
+    save_answer: bool = False,
+) -> str:
     """Rerun the verb with its controls, a fresh output path and its admitted continuation."""
     verb = AGENT_COMMANDS[args.command]
     line = list(verb.words)
@@ -3282,7 +3312,9 @@ def _rerun(args: argparse.Namespace, *, continuation: dict[str, Any] | None = No
             line += [flag, str(Path(each).resolve() if isinstance(each, Path) else each)]
     if args.output:
         line += ["--output", str(_next_output(args.output))]
-    return line
+    elif save_answer:
+        line += ["--output", str(cli_invocation.unused_answer())]
+    return join([*prefix, *line], shell(), native=args.command == "first-use")
 
 
 def _next_output(output: str | Path) -> Path:
@@ -3380,7 +3412,12 @@ def road_run(
         if last:
             break
     if body is None:
-        return {"status": "STILL_RUNNING", "wait_status": "MAX_WAIT_REACHED", **document}
+        return {
+            "status": "STILL_RUNNING",
+            "wait_status": "MAX_WAIT_REACHED",
+            **document,
+            "next_requests": {"run": document},
+        }
     return {**body, "wait_status": "MAX_WAIT_REACHED"}
 
 
@@ -3398,6 +3435,7 @@ def _review_steps(client: LocalResearchClient, args: argparse.Namespace) -> dict
         if (cro := getattr(args, "cro_root", None)) is None
         else str(Path(cro).resolve()),
     }
+    whole_references(given, client.workspace)
     deadline = _deadline(args.max_wait)
     document = {
         "operation": "ROAD_RUN",
@@ -3622,9 +3660,9 @@ def review_subject(
     update = getattr(args, "update_task_id", None)
     if update:
         # The date's published positions, bound by their publication's hash.
-        readback = chain.send(
-            "update", {"operation": "RESEARCH_UPDATE_READBACK", "task_id": update}
-        )
+        read = {"operation": "RESEARCH_UPDATE_READBACK", "task_id": update}
+        readback = chain.send("update", read)
+        update = read["task_id"]
         subject: dict[str, Any] = {
             "update_task_id": update,
             "target_session": (readback.get("update") or {}).get("target_session"),
@@ -3691,7 +3729,7 @@ def review_preparation(
             raise LocalResearchClientError("local_client.request_invalid")
         chain.wake = (
             chain.wake[0],
-            join([*_entry_of(client), *_rerun(args, continuation=continuation)], shell()),
+            _rerun(_entry_of(client), args, continuation=continuation),
         )
     prepared = chain.send("evidence", prepare)
     pending_preparation = outcome_of(prepared) == "PENDING" and prepared.get("disposition") not in {
@@ -4312,6 +4350,13 @@ def _first_use_steps(client: LocalResearchClient, args: argparse.Namespace) -> d
         else {}
     )
 
+    def opening_asks(prefix: tuple[str, ...]) -> dict[str, Any]:
+        offered = first_use_asks(
+            prefix, _FIRST_USE_ROAD, chain.person_questions, roles=roles, vendor=vendor
+        )
+        offered["ask_now"] = [{"relay": item["relay"], **item} for item in offered["ask_now"]]
+        return offered
+
     def read_opening(opened: dict[str, Any]) -> None:
         """Carry the Host's binding notice and expose an opened Goal's network question."""
         if setup.get("status") == "BIND_ON_FIRST_RESEARCH_REQUEST" and isinstance(
@@ -4320,15 +4365,7 @@ def _first_use_steps(client: LocalResearchClient, args: argparse.Namespace) -> d
             setup.update(notice, session_binding=notice)
         if not opened.get("goal_id"):
             return
-        asks.update(
-            first_use_asks(
-                _entry_of(client),
-                _FIRST_USE_ROAD,
-                chain.person_questions,
-                roles=roles,
-                vendor=vendor,
-            )
-        )
+        asks.update(opening_asks(_entry_of(client)))
         _write_progress(
             {
                 "flow": chain.name,
@@ -4339,21 +4376,26 @@ def _first_use_steps(client: LocalResearchClient, args: argparse.Namespace) -> d
             }
         )
 
+    def continue_at_cap(answer: dict[str, Any]) -> dict[str, Any]:
+        if not _at_wait_cap(answer) or outcome_of(answer) != "PENDING":
+            return answer
+        package = (answer.get(chain.name) or {}).get("strategy_package_id")
+        continuation = {"strategy_package_id": package} if package is not None else None
+        answer["first_use"]["continuation"] = _rerun(
+            _entry_of(chain.client), args, continuation=continuation, save_answer=True
+        )
+        return answer
+
     answer, note = _prepared(chain, str(args.objective), named, args, read_opening)
     if answer.get("failure_code") == "local_client.first_use_completed":
         return answer
     prefix = _entry_of(client)
     if not asks:
-        asks = first_use_asks(
-            prefix,
-            _FIRST_USE_ROAD,
-            chain.person_questions,
-            roles=roles,
-            vendor=vendor,
-        )
+        asks = opening_asks(prefix)
     road = asks["road"]
 
     answer[chain.name] = {
+        "ask_now": asks["ask_now"],
         **answer.get(chain.name, {"steps": chain.steps}),
         "date": named,
         "setup": setup,
@@ -4379,7 +4421,7 @@ def _first_use_steps(client: LocalResearchClient, args: argparse.Namespace) -> d
             root = client.workspace / FIRST_USE_REVIEW
             args = argparse.Namespace(**{**vars(args), "bundle_root": root})
             if chain.wake is not None:  # a Codex wake's rerun names that folder too
-                chain.wake = (chain.wake[0], join([*prefix, *_rerun(args)], shell()))
+                chain.wake = (chain.wake[0], _rerun(prefix, args))
         if root is not None and road_on:
             others = [
                 str(i["strategy_package_id"])
@@ -4426,7 +4468,7 @@ def _first_use_steps(client: LocalResearchClient, args: argparse.Namespace) -> d
                         answer["next_command"] = command(run, prefix=tuple(prefix))
                 if "next_command" in answer:
                     answer["next_command_launch"] = FIRST_USE_LAUNCH
-                return answer
+                return continue_at_cap(answer)
         if booked:
             words = [*prefix, "strategy-book", "controls", "--package", str(package)]
             controls = join(words, shell())
@@ -4438,7 +4480,7 @@ def _first_use_steps(client: LocalResearchClient, args: argparse.Namespace) -> d
             )
     if "next_command" in answer:
         answer["next_command_launch"] = FIRST_USE_LAUNCH
-    return answer
+    return continue_at_cap(answer)
 
 
 def _prepared(
@@ -4563,7 +4605,7 @@ def _forward(
     if getattr(args, "strategy_package_id", None) != package:
         args = argparse.Namespace(**{**vars(args), "strategy_package_id": package})
         if chain.wake is not None:  # a Codex wake's rerun goes on with this package
-            chain.wake = (chain.wake[0], join([*_entry_of(chain.client), *_rerun(args)], shell()))
+            chain.wake = (chain.wake[0], _rerun(_entry_of(chain.client), args))
     later = [_later(p, {}) for p in others]
     ended = _booked(chain, args, package, status, root)
     if ended is None:
@@ -4605,7 +4647,9 @@ def _booked(
     activated book, joined at once, so its first briefs reach the lead while the date's update
     runs or is held. Where the Host started none, the date's update is followed to its end and
     the agent's own review road runs on it. Both prepare in `root`."""
-    update = getattr(args, "update_task_id", None)
+    reference = {"update_task_id": getattr(args, "update_task_id", None)}
+    whole_references(reference, chain.client.workspace)
+    update = reference["update_task_id"]
     if update is not None:  # a rerun: the Host's road on this update, by its folder, else its own
         locate = {
             "operation": "ROAD_PROPOSE",
@@ -4663,7 +4707,7 @@ def _booked(
         update = str(run["task_id"])
         args = argparse.Namespace(**{**vars(args), "update_task_id": update})
         if chain.wake is not None:  # a Codex wake's rerun goes on from this update
-            chain.wake = (chain.wake[0], join([*_entry_of(chain.client), *_rerun(args)], shell()))
+            chain.wake = (chain.wake[0], _rerun(_entry_of(chain.client), args))
     else:
         run = chain.send("update", {"operation": "STATUS", "task_id": update})
     chain.followed_answer = None
@@ -4716,7 +4760,9 @@ def _carried(chain: _Chain, tasks: list[str]) -> list[dict[str, Any]]:
     each described by its own study's readback; a Task that is not a research experiment of this
     workspace refuses the build."""
     carried = []
-    for task in dict.fromkeys(tasks):
+    references = [{"task_id": task} for task in tasks]
+    whole_references({"studies": references}, chain.client.workspace)
+    for task in dict.fromkeys(reference["task_id"] for reference in references):
         read = chain.send("carried_study", {"operation": "STATUS", "task_id": task})
         if read.get("task_kind") != "research_experiment":
             raise LocalResearchClientError("local_client.request_invalid")
@@ -4990,28 +5036,31 @@ def _wait(client: LocalResearchClient, args: argparse.Namespace) -> dict[str, An
     if each_stage and args.task_id is None:
         raise LocalResearchClientError("local_client.each_stage_needs_task")
     _max_wait(args.max_wait)
+    subject = {"task_id": args.task_id, "goal_id": args.goal_id}
+    whole_references(subject, client.workspace)
+    task_id, goal_id = subject["task_id"], subject["goal_id"]
     receipt = getattr(args, "_follow_receipt", _follow_receipt)
-    if args.task_id is not None:
-        receipt(client, None, {"operation": "STATUS", "task_id": str(args.task_id)})
+    if task_id is not None:
+        receipt(client, None, {"operation": "STATUS", "task_id": str(task_id)})
     if args.notify == "codex-queue":
         # A Codex turn ends its shell's children with it, so the Host holds the wake (R1).
         if each_stage:
             raise LocalResearchClientError("local_client.each_stage_never_wakes")
-        if args.goal_id is not None:
-            return _goal_wake_refused(client, str(args.goal_id))
-        task: dict[str, object] = {"operation": "STATUS", "task_id": str(args.task_id)}
+        if goal_id is not None:
+            return _goal_wake_refused(client, str(goal_id))
+        task: dict[str, object] = {"operation": "STATUS", "task_id": str(task_id)}
         return client.request(
             {
                 "operation": "WAKE_REGISTER",
-                "task_id": str(args.task_id),
+                "task_id": str(task_id),
                 "wake_thread": _codex_thread(),
                 "wake_read": command(task, prefix=_entry_of(client)),
             }
         )
-    if args.goal_id is not None:
-        body = _wait_for_goal(client, str(args.goal_id), args.max_wait)
+    if goal_id is not None:
+        body = _wait_for_goal(client, str(goal_id), args.max_wait)
     else:
-        document = {"operation": "STATUS", "task_id": str(args.task_id)}
+        document = {"operation": "STATUS", "task_id": str(task_id)}
         # The cap counts from the waiter's start, its first read included.
         deadline = _deadline(args.max_wait)
         client, status = _read_through_restarts(client, document, deadline)
@@ -5022,7 +5071,7 @@ def _wait(client: LocalResearchClient, args: argparse.Namespace) -> dict[str, An
                     "MAX_WAIT_REACHED",
                     document,
                     prefix=_entry_of(client),
-                    task_id=str(args.task_id),
+                    task_id=str(task_id),
                     lifecycle=None,
                 ),
             }
@@ -5043,7 +5092,7 @@ def _wait(client: LocalResearchClient, args: argparse.Namespace) -> dict[str, An
                         WAIT_EXITS.get(state or "", "ENDED"),
                         document,
                         prefix=_entry_of(client),
-                        task_id=str(args.task_id),
+                        task_id=str(task_id),
                         lifecycle=state,
                     ),
                 }
@@ -5279,22 +5328,35 @@ def run(
         if member_wait:
             wait = (*entry(client.workspace, options), "committee", "wait", *member_wait)
             commands = {"wait": join(list(wait), shell()), **(commands or {})}
-        event = body.get("wait_event")
-        if isinstance(event, dict) and event.get("event") == "MAX_WAIT_REACHED":
-            # A wait at its cap offers a command that waits again, on its goal or its Task, under
-            # the caller's own cap (a host's shell limit); the event's read stays the plain read.
-            subject = (
-                ("--goal", str(event["goal_id"]))
-                if event.get("goal_id")
-                else ("--task", str(event["task_id"]))
-                if event.get("task_id")
-                else None
-            )
-            if subject is not None:
+        next_command = body.get("next_command")
+        if body.get("next_action") == _STILL_RUNNING["next_action"]:
+            event = body.get("wait_event") or {}
+            goal = event.get("goal_id")
+            task = event.get("task_id") or task_id
+            if not (commands or {}).get("wait") and not member_wait:
                 cap = getattr(args, "max_wait", None)
                 capped = ("--max-wait", f"{cap:g}") if isinstance(cap, int | float) else ()
-                wait = (*entry(client.workspace, options), "activity", "wait", *subject, *capped)
-                commands = {**(commands or {}), "wait": join(list(wait), shell())}
+                if goal or task:
+                    subject = ("--goal", str(goal)) if goal else ("--task", str(task))
+                    wait = (
+                        *entry(client.workspace, options),
+                        "activity",
+                        "wait",
+                        *subject,
+                        *capped,
+                    )
+                    commands = {**(commands or {}), "wait": join(list(wait), shell())}
+                elif event.get("feature_trial_id") and event.get("read"):
+                    trial_wait = " ".join((event["read"], "--wait", *capped))
+                    commands = {**(commands or {}), "wait": trial_wait}
+            if next_command is None:
+                next_command = (commands or {}).get("wait") or (commands or {}).get("run")
+        continuation = (body.get("first_use") or {}).get("continuation")
+        if continuation:
+            if body.get("next_command") is None:
+                next_command = continuation
+            else:
+                commands = {**(commands or {}), "first_use": continuation}
         templates = _next_commands(
             body, client.workspace, listed=listed, left=True, options=options
         )
@@ -5310,6 +5372,7 @@ def run(
             display=viewed or ({} if compact else None),
             next_commands=commands,
             next_templates=templates,
+            **({"next_command": next_command} if next_command is not None else {}),
             context=_context(client.workspace, client.goal, body),
             **output_fields(saved_output[0], replaced=replaced_output),
             **(
@@ -5384,6 +5447,8 @@ def run(
             saved_output[0] = path
             answer.update(output_fields(path))
             shown = display_answer(answer, default=_json_value)
+        if first_use_has_asks(shown.get("data")):
+            shown = {"data": shown["data"], **shown}
         print(json.dumps(shown, default=_json_value))
         return EXIT_CODES[answer["outcome"]]
 
@@ -5510,6 +5575,9 @@ def run(
                 and body.get("status") == "AGENT_BUNDLE_READY"
             ):
                 body = _write_bundle(directory, body, client.workspace, prefix=_entry_of(client))
+        filled = _capped(body)
+        if filled is not body:
+            body, raw_body = filled, None
         if output is not None:
             # Preserve the full owner's bytes, including refusals and their recovery offers.
             raw_body = raw_body or json.dumps(body, default=_json_value).encode("utf-8")

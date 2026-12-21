@@ -1268,6 +1268,24 @@
       "owner": "alphalattice.control.data_platform", "kind": "MESSAGE", "arguments": [],
       "words": {"en": "The newest fetch disagrees with history this workspace holds for some listings (a restated price or a back-adjusted action), which only a full-history audit of those listings settles; nothing older was fetched. You confirm that audit as the agent, without asking the person: plan this update again, whose plan proposes the audit for those listings alone, confirm it with `data-update confirm <plan-hash>`, then resume the update.", "zh-CN": "最新获取的数据与本工作区对部分标的已持有的历史不一致（价格被重述或公司行动被追溯调整），只有对这些标的进行全历史审计才能解决；未获取更早的数据。该审计由你作为智能体确认，无需询问本人：再次规划此更新，其计划只为这些标的提议该审计；用 `data-update confirm <plan-hash>` 确认后，继续该更新。"}
     },
+    "local_client.short_reference_ambiguous": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "The short reference in `short_reference.field` begins several values the Host has answered with. `short_reference.candidates` lists up to five whole values. Send the whole ID or hash.",
+        "zh-CN": "`short_reference.field` 中的短引用匹配 Host 回答过的多个值。`short_reference.candidates` 最多列出五个完整值。请发送完整 ID 或哈希。"
+      }
+    },
+    "local_client.short_reference_unknown": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "The short reference in `short_reference.field` matches no value the Host has answered with. Send the whole ID or hash from the saved answer.",
+        "zh-CN": "`short_reference.field` 中的短引用没有匹配到 Host 回答过的值。请使用已保存回答中的完整 ID 或哈希。"
+      }
+    },
     "local_client.codex_thread_not_found": {
       "owner": "alphalattice.interface.local_application",
       "kind": "MESSAGE",

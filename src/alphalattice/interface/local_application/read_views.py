@@ -189,7 +189,10 @@ def summary_display(
     # Preserve the projection and its field paths, but let the agent read its next move first.
     decision: tuple[str, ...] = ("status", "next_action", "next_command")
     kept = shown["data"]
-    if "next_command" in kept:
+    if client.first_use_has_asks(kept):
+        shown["data"] = {"first_use": kept["first_use"], **kept}
+        decision = ("data", *decision)
+    elif "next_command" in kept:
         # First use carries its runnable command in data, beside its launch instructions.
         shown["data"] = {**{key: kept[key] for key in decision if key in kept}, **kept}
         decision = (*decision, "data")

@@ -2842,6 +2842,13 @@ def _line_document(parser: _Parser, args: argparse.Namespace) -> Callable[[], di
         )
 
         note_loaded("alphalattice.interface.local_application.portfolio_research")
+        if args.workspace is not None:
+            from alphalattice.interface.local_application.client import (  # lazy: bind the relay
+                whole_references,
+            )
+
+            note_loaded("alphalattice.interface.local_application.client")
+            whole_references(line, Path(args.workspace))
 
         return {
             **line,

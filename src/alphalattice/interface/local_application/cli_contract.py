@@ -249,7 +249,7 @@ TRACE_VARIABLES: Final = {"TRACEPARENT": "traceparent", "BAGGAGE": "baggage"}  #
 AGENT_HOST_WAITS: Final = {
     "claude-code": "on Claude Code, run this command in the foreground with --max-wait 540 and "
     "the Bash call's timeout at 600000, and act on its printed answer, which leads with its step; "
-    "an answer at its cap offers the same command again. Never save, cut or parse the answer",
+    "at its cap, run the continuation it prints. Never save, cut or parse the answer",
     "codex": "on Codex with no active goal, register the wake with --notify codex-queue (activity "
     "wait --task, or an agent verb) and end your turn; the Host's queued line wakes you. Under an "
     "active goal (get_goal), keep this one call and read its output again at each yield: the "
@@ -1447,25 +1447,6 @@ _CLIENT_REFUSALS: Final[tuple[tuple[str, ClientRefusal], ...]] = (
         ),
     ),
     (
-        "local_client.short_reference_ambiguous",
-        ClientRefusal(
-            "INVALID_INPUT",
-            "SEND_THE_WHOLE_VALUE",
-            "The short reference in `short_reference.field` begins several values the Host has "
-            "answered with; `short_reference.candidates` names them: send the whole value.",
-        ),
-    ),
-    (
-        "local_client.short_reference_unknown",
-        ClientRefusal(
-            "INVALID_INPUT",
-            "SEND_THE_WHOLE_VALUE",
-            "The short reference in `short_reference.field` begins no hash the Host has "
-            "answered with: send the whole value from a saved answer (`--from`, or the file "
-            "`--output` wrote).",
-        ),
-    ),
-    (
         "local_client.document_too_large",
         ClientRefusal(
             "INVALID_INPUT",
@@ -1837,7 +1818,12 @@ def task_exit_words(task: object, lifecycle: str) -> str:
 
 def client_refusal(code: str) -> ClientRefusal:
     """The outcome, next action and words of a refusal the client raised itself."""
-    if code in {"local_client.workspace_context_mismatch", "local_client.bundle_workspace_invalid"}:
+    if code in {
+        "local_client.workspace_context_mismatch",
+        "local_client.bundle_workspace_invalid",
+        "local_client.short_reference_ambiguous",
+        "local_client.short_reference_unknown",
+    }:
         words = runtime_json(REFUSAL_WORDS_RESOURCE)[code]
         return ClientRefusal("INVALID_INPUT", words["next_action"], words["detail"])
     if code == "agent_bundle.answer_settled":

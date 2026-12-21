@@ -93,7 +93,18 @@ def _powershell(part: str) -> str:
     return part if safe else "'" + part.replace("'", "''") + "'"
 
 
-def join(parts: list[str], quoting: str) -> str:
+def _powershell_native_argument(part: str) -> str:
+    """Preserve one Win32 argument through PowerShell's legacy native binder."""
+    word = re.sub(r'(\\*)"', lambda match: match[1] * 2 + r"\"", part)
+    if not part or " " in part or "\t" in part:
+        # The C runtime consumes backslashes before the closing delimiter in pairs.
+        trailing = len(word) - len(word.rstrip("\\"))
+        word = '"' + word + "\\" * trailing + '"'
+    literal = re.sub(r'[`$"\u201c\u201d\u201e]', r"`\g<0>", word)
+    return '"' + literal.replace("\r", "`r").replace("\n", "`n") + '"'
+
+
+def join(parts: list[str], quoting: str, *, native: bool = False) -> str:
     """One command line from its parts, each quoted as the shell reads it back.
 
     PowerShell takes single quotes (a quote doubled inside), quotes a leading ``@``, which it
@@ -101,12 +112,21 @@ def join(parts: list[str], quoting: str) -> str:
 
     Args:
         parts: The program and its arguments.
+        native: The parts invoke a native executable and may need Win32 argument escaping.
         quoting: ``powershell`` or ``posix``.
 
     Returns:
         The command line.
     """
     if quoting == "powershell":
+        if native and any(character in part for part in parts[1:] for character in '"\r\n'):
+            # Win32 quoting survives the legacy binder used by Windows PowerShell. Scope that
+            # binder to this call for newer PowerShell, and encode newlines as shell escapes.
+            arguments = " ".join(_powershell_native_argument(part) for part in parts[1:])
+            return (
+                "& { $PSNativeCommandArgumentPassing = 'Legacy'; "
+                f"& {_powershell(parts[0])} {arguments} }}"
+            )
         quoted = [_powershell(str(part)) for part in parts]
         return ("& " if quoted and quoted[0].startswith("'") else "") + " ".join(quoted)
     if parts and os.name == "nt":
