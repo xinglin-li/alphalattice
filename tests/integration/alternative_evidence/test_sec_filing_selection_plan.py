@@ -14,12 +14,15 @@ from __future__ import annotations
 import json
 import warnings
 from datetime import UTC, date, datetime, timedelta
+from functools import partial
 from pathlib import Path
 from typing import Any
 
 import pytest
 
 from alphalattice.capabilities.domain_contracts.spans import requested
+from alphalattice.control.product_host.plugins.registry import PluginRegistry
+from alphalattice.control.product_host.plugins.sec_source import read_sec_observations
 from alphalattice.evidence.alternative_evidence.contracts import (
     ADMITTED_DOCUMENT_CAPACITY,
     AlternativeEvidenceClass,
@@ -42,11 +45,18 @@ from alphalattice.evidence.alternative_evidence.sources.sec_edgar import (
     SecEdgarSource,
     SecOfficialResponse,
     apply_unit_capacity,
-    plan_sec_filing_selection,
+)
+from alphalattice.evidence.alternative_evidence.sources.sec_selection import (
+    _material_inventory_entries,
 )
 from tests._support.identity_fixtures import fixture_digest
 from tests.alternative_evidence_desk.document_intelligence_support import live_admission
-from tests.alternative_evidence_desk.sec_fixture_transport import NOW, SecFixtureTransport
+from tests.alternative_evidence_desk.sec_fixture_transport import (
+    NOW,
+    SecFixtureTransport,
+    fixture_sec_plan,
+    fixture_sec_read,
+)
 
 WIDE = ("AAPL", "MSFT", "A3", "A4", "A5", "A6", "A7", "A8")
 
@@ -137,7 +147,7 @@ def _plan(
     accession_scope: frozenset[str] | None = None,
     read_earlier: frozenset[str] | None = None,
 ) -> SecFilingSelectionPlan:
-    source = SecEdgarSource(transport)
+    source = SecEdgarSource(transport, read_observations=fixture_sec_read)
     registry = source.acquire_registry(captured_at=NOW)
     return source.plan_entity_filings(
         request=request,
@@ -185,7 +195,10 @@ def test_the_workspaces_consent_binds_the_per_issuer_count_and_defers_the_rest_b
 
     record_evidence_source_consent(tmp_path, EvidenceSourceConsent(actor="HUMAN"))
     source = admit_official_source(
-        network_consent=True, transport=_FloodTransport(FLOOD), workspace_root=tmp_path
+        network_consent=True,
+        transport=_FloodTransport(FLOOD),
+        read_observations=fixture_sec_read,
+        workspace_root=tmp_path,
     ).source
     assert source is not None
     plan = source.plan_entity_filings(
@@ -207,6 +220,7 @@ def test_an_official_source_declared_past_the_consent_is_refused(tmp_path: Path)
         admit_official_source(
             network_consent=True,
             transport=_FloodTransport(FLOOD),
+            read_observations=fixture_sec_read,
             workspace_root=tmp_path,
             maximum_body_resources=601,
         )
@@ -276,7 +290,7 @@ def test_an_issuer_that_filed_nothing_in_the_window_has_an_empty_plan() -> None:
     later = cutoff + timedelta(days=1)
     assert not index_quiet(held, evidence_as_of=later, window_days=window)
     assert not index_quiet(held, evidence_as_of=cutoff, window_days=window + 1)
-    scoped = plan_sec_filing_selection(
+    scoped = fixture_sec_plan(
         (),
         entity_id=plan.entity_id,
         cik=plan.cik,
@@ -320,7 +334,7 @@ def test_an_issuer_s_plan_is_its_own_whatever_the_width_of_the_request() -> None
 
 def _windowed_plans(rows: list[tuple[str, ...]], issuers: tuple[str, ...]) -> tuple[Any, ...]:
     return tuple(
-        plan_sec_filing_selection(
+        fixture_sec_plan(
             _inventory(
                 [(row[0].replace("0000320193", f"00003201{i:02d}"), *row[1:]) for row in rows],
                 entity_id=entity,
@@ -430,10 +444,6 @@ def test_the_unit_defers_routine_events_before_periodic_reports_and_major_negati
 def _inventory(
     rows: list[tuple[str, ...]], *, entity_id: str = "AAPL", cik: str = "0000320193"
 ) -> Any:
-    from alphalattice.evidence.alternative_evidence.sources.sec_edgar import (
-        _material_inventory_entries,
-    )
-
     return _material_inventory_entries(
         json.loads(_submissions(rows)), entity_id=entity_id, cik=cik, evidence_as_of=NOW
     )
@@ -446,7 +456,11 @@ def test_acquisition_fetches_exactly_the_plan_and_records_it(tmp_path: Path) -> 
     registry, snapshot, documents = service.build_live_evidence(
         request=request,
         admission=live_admission(request, admitted_at=NOW),
-        source=SecEdgarSource(transport),
+        source=SecEdgarSource(
+            transport,
+            workspace=str(tmp_path),
+            read_observations=partial(read_sec_observations, PluginRegistry(tmp_path)),
+        ),
         published_at=NOW,
         clock=lambda: NOW,
     )
@@ -456,7 +470,7 @@ def test_acquisition_fetches_exactly_the_plan_and_records_it(tmp_path: Path) -> 
         if "/Archives/" in url
     ]
     plans = service.artifacts.values("sec-selection-plans", SecFilingSelectionPlan)
-    assert len(plans) == 1
+    assert len(plans) == 1, snapshot.limitations
     plan = plans[0]
     assert fetched == [value.accession for value in plan.selected] == WINDOWED[:5]
     assert [value.revision for value in documents] == fetched
@@ -484,7 +498,7 @@ def test_a_scoped_acquisition_fetches_the_named_originals_as_the_index_holds_the
     _registry, snapshot, documents = service.build_live_evidence(
         request=request,
         admission=live_admission(request, admitted_at=NOW),
-        source=SecEdgarSource(transport),
+        source=SecEdgarSource(transport, read_observations=fixture_sec_read),
         published_at=NOW,
         clock=lambda: NOW,
         accession_scopes={"AAPL": scope},
@@ -526,7 +540,7 @@ def test_a_scoped_acquisition_fetches_the_named_originals_as_the_index_holds_the
         service.build_live_evidence(
             request=request,
             admission=live_admission(request, admitted_at=NOW),
-            source=SecEdgarSource(_FloodTransport(FLOOD)),
+            source=SecEdgarSource(_FloodTransport(FLOOD), read_observations=fixture_sec_read),
             published_at=NOW,
             clock=lambda: NOW,
             accession_scopes={"MSFT": scope},

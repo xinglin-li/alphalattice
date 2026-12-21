@@ -32,6 +32,7 @@ from alphalattice.protocols.plugin_contract.agent_host import (
     Session,
     SessionCommand,
     Wake,
+    WakeProcessResult,
     WorkspaceDirectories,
 )
 
@@ -39,7 +40,7 @@ TEST_SOURCE = "src/alphalattice/protocols/plugin_contract/agent_host.py"
 SEAM = "alphalattice.agent_hosts"
 IMPLEMENTATIONS = tuple(sorted(declared(SEAM)))
 HOST = "claude-code"
-PROVIDER = "alphalattice.control.product_host.plugins.claude_code"
+PROVIDERS = "alphalattice.control.product_host.plugins."
 
 
 @pytest.mark.proves("plugin_contract.agent_host_dispatch_keeps_the_admitted_native_scope")
@@ -105,6 +106,54 @@ def test_bundled_host_answers_typed_calls_without_importing_its_entry(host: str)
         ),
         (Wake(session_id="kept-session"), {"supported": False}),
     )
+    if host == "codex":
+        thread = "kept-thread"
+        line = "Read the Task.\nThen verify it."
+        observed = WakeProcessResult(
+            status="exit_failed",
+            detail="Error: no rollout found for thread id kept-thread (code -32603)",
+        )
+        cases = (
+            cases[0],
+            cases[1],
+            (
+                Session(
+                    session_id=thread,
+                    role_header='model = "gpt-6-luna"\nmodel_reasoning_effort = "high"',
+                ),
+                {"session_id": thread, "pins": {"role_model": "gpt-6-luna", "role_effort": "high"}},
+            ),
+            cases[3],
+            (
+                Normalize(
+                    observations=(
+                        NativeOtlpName(name="codex.api_request"),
+                        NativeOtlpName(name="api_request"),
+                    )
+                ),
+                {"names": ["codex.api_request", None]},
+            ),
+            (
+                Wake(session_id=thread, line=line),
+                {
+                    "session_id": thread,
+                    "argv": ["queue", "--thread", thread, "--message", line],
+                    "process_kind": "codex_wake_queue",
+                    "deadline_seconds": 60,
+                },
+            ),
+            (
+                Wake(session_id=thread, line=line, observed=observed),
+                {
+                    "session_id": thread,
+                    "delivered": False,
+                    "failure": "local_client.codex_thread_not_found",
+                    "detail": observed.detail,
+                },
+            ),
+        )
+    provider = PROVIDERS + host.replace("-", "_")
+    assert provider not in sys.modules
     for request, expected in cases:
         actual = run_agent_host(host, request)
         assert actual.model_dump(mode="json") == {
@@ -113,12 +162,14 @@ def test_bundled_host_answers_typed_calls_without_importing_its_entry(host: str)
             "operation": request.operation,
             "value": expected,
         }
-    assert PROVIDER not in sys.modules
-    from alphalattice.control.product_host.plugins.claude_code import project as project_claude
-
+    assert provider not in sys.modules
+    if host == "codex":
+        from alphalattice.control.product_host.plugins.codex import project
+    else:
+        from alphalattice.control.product_host.plugins.claude_code import project
     foreign = profile.model_copy(update={"host_id": "different-host"})
-    with pytest.raises(ValueError, match="invalid Claude Code profile"):
-        project_claude(
+    with pytest.raises(ValueError, match="invalid native host profile"):
+        project(
             {
                 "request": Describe().model_dump(mode="json"),
                 "profile": foreign.model_dump(mode="json"),
@@ -138,7 +189,7 @@ def test_verified_host_reply_cannot_substitute_a_foreign_session(monkeypatch) ->
         (
             Configure(
                 fields=HookSettings(
-                    matchers={"SubagentStart": (profile.setup.retired_hook_matcher,)}
+                    matchers={"SubagentStart": (profile.markdown_setup.retired_hook_matcher,)}
                 )
             ),
             {"removed": {"SubagentStart": [False], "SubagentStop": []}},
@@ -160,6 +211,18 @@ def test_verified_host_reply_cannot_substitute_a_foreign_session(monkeypatch) ->
             {"host_id": HOST, "operation": request.operation, "value": value}
         )
         assert not reply.binds(request, profile), request
+
+    codex = agent_host_profile("codex")
+    for request, changed in (
+        (Wake(session_id="kept", line="read"), {"argv": ["queue", "--thread", "other"]}),
+        (
+            Wake(session_id="kept", line="read", observed=WakeProcessResult(status="timeout")),
+            {"delivered": True},
+        ),
+    ):
+        reply = HostReply.project(request, codex)
+        forged = reply.model_copy(update={"value": reply.value | changed})
+        assert not forged.binds(request, codex)
 
     original = GuardedPlugin.guarded
 

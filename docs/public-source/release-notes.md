@@ -1,7 +1,80 @@
 # AlphaLattice release notes
-Last checked: 2026-12-17 against 0.2.14
+Last checked: 2026-12-20 against 0.2.15
 
-Latest released version: [0.2.14](#0214). Earlier measurements describe their own versions.
+Latest released version: [0.2.15](#0215). Earlier measurements describe their own versions.
+
+## 0.2.15
+
+**AlphaLattice 0.2.15 lets first use and the Daily finish on their own, with reviews you can trust. With Claude Code and Haiku, a new user's first use reaches the committee's report in 28.6 minutes for $1.62 of agent usage, against 0.2.14's 32.7 minutes and $1.92, and the next-day Daily completes its own reviewed goal in 12.3 minutes for $0.50, against 11.9 minutes and $0.42, now reading its review's evidence through the review road. First use now stays within the Host's memory budget, and reviews can read SEC EDGAR filings as a guarded Evidence source.**
+
+### Measured on one Windows desktop
+
+| | 0.2.15, Claude Code with Haiku | 0.2.15, Codex with GPT-6 Luna | 0.2.14, Claude Code with Haiku | 0.2.14, Codex with GPT-6 Luna |
+| --- | --- | --- | --- | --- |
+| First use, to the committee's report | 28.6 min | 40.9 min | 32.7 min | 33.8 min |
+| Agent usage, first use | $1.62 | $0.34 | $1.92 | $0.29 |
+| The next-day Daily, to its report | 12.3 min, $0.50 | 12.6 min, $0.07 | 11.9 min, $0.42 | 12.1 min, $0.07 |
+
+These runs used the 0.2.15 release candidate on 2026-12-21, for the trade date 2026-12-18, online, in a new folder, with no outside help, one host at a time, with the machine's other heavy work paused. Of each first use, AlphaLattice's own work took 19.4 minutes with Claude Code and 20.3 minutes with Codex; the rest is the agent's turns, which vary from run to run: an earlier run of each host at the near-final candidate read 30.0 and 9.2 minutes with Claude Code and 31.0 and 14.3 minutes with Codex. The Codex runs start from a release folder made from the wheel, as a user's does. Both hosts keep their reasoning effort as shipped.
+
+Memory: read with one sampler on both versions, first use's peak committed memory is no higher than 0.2.14's (9.59 GB against 9.57 GB), and 0.2.15 keeps it within the Host's 10 GB budget by starting only the study workers that fit beside what the Host already holds; this release's measured first use peaked at 7.44 GB of sampled resident memory with Claude Code. 0.2.14's table printed 5.2 GB and 4.9 GB from a reading whose records are gone.
+
+AlphaLattice 0.2.15 opens a 0.2.14 or 0.2.13 data root and research workspace in place.
+See [Upgrading](upgrading.md#upgrade-from-0214) for the steps.
+
+### What changed for you
+
+**First use and the Daily finish without you.**
+- First use closes once its goal is answered: on both hosts the guide and the Skill say the goal's answers are the agent's to give, so the agent no longer loops asking you for a go-ahead.
+- A dated sentence on a workspace that has finished first use runs the Daily, and the Daily closes its own goal instead of stopping to ask.
+- A later Codex session finds the research workspace its first use completed: the Daily serves it when no workspace is named, and a request to start a different, empty workspace is refused with the recorded one named.
+- A Task runs one command at a time: a second request for a running Task waits for it, and a stopped Task resumes only through its confirmed recovery, so a repeated start no longer interrupts a running study.
+- First use stays within the Host's memory budget: a study starts only as many workers as fit beside what the Host already holds, and refuses by name when none fit, instead of the Host being stopped at its limit.
+- The SEC desk's wide dispatch no longer splits a Daily's plans into extra bundles.
+
+**A cheaper Daily.**
+- A Daily's score inputs frame only their declared history, universe maintenance runs in one transaction, an unchanged frozen observation is decoded once per read, and a recorded Evidence invocation key is hashed once.
+
+**Evidence and reviews.**
+- SEC EDGAR is a guarded Evidence source: a review plans its evidence from filings, and current filings are committed before company facts.
+- A review joins the road already open for its book and update, a checkpoint reads the answers it accepted, and repeating a dated review resumes its open road in the same folder.
+- A review folder that moved is found again through its binding, and no answer file opens before that binding is proved.
+
+**Reflection.** One read returns a closed question's digest to the agent, and the research Skill carries the reflection step.
+
+**Install and Windows.**
+- Releases publish the verified wheel to PyPI as well as GitHub; the wheel carries the lock files of the exact dependency versions it was tested with.
+- When a save would replace an existing output file, the refusal offers the same command with a free path where it can.
+- On Windows, a guarded plugin starts past the 260-character path limit and cleans only its own labels.
+
+**Reviews you can trust.**
+- An update's review publishes only through its review road, and the update's readback offers that road's start, so a Daily can no longer publish a review that read nothing.
+- A first use whose date has nothing new to read continues to its CRO review instead of stopping at a road it cannot complete.
+- Specialists start through the host's own subagent tool on both hosts, so a Codex Daily no longer stops at the Analyst step.
+- First use records the maintainer's lesson in the workspace's history and binds the agent session to its workspace, so the next day's Daily finds both.
+
+**Your answers, as you gave them.**
+- A setting changes only on your words that answer its question; when you change your mind, the agent asks again and both answers stay recorded.
+- Under your standing daily yes, the Daily no longer asks again for SEC filings at the default budget.
+- The questions first use must ask you reach the agent whole, even in a long answer.
+
+**Answers the agent can act on.**
+- Answers print whole ids and always carry their next step, and a first use that reaches its time cap prints how to continue.
+- Every command AlphaLattice offers runs as printed in Windows PowerShell.
+- A refused request names the field to fix.
+- A new workspace's data update reads as waiting for its first preparation, not as an error; the committee's role cards state the form of their submissions; and no committee is offered after you decline it.
+- On Claude Code, a goal's answer carries its usage note in the body rather than as a red error, and a sealed goal reads back the outcome it was sealed with.
+
+### For integrators
+
+- A completed goal's export names its goal to every delivery read.
+
+- Codex's agent host plugin reuses verified launch profiles and retained import facts.
+
+### Corrections to 0.2.14's notes
+
+- 0.2.14's notes said the stdio server speaks MCP 2. That is the MCP Python SDK 2.x; the server negotiates the MCP protocol versions 2025-11-25 and 2025-06-18 and keeps older clients working.
+- 0.2.14's notes said an agent started from a downloaded release folder writes nothing outside your project folder. The documented launcher keeps your workspace and AlphaLattice data under the release folder, and Codex's startup also writes verified temporary copies in the system's temporary folder.
 
 ## 0.2.14
 

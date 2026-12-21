@@ -1,0 +1,54 @@
+{
+  "effect_mode": "READ_ONLY",
+  "lease": {
+    "memory_bytes": 134217728,
+    "threads": 1,
+    "timeout_ms": 10000,
+    "network": false
+  },
+  "input_schema": {
+    "type": "object",
+    "required": [
+      "schema_version",
+      "reads"
+    ],
+    "additionalProperties": false,
+    "properties": {
+      "schema_version": {
+        "const": "1"
+      },
+      "reads": {
+        "type": "array",
+        "minItems": 1,
+        "items": {
+          "type": "object"
+        }
+      }
+    }
+  },
+  "output_schema": {
+    "type": "object",
+    "required": [
+      "schema_version",
+      "results"
+    ],
+    "additionalProperties": false,
+    "properties": {
+      "schema_version": {
+        "const": "1"
+      },
+      "results": {
+        "type": "array",
+        "minItems": 1
+      }
+    }
+  },
+  "files": [
+    "evidence/alternative_evidence/contracts.py",
+    "evidence/alternative_evidence/sources/contracts.py",
+    "evidence/alternative_evidence/sources/sec_observations.py",
+    "evidence/alternative_evidence/sources/sec_plugin.py",
+    "evidence/alternative_evidence/sources/sec_selection.py",
+    "protocols/plugin_contract/evidence_source.py"
+  ]
+}

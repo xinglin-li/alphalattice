@@ -56,6 +56,7 @@ def pytest_checkout(tmp_path: Path, source: Path) -> tuple[Path, dict[str, str]]
         ResearchWorkspaceManifest,
         publish_research_workspace_manifest,
     )
+    from alphalattice.control.product_host.plugins.registry import BUILTIN_NATIVE_HOSTS
     from alphalattice.control.product_host.publication.goals import GoalStore
     from alphalattice.interface.local_application.goals import (
         Goal,
@@ -64,6 +65,7 @@ def pytest_checkout(tmp_path: Path, source: Path) -> tuple[Path, dict[str, str]]
         GoalSubmission,
     )
     from alphalattice.interface.local_application.native_setup import declare_project
+    from alphalattice.interface.local_application.native_usage import native_host_scope
     from tests._support.identity_fixtures import fixture_digest
 
     checkout = tmp_path / "checkout"
@@ -113,7 +115,8 @@ def pytest_checkout(tmp_path: Path, source: Path) -> tuple[Path, dict[str, str]]
         encoding="utf-8",
         newline="\n",
     )
-    declare_project(checkout, "codex")
+    with native_host_scope(BUILTIN_NATIVE_HOSTS):
+        declare_project(checkout, "codex")
     workspace = checkout / "workspaces" / "completed"
     manifest = ResearchWorkspaceManifest.create(
         workspace_id="caller-completed",

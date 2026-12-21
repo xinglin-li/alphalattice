@@ -16,6 +16,7 @@ from datetime import timedelta
 from pathlib import Path
 from threading import Event
 from time import monotonic
+from types import SimpleNamespace
 from uuid import UUID, uuid4
 
 import pytest
@@ -24,25 +25,43 @@ from mcp.types import CONNECTION_CLOSED
 from alphalattice.capabilities.domain_contracts.project_layout import (
     RESEARCH_WORKSPACE_MANIFEST_NAME,
 )
+from alphalattice.capabilities.domain_contracts.telemetry_names import EVENT_ARTIFACT_VERIFIED
 from alphalattice.control.product_host.composition import committee, mcp_entry
+from alphalattice.control.product_host.composition.evidence_road import EVIDENCE_REVIEW
+from alphalattice.control.product_host.composition.portfolio_operations_core import (
+    ArtifactReference,
+)
 from alphalattice.control.product_host.composition.portfolio_research_operations import (
     PortfolioRunCommand,
 )
+from alphalattice.control.task_control.contracts import TaskLifecycle
+from alphalattice.foundation.data_layer import history
 from alphalattice.interface.local_application import mcp_stdio
 from alphalattice.interface.local_application.cli_contract import (
     BUNDLE_WORKSPACE,
+    REQUEST_PROVENANCE,
+    RequestProvenance,
     command_table,
 )
 from alphalattice.interface.local_application.client import (
     REFERENCE_LEDGER_NAME,
     LocalResearchClient,
 )
+from alphalattice.interface.local_application.goals import (
+    Goal,
+    GoalCompletion,
+    GoalSession,
+    GoalSubmission,
+)
 from alphalattice.interface.local_application.mcp_stdio import (
     CONNECTION_WIDTH,
     ConnectionGrant,
     tool_request,
 )
-from alphalattice.interface.local_application.native_bridge import BINDING_NAME
+from alphalattice.interface.local_application.native_bridge import (
+    BINDING_NAME,
+    NativeResearchBinding,
+)
 from alphalattice.interface.local_application.operations import tool_name
 from alphalattice.interface.local_application.portfolio_research import (
     PortfolioResearchOperationRequest as Request,
@@ -199,7 +218,8 @@ async def _read_workspace(wire, live):
     )
     assert all(tool["inputSchema"]["additionalProperties"] is False for tool in tools)
     assert {tool["name"] for tool in tools if tool.get("annotations", {}).get("readOnlyHint")} == {
-        "wait_task"
+        "wait_task",
+        "reflection_read",
     }
     malformed = await wire.call("tools/call", name="task_show", arguments={})
     assert malformed["error"]["code"] == -32602
@@ -645,16 +665,15 @@ def _bound(live, tmp_path):
 
 
 def _installed(project, env, log):
-    """The server as the plugin launches it, by name on the path of an installed tool, on a wire
-    in the agent project."""
-    plugin = json.loads((ROOT / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8"))
-    server = plugin["mcpServers"]["alphalattice"]
+    """The server the plugin starts, installed or through the release boot: the installed
+    tool's MCP entry point by name on its own path, on a wire in the agent project. The boot
+    itself is proved in test_wheel_runtime."""
     path = sysconfig.get_path("scripts")
     assert shutil.which("uv", path=path) is None
     assert shutil.which("uvx", path=path) is None
-    found = shutil.which(server["command"], path=path)
-    assert found is not None, server
-    return _connected([found, *server["args"]], None, log, cwd=project, env={**env, "PATH": path})
+    found = shutil.which("alphalattice-mcp", path=path)
+    assert found is not None, path
+    return _connected([found], None, log, cwd=project, env={**env, "PATH": path})
 
 
 @pytest.mark.proves("local_application.mcp_stdio_reaches_the_workspace_door")
@@ -814,6 +833,348 @@ def test_a_committee_member_speaks_and_reads_its_floor_through_the_tools(live, t
     asyncio.run(replay())
     kept = committee.floor_of(goals.store, task)
     assert [m["author_session"] for m in kept.messages] == ["mcp-wire-owner"]
+
+
+def _closed_reflection_goal(live, vendor, session, kind, *, observed=True):
+    operations = live.operations
+    observer = live.activity
+    declaration = {
+        "title": "Question under review" if observed else "Question without a trace",
+        "objective": "Document the held answer.",
+        "kind": kind,
+        "criteria": [{"criterion_id": "result", "text": "The answer is recorded."}],
+    }
+    provenance = RequestProvenance(vendor=vendor, session=session)
+    request = Request(operation="GOAL_OPEN", goal_declaration=declaration)
+    token = REQUEST_PROVENANCE.set(provenance)
+    try:
+        opening = observer.entered(request, caller="EXTERNAL_AUTOMATION") if observed else None
+        opened = operations.goals.operate(request, "EXTERNAL_AUTOMATION", provenance)
+        if opening is not None:
+            observer.returned(opening, opened)
+        goal_id = UUID(opened["goal_id"])
+        goal = operations.goals.store.head(goal_id)
+        assert goal is not None
+        submit = Request(operation="GOAL_SUBMIT", goal_id=goal_id, goal_submission={})
+        closing = observer.entered(submit, caller="EXTERNAL_AUTOMATION") if observed else None
+        content = dict(goal)
+        content.pop("goal_hash")
+        now = operations.goals.clock()
+        content.update(
+            revision=goal.revision + 1,
+            parent_hash=goal.goal_hash,
+            state="COMPLETE",
+            recorded_at=now,
+            change_reason="Fixture review concluded.",
+            completion=GoalCompletion(
+                checked_at=now,
+                sessions=(GoalSession(vendor=vendor, session_id=session),),
+                request_count=1,
+            ),
+            submission=GoalSubmission.model_validate(
+                {
+                    "outcome": "ACHIEVED",
+                    "summary": "The fixture concluded.",
+                    "criteria": [{"criterion_id": "result", "answer": "MET"}],
+                }
+            ),
+        )
+        terminal = operations.goals.store.publish(Goal.seal(**content), goal.goal_hash)
+        if closing is not None:
+            observer.returned(
+                closing,
+                {
+                    "status": "COMPLETE",
+                    "goal_id": str(goal_id),
+                    "goal_hash": terminal.goal_hash,
+                },
+            )
+        return terminal
+    finally:
+        REQUEST_PROVENANCE.reset(token)
+
+
+def _reflection_road(live, vendor, session, *, daily=False, outcome="ENDED"):
+    road = live.operations.roads.ledger
+    task = uuid4()
+    inputs = {"update_task_id" if daily else "book_task_id": str(task)}
+    held = road.approve(
+        EVIDENCE_REVIEW,
+        inputs,
+        caller="EXTERNAL_AUTOMATION",
+        wake=None,
+        requester={"agent_vendor": vendor, "agent_session": session},
+    )
+    _observe_reflection_task(live, vendor, session, task, Request(operation="CANCEL", task_id=task))
+    if outcome is not None:
+        refs = (
+            {"status": "REVIEW_PUBLISHED", "publication": {"review_publication_hash": "a" * 64}}
+            if outcome == "ENDED"
+            else {"status": "REFUSED", "failure_code": "task_control.task_not_found"}
+        )
+        road.ended(held, outcome, refs)
+    return held
+
+
+def _observe_reflection_task(live, vendor, session, task, request, **result) -> None:
+    token = REQUEST_PROVENANCE.set(RequestProvenance(vendor=vendor, session=session))
+    try:
+        observation = live.activity.entered(request, caller="EXTERNAL_AUTOMATION")
+        assert observation is not None
+        live.activity.returned(observation, {"task_id": str(task), **result})
+    finally:
+        REQUEST_PROVENANCE.reset(token)
+
+
+def _reflection_tasks(live, vendor, session, monkeypatch):
+    """Record a published review and a synchronous cancellation, with no worker return."""
+    operations = live.operations
+    registry = operations.workspace_session.task_control_registry
+    kind = "chief_risk_officer.portfolio_review"
+    recovering, completed, cancelled = uuid4(), uuid4(), uuid4()
+    cancellation_hash = fixture_digest("cancelled review Task")
+    records = {
+        recovering: SimpleNamespace(task_kind=kind, lifecycle=TaskLifecycle.RECOVERY_REQUIRED),
+        completed: SimpleNamespace(task_kind=kind, lifecycle=TaskLifecycle.SUCCEEDED),
+        cancelled: SimpleNamespace(
+            task_kind=kind, lifecycle=TaskLifecycle.CANCELLED, record_hash=cancellation_hash
+        ),
+    }
+    submitter = SimpleNamespace(vendor=vendor, session=session, goal_id=None)
+    task, submitted = registry.task, registry.submitted_by
+    monkeypatch.setattr(registry, "task", lambda key: records[key] if key in records else task(key))
+    monkeypatch.setattr(
+        registry, "submitted_by", lambda key: submitter if key in records else submitted(key)
+    )
+    publication = ArtifactReference("PortfolioReviewPublication", fixture_digest("b"))
+    owner = type(operations).recorded_review_artifact_reference
+    monkeypatch.setattr(
+        type(operations),
+        "recorded_review_artifact_reference",
+        lambda host, record: publication if record is records[completed] else owner(host, record),
+    )
+    submission = Request(
+        operation="AGENT_ANSWER_SUBMIT",
+        bundle_directory=str(live.workspace / "review"),
+        agent_answer={},
+    )
+    _observe_reflection_task(live, vendor, session, completed, submission, status="RECORDED")
+    history.fact(
+        EVENT_ARTIFACT_VERIFIED,
+        {
+            "artifact_kind": publication.artifact_kind,
+            "artifact_hash": publication.artifact_hash,
+            "result_ref_hash": publication.artifact_hash,
+            "availability": "AVAILABLE",
+            "observation": {"task_id": str(completed)},
+        },
+        subject=("artifact", publication.artifact_hash),
+        workspace=operations.goals.store.workspace_id,
+    )
+    _observe_reflection_task(live, vendor, session, cancelled, submission, status="RECORDED")
+    _observe_reflection_task(
+        live,
+        vendor,
+        session,
+        cancelled,
+        Request(operation="CANCEL", task_id=cancelled),
+        lifecycle="CANCELLED",
+        cancel_requested=True,
+    )
+    return recovering, completed, publication.artifact_hash, cancelled, cancellation_hash
+
+
+@pytest.mark.proves("local_application.mcp_stdio_reaches_the_workspace_door")
+@pytest.mark.parametrize("vendor", ["codex", "claude-code"])
+def test_reflection_tools_read_terminal_questions_without_starting_work(
+    live, read_only_live, tmp_path, vendor, monkeypatch, record_property
+):
+    """Both tools read the same terminal shapes without changing observations or Tasks."""
+    project, env, _ = _bound(live, tmp_path)
+    session = env["CODEX_THREAD_ID"]
+    if vendor == "claude-code":
+        binding = project / ".codex" / BINDING_NAME
+        saved = json.loads(binding.read_bytes())
+        binding.write_text(json.dumps({**saved, "host": vendor}), encoding="utf-8")
+        env["CLAUDE_CODE_SESSION_ID"] = env.pop("CODEX_THREAD_ID")
+        env["CLAUDECODE"] = "1"
+    foreign_env = dict(env)
+    foreign = "unrelated-session"
+    variable = "CODEX_THREAD_ID" if vendor == "codex" else "CLAUDE_CODE_SESSION_ID"
+    foreign_env[variable] = foreign
+    slot = NativeResearchBinding.slot_path(project, (vendor, foreign))
+    slot.parent.mkdir(parents=True, exist_ok=True)
+    slot.write_text(
+        json.dumps(
+            {
+                "host": vendor,
+                "session_id": foreign,
+                "workspace": str(live.workspace),
+                "roles": ["research"],
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    first = _closed_reflection_goal(live, vendor, session, "FIRST_USE")
+    goal = _closed_reflection_goal(live, vendor, session, "RESEARCH")
+    untraced = _closed_reflection_goal(live, vendor, session, "RESEARCH", observed=False)
+    other = _closed_reflection_goal(live, vendor, foreign, "RESEARCH")
+    foreign_workspace_goal = _closed_reflection_goal(
+        read_only_live, vendor, session, "RESEARCH", observed=False
+    )
+    daily = _reflection_road(live, vendor, session, daily=True)
+    standalone = _reflection_road(live, vendor, session)
+    failed = _reflection_road(live, vendor, session, outcome="REFUSED_AT_START")
+    open_road = _reflection_road(live, vendor, session, outcome=None)
+    recovering, published_task, publication_hash, cancelled_task, cancellation_hash = (
+        _reflection_tasks(live, vendor, session, monkeypatch)
+    )
+
+    log = history.opened_log()
+    assert log is not None
+
+    def recorded():
+        return log[0].read(
+            "SELECT count(*) FROM event WHERE workspace_id=?",
+            (first.workspace_id,),
+        )[0][0]
+
+    before = recorded()
+    registry = live.operations.workspace_session.task_control_registry
+    tasks = registry.tasks()
+
+    reader = live.operations.read_question_digest
+    assert reader is not None
+    reads = []
+    fixtures = []
+
+    def read_once(scope):
+        reads.append(scope.question_id)
+        return reader(scope)
+
+    monkeypatch.setattr(live.operations, "read_question_digest", read_once)
+
+    async def replay():
+        async with _installed(project, env, tmp_path / "reflection.log") as wire:
+            await wire.initialize(vendor, "2025-06-18", {})
+            for expected_kind, outcome, scope in (
+                ("FIRST_USE", "COMPLETE", {"goal_id": str(first.goal_id)}),
+                ("GOAL", "COMPLETE", {"goal_id": str(goal.goal_id)}),
+                ("DAILY", "COMPLETE", {"road_id": daily}),
+                ("REVIEW", "COMPLETE", {"road_id": standalone}),
+                ("REVIEW", "FAILED", {"road_id": failed}),
+            ):
+                reads_before = len(reads)
+                answer = await wire.tool("reflection_read", **scope)
+                assert answer["status"] == "REFLECTION_READ", answer
+                assert reads[reads_before:] == [next(iter(scope.values()))]
+                fixtures.append(
+                    {"request": {"operation": "REFLECTION_READ", **scope}, "response": answer}
+                )
+                digest = answer["digest"]
+                assert (digest["question"]["kind"], digest["question"]["outcome"]) == (
+                    expected_kind,
+                    outcome,
+                )
+                assert digest["question"]["opening"] and digest["question"]["terminal"]
+                assert digest["calls"]["host"] >= 1
+                assert await wire.tool("reflection_read", **scope) == answer
+            for scope, error in (
+                ({"goal_id": str(untraced.goal_id)}, "observation.question_trace_unavailable"),
+                (
+                    {"goal_id": str(foreign_workspace_goal.goal_id)},
+                    "observation.question_scope_invalid",
+                ),
+                ({"road_id": open_road}, "observation.question_open"),
+                ({"task_id": str(recovering)}, "observation.question_open"),
+            ):
+                reads_before = len(reads)
+                reply = await wire.call("tools/call", name="reflection_read", arguments=scope)
+                answer = reply["result"]["structuredContent"]
+                assert answer["failure_code"] == error
+                assert len(reads) - reads_before == int(
+                    error == "observation.question_trace_unavailable"
+                )
+                fixtures.append(
+                    {"request": {"operation": "REFLECTION_READ", **scope}, "response": answer}
+                )
+            async with _installed(project, foreign_env, tmp_path / "other-reflection.log") as peer:
+                await peer.initialize(vendor, "2025-06-18", {})
+                reads_before = len(reads)
+                other_answer, first_again = await asyncio.gather(
+                    wire.tool("reflection_read", goal_id=str(other.goal_id)),
+                    peer.tool("reflection_read", goal_id=str(first.goal_id)),
+                )
+                assert sorted(reads[reads_before:]) == sorted(
+                    [str(first.goal_id), str(other.goal_id)]
+                )
+                assert other_answer["digest"]["question"]["id"] == str(other.goal_id)
+                assert first_again == fixtures[0]["response"]
+                for selected_goal, response in ((first, first_again), (other, other_answer)):
+                    fixtures.append(
+                        {
+                            "request": {
+                                "operation": "REFLECTION_READ",
+                                "goal_id": str(selected_goal.goal_id),
+                            },
+                            "response": response,
+                        }
+                    )
+            # The new tool issues neither a Workbench launch key nor a durable observation.
+            assert recorded() == before
+            scope = {"task_id": str(published_task)}
+            (expected,) = log[0].read(
+                "SELECT event_id FROM event WHERE type = 'artifact.verified' AND subject_id = ?"
+                " AND json_extract(attrs, '$.observation.task_id') = ?",
+                (publication_hash, scope["task_id"]),
+            )
+            answer = await wire.tool("reflection_read", **scope)
+            assert answer["digest"]["question"]["result_ref"] == {
+                "kind": "review",
+                "reference": publication_hash,
+            }
+            assert answer["digest"]["question"]["terminal"] == expected[0]
+            assert recorded() == before
+            live.activity._record_wake(
+                {"task_id": published_task, "lifecycle": "SUCCEEDED", "result": {"delivered": True}}
+            )
+            after_wake = recorded()
+            assert after_wake == before + 1
+            assert await wire.tool("reflection_read", **scope) == answer
+            assert recorded() == after_wake
+            fixtures.append(
+                {"request": {"operation": "REFLECTION_READ", **scope}, "response": answer}
+            )
+            scope = {"task_id": str(cancelled_task)}
+            (expected,) = log[0].read(
+                "SELECT event_id FROM event WHERE type = 'product.operation'"
+                " AND json_extract(attrs, '$.operation') = 'CANCEL' AND phase = 'completed'"
+                " AND json_extract(attrs, '$.task_id') = ?",
+                (scope["task_id"],),
+            )
+            answer = await wire.tool("reflection_read", **scope)
+            question = answer["digest"]["question"]
+            assert question["outcome"] == "CANCELLED"
+            assert question["terminal"] == expected[0]
+            assert question["result_ref"] == {"kind": "review", "reference": cancellation_hash}
+            assert recorded() == after_wake
+            live.activity._record_wake(
+                {"task_id": cancelled_task, "lifecycle": "CANCELLED", "result": {"delivered": True}}
+            )
+            assert recorded() == after_wake + 1
+            assert await wire.tool("reflection_read", **scope) == answer
+            assert recorded() == after_wake + 1
+            fixtures.append(
+                {"request": {"operation": "REFLECTION_READ", **scope}, "response": answer}
+            )
+            for _ in range(2):
+                answer = await wire.tool("goal_show", goal_id=str(first.goal_id))
+                assert "reflect" not in answer["next_requests"]
+
+    asyncio.run(replay())
+    assert registry.tasks() == tasks
+    record_property("reflection_wire", json.dumps({"host": vendor, "fixtures": fixtures}))
 
 
 @pytest.mark.proves("local_application.stdio_exchanges_run_on_the_connection_grant")

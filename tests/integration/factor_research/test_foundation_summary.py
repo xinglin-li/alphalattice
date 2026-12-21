@@ -180,11 +180,16 @@ def test_summary_keeps_publication_owners_binding_contradiction_refusal(tmp_path
     assert answer["next_action"] == "RESTORE_THE_WORKSPACE_FROM_A_BACKUP"
     detail = answer["detail"]
     assert "backup list --view full" in detail
-    assert (
-        "alphalattice backup restore --dir <new directory> "
-        "--generation <verified generation hash> --workspace-id <workspace id> "
-        "--root <backup root>"
-    ) in detail
+    assert "backup command's restore action" in detail
+    assert all(
+        operand in detail
+        for operand in (
+            "new directory in --dir",
+            "verified generation hash in --generation",
+            "workspace ID in --workspace-id",
+            "backup root in --root",
+        )
+    )
     assert "new or empty directory outside the backup root and the original workspace" in detail
     assert "open the restored workspace and read the admission there" in detail
 

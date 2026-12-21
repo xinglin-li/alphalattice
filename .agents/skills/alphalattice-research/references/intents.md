@@ -1,11 +1,11 @@
 # Requests and capability routes
-Last checked: 2026-12-17 against 0.2.14 at develop `044c516ec58c78468e9ba151e10b3518815640ff`
+Last checked: 2026-12-18 against 0.2.15 at develop `007a37d7667012826b00e497e6bd9dce196876f1`
 
 Use this index when the person's request is not already an answer's offered next step. Start from the relevant controls or read, then follow its `next_action`, `next_commands` and `next_templates`; do not manufacture a field or edit product source to obtain a missing capability. The [operating contract](operating.md) holds command syntax, saved answers and waits; the [research contract](research-contract.md) holds evidence and claims.
 
 The routes below identify every command family. Their `--help` forms inspect the accepted request; use help only for a form or field the answer leaves unclear, not as a script to run before each step. Reads and plans do not authorize a run, confirmation or activation. Reads, local exports and requested Task cancellation are the agent's actions; a separate prerequisite decision keeps its own authority. Ask only for a currently required person-owned decision; discover ids and take and disclose defaults yourself.
 
-For a person-only request that needs a decision now, complete its reads, prepare the exact sendable command and include one plain question naming that decision in your response. Relay the actual answer through `person_confirmation`; a delegated decision is disclosed rather than asked again. Put permission conditions for later work in the relevant later step.
+For a person-only request that needs a decision now, complete its reads, prepare the exact sendable command and include one plain question naming that decision in your response. Through `person_confirmation`, relay only the person's words that answer that question. If the person has not answered that question, leave it open and ask it again. A delegated decision is disclosed rather than asked again. Put permission conditions for later work in the relevant later step.
 
 ## Start, coordinate and inspect
 
@@ -20,6 +20,7 @@ For a person-only request that needs a decision now, complete its reads, prepare
 | What happened to that Task, or stop the current work? | `alphalattice task list --session-id <session-id>`; `alphalattice task cancel <task>`; `alphalattice task show <task>` | On a stop request, admit no new work, find the current goal or session's running Tasks, follow a returned `next_cursor` with `--cursor <next_cursor>`, cancel the requested work, then read its outcome; the agent needs no further consent. Cancellation requested is not cancellation completed. |
 | Continue work that stopped. | `alphalattice recovery list --help`; `alphalattice recovery run --help`; `alphalattice recovery show --help` | Reads the bound recovery or re-plan; recovery resumes kept work, re-planning can admit a new Task. |
 | Show and address the workspace incident. | `alphalattice incident list --help`; `alphalattice incident remediate --help` | Uses the incident owner's admitted remedy; never assumes a damaged result is valid. |
+| Reflect on how that closed question ran. | `alphalattice reflection read --goal <goal>`; `alphalattice reflection read --road-id <road>`; `alphalattice reflection read --task <task>` | Reads the recorded digest of one closed Goal, road or review once; changes nothing, and a missing trace or an open question is a stopping point. |
 | What decisions are holding work? | `alphalattice decision list --help` | Read only; the answer names each decision and who may make it. |
 | Record this event for the session. | `alphalattice event declare --help` | Adds an activity event; does not change a numerical method. |
 | Bind or detach my session, or show its usage. | `alphalattice session bind --help`; `alphalattice session unbind --help`; `alphalattice session usage --help` | Changes the local session binding or reads usage; no research identity changes. |
@@ -85,7 +86,7 @@ For a person-only request that needs a decision now, complete its reads, prepare
 | The person asks | Route | Cost, change and authority |
 | --- | --- | --- |
 | Find that earlier result or session. | `alphalattice history list --help` | Read only; a listed short reference must resolve uniquely. |
-| What did earlier research find, and what should I avoid repeating? | `alphalattice experience recall --query "<sentence>"` | Start from the question or method. Include the requested `--known-at` cutoff for dated work. Inspect matching conclusions and lessons, including failed trials. |
+| What did earlier research find, and what should I avoid repeating? | `alphalattice experience recall --query "<sentence>"` | Start from the question or method. For dated work, give `--known-at` an ISO-8601 time with its offset, for example `2026-12-18T00:00:00+00:00`. Inspect matching conclusions and lessons, including failed trials. |
 | What decisions and lessons should I know for this Goal? | `alphalattice experience brief --goal <goal-id>` | Reads the Goal's decisions, lessons and related experiences within its token budget. |
 | What trials ran and how did they turn out? | `alphalattice experience list` | Reads recorded trials, measures and conclusions. Filter by Goal, method, hypothesis or source workspace when known. |
 | How often did each method appear in earlier work? | `alphalattice experience sql --statement "SELECT method, count(*) FROM experience GROUP BY method"` | Reads one SELECT over the history views, with at most 1,000 rows. Match the query to the person's question and cite the measured scope. |

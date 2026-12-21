@@ -146,20 +146,24 @@ def evidence_setup(
         The setup's ``pack`` and ``authority`` steps.
     """
     windows = os.name == "nt"
-    python = ".venv/Scripts/python.exe" if windows else ".venv/bin/python"
     retrieval = ".venv-retrieval/Scripts/python.exe" if windows else ".venv-retrieval/bin/python"
     installed = not (resolve_playpen_root(Path(__file__)) / "pyproject.toml").is_file()
+    quoting = shell()
     if installed:
-        python = join([sys.executable], shell())
-        retrieval = python
+        retrieval = sys.executable
     # The running Host installs a package as a Task (its setup script is the path with no Host).
-    prefix = join(list(command_prefix()), shell())
-    host = f'{prefix} --workspace "{workspace}" evidence install --setup='
+    host = [*command_prefix(), "--workspace", str(workspace), "evidence", "install"]
     if rebind:
         return {
             "authority": {
-                "install": f'{host}"--rebind-installed --matter-selection '
-                'INTEGRATED_TOPIC_ROUTING --install"',
+                "install": join(
+                    [
+                        *host,
+                        "--setup=--rebind-installed --matter-selection "
+                        "INTEGRATED_TOPIC_ROUTING --install",
+                    ],
+                    quoting,
+                ),
                 "before": "The running Host installs it as a Task; nothing is stopped.",
             }
         }
@@ -173,16 +177,22 @@ def evidence_setup(
         "store": str(store),
         "present": all(model_store.pack_directory(store, value).is_dir() for value in packs),
         "download_bytes": sum(value.approximate_bytes for value in packs),
-        "check": f"{retrieval} scripts/install_retrieval_pack.py --status --view summary",
-        "install": f"{retrieval} scripts/install_retrieval_pack.py --install {name} --network",
+        "check": join(
+            [retrieval, "scripts/install_retrieval_pack.py", "--status", "--view", "summary"],
+            quoting,
+        ),
+        "install": join(
+            [retrieval, "scripts/install_retrieval_pack.py", "--install", name, "--network"],
+            quoting,
+        ),
     }
     if installed:
         from alphalattice.control.product_host.composition.retrieval_pack_setup import pack_command
 
-        pack["check"] = join(pack_command("--status", "--view", "summary"), shell())
-        pack["install"] = join(pack_command("--install", name, "--network"), shell())
+        pack["check"] = join(pack_command("--status", "--view", "summary"), quoting)
+        pack["install"] = join(pack_command("--install", name, "--network"), quoting)
     if installed or not (resolve_playpen_root(Path(__file__)) / retrieval).is_file():
-        pack["environment"] = join(fill_command(), shell())  # the one command, on either leg
+        pack["environment"] = join(fill_command(), quoting)  # the one command, on either leg
     scope = " ".join(
         [
             *(["--research-input-id <id> --research-input-hash <hash>"] if authored else []),
@@ -208,8 +218,8 @@ def evidence_setup(
     return {
         "pack": pack,
         "authority": {
-            "check": f'{host}"{scope} --preflight"',
-            "install": f'{host}"{scope} --network-consent --install"',
+            "check": join([*host, f"--setup={scope} --preflight"], quoting),
+            "install": join([*host, f"--setup={scope} --network-consent --install"], quoting),
             "choose": choose,
             "before": "The running Host installs it as a Task; nothing is stopped. The "
             "acquisition names itself to the SEC by the product's own contact.",
@@ -478,11 +488,20 @@ def source_ways(
     # After the person's own stop the way on is their yes, never a delegated set.
     delegation = None if persons_stop(workspace, now) else delegation
     # The person's own consent, in their shell: it names the workspace on either leg.
-    prefix = join(list(command_prefix()), shell())
     ways: dict[str, object] = {
         "official": {
-            "command": f'{prefix} --workspace "{workspace}" evidence-consent '
-            f"set --per-issuer {DEFAULT_SOURCE_CONSENT.documents_per_issuer}",
+            "command": join(
+                [
+                    *command_prefix(),
+                    "--workspace",
+                    str(workspace),
+                    "evidence-consent",
+                    "set",
+                    "--per-issuer",
+                    str(DEFAULT_SOURCE_CONSENT.documents_per_issuer),
+                ],
+                shell(),
+            ),
             "before": str(
                 network_access(workspace, now=now).body(
                     for_refusal=for_refusal, delegation=delegation

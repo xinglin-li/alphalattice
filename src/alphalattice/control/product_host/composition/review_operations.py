@@ -5,9 +5,11 @@ from __future__ import annotations
 from contextlib import nullcontext
 from datetime import datetime
 from functools import partial
+from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
 from alphalattice.capabilities.data.errors import DataError
+from alphalattice.capabilities.domain_contracts.project_layout import bundle_workspace_location
 from alphalattice.control.product_host.composition import committee
 from alphalattice.control.product_host.composition.evidence_review_application import ReviewOutcome
 from alphalattice.control.product_host.composition.evidence_review_bundles import (
@@ -33,12 +35,17 @@ from alphalattice.control.product_host.composition.research_review_outcome impor
     _review_outcome_body,
 )
 from alphalattice.control.product_host.composition.roads import ROAD_STEP
+from alphalattice.control.task_control.registry import TaskNotFoundError
 from alphalattice.interface.local_application.failure_codes import public_failure
 from alphalattice.oversight.chief_risk_officer.decision.book_evidence import (
     BookSelector,
     PortfolioEvidenceReviewError,
 )
-from alphalattice.protocols.actor_execution.bundles import AgentRole
+from alphalattice.protocols.actor_execution.bundles import (
+    AgentRole,
+    bundle_directory_key,
+    bundle_origin,
+)
 
 if TYPE_CHECKING:
     from alphalattice.interface.local_application import portfolio_research as requests
@@ -73,7 +80,13 @@ def execute(
             # A role's view of the date's positions, its floor or review route.
             dated = None
             if request.task_id is not None:
-                dated = operations._dated(str(request.task_id))
+                task_required = request.agent_role in committee.ROLES[1:]
+                try:
+                    dated = operations._dated(str(request.task_id), task_required=task_required)
+                except TaskNotFoundError as missing:
+                    if not task_required or missing.task_id != request.task_id:
+                        raise
+                    return {"status": "REFUSED", "failure_code": "committee.update_task_unknown"}
             now, store, file = (
                 operations.dispatcher.clock(),
                 operations.goals.store,
@@ -82,14 +95,36 @@ def execute(
             workspace = operations.workspace_session.workspace
             bundles = EvidenceReviewBundles(operations.review)
             try:
+                held = None
+                if request.agent_role in {"ANALYST", "CRO"} and ROAD_STEP.get() is None:
+                    held = operations.roads.prepared_bundle(request.bundle_directory)
+                if held is None:
+                    held = bundles.agent_bundle(request.bundle_directory)
+                else:
+                    bundles = EvidenceReviewBundles(
+                        operations.review,
+                        binding=(bundle_directory_key(request.bundle_directory), held),
+                    )
+                route_directory, route_workspace = request.bundle_directory, workspace
+                if held is not None and held.bundle_directory != bundle_directory_key(
+                    route_directory
+                ):
+                    route_directory = held.bundle_directory
+                    route_workspace = (
+                        bundle_workspace_location(Path(request.bundle_directory))
+                        or bundle_origin(
+                            Path(request.bundle_directory), workspace, held.bundle_directory
+                        )
+                        or workspace
+                    )
                 view, route = committee.bundle_parts(
                     request.agent_role,
                     dated,
                     store,
                     now,
-                    request.bundle_directory,
-                    workspace=workspace,
-                    held=bundles.agent_bundle(request.bundle_directory) is not None,
+                    route_directory,
+                    workspace=route_workspace,
+                    held=held is not None,
                 )
                 prepared = bundles.prepare_agent_bundle(
                     role=request.agent_role,
@@ -103,7 +138,12 @@ def execute(
                     part_route=(
                         lambda folder: (
                             committee.bundle_parts(
-                                "ANALYST", None, store, now, folder, workspace=workspace
+                                "ANALYST",
+                                None,
+                                store,
+                                now,
+                                str(Path(route_directory) / Path(folder).name),
+                                workspace=route_workspace,
                             )[1]
                             or ()
                         )

@@ -69,9 +69,10 @@
       ]
     },
     "tests/integration/product_host/test_local_web_service.py::test_every_web_handler_preserves_every_typed_owner_exception": {
-      "facet": "class_declarations",
+      "facet": "owner_contract",
       "within": [
-        "src/alphalattice/*.py"
+        "src/alphalattice/*.py",
+        "src/alphalattice/interface/local_application/operations.json"
       ]
     },
     "tests/structural/test_book_declarations.py::test_no_owner_exports_a_declaration_as_a_whole_request": {
@@ -159,7 +160,7 @@
         "scripts/",
         "alphalattice.control.product_host.composition.evidence_authority_setup",
         "alphalattice.control.product_host.composition.retrieval_pack_setup",
-        "alphalattice.control.product_host.composition.web_launcher",
+        "alphalattice.control.product_host.serving",
         "alphalattice.interface.local_application.retrieval_environment"
       ],
       "inputs": [
@@ -1181,7 +1182,8 @@
       "size": "medium"
     },
     {
-      "pattern": "tests/integration/product_host/test_strategy_activation.py*",
+      "pattern": "tests/integration/product_host/test_strategy_activation_*.py*",
+      "description": "Runs an activated reviewed book forward, chooses which session its update runs next, and refuses what activation cannot read or hold.",
       "owner": "tests.portfolio_strategy_lab",
       "size": "medium"
     },
@@ -1763,6 +1765,20 @@
   ],
   "large": [
     {
+      "pattern": "tests/integration/portfolio_strategy_lab/test_updated_recommendation_review.py::test_update_review_recovery_revalidates_its_exact_source*",
+      "owner": "tests.alternative_evidence_desk",
+      "reason": "Reads the prepared readiness workspace, 120 listings over the sufficient set's standard, larger than the optimal development set, so the nightly runs it and no merge stage does.",
+      "size_contract": "nightly_only",
+      "admitted": "2026-12-19: Reads the prepared readiness workspace, 120 listings over the sufficient set's standard, larger than the optimal development set, so the nightly runs it and no merge stage does."
+    },
+    {
+      "pattern": "tests/integration/portfolio_strategy_lab/test_updated_recommendation_review.py::test_updated_book_uses_exact_source_not_the_default_result*",
+      "owner": "tests.alternative_evidence_desk",
+      "reason": "One test of 190 statements proves an update book's exact-source review end to end on a real Host: 17.6 s for setup and call when run alone on Windows, 30 to 39 s under the commit stage's ten workers, past the 30 s Medium bound, so the nightly runs it until it is split by behaviour.",
+      "size_contract": "nightly_only",
+      "admitted": "2026-12-20: measured 30.47 s and 38.86 s under ten workers against 17.6 s alone at its base; returns to Medium when split under 30 s"
+    },
+    {
       "pattern": "tests/integration/task_control/test_tasks_at_once.py::test_preparation_tasks_release_market_selection_tables",
       "owner": "tests.workspace_task_runner",
       "reason": "Runs each real preparation Task twice in one Host using the 120-listing offline readiness shape, preserving its installed Factor and training history floors.",
@@ -1784,7 +1800,7 @@
       "admitted": "2026-11-14: the whole-tree scan took 25.906 s here; the goal places the slower tool in the nightly."
     },
     {
-      "pattern": "tests/integration/product_host/test_input_revisions.py::test_update_capture_copy_and_recovery_leave_defaults_and_reports_unchanged",
+      "pattern": "tests/integration/product_host/test_input_revisions.py::test_update_capture_copy_and_recovery_leave_defaults_and_reports_unchanged*",
       "owner": "tests.workspace_readiness",
       "reason": "The published Factor anchor and its successor require cross-sectional redundancy and full installed walk-forward support before comparing ownership and readback.",
       "admitted": "2026-11-02: the cold setup exceeded the 60-second Medium bound; retain this classification until the shared seed is measured within it.",
@@ -1804,7 +1820,7 @@
       "size_contract": "nightly_only"
     },
     {
-      "pattern": "tests/integration/product_host/test_strategy_activation.py::test_the_daily_update_resumes_its_deferral_then_goes_on_to_the_next_session*",
+      "pattern": "tests/integration/product_host/test_strategy_activation_updates.py::test_the_daily_update_resumes_its_deferral_then_goes_on_to_the_next_session*",
       "owner": "tests.portfolio_strategy_lab",
       "reason": "Daily automation resumes an installed strategy with an activated book over 521 formations while its published update becomes the next session's parent.",
       "timeout_seconds": 5400,
@@ -2050,7 +2066,7 @@
       "size_contract": "nightly_only"
     },
     {
-      "pattern": "tests/integration/product_host/test_strategy_activation.py::test_a_plan_answers_the_update_that_waits_and_a_cancelled_one_leaves_a_way_on*",
+      "pattern": "tests/integration/product_host/test_strategy_activation_updates.py::test_a_plan_answers_the_update_that_waits_and_a_cancelled_one_leaves_a_way_on*",
       "owner": "tests.portfolio_strategy_lab",
       "reason": "Cancellation and Data continuation act on the installed book's accepted research update; activation needs an admitted book over 521 formations and its installed lifecycle.",
       "timeout_seconds": 2100,
@@ -2058,28 +2074,28 @@
       "size_contract": "nightly_only"
     },
     {
-      "pattern": "tests/integration/product_host/test_strategy_activation.py::test_a_selected_portfolio_book_runs_in_daily_and_refuses_missing_risk*",
+      "pattern": "tests/integration/product_host/test_strategy_activation_runs.py::test_a_selected_portfolio_book_runs_in_daily_and_refuses_missing_risk*",
       "owner": "tests.portfolio_strategy_lab",
       "reason": "A selected book needs the sufficient test data set for Alpha training, the linked Risk window and the served Daily update.",
       "admitted": "2026-12-03: The Lead requires the full install, activation and Daily in the existing activation holder.",
       "size_contract": "nightly_only"
     },
     {
-      "pattern": "tests/integration/product_host/test_strategy_activation.py::test_a_reviewed_research_book_runs_forward_when_a_person_activates_it*",
+      "pattern": "tests/integration/product_host/test_strategy_activation_runs.py::test_a_reviewed_research_book_runs_forward_when_a_person_activates_it*",
       "owner": "tests.portfolio_strategy_lab",
       "reason": "Ordinary activation requires the installed whole book past 521 formations, fitted on the installed 1,260-session lifecycle and tied to its review.",
       "admitted": "2026-10-22: historical maximum over the Medium limit; returns to Medium when measured under 60 s",
       "size_contract": "nightly_only"
     },
     {
-      "pattern": "tests/integration/product_host/test_strategy_activation.py::test_an_update_the_provider_defers_waits_with_it_and_resumes_once_due*",
+      "pattern": "tests/integration/product_host/test_strategy_activation_updates.py::test_an_update_the_provider_defers_waits_with_it_and_resumes_once_due*",
       "owner": "tests.portfolio_strategy_lab",
       "reason": "The owning update starts from the admitted checkpoint of an installed whole book with over 521 formations and resumes on its own working membership.",
       "admitted": "2026-10-22: historical maximum over the Medium limit; returns to Medium when measured under 60 s",
       "size_contract": "nightly_only"
     },
     {
-      "pattern": "tests/integration/product_host/test_strategy_activation.py::test_an_update_stopped_for_its_audit_resumes_as_itself_once_the_audit_is_confirmed*",
+      "pattern": "tests/integration/product_host/test_strategy_activation_updates.py::test_an_update_stopped_for_its_audit_resumes_as_itself_once_the_audit_is_confirmed*",
       "owner": "tests.portfolio_strategy_lab",
       "reason": "The owning update starts from the admitted checkpoint of an installed whole book with over 521 formations, stops for its audit after binding its own working membership, and resumes on it.",
       "admitted": "2026-12-03: measured 145 s on a Windows host, over the Medium limit; returns to Medium when measured under 60 s",
@@ -2188,6 +2204,33 @@
       "timeout_seconds": 300
     },
     {
+      "pattern": "tests/integration/feature_engine/test_local_data_update_runs.py::test_a_new_plan_after_a_cancel_reuses_its_listing_progress",
+      "owner": "tests.workspace_maintenance",
+      "description": "Proves in the nightly that a new plan's update after a cancel reuses the cancelled cycle's listing progress.",
+      "reason": "It shares one resumed session seed whose build runs a full data update Task after a cancelled cycle: Host start 7.0 s, the cancelled step 3.3 s and the resumed Task 15.5 s alone on a quiet Windows machine and 24.3 s loaded, of which maintain_data_feature took 20.9 s, so the seed's first consumer cannot meet the 30 s Medium bound and the three run in the nightly.",
+      "size_contract": "nightly_only",
+      "admitted": "2026-12-18: over the 30 s Medium admission by its shared seed's measured resume, so it moves to the nightly.",
+      "timeout_seconds": 300
+    },
+    {
+      "pattern": "tests/integration/feature_engine/test_local_data_update_runs.py::test_the_resumed_cycle_completes",
+      "owner": "tests.workspace_maintenance",
+      "description": "Proves in the nightly that the resumed maintenance cycle ends complete.",
+      "reason": "It shares one resumed session seed whose build runs a full data update Task after a cancelled cycle: Host start 7.0 s, the cancelled step 3.3 s and the resumed Task 15.5 s alone on a quiet Windows machine and 24.3 s loaded, of which maintain_data_feature took 20.9 s, so the seed's first consumer cannot meet the 30 s Medium bound and the three run in the nightly.",
+      "size_contract": "nightly_only",
+      "admitted": "2026-12-18: over the 30 s Medium admission by its shared seed's measured resume, so it moves to the nightly.",
+      "timeout_seconds": 300
+    },
+    {
+      "pattern": "tests/integration/feature_engine/test_local_data_update_runs.py::test_a_completed_cycle_cannot_be_cancelled",
+      "owner": "tests.workspace_maintenance",
+      "description": "Proves in the nightly that a completed maintenance cycle refuses a cancellation.",
+      "reason": "It shares one resumed session seed whose build runs a full data update Task after a cancelled cycle: Host start 7.0 s, the cancelled step 3.3 s and the resumed Task 15.5 s alone on a quiet Windows machine and 24.3 s loaded, of which maintain_data_feature took 20.9 s, so the seed's first consumer cannot meet the 30 s Medium bound and the three run in the nightly.",
+      "size_contract": "nightly_only",
+      "admitted": "2026-12-18: over the 30 s Medium admission by its shared seed's measured resume, so it moves to the nightly.",
+      "timeout_seconds": 300
+    },
+    {
       "pattern": "tests/integration/feature_engine/test_local_data_update.py::test_a_removed_historical_member_still_receives_its_owed_pre_exit_tail",
       "owner": "tests.workspace_maintenance",
       "reason": "The confirmed Data Update and readback of the removed member's final owed Panel row took 33.97 s in isolation on Windows develop f954cb7ea, with 31.47 s in the call.",
@@ -2214,12 +2257,22 @@
   ],
   "budget_admissions": [
     {
-      "budget": "large:tests/integration/product_host/test_strategy_activation.py::test_a_selected_portfolio_book_runs_in_daily_and_refuses_missing_risk*",
+      "budget": "large:tests/integration/portfolio_strategy_lab/test_updated_recommendation_review.py::test_update_review_recovery_revalidates_its_exact_source*",
+      "value": 900,
+      "admitted": "2026-12-19: the existing Large hang guard on a test the data-set census moved to the nightly, since it builds more than the optimal development set."
+    },
+    {
+      "budget": "large:tests/integration/product_host/test_strategy_activation_runs.py::test_a_selected_portfolio_book_runs_in_daily_and_refuses_missing_risk*",
       "value": 900,
       "admitted": "2026-12-03: The required live install, activation and Daily case uses the existing 900-second Large hang guard."
     },
     {
-      "budget": "large:tests/integration/product_host/test_strategy_activation.py::test_an_update_stopped_for_its_audit_resumes_as_itself_once_the_audit_is_confirmed*",
+      "budget": "large:tests/integration/product_host/test_strategy_activation_runs.py::test_a_reviewed_research_book_runs_forward_when_a_person_activates_it*",
+      "value": 900,
+      "admitted": "2026-12-19: the activation holder's split by concern moved this case unchanged into its own file; it keeps the 900-second Large guard it held, which a move can carry to only one of the split files."
+    },
+    {
+      "budget": "large:tests/integration/product_host/test_strategy_activation_updates.py::test_an_update_stopped_for_its_audit_resumes_as_itself_once_the_audit_is_confirmed*",
       "value": 900,
       "admitted": "2026-12-03: registered nightly-only beside its own-move siblings; the real road's audit stop and resume took 145 s on a Windows host, and as a Large test it is killed only as hung, at 900 s"
     },
@@ -2284,7 +2337,7 @@
       "admitted": "2026-11-18: The 100,000-chunk build and its 62 timed queries ran 73 s on mac1 and about 100 s on the main PC; a Large test is killed only as hung, at the large timeout of 900 s"
     },
     {
-      "budget": "large:tests/integration/product_host/test_input_revisions.py::test_update_capture_copy_and_recovery_leave_defaults_and_reports_unchanged",
+      "budget": "large:tests/integration/product_host/test_input_revisions.py::test_update_capture_copy_and_recovery_leave_defaults_and_reports_unchanged*",
       "value": 900,
       "admitted": "2026-11-14: Cold input-revision setup ran 317-408 s in six nightly runs on 11-13 and 11-14; three times the slowest exceeds 900 s, so 900 s holds and no lower step fits"
     },
@@ -2364,6 +2417,21 @@
       "admitted": "2026-12-05: a Medium node moved to the nightly at its measured size keeps the Medium 300 s hang guard it had, so no kill bound rises."
     },
     {
+      "budget": "large:tests/integration/feature_engine/test_local_data_update_runs.py::test_a_new_plan_after_a_cancel_reuses_its_listing_progress",
+      "value": 300,
+      "admitted": "2026-12-18: a Medium node moved to the nightly by its shared seed keeps the Medium 300 s hang guard, so no kill bound rises."
+    },
+    {
+      "budget": "large:tests/integration/feature_engine/test_local_data_update_runs.py::test_the_resumed_cycle_completes",
+      "value": 300,
+      "admitted": "2026-12-18: a Medium node moved to the nightly by its shared seed keeps the Medium 300 s hang guard, so no kill bound rises."
+    },
+    {
+      "budget": "large:tests/integration/feature_engine/test_local_data_update_runs.py::test_a_completed_cycle_cannot_be_cancelled",
+      "value": 300,
+      "admitted": "2026-12-18: a Medium node moved to the nightly by its shared seed keeps the Medium 300 s hang guard, so no kill bound rises."
+    },
+    {
       "budget": "large:tests/integration/feature_engine/test_local_data_update.py::test_a_removed_historical_member_still_receives_its_owed_pre_exit_tail",
       "value": 300,
       "admitted": "2026-12-05: a Medium node moved to the nightly at its measured size keeps the Medium 300 s hang guard it had, so no kill bound rises."
@@ -2395,8 +2463,13 @@
     },
     {
       "budget": "pyramid:local_application",
-      "value": "342/377 -> 343/378",
-      "admitted": "2026-12-11: admitted, local_application's integration share rising 342/377 -> 343/378 for the connection-slot holder: it needs a real listener's sockets and threads, with no local_application integration test able to move down."
+      "value": "346/396 -> 347/397",
+      "admitted": "2026-12-20: admitted, local_application's integration share rising 346/396 -> 347/397 for the dispatcher's one-command-per-Task holder: it needs the dispatcher's worker pool, which a unit test cannot reach under the layer contract, and no local_application integration test can move down."
+    },
+    {
+      "budget": "pyramid:feature_engine",
+      "value": "357/376 -> 361/380",
+      "admitted": "2026-12-18: admitted, feature_engine's integration share rising 357/376 -> 361/380 as one cancel-and-resume journey of five behaviours becomes five tests over two shared seeds, each owning one behaviour; every one reads a cycle a real Host's data update Task cancelled or resumed, so none can move down."
     },
     {
       "budget": "pyramid:task_control",
@@ -2407,6 +2480,11 @@
       "budget": "large:tests/integration/product_host/test_committee.py::test_the_alpha_strength_reads_a_sealed_study_by_its_books_own_task_and_program*",
       "value": 900,
       "admitted": "2026-12-16: registered nightly-only beside the other sampled-study cases, as the sealed case must resolve a real Alpha study's Task through a live Host; it took 215.5 s at the commit stage and 102 s solo, and as a Large test it is killed only as hung, at 900 s."
+    },
+    {
+      "budget": "large:tests/integration/portfolio_strategy_lab/test_updated_recommendation_review.py::test_updated_book_uses_exact_source_not_the_default_result*",
+      "value": 900,
+      "admitted": "2026-12-20: registered nightly-only at its measured size, 30.47 s and 38.86 s under the commit stage's ten workers against 17.6 s alone at its base; as a Large test it is killed only as hung, at 900 s, until it is split by behaviour."
     }
   ],
   "note": "Pytest-timeout enforces setup, call and teardown together at a size's hang guard (limits: Bazel's small 60, medium 300 and large 900 s), which kills a test only as hung; a size's speed is its admission limit, judged solo and reported, never a kill under load. Large declarations form a shrink-only list. Every test budget (a size limit, an admission limit, the growth floor, a Large timeout) only falls; a raised or added one carries a budget_admissions row with its value and a dated decision. Resource confinement is a separate boundary.",
@@ -2563,7 +2641,7 @@
         "pyproject.toml",
         "uv.lock",
         "tests/integration/architecture/*",
-        "tests/integration/product_host/test_strategy_activation.py",
+        "tests/integration/product_host/test_strategy_activation_*.py",
         "tests/structural/conftest.py",
         "tests/structural/pytest_support.py",
         "tests/structural/source_shape_samples.py",

@@ -10,6 +10,8 @@ A refused committee message answers `committee.message_refused:<RULE>` with the 
 message corrected under `next_requests.corrected`: send that as it stands. Otherwise fix the field
 the rule names and send again. A member's key is in its own bundle; the PM's is the open's `pm_key`.
 
+Before writing, read the floor with `committee show`. Check every `T<n>` alias in the message text against `agenda.aliases` and `agenda.raised`, including aliases used in a range.
+
 Messages name points (T1), holdings (H3), messages (M4) and facts (S2) by alias, and type no other
 digit. `--seen` takes a message's number: the answer's `seen`, so message M7 is `--seen 7`.
 
@@ -35,7 +37,14 @@ digit. `--seen` takes a message's number: the answer's `seen`, so message M7 is 
 | ENDED | The member's thread has ended. | Return the receipt it gave to your lead. |
 
 `committee.not_open` names the update without an open floor: run `committee open --update <task>`
-on the date's published review. `committee.daily_setting_human_only` means the daily setting is the
-person's: relay their words with `--person-said` only to the question the Host offered, with
-its `--question-id`. Once they have answered it, `person_confirmation.question_answered`
-refuses another relay and the setting stands: a change is the person's own command.
+on the date's published review. `committee.update_task_unknown` means a member's
+`bundle prepare --task` named no update Task the Host holds: name the date's update Task, the
+one `committee open --update` used. `committee.daily_setting_human_only` means the daily setting is the
+person's. Relay the Host's offered question with
+`alphalattice committee daily --enabled true --person-said "Yes, convene it." --question-code committee.daily --question-id <id>`.
+Use the offered question ID. Relay only the person's words that answer that question.
+If the person has not answered that question, leave it open and ask it again.
+Set `--enabled false` to keep it off. The same relay works after first use closes.
+To change the setting, run `alphalattice committee ask-daily`, ask the person the
+returned question, and relay their new answer with the new question ID.
+`person_confirmation.question_answered` refuses a second answer to the old ID.

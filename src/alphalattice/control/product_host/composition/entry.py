@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-import argparse
-import importlib.util
 import json
 import os
 import sys
@@ -25,7 +23,7 @@ from alphalattice.capabilities.domain_contracts.project_layout import (
 )
 from alphalattice.interface.local_application import thin_cli
 from alphalattice.kernel import storage
-from alphalattice.kernel.config import DATA_ROOT_ENV, Change, data_root, declare, override
+from alphalattice.kernel.config import DATA_ROOT_ENV, Change, declare, override
 from alphalattice.kernel.config import current as process_config
 
 if TYPE_CHECKING:
@@ -41,138 +39,15 @@ def _agent_host_profile(name: str) -> HostProfile:
 
 
 def serve(arguments: list[str]) -> int:
-    """Start the Local Web Host with its declared retrieval environment."""
-    entry = argparse.ArgumentParser(add_help=False)
-    entry.add_argument("--workspace", type=Path, required=True)
-    entry.add_argument("--new-research", action="store_true")
-    entry.add_argument("--detach", action="store_true")
-    entry.add_argument("--stop-on-stdin", action="store_true")
-    selected, _rest = entry.parse_known_args(arguments)
-
-    from .web_launcher import (  # lazy: only serve prepares and launches a Host
-        _refusal,
-        attached_child,
-        detached_refusal,
-        prepare_native_threads,
-        refuse_residency_setting,
-    )
-    from .web_launcher import main as start  # lazy: only serve starts a Host
-
-    _bound_module(start.__module__)
-    if thin_cli.configured_residency() is None:
-        return refuse_residency_setting()
-    if (
-        selected.detach
-        and (refusal := detached_refusal(selected.workspace, stop_on_stdin=selected.stop_on_stdin))
-        is not None
-    ):
-        return refusal
-    # Before anything loads numpy (the manifest read below does): OpenBLAS reads its ceiling
-    # once, as it loads.
-    prepare_native_threads(selected.workspace)
-    from alphalattice.interface.local_application.cli_contract import refusal_words  # lazy: refusal
-
-    from .research_workspace import (  # lazy: Host manifest
-        RESEARCH_WORKSPACE_MANIFEST_NAME,
-        ResearchWorkspaceError,
-        read_research_workspace_manifest,
+    """Bind the installed serve command to the Host's launch owner."""
+    from alphalattice.control.product_host.serving import (  # lazy: CLI serve
+        serve_profile,
     )
 
-    _bound_module(
-        "alphalattice.interface.local_application.cli_contract",
-        read_research_workspace_manifest.__module__,
-    )
-    try:
-        manifest = (
-            read_research_workspace_manifest(selected.workspace)
-            if (selected.workspace / RESEARCH_WORKSPACE_MANIFEST_NAME).is_file()
-            else None
-        )
-    except ResearchWorkspaceError as error:
-        code = str(error)
-        if code != "research_workspace.manifest_before_blake3":
-            raise
-        words = refusal_words(code)
-        return _refusal(code, words["detail"], words["next_action"])
-    try:
-        _require_data_root_log_schema(data_root())
-    except WorkspaceDataRootRefusal as error:
-        return _refusal(error.failure_code, error.detail, error.next_action)
-
-    _install_storage_driver()
-
-    from alphalattice.interface.local_application.retrieval_environment import (  # lazy: serve
-        LOCKED_SETUP_DISCLOSURE,
-        LOCKED_SETUP_WORDS,
-        fill_command,
-        interpreter_path,
-        load,
-    )
-
-    from .first_use_road import serve_road
-
-    _bound_module(interpreter_path.__module__, serve_road.__module__)
-
-    # Before anything starts: the project's completed first use in another workspace is its
-    # daily road, unless the person said yes to separate new research.
-    if not selected.new_research and (road := serve_road(selected.workspace)) is not None:
-        print(json.dumps(road))
-        return 2
-    arguments = [a for a in arguments if a != "--new-research"]
-    interpreter = interpreter_path()
-    root = resolve_playpen_root(Path(__file__))
-    checkout = (root / "pyproject.toml").is_file()
-    packaged = manifest is not None and manifest.evidence_review is not None
-    # The Host runs in the declared retrieval environment whenever it exists, so an Evidence
-    # package installed while it runs is served by it; a package with none to run in refuses.
-    # An installed distribution reads the environment its setup built beside it (`load`).
-    held = importlib.util.find_spec("fastembed") is not None if checkout else load()
-    if not held and (packaged or (checkout and interpreter.is_file())):
-        if not checkout or not interpreter.is_file():
-            print(
-                json.dumps(
-                    {
-                        "status": "REFUSED",
-                        "failure_code": "local_client.retrieval_environment_required",
-                        "next_action": "CREATE_DECLARED_RETRIEVAL_ENVIRONMENT",
-                        "setup_command": fill_command(),
-                        "network_setup_command": fill_command(offline=False),
-                        "offline_setup_command": fill_command(offline=True),
-                        "explanation": LOCKED_SETUP_WORDS,
-                        "disclosure": LOCKED_SETUP_DISCLOSURE,
-                    }
-                )
-            )
-            return 2
-        # Detach before a venv trampoline adds its own Job; that Job can mask the caller's.
-        if selected.detach:
-            return start(
-                arguments,
-                host_interpreter=interpreter,
-                new_research=selected.new_research,
-                native_threads_prepared=True,
-            )
-        # Inherit cwd/stdin/env. The workspace and input file arguments retain
-        # their caller-relative meaning; no source is loaded from a sibling tree.
-        # The checkout shim's sys.path bootstrap does not reach a new interpreter.
-        # Give that child the same checkout source, even when its environment has
-        # dependencies installed without an editable package installation.
-        # Its import path is the installation's own source alone, never an inherited one.
-        environment = process_config().child_environment()
-        environment["PYTHONPATH"] = str(root / "src")
-        return attached_child(
-            [
-                str(interpreter),
-                "-m",
-                "alphalattice.control.product_host.composition.web_launcher",
-                *arguments,
-            ],
-            env=environment,
-        )
-    return (
-        start(arguments, new_research=selected.new_research, native_threads_prepared=True)
-        if selected.detach
-        else start(arguments, own_process_tree=True, native_threads_prepared=True)
+    return serve_profile(
+        arguments,
+        require_log_schema=_require_data_root_log_schema,
+        install_storage_driver=_install_storage_driver,
     )
 
 
@@ -200,7 +75,9 @@ def sandbox(workspace: Path, model_id: str, *, study: Path | None, keep: bool) -
     Its saved-object readback is shared with the checkout verification probe. Its numerical
     libraries hold the workspace's native ceiling, as a Host's do.
     """
-    from .web_launcher import prepare_native_threads  # lazy: before any numerical import
+    from alphalattice.control.product_host.serving import (  # lazy: native ceiling
+        prepare_native_threads,
+    )
 
     prepare_native_threads(workspace)
     _install_storage_driver()
@@ -416,7 +293,7 @@ def _run(argv: list[str] | None) -> int:
                             "install",
                             "--python",
                             sys.executable,
-                            "alphalattice[data,data-live,live-evidence,quant,semantic]==0.2.14",
+                            "alphalattice[data,data-live,live-evidence,quant,semantic]==0.2.15",
                         ]
                     ),
                     "interpreter": sys.executable

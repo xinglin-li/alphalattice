@@ -42,17 +42,6 @@ COUNTS: Final = frozenset(
     {"input_tokens", "cache_read_tokens", "cache_write_tokens", "output_tokens"}
 )
 _IDENTIFIER = re.compile(r"[\w./:@+\-]{1,256}", re.ASCII)
-_EVENT_NAMES: Final = frozenset(
-    {
-        "codex.api_request",
-        "codex.sse_event",
-        "codex.user_prompt",
-        "codex.tool_decision",
-        "codex.tool_result",
-        "codex.agent_communication",
-    }
-)
-"""The literal native event identifiers admitted from every OTLP name slot."""
 _IDS: Final = {"traceId": 16, "spanId": 8, "parentSpanId": 8}
 
 
@@ -227,14 +216,19 @@ def _row(
             ),
             None,
         )
-        if matched_host is not None or (not metric and candidate in _EVENT_NAMES):
+        if matched_host is not None:
             name = candidate
             break
     vendor = service_host or matched_host
-    if vendor is None and (
-        service == "codex" or name.startswith("codex.") or "conversation.id" in attrs
-    ):
-        vendor = "codex"
+    if vendor is None:
+        vendor = next(
+            (
+                host
+                for host, rules in native_hosts.items()
+                if service in rules.identity_services or rules.identity_attribute in attrs
+            ),
+            None,
+        )
     row: dict[str, Any] = {"vendor": vendor, "signal": signal, "name": name}
     for field, keys in FIELDS.items():
         value = next((attrs[key] for key in keys if key in attrs), None)

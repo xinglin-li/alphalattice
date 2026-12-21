@@ -1255,8 +1255,8 @@ def test_research_only_evidence_binding_preserves_inputs_without_installing_a_st
 
 def test_cli_selects_only_the_declared_local_retrieval_environment(tmp_path, monkeypatch, capsys):
     from alphalattice.capabilities.domain_contracts.project_layout import resolve_playpen_root
+    from alphalattice.control.product_host import serving as web_launcher
     from alphalattice.control.product_host.composition import entry as run_alphalattice
-    from alphalattice.control.product_host.composition import web_launcher
     from alphalattice.control.product_host.composition.research_workspace import (
         publish_research_workspace_manifest,
     )

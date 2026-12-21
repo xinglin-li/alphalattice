@@ -3404,7 +3404,7 @@
       "writers": [
         "domain_contracts.spawn:_show_warnings_in",
         "product_host.composition.entry:_run",
-        "product_host.composition.web_launcher:_open_launch_log",
+        "product_host.serving:_open_launch_log",
         "task_control.child:_call"
       ],
       "readers": [
@@ -3678,7 +3678,7 @@
         "product_host.composition.local_web_connection",
         "product_host.composition.local_web_session",
         "product_host.composition.reference_prefixes",
-        "product_host.composition.web_launcher"
+        "product_host.serving"
       ]
     },
     "source-identity-cache": {
@@ -3743,13 +3743,28 @@
         "product_host.composition.retrieval_pack_setup",
         "product_host.composition.task_recovery",
         "product_host.composition.task_supervision",
-        "product_host.composition.web_launcher",
+        "product_host.serving",
         "product_host.composition.workspace_activity",
         "product_host.data_preparation.remediation",
         "product_host.publication.goals",
         "product_host.research_authoring.feature_extensions",
         "product_host.research_authoring.risk_reports",
         "product_host.storage.backup"
+      ]
+    },
+    "research-workspace-record": {
+      "summary": "the agent project's record of its research workspace, written when its first use completes, which a later session on either host serves",
+      "class": "reference",
+      "tier": 1,
+      "home": "outside the data layer: the project's .alphalattice folder, beside the person's user layer, naming the workspace by its path inside the project",
+      "location": "agent-project",
+      "bytes": null,
+      "writers": [
+        "domain_contracts.project_layout:record_research_workspace"
+      ],
+      "readers": [
+        "local_application.mcp_stdio",
+        "product_host.composition.first_use_road"
       ]
     },
     "host-installs": {
@@ -3992,7 +4007,7 @@
     "product_host.composition.research_update_automation:ResearchUpdateAutomation": "reopens a committed record by its kind and key through CommittedIndex.open; the committed index's own writes are the content-store family's",
     "portfolio_strategy_lab.publication.finalization_ledger:PortfolioFinalizationStore": "reopens a committed record by its kind and key through CommittedIndex.open; the committed index's own writes are the content-store family's",
     "model_validation.protected_gate:ProtectedValidationStore": "reopens a committed record by its kind and key through CommittedIndex.open; the committed index's own writes are the content-store family's",
-    "product_host.composition.web_launcher:_serve": "opens the person's browser at a URL with webbrowser.open",
+    "product_host.serving:_serve": "opens the person's browser at a URL with webbrowser.open",
     "execution.linux_scope:LinuxScope": "reads Linux cgroup counters and signals the kernel through cgroup.kill without writing application data",
     "execution.linux_scope:release_limit": "clears the memory cap an unready observer left on its own Host's owned transient Linux scope without writing application data",
     "execution.linux_scope:attach": "sets cgroup controller values and process membership under an owned transient Linux scope without writing application data",

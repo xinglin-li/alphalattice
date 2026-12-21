@@ -98,6 +98,7 @@ from alphalattice.interface.local_application.failure_codes import (
 from alphalattice.interface.local_application.message_catalog import catalog_words
 from alphalattice.interface.local_application.native_usage import (
     HOST_CLAUDE_CODE,
+    HOST_CODEX,
     NativeHostProfileReader,
     native_host_scope,
 )
@@ -714,16 +715,21 @@ class LocalWebApplication:
             from alphalattice.foundation.data_layer.telemetry import decode  # lazy: Host ingest
 
             try:
-                profile = None if self.native_hosts is None else self.native_hosts(HOST_CLAUDE_CODE)
+                profiles = (
+                    {}
+                    if self.native_hosts is None
+                    else {
+                        host: self.native_hosts(host).telemetry
+                        for host in (HOST_CLAUDE_CODE, HOST_CODEX)
+                    }
+                )
                 payload = {
                     "rows": decode(
                         route.otlp[0],
                         body,
                         admitted.otlp_type,
                         workspace_id=route.otlp[1],
-                        native_hosts=None
-                        if profile is None
-                        else {profile.host_id: profile.telemetry},
+                        native_hosts=profiles,
                         encoding=admitted.otlp_encoding,
                         maximum=MAXIMUM_REQUEST_BODY_BYTES,
                     ),
@@ -770,8 +776,10 @@ class LocalWebApplication:
         wake_fields: dict[str, object] = {}
         try:
             who = admitted.provenance
+            reflection_read = operation == "REFLECTION_READ"
             if (
-                self.wake_delivery is not None
+                not reflection_read
+                and self.wake_delivery is not None
                 and who is not None
                 and who.vendor == "codex"
                 and who.session is not None
@@ -784,16 +792,31 @@ class LocalWebApplication:
             writes = route.mutates and not route.admits_read(operation, command_table()["reads"])
             if self.admission is not None and route.workspace_admission:
                 action = partial(self.admission, action, writes)
-            if admitted.call is not None and route.traced and not route.otlp:
+            if (
+                not reflection_read
+                and admitted.call is not None
+                and route.traced
+                and not route.otlp
+            ):
                 record(admitted.call, admitted.provenance)
-            traced = route.traced and not route.otlp and (route.external_client or writes)
+            traced = (
+                not reflection_read
+                and route.traced
+                and not route.otlp
+                and (route.external_client or writes)
+            )
             with _step(route, operation, admitted, traced=traced):
                 answer = with_binding_notice(action())
-                if not route.otlp and route.path not in {
-                    CALL_PATH,
-                    WORKBENCH_LINK_PATH,
-                    "/api/client/session/event",
-                }:
+                if (
+                    not reflection_read
+                    and not route.otlp
+                    and route.path
+                    not in {
+                        CALL_PATH,
+                        WORKBENCH_LINK_PATH,
+                        "/api/client/session/event",
+                    }
+                ):
                     answer = self._offer_workbench(answer, admitted.provenance, operation=operation)
         except LocalWebError as error:
             return self._refuse(

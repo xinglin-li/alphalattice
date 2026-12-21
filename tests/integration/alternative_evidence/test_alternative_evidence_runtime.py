@@ -40,7 +40,11 @@ from tests._support.identity_fixtures import fixture_digest
 from tests._support.module_view import module_view
 from tests.alternative_evidence_desk.document_intelligence_support import live_admission
 from tests.alternative_evidence_desk.planted_corpus import recorded_fixture_source
-from tests.alternative_evidence_desk.sec_fixture_transport import NOW, SecFixtureTransport
+from tests.alternative_evidence_desk.sec_fixture_transport import (
+    NOW,
+    SecFixtureTransport,
+    fixture_sec_read,
+)
 
 
 def _request(
@@ -256,7 +260,7 @@ def test_sec_acquisition_requires_explicit_consent_and_preserves_cutoff(tmp_path
         service.build_live_evidence(
             request=request,
             admission=denied,
-            source=SecEdgarSource(SecFixtureTransport()),
+            source=SecEdgarSource(SecFixtureTransport(), read_observations=fixture_sec_read),
             published_at=NOW,
             clock=lambda: NOW,
         )
@@ -264,7 +268,7 @@ def test_sec_acquisition_requires_explicit_consent_and_preserves_cutoff(tmp_path
     registry, snapshot, _documents = service.build_live_evidence(
         request=request,
         admission=live_admission(request, admitted_at=NOW),
-        source=SecEdgarSource(SecFixtureTransport()),
+        source=SecEdgarSource(SecFixtureTransport(), read_observations=fixture_sec_read),
         published_at=NOW,
         clock=lambda: NOW,
     )
@@ -275,7 +279,7 @@ def test_sec_acquisition_requires_explicit_consent_and_preserves_cutoff(tmp_path
     _, partial, _ = service.build_live_evidence(
         request=request,
         admission=live_admission(request, admitted_at=NOW),
-        source=SecEdgarSource(_PartiallyFailingSecTransport()),
+        source=SecEdgarSource(_PartiallyFailingSecTransport(), read_observations=fixture_sec_read),
         registry=registry,
         published_at=NOW,
         clock=lambda: NOW,
@@ -294,7 +298,7 @@ def test_live_calls_follow_the_admitted_evidence_classes(tmp_path: Path) -> None
     service.build_live_evidence(
         request=filings,
         admission=live_admission(filings, admitted_at=NOW),
-        source=SecEdgarSource(filings_transport),
+        source=SecEdgarSource(filings_transport, read_observations=fixture_sec_read),
         published_at=NOW,
         clock=lambda: NOW,
     )
@@ -308,7 +312,7 @@ def test_live_calls_follow_the_admitted_evidence_classes(tmp_path: Path) -> None
     service.build_live_evidence(
         request=facts,
         admission=live_admission(facts, admitted_at=NOW),
-        source=SecEdgarSource(facts_transport),
+        source=SecEdgarSource(facts_transport, read_observations=fixture_sec_read),
         published_at=NOW,
         clock=lambda: NOW,
     )

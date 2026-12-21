@@ -1,5 +1,5 @@
 # Use the CLI
-Last checked: 2026-12-17 against 0.2.14 at develop `044c516ec58c78468e9ba151e10b3518815640ff`
+Last checked: 2026-12-18 against 0.2.15 at develop `007a37d7667012826b00e497e6bd9dce196876f1`
 
 Use `alphalattice <noun> <verb>`. Global `--workspace`, `--view`,
 `--goal` and `--lang` options work before the noun or after the action. Most
@@ -129,7 +129,9 @@ reuses the Host of a workspace inside the folder Codex opened and returns the
 launch line. Codex runs its MCP servers outside a turn's sandbox and each command
 a turn runs inside it, so a Codex session's own `serve` is refused before launch
 and names this tool and its arguments. The server chooses the data root as the
-CLI does, and a Host it starts ends with the Codex session. A release folder's
+CLI does, and a Host it starts ends with the Codex session. Once the project's first use
+has completed, the tool named with no workspace serves the one that first use recorded,
+and a start naming another is refused with the recorded workspace's start. A release folder's
 declaration names the sha256 of its wheel and two runtime files: the server starts with
 the session, before any install, only from verified copies of those files, and its first
 start downloads their locked set. A changed or missing file refuses the start.
@@ -262,7 +264,10 @@ selection, including a day or page. An explicit non-target selection flag wins;
 a different Task or goal is refused. For a next operation, it takes the offered
 request, draft's plan or named Task. Explicit values fill open choices while
 bound fields stay fixed. `--list-next` lists actions; `--choices choices.yaml`
-supplies missing values. Partly filled objects remain templates.
+supplies missing values. A printed template quotes each placeholder as one
+argument. Fill the named choices before running it, keeping each value as
+one argument. For a partly filled object, keep the fields shown and add the
+fields the template names.
 
 Compact view shortens issued references to twelve characters, resolved by the
 workspace. A tagged BLAKE3 reference keeps its `blake3:` prefix and twelve hex
@@ -276,6 +281,11 @@ When `goal submit` returns `INCOMPLETE`, read `missing` for the items to correct
 If the outcome conflicts with the criteria, use the outcome the recorded answers
 require, or correct the criterion answers and cite why a criterion was unmet.
 The offered resubmission keeps the Goal and the evidence it already names.
+`goal show` returns the outcome recorded in the sealed submission. An unresolved
+Goal with no conclusion reports `QUESTION_OPEN`.
+
+On Claude Code, `data.native_observation` names a lead usage reading that could
+not be delivered. The Goal submission retains its own status and exit code.
 
 ## Goal time profiles
 
@@ -315,7 +325,8 @@ plan with `alphalattice storage reclaim --output "<workspace>/output/<session>/c
 person approves that plan, apply it with
 `alphalattice storage reclaim --confirm <plan-hash> --asked "QUESTION_AS_ASKED" --person-said "YES_AS_SAID"`
 using the full saved `plan_hash`, the question as asked, and the person's own
-words. The Host checks that the plan is still eligible before removing
+words that answer that question. If the person has not answered that question,
+leave it open and ask it again. The Host checks that the plan is still eligible before removing
 anything. The answer's `deleted_paths` counts the paths removed. See [storage and workspace care](data-and-care.md#storage).
 
 ## Dates and network permission
@@ -329,10 +340,14 @@ alphalattice research-update plan --package <package> --date <date> --output "<w
 `alphalattice network show` reads the effective control. `alphalattice network set --enabled true` and `alphalattice network set --enabled false` change it under the person's decision or a valid first-use delegation. A person's setting wins over a delegation; the operator's offline switch and a research run's offline hold win over either.
 
 The first-use opening puts daily network access, who reads the Analyst bundles, and
-the daily committee choice in one `ask_now` list. Make one native question call with a
+the daily committee choice in one `ask_now` list, with each question's `relay` first.
+The compact view gives the whole list priority over the continuation. If the list alone
+cannot fit, its marker names the saved answer or `--view full` to read the whole list.
+Make one native question call with a
 `questions` list built from each entry's `prompt` or `prompt_zh` for the person's language.
-Keep each question's `kind` and `relay` with the lead. Use that relay with the person's
-exact words for yes, no, or their chosen reading method. For daily network access, yes uses
+Keep each question's `kind` and `relay` with the lead. Relay only the person's
+words that answer that question. If the person has not answered that question,
+leave it open and ask it again. For daily network access, yes uses
 `network set --enabled true` and `evidence-consent set --per-issuer 3`. No uses
 `network set --enabled false`. Both pass `--person-said` and
 `--question-code network.daily_updates`. Each offered question carries its `question_id`,
@@ -359,11 +374,14 @@ show the saved value. The committee uses it when a new floor opens to estimate
 trading days at 20% of causal average daily dollar volume over 20 sessions.
 The read names holdings without ADV20 and leaves earlier floors as recorded.
 
-The first-use opening includes the daily committee question. Its two relays use
-`alphalattice committee daily --enabled true` or `alphalattice committee daily --enabled false`,
-with `--person-said`, `--question-code committee.daily` and the offered `--question-id`.
-Once the person has answered it, a later relay is refused and the setting keeps its value;
-a change is the person's own command. The setting applies to later dates.
+The first-use opening includes the daily committee question. Use its printed relay, including after
+first use closes. On a yes, send
+`alphalattice committee daily --enabled true --person-said "Yes, convene it." --question-code committee.daily --question-id <id>`.
+Use the offered question ID and relay only the person's words that answer that question.
+If the person has not answered that question, leave it open and ask it again.
+On a no, set `--enabled false`. The setting applies to later dates. To change it, run
+`alphalattice committee ask-daily`, ask the person the returned question, and relay
+their new answer with the new question ID. A second answer to the old ID is refused.
 After its review publishes, first use follows `CONVENE_THE_COMMITTEE` and
 completes its goal after the floor closes. The report offers completion.
 
@@ -384,13 +402,16 @@ Use the [plugin author guide](plugins.md) to scaffold with `plugin new`, check w
 
 ## How a review's Analysts are read
 
-Start `strategy-book review` with a new or empty bundle directory. When the recorded sources fall short and official acquisition requires consent, the review gives the consent step before it starts preparing.
+Start `strategy-book review` with a new or empty bundle directory. A call for a book and update an open road already reviews joins that road instead: the road keeps its own Analyst bundle folder, whatever `--dir` names, while a joined call's `--cro-dir` still sets or changes the CRO folder until the road takes it at its analyses step. Follow the checkpoint's `analyst_packs` and `cro_bundle` paths. When the recorded sources fall short and official acquisition requires consent, the review gives the consent step before it starts preparing.
 
-`strategy-book review` starts the Host's evidence-review road: the Host runs the book, the Evidence preparation, the Analysts' bundles, the filing of their answers, the CRO's bundle and the publication itself, and the call answers at the road's next checkpoint. A first use's road, which the Host starts on the activated book at its activation and hands the date's update once admitted, prepares the book's Evidence while the update runs or is held. Once the date's positions and Evidence are ready, the road offers the book and dated Analyst bundles together. It carries readings into the dated review where the same listings and filings are covered, and briefs any readings still needed before the CRO judges the dated positions. It reads only the book the strategy's activation names (`road.subject_not_activated` otherwise), and an issuer the date holds by a listing the book did not hold, or with a new filing, is read again whole, never carried in part. At `JUDGEMENT`, follow `checkpoint.next_action`. For `DISPATCH_ANALYSTS`, start one fresh Analyst per pack in `checkpoint.analyst_packs`, in order and with at most three active. Start the next Analyst as one finishes. Each reads its pack's bundles one after another, each whole, and submits each bundle's own answer. For `READ_EACH_BUNDLE_HERE`, read each whole bundle in this session and submit its answer by its route. For `DISPATCH_CRO`, start the CRO with `checkpoint.cro_bundle`. `PERSON_DECISION` gives the person a question. `ENDED` gives the published review with its `next_action` and `next_requests`, except an `ENDED` whose `outcome` is `REFUSED_AT_START`, which published nothing and offers only `replan` (below). When Evidence stops a book review, the command surfaces the owner's `status`, `failure_code` and any offered next step. The generic `road run` reports `REFUSED` and includes the owner's answer in `checkpoint`. A Task the road waits on that blocks, such as an Evidence install with no network, answers `REFUSED` at once with its `failure_code`; its `next_requests` name the step owed first, `network` to read how the person allows it, then the run, which tries the step once more. A Task the Host handed the road that was refused at its start for good, such as a first use's update whose plan the workspace moved past before it could start (`research_update.binding_changed`), ends the road `REFUSED_AT_START` with that `failure_code`: its `next_requests` offer only `replan`, which plans the update again, and the new update's review is a road of its own. Each reader's answer reaches the road as its route accepts it, so a `JUDGEMENT` answer's `next_requests` name its run request, `alphalattice road run --road-id <road> --road-checkpoint <n>`, which answers at the next checkpoint once the held question is settled or those answers are in. A road call waits only while the Host moves the road next; a run that names a checkpoint still waiting on the caller's own step answers `REFUSED` `road.caller_step_owed` with only the steps owed, each answer still missing as `answer_<n>`, sent from its folder. `strategy-book review --cro-dir` names the CRO's bundle folder when the road starts; otherwise it goes beside the `--dir` folder, and the road refuses another folder later (`road.input_used`, whose `checkpoint` names the one used). An Analyst reading question advances after the offered relay is accepted. For other checkpoints, `--decision @<file>` records the decision supplied by the caller. The run reads in bounded requests through a Host restart up to `--max-wait`, and answers `STILL_RUNNING` only there. `alphalattice road propose` lists a road's steps, and `alphalattice road cancel <road>` ends a road and asks its running Task to stop at its safe point; finished steps stay for a later road. `review continue` on a folder a road wrote sends the answers written there and not yet submitted, then runs the road on; on any other collection it submits and follows the answers itself, and its `remaining_bundles` field counts Analyst bundles still offered.
+`strategy-book review` starts the Host's evidence-review road: the Host runs the book, the Evidence preparation, the Analysts' bundles, the filing of their answers, the CRO's bundle and the publication itself, and the call answers at the road's next checkpoint. A first use's road, which the Host starts on the activated book at its activation and hands the date's update once admitted, prepares the book's Evidence while the update runs or is held. Once the date's positions and Evidence are ready, the road offers the book and dated Analyst bundles together. It carries readings into the dated review where the same listings and filings are covered, and briefs any readings still needed before the CRO judges the dated positions. It reads only the book the strategy's activation names (`road.subject_not_activated` otherwise), and an issuer the date holds by a listing the book did not hold, or with a new filing, is read again whole, never carried in part. At `JUDGEMENT`, follow `checkpoint.next_action`. For `DISPATCH_ANALYSTS`, start one fresh Analyst per pack in `checkpoint.analyst_packs`, in order and with at most three active. Start the next Analyst as one finishes. Each reads its pack's bundles one after another, each whole, and submits each bundle's own answer. For `READ_EACH_BUNDLE_HERE`, read each whole bundle in this session and submit its answer by its route. For `DISPATCH_CRO`, start the CRO with `checkpoint.cro_bundle`. `PERSON_DECISION` gives the person a question. `ENDED` gives the published review with its `next_action` and `next_requests`, except an `ENDED` whose `outcome` is `REFUSED_AT_START`, which published nothing and offers only `replan` (below). When Evidence stops a book review, the command surfaces the owner's `status`, `failure_code` and any offered next step. The generic `road run` reports `REFUSED` and includes the owner's answer in `checkpoint`. A Task the road waits on that blocks, such as an Evidence install with no network, answers `REFUSED` at once with its `failure_code`; its `next_requests` name the step owed first, `network` to read how the person allows it, then the run, which tries the step once more. A Task the Host handed the road that was refused at its start for good, such as a first use's update whose plan the workspace moved past before it could start (`research_update.binding_changed`), ends the road `REFUSED_AT_START` with that `failure_code`: its `next_requests` offer only `replan`, which plans the update again, and the new update's review is a road of its own. Each reader's answer reaches the road as its route accepts it, so a `JUDGEMENT` answer's `next_requests` name its run request, `alphalattice road run --road-id <road> --road-checkpoint <n>`, which answers at the next checkpoint once the held question is settled or those answers are in. A road call waits only while the Host moves the road next; a run that names a checkpoint still waiting on the caller's own step answers `REFUSED` `road.caller_step_owed` with only the steps owed, each answer still missing as `answer_<n>`, sent from its folder. `strategy-book review --cro-dir`, on the call that starts the road or one that joins it, names the CRO's bundle folder until the road takes it at its analyses step; otherwise it goes beside the road's own bundle folder, the `--dir` of the call that started it, and once taken the road refuses another folder (`road.input_used`, whose `checkpoint` names the one used). An Analyst reading question advances after the offered relay is accepted. For other checkpoints, `--decision @<file>` records the decision supplied by the caller. The run reads in bounded requests through a Host restart up to `--max-wait`, and answers `STILL_RUNNING` only there. `alphalattice road propose` lists a road's steps, and `alphalattice road cancel <road>` ends a road and asks its running Task to stop at its safe point; finished steps stay for a later road. `review continue` sends the answers still owed from a road's folder, then continues the road. For a standalone collection in the selected workspace, it submits and follows the answers to their next step. Its `remaining_bundles` field counts Analyst bundles still offered. Before opening an answer, the CLI checks the selected workspace's sealed bundle binding or asks its Host to confirm the folder.
 
-Once a road has ended, `review continue` in its bundle directory reads the
-terminal result. If the road published a review, the command reads that exact
-review and gives its next steps.
+When you move or copy a workspace with an open review, select that workspace and use the review folder at its new location. Preparing the same bundle again keeps its original reference. If the Host has already received the answer from one copy, it refuses a later submission from another copy and directs you to the first receipt.
+
+When an open road holds an update, `review continue` from an earlier review folder
+or a standalone bundle for that update offers the open road. With no holding road,
+it reads an ended road's terminal result. If that road published a review, the
+command reads that exact review and gives its next steps.
 
 The first-use batch shows the Analyst subagent bundle ceiling and the estimated reading time at that ceiling.
 A review that reaches `RELAY_FIRST_USE_ANSWERS` waits for the opening's answer.
@@ -399,7 +420,7 @@ their first-use review exceeds that size, give them the reason for the stop and
 keep their choice. A standalone review that needs a reading decision gives the
 bundle size and estimated minutes in `ask_now` (code `review.analyst_reads`).
 Above 300,000 bytes, such a review offers subagents.
-Use the offered `alphalattice analyst-reads set` command with the chosen `--mode`, the shown `--bundles` count and question (`--asked`), `--question-code review.analyst_reads`, and the person's exact words in `--person-said`. Keep the offered `--question-id` and the exact question from the relay. When a summary reply accepts subagent consent for a review road, it gives the Analyst packs, their bundle list and the native invocation. Start the Analysts from that reply. If the dispatch list exceeds the summary bound, use `alphalattice answer show --file "<workspace>/output/<session>/answer.json" --section checkpoint.analyst_packs`. Replace the quoted example path with the actual path in `full_answer.file`. For in-session reading or a full reply, follow the road?s offered `road run` command or use `review continue` in the bundle directory. While a standalone choice is pending, the road keeps its question and relay command. Subagent consent covers the same review while both the bundle count and estimated reading time fit the issued limits. A different review or a change outside either limit comes with a new question that names what changed. `alphalattice analyst-reads show` reads the standing setting.
+Use the offered `alphalattice analyst-reads set` command with the chosen `--mode`, the shown `--bundles` count and question (`--asked`), and `--question-code review.analyst_reads`. In `--person-said`, relay only the person's words that answer that question. If the person has not answered that question, leave it open and ask it again. Keep the offered `--question-id` and the exact question from the relay. When a summary reply accepts subagent consent for a review road, it gives the Analyst packs, their bundle list and the native invocation. Start the Analysts from that reply. If the dispatch list exceeds the summary bound, use `alphalattice answer show --file "<workspace>/output/<session>/answer.json" --section checkpoint.analyst_packs`. Replace the quoted example path with the actual path in `full_answer.file`. For in-session reading or a full reply, follow the road?s offered `road run` command or use `review continue` in the bundle directory. While a standalone choice is pending, the road keeps its question and relay command. Subagent consent covers the same review while both the bundle count and estimated reading time fit the issued limits. A different review or a change outside either limit comes with a new question that names what changed. `alphalattice analyst-reads show` reads the standing setting.
 
 ## Waits, document limits and units
 
@@ -423,7 +444,8 @@ The agent verbs `first-use prepare` and `strategy build` follow each Task they s
 its end; `strategy-book review`, `review continue` and `road run` wait for the review road's
 next checkpoint. On Claude Code, run a wait or an agent verb in the foreground with
 `--max-wait 540` (the Bash call's `timeout` at 600000) and act on its printed answer, which
-leads with its step; an answer at its cap offers the same command again. On Codex, they accept
+leads with its step. At the first-use cap, run the continuation the answer prints with its fresh
+`--output`. On Codex, the agent verbs accept
 `--notify codex-queue` to return at once while the Host keeps its notification; a notice
 names the continuation when the Task ends, needs a decision or is deferred, for `strategy
 build` also when its Risk study first offers the Strategy controls, and for the

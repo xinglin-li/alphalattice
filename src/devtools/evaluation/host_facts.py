@@ -11,7 +11,7 @@ from __future__ import annotations
 import ast
 import re
 import unicodedata
-from collections.abc import Collection, Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from datetime import datetime
 from typing import Any
 
@@ -115,6 +115,36 @@ def verify_fakes(
                     }
                 )
     return verdicts
+
+
+def reprobe(
+    fakes: Sequence[Mapping[str, Any]],
+    observations: Sequence[Mapping[str, Any]],
+    versions: Mapping[str, str],
+    probes: Mapping[str, tuple[str, str]],
+    observe: Callable[[list[str]], Sequence[Mapping[str, Any]]],
+) -> tuple[list[dict[str, Any]], list[tuple[str, str]]]:
+    """Verdicts after a host update: each STALE fact is re-observed by its model-free probe.
+
+    ``probes`` names each probe's capability and key prefix (``stdio_server_child`` covers
+    ``stdio_server_child.in_job``); ``observe`` runs the named probes once and returns their
+    rows, which judge the fakes with the recorded observations and never join them. Also
+    returns the STALE facts no probe covers: they stay STALE, by name.
+    """
+    verdicts = verify_fakes(fakes, observations, versions)
+    stale = dict.fromkeys((v["capability"], v["key"]) for v in verdicts if v["verdict"] == "STALE")
+    covering = {
+        (capability, key): [
+            name
+            for name, (covered, prefix) in probes.items()
+            if covered == capability and key.startswith(f"{prefix}.")
+        ]
+        for capability, key in stale
+    }
+    names = list(dict.fromkeys(name for found in covering.values() for name in found))
+    if names:
+        verdicts = verify_fakes(fakes, [*observations, *observe(names)], versions)
+    return verdicts, [fact for fact, found in covering.items() if not found]
 
 
 def uncovered(

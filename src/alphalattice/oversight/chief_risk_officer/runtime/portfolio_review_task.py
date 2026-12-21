@@ -356,6 +356,9 @@ class PortfolioReviewTaskResources:
     verify_external_review_context: (
         Callable[[PortfolioReviewDossier, SealedBook | None], None] | None
     ) = None
+    # Whether an open review road holds this update Task, read fresh at each call; unsupplied,
+    # none does, so a date's review is neither assessed nor published outside its road.
+    update_held: Callable[[str], bool] | None = None
 
 
 def portfolio_review_task_contract(
@@ -514,6 +517,9 @@ class PortfolioReviewTaskAdapter:
             self._verify_subject(dossier)
             if not self._evidence_is_current(dossier):
                 raise PortfolioReviewEvidenceExpired("chief_risk_officer.review_evidence_expired")
+            self._require_its_road(
+                dossier, carried=isinstance(self.resources.actor, CarriedPortfolioReviewActor)
+            )
             started = self.resources.monotonic()
             result = self.resources.actor(
                 dossier=dossier, deadline_seconds=ACTOR_STAGE_BUDGET_SECONDS
@@ -562,6 +568,7 @@ class PortfolioReviewTaskAdapter:
                 # A resumed stage: the review this Task already published, read and verified.
                 record_reviewed_book(prior.publication)
                 return _evidence("cro_review_publication", prior.publication.publication_hash)
+            self._require_its_road(dossier, carried=receipt.carried_forward)
             recommendation = compile_portfolio_review_recommendation(
                 dossier=dossier, receipt=receipt
             )
@@ -683,6 +690,21 @@ class PortfolioReviewTaskAdapter:
             )
         )
 
+    def _require_its_road(self, dossier: PortfolioReviewDossier, *, carried: bool) -> None:
+        """Refuse a date's new review unless an open review road holds its update now.
+
+        A carried-forward review restates one already published; a study book has no road.
+        Both a fresh run and a recovered Task reach this before the actor is called and before
+        the publication is written, so a Task admitted outside a road, or under a road that
+        has since ended, writes nothing.
+        """
+        subject = dossier.update_subject
+        if subject is None or carried:
+            return
+        held = self.resources.update_held
+        if held is None or not held(str(subject.update_task_id)):
+            raise ValueError(REVIEW_NEEDS_ITS_ROAD)
+
     def _dossier(self, task: TaskRecord) -> PortfolioReviewDossier:
         dossier = self.artifacts.load(
             "cro-review-dossiers",
@@ -730,11 +752,16 @@ def _hash(value: object) -> str:
     return str(canonical_hash(to_jsonable_python(value)))
 
 
+# The road refusal a date's review stops with, recorded whole so its stop reads in its own
+# words and offers its one next step, the road's start.
+REVIEW_NEEDS_ITS_ROAD = "evidence_cro.review_needs_its_road"
+
+
 def _failure_code(error: Exception) -> str:
     text = str(error)
     return (
         text
-        if text.startswith("chief_risk_officer.")
+        if text.startswith("chief_risk_officer.") or text == REVIEW_NEEDS_ITS_ROAD
         else f"chief_risk_officer.review_failed.{type(error).__name__.lower()}"
     )
 

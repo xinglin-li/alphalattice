@@ -16,6 +16,7 @@ import shlex
 import subprocess
 import sys
 import tempfile
+from collections.abc import Iterator
 from io import BytesIO, TextIOWrapper
 from pathlib import Path
 from types import SimpleNamespace
@@ -27,6 +28,7 @@ import pytest
 
 from alphalattice.capabilities.domain_contracts import spawn
 from alphalattice.capabilities.domain_contracts.project_layout import command_prefix
+from alphalattice.control.product_host.composition import committee
 from alphalattice.control.product_host.composition.local_web_session import (
     LocalPortfolioWebSession,
 )
@@ -87,6 +89,236 @@ ENVELOPE = {
     "next_requests",
     "timing",
 }
+
+
+def _powershell_parse(lines: list[str]) -> list[dict[str, Any]]:
+    # Pass the offered lines as data. The real parser inspects them without executing them.
+    parsed = spawn.run(
+        [
+            "powershell.exe",
+            "-NoProfile",
+            "-NonInteractive",
+            "-Command",
+            """
+            $ErrorActionPreference = 'Stop'
+            [Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)
+            $wordAst = [System.Management.Automation.Language.StringConstantExpressionAst]
+            $lines = ConvertFrom-Json ([Console]::In.ReadToEnd())
+            foreach ($line in $lines) {
+                $errors = $null
+                $ast = [System.Management.Automation.Language.Parser]::ParseInput(
+                    $line, [ref]$null, [ref]$errors
+                )
+                $elements = @()
+                if (!$errors) {
+                    $command = $ast.Find({
+                        param($node)
+                        $node -is [System.Management.Automation.Language.CommandAst]
+                    }, $false)
+                    if ($command) {
+                        $elements = @($command.CommandElements | ForEach-Object {
+                            if ($_ -is $wordAst) {
+                                $_.Value
+                            } else {
+                                $_.Extent.Text
+                            }
+                        })
+                    }
+                }
+                @{ errors = @($errors | ForEach-Object { $_.ErrorId }); argv = $elements } |
+                    ConvertTo-Json -Compress
+            }
+            """,
+        ],
+        input=json.dumps(lines),
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        timeout=15,
+        check=True,
+        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+    )
+    return [json.loads(line) for line in parsed.stdout.splitlines()]
+
+
+def _assert_registered_commands_parse_in_powershell(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Read actual schema and refusal output in the shell that will read the command."""
+    from alphalattice.capabilities.domain_contracts.project_layout import runtime_json
+    from alphalattice.control.product_host.composition.plain_refusals import explain
+
+    monkeypatch.setenv("ALPHALATTICE_SHELL", "powershell")
+    registered = command_table()
+    names = set(registered["commands"]) | {" ".join(words) for words in cli.CLIENT_COMMANDS}
+    alternatives = "|".join(re.escape(name) for name in sorted(names, key=lambda n: (-len(n), n)))
+    head = re.compile(rf"(?<![\w.-])(?:alphalattice\s+)?(?:{alternatives})(?![\w.-])")
+    inline = re.compile(r"\x60([^\x60\n]+)\x60")
+    bare_operands = re.compile(
+        r"""(?:\s+(?:<[^<>\n]+>|'[^'\n]*'|"[^"\n]*"|--[\w-]+(?:=[^\s,;)]+)?))*"""
+    )
+    template_command = re.compile(r"alphalattice\s+.+?(?=,\s+or\b|$)")
+
+    def words(value: Any) -> Iterator[str]:
+        if isinstance(value, str):
+            yield value
+        elif isinstance(value, dict):
+            for field in value.values():
+                yield from words(field)
+        elif isinstance(value, list):
+            for item in value:
+                yield from words(item)
+
+    def refusal_commands(text: str) -> Iterator[str]:
+        yield from (span for span in inline.findall(text) if head.match(span))
+        bare = inline.sub("", text)
+        for match in head.finditer(bare):
+            operands = bare_operands.match(bare, match.end())
+            assert operands is not None
+            yield bare[match.start() : operands.end()]
+
+    def schema_commands(answer: dict[str, Any]) -> Iterator[str]:
+        if "command" in answer:
+            yield answer["command"]
+        for line in answer.get("template", "").splitlines():
+            if line.startswith("# "):
+                yield from template_command.findall(line)
+        yield from refusal_commands(answer.get("written_by", ""))
+        for branch in answer.get("oneOf", ()):
+            yield from schema_commands(branch)
+
+    refusal_codes = runtime_json("config/registries/refusals.json")["entries"]
+    task = str(uuid4())
+    rows = {
+        (f"refusal:{code}", line)
+        for code in refusal_codes
+        for variant in (code, f"{code}:recorded-subject")
+        for text in words(explain(variant, task_id=task))
+        for line in refusal_commands(text)
+    }
+    rows |= {
+        (f"schema:{operation}", line)
+        for operation in registered["fields"]
+        for line in schema_commands(cli.schema(operation))
+    }
+    rows |= {
+        (f"schema:{name}", line)
+        for name in registered["commands"]
+        if len(registered["commands"][name]) > 1
+        for line in schema_commands(cli.command_schema(name))
+    }
+    assert any(label == "refusal:goal.goal_id_required" and "<id>" in line for label, line in rows)
+    assert sum(label == "schema:GOAL_SHOW" for label, _ in rows) == 2
+    ordered = sorted(rows)
+    parsed = _powershell_parse([line for _, line in ordered])
+    failures = {
+        (label, line): result
+        for (label, line), result in zip(ordered, parsed, strict=True)
+        if result["errors"] or not result["argv"]
+    }
+    assert failures == {}
+
+
+def _assert_offered_commands_parse_as_printed(
+    quoting: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Each printed form parses and preserves the field or choice as a single argument."""
+    program = "C:/My Tools/alphalattice.exe"
+    question = 'May I use the person\u2019s "exact words"?'
+    cases: dict[str, tuple[dict[str, object], list[str]]] = {
+        "complete": (
+            {"operation": "STATUS", "task_id": "a task"},
+            ["task", "show", "a task"],
+        ),
+        "named": (
+            {"operation": "EXPERIMENT_PORTFOLIO_DRAFT", "task_id": "study", "candidate_id": None},
+            ["book", "draft", "--task", "study", "--candidate", "<candidate_id>"],
+        ),
+        "nested": (
+            {
+                "operation": "EXPERIMENT_CURATE",
+                "task_id": "study",
+                "experiment_curation": {
+                    "expected_receipt_hash": "receipt",
+                    "limitations_acknowledged": True,
+                },
+            },
+            [
+                "curation",
+                "submit",
+                "study",
+                "--file",
+                '<experiment_curation: {"expected_receipt_hash":"receipt",'
+                '"limitations_acknowledged":true} with choices>',
+            ],
+        ),
+        "person_confirmation": (
+            {
+                "operation": "ANALYST_READS_SET",
+                "analyst_reads_bundles": 1,
+                "analyst_reads_mode": "SUBAGENTS",
+                "person_confirmation": {
+                    "question": question,
+                    "question_code": "research.analyst_reads",
+                    "question_id": "question-1",
+                    "words": None,
+                },
+            },
+            [
+                "analyst-reads",
+                "set",
+                "--bundles",
+                "1",
+                "--mode",
+                "SUBAGENTS",
+                "--person-said",
+                "<person_confirmation: their words>",
+                "--asked",
+                question,
+                "--question-code",
+                "research.analyst_reads",
+                "--question-id",
+                "question-1",
+            ],
+        ),
+    }
+    lines = [command(request, prefix=(program,), quoting=quoting) for request, _ in cases.values()]
+    assert all(isinstance(line, str) for line in lines), lines
+    expected = {name: [program, *arguments] for name, (_, arguments) in cases.items()}
+
+    task = str(uuid4())
+    floor = committee.Floor(uuid4(), "a" * 64, {"update_task_id": task}, [], frozenset())
+    monkeypatch.setenv("ALPHALATTICE_SHELL", quoting)
+    monkeypatch.setattr(committee, "bundle_route_command", lambda: (program,))
+    route = " ".join(committee.pm_route(floor))
+    for action, operands in (
+        ("submit", ["--file", "<message.yaml>"]),
+        ("wait", ["--seen", "<seen>", "--max-wait", "540"]),
+    ):
+        found = re.search(rf"`([^`]+ committee {action} [^`]+)`", route)
+        assert found is not None, route
+        lines.append(found[1])
+        expected[f"pm_{action}"] = [
+            program,
+            "committee",
+            action,
+            "--update",
+            task,
+            "--role",
+            "PM",
+            "--key",
+            floor.key("PM"),
+            *operands,
+        ]
+    if quoting == "powershell":
+        results = _powershell_parse([str(line) for line in lines])
+    else:
+        results = []
+        for line in lines:
+            lexer = shlex.shlex(str(line), posix=True, punctuation_chars=True)
+            lexer.whitespace_split = True
+            results.append({"errors": [], "argv": list(lexer)})
+    assert dict(zip(expected, results, strict=True)) == {
+        name: {"errors": [], "argv": arguments} for name, arguments in expected.items()
+    }
 
 
 def test_a_question_code_is_optional_and_cannot_expand_a_relayed_decision() -> None:
@@ -319,6 +551,25 @@ def test_every_answer_is_one_envelope_and_exits_by_its_outcome(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """CLI and Host metadata preserve legacy envelopes, fields and exit codes."""
+    cutoff = "2026-12-18T00:00:00+00:00"
+    for known_at, expected in ((cutoff, (0, "OK")), ("2026-12-18", (2, "REFUSED"))):
+        code, recalled, _ = _inprocess_cli(
+            read_only_live.workspace,
+            "experience",
+            "recall",
+            "--query",
+            "Positions for 2026-12-18",
+            "--known-at",
+            known_at,
+            capsys=capsys,
+        )
+        assert (code, recalled["outcome"]) == expected, recalled
+        if code:
+            assert recalled["failure_code"] == "local_client.request_invalid"
+            [problem] = recalled["data"]["error_info"]["field_violations"]
+            assert problem["field"] == ["experience_known_at"]
+            assert cutoff in recalled["detail"]
+            assert cutoff in recalled["error_info"]["message"]
     from alphalattice.interface.local_application.cli_contract import join, shell
 
     monkeypatch.setenv("ALPHALATTICE_SHELL", "posix")  # shlex replays POSIX commands.
@@ -702,7 +953,7 @@ assert set(expected["modules"]) <= sys.modules.keys()
 assert "alphalattice.control.workspace_runtime.reader_threads" not in sys.modules
 assert "alphalattice.interface.local_application.capability_options" not in sys.modules
 assert "alphalattice.interface.local_application.client" not in sys.modules
-assert "alphalattice.control.product_host.composition.web_launcher" not in sys.modules
+assert "alphalattice.control.product_host.serving" not in sys.modules
 
 with contextlib.redirect_stdout(stdout):
     assert main(["--workspace", str(workspace), "serve", "--detach", "--stop-on-stdin"]) == 2
@@ -717,7 +968,7 @@ with contextlib.redirect_stdout(stdout):
     ]) == 1
 receipt = receipts[-1]
 assert receipt["command"] == "problem report"
-assert "alphalattice.control.product_host.composition.web_launcher" not in receipt["modules"]
+assert "alphalattice.control.product_host.serving" not in receipt["modules"]
 assert {
     "alphalattice.interface.local_application.native_bridge",
     "alphalattice.interface.local_application.native_setup",
@@ -1050,6 +1301,8 @@ def test_a_metric_read_alone_carries_its_unit(tmp_path: Path, capsys: Any, fake_
         "file",
         "same",
         "foreign",
+        "diagnosis",
+        "write-refused",
         pytest.param(
             "review",
             marks=pytest.mark.proves("local_application.a_lead_refusal_names_its_exact_recovery"),
@@ -1073,12 +1326,15 @@ def test_a_metric_read_alone_carries_its_unit(tmp_path: Path, capsys: Any, fake_
     ],
 )
 def test_bundle_preparation_accepts_only_a_new_or_empty_directory(
-    tmp_path: Path, capsys: Any, fake_host: Any, existing: str
+    tmp_path: Path, capsys: Any, fake_host: Any, existing: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Bundle output continues its own files and refuses unrelated content without overwriting;
-    a review folder an open review road is bound to names `review continue` on it, and one
+    a review folder resumes the open road bound to it, and one
     holding other output keeps the new-folder recovery."""
     folder = tmp_path / "bundle"
+    if existing == "diagnosis":
+        _assert_bundle_diagnosis_leaves_hosts_stopped(tmp_path, folder, capsys, monkeypatch)
+        return
     if existing.endswith("review"):
         folder.mkdir()
         (folder / "kept").write_bytes(b"kept")
@@ -1087,20 +1343,27 @@ def test_bundle_preparation_accepts_only_a_new_or_empty_directory(
         road = {"road_id": str(uuid4()), "road_inputs": held}
         ended = {"ended": "CANCELLED"} if existing == "ended-review" else {}
         bound = {} if existing == "unbound-review" else {**road, **ended}
-        fake_host.answer = {"status": "ROAD_PROPOSED", **bound}
+        fake_host.answer = lambda doc: (
+            {"status": "ROAD_PROPOSED", **bound}
+            if doc["operation"] == "ROAD_PROPOSE"
+            else {"status": "JUDGEMENT", "road_id": road["road_id"]}
+        )
         line = ["--workspace", str(tmp_path), "--view", "full", "strategy-book", "review"]
         # The same package selecting another preparation than the folder's road holds.
         binding = "b" * 64 if existing == "other-binding-review" else "a" * 64
         line += ["--package", "P", "--dir", str(folder), "--preparation", binding]
-        assert main(line, serve=lambda _: 99) == 1
+        assert main(line, serve=lambda _: 99) == (0 if existing == "review" else 1)
         answer = json.loads(capsys.readouterr().out)
+        if existing == "review":
+            assert answer["status"] == "JUDGEMENT"
+            assert answer["data"]["road_id"] == road["road_id"]
+            proposed, resumed = fake_host.sent
+            assert proposed["operation"] == "ROAD_PROPOSE"
+            assert resumed["operation"] == "ROAD_RUN" and resumed["road_id"] == road["road_id"]
+            return
         assert answer["failure_code"] == "local_client.bundle_directory_exists"
         assert [doc["operation"] for doc in fake_host.sent] == ["ROAD_PROPOSE"]
-        if existing != "review":  # no road, another review's or binding, or an ended road
-            assert not answer.get("next_commands"), answer
-            return
-        (command,) = answer["next_commands"]
-        assert command.endswith(join(["review", "continue", "--dir", str(folder)], shell()))
+        assert not answer.get("next_commands"), answer
         return
     if existing in {"empty", "nonempty", "retry"}:
         folder.mkdir()
@@ -1119,6 +1382,18 @@ def test_bundle_preparation_accepts_only_a_new_or_empty_directory(
         *("--workspace", str(tmp_path), "--view", "full", "bundle", "prepare"),
         *("--role", "ALPHA", "--task", str(uuid4()), "--dir", str(folder)),
     ]
+    if existing == "write-refused":
+        fake_host.answer["files"].append({"name": "brief.md", "text": "Read this too.\n"})
+        open_file = Path.open
+
+        def open_output(path: Path, *args: Any, **options: Any) -> Any:
+            if path == folder / "brief.md":
+                assert (folder / "README.md").is_file()
+                assert not (folder / "workspace.json").exists()
+                raise OSError("the second output could not be created")
+            return open_file(path, *args, **options)
+
+        monkeypatch.setattr(Path, "open", open_output)
     if existing in {"same", "foreign"}:
         assert main(line, serve=lambda _: 99) == 0
         capsys.readouterr()
@@ -1131,6 +1406,9 @@ def test_bundle_preparation_accepts_only_a_new_or_empty_directory(
         assert fake_host.sent == []
         kept = {"nonempty": folder / "kept", "retry": folder / "retry-2" / "kept", "file": folder}
         assert kept[existing].read_bytes() == b"kept"
+    elif existing == "write-refused":
+        assert answer["local_failure"]["failure_code"] == "local_client.bundle_write_refused"
+        assert list(folder.iterdir()) == []
     elif existing == "foreign":
         assert result == 0
         assert answer["local_failure"]["failure_code"] == "local_client.bundle_directory_exists"
@@ -1140,10 +1418,92 @@ def test_bundle_preparation_accepts_only_a_new_or_empty_directory(
         assert (folder / "README.md").read_text("utf-8") == "Read.\n"
 
 
-def test_a_next_command_keeps_the_context_its_answer_came_in(
-    tmp_path: Path, capsys: Any, fake_host: Any
+def _assert_bundle_diagnosis_leaves_hosts_stopped(
+    workspace: Path, folder: Path, capsys: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Next commands and bundle submission preserve the caller's view, language and goal."""
+    """A mismatched prepare diagnoses the selected and requested workspace passively."""
+    intended = workspace / "other-workspace"
+    folder.mkdir()
+    (folder / "workspace.json").write_text(
+        json.dumps({"workspace": str(intended)}), encoding="utf-8"
+    )
+    inspected: list[Path] = []
+
+    def stopped(root: Path, **options: Any) -> Any:
+        inspected.append(root)
+        assert not options.get("answering"), "diagnosis must use the passive transport"
+        raise client.LocalResearchClientError("local_client.service_not_running")
+
+    def start(_args: Any) -> int:
+        pytest.fail("mismatch diagnosis must never start a Host")
+
+    monkeypatch.setattr(client, "LocalResearchClient", stopped)
+    result = main(
+        [
+            "--workspace",
+            str(workspace),
+            "bundle",
+            "prepare",
+            "--role",
+            "ALPHA",
+            "--task",
+            str(uuid4()),
+            "--dir",
+            str(folder),
+        ],
+        serve=start,
+    )
+    answer = json.loads(capsys.readouterr().out)
+    assert result == 1 and answer["failure_code"] == "local_client.workspace_context_mismatch"
+    assert inspected == [workspace, intended]
+    assert answer["binding_context"]["hosts"] == {
+        "selected": {"status": "UNAVAILABLE", "failure_code": "local_client.service_not_running"},
+        "requested": {"status": "UNAVAILABLE", "failure_code": "local_client.service_not_running"},
+    }
+
+
+@pytest.mark.proves("local_application.offered_commands_parse_as_printed")
+@pytest.mark.parametrize(
+    "action",
+    [
+        "continuation",
+        "parse-posix",
+        pytest.param(
+            "parse-powershell",
+            marks=pytest.mark.skipif(
+                sys.platform != "win32", reason="The real PowerShell parser is Windows-only"
+            ),
+        ),
+        pytest.param(
+            "registry-powershell",
+            marks=pytest.mark.skipif(
+                sys.platform != "win32", reason="The real PowerShell parser is Windows-only"
+            ),
+        ),
+        "review",
+        "bundle",
+        "request",
+        "choices",
+        "bundle-from",
+        "linked-outside",
+        "unbound-bundle",
+        "unbound-choices",
+        "unbound-review",
+    ],
+)
+def test_a_next_command_keeps_the_context_its_answer_came_in(
+    tmp_path: Path, capsys: Any, fake_host: Any, monkeypatch: pytest.MonkeyPatch, action: str
+) -> None:
+    """Next commands parse as printed, keep caller context and admit only bound folders."""
+    if action == "registry-powershell":
+        _assert_registered_commands_parse_in_powershell(monkeypatch)
+        return
+    if action.startswith("parse-"):
+        _assert_offered_commands_parse_as_printed(action.removeprefix("parse-"), monkeypatch)
+        return
+    if action != "continuation":
+        _assert_unproved_review_folder_refused(action, tmp_path, capsys, fake_host, monkeypatch)
+        return
 
     task, goal = str(uuid4()), str(uuid4())
     body = {
@@ -1194,6 +1554,94 @@ def test_a_next_command_keeps_the_context_its_answer_came_in(
     if "submit_command" in bundle:
         words = shlex.split(bundle["submit_command"], posix=False)
         assert "--goal" in words and "goal-g" in [w.strip("'\"") for w in words]
+
+
+def _assert_unproved_review_folder_refused(
+    action: str, tmp_path: Path, capsys: Any, fake_host: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Neither ancestry nor a workspace locator proves a bundle."""
+    unbound = action.startswith("unbound-")
+    action = action.removeprefix("unbound-")
+    workspace = tmp_path / "selected"
+    folder = workspace / "review"
+    if action == "linked-outside":
+        outside = tmp_path / "other" / folder.name
+        outside.mkdir(parents=True)
+        workspace.mkdir()
+        if os.name == "nt":
+            import _winapi
+
+            _winapi.CreateJunction(str(outside), str(folder))
+        else:
+            folder.symlink_to(outside, target_is_directory=True)
+    else:
+        folder.mkdir(parents=True)
+        if not unbound or action == "choices":
+            origin = workspace if unbound else tmp_path / "other"
+            (folder / "workspace.json").write_text(
+                json.dumps({"workspace": str(origin)}), encoding="utf-8"
+            )
+    answer_file = folder.resolve() / "answer.json"
+    answer_file.write_text(
+        '{"agent_answer":{"findings":[]}}'
+        if action == "choices"
+        else '{"answer":"belongs to another workspace"}',
+        encoding="utf-8",
+    )
+    fake_host.answer = {"status": "ROAD_PROPOSED", "road": "evidence-review"}
+    monkeypatch.setattr(
+        client.LocalResearchClient,
+        "connection",
+        SimpleNamespace(url="http://127.0.0.1:3210"),
+        raising=False,
+    )
+    open_file = Path.open
+
+    def read(path: Path, *args: Any, **kwargs: Any) -> Any:
+        assert path.resolve() != answer_file, (
+            "the workspace must be proved before reading this answer"
+        )
+        return open_file(path, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "open", read)
+    prefix = ["--workspace", str(workspace)]
+    if action in {"request", "choices", "bundle-from"}:
+        offer = tmp_path / "offer.json"
+        offer.write_text(
+            json.dumps(
+                {
+                    "next_requests": {
+                        "submit": {
+                            "operation": "AGENT_ANSWER_SUBMIT",
+                            "bundle_directory": str(folder),
+                            "agent_answer": None,
+                        }
+                    }
+                }
+            ),
+            encoding="utf-8",
+        )
+        command = (
+            ["bundle", "submit"] if action == "bundle-from" else ["request", "--action", "submit"]
+        )
+        args = [
+            *prefix,
+            *command,
+            "--from",
+            str(offer),
+            "--choices" if action == "choices" else "--file",
+            str(answer_file),
+        ]
+    else:
+        words = ["review", "continue"] if action == "review" else ["bundle", "submit"]
+        args = [*prefix, *words, "--dir", str(folder)]
+        if action in {"bundle", "linked-outside"}:
+            args += ["--file", str(folder / "answer.json")]
+    result = cli.main(args, serve=lambda _: 99)
+    assert result != 0
+    failure = "agent_bundle.not_prepared" if unbound else "local_client.workspace_context_mismatch"
+    assert json.loads(capsys.readouterr().out)["failure_code"] == failure
+    assert [request["operation"] for request in fake_host.sent] == ["ROAD_PROPOSE"]
 
 
 def test_each_wait_takes_the_reread_its_compact_answer_offers() -> None:

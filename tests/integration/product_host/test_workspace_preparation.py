@@ -421,15 +421,13 @@ def test_an_agent_resumes_a_granted_preparation_from_its_own_answer(
         assert asked == [None]
         admitted = app.confirm(plan_hash, caller="EXTERNAL_AUTOMATION", grant_hash=grant)
 
-        class Dispatcher:
-            """A dispatcher a confirm of the plan's own Task never reaches."""
-
-            def submit(self, *_args: object, **_kwargs: object) -> None:
-                raise AssertionError("the plan's own Task was submitted again")
+        def no_second_command(*_args: object, **_kwargs: object) -> None:
+            raise AssertionError("joining the admitted preparation queued another command")
 
         operations = live.operations
-        operations.preparation = app  # type: ignore[assignment]
-        operations.dispatcher = Dispatcher()  # type: ignore[assignment]
+        operations.preparation = app
+        monkeypatch.setattr(app, "execute", no_second_command)
+        admissions = live.dispatcher.admissions
         asked.clear()
         answer = operations._workspace_operation(
             PortfolioResearchOperationRequest(
@@ -438,7 +436,8 @@ def test_an_agent_resumes_a_granted_preparation_from_its_own_answer(
             caller="EXTERNAL_AUTOMATION",
         )
         assert answer == {"status": "REUSED_IN_FLIGHT", "task_id": str(admitted.task_id)}
-        assert asked == [grant]
+        assert asked == [grant, grant]
+        assert live.dispatcher.admissions == admissions
         with pytest.raises(ValueError, match="human_confirmation_does_not_use_delegation"):
             app.confirm(plan_hash, caller="HUMAN", grant_hash=grant)
 
@@ -2266,27 +2265,27 @@ def test_cancelled_preparation_reuses_captured_scope_without_new_discovery(
 def test_a_plan_confirmed_while_its_task_runs_answers_that_task(tmp_path, lifecycle: str) -> None:
     """A plan confirmed while its task runs answers that task."""
 
+    from alphalattice.interface.local_application.dispatcher import CommandSubmission
+
     task_id = uuid4()
-    running = SimpleNamespace(
-        task_id=task_id,
-        lifecycle=TaskLifecycle(lifecycle),
-        input=SimpleNamespace(payload={"plan": {"plan_hash": fixture_digest("preparation plan")}}),
-    )
 
     class Preparation:
-        """The preparation owner, holding the one Task of the plan."""
+        """The permission check on the confirm route."""
 
         def require_confirmation_caller(self, *_args: object, **_kwargs: object) -> None:
             return None
 
-        def tasks(self) -> list[SimpleNamespace]:
-            return [running]
-
     class Dispatcher:
-        """A dispatcher no confirm of an in-flight plan may reach."""
+        """Project the registry's existing admission through the confirm route."""
 
-        def submit(self, *_args: object, **_kwargs: object) -> None:
-            raise AssertionError("an in-flight plan was submitted again")
+        def submit(self, command):
+            return CommandSubmission(
+                command_kind=command.command_kind,
+                disposition="JOINED",
+                task_id=task_id,
+                lifecycle=lifecycle,
+                submitted_at=OBSERVED_AT,
+            )
 
     with LocalPortfolioWebSession.from_workspace(tmp_path, clock=lambda: OBSERVED_AT) as live:
         operations = live.operations
@@ -2347,11 +2346,6 @@ def test_a_deferred_preparation_confirmed_again_goes_to_its_owner(tmp_path, monk
     )
     from alphalattice.interface.local_application.dispatcher import CommandSubmission
 
-    deferred = SimpleNamespace(
-        task_id=uuid4(),
-        lifecycle=TaskLifecycle.DEFERRED,
-        input=SimpleNamespace(payload={"plan": {"plan_hash": fixture_digest("preparation plan")}}),
-    )
     sent: list[object] = []
 
     def submit(command: WorkspacePreparationCommand) -> CommandSubmission:
@@ -2365,7 +2359,6 @@ def test_a_deferred_preparation_confirmed_again_goes_to_its_owner(tmp_path, monk
         )
 
     with LocalPortfolioWebSession.from_workspace(tmp_path, clock=lambda: OBSERVED_AT) as live:
-        monkeypatch.setattr(live.operations.preparation, "tasks", lambda: [deferred])
         monkeypatch.setattr(
             live.operations.preparation, "require_confirmation_caller", lambda *_a, **_k: None
         )
@@ -2388,41 +2381,27 @@ def test_a_deferred_preparation_confirmed_again_goes_to_its_owner(tmp_path, monk
 def test_a_plan_estimate_refuses_its_confirm_before_admission_when_memory_is_short(
     tmp_path, monkeypatch
 ) -> None:
-    """A calibrated plan estimate drives memory refusal before admission and each stage."""
+    """The live confirm route admits a plan through the registry's memory decision."""
 
     from alphalattice.control.product_host.composition import resource_estimates
-    from alphalattice.control.product_host.composition.portfolio_research_operations import (
-        PortfolioResearchOperations,
-    )
     from tests.workspace_maintenance.local_data_provider import recording_provider
+    from tests.workspace_task_runner.task_control_support import compatibility
 
     publish_research_workspace_manifest(tmp_path, ResearchWorkspaceManifest.research_only("memory"))
-    with WorkspaceApplicationSession.acquire(tmp_path) as session:
+    with LocalPortfolioWebSession.from_workspace(tmp_path, clock=lambda: OBSERVED_AT) as live:
         app = WorkspacePreparationApplication(
-            session,
+            live.session,
             clock=lambda: OBSERVED_AT,
             provider=recording_provider(),
             source_loader=_source_loader_for(("AAA", "BBB")),
         )
-        reached: list[str] = []
-
-        class Owners(PortfolioResearchOperations):
-            """The operations entry over a real plan answer and a recording admission."""
-
-            def _execute(self, request, *, caller, agent_execution, direct_person):
-                assert not direct_person
-                reached.append(request.operation)
-                if request.operation == "WORKSPACE_PREPARE_PLAN":
-                    return app.plan()
-                return {"status": "ADMITTED", "task_id": str(uuid4())}
-
-        operations = Owners.__new__(Owners)
-        operations.workspace_session, operations.dispatcher = session, app  # app's clock
-        plan = operations._execute_within_memory(
-            PortfolioResearchOperationRequest(operation="WORKSPACE_PREPARE_PLAN"),
-            caller="EXTERNAL_AUTOMATION",
-            agent_execution=None,
-            direct_person=False,
+        registry = live.session.task_control_registry
+        operations = live.operations
+        operations.preparation = app
+        executed = []
+        monkeypatch.setattr(app, "execute", lambda task_id, **_: executed.append(task_id))
+        plan = operations.execute(
+            PortfolioResearchOperationRequest(operation="WORKSPACE_PREPARE_PLAN")
         )
         estimate = plan["resource_estimate"]
         assert estimate["label"] == "ESTIMATE" and estimate["peak_memory_bytes"] > 0
@@ -2445,27 +2424,79 @@ def test_a_plan_estimate_refuses_its_confirm_before_admission_when_memory_is_sho
         )
 
         peak = estimate["peak_memory_bytes"]
-        monkeypatch.setattr(resource_estimates, "available_work_memory_bytes", lambda: peak - 1)
-        refused = operations._execute_within_memory(
-            confirm, caller="EXTERNAL_AUTOMATION", agent_execution=None, direct_person=False
-        )
-        assert refused["status"] == "REFUSED"
-        assert refused["failure_code"] == resource_estimates.MEMORY_INSUFFICIENT
-        assert refused["next_action"] == "ASK_THE_PERSON_TO_FREE_MEMORY_THEN_RUN_AGAIN"
-        assert refused["next_requests"]["again"] == {
-            "operation": "WORKSPACE_PREPARE_CONFIRM",
-            "preparation_plan_hash": plan["plan_hash"],
-        }
-        assert reached == ["WORKSPACE_PREPARE_PLAN"]  # no admission was attempted
+        read_tasks = app.tasks
+        cancelled = False
+        task_id = None
 
-        monkeypatch.setattr(resource_estimates, "available_work_memory_bytes", lambda: peak)
-        admitted = operations._execute_within_memory(
-            confirm, caller="EXTERNAL_AUTOMATION", agent_execution=None, direct_person=False
-        )
-        assert admitted["status"] == "ADMITTED" and reached[-1] == "WORKSPACE_PREPARE_CONFIRM"
+        def ending_tasks():
+            nonlocal cancelled
+            snapshot = read_tasks()
+            if not cancelled and snapshot:
+                cancelled = True
+                (running,) = snapshot
+                requested, _ = registry.request_cancel(
+                    task_id=running.task_id,
+                    expected_task_hash=running.record_hash,
+                    observed_at=OBSERVED_AT,
+                )
+                registry.finalize_cancel_after_writer_stopped(
+                    task_id=running.task_id,
+                    expected_task_hash=requested.record_hash,
+                    observed_at=OBSERVED_AT,
+                )
+            return snapshot
+
+        for state, available, expected in (
+            ("first send", peak - 1, "REFUSED"),
+            ("room for a new Task", peak + 1, "ADMITTED"),
+            ("resend while running", peak - 1, "REUSED_IN_FLIGHT"),
+            ("cancel after the candidate scan", peak - 1, "REFUSED"),
+        ):
+            with monkeypatch.context() as patch:
+                patch.setattr(
+                    resource_estimates,
+                    "available_work_memory_bytes",
+                    lambda available=available: available,
+                )
+                if state == "cancel after the candidate scan":
+                    patch.setattr(app, "tasks", ending_tasks)
+                answer = operations.execute(confirm)
+            assert answer["status"] == expected, (state, answer)
+            if expected == "REFUSED":
+                assert answer["failure_code"] == resource_estimates.MEMORY_INSUFFICIENT
+                assert answer["next_action"] == "ASK_THE_PERSON_TO_FREE_MEMORY_THEN_RUN_AGAIN"
+                assert answer["next_requests"]["again"] == {
+                    "operation": "WORKSPACE_PREPARE_CONFIRM",
+                    "preparation_plan_hash": plan["plan_hash"],
+                }
+                if cancelled:
+                    (ended,) = registry.tasks()
+                    assert ended.task_id == task_id
+                    assert ended.lifecycle is TaskLifecycle.CANCELLED
+                else:
+                    assert not registry.tasks()
+            elif expected == "ADMITTED":
+                live.dispatcher.drain_for_tests()
+                (queued,) = registry.tasks()
+                assert answer["task_id"] == str(queued.task_id)
+                started = registry.start_next(
+                    compatibility=compatibility(queued.plan),
+                    worker_instance_id=uuid4(),
+                    observed_at=OBSERVED_AT,
+                    expected_task_id=queued.task_id,
+                )
+                assert started is not None
+                active, _ = started
+                task_id = active.task_id
+                assert active.lifecycle is TaskLifecycle.RUNNING
+            else:
+                assert answer == {"status": "REUSED_IN_FLIGHT", "task_id": str(task_id)}
+        assert cancelled and task_id is not None
+        assert executed == [task_id] and live.dispatcher.admissions == 1
+        task = registry.task(task_id)
 
         gate = resource_estimates.gate_for(tmp_path)
-        task = SimpleNamespace(task_id=__import__("uuid").UUID(admitted["task_id"]))
+        monkeypatch.setattr(resource_estimates, "available_work_memory_bytes", lambda: peak)
         assert gate.stage_refusal(task) is None
         monkeypatch.setattr(resource_estimates, "available_work_memory_bytes", lambda: peak - 1)
         assert gate.stage_refusal(task) == resource_estimates.MEMORY_INSUFFICIENT

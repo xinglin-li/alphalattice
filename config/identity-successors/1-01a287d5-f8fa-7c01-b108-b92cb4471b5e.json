@@ -1,0 +1,76 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "alpha_research.model_lifecycle_replay",
+   "predecessor": "blake3:dfe30b5882a2992334e382c333fe262552d279a7526ecb2bf91da4cdd8486e64",
+   "successor": "blake3:e2e2ac403b0de1277a5b4c0593d5bf00fe8a2570c46191bc6f21165d16f8ff38",
+   "change": "An unchanged frozen observation block is decoded once per read",
+   "reason": "The development replay reads ALL EQUAL for 47,380 records and its 11 listings, first use and next day OK, and the same keyed files seal; the roles move because the reader keeps one charged decode per block and marks each proved file version without holding its arrays."
+  },
+  {
+   "role": "product_host.conditional_decision_advancement",
+   "predecessor": "blake3:ad4e8ee604c183ebeef4325169251c0076ccaee2ac652283f456f81ef746ae79",
+   "successor": "blake3:3cd637e7a5383edd2d7afda574fbbf77bccb1244276bc260bed086113ab69fe0",
+   "change": "An unchanged frozen observation block is decoded once per read",
+   "reason": "The development replay reads ALL EQUAL for 47,380 records and its 11 listings, first use and next day OK, and the same keyed files seal; the roles move because the reader keeps one charged decode per block and marks each proved file version without holding its arrays."
+  },
+  {
+   "role": "product_host.research_component_training_input",
+   "predecessor": "blake3:de69d93ff835c67c99de2cb0d769d97412def4165b88bbaabd2efc0bee34bed4",
+   "successor": "blake3:cce686e5c00b06d3cfaa3f5a28dbc95d20597ea37eae02cea8271952f51b1df2",
+   "change": "An unchanged frozen observation block is decoded once per read",
+   "reason": "The development replay reads ALL EQUAL for 47,380 records and its 11 listings, first use and next day OK, and the same keyed files seal; the roles move because the reader keeps one charged decode per block and marks each proved file version without holding its arrays."
+  },
+  {
+   "role": "product_host.research_feature_materialization.prepared",
+   "predecessor": "blake3:4eda0f0e4e813089547783b84cf76179d56754fbee3e321163fa967cfc44c1cd",
+   "successor": "blake3:414a13bb10b2e5f2f40cbc4bd4d1d16eb9b4ec08786d4abbffde534720ccadc7",
+   "change": "An unchanged frozen observation block is decoded once per read",
+   "reason": "The development replay reads ALL EQUAL for 47,380 records and its 11 listings, first use and next day OK, and the same keyed files seal; the roles move because the reader keeps one charged decode per block and marks each proved file version without holding its arrays."
+  },
+  {
+   "role": "product_host.research_strategy_preparation",
+   "predecessor": "blake3:f68eb2f16136d95635c412cc1ff69f34bb13656587fb83753b10ea08b11e9b62",
+   "successor": "blake3:ade611508e0220ad9b9179717f5929b304d19d23b1f170c03f0bd14cd2330dba",
+   "change": "An unchanged frozen observation block is decoded once per read",
+   "reason": "The development replay reads ALL EQUAL for 47,380 records and its 11 listings, first use and next day OK, and the same keyed files seal; the roles move because the reader keeps one charged decode per block and marks each proved file version without holding its arrays."
+  },
+  {
+   "role": "product_host.strategy_calibration",
+   "predecessor": "blake3:70b576379d2ca0d5e91d4afecff87c2db882fb8b52f4afa6e097a6abc90ecee6",
+   "successor": "blake3:abd2c2048d2c178d6bed0dcf9585f6bab4e1aa653b364f52ab40e2e19bcbf40b",
+   "change": "An unchanged frozen observation block is decoded once per read",
+   "reason": "The development replay reads ALL EQUAL for 47,380 records and its 11 listings, first use and next day OK, and the same keyed files seal; the roles move because the reader keeps one charged decode per block and marks each proved file version without holding its arrays."
+  },
+  {
+   "role": "product_host.strategy_scoring",
+   "predecessor": "blake3:f62e4e91041265ab439851b774971385bb37c8dcd192bd82ef8481723833f576",
+   "successor": "blake3:2cf6dbed4fecd6ca88ad6b39ca7639badd99d1e1b5601498d22030a90c71c290",
+   "change": "An unchanged frozen observation block is decoded once per read",
+   "reason": "The development replay reads ALL EQUAL for 47,380 records and its 11 listings, first use and next day OK, and the same keyed files seal; the roles move because the reader keeps one charged decode per block and marks each proved file version without holding its arrays."
+  },
+  {
+   "role": "research_experiment.alpha.model-development.implementation",
+   "predecessor": "blake3:e9d719d5774c498e5dd77bf2a142f25803c97012658d04d7d7d1904eb3ec3ebb",
+   "successor": "blake3:ee34e1c276469c5f151fe4cc08b7dfd2e02f509aadf973709ea4ab18f9dd3a6a",
+   "change": "An unchanged frozen observation block is decoded once per read",
+   "reason": "The development replay reads ALL EQUAL for 47,380 records and its 11 listings, first use and next day OK, and the same keyed files seal; the roles move because the reader keeps one charged decode per block and marks each proved file version without holding its arrays."
+  },
+  {
+   "role": "research_experiment.alpha.model-development.lifecycle.implementation",
+   "predecessor": "blake3:e9d719d5774c498e5dd77bf2a142f25803c97012658d04d7d7d1904eb3ec3ebb",
+   "successor": "blake3:ee34e1c276469c5f151fe4cc08b7dfd2e02f509aadf973709ea4ab18f9dd3a6a",
+   "change": "An unchanged frozen observation block is decoded once per read",
+   "reason": "The development replay reads ALL EQUAL for 47,380 records and its 11 listings, first use and next day OK, and the same keyed files seal; the roles move because the reader keeps one charged decode per block and marks each proved file version without holding its arrays."
+  },
+  {
+   "role": "research_experiment.alpha.qualification.implementation",
+   "predecessor": "blake3:8a8e79b9602598992762c5b31b14c43d66b8ac6c7ce49281f416b5123c9cac02",
+   "successor": "blake3:66c8154230371e8d2cbad6e6b5e0640159cc954c84da77007476f26ed6f2f2e4",
+   "change": "An unchanged frozen observation block is decoded once per read",
+   "reason": "The development replay reads ALL EQUAL for 47,380 records and its 11 listings, first use and next day OK, and the same keyed files seal; the roles move because the reader keeps one charged decode per block and marks each proved file version without holding its arrays."
+  }
+ ]
+}

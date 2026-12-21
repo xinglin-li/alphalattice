@@ -56,7 +56,7 @@
         "src/alphalattice/interface/local_application/dispatcher.py",
         "src/alphalattice/interface/local_application/web.py",
         "src/alphalattice/control/product_host/composition/local_web_session.py",
-        "src/alphalattice/control/product_host/composition/web_launcher.py",
+        "src/alphalattice/control/product_host/serving.py",
         "src/alphalattice/control/product_host/composition/portfolio_research_operations.py",
         "src/alphalattice/control/product_host/composition/research_update_automation.py"
       ],
@@ -72,7 +72,7 @@
         "src/alphalattice/control/product_host/composition/local_web_session.py",
         "src/alphalattice/control/product_host/composition/portfolio_research_operations.py",
         "src/alphalattice/control/product_host/composition/research_update_automation.py",
-        "src/alphalattice/control/product_host/composition/web_launcher.py",
+        "src/alphalattice/control/product_host/serving.py",
         "AGENTS.md",
         ".agents/skills/alphalattice-research/references/operating.md",
         ".claude/skills/alphalattice-research/references/operating.md"

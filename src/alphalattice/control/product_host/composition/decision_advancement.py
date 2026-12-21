@@ -526,6 +526,8 @@ class DecisionAdvancementApplication:
         self.calibration.additional_input = self._completed_input
         data.cycle_owner = self._cycle_owner
         self._waiting: dict[str, tuple[UUID, str, datetime]] = {}
+        # A stopped Task `resuming` confirmed on its own move, by plan: its id and version.
+        self._confirmed: dict[str, tuple[UUID, str]] = {}
         # Each running Task's Feature steps as its current execution verified them, carried to
         # that execution's later stages in this process (task_control.carried).
         self._verified: dict[UUID, tuple[UUID, _VerifiedFeatures]] = {}
@@ -1038,27 +1040,59 @@ class DecisionAdvancementApplication:
         """
         self._require(plan)
         envelope, goal, workflow = task_contract(plan)
-        for task in self.session.task_control_registry.tasks():
-            if task.input == envelope and task.lifecycle is not TaskLifecycle.CANCELLED:
-                # Its data stage's stop a rerun resumes reopens it, as the data update's own does.
-                # While the network that stop names stays closed, the stop holds and the Task is
-                # answered as it stands: its own read words the stop and names its resume.
-                try:
-                    task = self.data.resume_stopped(task, plan.data_plan)
-                except ValueError as error:
-                    if str(error) != task.failure_code:
-                        raise
-                return CommandAdmission(task_id=task.task_id, lifecycle=task.lifecycle.value)
+        registry = self.session.task_control_registry
+        duplicate = registry.duplicate_admission(input_envelope=envelope, plan=workflow)
+        confirmed = self._confirmed.pop(plan.content_hash, None)
+        if duplicate is not None and duplicate.record.lifecycle is not TaskLifecycle.DEFERRED:
+            active = duplicate.record
+            # The stopped Task `resuming` confirmed, at the version it confirmed: resumed as that
+            # Task's confirmed recovery. Any other stopped Task waits for its own recovery.
+            resumes = active.lifecycle is TaskLifecycle.RECOVERY_REQUIRED and confirmed == (
+                active.task_id,
+                active.record_hash,
+            )
+            return CommandAdmission(
+                active.task_id,
+                active.lifecycle.value,
+                joined=duplicate.duplicate_active,
+                expected_task_hash=active.record_hash if resumes else None,
+            )
+        retained = (
+            duplicate.record
+            if duplicate is not None
+            else next(
+                (
+                    task
+                    for task in registry.tasks()
+                    if task.input == envelope
+                    and task.plan == workflow
+                    and task.lifecycle in (TaskLifecycle.BLOCKED, TaskLifecycle.SUCCEEDED)
+                ),
+                None,
+            )
+        )
+        if retained is not None:
+            # Its data stage's stop a rerun resumes reopens it, as the data update's own does.
+            found = retained
+            try:
+                retained = self.data.resume_stopped(retained, plan.data_plan)
+            except ValueError as error:
+                if str(error) != retained.failure_code:
+                    raise
+            return CommandAdmission.reopened(found, retained)
         self._fresh(plan)
         if (
             read_workspace_inputs(self.session.workspace, plan.data_plan.binding)
             != plan.data_plan.before
         ):
             raise ValueError("research_update.source_changed_before_admission")
-        task = self.session.task_control_registry.admit(
+        admitted = registry.admit(
             input_envelope=envelope, goal=goal, plan=workflow, observed_at=self.clock()
-        ).record
-        return CommandAdmission(task_id=task.task_id, lifecycle=task.lifecycle.value)
+        )
+        task = admitted.record
+        return CommandAdmission(
+            task.task_id, task.lifecycle.value, joined=admitted.duplicate_active
+        )
 
     def resuming(self, identity: str) -> DecisionAdvancementPlan:
         """The plan a run names, resuming its stopped Task on its own move's checkpoint once due.
@@ -1068,6 +1102,7 @@ class DecisionAdvancementApplication:
         refused.
         """
         self._waiting.pop(identity, None)
+        self._confirmed.pop(identity, None)
         plan = self.prepare(identity)
         stopped = self._stopped(task_contract(plan)[0])
         if stopped is None:
@@ -1085,6 +1120,7 @@ class DecisionAdvancementApplication:
             self._waiting[plan.content_hash] = (stopped.task_id, stopped.record_hash, retry)
         else:
             self.index.commit(_OWN_MOVES, plan.content_hash, record)
+            self._confirmed[plan.content_hash] = (stopped.task_id, stopped.record_hash)
         return plan
 
     def _input(self, plan: DecisionAdvancementPlan) -> str:
@@ -1195,29 +1231,6 @@ class DecisionAdvancementApplication:
             return {}
         words = runtime_json("config/registries/messages.json")["entries"][moved.reason]["words"]
         return {"resumed_on_own_move": {**moved.model_dump(mode="json"), "words": words}}
-
-    def in_flight(self, plan: DecisionAdvancementPlan) -> CommandAdmission | None:
-        """Find an admitted nonterminal task for this exact advancement envelope.
-
-        A deferred one is not in flight: its plan's rerun resumes it once due, and is refused
-        before then with its retry time.
-
-        Args:
-            plan: Sealed plan used to derive exact task input.
-
-        Returns:
-            Matching queued/running/recovery/cancellation-pending admission, or None.
-        """
-        envelope, _, _ = task_contract(plan)
-        for task in self.session.task_control_registry.tasks():
-            if task.input == envelope and task.lifecycle in (
-                TaskLifecycle.QUEUED,
-                TaskLifecycle.RUNNING,
-                TaskLifecycle.RECOVERY_REQUIRED,
-                TaskLifecycle.CANCEL_REQUESTED,
-            ):
-                return CommandAdmission(task_id=task.task_id, lifecycle=task.lifecycle.value)
-        return None
 
     def execute(self, task_id: UUID, *, expected_task_hash: str | None = None) -> None:
         """Execute one admitted advancement through retained session task ownership.

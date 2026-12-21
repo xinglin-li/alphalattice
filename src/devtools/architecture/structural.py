@@ -283,6 +283,9 @@ class PackageArchitectureRegistry(_Contract):
 
     retired_imports: dict[str, str] = Field(default_factory=dict)
     """Each logical owner a cutover retired, with its reason; import_contracts.build bans it."""
+    retired_literals: dict[str, tuple[str, ...]] = Field(default_factory=dict)
+    """Native wire literals a module has moved behind its registered host descriptor."""
+
     wall_clock_reads: dict[str, str] = Field(default_factory=dict)
     owned_imports: dict[str, tuple[str, ...]] = Field(default_factory=dict)
     """Product package paths and the external imports each owns."""
@@ -1138,7 +1141,7 @@ _OWNED_THREAD_SITES = {
         "LocalPortfolioWebSession._upgrade_in_background"
     },
     "control/product_host/composition/task_supervision.py": {"TaskSupervisor.start"},
-    "control/product_host/composition/web_launcher.py": {"_ready", "_serve"},
+    "control/product_host/serving.py": {"_ready", "_serve"},
     "control/product_host/maintenance/signals.py": {"MaintenanceBackgroundHost.__init__"},
     "control/task_control/child.py": {"_hold.ended", "_hand_back", "_worker_started"},
     "control/task_control/plugin_child.py": {"_held"},
@@ -2444,9 +2447,7 @@ def import_contract_violations(
         name: owner for owner, imports in registry.owned_imports.items() for name in imports
     }
     seen: set[tuple[str, str]] = set()  # this module's private imports, per module
-    source_targets = registry.owned_imports.get(
-        "alphalattice.control.task_control.plugin_guard", ()
-    )
+    source_targets = tuple(name for name in external if name.startswith("alphalattice."))
     eager: set[str] = set()  # this module's top-level imports, per module
 
     def imported_module(kind: str, target: str) -> str:  # _imported_module, from a kept site
@@ -2455,11 +2456,13 @@ def import_contract_violations(
     def inspect_module(qualified: str, source: str) -> None:
         module = qualified.removesuffix(".__init__")
         backends = kernel_backends.get(module, ())
+        moved = registry.retired_literals.get(module, ())
+        part = "import-sites with literals " if moved else "import-sites "
         sites = kept_fact(
             this,
-            "import-sites " + qualified,
+            part + qualified,
             source.encode("utf-8"),
-            partial(_import_sites, qualified=qualified),
+            partial(_import_sites, qualified=qualified, collect_literals=bool(moved)),
             lambda value: isinstance(value, list) and all(len(row) == 8 for row in value),
         )
         product = module.partition(".")[0] == "alphalattice"  # the package root included
@@ -2469,6 +2472,10 @@ def import_contract_violations(
         eager.update(imported_module(site[1], t) for site in sites if site[6] for t in site[7])
         for line, kind, scope, deferred, lazy, text, _top, targets in sites:
             located = f"{module}:{line}"
+            if kind == "string-literal":
+                if text in moved:
+                    out.append(f"{located}: retired-literal {text!r}")
+                continue
             if product and module not in _FILE_TRUST_OWNERS:
                 out.extend(
                     f"{located}: file-verification-owner-required {target}"
@@ -2706,9 +2713,14 @@ def bypass_kinds(source: str) -> frozenset[str] | None:
     return frozenset(k for k in keys if isinstance(k, str))
 
 
-def _import_sites(data: bytes, qualified: str) -> list[list[Any]]:
-    """One module's import sites from its bytes, in walk order: [line, kind ("from" or "other"),
-    scope, deferred, lazy-marked, text, top-level, targets]. The rules are the caller's."""
+def _import_sites(
+    data: bytes, qualified: str, *, collect_literals: bool = False
+) -> list[list[Any]]:
+    """Keep import sites and selected modules' string witnesses from one parsed tree.
+
+    Rows carry line, kind, scope, deferred, lazy-marked, text, top-level and targets.
+    The caller applies the rules.
+    """
     module = qualified.removesuffix(".__init__")
     source = data.decode("utf-8")
     tree = ast.parse(source)
@@ -2758,6 +2770,9 @@ def _import_sites(data: bytes, qualified: str) -> list[list[Any]]:
 
     sites: list[list[Any]] = []
     for node in nodes:
+        if collect_literals and isinstance(node, ast.Constant) and isinstance(node.value, str):
+            sites.append([node.lineno, "string-literal", "", False, False, node.value, False, []])
+            continue
         if not (targets := targets_of(node)):
             continue
         scope, deferred = _import_scope(node, parents)
@@ -4076,21 +4091,42 @@ def content_store_absence_violations(sources: Mapping[str, str]) -> tuple[str, .
 
 def evaluation_imports(sources: Mapping[str, str], entry: str) -> list[tuple[str, int, str]]:
     """Evaluation imports past its forms, stdlib, YAML, Inspect AI (the release gates' runner,
-    adopted 2026-11-09), the kernel's standard-library files owner and the `module:name` entry;
-    dynamic ones."""
+    adopted 2026-11-09), the Claude Agent SDK (the step fork's host, adopted 2026-12-18), the
+    kernel's files owner, the observation digest's pure aggregation seam, the product's process-tree
+    owner (`spawn` from the domain contracts, which reaps a child's whole tree), the digest door's
+    change digest (`change_xxh3_128_hex`, the step fork's folder manifest) and the `module:name`
+    entry. Dynamic imports are also refused."""
     (module, _, name), failures = entry.partition(":"), []
     for path, text in sources.items():
         for node in ast.walk(ast.parse(text)):
             names = [item.name for item in node.names] if isinstance(node, ast.Import) else []
             if isinstance(node, ast.ImportFrom) and node.level:
                 failures += [(path, node.lineno, "outside package")] if node.level != 1 else []
-            elif isinstance(node, ast.ImportFrom) and not (
-                node.module == module and all(alias.name == name for alias in node.names)
-            ):
-                names = [node.module or ""]
+            elif isinstance(node, ast.ImportFrom):
+                allowed = (
+                    (node.module == module and all(alias.name == name for alias in node.names))
+                    or (
+                        node.module == "alphalattice.control.observation_runtime.question_digest"
+                        and all(
+                            alias.name in {"CauseCall", "cause_totals", "exclusive_intervals"}
+                            for alias in node.names
+                        )
+                    )
+                    or (
+                        node.module == "alphalattice.capabilities.domain_contracts"
+                        and all(alias.name == "spawn" for alias in node.names)
+                    )
+                    or (
+                        node.module == "alphalattice.kernel.identity"
+                        and all(alias.name == "change_xxh3_128_hex" for alias in node.names)
+                    )
+                )
+                if not allowed:
+                    names = [node.module or ""]
             for imported in names:
+                libraries = {"yaml", "inspect_ai", "claude_agent_sdk"}
                 if not (
-                    imported.split(".")[0] in sys.stdlib_module_names | {"yaml", "inspect_ai"}
+                    imported.split(".")[0] in sys.stdlib_module_names | libraries
                     or imported.startswith("devtools.evaluation.")
                     or imported == "alphalattice.kernel.files"
                 ):

@@ -13,6 +13,10 @@ from datetime import datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from alphalattice.capabilities.domain_contracts.project_layout import (
+    record_research_workspace,
+    recorded_research_workspace,
+)
 from alphalattice.control.product_host.composition.research_workspace import (
     ResearchWorkspaceError,
     read_research_workspace_manifest,
@@ -64,47 +68,88 @@ def first_use_update_road(
     return roads().update_road(task, road_id=road_id)
 
 
-def _candidates(selected: Path) -> Iterator[Path]:
+def project_of(workspace: Path) -> Path | None:
+    """The agent project a workspace belongs to: the declared one up from it, else the folder
+    whose `workspaces/` holds it, as both hosts' guides create each workspace; None for one
+    outside both."""
+    with native_host_scope(BUILTIN_NATIVE_HOSTS):
+        try:
+            return session_project(workspace, None)
+        except NativeBridgeError:
+            parent = workspace.resolve().parent
+            return parent.parent if parent.name == "workspaces" else None
+
+
+def record_first_use(workspace: Path) -> None:
+    """Record the workspace whose first use completes as its project's research workspace, the
+    one record a later session on either host serves (`recorded_research_workspace`)."""
+    if (project := project_of(workspace)) is not None:
+        record_research_workspace(project, workspace)
+
+
+def _candidates(selected: Path, opened: Path | None = None) -> Iterator[Path]:
     """Wherever this project's first use may stand, the selected workspace first.
 
-    Then each workspace the project's sessions are bound to, and each under its `workspaces/`.
+    Then the workspace the project's record names; a project with no record, its first use
+    completed before the record existed, gives each workspace its sessions are bound to and each
+    under its `workspaces/`. The project is `opened`, the folder a held start's agent opened,
+    when given; else the selected workspace's own (`project_of`).
     """
     yield selected
-    with native_host_scope(BUILTIN_NATIVE_HOSTS):
-        try:  # the project up from the workspace, else the folder the Host serves from
-            project = session_project(selected, None)
-        except NativeBridgeError:
+    project = opened or project_of(selected)
+    if project is None:  # else the folder the Host serves from
+        with native_host_scope(BUILTIN_NATIVE_HOSTS):
             try:
                 project = session_project(Path.cwd(), None)
             except NativeBridgeError:
                 return
+    yield from _project_candidates(project)
+
+
+def _project_candidates(project: Path) -> Iterator[Path]:
+    try:
+        recorded = recorded_research_workspace(project)
+    except ValueError:
+        recorded = None  # unreadable: the scan below finds the first use all the same
+    if recorded is not None:
+        yield recorded
+        return
     with_errors = NativeResearchBinding.binding_entries(project)[0]
     yield from (binding.workspace for binding in with_errors)
     folder = project / "workspaces"
     yield from (sorted(p for p in folder.iterdir() if p.is_dir()) if folder.is_dir() else ())
 
 
-def completed_first_use(selected: Path) -> tuple[Path, str] | None:
+def _forward_package(workspace: Path) -> str | None:
+    """The package a workspace's completed first use runs forward, None for any other."""
+    try:
+        manifest = read_research_workspace_manifest(workspace)
+        active = [u.strategy_package_id for u in manifest.decision_updates or ()]
+        store = GoalStore(workspace / "artifacts", manifest.workspace_id)
+        heads = (store.head(goal_id) for goal_id in store.goal_ids()) if active else ()
+        first = next((h for h in heads if h and h.declaration.kind == "FIRST_USE"), None)
+    except (ResearchWorkspaceError, ValueError, OSError):
+        return None  # not a workspace, or one this read cannot open: never this road's
+    return active[0] if first is not None and first.state == "COMPLETE" else None
+
+
+def _first_completed(candidates: Iterator[Path]) -> tuple[Path, str] | None:
+    seen: set[Path] = set()
+    for workspace in map(Path.resolve, candidates):
+        if workspace in seen:
+            continue
+        seen.add(workspace)
+        if (package := _forward_package(workspace)) is not None:
+            return workspace, package
+    return None
+
+
+def completed_first_use(selected: Path, opened: Path | None = None) -> tuple[Path, str] | None:
     """The workspace whose first use is complete, and the package of its forward strategy.
 
     None when the project holds no first use that completed with a strategy running forward.
     """
-    seen: set[Path] = set()
-    for workspace in map(Path.resolve, _candidates(selected)):
-        if workspace in seen:
-            continue
-        seen.add(workspace)
-        try:
-            manifest = read_research_workspace_manifest(workspace)
-            active = [u.strategy_package_id for u in manifest.decision_updates or ()]
-            store = GoalStore(workspace / "artifacts", manifest.workspace_id)
-            heads = (store.head(goal_id) for goal_id in store.goal_ids()) if active else ()
-            first = next((h for h in heads if h and h.declaration.kind == "FIRST_USE"), None)
-        except (ResearchWorkspaceError, ValueError, OSError):
-            continue  # not a workspace, or one this read cannot open: never this road's
-        if first is not None and first.state == "COMPLETE":
-            return workspace, active[0]
-    return None
+    return _first_completed(_candidates(selected, opened))
 
 
 def daily_road(selected: Path, declaration: GoalDeclaration) -> dict[str, Any] | None:
@@ -129,17 +174,24 @@ def daily_road(selected: Path, declaration: GoalDeclaration) -> dict[str, Any] |
     return _road(selected, *found, str(named["entry_session"]))
 
 
-def serve_road(selected: Path) -> dict[str, Any] | None:
+def serve_road(selected: Path, *, opened: Path | None = None) -> dict[str, Any] | None:
     """A serve refused by name where the project's first use completed in another workspace.
 
     Before anything starts: a new workspace's Host would open a second first use there. The
-    refusal offers that workspace's daily update; None where the first use is this workspace's
-    own, or the project holds none.
+    refusal offers that workspace's daily update, and to a held start (Windows Codex's
+    `serve_workspace`, whose project is `opened`, the folder its agent opened, wherever the
+    workspace sits in it) the start of that workspace; None where the first use is this
+    workspace's own, or the project holds none.
     """
-    found = completed_first_use(selected)
+    found = completed_first_use(selected, opened)
     if found is None or found[0] == selected.resolve():
         return None
-    return _road(selected, *found, None)
+    road = _road(selected, *found, None)
+    if opened is not None:
+        start = {"workspace": str(found[0])}
+        tool = {"server": "alphalattice", "name": "serve_workspace", "arguments": start}
+        road["next_requests"] = {"serve": {"mcp_tool": tool}}
+    return road
 
 
 def _road(selected: Path, workspace: Path, package: str, date: str | None) -> dict[str, Any]:

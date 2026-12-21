@@ -2,6 +2,51 @@
   "schema": "alphalattice.message-catalog",
   "version": 1,
   "entries": {
+    "goal.goal_id_required.detail": {
+      "owner": "alphalattice.control.product_host",
+      "kind": "MESSAGE",
+      "arguments": ["command"],
+      "words": {
+        "en": "This session has no bound Goal. Give the Goal ID with `{command}`, or use `goal open` or `goal take` first.",
+        "zh-CN": "此会话没有绑定目标。请用 `{command}` 指定目标 ID，或先用 `goal open` 打开目标，或用 `goal take` 接手目标。"
+      }
+    },
+    "observation.question_open": {
+      "owner": "alphalattice.control.observation_runtime",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "The question is still open or can be resumed. Reflect after it closes.",
+        "zh-CN": "该问题仍未结束，或可以继续处理。请在结束后再回顾。"
+      }
+    },
+    "observation.reflection_read": {
+      "owner": "alphalattice.control.observation_runtime",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "Read question reflection",
+        "zh-CN": "读取问题复盘"
+      }
+    },
+    "observation.question_scope_invalid": {
+      "owner": "alphalattice.control.observation_runtime",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "Choose a Goal, road, or review Task ID from an answer in this workspace.",
+        "zh-CN": "请从此工作区的答复中选择一个目标、流程或评审任务 ID。"
+      }
+    },
+    "observation.question_trace_unavailable": {
+      "owner": "alphalattice.control.observation_runtime",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "The Host has no readable trace for that closed question. Use its recorded result.",
+        "zh-CN": "宿主没有该已结束问题的可读轨迹。请查看已记录的结果。"
+      }
+    },
     "agent_bundle.analyst_part_corrections_spent": {
       "owner": "alphalattice.control.product_host",
       "kind": "MESSAGE",
@@ -172,9 +217,13 @@
       "owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [],
       "words": {"en": "The Host's endpoint record is not a plain file in the data root's machine/host-endpoints folder, so it is not used.", "zh-CN": "Host 的端点记录不是数据根目录 machine/host-endpoints 文件夹中的普通文件，因此不予使用。"}
     },
+    "local_client.output_exists_choose_another_path": {
+      "owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [],
+      "words": {"en": "The output cannot replace this file; only a saved refusal without an admitted Task can be replaced. Run the command in next_commands as given: it already names an unused output path.", "zh-CN": "无法替换此输出文件；只有未受理任务的已保存拒绝答复可以替换。请按原样运行 next_commands 中的命令：它已经指定了一个未使用的输出路径。"}
+    },
     "local_client.plugin_unavailable": {
       "owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [],
-      "words": {"en": "Writing and verifying plugins is the entry's own: run `plugin new <name>` or `plugin verify <name>` through the installed command.", "zh-CN": "编写和验证插件属于入口自身：请通过已安装的命令运行 `plugin new <name>` 或 `plugin verify <name>`。"}
+      "words": {"en": "Writing and verifying plugins is the entry's own: run `plugin new` or `plugin verify` with the plugin name through the installed command.", "zh-CN": "编写和验证插件属于入口自身：请通过已安装的命令运行 `plugin new` 或 `plugin verify`，并提供插件名。"}
     },
     "plugin.workspace_absent": {
       "owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [],
@@ -220,6 +269,10 @@
       "owner": "alphalattice.control.product_host", "kind": "MESSAGE", "arguments": [],
       "words": {"en": "The road needs an input this request does not give; `road propose` lists the inputs it binds.", "zh-CN": "该路线需要本请求未提供的输入；`road propose` 会列出它绑定的输入。"}
     },
+    "committee.update_task_unknown": {
+      "owner": "alphalattice.control.product_host", "kind": "MESSAGE", "arguments": [],
+      "words": {"en": "This workspace has no Task with that ID. Read `alphalattice task list` and retry with the Task for the dated update.", "zh-CN": "此工作区没有该 ID 对应的任务。请运行 `alphalattice task list`，用该日期的更新任务重试。"}
+    },
     "goal.first_use_committee_pending": {
       "owner": "alphalattice.control.product_host", "kind": "MESSAGE", "arguments": [],
       "words": {"en": "Convene the first-use committee from the offered request and complete the goal after its floor closes.", "zh-CN": "请使用答复中的请求召开初次使用的委员会，待讨论结束后再完成目标。"}
@@ -228,9 +281,17 @@
       "owner": "alphalattice.control.product_host", "kind": "MESSAGE", "arguments": [],
       "words": {"en": "Complete first use after its review road publishes the review. If this answer offers a road, continue it first.", "zh-CN": "请在初次使用的审查路线发布审查结果后完成目标。如果答复提供了路线，请先继续该路线。"}
     },
+    "evidence_cro.review_needs_its_road.label": {
+      "owner": "alphalattice.control.product_host", "kind": "MESSAGE", "arguments": [],
+      "words": {"en": "Not reviewed: no open review road holds this date's update; start its review road.", "zh-CN": "未审查：目前没有尚未结束的审查路线持有此日期的更新；请启动它的审查路线。"}
+    },
+    "evidence_cro.review_needs_its_road": {
+      "owner": "alphalattice.control.product_host", "kind": "MESSAGE", "arguments": [],
+      "words": {"en": "An update's positions are reviewed only through the review road, and no open road holds this update, so nothing was written. Start the road on this update with the offered review request, naming a new folder for its bundles.", "zh-CN": "更新的持仓只能通过审查路线审查，而目前没有尚未结束的路线持有此更新，因此没有写入任何内容。请使用答复中提供的审查请求在此更新上启动路线，并为其资料包指定一个新文件夹。"}
+    },
     "road.update_held": {
       "owner": "alphalattice.control.product_host", "kind": "MESSAGE", "arguments": [],
-      "words": {"en": "An open review road holds this update. Continue from the offered `holding_road` request.", "zh-CN": "此更新已有一条尚未结束的审查路线。请使用答复中的 `holding_road` 请求继续。"}
+      "words": {"en": "An open review road holds this update. Continue from its offered run request.", "zh-CN": "此更新已有一条尚未结束的审查路线。请使用答复中提供的路线运行请求继续。"}
     },
     "road.no_answer": {
       "owner": "alphalattice.control.product_host", "kind": "MESSAGE", "arguments": [],
@@ -271,7 +332,7 @@
     "roads.label.ended": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Ended", "zh-CN": "已结束"}},
     "plugin_new.exists": {
       "owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [],
-      "words": {"en": "A plugin of this name is already in the workspace's plugins folder: give another name, or edit its files and run `plugin verify <name>`.", "zh-CN": "工作区的插件文件夹中已有同名插件：请换一个名称，或编辑它的文件后运行 `plugin verify <name>`。"}
+      "words": {"en": "A plugin of this name is already in the workspace's plugins folder: give another name, or edit its files and run `plugin verify` with the plugin name.", "zh-CN": "工作区的插件文件夹中已有同名插件：请换一个名称，或编辑它的文件后运行 `plugin verify`，并提供插件名。"}
     },
     "plugin_new.name_invalid": {
       "owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [],
@@ -279,11 +340,11 @@
     },
     "plugin_new.outside_workspace": {
       "owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [],
-      "words": {"en": "The workspace's plugins folder, or the plugin's, is a link out of the workspace: make it a plain folder inside the workspace, then run `plugin new <name>` again.", "zh-CN": "工作区的插件文件夹或该插件的文件夹是指向工作区外的链接：请把它改为工作区内的普通文件夹，然后再次运行 `plugin new <name>`。"}
+      "words": {"en": "The workspace's plugins folder, or the plugin's, is a link out of the workspace: make it a plain folder inside the workspace, then run `plugin new` with the plugin name again.", "zh-CN": "工作区的插件文件夹或该插件的文件夹是指向工作区外的链接：请把它改为工作区内的普通文件夹，然后再次运行 `plugin new`，并提供插件名。"}
     },
     "plugin_verify.check_failed": {
       "owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [],
-      "words": {"en": "The plugin failed a check: the answer names what is wrong and what to change; change it and run `plugin verify <name>` again.", "zh-CN": "插件未通过一项检查：回答指出了问题所在和应作的修改；修改后请再次运行 `plugin verify <name>`。"}
+      "words": {"en": "The plugin failed a check: the answer names what is wrong and what to change; change it and run `plugin verify` with the plugin name again.", "zh-CN": "插件未通过一项检查：回答指出了问题所在和应作的修改；修改后请再次运行 `plugin verify`，并提供插件名。"}
     },
     "local_client.connection_owner_mismatch": {
       "owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [],
@@ -323,6 +384,24 @@
       "words": {
         "en": "The Host reached its memory budget and was ended with the work it was running; nothing it had not recorded was kept. Its Task stops with this code when the Host is served again: read that Task before sending the work again.",
         "zh-CN": "Host 达到内存上限并被终止，正在运行的工作也已停止，未记录的内容没有保留。Host 重新启动后，该任务会以此代码标记为停止。再次发送工作前，请先查看该任务。"
+      }
+    },
+    "spawn.kept_workers_unfittable": {
+      "owner": "alphalattice.control.product_host",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "The Host holds too much memory to start this study's workers within its budget, so none were started. Let the running Tasks finish, then run the study again.",
+        "zh-CN": "Host 占用的内存过多，无法在预算内启动此研究的工作进程，因此没有启动任何工作进程。请等正在运行的任务结束后，再重新运行此研究。"
+      }
+    },
+    "spawn.kept_workers_unread": {
+      "owner": "alphalattice.control.product_host",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "The Host's memory could not be read in full before this study's workers started, so none were started. Run the study again; the Host log names what could not be read.",
+        "zh-CN": "启动此研究的工作进程之前，未能完整读取 Host 的内存占用，因此没有启动任何工作进程。请重新运行此研究；Host 日志中记录了未能读取的内容。"
       }
     },
     "spawn.tree_memory_limit.recovery": {
@@ -439,7 +518,7 @@
     "alternative_evidence.workspace_document_tampered": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "The named evidence document does not verify against the body it was published with. Inspect storage and `alphalattice backup list`; restore a verified copy into a new directory before reviewing it there.", "zh-CN": "所指证据文档与其发布时的正文无法核验一致。请检查存储和 `alphalattice backup list`；把已验证的副本恢复到新目录，再在那里审查它。"}},
     "experience.trial_unknown": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "That trial is not in the Host's history.", "zh-CN": "Host 的历史中没有该试验。"}},
     "experience.class_width_unknown": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "A class's width is recipe, method_version or method.", "zh-CN": "类别的宽度只能是 recipe、method_version 或 method。"}},
-    "experience.known_at_invalid": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "A known time is an ISO-8601 time with its offset.", "zh-CN": "已知时间是带时区偏移的 ISO-8601 时间。"}},
+    "experience.known_at_invalid": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Use an ISO-8601 time with its offset for experience_known_at, for example 2026-12-18T00:00:00+00:00.", "zh-CN": "experience_known_at 请填写带时区偏移的 ISO-8601 时间，例如 2026-12-18T00:00:00+00:00。"}},
     "experience.goal_unknown": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "That goal is not in the Host's history as known then.", "zh-CN": "按当时已知的情况，Host 的历史中没有该目标。"}},
     "experience.brief_budget_invalid": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "A brief's budget is 100 to 32,000 tokens.", "zh-CN": "简报的预算为 100 到 32,000 个 token。"}},
     "experience.history_unavailable": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "The Host's research history is unavailable, so its trial experience could not be read.", "zh-CN": "Host 的研究历史不可用，因此无法读取试验经验。"}},
@@ -583,7 +662,7 @@
     },
     "research_update.strategy_package_required": {
       "owner": "alphalattice.control.product_host.composition", "kind": "MESSAGE", "arguments": [],
-      "words": {"en": "More than one strategy runs forward or holds research updates here, so the one meant would be a guess: name it with --package <strategy-package-id> (`next_requests` offers each strategy's request, and `strategy_package_ids` names them), or read one update with --task.", "zh-CN": "这里有不止一个策略在前瞻运行或保有研究更新，因此所指的是哪一个只能靠猜测：请用 --package <strategy-package-id> 指明（`next_requests` 提供每个策略的请求，`strategy_package_ids` 列出它们），或用 --task 读取某一次更新。"}
+      "words": {"en": "More than one strategy runs forward or holds research updates here, so the one meant would be a guess: name it with --package and the strategy package ID (`next_requests` offers each strategy's request, and `strategy_package_ids` names them), or read one update with --task.", "zh-CN": "这里有不止一个策略在前瞻运行或保有研究更新，因此所指的是哪一个只能靠猜测：请用 用 --package 指定策略包 ID 指明（`next_requests` 提供每个策略的请求，`strategy_package_ids` 列出它们），或用 --task 读取某一次更新。"}
     },
     "research_update.workspace_transition_required": {
       "owner": "alphalattice.control.product_host.composition", "kind": "MESSAGE", "arguments": [],
@@ -673,13 +752,17 @@
       "kind": "PERSON_QUESTION",
       "reason": {"en": "The person decides whether future daily updates include the committee.", "zh-CN": "是否在未来每日更新中召开委员会由本人决定。"},
       "scope": {"en": "This workspace's future daily committee setting.", "zh-CN": "本工作区未来每日更新的委员会设置。"},
-      "way_on": {"en": "Relay the person's words with committee daily.", "zh-CN": "通过 committee daily 逐字转达本人的答复。"},
+      "way_on": {"en": "Relay only the person's words that answer this question, with committee daily. If they have not answered this question, leave it open and ask it again.", "zh-CN": "只用 committee daily 逐字转达本人对这个问题的答复。如果本人尚未回答这个问题，请保留这个问题，下次再问。"},
       "operations": ["COMMITTEE_DAILY_SET"],
-      "ask_operations": ["GOAL_OPEN"],
+      "ask_operations": ["GOAL_OPEN", "COMMITTEE_DAILY_ASK"],
       "words": {
         "en": "Should each daily update also convene the investment committee, about ten more minutes? Without it, the PM gives its view on the reviewed positions.",
         "zh-CN": "每次每日更新是否也召开投资委员会（约多花十分钟）？如果不召开，PM 会给出对已审核持仓的意见。"
       }
+    },
+    "committee.daily.ask.label": {
+      "owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [],
+      "words": {"en": "Ask about the Daily committee", "zh-CN": "询问每日委员会设置"}
     },
     "committee.daily.off": {
       "owner": "alphalattice.control.product_host.composition", "kind": "MESSAGE", "arguments": [],
@@ -731,8 +814,8 @@
       "kind": "MESSAGE",
       "arguments": ["subject"],
       "words": {
-        "en": "If you choose to record experience, start alphalattice_maintainer in RECORD mode with this goal (goal show {subject}), the person's corrections in their own words, and the Tasks' readbacks; record the verified lesson it gives you with `alphalattice experience record --reviews goal:{subject} --verdict <success|failure|inconclusive> --file <note>`, the note holding its hypothesis, method, conclusion and lessons; then tell the person in one line what was added, merged or deleted.",
-        "zh-CN": "如果你选择记录经验，请以 `RECORD` 模式启动 `alphalattice_maintainer`，提供此目标（`goal show {subject}`）、用户的纠正原话和任务回读；用 `alphalattice experience record --reviews goal:{subject} --verdict <success|failure|inconclusive> --file <note>` 记录它交回的已核实经验，笔记写明假设、方法、结论和经验。然后用一句话告知用户新增、合并或删除了什么。"
+        "en": "If you choose to record experience, start alphalattice_maintainer in RECORD mode with this goal (goal show {subject}), the person's corrections in their own words, and the Tasks' readbacks; record the verified lesson it gives you with `alphalattice experience record` for `goal:{subject}` in `--reviews`. Give `--verdict` the outcome success, failure or inconclusive, and `--file` the note with its hypothesis, method, conclusion and lessons; then tell the person in one line what was added, merged or deleted.",
+        "zh-CN": "如果你选择记录经验，请以 `RECORD` 模式启动 `alphalattice_maintainer`，提供此目标（`goal show {subject}`）、用户的纠正原话和任务回读；用 `alphalattice experience record`（用 --reviews 指定 `goal:{subject}`，将 --verdict 设为 success、failure 或 inconclusive，并用 --file 指定记录文件） 记录它交回的已核实经验，笔记写明假设、方法、结论和经验。然后用一句话告知用户新增、合并或删除了什么。"
       }
     },
     "goal.schema.refusal_action": {
@@ -1196,15 +1279,33 @@
     },
     "data.full_history_audit.confirm": {
       "owner": "alphalattice.control.data_platform", "kind": "MESSAGE", "arguments": [],
-      "words": {"en": "The newest fetch disagrees with history this workspace holds for some listings (a restated price or a back-adjusted action), which only a full-history audit of those listings settles; nothing older was fetched. You confirm that audit as the agent, without asking the person: plan this update again, whose plan proposes the audit for those listings alone, confirm it with `data-update confirm <plan-hash>`, then resume the update.", "zh-CN": "最新获取的数据与本工作区对部分标的已持有的历史不一致（价格被重述或公司行动被追溯调整），只有对这些标的进行全历史审计才能解决；未获取更早的数据。该审计由你作为智能体确认，无需询问本人：再次规划此更新，其计划只为这些标的提议该审计；用 `data-update confirm <plan-hash>` 确认后，继续该更新。"}
+      "words": {"en": "The newest fetch disagrees with history this workspace holds for some listings (a restated price or a back-adjusted action), which only a full-history audit of those listings settles; nothing older was fetched. You confirm that audit as the agent, without asking the person: plan this update again, whose plan proposes the audit for those listings alone, confirm it with `data-update confirm` with the plan hash, then resume the update.", "zh-CN": "最新获取的数据与本工作区对部分标的已持有的历史不一致（价格被重述或公司行动被追溯调整），只有对这些标的进行全历史审计才能解决；未获取更早的数据。该审计由你作为智能体确认，无需询问本人：再次规划此更新，其计划只为这些标的提议该审计；用 `data-update confirm`，并提供计划哈希 确认后，继续该更新。"}
+    },
+    "local_client.short_reference_ambiguous": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "The short reference in `short_reference.field` begins several values the Host has answered with. `short_reference.candidates` lists up to five whole values. Send the whole ID or hash.",
+        "zh-CN": "`short_reference.field` 中的短引用匹配 Host 回答过的多个值。`short_reference.candidates` 最多列出五个完整值。请发送完整 ID 或哈希。"
+      }
+    },
+    "local_client.short_reference_unknown": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "The short reference in `short_reference.field` matches no value the Host has answered with. Send the whole ID or hash from the saved answer.",
+        "zh-CN": "`short_reference.field` 中的短引用没有匹配到 Host 回答过的值。请使用已保存回答中的完整 ID 或哈希。"
+      }
     },
     "local_client.codex_thread_not_found": {
       "owner": "alphalattice.interface.local_application",
       "kind": "MESSAGE",
       "arguments": [],
       "words": {
-        "en": "Codex could not find this thread in the Host's Codex home. Wait in the foreground with `activity wait --task <id>`, or start the Host from the same Codex home as this thread and register again.",
-        "zh-CN": "Codex 在 Host 的 Codex 主目录中找不到这个线程。请用 `activity wait --task <id>` 在前台等待，或从该线程使用的同一个 Codex 主目录启动 Host 后重新登记。"
+        "en": "Codex could not find this thread in the Host's Codex home. Wait in the foreground with `activity wait` using the Task ID in `--task`, or start the Host from the same Codex home as this thread and register again.",
+        "zh-CN": "Codex 在 Host 的 Codex 主目录中找不到这个线程。请用 `activity wait`（用 --task 指定任务 ID） 在前台等待，或从该线程使用的同一个 Codex 主目录启动 Host 后重新登记。"
       }
     },
     "local_client.codex_unreachable": {
@@ -1212,8 +1313,8 @@
       "kind": "MESSAGE",
       "arguments": [],
       "words": {
-        "en": "The Host could not read the thread with Codex. Wait in the foreground with `activity wait --task <id>`, or start the Host outside the agent sandbox with the same Codex home as this thread and register again.",
-        "zh-CN": "Host 无法用 Codex 读取这个线程。请用 `activity wait --task <id>` 在前台等待，或在智能体沙盒之外，从该线程使用的同一个 Codex 主目录启动 Host 后重新登记。"
+        "en": "The Host could not read the thread with Codex. Wait in the foreground with `activity wait` using the Task ID in `--task`, or start the Host outside the agent sandbox with the same Codex home as this thread and register again.",
+        "zh-CN": "Host 无法用 Codex 读取这个线程。请用 `activity wait`（用 --task 指定任务 ID） 在前台等待，或在智能体沙盒之外，从该线程使用的同一个 Codex 主目录启动 Host 后重新登记。"
       }
     },
     "feature.catalog.binding_mismatch": {
@@ -1342,8 +1443,8 @@
       "kind": "MESSAGE",
       "arguments": [],
       "words": {
-        "en": "This host and Session already have a binding. Run alphalattice session unbind here, then alphalattice --workspace <dir> session bind with the intended scope.",
-        "zh-CN": "此宿主和会话已绑定。请在当前会话运行 alphalattice session unbind，再运行 alphalattice --workspace <dir> session bind 以绑定到所需范围。"
+        "en": "This host and Session already have a binding. Run alphalattice session unbind here, then `alphalattice session bind` with the directory in `--workspace` with the intended scope.",
+        "zh-CN": "此宿主和会话已绑定。请在当前会话运行 alphalattice session unbind，再运行 `alphalattice session bind`（用 --workspace 指定目录） 以绑定到所需范围。"
       }
     },
     "native_setup.complete_prerequisites": {
@@ -1414,8 +1515,8 @@
       "kind": "MESSAGE",
       "arguments": ["command"],
       "words": {
-        "en": "AlphaLattice is set up. If the tool lists the role, start it here. If the tool does not list the role, open a fresh session headlessly with `{command}`, then resume the returned session ID with the research handoff. If the role is still missing, stop and report it.",
-        "zh-CN": "AlphaLattice 已设置完成。如果工具列出了该角色，就在此启动该专家。如果工具未列出该角色，请用 `{command}` 在无界面模式下打开新会话，再用返回的会话 ID 恢复会话并交接研究。如果角色仍然缺失，请停止并报告。"
+        "en": "AlphaLattice is set up. Pass the role as `agent_type` to Codex `spawn_agent` or `subagent_type` to Claude Code `Agent`. A role is absent only if the call refuses it or the subagent tool's own role list omits it. `ALL_TOOLS` lists exec tools only. On Codex, stop at the checkpoint without filing if it cannot start. On Claude Code, if absent, open a fresh session headlessly with `{command}`. Resume its session ID with the research handoff. If still absent, stop and report it.",
+        "zh-CN": "AlphaLattice 已设置完成。启动专家时，Codex 使用 `spawn_agent` 的 `agent_type`，Claude Code 使用 `Agent` 的 `subagent_type`。只有调用拒绝该角色，或子代理工具自己的角色列表里没有该角色，才算角色缺失。`ALL_TOOLS` 只列出 exec 工具。Codex 遇到角色缺失或启动失败时，请停在检查点，不要提交该专家的答案。Claude Code 遇到角色缺失时，请用 `{command}` 在无界面模式下打开新会话，再用返回的会话 ID 恢复会话并交接研究。如果角色仍然缺失，请停止并报告。"
       }
     },
     "native_setup.serve_agent": {
@@ -1503,7 +1604,7 @@
         "pointer"
       ],
       "words": {
-        "en": "omitted_sections names, by the path --section reads, each part this summary leaves out to stay within its bound (29,000 bytes, less the command's progress lines), omitted_left counts any more, next_page counts the offers left and gives the option that lists them, and error_info.field_violations_left counts the violations not shown. Read a part with --section <path>, or the complete answer at {pointer}.",
+        "en": "omitted_sections names, by the path --section reads, each part this summary leaves out to stay within its bound (29,000 bytes, less the command's progress lines), omitted_left counts any more, next_page counts the offers left and gives the option that lists them, and error_info.field_violations_left counts the violations not shown. Read a part with --section and the listed path, or the complete answer at {pointer}.",
         "zh-CN": "omitted_sections 按 --section 读取的路径列出本摘要为保持在其上限（29,000 字节，减去本命令的进度行）以内而省略的各部分，omitted_left 计数其余未列出的部分，next_page 计数其余的下一步并给出列出它们的选项，error_info.field_violations_left 计数未显示的字段违规。用 --section <路径> 读取其中一部分，或在 {pointer} 读取完整答复。"
       }
     },
@@ -1704,8 +1805,8 @@
       "kind": "MESSAGE",
       "arguments": [],
       "words": {
-        "en": "Fill the remaining judgments and send this one request; its references are selected.",
-        "zh-CN": "填写余下的判断并发送这一条请求；引用已选好。"
+        "en": "Fill goal_submission.outcome with ACHIEVED, PARTLY_ACHIEVED or NOT_ACHIEVED. Write a nonempty summary. Set each criterion's answer to MET, NOT_MET or NOT_ASSESSED. For NOT_ASSESSED, give the reason in note. The references are already selected. Send the filled request once.",
+        "zh-CN": "将 goal_submission.outcome 填为 ACHIEVED、PARTLY_ACHIEVED 或 NOT_ACHIEVED，并填写非空的 summary。每项标准的 answer 可填 MET、NOT_MET 或 NOT_ASSESSED。填写 NOT_ASSESSED 时，在 note 中说明原因。引用已选好，填完后提交一次。"
       }
     },
     "host.closing": {
@@ -1787,8 +1888,8 @@
       "kind": "MESSAGE",
       "arguments": [],
       "words": {
-        "en": "The person already answered the Host's question under this code for this goal and session, so another answer is not admitted and the setting keeps its value. A change is the person's own: they run the setting's command themselves.",
-        "zh-CN": "本人已回答主机在此目标与会话下以该代码提出的问题，因此不再接受另一个答复，设置保持原值。如要更改，由本人亲自运行该设置的命令。"
+        "en": "The person already answered this question, so another answer to this question ID is refused and the setting keeps its value. To change the Daily committee setting, run `alphalattice committee ask-daily` for a fresh question, ask the person again, and relay their answer with the new question ID. For other settings, use the Host's offered question for the change.",
+        "zh-CN": "本人已回答这个问题，因此主机拒绝再次使用这个问题 ID 作答，设置保持原值。如要更改每日委员会设置，请运行 `alphalattice committee ask-daily` 获取新问题，再次询问本人，并使用新问题 ID 逐字转达答复。更改其他设置时，请使用主机为该更改提供的问题。"
       }
     },
     "person_confirmation.question_closed": {
@@ -2027,6 +2128,28 @@
       "words": {
         "en": "The workspace named is not a folder inside {project}, the folder the agent opened, so this server starts no Host for it. Name a workspace inside that folder, such as workspaces/my-research.",
         "zh-CN": "所指的工作区不是 {project}（代理打开的文件夹）中的文件夹，因此本服务器不为它启动 Host。请指定该文件夹内的工作区，例如 workspaces/my-research。"
+      }
+    },
+    "local_client.research_workspace_unrecorded.detail": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [
+        "project"
+      ],
+      "words": {
+        "en": "No first use has completed in {project}, the folder the agent opened, so no research workspace is recorded for this server to start. Name the workspace to start inside that folder, such as workspaces/my-research.",
+        "zh-CN": "{project}（代理打开的文件夹）中还没有完成首用，因此没有记录可供本服务器启动的研究工作区。请指定该文件夹内要启动的工作区，例如 workspaces/my-research。"
+      }
+    },
+    "local_client.research_workspace_record_unreadable.detail": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [
+        "project"
+      ],
+      "words": {
+        "en": "The research workspace record .alphalattice/research-workspace.json in {project} is not one this product wrote, or names a folder outside it, so this server starts nothing from it. Name the research workspace to start inside that folder.",
+        "zh-CN": "{project} 中的研究工作区记录 .alphalattice/research-workspace.json 不是本产品写入的，或指向该文件夹之外，因此本服务器不据此启动任何内容。请指定该文件夹内要启动的研究工作区。"
       }
     },
     "research_workspace.data_root_among_workspaces.detail": {
@@ -2473,6 +2596,627 @@
       "words": {
         "en": "Read `alphalattice strategy controls`. For one promoted Alpha development study, follow its `study_strategies` request through training and its Alpha lifecycle study. Plan with that lifecycle Task and a covering Risk covariance Task. The installed-component route needs one Alpha lifecycle Task per required component. Use Portfolio study controls for minimum-variance weighting or a score/Risk/cost policy with turnover regularization.",
         "zh-CN": "请运行 `alphalattice strategy controls`。如果从一项已晋级的 Alpha 开发研究开始，请按其 `study_strategies` 请求完成训练和 Alpha 生命周期研究。用该生命周期任务和覆盖相应期间的风险协方差任务制定计划。使用已安装组件时，每个必需组件都需要一项 Alpha 生命周期任务。要研究低换手率，请在 Portfolio 研究控制项中选择最小方差加权，或选择带换手率正则化的评分、风险与成本策略。"
+      }
+    },
+    "activity.failure_detail_withheld": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "The request failed for a reason the Host does not answer in words, since its text could carry a value or a path; the Host's log names it. Check the request against the schema command's show action with the operation name and send it again.",
+        "zh-CN": "请求因 Host 不以文字作答的原因失败，因为其文本可能带有某个值或路径；Host 的日志会写明原因。请对照 `schema show`，并提供操作名称 检查请求后重新发送。"
+      }
+    },
+    "alpha_research.development_receipt_child_unavailable": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "A file this Alpha study's receipt names is missing or unreadable in the workspace, so its readback is not complete; restore the workspace from a backup that holds it (`alphalattice backup list`, then the backup command's restore action with the new directory in --dir, the verified generation hash in --generation, the workspace ID in --workspace-id and the backup root in --root) and read the study there. Running the same declaration again reuses this sealed Task and meets the same missing file.",
+        "zh-CN": "这个 Alpha 研究的回执所指的某个文件在工作区中缺失或无法读取，因此其读回不完整；请从保有该文件的备份恢复工作区（先 `alphalattice backup list`，再 `alphalattice backup restore`，通过 --dir 指定新目录、--generation 指定已验证的代次哈希、--workspace-id 指定工作区 ID、--root 指定备份根目录 到一个新文件夹），并在那里读取该研究。用同一份声明重新运行会复用这个已封存的任务，并遇到同样缺失的文件。"
+      }
+    },
+    "alpha_research.frozen_inference_manifest_invalid": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "The installed strategy's frozen inference record does not read as its contract says, so nothing is scored; restore the workspace from a backup that holds it (`alphalattice backup list`, then the backup command's restore action with the new directory in --dir, the verified generation hash in --generation, the workspace ID in --workspace-id and the backup root in --root) and work there.",
+        "zh-CN": "已安装策略的冻结推断记录无法按其约定读取，因此不会进行评分；请从保有它的备份恢复工作区（先 `alphalattice backup list`，再 `alphalattice backup restore`，通过 --dir 指定新目录、--generation 指定已验证的代次哈希、--workspace-id 指定工作区 ID、--root 指定备份根目录 到一个新文件夹），并在那里工作。"
+      }
+    },
+    "alpha_research.frozen_input_content_invalid": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "A frozen input the score reads no longer matches the content its record names, so it is not read; restore the workspace from a backup that holds it (`alphalattice backup list`, then the backup command's restore action with the new directory in --dir, the verified generation hash in --generation, the workspace ID in --workspace-id and the backup root in --root) and work there.",
+        "zh-CN": "评分读取的某个冻结输入已与其记录所指的内容不符，因此不会被读取；请从保有它的备份恢复工作区（先 `alphalattice backup list`，再 `alphalattice backup restore`，通过 --dir 指定新目录、--generation 指定已验证的代次哈希、--workspace-id 指定工作区 ID、--root 指定备份根目录 到一个新文件夹），并在那里工作。"
+      }
+    },
+    "alpha_research.heterogeneous_closure_file_absent": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "A file the installed strategy's model closure names is missing from the workspace, so its scores are not made; restore the workspace from a backup that holds it (`alphalattice backup list`, then the backup command's restore action with the new directory in --dir, the verified generation hash in --generation, the workspace ID in --workspace-id and the backup root in --root) and work there.",
+        "zh-CN": "已安装策略的模型闭包所指的某个文件在工作区中缺失，因此不会生成评分；请从保有它的备份恢复工作区（先 `alphalattice backup list`，再 `alphalattice backup restore`，通过 --dir 指定新目录、--generation 指定已验证的代次哈希、--workspace-id 指定工作区 ID、--root 指定备份根目录 到一个新文件夹），并在那里工作。"
+      }
+    },
+    "catalog.replace_blocked": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "A file this work writes stayed open in another program (a virus scanner, a backup or a sync client) through every retry, so it was not replaced, and what was written before it stands; once that program lets the workspace's files go, continue the same work from its readback, which offers its resume (for a stopped preparation, the preparation command's confirm action with the readback file in --from).",
+        "zh-CN": "这项工作写入的某个文件在每次重试期间都被另一个程序（病毒扫描程序、备份或同步客户端）占用，因此没有被替换，之前写入的内容保持不变；待该程序释放工作区的文件后，请从其读回继续同一项工作，读回会提供其继续操作（对于已停止的准备，使用 `preparation confirm`，用 --from 指定回读文件）。"
+      }
+    },
+    "evidence_review.consent_in_force": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "The person's standing SEC consent is already in force at this budget.",
+        "zh-CN": "用户已按此预算给出长期授权，可以获取 SEC 文件。"
+      }
+    },
+    "evidence_review.consent_human_only": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "Official SEC acquisition requires the person's consent. A first-use agent acts under the Goal and default budget. If the shell holds no Goal, name its ID with `--goal`. Under standing daily consent at that budget, send the Host's offered install as given. With no standing consent or for any other install, ask the person in one line and, on a clear yes, send again with `--person-said` and `--asked`.",
+        "zh-CN": "官方 SEC 获取及对它的同意属于此人；首次使用的代理只能在其目标下（未持有目标的命令行用 用 --goal 指定目标 ID 指明它）、默认预算之内进行，而在此人的每日同意（其对默认预算内 SEC 文件的长期同意）下，代理只能按原样发送 Host 提供的安装。没有这样的同意，或要进行其他任何安装时，请用一句话询问此人，在得到明确同意后，带上 `--person-said` 和 `--asked` 再次发送。"
+      }
+    },
+    "local_application.request_refused": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [
+        "subject"
+      ],
+      "words": {
+        "en": "The Host refused this request for a reason without a product code (`{subject}`; the same fingerprint means the same cause); check it against the schema command's show action with the operation name and send it again.",
+        "zh-CN": "Host 拒绝了这个请求，原因没有产品代码（`{subject}`；同一指纹代表同一原因）；请对照 `schema show`，并提供操作名称 检查后重新发送。"
+      }
+    },
+    "portfolio_calibration.result_evidence_invalid": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "The calibration's stored result does not match the plan, score and observations its record names, so it is not read; restore the workspace from a backup that holds it (`alphalattice backup list`, then the backup command's restore action with the new directory in --dir, the verified generation hash in --generation, the workspace ID in --workspace-id and the backup root in --root) and work there.",
+        "zh-CN": "校准保存的结果与其记录所指的计划、评分和观测不符，因此不会被读取；请从保有它的备份恢复工作区（先 `alphalattice backup list`，再 `alphalattice backup restore`，通过 --dir 指定新目录、--generation 指定已验证的代次哈希、--workspace-id 指定工作区 ID、--root 指定备份根目录 到一个新文件夹），并在那里工作。"
+      }
+    },
+    "portfolio_strategy_lab.artifact_absent": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "A stored file this study's record names is absent from the workspace, so it is not read; restore the workspace from a backup that holds it (`alphalattice backup list`, then the backup command's restore action with the new directory in --dir, the verified generation hash in --generation, the workspace ID in --workspace-id and the backup root in --root) and work there.",
+        "zh-CN": "这个研究的记录所指的某个保存文件不在工作区中，因此不会被读取；请从保有它的备份恢复工作区（先 `alphalattice backup list`，再 `alphalattice backup restore`，通过 --dir 指定新目录、--generation 指定已验证的代次哈希、--workspace-id 指定工作区 ID、--root 指定备份根目录 到一个新文件夹），并在那里工作。"
+      }
+    },
+    "portfolio_strategy_lab.artifact_tampered": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "A stored artifact of this study no longer matches the hash its record names, so it is not read; restore the workspace from a backup that holds it (`alphalattice backup list`, then the backup command's restore action with the new directory in --dir, the verified generation hash in --generation, the workspace ID in --workspace-id and the backup root in --root) and read the study there. Running the same declaration again reuses this sealed Task and meets the same missing file.",
+        "zh-CN": "这个研究的某个保存产物已与其记录所指的哈希不符，因此不会被读取；请从保有它的备份恢复工作区（先 `alphalattice backup list`，再 `alphalattice backup restore`，通过 --dir 指定新目录、--generation 指定已验证的代次哈希、--workspace-id 指定工作区 ID、--root 指定备份根目录 到一个新文件夹），并在那里读取该研究。用同一份声明重新运行会复用这个已封存的任务，并遇到同样缺失的文件。"
+      }
+    },
+    "portfolio_update.revised_split_basis_requires_review": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [
+        "subject"
+      ],
+      "words": {
+        "en": "Issued positions stay published. This book stops. Read `alphalattice strategy-book controls` with --package. If no newer reviewed book exists, use PLAN preview on current data and review the new book. If active, ask the person to Stop and reread controls. Follow prerequisites and ask the person to Activate the newer book when offered. Split: {subject}",
+        "zh-CN": "拆股涉及已发布持仓；持仓保持原样。此账簿停止。请读取 `alphalattice strategy-book controls`，用 --package 指定策略包。若没有更新且已审阅的账簿，请使用 PLAN 预览，基于当前数据构建并审阅一本。若策略仍在启用，请先请本人停止，再重新读取控制项。提供这本账簿后，请询问本人：是否启用这本更新的账簿？请遵循前提条件。拆股：{subject}"
+      }
+    },
+    "portfolio_update.strategy_package_required": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "This workspace holds Portfolio updates of more than one strategy, so its latest would be one of them by guess: read a strategy's own latest with --package and the strategy package ID (`next_requests` offers each strategy's, and `strategy_package_ids` names them), or one update with --task.",
+        "zh-CN": "这个工作区保有不止一个策略的投资组合更新，因此其最新一项只能靠猜测是其中之一：请用 用 --package 指定策略包 ID 读取某个策略自己的最新一项（`next_requests` 提供每个策略的读取，`strategy_package_ids` 列出它们），或用 --task 读取某一次更新。"
+      }
+    },
+    "research_authoring.evidence_artifact_invalid": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "A stored evidence file of this study does not read as its record says; restore the workspace from a backup that holds it (`alphalattice backup list`, then the backup command's restore action with the new directory in --dir, the verified generation hash in --generation, the workspace ID in --workspace-id and the backup root in --root) and read the study there. Running the same declaration again reuses this sealed Task and meets the same missing file.",
+        "zh-CN": "这个研究的某个保存证据文件无法按其记录读取；请从保有它的备份恢复工作区（先 `alphalattice backup list`，再 `alphalattice backup restore`，通过 --dir 指定新目录、--generation 指定已验证的代次哈希、--workspace-id 指定工作区 ID、--root 指定备份根目录 到一个新文件夹），并在那里读取该研究。用同一份声明重新运行会复用这个已封存的任务，并遇到同样缺失的文件。"
+      }
+    },
+    "research_authoring.evidence_unavailable_for_replay": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "This study's sealed evidence is not in the workspace, so it is not read back or replayed; restore the workspace from a backup that holds it (`alphalattice backup list`, then the backup command's restore action with the new directory in --dir, the verified generation hash in --generation, the workspace ID in --workspace-id and the backup root in --root) and read the study there. Running the same declaration again reuses this sealed Task and meets the same missing file.",
+        "zh-CN": "这个研究的封存证据不在工作区中，因此不会被读回或重放；请从保有它的备份恢复工作区（先 `alphalattice backup list`，再 `alphalattice backup restore`，通过 --dir 指定新目录、--generation 指定已验证的代次哈希、--workspace-id 指定工作区 ID、--root 指定备份根目录 到一个新文件夹），并在那里读取该研究。用同一份声明重新运行会复用这个已封存的任务，并遇到同样缺失的文件。"
+      }
+    },
+    "research_experiment.refused": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [
+        "subject"
+      ],
+      "words": {
+        "en": "The Host refused the request for a reason without a product code (`{subject}`, the same fingerprint for the same cause); check the request against the schema command's show action with the operation name and send it again.",
+        "zh-CN": "Host 拒绝了该请求，原因没有产品代码（`{subject}`，同一指纹代表同一原因）；请对照 `schema show`，并提供操作名称 检查请求后重新发送。"
+      }
+    },
+    "research_foundation.admission_binding_mismatch": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "The sealed Foundation admission disagrees with its binding. Read `alphalattice backup list --view full`. Use the backup command's restore action to restore a verified generation with both records into a new or empty directory outside the backup root and the original workspace. Pass the new directory in --dir, the verified generation hash in --generation, the workspace ID in --workspace-id and the backup root in --root. Then open the restored workspace and read the admission there.",
+        "zh-CN": "已封存的 Foundation 准入与其记录的 Foundation 绑定不一致，因此不会被读取。请读取 `alphalattice backup list --view full`，再用 `alphalattice backup restore`，通过 --dir 指定新目录、--generation 指定已验证的代次哈希、--workspace-id 指定工作区 ID、--root 指定备份根目录，把保有这两条记录且已经验证的备份恢复到备份根目录和原工作区之外的一个新目录或空目录。然后打开恢复后的工作区，在那里读取此准入。"
+      }
+    },
+    "research_foundation.admission_identity_invalid": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "This sealed Foundation admission no longer matches the hash it is named by, so it is not read; restore the workspace from a backup that holds it (`alphalattice backup list`, then the backup command's restore action with the new directory in --dir, the verified generation hash in --generation, the workspace ID in --workspace-id and the backup root in --root) and read it there. Sealing the same Foundation again reuses the sealed admission and meets the same file.",
+        "zh-CN": "这个已封存的 Foundation 准入已与其名称所用的哈希不符，因此不会被读取；请从保有它的备份恢复工作区（先 `alphalattice backup list`，再 `alphalattice backup restore`，通过 --dir 指定新目录、--generation 指定已验证的代次哈希、--workspace-id 指定工作区 ID、--root 指定备份根目录 到一个新文件夹），并在那里读取。重新封存同一个 Foundation 会复用这个已封存的准入，并遇到同样的文件。"
+      }
+    },
+    "research_update.binding_changed": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "The update was planned on bindings that have changed since -- the strategy's activation or models, its catalog or the workspace's declaration -- so it no longer runs or resumes, and no later update of the strategy is planned while it waits; cancel its Task (the research-update command's show action with the package in --package names it), then plan the update again.",
+        "zh-CN": "这次更新所依据的绑定此后已经改变（策略的激活或模型、其目录或工作区的声明），因此它不再运行或恢复，并且在它等待期间不会规划该策略的后续更新；请取消其任务（`alphalattice research-update show`，用 --package 指定策略包 会给出它），然后重新规划更新。"
+      }
+    },
+    "research_workspace.manifest_refused": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [
+        "subject"
+      ],
+      "words": {
+        "en": "The workspace's manifest does not read as its contract says (`{subject}`: each field refused and its rule), so nothing in it runs; restore the workspace from a backup that holds a readable manifest (`alphalattice backup list`, then the backup command's restore action with the new directory in --dir, the verified generation hash in --generation, the workspace ID in --workspace-id and the backup root in --root) and work there.",
+        "zh-CN": "工作区的清单无法按其约定读取（`{subject}`：每个被拒绝的字段及其规则），因此其中的任何内容都不会运行；请从保有可读清单的备份恢复工作区（先 `alphalattice backup list`，再 `alphalattice backup restore`，通过 --dir 指定新目录、--generation 指定已验证的代次哈希、--workspace-id 指定工作区 ID、--root 指定备份根目录 到一个新文件夹），并在那里工作。"
+      }
+    },
+    "storage.input_binding_missing": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [
+        "subject"
+      ],
+      "words": {
+        "en": "The retained input manifest at {subject}/manifest.json is missing, so storage cannot verify its retained references. Restore the workspace from a backup that holds it (`alphalattice backup list`, then the backup command's restore action with the new directory in --dir, the verified generation hash in --generation, the workspace ID in --workspace-id and the backup root in --root) and work there.",
+        "zh-CN": "保留输入在 {subject}/manifest.json 的清单缺失，因此存储无法验证其保留引用。请从保有它的备份恢复工作区（先 `alphalattice backup list`，再 `alphalattice backup restore`，通过 --dir 指定新目录、--generation 指定已验证的代次哈希、--workspace-id 指定工作区 ID、--root 指定备份根目录 到一个新文件夹），并在那里工作。"
+      }
+    },
+    "storage.managed_capacity_exceeded.detail": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "Managed storage exceeds the workspace cap. Raise the cap (the storage command's set action with the byte limit in --cap-bytes) or preview a cleanup (`alphalattice storage plan`) for the person to confirm.",
+        "zh-CN": "受管存储超过工作区上限。请提高上限（用 --cap-bytes 指定字节上限）或预览清理（`alphalattice storage plan`），由本人确认。"
+      }
+    },
+    "strategy_calibration.strategy_package_required": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "This workspace holds calibration Tasks of more than one strategy, so its latest would be one of them by guess: read a strategy's own latest with --package and the strategy package ID (`next_requests` offers each strategy's, and `strategy_package_ids` names them), or one Task with --task.",
+        "zh-CN": "这个工作区保有不止一个策略的校准任务，因此其最新一项只能靠猜测是其中之一：请用 用 --package 指定策略包 ID 读取某个策略自己的最新一项（`next_requests` 提供每个策略的读取，`strategy_package_ids` 列出它们），或用 --task 读取某一个任务。"
+      }
+    },
+    "strategy_score.alpha_artifact_unreadable": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "A stored Alpha file this score reads is missing, stale or no longer matches its record, so it is not read; restore the workspace from a backup that holds it (`alphalattice backup list`, then the backup command's restore action with the new directory in --dir, the verified generation hash in --generation, the workspace ID in --workspace-id and the backup root in --root) and work there.",
+        "zh-CN": "这次评分读取的某个保存的 Alpha 文件缺失、过期或已与其记录不符，因此不会被读取；请从保有它的备份恢复工作区（先 `alphalattice backup list`，再 `alphalattice backup restore`，通过 --dir 指定新目录、--generation 指定已验证的代次哈希、--workspace-id 指定工作区 ID、--root 指定备份根目录 到一个新文件夹），并在那里工作。"
+      }
+    },
+    "strategy_score.strategy_package_required": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "This workspace holds scoring Tasks of more than one strategy, so its latest would be one of them by guess: read a strategy's own latest with --package and the strategy package ID (`next_requests` offers each strategy's, and `strategy_package_ids` names them), or one Task with --task.",
+        "zh-CN": "这个工作区保有不止一个策略的评分任务，因此其最新一项只能靠猜测是其中之一：请用 用 --package 指定策略包 ID 读取某个策略自己的最新一项（`next_requests` 提供每个策略的读取，`strategy_package_ids` 列出它们），或用 --task 读取某一个任务。"
+      }
+    },
+    "workspace_data_update.artifact_missing": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "A file the data update's record names is missing from the workspace; restore the workspace from a backup that holds it (`alphalattice backup list`, then the backup command's restore action with the new directory in --dir, the verified generation hash in --generation, the workspace ID in --workspace-id and the backup root in --root) and update there.",
+        "zh-CN": "数据更新的记录所指的某个文件在工作区中缺失；请从保有它的备份恢复工作区（先 `alphalattice backup list`，再 `alphalattice backup restore`，通过 --dir 指定新目录、--generation 指定已验证的代次哈希、--workspace-id 指定工作区 ID、--root 指定备份根目录 到一个新文件夹），并在那里更新。"
+      }
+    },
+    "workspace_backup.generation_unreadable": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "A backup-root record could not be verified. Its sealed identity, workspace association and suitability for restore are unknown. Read workspace show and backup list; restore an appropriate verified full generation hash through the backup command's restore action, using the new directory in --dir, the verified generation hash in --generation, the workspace ID in --workspace-id and the backup root in --root. Do not select an unverified filename prefix.",
+        "zh-CN": "备份根目录中的某条记录无法验证，其封存身份、工作区归属以及是否可用于恢复均未知。请读取 workspace show 和 backup list；用 `alphalattice backup restore`，通过 --dir 指定新目录、--generation 指定已验证的代次哈希、--workspace-id 指定工作区 ID、--root 指定备份根目录 恢复合适且已验证的完整备份哈希。不要选择未经验证的文件名前缀。"
+      }
+    },
+    "task_control.database_authority_unreadable": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "Part of the Task Control authority could not be read, so no state or queue order is inferred from it. Inspect workspace show and backup list. Restore a kept verified generation into a new directory through the backup command's restore action, using the new directory in --dir, the verified generation hash in --generation, the workspace ID in --workspace-id and the backup root in --root, then open that workspace.",
+        "zh-CN": "Task Control 权威记录的一部分无法读取，因此不会据此推断状态或队列顺序。请检查 workspace show 和 backup list。用 `alphalattice backup restore`，通过 --dir 指定新目录、--generation 指定已验证的代次哈希、--workspace-id 指定工作区 ID、--root 指定备份根目录 把已保存且验证过的备份恢复到新目录，再打开那个工作区。"
+      }
+    },
+    "task_control.queue_full": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "Every waiting Task place is occupied. Read `alphalattice task list` and `alphalattice cpu-budget show`; the agent may change `tasks_waiting` with the cpu-budget command's set action with the desired waiting count in --queue before submitting another Task, or wait for a queued Task to finish or cancel it.",
+        "zh-CN": "等待任务的名额已全部占满。读 `alphalattice task list` 和 `alphalattice cpu-budget show`；代理可在提交另一个任务前，用 `alphalattice cpu-budget set`，用 --queue 指定等待任务数 更改 `tasks_waiting`，也可等待某个排队任务完成或取消它。"
+      }
+    },
+    "workbench.performance_selection_invalid": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "This performance selection is not supported. Read the saved report (the portfolio command's show action with the Task ID) or the latest forward performance (the portfolio command's show action with --performance latest and the Task ID).",
+        "zh-CN": "不支持此绩效选择。请读取已保存的报告（`portfolio show`，并提供任务 ID）或最新前瞻绩效（`portfolio show`，提供任务 ID 并添加 --performance latest）。"
+      }
+    },
+    "native_bridge.workspace_mismatch": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "This host/Session binding names another workspace. Run alphalattice session unbind in this Session, then the session command's bind action with the directory in --workspace for the intended served workspace. Other Sessions' bindings and research stay.",
+        "zh-CN": "此宿主与会话的绑定指向另一个工作区。请在本会话运行 alphalattice session unbind，再运行 `alphalattice session bind`，用 --workspace 指定目录 绑定目标已启动工作区。其他会话的绑定和研究记录保留。"
+      }
+    },
+    "native_bridge.binding_ambiguous": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "Several Session bindings exist and this read names no single host/Session. Run alphalattice session unbind inside the intended bound Session to detach its own record. To start research in a new Session, run the session command's bind action with the directory in --workspace there; earlier bindings stay.",
+        "zh-CN": "存在多个会话绑定，此读取未指定唯一宿主与会话。请在目标已绑定会话中运行 alphalattice session unbind，只解除自身记录。新会话可直接运行 `alphalattice session bind`，用 --workspace 指定目录 开始研究；先前绑定保留。"
+      }
+    },
+    "native_bridge.binding_invalid": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "A local Session binding record is invalid, so it supplies no workspace or native observation. Run native_research.py doctor in the configured project. Continue research with `--workspace` naming the intended directory; retain the invalid record for diagnosis.",
+        "zh-CN": "本地会话绑定记录无效，不能提供工作区或原生观察。请在已配置项目中运行 native_research.py doctor。可用 运行命令时用 --workspace 指定目录 继续研究；保留无效记录供诊断。"
+      }
+    },
+    "native_bridge.binding_limit_exceeded": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "This project's bounded Session binding collection is full. An active Session can run alphalattice session unbind to remove only its own record. Continue research with `--workspace` naming the intended directory; no binding or research record was replaced.",
+        "zh-CN": "此项目的有界会话绑定集合已满。活动会话可运行 alphalattice session unbind，只移除自身记录。可用 运行命令时用 --workspace 指定目录 继续研究；未替换任何绑定或研究记录。"
+      }
+    },
+    "native_bridge.binding_path_invalid": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "A Session binding path is not an ordinary owner file in the exact configured project. Use that project's real path and run native_research.py doctor. Continue research with `--workspace` naming the intended directory; no aliased path was followed.",
+        "zh-CN": "会话绑定路径不是准确配置项目内的普通所属文件。请使用该项目的真实路径并运行 native_research.py doctor。可用 运行命令时用 --workspace 指定目录 继续研究；未跟随任何别名路径。"
+      }
+    },
+    "native_bridge.binding_unreadable": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "A local Session binding record cannot be read. Run native_research.py doctor in the configured project and retry the read through this Session's permitted tools. Continue research with `--workspace` naming the intended directory; no binding or research record was replaced.",
+        "zh-CN": "无法读取本地会话绑定记录。请在已配置项目中运行 native_research.py doctor，再通过本会话获准的工具重试读取。可用 运行命令时用 --workspace 指定目录 继续研究；未替换任何绑定或研究记录。"
+      }
+    },
+    "native_bridge.not_bound": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "This configured project has no native session binding. Start its workspace Host, then run the session command's bind action with the directory in --workspace inside the intended native agent session.",
+        "zh-CN": "此配置项目尚无原生会话绑定。请启动项目内的工作区 Host，再在目标原生代理会话内运行 `alphalattice session bind`，用 --workspace 指定目录。"
+      }
+    },
+    "goal.reference_not_found": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "The saved Goal revision has no reference with this ID. Read its narrative (the goal command's narrative action with the goal hash in --revision) and choose a reference recorded there.",
+        "zh-CN": "保存的目标版本中没有此编号的引用。读取其记录（`alphalattice goal narrative`，用 --revision 指定目标哈希），再选择该版本中已有的引用。"
+      }
+    },
+    "native_usage.read_limit_exceeded": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "Native usage exceeded its bounded read limit, so no partial counts were published. Research can continue. To turn off optional usage reads, the bound Session runs `alphalattice session unbind`, then uses the session command's bind action with the directory in `--workspace` and `--usage off`. Keep the original native file unchanged.",
+        "zh-CN": "原生用量超过读取上限，因此未发布部分计数。研究可以继续。若要关闭可选用量读取，请由已绑定的会话运行 `alphalattice session unbind`，再运行 `alphalattice session bind`，用 --workspace 指定目录，并添加 --usage off。请保留原始原生记录文件。"
+      }
+    },
+    "native_bridge.local_environment_missing": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "The configure folder has no .venv. In a source checkout, run `uv sync --locked --all-extras`, then `uv run python -m alphalattice.interface.local_application.native_setup configure` from its root with --host set to codex or claude-code. For a separate agent folder, use the wheel's interpreter under `uv tool dir` and give the agent folder with `--project`. Configure an agent folder outside the workspace and data folders. It may bind a workspace anywhere.",
+        "zh-CN": "为配置指定的文件夹没有虚拟环境，因此不是源码检出。在检出目录中，先运行 `uv sync --locked --all-extras`，再从其根目录运行 `uv run python -m alphalattice.interface.local_application.native_setup configure`，将 --host 设为 codex 或 claude-code。单独的代理文件夹使用发布安装包：用 `uv tool dir` 下该工具的解释器并加上 用 --project 指定智能体文件夹 来配置。不要配置工作区或数据文件夹；已配置的项目可以绑定放在任何位置的工作区。"
+      }
+    },
+    "research_update.refused": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "The update could not be planned or admitted, and the strategy's activation stands. Plan it again from the offered `update` request, or with the research-update command's plan action and give the strategy with --package. Add `--date` to select a positions date.",
+        "zh-CN": "更新未能规划或获准，策略的激活仍然有效。请按提供的 `update` 请求重新规划，或使用 `alphalattice research-update plan`，用 --package 指定策略包；如需某个日期的仓位，再加上 用 --date 指定持仓日期。"
+      }
+    },
+    "committee.not_open": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "No committee is open on this update. Use the committee command's open action and give the update Task ID with `--update`.",
+        "zh-CN": "此更新上没有开启的委员会；请用 `alphalattice committee open`，用 --update 指定更新任务 ID 开启。"
+      }
+    },
+    "research_delivery.export_failed": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "The Host could not write this report, a fault in the product, not in your request; nothing changed. Send the same request once more; if it is refused the same way, report the problem with the problem command's report action with the destination file in --output.",
+        "zh-CN": "Host 未能写出这份报告，这是产品的故障，而非你的请求有误；没有任何改变。再发送一次同一请求；若仍以同样方式被拒绝，请用 `alphalattice problem report`，用 --output 指定目标文件 报告问题。"
+      }
+    },
+    "task_control.wake_task_stopped": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [
+        "subject"
+      ],
+      "words": {
+        "en": "The Task is {subject}, so it moves only on a request and a wake would never come. Read its way on with the task command's show action with the Task ID and follow the recovery it offers.",
+        "zh-CN": "该任务处于 {subject} 状态，只会因请求而推进，唤醒永远不会到来。请用 `alphalattice task show`，并提供任务 ID 读取其后续步骤，并按其提供的恢复操作继续。"
+      }
+    },
+    "local_client.plan_source_unsupported": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "With `--from`, the study command's plan action takes a `study controls` answer, a `study draft` answer, a preview's answer or one offering a plan request. The given answer's status is after the colon. Or plan directly with --binding and the declaration in --file.",
+        "zh-CN": "运行 `study plan` 时用 --from 指定该回答 接受 `study controls` 的回答、`study draft` 的回答、预览的回答，或给出计划请求的回答；所给的回答都不是（其状态在冒号之后）。也可以直接用 --binding 和 --file 中的声明制定计划。"
+      }
+    },
+    "local_client.session_unbind_refused": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "The binding was not removed, for the reason its code names after the colon: `native_bridge.session_mismatch`, this Session has no binding to remove and other Sessions' bindings stay. To continue, use the session command's bind action with the intended `--workspace` directory in this Session. `native_bridge.binding_ambiguous`, several bindings exist and this shell names no single owner: run `alphalattice session unbind` inside the intended bound Session; `native_bridge.project_declaration_missing`, no folder up from here holds the AlphaLattice project declaration, so there is no project here to unbind; `native_bridge.files_unavailable`, the binding file could not be removed.",
+        "zh-CN": "未移除绑定，原因由冒号后的代码指出：native_bridge.session_mismatch，本会话没有可移除的绑定，其他会话的绑定保留。如需继续，在本会话运行 `alphalattice session bind`，用 --workspace 指定目录；先前会话无需解绑。native_bridge.binding_ambiguous，存在多个绑定且此终端未指明唯一所属会话，请在目标已绑定会话运行 alphalattice session unbind；native_bridge.project_declaration_missing，上方没有 AlphaLattice 项目声明，此处没有可解绑项目；native_bridge.files_unavailable，无法移除绑定文件。"
+      }
+    },
+    "local_client.session_unnamed": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "This shell names no single agent session, neither CLAUDE_CODE_SESSION_ID nor CODEX_THREAD_ID or both at once, so there is no session to bind and nothing was written. Bind from inside the agent's own session, or give `--workspace` the directory on each command.",
+        "zh-CN": "这个终端没有指定唯一的智能体会话：既没有 CLAUDE_CODE_SESSION_ID 也没有 CODEX_THREAD_ID，或两者同时存在，因此没有可绑定的会话，也没有写入任何内容。请在智能体自己的会话内绑定，或在每一行上指定工作区，例如 运行命令时用 --workspace 指定目录。"
+      }
+    },
+    "local_client.workspace_bound_to_another_session": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "No workspace is named on the line, and the nearest binding up from this folder names another agent session, whose workspace is not this session's to assume, so nothing was sent. Name the intended directory with `--workspace` on the command.",
+        "zh-CN": "命令行上没有指定工作区，而从这个文件夹向上最近的绑定指向另一个智能体会话，其工作区不能由本会话沿用，因此没有发送任何内容。请在命令行上指定它，例如 运行命令时用 --workspace 指定目录。"
+      }
+    },
+    "local_client.workspace_unbound": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "No workspace is named on the line, and no binding up from this folder gives this agent session one, so nothing was sent. Name the directory with the global `--workspace` option. Inside an agent session, use that option with the session command's bind action so the session and its specialists can omit it. A Session bound in the workspace's own folder (an agent sandbox protects the project's `.codex`) names it on every line.",
+        "zh-CN": "命令行上没有指定工作区，从这个文件夹向上也没有任何绑定为这个智能体会话给出工作区，因此没有发送任何内容。请指定它，例如 运行命令时用 --workspace 指定目录；或者在智能体会话内用 `alphalattice session bind`，用 --workspace 指定目录 绑定一次，之后它的命令及其自己的专家的命令都可以省略它。绑定在工作区自己文件夹中的会话（智能体沙箱保护了项目的 `.codex`）需要在每一行都指定它。"
+      }
+    },
+    "local_client.section_unknown": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "The answer has no part at the path named after the colon. Its complete `data` keys name the parts. Give the command's name to the schema command's show action for the readback's outline.",
+        "zh-CN": "回答中没有冒号后所指路径的部分；`data` 持有完整回答，其键就是各个部分，`schema show`，并提供命令名 概述读回的结构。"
+      }
+    },
+    "local_client.request_invalid": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "The request does not match the operation's schema. Use the schema command's show action with the command's name to read it. The document is not echoed.",
+        "zh-CN": "请求与操作的结构不符；`schema show`，并提供命令名 会显示它。文档不会被回显。"
+      }
+    },
+    "local_client.document_shape": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "The request document, YAML or JSON, does not fit this operation; Use the schema command's show action with the command's name to read its fields.",
+        "zh-CN": "请求文档（YAML 或 JSON）与此操作不符；`schema show`，并提供命令名 会显示其字段。"
+      }
+    },
+    "local_client.answer_names_two_books": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "The answer's requests name more than one book. Continue from the book's own answer, saved with the study command's show action using its Task ID and an `--output` path, or send a request file that names the book.",
+        "zh-CN": "该回答的请求指向多个账本，因此这个命令无法判断要继续哪一个：请从那个账本自己的回答继续（`study show`，提供任务 ID 并用 --output 指定保存路径），或发送一个指明它的请求文件。"
+      }
+    },
+    "local_client.next_request_needs_choice": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "The next request you chose leaves a choice to you, named after the colon and in `next_templates`: keep the same action and give it with the command's flag, or in a file named by `--choices` beside `--from`.",
+        "zh-CN": "你选择的下一步请求留有一项由你决定的选择，在冒号后和 `next_templates` 中给出：保持同一操作，用该命令的选项给出它，或放在文件中，与 `--from` 一起用 用 --choices 指定选项文件 给出。"
+      }
+    },
+    "local_client.operation_document_has_no_next_request": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "This file holds a request. Give its path to the CLI's request command with the `--file` option, or continue from an answer.",
+        "zh-CN": "此文件是一个请求，而不是带有后续请求的回答：请用 `request`，用 --file 指定请求文件 发送它，或从一个回答继续。"
+      }
+    },
+    "model_contract.check_failure": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "Correct the fit, prediction or declaration named by the failed contract check. Run the model command's check action again with the model ID.",
+        "zh-CN": "模型在代码指出的检查上未通过其契约；请更正其拟合、预测或声明，然后再次运行 `model check`，并提供模型 ID。"
+      }
+    },
+    "model_extension.check_failure": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "Correct the model code or declaration the refusal names, then run the model command's check action with the model ID.",
+        "zh-CN": "模型的代码或声明被拒绝；请更正代码指出的内容，然后再次运行 `model check`，并提供模型 ID。"
+      }
+    },
+    "model_declaration.correct_fields": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "The code names each declaration field to correct after its colon. Use the model command's scaffold action with `--save-declaration` and a file path to write a template.",
+        "zh-CN": "该声明不是模型的声明：代码在冒号后指出要更正的字段；`model scaffold`，用 --save-declaration 指定保存路径 会写出一份可编辑的声明。"
+      }
+    },
+    "model_extension.not_found": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "No extension names this model. To write its files, pass the declaration to the model command's scaffold action with `--file`.",
+        "zh-CN": "没有扩展指向这个模型；`model scaffold`，用 --file 指定声明文件 会写出它的文件。"
+      }
+    },
+    "model_extension.editable_checkout_required": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "Model scaffolding writes source and its contract test, so it needs an editable checkout. Run `uv sync --locked` there, then give the declaration to the model command's scaffold action using `--file`. An installed package can check and run the activated model.",
+        "zh-CN": "模型脚手架会写入源代码及其契约测试，因此需要一个可编辑的检出副本。请在那里运行 uv sync --locked，然后运行 `model scaffold`，用 --file 指定声明文件；已安装的包可以检查并运行已激活的模型，但无法编辑自身。"
+      }
+    },
+    "model_sandbox.no_alpha_study": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "The workspace holds no published Alpha study to declare anew with the model; pass an Alpha study's YAML declaration with `--file`.",
+        "zh-CN": "工作区中没有已发布的 Alpha 研究可用此模型重新声明；请用 用 --file 指定研究的 YAML 声明 给出一个 Alpha 研究的声明。"
+      }
+    },
+    "local_client.sandbox_unavailable": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "Use the model command's sandbox action through the installed entry with the model ID.",
+        "zh-CN": "沙箱属于入口自身：请通过已安装的命令运行 `model sandbox`，并提供模型 ID。"
+      }
+    },
+    "local_client.restore_unavailable": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "Use the installed entry's the backup command's restore action. Give the new directory with `--dir`, the verified generation hash with `--generation`, the workspace ID with `--workspace-id` and the backup root with `--root`.",
+        "zh-CN": "此客户端启动时没有带上其入口所组合的恢复功能；请从已安装的入口运行 `alphalattice backup restore`，通过 --dir 指定新目录、--generation 指定已验证的代次哈希、--workspace-id 指定工作区 ID、--root 指定备份根目录。"
+      }
+    },
+    "research_history.saved_result_unreadable": {
+      "owner": "alphalattice.control.product_host",
+      "kind": "MESSAGE",
+      "arguments": [
+        "subject"
+      ],
+      "words": {
+        "en": "The saved result record {subject} could not be verified. Its originating Task and whether the result can be read remain unknown. Read `workspace show` and `backup list`; if a listed verified generation holds it, restore that generation into a new directory with `alphalattice backup restore`. Give the directory with --dir, the verified hash with --generation, the workspace ID with --workspace-id and the backup root with --root. Then read it there.",
+        "zh-CN": "已保存的结果记录 {subject} 无法验证。其来源任务以及结果是否可读仍然未知。请读取 `workspace show` 和 `backup list`；若列出的某个已验证备份保有它，请用 `alphalattice backup restore`，用 --dir 指定新目录、--generation 指定已验证的哈希、--workspace-id 指定工作区 ID、--root 指定备份根目录， 把该备份恢复到新目录，再在那里读取它。"
+      }
+    },
+    "portfolio_results.saved_risk_link_missing": {
+      "owner": "alphalattice.control.product_host",
+      "kind": "MESSAGE",
+      "arguments": [
+        "subject"
+      ],
+      "words": {
+        "en": "Saved Risk link {subject} was omitted because its record could not be read. A stored file this study's record names is absent from the workspace, so it is not read; restore the workspace from a backup that holds it (`alphalattice backup list`, then the backup command's restore action with the new directory in --dir, the verified generation hash in --generation, the workspace ID in --workspace-id and the backup root in --root) and work there.",
+        "zh-CN": "已省略保存的风险链接 {subject}，因为无法读取其记录。这个研究的记录所指的某个保存文件不在工作区中，因此不会被读取；请从保有它的备份恢复工作区（先 `alphalattice backup list`，再 `alphalattice backup restore`，通过 --dir 指定新目录、--generation 指定已验证的代次哈希、--workspace-id 指定工作区 ID、--root 指定备份根目录 到一个新文件夹），并在那里工作。"
+      }
+    },
+    "portfolio_results.saved_risk_link_unverified": {
+      "owner": "alphalattice.control.product_host",
+      "kind": "MESSAGE",
+      "arguments": [
+        "subject"
+      ],
+      "words": {
+        "en": "Saved Risk link {subject} was omitted because its record could not be read. A stored artifact of this study no longer matches the hash its record names, so it is not read; restore the workspace from a backup that holds it (`alphalattice backup list`, then the backup command's restore action with the new directory in --dir, the verified generation hash in --generation, the workspace ID in --workspace-id and the backup root in --root) and read the study there. Running the same declaration again reuses this sealed Task and meets the same missing file.",
+        "zh-CN": "已省略保存的风险链接 {subject}，因为无法读取其记录。这个研究的某个保存产物已与其记录所指的哈希不符，因此不会被读取；请从保有它的备份恢复工作区（先 `alphalattice backup list`，再 `alphalattice backup restore`，通过 --dir 指定新目录、--generation 指定已验证的代次哈希、--workspace-id 指定工作区 ID、--root 指定备份根目录 到一个新文件夹），并在那里读取该研究。用同一份声明重新运行会复用这个已封存的任务，并遇到同样缺失的文件。"
       }
     }
   }

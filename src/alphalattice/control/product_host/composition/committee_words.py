@@ -148,28 +148,40 @@ TURN_IN: Final = (
 )
 """A specialist's words once it passed: it has nothing to add, so its part ends with no wait."""
 
-COMPLETE_FIRST_USE: Final = "The first use's review is published. Complete its goal."
+COMPLETE_FIRST_USE: Final = (
+    "The first use's review is published. Complete its goal now: its outcome and each "
+    "criterion's answer are yours, taken from the recorded evidence, never the person's, so "
+    "send it without asking them."
+)
 """What the first use's last answer says while its goal stands open."""
 
 COMPLETE_DATE: Final = (
-    "This date's road ends once the person has its report or the PM's view: give it to them, "
-    "then complete the Session's open goal."
+    "This date's review is published. Complete the Session's open goal now, before your final "
+    "message: its outcome and each criterion's answer are yours, taken from the recorded "
+    "positions and review, never the person's, so send it without asking them; then give them "
+    "the report or the PM's view."
 )
 """What a date's last answer says while the Session's goal stands open."""
 
 COMPLETE_HOW: Final = (
-    "Its offered `goal` read writes the completion to fill (`goal show <goal-id> "
-    "--save-declaration <file>`): write your judgment, send it, and send each attach its answer "
-    "offers for a reference it lacks."
+    "Its offered goal read writes the completion to fill. Use `goal show` with the goal ID "
+    "and name the completion file with `--save-declaration`. Write your judgment, submit it, "
+    "and send each attach its answer offers for a reference it lacks."
 )
 """How a goal's completion is written, from the read its road's end offers."""
 
 COMPLETE_HERE: Final = (
-    "Its completion is offered here, its references selected (`next_requests.complete`): write "
-    "your judgment in its outcome, summary and each criterion's answer, send it with "
-    "`request --file <file>`, and send each attach its answer offers for a reference it lacks."
+    "Its completion is offered here whole, its references selected (`next_requests.complete`), "
+    "so no goal read comes first: write its `goal_submission` as shown to a file, with your "
+    "judgment in its outcome, summary and each criterion's answer. Send it with `goal submit`, "
+    "the request's goal ID, its goal hash as `--revision` and the completion path as `--file`. "
+    "Shortened IDs and hashes are made whole when sent. Then send each attach its answer "
+    "offers for a reference it lacks."
 )
 """How a goal's completion is written where its road's end offers it whole."""
+
+COMPLETE_CRITERIA: Final = "Its criteria, each yours to answer from the record: {criteria}."
+"""Each criterion the completion answers, by id and text, so no read is needed to learn them."""
 
 NO_PM_STANCE: Final = (
     "The PM gave no stance, so the floor never reached its debate; its time box closed it "

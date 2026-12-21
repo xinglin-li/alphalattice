@@ -40,6 +40,7 @@ requirements = {
         frozenset(),
         frozenset({"goal_id", "goal_hash", "goal_seen", "wait_seconds"}),
     ),
+    "REFLECTION_READ": (frozenset(), frozenset({"goal_id", "road_id", "task_id"})),
     "GOAL_REFERENCE": (
         frozenset({"goal_hash", "goal_reference_id"}),
         frozenset({"goal_hash", "goal_reference_id"}),
@@ -430,6 +431,7 @@ requirements = {
         frozenset({"task_id", "wake_thread", "wake_read", "wake_codex_path", "awaited_request"}),
     ),
     "USAGE_READING_SET": (frozenset({"usage_reading_enabled"}),) * 2,
+    "COMMITTEE_DAILY_ASK": (frozenset(), frozenset()),
     "COMMITTEE_DAILY_SET": (frozenset({"committee_daily_enabled"}),) * 2,
     "PLUGIN_LIST": (frozenset(), frozenset()),
     "PLUGIN_INVOKE": (frozenset({"capability"}), frozenset({"capability", "params"})),

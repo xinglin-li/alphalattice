@@ -51,7 +51,7 @@ c.objectRow=publicBuilders.objectRow;
     c.Data.read=async p=>{
       reads.push(p);
       const key=p.split('?')[0];
-      if(key==='/api/data-update') {const error=Error(owner.dataUpdate.failure_code);error.body=owner.dataUpdate;throw error;}
+      if(key==='/api/data-update') return owner.dataUpdate;
       return ({'/api/workspace/preparation':owner.preparation,'/api/workspace/data-issues':owner.issues,'/api/tasks/recovery':owner.recovery})[key];
     };
     c.app.page='data'; await w.refresh();
@@ -724,6 +724,29 @@ c.objectRow=publicBuilders.objectRow;
     assert.equal(posts.length,sent,'no route named, nothing sent');
     assert.equal(toasts.at(-1),'Action refused','the refused press is answered');
     await w.preview('issue','case');assert.deepEqual(posts.at(-1)[0],'/api/workspace/data-issues/preview','the route the session names');
+  }
+  {
+    c.app.page='data';c.location.hash='';
+    bodies['/api/workspace/preparation']={status:'INITIALIZATION_REQUIRED'};
+    bodies['/api/workspace/data-issues']={issues:[]};
+    await w.refresh('welcome','',true);
+    await w.refresh('issues','',true);
+    const sent=posts.length;
+    for(const [readback,visible] of [
+      [{status:'AWAITING_PREPARATION'},'No maintained data yet'],
+      [{status:'NO_UPDATE_PUBLICATION',inputs:{data_through:'2026-08-03',panel_through:'2026-08-03'}},'2026-08-03'],
+    ]) {
+      bodies['/api/data-update']=readback;
+      const before=reads.length,awaiting=readback.status==='AWAITING_PREPARATION';
+      await w.refresh();
+      const page=String(w.page());
+      assert.ok(page.includes(visible),readback.status);
+      assert.equal(page.includes('Prepare workspace'),awaiting);
+      assert.deepEqual(reads.slice(before),[
+        '/api/data-update','/api/workspace/data-issues',...(awaiting?[]:['/api/workspace/storage']),
+      ],readback.status);
+      assert.equal(posts.length,sent,'A workspace read starts nothing');
+    }
   }
   finish();
 })().catch(e=>{console.error(e);process.exitCode=1;});

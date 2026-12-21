@@ -10,6 +10,7 @@ from uuid import UUID
 import pytest
 from mcp import MCPError
 
+from alphalattice.capabilities.domain_contracts.project_layout import record_research_workspace
 from alphalattice.interface.local_application import mcp_stdio
 from alphalattice.interface.local_application.cli_contract import command_table
 from alphalattice.interface.local_application.mcp_stdio import TOOLS, tool_request
@@ -24,6 +25,22 @@ _ISSUE = {
     "data_issue_option_hash": fixture_digest("c"),
 }
 _PREPARATION_TASK = str(UUID(int=1, version=4))
+
+
+@pytest.mark.proves("local_application.a_reflection_tool_takes_one_read_selector")
+def test_the_reflection_tool_takes_one_read_selector() -> None:
+    """Each question selector is sufficient, and no request can name two."""
+    key = str(UUID(int=1))
+    assert mcp_stdio._ANNOTATIONS["reflection_read"].read_only_hint is True
+    for field in ("goal_id", "road_id", "task_id"):
+        assert tool_request("reflection_read", {field: key}) == {
+            "operation": "REFLECTION_READ",
+            field: key,
+        }
+    for invalid in ({}, {"goal_id": key, "road_id": key}, {"task_id": key, "subscribe": True}):
+        with pytest.raises(MCPError) as refused:
+            tool_request("reflection_read", invalid)
+        assert refused.value.error.code == -32602
 
 
 @pytest.mark.proves("local_application.mcp_tools_bind_only_declared_read_fields")
@@ -83,6 +100,7 @@ _PREPARATION_TASK = str(UUID(int=1, version=4))
         ("resolve_data_issue", _ISSUE, None),
         ("resolve_data_issue", {**_ISSUE, "task_id": _PREPARATION_TASK, "approve": True}, None),
         ("serve_workspace", {"workspace": "w"}, {"operation": "SERVE", "workspace": "w"}),
+        ("serve_workspace", {}, {"operation": "SERVE"}),
         (
             "serve_workspace",
             {"workspace": "w", "port": 8080, "no_resident": True},
@@ -123,6 +141,7 @@ _PREPARATION_TASK = str(UUID(int=1, version=4))
         "missing-preparation-id",
         "tool-approval-cannot-grant",
         "serve-a-workspace",
+        "serve-the-recorded-workspace",
         "serve-keeps-its-launch-settings",
         "serve-takes-no-data-root",
         "serve-takes-no-consent",
@@ -251,6 +270,36 @@ def test_the_tools_are_the_registrys_journey_each_named_by_its_command(
         workspace,
         recorded,
     )
+
+    # regression (Codex Daily, 12-20): a later session's start with no workspace named serves
+    # the one the project recorded when its first use completed, in a release folder too.
+    release = tmp_path / "release"
+    first = release / "workspaces" / "first-use"
+    unrecorded = mcp_stdio.serve_target({}, cwd=release)
+    assert isinstance(unrecorded, dict)
+    assert unrecorded["failure_code"] == "local_client.research_workspace_unrecorded"
+    assert unrecorded["next_action"] == "NAME_A_WORKSPACE_INSIDE_THE_OPENED_FOLDER"
+    record_research_workspace(release, first)  # as its first use's goal completes
+    recorded = mcp_stdio.serve_target({}, cwd=release)
+    assert recorded == (first.resolve(), release.resolve() / "alphalattice-data")
+    record_research_workspace(release, tmp_path / "elsewhere")  # outside: never recorded
+    assert mcp_stdio.serve_target({}, cwd=release) == recorded
+    record = release / ".alphalattice" / "research-workspace.json"
+    record.write_text(json.dumps({"workspace": "../elsewhere"}), encoding="utf-8")
+    unreadable = mcp_stdio.serve_target({}, cwd=release)
+    assert isinstance(unreadable, dict)
+    assert unreadable["failure_code"] == "local_client.research_workspace_record_unreadable"
+    # A metadata folder linked into another project's is neither read nor written through.
+    linked, foreign = tmp_path / "linked", tmp_path / "foreign" / ".alphalattice"
+    foreign.mkdir(parents=True)
+    linked.mkdir()
+    (linked / ".alphalattice").symlink_to(foreign, target_is_directory=True)
+    record_research_workspace(linked, linked / "workspaces" / "first-use")
+    assert list(foreign.iterdir()) == []
+    (foreign / "research-workspace.json").write_bytes(record.read_bytes())
+    refused = mcp_stdio.serve_target({}, cwd=linked)
+    assert isinstance(refused, dict)
+    assert refused["failure_code"] == "local_client.research_workspace_record_unreadable"
 
     # Its answer is the launch line and the Workbench step, or the launch's own answer.
     printed = "STARTED: it serves.\nPortfolio Research workspace: http://h/launch?key=k\n"

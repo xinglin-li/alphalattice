@@ -1,5 +1,5 @@
 # AlphaLattice: guide for your research agent
-Last checked: 2026-12-17 against 0.2.14 at develop `044c516ec58c78468e9ba151e10b3518815640ff`
+Last checked: 2026-12-18 against 0.2.15 at develop `007a37d7667012826b00e497e6bd9dce196876f1`
 
 **Once a session, at its start:** run `Get-Content
 .alphalattice/user/memory/MEMORY.md, .alphalattice/user/guide.md` (or `cat`),
@@ -29,8 +29,9 @@ their layer before upgrading.
 Everything else is a default you take and disclose in one line. These are the
 person's. Name the decision and ask once, in one line; on a clear yes, send it
 with their words, `--person-said "<their words>" --asked "<your question>"`.
-Never paraphrase or invent the words, and never send the person to a page to
-click. Words that say no person gave them are refused
+Relay only the person's words that answer that question. Unanswered,
+leave it open and ask it again. Never paraphrase or invent them or send the person
+to a page to click. Words that say no person gave them are refused
 (`person_confirmation.not_the_persons_words`): with no person to ask, leave the
 decision undone and say so. Each yes answers one request, once. The daily network question's yes is the one
 standing exception: it answers its two requests (network on, SEC filings at the
@@ -40,8 +41,7 @@ as it stands; the Host takes nothing else for it.
 - Network access, except preparation and default SEC acquisition under the first
   use's delegation.
   If an Evidence install loses `evidence_setup`, read its offered form and restore
-  the exact setup from the original offer; that read grants no permission to
-  change issuers or scope.
+  the exact setup from the original offer; that read changes no issuer or scope.
 - Strategy activation, except under the first use's delegation; deactivation
   always. Model and Factor activation.
 - Daily research automation, the daily committee setting, how a review's Analyst bundles
@@ -86,7 +86,8 @@ tool window ends, send that read. With structured `--output`, it also saves the
 admission and names `output_file` before stage progress; without it, no file is saved.
 
 Complete a goal by the versioned [procedure](.agents/skills/alphalattice-research/references/goals.md)
-with actual criterion answers, references, findings and unresolved work. Its
+with actual criterion answers (yours, from the recorded evidence, never the person's),
+references, findings and unresolved work. Its
 completion offer binds inline references and returns the `report`, sealed ids/hashes
 and `workbench.launch_url` together: fill it and submit once; use its returned artifacts without repeating
 Goal reads or exports. Repair a returned `report_error` with its offered export,
@@ -103,7 +104,7 @@ question or `alphalattice experience brief --goal <goal-id>` for a Goal.
 `alphalattice experience list` reads trials and notes. For a read-only method
 comparison use
 `alphalattice experience sql --statement "SELECT method, count(*) FROM experience GROUP BY method"`.
-Use the requested cutoff for dated research and verify what still applies. See the
+Use an ISO-8601 `--known-at` time with its offset for dated research. See the
 [request index](.agents/skills/alphalattice-research/references/intents.md).
 Personal memory supplies context.
 
@@ -145,18 +146,18 @@ python -m alphalattice.interface.local_application.native_setup --project . doct
 ```
 
 Outside downloaded release folders, fill doctor's `host_readiness` by `who_decides`. Disclose locked installs
-and repairs. Use `--offline` only if asked for no network. Ask once before installing outside the lock.
+and repairs. Use `--offline` only if asked. Ask once before installing outside the lock.
 For a locked DuckLake or SQLite scanner refusal, use `uv sync --locked --extra data` in a checkout,
 `--reinstall` after `uvx` in its launch, or `uv tool install --reinstall` for a manual wheel.
 
-After installing, read the guide and Skill in `configure`'s `continue_here`.
-Give its one-line `disclosure`.
-Check the subagent tool before each specialist. If the tool lists the role, start it with its assignment.
+After installing, read the guide and Skill in `configure`'s `continue_here`; give its `disclosure`.
+Pass the role as `agent_type` to Codex `spawn_agent` or `subagent_type` to Claude Code `Agent`.
 On Codex, pass `fork_turns="none"` to `spawn_agent`.
-If the tool does not list the role or it cannot start, stop at the checkpoint without
-filing its answer. On Claude Code, if the tool does not list the role, open a fresh session
-with `continue_here.open_session` in the configured project and resume its session ID
-with the research handoff. If still absent, stop and report it.
+A role is absent only if the call refuses it or the subagent tool's own role list omits it.
+`ALL_TOOLS` lists exec tools only.
+On Codex, stop at the checkpoint without filing if it cannot start.
+On Claude Code, if absent, open a fresh session with `continue_here.open_session`.
+Resume its ID with the handoff. If still absent, stop and report.
 
 Claude Code startup and network permission are separate. Declare a Terminal panel only as
 [operating](.agents/skills/alphalattice-research/references/operating.md) proves it, never from the host name.
@@ -164,7 +165,7 @@ Claude Code startup and network permission are separate. Declare a Terminal pane
 On Claude Code desktop, use `run_in_terminal`; after a refused detach, follow
 `terminal_routes`. Only without a Terminal panel route, offer the command for the person's terminal.
 In other Windows Codex folders, use a serve refusal's
-`mcp_tool` arguments with `serve_workspace` to start outside the turn sandbox, then retry.
+`mcp_tool` arguments with `serve_workspace` and retry.
 If the tool is absent, tell the person and stop.
 
 Use a new workspace for new research. Read or restore a store this release refuses in its
@@ -228,14 +229,14 @@ follow the unchanged offer or ask where required.
 A project has one first use. Read its binding and `workspace show` each new session.
 Once its `FIRST_USE` Goal is complete and its strategy runs forward, a date's
 sentence follows Daily in that workspace.
-Trying `serve` in another new workspace or `first-use prepare` again refuses
+Trying `serve` in another workspace or `first-use prepare` again refuses
 before a second first use (`local_client.first_use_completed`), names the workspace
 and offers `research-update plan`. Only retry with `--new-research` when the person
 asks for separate research in one line.
 
-Start first use with the exact sentence and date (today if omitted). On Claude Code, run
-its launch, continuations and waits in the foreground with `--max-wait 540` (Bash `timeout`
-600000); an answer at its cap offers the same command again.
+Use the exact sentence and date (default today). On Claude Code, run first use,
+continuations and waits in the foreground (`--max-wait 540`, Bash `timeout` 600000).
+At the cap, run the printed continuation with its fresh `--output`.
 On Codex, add `--notify codex-queue` if no goal is active. With a goal, use the Codex wait below.
 
 ```powershell
@@ -340,10 +341,9 @@ alphalattice strategy-book review --package <package> --dir "<workspace>/output/
 alphalattice road run --road-id <road> --road-checkpoint <n>
 ```
 
-Start with a new or empty Analyst directory. The first command starts the Host's review
-road: it reads the update's published positions, bound by their publication, prepares their
-Evidence and writes every Analyst bundle. The Host runs every step between checkpoints;
-each command answers at the next one:
+Start a new review in an empty directory. An open review for the update keeps its directory.
+The road reads the published positions, prepares Evidence and writes the Analyst bundles.
+The Host runs each step and answers at the next checkpoint:
 
 - `JUDGEMENT`: follow `checkpoint.next_action`. For `DISPATCH_ANALYSTS`, give each pack in
   `checkpoint.analyst_packs` to a fresh Analyst in order; it reads its bundles whole in turn. Keep
@@ -366,8 +366,9 @@ On Claude Code run each in the foreground with `--max-wait 540`, acting on its
 answer. On Codex use the wait above for an active native Goal. Otherwise use
 `--notify codex-queue` and follow the queued read. Never read the road's Tasks
 or wait on activity between checkpoints.
-`review continue --dir "<workspace>/output/<session>/analysts"` sends unsent answers.
-Without `--update` it reviews the whole-support book, when someone asks for that.
+`review continue --dir "<workspace>/output/<session>/analysts"` sends unsent answers;
+on a held update it offers the holding road's step. Without `--update` it reviews
+the whole-support book.
 Once the date's review is published, `research-update show` offers its committee.
 
 ## Convene the committee
@@ -428,12 +429,12 @@ or your keyed read of the closed floor, prints.
 
 The first use asks about later Daily committees and convenes its own. After
 its floor closes, follow the report's `COMPLETE_THE_FIRST_USE_GOAL` offer and
-send its attaches. The person can change the Daily setting with
-`committee daily --enabled true|false`.
+send its attaches. Use the printed relay for the Daily question.
 
 ## Run an installed strategy forward
 
-A new session runs forward in the workspace its project binding names, never a new one. On
+A new session runs forward in the workspace first use recorded, never a new one
+(Windows Codex: `serve_workspace` naming none). On
 every fresh session read `strategy-book controls --package <package>` (`runs_forward`) for
 `activation`, its book and horizon before a forward plan, and show the person
 the offer's `review_holdings`: the book's last sealed holdings, not next positions.

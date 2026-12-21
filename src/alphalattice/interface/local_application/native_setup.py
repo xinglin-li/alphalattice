@@ -24,7 +24,7 @@ from ctypes.util import find_library
 from datetime import datetime
 from functools import cache, partial
 from pathlib import Path
-from typing import Any, Final, Literal
+from typing import TYPE_CHECKING, Any, Final, Literal
 from urllib.parse import unquote, urlencode, urlsplit
 from uuid import uuid4
 
@@ -57,9 +57,11 @@ from alphalattice.interface.local_application.cli_contract import (
     REQUEST_PROVENANCE,
     WORKSPACE_HEADER,
     agent_session,
+    bundle_command,
     command,
     command_table,
     join,
+    reads_stdin,
     refusal_words,
     shell,
     terminal_serve_command,
@@ -99,20 +101,23 @@ from alphalattice.interface.local_application.native_bridge import (
 )
 from alphalattice.interface.local_application.native_usage import (
     HOST_CLAUDE_CODE,
+    HOST_CODEX,
     claude_profile,
     codex_thread_spawn,
     native_configuration,
+    native_profile,
 )
 from alphalattice.interface.local_application.questions import person_question
 from alphalattice.interface.local_application.read_views import emit_owner
-from alphalattice.interface.local_application.request_offers import bundle_command
 from alphalattice.kernel.clock import utc_now
 from alphalattice.kernel.config import current as process_config
 from alphalattice.kernel.resources import logical_cpu_count, open_file_limit
 
+if TYPE_CHECKING:
+    from alphalattice.protocols.plugin_contract.agent_host import HostProfile, HostSetupRules
+
 PRODUCT_HOOK_MATCHER = "^alphalattice_.*$"
 """The matcher of the product's retired lifecycle hooks; configure removes groups with it."""
-PRODUCT_HOOK_EVENTS = ("SubagentStart", "SubagentStop")
 RESOURCE_ROOT = resolve_playpen_root(Path(__file__))
 INSTALLED = not (RESOURCE_ROOT / "pyproject.toml").is_file()
 ROOT = Path.cwd() if INSTALLED else RESOURCE_ROOT
@@ -158,20 +163,24 @@ class _ConfigurationDiffers(NativeBridgeError):
 
 
 def _release_folder(project: Path) -> bool:
-    """The downloaded folder declares an isolated release boot in its Codex server settings."""
+    """The project declares the isolated release boot in its Codex server settings: the
+    release's two runtime files by location (a tag's URL, or a local file URI) and sha256."""
     try:
-        with (project / ".codex/config.toml").open("rb") as stream:
+        profile = native_profile(HOST_CODEX)
+        with (project / profile.configuration).open("rb") as stream:
             source = stream.read(64 * 1024 + 1)
         if len(source) > 64 * 1024:
             return False
-        server = tomllib.loads(source.decode("utf-8"))["mcp_servers"]["alphalattice"]
+        server = tomllib.loads(source.decode("utf-8"))[profile.toml_setup.servers_key][
+            "alphalattice"
+        ]
         arguments = server["args"]
         return (
             isinstance(arguments, list)
             and server["command"] == "uv"
             and arguments[:5]
             == ["run", "--no-project", "--no-config", "--isolated", "--managed-python"]
-            and arguments[-4::2]
+            and [str(location).rsplit("/", 1)[-1] for location in arguments[-4::2]]
             == ["alphalattice-runtime-requirements.txt", "alphalattice-runtime-overrides.txt"]
         )
     except (OSError, ValueError, KeyError, TypeError):
@@ -204,7 +213,7 @@ def agent_setup(project: Path, *, path_facts: bool = False) -> dict[str, dict[st
     """Read the launcher and retrieval readiness once for first use and doctor."""
     release = _release_folder(project)
     retrieval: dict[str, Any] = {"present": True}
-    if not retrieval_environment.load():
+    if not retrieval_environment.available():
         retrieval = (
             {
                 "present": False,
@@ -1049,20 +1058,18 @@ def files_unavailable(
     }
 
 
-def _declarations() -> Path:
-    return (
-        RESOURCE_ROOT
-        if INSTALLED
-        and not (ROOT / ".codex/config.toml").is_file()
-        and not (ROOT / claude_profile().configuration).is_file()
-        else ROOT
-    )
+def _declarations(profile: HostProfile) -> Path:
+    if not INSTALLED or (ROOT / profile.configuration).is_file():
+        return ROOT
+    other = HOST_CLAUDE_CODE if profile.host_id == HOST_CODEX else HOST_CODEX
+    return ROOT if (ROOT / native_configuration(other)).is_file() else RESOURCE_ROOT
 
 
 def _project_role_tools(
     prefix: tuple[str, ...],
     launches: tuple[tuple[str, ...], ...],
     roles: dict[str, bytes],
+    rules: HostSetupRules,
 ) -> dict[tuple[str, ...], dict[str, bytes]]:
     """Apply the verified role rules to the admitted templates and launches."""
     installed = join(list(prefix), "posix")
@@ -1070,7 +1077,6 @@ def _project_role_tools(
     changed = tuple(dict.fromkeys(value for value in launchers.values() if value != installed))
     projected: dict[str, dict[str, bytes]] = {installed: roles}
     if roles and changed:
-        rules = claude_profile().setup
         templates = {name: data.decode("utf-8") for name, data in roles.items()}
         for launcher in changed:
             version = rules.render_role_tools(templates, installed, launcher)
@@ -1079,7 +1085,7 @@ def _project_role_tools(
 
 
 def _installed_command_renderer(
-    prefix: tuple[str, ...], host: str
+    prefix: tuple[str, ...], profile: HostProfile
 ) -> Callable[[bytes, str], bytes]:
     """Compile this project's installed command projection once."""
     portable = command_prefix(portable=True)
@@ -1096,7 +1102,8 @@ def _installed_command_renderer(
     ]["en"]
     block = f"<!-- {marker} -->\n{binding.format(**prefixes)}\n<!-- /{marker} -->\n\n"
     kept_block = re.compile(rf"(?s)<!-- {marker} -->.*?<!-- /{marker} -->\n\n")
-    default = "posix" if host == "claude-code" else "powershell"
+    default = "posix" if profile.host_id == HOST_CLAUDE_CODE else "powershell"
+    key = profile.toml.instruction_key if profile.toml is not None else None
 
     def render(data: bytes, relative: str) -> bytes:
         suffix = Path(relative).suffix
@@ -1110,13 +1117,15 @@ def _installed_command_renderer(
             start = text.find("\n---\n", 4) + 5 if text.startswith("---\n") else 0
             return (text[:start] + block + text[start:]).encode("utf-8")
         if suffix == ".toml":
+            if key is None:
+                return data
             document = tomllib.loads(text)
-            value = document.get("developer_instructions")
+            value = document.get(key)
             if not isinstance(value, str):
                 return data
             rendered = pattern.sub(lambda _: prefixes[default], value)
             return re.sub(
-                r'(?s)(developer_instructions\s*=\s*)""".*?"""',
+                rf'(?s)({re.escape(key)}\s*=\s*)""".*?"""',
                 lambda match: match[1] + json.dumps(rendered, ensure_ascii=False),
                 text,
                 count=1,
@@ -1138,7 +1147,7 @@ def _installed_command_renderer(
 
 def _guidance_document(
     relative: str,
-    host: str,
+    profile: HostProfile,
     original: bytes,
     data: bytes,
     earlier: tuple[bytes, ...],
@@ -1149,9 +1158,8 @@ def _guidance_document(
     if path.is_symlink() or not path.resolve().is_relative_to(ROOT):
         raise NativeBridgeError("native_bridge.configuration_path_invalid")
     previous = original if ROOT == RESOURCE_ROOT else path.read_bytes() if path.exists() else None
-    declaration = native_configuration(host)
-    if relative == declaration and previous is not None:
-        data = _merge_installed_declaration(data, previous, host)
+    if relative == profile.configuration and previous is not None:
+        data = _merge_installed_declaration(data, previous, profile)
     elif (
         previous is not None
         and previous != data
@@ -1172,17 +1180,15 @@ def _install_declarations(host: str) -> None:
     prefix = tool_command()
     if not INSTALLED and (ROOT != RESOURCE_ROOT or prefix == command_prefix(portable=True)):
         return
-    ordinary = _installed_command_renderer(prefix, host)
+    profile = native_profile(host)
+    ordinary = _installed_command_renderer(prefix, profile)
     manifest = json.loads(
         (RESOURCE_ROOT / "config/release/runtime-resources.json").read_text(encoding="utf-8")
     )
-    profile = claude_profile() if host == HOST_CLAUDE_CODE else None
-    declaration = native_configuration(host)
+    declaration = profile.configuration
     host_directory = Path(declaration).parent.as_posix()
-    role_directory = profile.roles if profile else ".codex/agents"
-    inputs = ["AGENTS.md"]
-    if profile:
-        inputs.append(profile.guide)
+    role_directory = profile.roles
+    inputs = ["AGENTS.md", profile.guide]
     for directory in manifest["directories"]:
         if directory.startswith(host_directory + "/") or directory.startswith(".agents/"):
             inputs.extend(
@@ -1198,18 +1204,18 @@ def _install_declarations(host: str) -> None:
     }
     current: dict[str, bytes] = {}
     prior: tuple[dict[str, bytes], ...] = ()
-    if profile:
+    if (rules := profile.setup) is not None:
         launch = bundle_tool_command()
         recorded = project_layout.own_launch()
         previous_launches = (prefix, recorded) if recorded is not None else (prefix,)
-        versions = _project_role_tools(prefix, (launch, *previous_launches), role_inputs)
+        versions = _project_role_tools(prefix, (launch, *previous_launches), role_inputs, rules)
         current = versions[launch]
         prior = (role_inputs, *(versions[version] for version in previous_launches))
     documents: dict[Path, tuple[bytes, bytes | None]] = {}
     for name, original in originals.items():
         path, data, before = _guidance_document(
             name,
-            host,
+            profile,
             original,
             current.get(name, rendered[name]),
             tuple(version[name] for version in prior if name in version),
@@ -1225,29 +1231,32 @@ def _install_declarations(host: str) -> None:
             path.write_bytes(data)
 
 
-def _merge_installed_declaration(source: bytes, existing: bytes, host: str) -> bytes:
+def _merge_installed_declaration(source: bytes, existing: bytes, profile: HostProfile) -> bytes:
     """Admit product roles and MCP without replacing unrelated configuration."""
-    if host == "claude-code":
+    if profile.host_id == HOST_CLAUDE_CODE:
         if not isinstance(json.loads(existing), dict):
             raise NativeBridgeError("native_bridge.configuration_path_invalid")
         return existing
+    rules = profile.toml_setup
     shipped, existing_text = source.decode(), existing.decode()
     expected = tomllib.loads(shipped)
     existing_config = tomllib.loads(existing_text)
     roles: list[str] = []
     servers: list[str] = []
-    for section in re.split(r"(?=^\[(?:agents|mcp_servers)\.)", shipped, flags=re.MULTILINE):
-        if not section.startswith(("[agents.", "[mcp_servers.")):
+    sections = (rules.roles_key, rules.servers_key)
+    names = "|".join(map(re.escape, sections))
+    for section in re.split(rf"(?=^\[(?:{names})\.)", shipped, flags=re.MULTILINE):
+        if not section.startswith(tuple("[" + name + "." for name in sections)):
             continue
         family, name = section[1:].split("]", 1)[0].split(".", 1)
         declared = existing_config.get(family, {})
         if not isinstance(declared, dict):
             raise NativeBridgeError("native_bridge.configuration_path_invalid")
         if name in declared:
-            if family == "agents" and declared[name] != expected[family][name]:
-                raise _ConfigurationDiffers("roles", ".codex/config.toml", profile=name)
+            if family == rules.roles_key and declared[name] != expected[family][name]:
+                raise _ConfigurationDiffers("roles", profile.configuration, profile=name)
             continue
-        (roles if family == "agents" else servers).append(section)
+        (roles if family == rules.roles_key else servers).append(section)
     updated = existing + b"\n" + "".join(roles).encode() if roles else existing
     if not servers:
         return updated
@@ -1285,7 +1294,7 @@ def strip_product_hooks(project: Path, host: str) -> int:
         return 0
     removed = 0
     if host == "claude-code":
-        rules = claude_profile().setup
+        rules = claude_profile().markdown_setup
         document = json.loads(path.read_text(encoding="utf-8"))
         hooks = document.get(rules.hooks_key) if isinstance(document, dict) else None
         if not isinstance(hooks, dict):
@@ -1312,6 +1321,7 @@ def strip_product_hooks(project: Path, host: str) -> int:
                 document.pop(rules.hooks_key, None)
             path.write_text(json.dumps(document, indent=2) + "\n", encoding="utf-8", newline="\n")
         return removed
+    rules = native_profile(host).toml_setup
     text = path.read_text(encoding="utf-8")
     lines = text.split("\n")
     kept_lines: list[str] = []
@@ -1319,16 +1329,24 @@ def strip_product_hooks(project: Path, host: str) -> int:
     while index < len(lines):
         line = lines[index]
         table = next(
-            (name for name in PRODUCT_HOOK_EVENTS if line.strip() == f"[[hooks.{name}]]"), None
+            (
+                name
+                for name in rules.retired_hook_events
+                if line.strip() == f"[[{rules.hooks_key}.{name}]]"
+            ),
+            None,
         )
         following = lines[index + 1].strip() if index + 1 < len(lines) else ""
-        if table is not None and following == f"matcher = {json.dumps(PRODUCT_HOOK_MATCHER)}":
+        if (
+            table is not None
+            and following == f"{rules.hook_matcher_key} = {json.dumps(rules.retired_hook_matcher)}"
+        ):
             removed += 1
             index += 2
             # The group's own command tables belong to it until the next other table.
             while index < len(lines) and (
                 not lines[index].strip().startswith("[")
-                or lines[index].strip() == f"[[hooks.{table}.hooks]]"
+                or lines[index].strip() == f"[[{rules.hooks_key}.{table}.{rules.hooks_key}]]"
             ):
                 index += 1
             while kept_lines and not kept_lines[-1].strip():
@@ -1346,34 +1364,30 @@ def strip_product_hooks(project: Path, host: str) -> int:
 
 
 def _roles(host: str = "codex", root: Path | None = None) -> list[str]:
-    declarations = _declarations() if root is None else root
+    profile = native_profile(host)
+    declarations = _declarations(profile) if root is None else root
     if host == HOST_CLAUDE_CODE:
-        profile = claude_profile()
         return sorted(
             path.stem
             for path in (declarations / profile.roles).glob("alphalattice_*" + profile.role_suffix)
         )
-    with (declarations / ".codex/config.toml").open("rb") as stream:
-        agents = tomllib.load(stream).get("agents", {})
+    with (declarations / profile.configuration).open("rb") as stream:
+        agents = tomllib.load(stream).get(profile.toml_setup.roles_key, {})
     return sorted(name for name in agents if name.startswith("alphalattice_"))
 
 
 def continue_here(project: Path, host: str) -> dict[str, Any]:
     """How the session that installed AlphaLattice continues the research.
 
-    The installing session reads the guide and Skill by path. The agent checks its own
-    subagent tool before each specialist; only a session advertising the role can start it.
-    `open_session` names the configured project where a fresh host session can load the role.
+    The installing session reads the guide and Skill by path. The disclosure explains how
+    to pass the role to the host's subagent tool and check availability there.
+    `open_session` gives Claude Code a fresh session in that project to load the role.
     """
     folder = project.resolve()
-    profile = claude_profile() if host == HOST_CLAUDE_CODE else None
+    profile = native_profile(host)
     quoting = shell()
     directory = folder.as_posix() if quoting == "posix" else str(folder)
-    prompt = (
-        "Report which shipped AlphaLattice specialist roles this session can start, "
-        "then return without starting work."
-    )
-    if profile:
+    if profile.setup is not None:
         launch = join(list(profile.continuation), quoting)
         if quoting == "powershell":
             enter = join(
@@ -1385,13 +1399,11 @@ def continue_here(project: Path, host: str) -> dict[str, Any]:
             command = f"({enter} && {launch})"
     else:
         command = join(
-            ["codex", "exec", "--json", "--skip-git-repo-check", "-C", directory, "--", prompt],
-            quoting,
+            [directory if word == "{project}" else word for word in profile.continuation], quoting
         )
-    skill = profile.skill if profile else ".agents/skills/alphalattice-research/SKILL.md"
     return {
-        "read": [str(folder / "AGENTS.md"), str(folder / skill)],
-        "specialists": str(folder / (profile.roles if profile else ".codex/agents")),
+        "read": [str(folder / "AGENTS.md"), str(folder / profile.skill)],
+        "specialists": str(folder / profile.roles),
         "open_session": command,
         "disclosure": str(worded("native_setup.specialist_route")).replace("{command}", command),
     }
@@ -1799,7 +1811,7 @@ def grant_workspace_directories(project: Path, selected: Path | None = None) -> 
     added: list[str] = []
     if not outside:
         return added
-    rules = claude_profile().setup
+    rules = claude_profile().markdown_setup
 
     def granted(document: dict[str, Any]) -> dict[str, Any] | None:
         permissions = document.get(rules.permissions_key, {})
@@ -1841,19 +1853,9 @@ def agent_exporters(
     values = {"{endpoint}": endpoint, "{headers}": urlencode(headers).replace("&", ",")}
     profile = claude_profile()
     environment = {key: values.get(value, value) for key, value in profile.exporter_fields}
-    lines = ["[otel]", "log_user_prompt = false"]
-    for name, signal in (("exporter", "logs"), ("trace_exporter", "traces")):
-        table = f"otel.{name}.otlp-http"
-        lines += [
-            "",
-            f"[{table}]",
-            f"endpoint = {json.dumps(endpoint + '/v1/' + signal)}",
-            'protocol = "binary"',
-            f"[{table}.headers]",
-        ]
-        lines += [f"{json.dumps(key)} = {json.dumps(value)}" for key, value in headers.items()]
+    codex_config = native_profile(HOST_CODEX).toml_setup.render_exporters(endpoint, headers)
     if configure_claude:
-        section = profile.setup.exporter_environment_key
+        section = profile.markdown_setup.exporter_environment_key
 
         def exported(document: dict[str, Any]) -> dict[str, Any] | None:
             if not isinstance(document.get(section, {}), dict):
@@ -1865,7 +1867,7 @@ def agent_exporters(
         "status": "AGENT_EXPORTERS",
         "claude_env": environment,
         "claude_written": configure_claude,
-        "codex_config": "\n".join(lines) + "\n",
+        "codex_config": codex_config,
     }
 
 
@@ -2153,7 +2155,9 @@ def main() -> int:
     output_error: client.LocalResearchClientError | None = None
     replace = False
     try:
-        replace = client.output_replacement(output, line=args.command_line, prefix=())
+        replace = client.output_replacement(
+            output, line=args.command_line, prefix=(), stdin=reads_stdin(args)
+        )
         if args.command == "configure":
             result = _configure(args.host, args.workspace)
         elif args.command == "install-tool":

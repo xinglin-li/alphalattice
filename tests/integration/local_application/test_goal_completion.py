@@ -14,6 +14,8 @@ from tests.portfolio_strategy_lab.goal_support import goal_app as goal_app
 @pytest.mark.parametrize("inline, fail", [(True, False), (False, False), (True, True)])
 def test_sealed_reply_renders_once_and_keeps_its_seal_on_failure(goal_app, inline, fail):
     app, opened, calls, *_ = goal_app
+    show = Request(operation="GOAL_SHOW", goal_id=UUID(int=1))
+    assert app.operate(show, "HUMAN")["outcome"] == "QUESTION_OPEN"
     if not inline:
         _attach(app, opened)
     submitted = _submission(references=[_reference()] if inline else [])
@@ -38,6 +40,12 @@ def test_sealed_reply_renders_once_and_keeps_its_seal_on_failure(goal_app, inlin
     wrapped = envelope(operation="GOAL_SUBMIT", outcome="OK", body=answer, elapsed_seconds=0)
     assert wrapped["closure_detail"] == worded(answer["closure_message_id"])
     sealed_hash = answer["goal_hash"]
+    shown = app.operate(show, "HUMAN")
+    assert (shown["state"], shown["outcome"], shown["goal_hash"]) == (
+        "COMPLETE",
+        "ACHIEVED",
+        sealed_hash,
+    )
     if fail:
         assert answer["report_error"]["failure_code"] == "goal.closure.report_unavailable"
         report = app.operate(Request(**answer["next_requests"]["export"]), "HUMAN")

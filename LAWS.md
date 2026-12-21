@@ -261,11 +261,11 @@ Scaffold three owner-held files: adapter, declaration and contract test. Agents 
 Activate only a completed whole-support book with relayed person approval (OP23) or first-use delegation (OP19), admitting its first update for the open first-use date; review that publication's positions. Bind component models/Alpha training-input lifecycle grants (reuse fitted keys, refit later quarters through the horizon), calibration starts, authority lanes anchored at activation formation, and sealed last state in an activation-named checkpoint; activation fits/replays nothing and builds nothing from final weights. State cutoff, review standing and first planned entry strictly after activation, decided before entry; earlier decisions are causal replay, not out-of-sample. Changed packages require a new run/rebind; person deactivation preserves history, and horizons require newer books.
 
 *Held by:*
-`test: tests/integration/product_host/test_activation_readback.py::test_an_absent_or_inactive_book_keeps_its_selected_way_on`; `test: tests/integration/product_host/test_activation_readback.py::test_every_activation_surface_reads_the_exact_books_published_review`; `test: tests/integration/product_host/test_strategy_activation.py::test_installed_strategy_dates_follow_sealed_records_on_the_cli`,
+`test: tests/integration/product_host/test_activation_readback.py::test_an_absent_or_inactive_book_keeps_its_selected_way_on`; `test: tests/integration/product_host/test_activation_readback.py::test_every_activation_surface_reads_the_exact_books_published_review`; `test: tests/integration/product_host/test_strategy_activation_runs.py::test_installed_strategy_dates_follow_sealed_records_on_the_cli`,
 `test: tests/integration/portfolio_strategy_lab/test_portfolio_decision_updates.py::test_a_persons_activation_names_its_time_and_book_and_a_qa_admission_neither`,
 `test: tests/integration/portfolio_strategy_lab/test_portfolio_decision_updates.py::test_a_calibrated_input_is_admitted_only_with_its_axis_activation`,
 `test: tests/integration/product_host/test_workspace_manifest_writes.py::test_a_research_installation_holds_a_persons_activation`,
-`test: tests/integration/product_host/test_strategy_activation.py::test_a_reviewed_research_book_runs_forward_when_a_person_activates_it`.
+`test: tests/integration/product_host/test_strategy_activation_runs.py::test_a_reviewed_research_book_runs_forward_when_a_person_activates_it`.
 
 
 ## OP. Operations and interfaces
@@ -913,7 +913,7 @@ Not yet held: named owner/installed-book performance checks do not cover every i
 *Held by:*
 `test: tests/integration/portfolio_strategy_lab/test_portfolio_decision_updates.py::test_daily_performance_reads_only_realized_outcomes_and_pins_the_issued_prefix`,
 `test: tests/integration/portfolio_strategy_lab/test_portfolio_decision_updates.py::test_daily_performance_names_absence_instead_of_annualizing_an_invalid_axis`,
-`test: tests/integration/product_host/test_strategy_activation.py::test_current_performance_follows_exact_books_daily_publications_and_keeps_history_fixed`,
+`test: tests/integration/product_host/test_strategy_activation_runs.py::test_current_performance_follows_exact_books_daily_publications_and_keeps_history_fixed`,
 `test: tests/integration/product_host/test_activation_readback.py::test_every_activation_surface_reads_the_exact_books_published_review`; `test: tests/integration/portfolio_strategy_lab/test_portfolio_decision_updates.py::test_daily_performance_reads_only_realized_outcomes_and_pins_the_issued_prefix`; `test: tests/integration/portfolio_strategy_lab/test_portfolio_decision_updates.py::test_daily_performance_names_absence_instead_of_annualizing_an_invalid_axis`,
 `test: tests/integration/chief_risk_officer/test_portfolio_review_decision.py::test_a_holding_that_filed_nothing_is_counted_apart_and_never_as_no_risk`;
 the other claim limits by review.

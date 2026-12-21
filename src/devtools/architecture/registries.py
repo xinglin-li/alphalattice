@@ -25,7 +25,14 @@ from typing import Any
 
 from alphalattice.interface.local_application.message_catalog import english_message_ids
 from alphalattice.kernel.resources import cache_bound
-from devtools.architecture.git_inputs import CensusInputs, Moves, carried, staged_moves
+from devtools.architecture.git_inputs import (
+    CensusInputs,
+    Moves,
+    callable_move_sources,
+    callable_moves,
+    carried,
+    staged_moves,
+)
 from devtools.architecture.nouns import definitions, owner_of
 from devtools.architecture.structural import (
     ImportHygiene,
@@ -1372,6 +1379,34 @@ def moved_allowances(held: Mapping[str, int], moves: Moves) -> dict[str, int]:
     return carried_rows
 
 
+def legacy_import_growth(
+    held: Mapping[str, int],
+    required: Mapping[str, int],
+    moves: Moves,
+    inputs: CensusInputs,
+) -> list[str]:
+    """Carry the same import allowance only when its lexical owner's move is proved."""
+    prior = moved_allowances(held, moves)
+    if any(count > prior.get(key, 0) for key, count in required.items()):
+        before, after = callable_move_sources(inputs.root, inputs.changes, "HEAD", inputs.stage)
+        whole = set(moves) | set(moves.values())
+        destinations = {
+            (old.path, old.scope): new.path
+            for old, new in callable_moves(before, after)
+            if old.path not in whole and new.path not in whole
+        }
+        for key in tuple(prior):
+            path, scope, statement = key.split("::", 2)
+            if (target := destinations.get((path, scope))) is not None:
+                landed = f"{target}::{scope}::{statement}"
+                prior[landed] = max(prior.get(landed, 0), prior.pop(key))
+    return [
+        f"import-hygiene: retained import allowance grew {key}"
+        for key, count in required.items()
+        if count > prior.get(key, 0)
+    ]
+
+
 POLICY_PATHS = ("config/package-architecture.json", "config/import-hygiene.json")
 """The package policies whose change makes the census read every module's imports, not only the
 changed modules'."""
@@ -1414,12 +1449,7 @@ def census_check(
         return [*out, f"import-hygiene: {error}"]
     prior = json.loads(blobs.get("HEAD:" + legacy_path, "{}")).get("legacy_lazy_imports", legacy)
     pairing = staged_moves(root, pairs=inputs.changes) if moves is None else moves
-    prior = moved_allowances(prior, pairing)
-    out.extend(
-        f"import-hygiene: retained import allowance grew {key}"
-        for key, count in legacy.items()
-        if count > prior.get(key, 0)
-    )
+    out.extend(legacy_import_growth(prior, legacy, pairing, inputs))
     architecture = "config/package-architecture.json"
     # The named bypasses shrink against the target the change merges into: a card's own
     # commits correct its first list, and develop's rows only fall.

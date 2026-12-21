@@ -126,6 +126,7 @@ from alphalattice.kernel.execution import TIMERS, Timers
 from alphalattice.protocols.actor_execution.contracts import AgentExecutionBinding
 
 if TYPE_CHECKING:
+    from alphalattice.control.observation_runtime.question_digest import QuestionScope
     from alphalattice.control.product_host.composition.decision_advancement import (
         DecisionAdvancementApplication,
     )
@@ -216,6 +217,7 @@ class ArtifactReference:
 
 
 _REVIEW_TASK_KIND: Final = "chief_risk_officer.portfolio_review"
+_REFLECTABLE_REVIEW_STATES: Final = frozenset({TaskLifecycle.SUCCEEDED, TaskLifecycle.CANCELLED})
 """The CRO review's publication Task (`portfolio_review_task.TASK_KIND`), read back to its
 publication."""
 _PUBLISHED_ARTIFACTS: dict[str, str] = {
@@ -397,6 +399,8 @@ class _PortfolioOperationsCore:
     activity. Optional: every path below runs identically without one, and an
     observer that raises is counted here and otherwise ignored."""
 
+    read_question_digest: Callable[[QuestionScope], bytes] | None = None
+    """The served observation ledger reader for an owner-bound question."""
     read_native_usage: Callable[[], dict[str, object]] | None = None
     """Reads the bound Sessions' usage now (`NativeUsageReader.read`); None without a Host."""
     stop_host: Callable[[], dict[str, object]] | None = None
@@ -580,6 +584,11 @@ class _PortfolioOperationsCore:
                 self._review.close_source()
                 self._review = None
 
+    def _update_held(self, task: str) -> bool:
+        """Whether an open review road holds this update Task, read fresh from the road ledger."""
+        road = self.roads.ledger.update_road(task)
+        return road is not None and road.ended is None
+
     def _configure_review(self, review: EvidenceReviewApplication) -> None:
         review.read_experiment = lambda task_id, session: self.experiments.readback(
             task_id, session
@@ -588,6 +597,7 @@ class _PortfolioOperationsCore:
             REQUEST_PROVENANCE.get(), caller
         )
         review.install_delegation = self._install_delegation
+        review.update_held = self._update_held
         if self.application is not None:
             review.read_update = self._read_review_update
             review.installed_packages = self.application.resolver.installed_packages
@@ -1045,10 +1055,19 @@ class _PortfolioOperationsCore:
         """The workspace's registered roads, composed at the first road call or Host start."""
         with self._owner_lock:
             if self._roads is None:
+                from .evidence_review_bundles import (  # lazy: review-road composition
+                    EvidenceReviewBundles,
+                )
                 from .evidence_road import EVIDENCE_REVIEW  # lazy: the roads' steps load with them
                 from .roads import Roads  # lazy: the owner loads with its first use.
 
-                self._roads = Roads(self, (EVIDENCE_REVIEW,), _LIVE_LIFECYCLES)
+                def bundle_owner() -> EvidenceReviewBundles | None:
+                    review = self.review
+                    return None if review is None else EvidenceReviewBundles(review)
+
+                self._roads = Roads(
+                    self, (EVIDENCE_REVIEW,), _LIVE_LIFECYCLES, bundle_owner=bundle_owner
+                )
             return self._roads
 
     @property
@@ -1532,19 +1551,6 @@ _LIVE_LIFECYCLES = frozenset(
         TaskLifecycle.CANCEL_REQUESTED,
     }
 )
-_PREPARATION_IN_FLIGHT = frozenset(
-    {
-        TaskLifecycle.QUEUED,
-        TaskLifecycle.RECOVERY_REQUIRED,
-        TaskLifecycle.RUNNING,
-        TaskLifecycle.CANCEL_REQUESTED,
-    }
-)
-"""A preparation Task still on its way, a resumed one among them: its plan confirmed again
-answers it, never another (the check named `IN_PROGRESS`, which no Task holds). A
-deferred one is not on its way: its plan confirmed again goes to its owner, which refuses it
-before the retry time and resumes the same Task after (answered here as in flight,
-the offered `resume` never reached the owner)."""
 _FINISHED_LIFECYCLES = frozenset({TaskLifecycle.SUCCEEDED, TaskLifecycle.CANCELLED})
 _RECOVERY_SOURCES = frozenset(
     {TaskLifecycle.BLOCKED, TaskLifecycle.CANCELLED, TaskLifecycle.RECOVERY_REQUIRED}

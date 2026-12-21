@@ -52,7 +52,7 @@ const LiveWorkspace = (() => {
     'workspace_preparation.task_not_found':'No preparation Task has this id in this workspace.','workspace_preparation.task_kind_mismatch':'This Task is not a workspace preparation; it has its own page.',
     'workspace_data_update.task_not_found':'No data update Task has this id in this workspace.','workspace_data_update.task_kind_mismatch':'This Task is not a data update; it has its own page.'};
   const refusalOf=(message)=>Object.keys(REFUSALS).find(code=>String(message || '').startsWith(code)) || null;
-  const notConfigured=state=>String(state?.error || '').startsWith('workspace_data_update.not_configured');
+  const awaitingPreparation=state=>state?.body?.status==='AWAITING_PREPARATION';
   const stringify = v => v == null ? '' : typeof v === 'object' ? JSON.stringify(v) : String(v);
   const facts = rows => kv(rows.map(([k,v]) => [t(k),stringify(v)]));
   const detail = (b, title='Exact identity, scope and receipt') => html`${codeRef(t(title), b)}`;
@@ -163,7 +163,10 @@ const LiveWorkspace = (() => {
       state.loading=false;
       // the Data overview's figures read the cases and the storage beside the update, quietly --
       // on an explicit read, and again when the update's lifecycle moved (a stop raises a case)
-      if(page==='data' && (!quiet || !states.get('issues') || state.view?.lifecycle!==previous?.view?.lifecycle)) { void refresh('issues','',true); if(!quiet || !states.get('storage')) void refresh('storage','',true); }
+      if(page==='data' && (!quiet || !states.get('issues') || state.view?.lifecycle!==previous?.view?.lifecycle)) {
+        void refresh('issues','',true);
+        if(!awaitingPreparation(state) && (!quiet || !states.get('storage'))) void refresh('storage','',true);
+      }
       // Data issues' next page joins the cases read before it (F2: the lobby holds every case read)
       if(page==='issues' && cursor && previous?.body?.issues) body.issues=[...previous.body.issues.filter(x=>!(body.issues || []).some(y=>y.case.case_token===x.case.case_token)),...(body.issues || [])];
       if(page==='issues')S.options=new Map([...S.options].filter(([key])=>body.issues?.some(v=>v.case.case_token===key)));
@@ -195,7 +198,7 @@ const LiveWorkspace = (() => {
   function observe() {
     if(S.busy || S.observing) return;
     if(!SCENE_ROUTE[here()]) return settleWatched();
-    const page=here()==='data' && notConfigured(states.get('data')) ? 'welcome' : here(), state=states.get(page);
+    const page=here()==='data' && awaitingPreparation(states.get('data')) ? 'welcome' : here(), state=states.get(page);
     if(!state?.body || state.loading) return;
     const issueState=states.get('issues'), tokens=new Set((issueState?.body?.issues || []).map(x=>x.case.case_token)), activity=typeof LiveActivity==='undefined' || !LiveActivity.state || !LiveActivity.retained ? null : LiveActivity.state();
     const ordinal=activity?.epoch && !activity.stale && !activity.error ? Math.max(0,...LiveActivity.retained().flatMap(g=>g.items || []).filter(x=>x.schema_kind==='ProductOperationObserved' && x.payload?.operation==='DATA_ISSUE_CONFIRM' && x.payload.phase==='RETURNED' && x.payload.status==='CONFIRMED_PENDING_REVALIDATION' && tokens.has(x.payload.subject?.data_issue_case_token)).map(x=>x.ordinal)) : 0;
@@ -247,7 +250,7 @@ const LiveWorkspace = (() => {
    * pressing Refresh. A first entry reads through `page()`; the scenes keep their own rule. */
   function entered() {
     const name=here(), state=states.get(name);
-    if(name==='data' && notConfigured(state)) void refresh('issues','',true);
+    if(name==='data' && awaitingPreparation(state)) void refresh('issues','',true);
     if(!pages.has(name) || SCENE_ROUTE[name] || !state || state.loading || S.observing) return;
     if(!settleWatched()) void refresh(name,'',true);
   }
@@ -1017,12 +1020,12 @@ const LiveWorkspace = (() => {
     const b=state.body, v=state.view;
     if(refusalOf(state.error)) return refusedScene(state,'data');
     const info=html`<p class="lede">${t('The working store: one explicit update at a time; publishing an input and selecting one are separate steps.')}</p>`;
-    if(notConfigured(state)) {
+    if(awaitingPreparation(state)) {
       // whether the workspace can be prepared is Home's owner's answer, read quietly here where it is not yet
       if(!states.get('welcome')) void refresh('welcome','',true);
       if(!states.get('issues')) void refresh('issues','',true);
       const preparation=states.get('welcome');
-      return html`${objectHead(t('Data maintenance'),info)}${LiveTasks.currentGroup?.() || ''}${prepareRefused() ? cannotPrepare() : preparation?.body?.task_id ? firstUse() : !preparation?.body ? skeleton('rows') : emptyState(t('No maintained data yet'),link(t('Prepare workspace'),'overview','button primary'),'page-empty')}${issuesSection(true)}`;
+      return html`${objectHead(t('Data maintenance'),info)}${LiveTasks.currentGroup?.() || ''}${prepareRefused() ? cannotPrepare() : preparation?.body?.task_id ? firstUse() : !preparation?.body ? skeleton('rows') : emptyState(codeWords(b.status),link(t('Prepare workspace'),'overview','button primary'),'page-empty')}${issuesSection(true)}`;
     }
     const settled=!v || SETTLED.has(v.lifecycle), between=b?.next_action==='DATA_UPDATE_PLAN';
     const head=html`${objectHead(t('Data maintenance'),info,b?.task_id && settled && !between ? action('Preview update','preview','update') : '')}${LiveTasks.currentGroup?.() || ''}`;

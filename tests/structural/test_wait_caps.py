@@ -52,6 +52,8 @@ def test_every_capped_client_waiter_has_its_cap_rule_reviewed() -> None:
         "road_run",
         "_review_steps",
         "_continue_steps",
+        "_propose_review_folder",
+        "_authorize_bundle_answer",
         "_wake_thread",
         "_codex_queue_thread",
         "run",
@@ -64,7 +66,17 @@ def test_every_capped_client_waiter_has_its_cap_rule_reviewed() -> None:
     # A road's run waits at the Host too (ROAD_RUN's wait_seconds), each read through restarts;
     # the review verbs and the Codex queue check take their one deadline and wait only through it.
     hosted = {"_wait_for_goal", "_committee_wait", "road_run"}
-    bounded = {"_review_steps", "_continue_steps", "_wake_thread", "_codex_queue_thread"}
+    bounded = {
+        "_review_steps",
+        "_continue_steps",
+        "_propose_review_folder",
+        "_authorize_bundle_answer",
+        "_wake_thread",
+        "_codex_queue_thread",
+    }
+    assert "_flow_allowance" in calls["_propose_review_folder"]
+    # Authorization checks the slot or delegates its existing cap to one folder proposal.
+    assert "_propose_review_folder" in calls["_authorize_bundle_answer"]
     # The CLI's one cap covers _follow and the single storage read after it.
     # test_status_follow checks the remaining budget and the no-read outcomes.
     assert "_follow" in calls["run"]
@@ -116,6 +128,10 @@ def test_every_host_deadline_owner_has_its_wait_or_nonwait_reviewed() -> None:
             "road_run",
             "_review_steps",
             "_continue_steps",
+            # A folder proposal spends the verb's remaining deadline on one Host request.
+            # Answer authorization uses that same proposal if the sealed slot did not bind it.
+            "_propose_review_folder",
+            "_authorize_bundle_answer",
             "_wake_thread",
             "_codex_queue_thread",
             # The transport spends one deadline on connect, request and reply.
@@ -162,7 +178,7 @@ def test_every_host_deadline_owner_has_its_wait_or_nonwait_reviewed() -> None:
             ("control/product_host/composition/committee.py", "read_addressed"),
             # A detached start spends one deadline on its Host's ready byte, its exit and the
             # serving check, and stops a Host that said neither by it.
-            ("control/product_host/composition/web_launcher.py", "_heard_from"),
+            ("control/product_host/serving.py", "_heard_from"),
             ("control/workspace_runtime/database.py", "_acquire"),
             # An access outside the engine waits for a live instance on the one deadline it sets,
             # re-reading the books at each wake, and refuses by name at its end.
@@ -182,9 +198,9 @@ def test_every_host_deadline_owner_has_its_wait_or_nonwait_reviewed() -> None:
             ("interface/local_application/mcp_stdio.py", "_request"),
             ("interface/local_application/mcp_stdio.py", "_wait_task"),
             # The launcher sets one deadline, then spends its remainder on drain and teardown.
-            ("control/product_host/composition/web_launcher.py", "begin_stop"),
-            ("control/product_host/composition/web_launcher.py", "stopping"),
-            ("control/product_host/composition/web_launcher.py", "_serve"),
+            ("control/product_host/serving.py", "begin_stop"),
+            ("control/product_host/serving.py", "stopping"),
+            ("control/product_host/serving.py", "_serve"),
             # A failed start uses the same deadline as the attached launcher's final teardown.
             ("control/product_host/composition/local_web_session.py", "start"),
             # Shutdown spends one allowance across its owners. A live owner keeps the lease.

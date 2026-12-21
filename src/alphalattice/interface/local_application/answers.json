@@ -249,7 +249,7 @@
     "name": "outcome",
     "kind": "string",
     "required": true,
-    "meaning": "Whether the revision records an attributed conclusion: `ATTRIBUTED_CONCLUSION_RECORDED` or `QUESTION_OPEN`."
+    "meaning": "The revision's sealed submission outcome, `ATTRIBUTED_CONCLUSION_RECORDED` for a conclusion statement alone, or `QUESTION_OPEN` when neither is recorded."
    },
    {
     "name": "open_choices",
@@ -332,6 +332,22 @@
    }
   ]
  },
+ "REFLECTION_READ": {
+  "fields": [
+   {
+    "name": "status",
+    "kind": "string",
+    "required": true,
+    "meaning": "REFLECTION_READ for one closed question."
+   },
+   {
+    "name": "digest",
+    "kind": "object",
+    "required": true,
+    "meaning": "The bounded, versioned observation digest and its coverage."
+   }
+  ]
+ },
  "GOAL_NARRATIVE": {
   "fields": [
    {
@@ -380,7 +396,7 @@
     "name": "outcome",
     "kind": "string",
     "required": true,
-    "meaning": "Whether the revision records an attributed conclusion: `ATTRIBUTED_CONCLUSION_RECORDED` or `QUESTION_OPEN`."
+    "meaning": "The revision's sealed submission outcome, `ATTRIBUTED_CONCLUSION_RECORDED` for a conclusion statement alone, or `QUESTION_OPEN` when neither is recorded."
    },
    {
     "name": "open_choices",
@@ -578,7 +594,7 @@
     "name": "outcome",
     "kind": "string",
     "required": true,
-    "meaning": "Whether the revision records an attributed conclusion: `ATTRIBUTED_CONCLUSION_RECORDED` or `QUESTION_OPEN`."
+    "meaning": "The revision's sealed submission outcome, `ATTRIBUTED_CONCLUSION_RECORDED` for a conclusion statement alone, or `QUESTION_OPEN` when neither is recorded."
    },
    {
     "name": "open_choices",
@@ -638,7 +654,7 @@
     "name": "delivery_gaps",
     "kind": "array",
     "required": true,
-    "meaning": "Each delivery whose linked review or Risk study needs an explicit selection, with its field."
+    "meaning": "Each delivery whose linked review or Risk study needs an explicit selection, with its field, and each delivery its owner could not export, as `DELIVERY_UNAVAILABLE` with the owner's refusal and its next step."
    },
    {
     "name": "html",
@@ -769,6 +785,12 @@
  "GOAL_TAKE": {
   "fields": [
    {
+    "name": "native_observation",
+    "kind": "object",
+    "required": false,
+    "meaning": "For Claude Code CLI calls, the optional lead usage reading that could not be delivered. It carries its own status and reason."
+   },
+   {
     "name": "status",
     "kind": "string",
     "required": true,
@@ -814,6 +836,12 @@
  },
  "GOAL_SUBMIT": {
   "fields": [
+   {
+    "name": "native_observation",
+    "kind": "object",
+    "required": false,
+    "meaning": "For Claude Code CLI calls, the optional lead usage reading that could not be delivered. It carries its own status and reason."
+   },
    {
     "name": "open_assignments",
     "kind": "array",
@@ -903,6 +931,12 @@
     "kind": "string",
     "required": false,
     "meaning": "The agent's declared outcome: `ACHIEVED`, `PARTLY_ACHIEVED` or `NOT_ACHIEVED`. Only with `COMPLETE`."
+   },
+   {
+    "name": "deliveries_unavailable",
+    "kind": "array",
+    "required": false,
+    "meaning": "Each delivery the completion's export could not read, as `DELIVERY_UNAVAILABLE` with the owner's refusal and its next step. Only with `COMPLETE`, and only when one is."
    }
   ]
  },
@@ -6524,6 +6558,18 @@
     "kind": "object",
     "required": true,
     "meaning": "The default budget a first use's delegation may give, in the same fields."
+   },
+   {
+    "name": "detail",
+    "kind": "string",
+    "required": false,
+    "meaning": "An agent's restatement of the exact standing budget reads that the person's consent is already in force."
+   },
+   {
+    "name": "next_requests",
+    "kind": "object",
+    "required": false,
+    "meaning": "For that restatement, the Host's offered SEC install as `install`, when it has one."
    }
   ]
  },
@@ -8519,7 +8565,7 @@
     "name": "disposition",
     "kind": "string",
     "required": false,
-    "meaning": "What the Host did with the answer: `ADMITTED` (published as a Task), `REUSED_EXACT` (already published), `EVIDENCE_REFRESH_IN_PROGRESS` or a `REFUSED_` code; absent on a correction."
+    "meaning": "What the Host did with the answer: `ADMITTED` (published as a Task), `REUSED_EXACT` (already published), `EVIDENCE_REFRESH_IN_PROGRESS` or a `REFUSED_` code; absent on a correction. A date's review outside an open review road is `REFUSED_REVIEW_NEEDS_ITS_ROAD`, with `failure_code` `evidence_cro.review_needs_its_road` and `next_requests.review` the road's start."
    },
    {
     "name": "detail",
@@ -8561,7 +8607,7 @@
     "name": "failure_code",
     "kind": "string",
     "required": false,
-    "meaning": "Why the answer was returned, as a code: `chief_risk_officer.answer_problems`; on a correction only."
+    "meaning": "Why the answer was returned, as a code: `chief_risk_officer.answer_problems` on a correction, or `evidence_cro.review_needs_its_road` when no open review road holds the date's update."
    },
    {
     "name": "next_action",
@@ -8605,7 +8651,7 @@
     "name": "next_requests",
     "kind": "object",
     "required": true,
-    "meaning": "The request that submits the answer: `submit`, the bundle directory bound and `agent_answer` left to fill. A split Analyst unit offers `submit_part_01` and the remaining parts by number. A carried-forward review offers `task` and `book` instead."
+    "meaning": "The request that submits the answer: `submit`, the bundle directory bound and `agent_answer` left to fill. A split Analyst unit offers `submit_part_01` and the remaining parts by number. A carried-forward review offers `task` and `book` instead. A CRO bundle on a date's positions no open review road holds is refused (`evidence_cro.review_needs_its_road`) and offers `review`, the road's start."
    },
    {
     "name": "status",
@@ -8719,6 +8765,12 @@
  },
  "AGENT_ANSWER_SUBMIT": {
   "fields": [
+   {
+    "name": "native_observation",
+    "kind": "object",
+    "required": false,
+    "meaning": "For Claude Code CLI calls, the optional lead usage reading that could not be delivered. It carries its own status and reason."
+   },
    {
     "name": "status",
     "kind": "string",
@@ -9005,7 +9057,7 @@
     "name": "status",
     "kind": "string",
     "required": true,
-    "meaning": "`PUBLISHED` when the update read has a published receipt, else `NO_UPDATE_PUBLICATION`."
+    "meaning": "`AWAITING_PREPARATION` on an unbound workspace read without a Task, `PUBLISHED` when the update has a receipt, or `NO_UPDATE_PUBLICATION` on a bound read with no receipt."
    },
    {
     "name": "inputs",
@@ -9119,7 +9171,7 @@
     "name": "detail",
     "kind": "string",
     "required": false,
-    "meaning": "Why a `DEFERRED` update waits and how it resumes, in words; carried only when deferred."
+    "meaning": "Why a deferred update waits and how it resumes, or how the first preparation sets up data updates on an unbound workspace."
    },
    {
     "name": "next_requests",
@@ -10325,7 +10377,7 @@
     "name": "next_requests",
     "kind": "object",
     "required": false,
-    "meaning": "With a publication held by an open review road, `review` offers only that road's `ROAD_RUN` request. An unheld publication offers `review` and `evidence_preview` for its Evidence state and preparation. For a Task stopped where its plan's rerun resumes it, or deferred, `resume`, that rerun, a deferred one's once `retry_after_at` has passed. After the review is published, the agent's read can offer the date's `committee`, its `committee_report` once the floor has closed, or the open goal's `goal` read when it ends the date's road."
+    "meaning": "With a publication held by an open review road, `review` offers only that road's `ROAD_RUN` request. An unheld publication offers `review`, the review road's start on this update and its strategy (`strategy-book review --update <task> --package <package> --dir <dir>`, a new folder, the agent's one input), `evidence_state` for its Evidence and CRO read, and `evidence_preview` for its preparation. For a Task stopped where its plan's rerun resumes it, or deferred, `resume`, that rerun, a deferred one's once `retry_after_at` has passed. After the review is published, the agent's read can offer the date's `committee`, its `committee_report` once the floor has closed, or the open goal's `goal` read when it ends the date's road."
    },
    {
     "name": "review_standing",
@@ -12010,6 +12062,40 @@
    }
   ]
  },
+ "COMMITTEE_DAILY_ASK": {
+  "fields": [
+   {
+    "name": "status",
+    "kind": "string",
+    "required": true,
+    "meaning": "The answer's status: `COMMITTEE_DAILY`."
+   },
+   {
+    "name": "committee_daily",
+    "kind": "string",
+    "required": true,
+    "meaning": "The unchanged setting: `ON`, `OFF` or `UNANSWERED`."
+   },
+   {
+    "name": "detail",
+    "kind": "string",
+    "required": true,
+    "meaning": "What the current workspace setting means."
+   },
+   {
+    "name": "next_requests",
+    "kind": "object",
+    "required": true,
+    "meaning": "The request that asks the question and the request for the setting, which needs the person's answer."
+   },
+   {
+    "name": "person_questions",
+    "kind": "array",
+    "required": true,
+    "meaning": "The different-language words and the issued ID of the question to ask the person."
+   }
+  ]
+ },
  "COMMITTEE_DAILY_SET": {
   "fields": [
    {
@@ -12040,7 +12126,7 @@
     "name": "next_requests",
     "kind": "object",
     "required": true,
-    "meaning": "The request that turns the setting the other way, as `set`; only a person's relayed answer sends it. An open first-use goal whose review road ended in `REVIEW_PUBLISHED` offers its `goal` read, which writes the completion to fill."
+    "meaning": "The `ask` request gets a fresh question for a change. The `set` request turns the setting the other way and needs the person's relayed answer. An open first-use goal whose review road ended in `REVIEW_PUBLISHED` offers its `goal` read, which writes the completion to fill."
    },
    {
     "name": "attributed_goal_id",
@@ -12182,7 +12268,7 @@
     "name": "next_action",
     "kind": "string",
     "required": false,
-    "meaning": "The next action its checkpoint names (for the evidence review, `DISPATCH_ANALYSTS`, `READ_EACH_BUNDLE_HERE`, `DISPATCH_CRO` or `CONVENE_THE_COMMITTEE`), the same as `checkpoint.next_action`. An ended road gives its recorded next action here, including a Goal completion when it offers one."
+    "meaning": "The next action its checkpoint names (for the evidence review, `DISPATCH_ANALYSTS`, `READ_EACH_BUNDLE_HERE`, `DISPATCH_CRO` or `CONVENE_THE_COMMITTEE`), the same as `checkpoint.next_action`. An ended road gives its recorded next action here, including a Goal completion when it offers one. When a running road has no owner step, the CLI fills `READ_ITS_STATUS_AND_WAIT_AGAIN` and prints the command that continues the road."
    },
    {
     "name": "detail",

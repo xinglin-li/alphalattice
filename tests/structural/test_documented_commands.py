@@ -461,7 +461,7 @@ def test_a_command_a_text_names_is_one_the_cli_has(
     text.write_text(
         "Run `schema show STATUS`, `study controls` and `request --from x`; not "
         "`capabilities --operation STATUS`, `study frobnicate` or `study show --sectoin run`. "
-        "Prose such as `uv sync --locked` is no command.\n",
+        "Prose such as `uv sync --locked` or an outside tool's `uv --version` is no command.\n",
         encoding="utf-8",
     )
     guide = tmp_path / "AGENTS.md"  # a guide: a retired command or name, beside outside ones
@@ -519,25 +519,53 @@ def test_every_documented_command_line_parses(
     """Every documented invocation parses through the CLI command grammar."""
     repository = SCRIPT.parents[1]
     guide = (repository / "AGENTS.md").read_text(encoding="utf-8")
+    references = [
+        repository / layer / "skills/alphalattice-research/references" / name
+        for layer in (".agents", ".claude")
+        for name in ("committee.md", "intents.md")
+    ]
+    for path in [repository / "CLAUDE.md", repository / "docs/public-source/cli.md", *references]:
+        words = " ".join(path.read_text(encoding="utf-8").lower().split())
+        assert "relay only the person's words that answer that question" in words, path
+        assert (
+            "if the person has not answered that question, leave it open and ask it again" in words
+        ), path
+    assert "Relay only the person's words that answer that question." in guide
+    assert "leave it open and ask it again." in guide
+    for path in (references[0], references[2], repository / "docs/public-source/cli.md"):
+        assert "`alphalattice committee ask-daily`" in path.read_text(encoding="utf-8"), path
     handoff = (
         repository / ".agents/skills/alphalattice-research/references/specialist-handoff.md"
+    ).read_text(encoding="utf-8")
+    claude_handoff = (
+        repository / ".claude/skills/alphalattice-research/references/specialist-handoff.md"
     ).read_text(encoding="utf-8")
     catalog = json.loads(
         (repository / "config/registries/messages.json").read_text(encoding="utf-8")
     )
     route = catalog["entries"]["native_setup.specialist_route"]["words"]
     assert "{command}" in route["en"] and "{command}" in route["zh-CN"]
-    assert "新会话" in route["zh-CN"]
-    for text in (guide, handoff, route["en"]):
-        assert "if the tool lists the role" in text.lower()
-        assert "if the tool does not list the role" in text.lower()
-        assert "open a fresh session" in text.lower()
-        assert "general subagent" not in text.lower()
+    chinese = route["zh-CN"]
+    assert "`spawn_agent` 的 `agent_type`" in chinese
+    assert "`Agent` 的 `subagent_type`" in chinese
+    assert "只有调用拒绝该角色" in chinese
+    assert "子代理工具自己的角色列表里没有该角色" in chinese
+    assert "`ALL_TOOLS` 只列出 exec 工具" in chinese
+    assert "新会话" in chinese and "如果工具列出了该角色" not in chinese
+    for text in (guide, handoff, claude_handoff, route["en"]):
+        words = " ".join(text.split()).lower()
+        assert "`agent_type` to codex `spawn_agent`" in words
+        assert "`subagent_type` to claude code `agent`" in words
+        assert "a role is absent only if the call refuses it" in words
+        assert "the subagent tool's own role list omits it" in words
+        assert "`all_tools` lists exec tools only" in words
+        assert "if the tool lists the role" not in words
+        assert "if the tool does not list the role" not in words
+        assert "open a fresh session" in words
+        assert "general subagent" not in words
     codex_start = 'On Codex, pass `fork_turns="none"` to `spawn_agent`.'
     assert codex_start in guide and codex_start in handoff
-    assert (
-        repository / ".claude/skills/alphalattice-research/references/specialist-handoff.md"
-    ).read_text(encoding="utf-8") == handoff
+    assert claude_handoff == handoff
     analyst = (
         repository / ".agents/skills/alphalattice-research/references/evidence-analysis-handoff.md"
     ).read_text(encoding="utf-8")
@@ -561,7 +589,7 @@ def test_every_documented_command_line_parses(
     assert "For the next completion, call `wait_agent` once" in handoff
     assert "`timeout_ms: 3600000` (use the advertised maximum if lower)" in handoff
     assert "Never call `list_agents` between waits." in handoff
-    assert "if it is not listed, open a fresh session" in operating.lower()
+    assert "if the role is absent, open a fresh session" in operating.lower()
     assert "`wait_task`" in operating and "`deadline_seconds` to 540" in operating
     assert '`chars: ""` and `yield_time_ms: 300000`' in operating
     assert "workspace-local binding" in operating and "local_client.workspace_unbound" in operating
@@ -683,6 +711,7 @@ def test_every_documented_command_line_parses(
             "reason": "Documentation example",
             "sentence": "Prepare the research workspace",
             "date": "2026-10-12",
+            "verdict": "success",
             "hash": "1" * 64,
             "ROLE": "ALPHA",
             "alpha-kind": "alpha.model-development",
@@ -705,9 +734,19 @@ def test_every_documented_command_line_parses(
         "featurePlan": "1" * 64,
         "inputBinding": "1" * 64,
     }
+    first_use_commands = {
+        'alphalattice --workspace "<workspace>" session bind',
+        'alphalattice --workspace "<workspace>" experience record --reviews "goal:<goal-id>" '
+        '--verdict "<verdict>" --file "<workspace>/output/<session>/experience.json"',
+    }
+    lead_skills = {root / "SKILL.md" for root in roots if root.name == "alphalattice-research"}
     commands, covered = ([], set())
     for path in paths:
         text = path.read_text(encoding="utf-8")
+        if path in lead_skills:
+            first_use = text.partition("\n## First-use binding and close\n")[2]
+            documented = {command for _, command in examples(first_use.partition("\n## ")[0])}
+            assert first_use_commands <= documented, (path, first_use_commands - documented)
         if path.name in {"AGENTS.md", "operating.md", "SKILL.md"}:
             assert re.search(r"run_in_terminal.*terminal_routes.*Only without", text, re.S), path
         # Every OS's command: `uv run python` for the checkout, `bin/python` beside `Scripts`.

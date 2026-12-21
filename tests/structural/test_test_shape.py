@@ -456,6 +456,46 @@ def test_a_changed_case_table_is_judged_in_each_test_that_imports_it() -> None:
         assert [line.split(": ")[0] for line in found] == refused
 
 
+@pytest.mark.proves("testing.antipattern_rules_hold_the_product_tree")
+@pytest.mark.parametrize("mutation", [None, "edited", "added", "unproved"])
+def test_source_allowance_follows_only_a_measured_callable_move(tmp_path, mutation):
+    git = ["git", "-c", "user.name=test", "-c", "user.email=test@example.test", "-C", str(tmp_path)]
+    old, new = "src/old.py", "src/new.py"
+    body = "import subprocess\n\ndef launch():\n    subprocess.run(command)\n"
+    old_path = tmp_path / old
+    old_path.parent.mkdir()
+    old_path.write_text(body, "utf-8")
+    ledger = shape.ANTIPATTERN_BASELINE
+    ledger_path = tmp_path / ledger
+    ledger_path.parent.mkdir(parents=True)
+    ledger_path.write_text(json.dumps({"counts": {f"{old}::call-without-timeout": 1}}), "utf-8")
+    spawn.run([*git, "init", "-q"], check=True, timeout=30)
+    spawn.run([*git, "add", "-A"], check=True, timeout=30)
+    spawn.run([*git, "commit", "-qm", "existing finding"], check=True, timeout=30)
+
+    old_path.write_text(body if mutation == "unproved" else "pass\n", "utf-8")
+    landing = body.replace("(command)", "(arguments)") if mutation == "edited" else body
+    if mutation == "added":
+        landing += "subprocess.run(extra)\n"
+    (tmp_path / new).write_text(landing, "utf-8")
+    count = 2 if mutation == "added" else 1
+    baseline = {f"{new}::call-without-timeout": count}
+    ledger_path.write_text(json.dumps({"counts": baseline}), "utf-8")
+    spawn.run([*git, "add", "-A"], check=True, timeout=30)
+    rules = (shape.ROOT / shape.ANTIPATTERN_SEMGREP).read_text("utf-8")
+    measured = shape._semgrep_findings({new: landing}, rules)
+    assert sum(finding[:2] == (new, "call-without-timeout") for finding in measured) == count
+
+    found = shape._semgrep_allowance([ledger], ":", ("HEAD",), baseline, rules, measured, tmp_path)
+    if mutation:
+        allowed = 1 if mutation == "added" else 0
+        assert found == [
+            f"{new}::call-without-timeout: anti-pattern findings grow {allowed} -> {count}"
+        ]
+    else:
+        assert found == []
+
+
 @pytest.mark.large
 @pytest.mark.proves("testing.antipattern_rules_hold_the_product_tree")
 def test_nightly_antipattern_rules_hold_the_product_tree() -> None:

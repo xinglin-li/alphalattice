@@ -22,10 +22,63 @@ from tests.structural.isolation_support import check_support_roots
 
 TEST_SCOPE = "whole-tree"  # tests/conftest.py runs these guards around every test
 PROBE = "tests/unit/test_probe.py::test_case"
+
+
+ROOT = "ALPHALATTICE_CACHE_ROOT"
+
+
+def _module_fixture(setup, serves, teardown):
+    """A module fixture's life around the running probe: its setup, the tests it serves, then, at
+    its scope's end, its finalizers, its own teardown and the post-finalizer; that one's failure."""
+    finalizers = []
+    fixture = SimpleNamespace(scope="module", argname="wide", addfinalizer=finalizers.append)
+    run = conftest.pytest_fixture_setup(fixture, SimpleNamespace(node=SimpleNamespace(nodeid="")))
+    next(run)
+    setup()
+    with pytest.raises(StopIteration):
+        run.send(None)
+    serves()
+    for finalizer in reversed(finalizers):
+        finalizer()
+    teardown()
+    try:
+        conftest.pytest_fixture_post_finalizer(fixture, None)
+    except AssertionError as error:
+        return str(error)
+    return ""
+
+
+def _wider(place):
+    """A module fixture's setup and teardown change a product root, never the running test's
+    change; one whose teardown leaves a root changed, its setup's or its own, is named."""
+    own = os.environ[ROOT]  # the run's own, set before any test
+    wide, back = (lambda: os.environ.__setitem__(ROOT, str(place / "wide"))), lambda: None
+    restore = lambda: os.environ.__setitem__(ROOT, own)
+    named = "tests.fixture_state_leaked: fixture wide left ['ALPHALATTICE_CACHE_ROOT']"
+    assert _module_fixture(wide, back, restore) == ""
+    assert _module_fixture(wide, back, back).startswith(named)  # and put back
+    assert _module_fixture(back, back, wide).startswith(named)  # its teardown's own root
+    assert os.environ[ROOT] == own
+
+
+def _hidden(place):
+    """A root the test leaves changed stays its leak when a wider fixture's teardown restores it."""
+    own = os.environ[ROOT]
+    test = lambda: os.environ.__setitem__(ROOT, str(place / "test"))
+    wide = lambda: os.environ.__setitem__(ROOT, str(place / "wide"))
+    assert _module_fixture(wide, test, lambda: os.environ.__setitem__(ROOT, own)) == ""
+
+
 LEAKS = {  # what a test body does to the interpreter, and what its teardown then names
     "clean": (lambda _place: None, ""),
+    "wider-fixture-root": (_wider, ""),
+    "wider-fixture-restores-a-test-leak": (_hidden, "left the environment changed " + ROOT),
     "path-gained": (lambda place: site.addsitedir(str(place)), "left sys.path gained"),
     "cwd-moved": (os.chdir, "left the working directory moved from"),
+    "product-root-changed": (
+        lambda place: os.environ.__setitem__("ALPHALATTICE_CACHE_ROOT", str(place / "leaked")),
+        "left the environment changed ALPHALATTICE_CACHE_ROOT",
+    ),
 }
 OUTSIDE = Path(sys.executable).parent  # a folder no run owns, never written or read here
 ROOTS = {  # the named variable, the platform default's base, the resolved root; refused?
@@ -77,19 +130,23 @@ def _hooks(body):
         nodeid=PROBE,
         config=SimpleNamespace(_tmp_path_factory=factory),
     )
-    setup = conftest.pytest_runtest_setup(item)
-    next(setup)
-    with pytest.raises(StopIteration):
-        next(setup)
-    body()
-    teardown = conftest.pytest_runtest_teardown(item, None)
-    next(teardown)
+    conftest._RUNNING.append(item)  # the probe is the running test until its teardown ends
     try:
+        setup = conftest.pytest_runtest_setup(item)
+        next(setup)
+        with pytest.raises(StopIteration):
+            next(setup)
+        body()
+        teardown = conftest.pytest_runtest_teardown(item, None)
         next(teardown)
-    except AssertionError as error:
-        return str(error)
-    except StopIteration:
-        return ""
+        try:
+            next(teardown)
+        except AssertionError as error:
+            return str(error)
+        except StopIteration:
+            return ""
+    finally:
+        conftest._RUNNING.pop()
     raise AssertionError("the teardown wrapper yielded twice")
 
 
@@ -141,7 +198,17 @@ def test_a_test_that_leaves_history_recording_fails_at_its_own_teardown(tmp_path
 @pytest.mark.proves("testing.a_test_leaking_its_interpreter_or_a_person_root_fails_by_name")
 @pytest.mark.parametrize(
     "case",
-    [*LEAKS, *ROOTS, *STORES, *ENTRIES, *SUPPORT_ROOTS, *HOMES, "started-process", "cache-root"],
+    [
+        *LEAKS,
+        *ROOTS,
+        *STORES,
+        *ENTRIES,
+        *SUPPORT_ROOTS,
+        *HOMES,
+        "started-process",
+        "cache-root",
+        "own-root-patch",
+    ],
     ids=str,
 )
 def test_a_test_that_leaks_its_interpreter_or_reaches_a_person_root_fails_by_name(
@@ -179,6 +246,11 @@ assert store == Path(sys.argv[2]).resolve(), "child resolved a different model s
         )
         assert redirected.returncode == 1 and "child resolved a different home" in redirected.stderr
         return
+    if case == "own-root-patch":  # a test's own patch unwinds first, back to its machine's root
+        machine = Path(os.environ[history.DATA_ROOT_ENV])
+        assert machine.parent == environment.DATA_ROOT  # the root fixture's, already set
+        monkeypatch.setenv(history.DATA_ROOT_ENV, str(tmp_path / "own"))
+        return  # the teardown guard fails this test if its patch unwinds after the machine's
     if case == "cache-root":  # the user's cache: the session's own, never the person's (1207-L-12)
         from alphalattice.kernel.config import port
 
@@ -197,8 +269,7 @@ assert store == Path(sys.argv[2]).resolve(), "child resolved a different model s
         from alphalattice.interface.local_application import native_usage
 
         host, variable = HOMES[case]
-        if host == native_usage.HOST_CLAUDE_CODE:
-            request.getfixturevalue("native_host_services")
+        request.getfixturevalue("native_host_services")
         assert environment._owned(Path(os.environ[variable]), environment.OWNED_ROOTS)
         assert native_usage.session_root in environment.GUARDED.values()
         assert native_usage.session_root(host, home=str(tmp_path)).parent == tmp_path
@@ -212,29 +283,31 @@ assert store == Path(sys.argv[2]).resolve(), "child resolved a different model s
 
         package, root, named = SUPPORT_ROOTS[case]
         module = _support if package == "_support" else importlib.import_module(f"tests.{package}")
-        check_support_roots(module, root, named, tmp_path, monkeypatch)
+        with monkeypatch.context() as patch:
+            check_support_roots(module, root, named, tmp_path, patch)
         return
     if case in ENTRIES:
         from tests.researcher_methodology_surface import real_workspace
 
         entry, named = ENTRIES[case]
-        for _module, _resolver, variable, _home in environment.PERSON_RESOLVERS:
-            if named:
-                monkeypatch.setenv(variable, str(tmp_path / variable))
-            else:
-                monkeypatch.delenv(variable, raising=False)
+        with monkeypatch.context() as patch:
+            for _module, _resolver, variable, _home in environment.PERSON_RESOLVERS:
+                if named:
+                    patch.setenv(variable, str(tmp_path / variable))
+                else:
+                    patch.delenv(variable, raising=False)
 
-        def reached() -> None:  # the helper's first work after its roots are judged
-            raise LookupError("reached its work")
+            def reached() -> None:  # the helper's first work after its roots are judged
+                raise LookupError("reached its work")
 
-        monkeypatch.setattr(real_workspace.FeatureCatalog, "load", reached)
-        expected = (
-            (LookupError, "^reached its work$")
-            if named
-            else (RuntimeError, rf"^tests\.person_root_unnamed: {entry} would open ")
-        )
-        with pytest.raises(expected[0], match=expected[1]):
-            getattr(real_workspace, entry)(**({"root": tmp_path} if "build" in entry else {}))
+            patch.setattr(real_workspace.FeatureCatalog, "load", reached)
+            expected = (
+                (LookupError, "^reached its work$")
+                if named
+                else (RuntimeError, rf"^tests\.person_root_unnamed: {entry} would open ")
+            )
+            with pytest.raises(expected[0], match=expected[1]):
+                getattr(real_workspace, entry)(**({"root": tmp_path} if "build" in entry else {}))
         return
     if case in LEAKS:
         leak, named = LEAKS[case]

@@ -31,6 +31,7 @@ from uuid import UUID
 from pydantic import ConfigDict, create_model, model_validator
 
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
+from alphalattice.interface.local_application.cli_contract import join, shell
 from alphalattice.interface.local_application.portfolio_export import PortfolioExportManifest
 from alphalattice.interface.local_application.portfolio_research_fields import field_contract
 from alphalattice.interface.local_application.questions import (
@@ -86,6 +87,11 @@ class LocalApplicationError(ValueError):
     """Stable refusal for a Local Application Service boundary failure."""
 
     allowed: list[str] | None = None  # the fields its operation takes
+
+    def __init__(self, code: str, *, request_field: str | None = None) -> None:
+        """Keep a single-field refusal's location when the document validates as a whole."""
+        super().__init__(code)
+        self.request_field = request_field
 
 
 _REQUEST_OPERATIONS = frozenset(get_args(PortfolioResearchOperation.__value__))
@@ -594,9 +600,13 @@ class PortfolioResearchOperationRequest:
             try:
                 parsed = datetime.fromisoformat(str(self.experience_known_at))
             except ValueError as error:
-                raise LocalApplicationError("experience.known_at_invalid") from error
-            if parsed.tzinfo is None or parsed.utcoffset() is None:
-                raise LocalApplicationError("experience.known_at_invalid")
+                raise LocalApplicationError(
+                    "experience.known_at_invalid", request_field="experience_known_at"
+                ) from error
+            if parsed.utcoffset() is None:
+                raise LocalApplicationError(
+                    "experience.known_at_invalid", request_field="experience_known_at"
+                )
         if self.experience_query is not None and (
             type(self.experience_query) is not str
             or not 1 <= len(self.experience_query) <= 512
@@ -1498,7 +1508,18 @@ class LocalPortfolioResearchService:
             execution_mode=spec.execution_mode,
             controls=tuple(report.control_receipt.selected),
             # The product's own command, the spec saved from `spec_document` (OP2).
-            command="alphalattice --workspace <dir> strategy-book run --file <spec.json>",
+            command=join(
+                [
+                    "alphalattice",
+                    "--workspace",
+                    "<dir>",
+                    "strategy-book",
+                    "run",
+                    "--file",
+                    "<spec.json>",
+                ],
+                shell(),
+            ),
             spec_document=_spec_document(spec),
         )
 

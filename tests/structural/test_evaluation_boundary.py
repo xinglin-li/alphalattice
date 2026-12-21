@@ -9,6 +9,7 @@ import pytest
 from devtools.architecture.structural import discover_python_modules, evaluation_imports
 
 ROOT = Path(__file__).resolve().parents[2]
+DIGEST_MODULE = "alphalattice.control.observation_runtime.question_digest"
 ENTRY_MODULE, ENTRY_NAME = tomllib.loads((ROOT / "pyproject.toml").read_text("utf-8"))["project"][
     "scripts"
 ]["alphalattice"].split(":")
@@ -35,11 +36,24 @@ def test_evaluation_imports_no_product_or_private_implementation(tmp_path):
     [
         ("import json\nimport yaml\nfrom .forms import Scenario\n", False),
         ("from inspect_ai import Task\nfrom inspect_ai.util import subprocess\n", False),
+        ("from claude_agent_sdk import ClaudeAgentOptions, query\n", False),
         (f"from {ENTRY_MODULE} import {ENTRY_NAME}\n", False),
         (f"from {ENTRY_MODULE} import private_helper\n", True),
         (f"import {ENTRY_MODULE}\n", True),
         ("from alphalattice.kernel.files import replace_with_retry\n", False),
         ("from alphalattice.kernel.identity import seal_bytes\n", True),
+        ("from alphalattice.kernel.identity import change_xxh3_128_hex\n", False),
+        ("from alphalattice.capabilities.domain_contracts import spawn\n", False),
+        ("from alphalattice.capabilities.domain_contracts import runtime_resources\n", True),
+        (
+            f"from {DIGEST_MODULE} import cause_totals\n",
+            False,
+        ),
+        (
+            f"from {DIGEST_MODULE} import project_question\n",
+            True,
+        ),
+        (f"from {DIGEST_MODULE} import *\n", True),
         ("import alphalattice.control.product_host\n", True),
         ("from private_dataset import runner\n", True),
         ("from ..architecture import identity_closures\n", True),
@@ -48,11 +62,18 @@ def test_evaluation_imports_no_product_or_private_implementation(tmp_path):
     ids=[
         "forms-and-yaml",
         "inspect-ai",
+        "claude-agent-sdk",
         "cli-entry",
         "entry-module-helper",
         "entry-module-whole",
         "kernel-files-owner",
         "other-kernel-port",
+        "the-change-digest-door",
+        "process-tree-owner",
+        "other-domain-contract",
+        "digest-pure-summary",
+        "digest-private-projection",
+        "digest-wildcard",
         "product-package",
         "private-dataset",
         "outside-package",

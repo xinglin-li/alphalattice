@@ -118,6 +118,7 @@ from alphalattice.foundation.feature_engine.storage.repositories import (
 from alphalattice.foundation.market_data_ops.runtime.universe_maintenance import (
     CurrentUniverseMaintenance,
     current_universe_maintenance_id,
+    fetches_locally,
 )
 from alphalattice.foundation.market_data_ops.runtime.universe_onboarding import (
     CurrentUniverseOnboardingStatus,
@@ -158,7 +159,9 @@ them, never the whole manifest, so a publication of fields it does not read leav
 DATA_UPDATE_TASK_KIND = "workspace_data_update"
 _STAGES = ("validate_update_request", "maintain_data_feature", "publish_update_receipt")
 # One cycle advances one network chunk of listings: its preflight, capacity walk, cancel check
-# and engine checkpoint are paid per chunk, whose listings commit in one or two batches.
+# and engine checkpoint are paid per chunk, whose listings commit in one or two batches. A
+# provider that fetches locally advances its whole set in one cycle, which its runner applies
+# as one transaction where the memory meter admits it, else one chunk (universe_maintenance).
 _MAINTENANCE_CYCLE_LISTINGS = CurrentUniverseMaintenance.chunk_size
 type _CarriedInputs = BoundedMemo[tuple[Path, object, bool], InputStatus]
 _CARRIED_INPUTS: ContextVar[_CarriedInputs | None] = ContextVar(
@@ -1945,13 +1948,13 @@ class WorkspaceDataUpdateApplication:
         ):
             supplemented = self._supplemented(plan)
             if supplemented is not None:
-                task = self.resume_stopped(*supplemented)
-                return CommandAdmission(task_id=task.task_id, lifecycle=task.lifecycle.value)
+                return CommandAdmission.reopened(
+                    supplemented[0], self.resume_stopped(*supplemented)
+                )
         if plan.change is not None and existing is None:
             raise ValueError("workspace_data_update.human_confirmation_required")
         if existing is not None:
-            existing = self.resume_stopped(existing, plan)
-            return CommandAdmission(task_id=existing.task_id, lifecycle=existing.lifecycle.value)
+            return CommandAdmission.reopened(existing, self.resume_stopped(existing, plan))
         if (
             read_workspace_inputs(
                 self.session.workspace, plan.binding, allow_transition=plan.change is not None
@@ -2548,7 +2551,9 @@ class WorkspaceDataUpdateApplication:
                     outcome = coordinator.run(
                         request,
                         observed_at=self.clock(),
-                        maintenance_work_budget=_MAINTENANCE_CYCLE_LISTINGS,
+                        maintenance_work_budget=None
+                        if fetches_locally(coordinator.provider)
+                        else _MAINTENANCE_CYCLE_LISTINGS,
                     )
                 if outcome.status not in {MaintenanceStatus.COMPLETED, MaintenanceStatus.NOOP}:
                     return StageExecutionResult(

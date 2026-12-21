@@ -32,6 +32,7 @@ from alphalattice.control.workspace_runtime.content_store import (
 from alphalattice.control.workspace_runtime.verified_facts import file_proof_version
 from alphalattice.foundation.data_layer import history
 from alphalattice.foundation.data_layer.arrays import (
+    array_sealed,
     immutable_npz_arrays,
     iter_immutable_npz_arrays,
     npz_bytes,
@@ -749,8 +750,15 @@ class AlphaCurrentArtifactStore(AlphaDevelopmentArtifactStore):
     def _frozen_observation_part(self, content_hash: str) -> dict[str, npt.NDArray[Any]]:
         """Join a block using the exact physical version verified by the array door.
 
-        Retain decoded values in the existing request scope only. A replaced or unsettled
-        file is examined through the door before its values can be joined.
+        Retain decoded values in the existing request scope only, as one entry under the block's
+        content charged for its bytes. An unsettled file's bytes are proved through the door
+        before that entry is read or built. A file whose stamp is reusable is proved once per
+        physical version in the scope: by the array owner's seal for that exact stamp
+        (`array_sealed`, which opens nothing), else by the door's own read, whose bytes a miss of
+        the content entry then decodes. The version keeps only a zero-byte mark that it was
+        proved, never the arrays, so one unchanged block decodes once in its scope however its
+        stamp settles; a replaced file is proved through the door again; and an evicted or
+        unadmitted decode is made again through the door within the request's byte bound.
         """
         category = "frozen-observation-arrays"
         path = self._packed_source_path(category, content_hash)
@@ -768,18 +776,22 @@ class AlphaCurrentArtifactStore(AlphaDevelopmentArtifactStore):
             )
             return dict(kept)
 
+        proved: list[bytes | memoryview] = []
+
+        def prove() -> bool:
+            if not (self._packed_is_door(category) and array_sealed(path, observed[1])):
+                proved.append(self._frozen_payload(category, content_hash))
+                if file_proof_version(path) != observed:  # the bytes proved are another version's
+                    raise self._packed_readback_error("alpha_research.frozen_input_content_invalid")
+            return True
+
+        verified_request_value((*key, str(path), observed[1]), prove, nbytes=0, _request_only=True)
+
         def decode() -> _Decoded:
-            payload = self._frozen_payload(category, content_hash)
-            if file_proof_version(path) != observed:
-                raise self._packed_readback_error("alpha_research.frozen_input_content_invalid")
+            payload = proved[0] if proved else self._frozen_payload(category, content_hash)
             return self._decoded_observation_part(content_hash, payload)
 
-        kept = verified_request_value(
-            (*key, str(path), observed[1]),
-            decode,
-            nbytes=_decoded_bytes,
-            _request_only=True,
-        )
+        kept = verified_request_value(key, decode, nbytes=_decoded_bytes, _request_only=True)
         if file_proof_version(path) != observed:
             raise self._packed_readback_error("alpha_research.frozen_input_content_invalid")
         return dict(kept)

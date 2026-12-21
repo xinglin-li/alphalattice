@@ -395,10 +395,10 @@ def test_the_host_runs_two_studies_at_once_within_the_budget(
         monkeypatch.setattr(application_session, "resident_memory_pressure", lambda: False)
         reading = {"private_bytes": held, "kinds": {}, "unlabelled": [], "unread": []}
         monkeypatch.setattr(application_session, "memory_reading", lambda: reading)
-        # These Tasks are studies to the Host's hooks (`study`), so they reserve a study's bytes;
-        # not raising keeps the case runnable on a source without reservations.
+        # These Tasks are studies to the Host's hooks (`study`), so each reserves a study's bytes.
         reserved = {_Study.command_kind: 2 * 1024**3}
-        monkeypatch.setattr(application_session, "TREE_RESERVATIONS", reserved, raising=False)
+        reserve = reserved.get
+        monkeypatch.setattr(application_session, "tree_reservation", lambda k, _c: reserve(k, 0))
         monkeypatch.setattr(
             application_session.spawn,
             "tree_memory",

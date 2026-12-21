@@ -11,8 +11,9 @@ form that turns columnar data into Python rows, a single-record read credited by
 staged files are read as staged, in one Git read for all; a file's findings above its baseline are
 refused, each by line with its repair. A baseline holds the cases that existed when its rules came
 in: it only falls,
-a change that raises it above its base (HEAD for a commit, the merge base with --base otherwise) is
-refused, and ``--update`` lowers it. When a classifier changes, the new classifier measures
+a change that raises it above its base (the merge base with --base, for a commit as outside one,
+so a commit restoring the target's own form is judged against the target) is refused, and
+``--update`` lowers it. When a classifier changes, the new classifier measures
 both trees so it can recognize existing findings without admitting new ones. A byte-identical
 move keeps its old path's counts; the commit
 that moves a counted file carries them to its new path with ``--update``. A file the public
@@ -48,7 +49,16 @@ from devtools.architecture import (  # noqa: E402
     type_ignores,
     waits,
 )
-from devtools.architecture.git_inputs import read_blobs, staged_changes, staged_moves  # noqa: E402
+from devtools.architecture.git_inputs import (  # noqa: E402
+    CallableMove,
+    callable_move_refs,
+    callable_move_texts,
+    callable_moves,
+    carry_callable_findings,
+    read_blobs,
+    staged_changes,
+    staged_moves,
+)
 
 
 @dataclass(frozen=True)
@@ -180,6 +190,7 @@ def risen_rows(
     before: str | None,
     sections: dict[str, tuple[tuple[str, ...], bool]],
     measured: Counter | None = None,
+    moves: tuple[CallableMove, ...] = (),
 ) -> list:
     """Each row of ``now`` weighed above ``before``'s, a new one included, as (section, key, now,
     before); none when either holds no such baseline (a tree before its first commit). A row
@@ -187,15 +198,19 @@ def risen_rows(
     if now is None or before is None:
         return []
 
-    def counts(text: str) -> Counter:
+    relocated = {(old.path, old.scope): new.path for old, new in moves}
+
+    def counts(text: str, *, base: bool = False) -> Counter:
         held: Counter = Counter()
         for section, (fields, counted) in sections.items():
             for row in json.loads(text).get(section, []):
                 weight = row.get("count", 1) if counted else 1
+                if base and fields[:2] == ("path", "scope"):
+                    row = {**row, "path": relocated.get((row["path"], row["scope"]), row["path"])}
                 held[(section, " | ".join(str(row[f]) for f in fields))] += weight
         return held
 
-    later, earlier = counts(now), counts(before)
+    later, earlier = counts(now), counts(before, base=True)
     for key, weight in (measured or Counter()).items():
         earlier[key] = max(earlier[key], weight)
     return [(*key, n, earlier[key]) for key, n in sorted(later.items()) if n > earlier[key]]
@@ -330,15 +345,11 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--base",
         default="HEAD",
-        help="outside a commit, a change may not raise the baseline "
-        "above its merge base with this revision's",
+        help="a change may not raise the baseline above its merge base with this revision's",
     )
     args = parser.parse_args(argv)
-    if args.staged:
-        base, pairs = "HEAD", staged_changes(ROOT, timeout=60)
-    else:
-        base = _git("merge-base", args.base, "HEAD").strip()
-        pairs = staged_changes(ROOT, base=base, tree="HEAD", timeout=60)
+    base = _git("merge-base", args.base, "HEAD").strip()
+    pairs = staged_changes(ROOT, base=base, tree=None if args.staged else "HEAD", timeout=60)
     changed = {path for _, path in pairs}
     recount = {ratchet for ratchet in RATCHETS if ratchet.classifier in changed}
     all_paths = _git("ls-files", "-z").split("\0") if recount or not args.staged else []
@@ -359,11 +370,28 @@ def main(argv: list[str] | None = None) -> int:
     specs += [f"{base}:{p}" for paths in old_scanned.values() for p in paths]
     if args.staged:  # one read for both baselines, here and at the base, and every staged file
         specs += [":" + name for name in [*sides, *ROW_SIDES]] + [":" + p for p in sources]
+    before_refs, after_refs = (
+        callable_move_refs(pairs, base, ":" if args.staged else "HEAD:")
+        if changed.intersection((*sides, *ROW_SIDES))
+        else ({}, {})
+    )
+    specs.extend(before_refs)
+    specs.extend(after_refs)
     blobs = read_blobs(specs, ROOT, timeout=60)
     if args.staged:
         texts = {path: blobs[":" + path] for path in sources if ":" + path in blobs}
     else:
         texts = {path: (ROOT / path).read_text(encoding="utf-8-sig") for path in sources}
+    before_sources: dict[str, str] = {}
+    moved_callables: tuple[CallableMove, ...] = ()
+    if before_refs or after_refs:
+        before_sources, after_sources = callable_move_texts(before_refs, after_refs, blobs)
+        moved_callables = callable_moves(before_sources, after_sources)
+    moved_paths = set(moves.values()) | moves.keys()
+    counted_callables = tuple(
+        pair for pair in moved_callables if not any(site.path in moved_paths for site in pair)
+    )
+    callable_origins = {old.path for old, _ in counted_callables}
     passed = True
     for ratchet in RATCHETS:
         rows = [
@@ -403,6 +431,19 @@ def main(argv: list[str] | None = None) -> int:
                     for row in ratchet.findings(p, blobs[f"{base}:{p}"])
                 )
             )
+        if before is not None and counted_callables:
+            prior = (
+                row
+                for path in sorted(callable_origins)
+                if ratchet.reads(path)
+                for row in ratchet.findings(path, before_sources[path])
+            )
+            before = carry_callable_findings(
+                before,
+                counted_callables,
+                ((row.path, row.rule, row.line) for row in prior),
+                ((row.path, row.rule, row.line) for row in rows),
+            )
         passed &= judge(
             ratchet,
             rows,
@@ -421,7 +462,7 @@ def main(argv: list[str] | None = None) -> int:
         else:
             now = (ROOT / name).read_text(encoding="utf-8") if (ROOT / name).is_file() else None
         before = blobs.get(f"{base}:{name}")
-        risen = risen_rows(now, before, sections)
+        risen = risen_rows(now, before, sections, moves=moved_callables)
         classifier = ROW_CLASSIFIERS.get(public)
         if risen and classifier is not None:  # did the base tree hold each risen row's site?
             named = sorted(
@@ -431,7 +472,7 @@ def main(argv: list[str] | None = None) -> int:
             measured = classifier.measure(
                 {spec.partition(":")[2]: text.encode("utf-8") for spec, text in held_then.items()}
             )
-            risen = risen_rows(now, before, sections, measured)
+            risen = risen_rows(now, before, sections, measured, moved_callables)
         for section, key, n, held in risen:
             print(
                 f"{name}: {section} {key} rose to {n} above its base's {held}; it only falls: "

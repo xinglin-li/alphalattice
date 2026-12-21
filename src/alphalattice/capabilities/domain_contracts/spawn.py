@@ -110,6 +110,27 @@ def tree_memory(kind: str, leased: int | None = None) -> child_process.TreeMemor
     return child_process.TreeMemory(kind, budget, mode)
 
 
+def kept_worker_bytes() -> int:
+    """One kept worker's bytes, as registered beside the Host tree's budget
+    (config/registries/process-budgets.json)."""
+    return _host_worker_admission()[1]
+
+
+def kept_worker_room(held: int) -> int:
+    """How many kept workers fit beside the `held` bytes of the Host's tree: what its registered
+    admission ceiling leaves, at one worker's registered bytes."""
+    ceiling, each = _host_worker_admission()
+    return max(0, ceiling - held) // each
+
+
+def _host_worker_admission() -> tuple[int, int]:
+    host = runtime_json("config/registries/process-budgets.json")["kinds"]["host"]
+    ceiling, each = host.get("worker_admission_bytes"), host.get("kept_worker_bytes")
+    if type(ceiling) is not int or type(each) is not int or ceiling <= 0 or each <= 0:
+        raise ValueError("spawn.tree_memory_budget_invalid: host")
+    return ceiling, each
+
+
 def current_tree(
     kind: str, *, ended: Path | None = None, host_instance: str | None = None
 ) -> AbstractContextManager[None]:
@@ -287,6 +308,12 @@ def sandboxed_token() -> bool:
     return child_process.sandboxed_token()
 
 
+def token_reading() -> dict[str, Any] | None:
+    """This Windows process's own token: restricted, AppContainer and integrity RID
+    (`child_process.token_reading`)."""
+    return child_process.token_reading()
+
+
 def descriptor_name(descriptor: int) -> str:
     """How a detached child names the descriptor it inherited (`inherited`)."""
     return child_process.descriptor_name(descriptor)
@@ -297,9 +324,13 @@ def inherited(name: str, flags: int) -> int:
     return child_process.inherited(name, flags)
 
 
-def stop_tree(pid: int) -> None:
-    """Stop a process and its descendants, children first."""
-    child_process.stop_tree(pid, processes=psutil)
+def stop_tree(
+    pid: int, *, stop_root: Callable[[], object] | None = None, root: psutil.Process | None = None
+) -> None:
+    """Stop a process and its descendants, children first; an owner holding the root's handle
+    passes its stop as ``stop_root`` and reaps the root itself. A caller that proved the root
+    passes its handle as ``root``; one no longer running is refused (`psutil.NoSuchProcess`)."""
+    child_process.stop_tree(pid, processes=psutil, stop_root=stop_root, root=root)
 
 
 def end_served_children(*, deadline: float) -> list[int]:

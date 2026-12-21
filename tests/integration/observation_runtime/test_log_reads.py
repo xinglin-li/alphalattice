@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+import json
 from collections.abc import Iterator
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from uuid import UUID
 
 import pytest
 
@@ -22,6 +25,16 @@ from alphalattice.control.observation_runtime.log_reads import (
     LogObservations,
 )
 from alphalattice.control.observation_runtime.policy import default_observation_policies
+from alphalattice.control.observation_runtime.question_digest import (
+    MAXIMUM_DIGEST_BYTES,
+    MAXIMUM_QUESTION_INPUT_BYTES,
+    ObservedRecovery,
+    QuestionScope,
+    ResultChecks,
+    TerminalResultRef,
+)
+from alphalattice.control.product_host.composition.evidence_road import EVIDENCE_REVIEW
+from alphalattice.control.product_host.composition.roads import RoadLedger
 from alphalattice.control.product_host.composition.workspace_activity import (
     OWN,
     WorkspaceActivity,
@@ -30,6 +43,14 @@ from alphalattice.control.product_host.composition.workspace_activity import (
 )
 from alphalattice.control.workspace_runtime.mutation_gate import WorkspaceMutationGate
 from alphalattice.foundation.data_layer import history
+from alphalattice.foundation.data_layer.log import envelope
+from alphalattice.interface.local_application.cli_contract import (
+    REQUEST_PROVENANCE,
+    RequestProvenance,
+)
+from alphalattice.interface.local_application.portfolio_research import (
+    PortfolioResearchOperationRequest,
+)
 
 TEST_SOURCE = "src/alphalattice/control/observation_runtime/log_reads.py"
 NOW = datetime(2026, 8, 8, 12, tzinfo=UTC)
@@ -169,3 +190,253 @@ def test_a_correlated_read_refuses_two_matches_and_empty_selectors(
         _keep(activity, sequence)
     with pytest.raises(ValueError, match=rf"^observation\.correlation_{code}$"):
         reads.unique_correlated_observation(*selectors)
+
+
+def _operation(activity, request, answer=None) -> str:
+    """Record the spans and returns through the live Host observer."""
+    span = activity.entered(request, caller="INSTALLED_AGENT")
+    assert span is not None
+    if answer is not None:
+        activity.returned(span, answer)
+    log = history.opened_log()
+    assert log is not None
+    rows = log[0].read(
+        "SELECT event_id FROM event WHERE workspace_id=? "
+        "AND json_extract(attrs, '$.operation_ref')=? ORDER BY seq DESC LIMIT 1",
+        (activity.workspace_id, span.operation_ref),
+    )
+    assert len(rows) == 1, activity.observer_state()
+    return str(rows[0][0])
+
+
+@pytest.mark.proves("observation_runtime.history_reads_answer_exactly_or_refuse")
+@pytest.mark.parametrize(
+    ("kind", "outcome", "ceiling"),
+    [
+        pytest.param("FIRST_USE", "COMPLETE", None, id="first-use"),
+        pytest.param("DAILY", "COMPLETE", None, id="daily"),
+        pytest.param("REVIEW", "COMPLETE", None, id="standalone-review"),
+        pytest.param("GOAL", "FAILED", None, id="failed-goal"),
+        pytest.param("DAILY", "COMPLETE", "bytes", id="real-byte-ceiling"),
+    ],
+)
+def test_a_question_digest_reads_its_anchors_and_only_its_confirmed_work(
+    kept, kind, outcome, ceiling
+) -> None:
+    """A closed question includes the Host's own facts, with Daily's exact held Task."""
+    activity, reads = kept
+    workspace = activity.workspace_id
+    question, other, task = (str(UUID(int=i)) for i in (1, 2, 3))
+    session = "shared-session"
+    goal = question if kind in ("FIRST_USE", "GOAL") else str(UUID(int=5))
+    token = REQUEST_PROVENANCE.set(RequestProvenance(vendor="codex", session=session, goal_id=goal))
+    log = history.opened_log()
+    assert log is not None
+    facts = log[0]
+    roads = RoadLedger(workspace, lambda: facts)
+
+    def task_request(operation, identity):
+        return PortfolioResearchOperationRequest(operation, task_id=UUID(identity))
+
+    def road_anchor(kind):
+        return str(
+            facts.read(
+                "SELECT event_id FROM event WHERE workspace_id=? AND subject_id=? AND type=?",
+                (workspace, question, kind),
+            )[0][0]
+        )
+
+    try:
+        if kind == "DAILY":
+            roads.approve(
+                EVIDENCE_REVIEW,
+                {"update_task_id": task},
+                caller="INSTALLED_AGENT",
+                wake=None,
+                requester={"agent_session": session, "goal_id": goal},
+                road_id=question,
+            )
+            start = road_anchor("road.approved")
+            road = roads.read(question)
+            assert road is not None
+            task_ids = (road.inputs["update_task_id"],)
+        else:
+            owner = question if kind == "REVIEW" else task
+            start = _operation(activity, task_request("CANCEL", owner))
+            task_ids = (owner,)
+
+        if kind == "DAILY":
+            # Same Goal and Session in an interleaved sibling review. The update is only an input.
+            same_update = PortfolioResearchOperationRequest(
+                "EVIDENCE_PREPARE",
+                update_task_id=UUID(task),
+            )
+            _operation(
+                activity,
+                same_update,
+                {
+                    "status": "REFUSED",
+                    "failure_code": "task_control.task_not_found",
+                    "task_id": other,
+                },
+            )
+            # Enough unscoped traffic to displace all work if LIMIT runs before scope admission.
+            foreign = envelope(
+                "product.operation",
+                attrs={
+                    "operation": "CANCEL",
+                    "caller": "INSTALLED_AGENT",
+                    "subject": {"goal_id": goal, "task_id": other},
+                },
+                workspace=workspace,
+            )
+            if ceiling is None:
+                for ordinal in range(100, 21_100):
+                    facts.append(
+                        foreign
+                        | {
+                            "event_id": str(UUID(int=ordinal)),
+                            "phase": "started",
+                            "span_id": f"{ordinal:016x}",
+                        }
+                    )
+        revise = kind == "FIRST_USE"
+        recovery_request = (
+            {"operation": "GOAL_REVISE", "goal_id": question}
+            if revise
+            else {"operation": "REPORT", "result_hash": "a" * 64}
+        )
+        action = "REVISE_THE_GOAL" if revise else "READ_REPORT"
+        refusal = _operation(
+            activity,
+            task_request("CANCEL", task_ids[0]),
+            {
+                "status": "REFUSED",
+                "task_id": task_ids[0],
+                "failure_code": "task_control.task_not_found",
+                "next_action": action,
+                "next_requests": {"recovery": recovery_request},
+            },
+        )
+        offer = ()
+        if revise:
+            revision = _operation(
+                activity,
+                PortfolioResearchOperationRequest(
+                    "GOAL_REVISE",
+                    goal_id=UUID(question),
+                    goal_declaration={},
+                    change_reason="Revise the closed question fixture",
+                ),
+            )
+            offer = (ObservedRecovery(refusal, "GOAL_REVISE", ("goal", question), revision),)
+        measured = _operation(
+            activity,
+            task_request("CANCEL", task_ids[0]),
+            {"status": "DONE"},
+        )
+        in_flight = _operation(activity, task_request("CANCEL", task_ids[0]))
+        if ceiling == "bytes":
+            # Exercise the real 8 MiB bound with typed projection rows that fit the log's attrs.
+            large = envelope(
+                "product.operation",
+                attrs={
+                    "operation": "CANCEL",
+                    "caller": "INSTALLED_AGENT",
+                    "subject": {"task_id": task},
+                    "request_fields": ["task_id"] * 360,
+                },
+                workspace=workspace,
+            )
+            for ordinal in range(3_000):
+                facts.append(
+                    large
+                    | {
+                        "event_id": str(UUID(int=ordinal + 30_000)),
+                        "phase": "started",
+                        "span_id": f"{ordinal + 30_000:016x}",
+                    }
+                )
+        if kind == "DAILY":
+            roads.ended(question, "ENDED", {"status": "REVIEW_PUBLISHED"})
+            end = road_anchor("road.ended")
+        else:
+            end = _operation(
+                activity,
+                task_request("CANCEL", task_ids[0]),
+                {"status": outcome},
+            )
+    finally:
+        REQUEST_PROVENANCE.reset(token)
+
+    maximum = 2**63 - 1
+    scope = QuestionScope(
+        kind,
+        question,
+        start,
+        end,
+        outcome,
+        task_ids=task_ids,
+        goal_id=goal,
+        lead_session=session,
+        advice_coverage_complete=True,
+        recovery_offers=offer,
+        result_ref=TerminalResultRef("update" if kind == "DAILY" else "review", "a" * 128),
+        result=ResultChecks(
+            published=outcome == "COMPLETE",
+            cited=maximum,
+            uncited=maximum,
+            unresolved_citations=maximum,
+        ),
+    )
+    encoded = reads.question_digest(scope)
+    digest = json.loads(encoded)
+    assert len(encoded) <= MAXIMUM_DIGEST_BYTES
+    assert digest["question"]["result_ref"]["reference"] == "a" * 128
+    assert digest["question"]["outcome"] == outcome
+    assert digest["result"]["cited"] == digest["result"]["uncited"] == maximum
+    if ceiling:
+        assert digest["coverage"]["limited"] is True
+        assert digest["coverage"]["typed_input_bytes"] >= MAXIMUM_QUESTION_INPUT_BYTES - 8192
+        assert digest["coverage"]["typed_input_bytes"] <= MAXIMUM_QUESTION_INPUT_BYTES
+        assert "calls" not in digest and "causes" not in digest and "repeats" not in digest
+        assert digest["observed_calls"]["host"] >= 2
+        return
+    assert encoded == reads.question_digest(scope)
+    [recovery] = digest["refusals"]["rows"]
+    assert (recovery["code"], recovery["advice"], recovery["evidence"]) == (
+        "task_control.task_not_found",
+        "TAKEN" if revise else "UNOBSERVED",
+        refusal,
+    )
+    assert recovery["action"] == action
+    assert recovery["attempt"] == (offer[0].attempt_id if offer else None)
+    assert recovery["recovery_result"] is None
+    assert digest["calls"]["host"] == (2 if kind == "DAILY" else 3)
+    critical = digest["critical_path"]["rows"]
+    assert any(row.get("evidence") in {measured, refusal} for row in critical)
+    assert sum(row["seconds"] for row in critical) == pytest.approx(digest["wall_seconds"])
+    pending = [row for row in digest["stages"]["rows"] if row.get("state") == "IN_FLIGHT"]
+    if revise:
+        assert {row["key"]: row["evidence"] for row in pending} == {
+            "host:CANCEL": in_flight,
+            "host:GOAL_REVISE": revision,
+        }
+        pending = [row for row in pending if row["key"] == "host:CANCEL"]
+    assert pending == [
+        {
+            "key": "host:CANCEL",
+            "seconds": None,
+            "state": "IN_FLIGHT",
+            "count": 1,
+            "evidence": in_flight,
+        }
+    ]
+    with pytest.raises(ValueError, match=r"^observation\.question_open$"):
+        reads.question_digest(replace(scope, terminal_id=None, outcome="OPEN"))
+    with pytest.raises(ValueError, match=r"^observation\.question_trace_unavailable$"):
+        reads.question_digest(replace(scope, opening_id=None, terminal_id=None))
+    with pytest.raises(ValueError, match=r"^observation\.question_scope_invalid$"):
+        reads.question_digest(replace(scope, question_id=other))
+    with pytest.raises(ValueError, match=r"^observation\.question_scope_invalid$"):
+        reads.question_digest(replace(scope, terminal_id=str(UUID(int=4))))

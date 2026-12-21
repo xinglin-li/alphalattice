@@ -13,6 +13,7 @@ from dataclasses import replace
 from datetime import datetime, timedelta
 from functools import partial
 from types import SimpleNamespace
+from typing import Any
 from urllib.parse import parse_qs, urlencode
 from uuid import UUID, uuid4
 
@@ -241,6 +242,19 @@ def updated(tmp_path, numerical, request):
         context.service.session.stop()
 
 
+def _held_by_a_road(service: Any, task: str, package: str, folder: object) -> None:
+    """Record an open review road on this update, as its start records it, so the road holds it."""
+    from alphalattice.control.product_host.composition.evidence_road import EVIDENCE_REVIEW
+
+    service.session.operations.roads.ledger.approve(
+        EVIDENCE_REVIEW,
+        {"strategy_package_id": package, "bundle_directory": str(folder), "update_task_id": task},
+        caller="HUMAN",
+        wake=None,
+        requester={},
+    )
+
+
 def test_updated_book_uses_exact_source_not_the_default_result(updated, monkeypatch):
     c = updated
     service = c.service
@@ -371,6 +385,8 @@ def test_updated_book_uses_exact_source_not_the_default_result(updated, monkeypa
     entry = c.value.pending_proposal.schedule.entry_session.isoformat()
     assert recovery["subject_context"]["date"] == entry
     reading = service.agent(Request(operation="CRO_REVIEW_DOSSIER", **c.selector))
+    # A review road on the date holds it from here; the review goes on against its exact source.
+    _held_by_a_road(service, task, subject["strategy_package_id"], c.path / "road")
     bundle = service.agent(
         Request(
             **reading["next_requests"]["cro_bundle"],
@@ -493,6 +509,8 @@ def test_updated_book_uses_exact_source_not_the_default_result(updated, monkeypa
     if after["state"] == "AWAITING_ALTERNATIVE_EVIDENCE":
         service.post("/api/evidence-refresh", observed_selector)
         service.drain()
+    observed_task = observed_selector["update_task_id"]
+    _held_by_a_road(service, observed_task, subject["strategy_package_id"], c.path / "observed")
     service.post("/api/cro-review", observed_selector)
     service.drain()
     assert (
@@ -665,6 +683,10 @@ def test_update_review_recovery_revalidates_its_exact_source(
     service = c.service
     service.post("/api/evidence-refresh", c.selector)
     service.drain()
+    # A review road on the date holds it, as its start records it: the CRO's review of the date
+    # is admitted, and recovered, only there.
+    task, package = c.selector["update_task_id"], c.n.checkpoint.package.strategy_id
+    _held_by_a_road(service, task, package, c.path / "road")
     if c.value.publication_hash is None:  # stored before the digest: its sealed review is read
         _read_a_review_sealed_before_the_digest(c)
         return

@@ -83,6 +83,7 @@ from tests.alternative_evidence_desk.review_http_support import (
     _service,
     build_workspace,
 )
+from tests.alternative_evidence_desk.sec_fixture_transport import unit_bounded_sec_read
 from tests.pytest_environment import upgraded
 
 _http = http_body
@@ -1104,7 +1105,8 @@ def test_official_acquisition_reviews_a_wide_book_with_quiet_holdings_at_one_cut
     authority = replace(
         recorded,
         evidence_resources=replace(
-            recorded.evidence_resources, live_source=SecEdgarSource(transport)
+            recorded.evidence_resources,
+            live_source=SecEdgarSource(transport, read_observations=unit_bounded_sec_read),
         ),
         evidence_policy=live_evidence_policy(recorded.evidence_policy),
     )

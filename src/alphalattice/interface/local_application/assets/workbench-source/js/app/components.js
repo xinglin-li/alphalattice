@@ -1784,6 +1784,7 @@ function pctText(s, threshold = null) {
 const CODE_WORDS = {
   'alternative_evidence.scoped_refresh': 'Refresh Evidence',
   'REFUSED_SOURCE_CONSENT_REQUIRED': 'Set the SEC source consent',
+  'REFUSED_REVIEW_NEEDS_ITS_ROAD': 'evidence_cro.review_needs_its_road.label', // an update's review goes only through its road
   'evidence_review.retrieval_environment_not_loaded': 'Retrieval environment not loaded',
   "risk_research.installed_risk_surface_absent": "Installed risk surface not available",
   "risk_research.date_risk_unavailable": "Risk for this date not available",
@@ -1936,6 +1937,7 @@ const CODE_WORDS = {
   ANALYST_READS: "analyst_reads.label.setting",
   ANALYST_READS_SET: "analyst_reads.label.set",
   COMPARE: "Compare installed results",
+  COMMITTEE_DAILY_ASK: "committee.daily.ask.label",
   COMMITTEE_DAILY_SET: "Set the daily committee",
   COMMITTEE_OPEN: "Open the committee",
   COMMITTEE_READ: "Committee floor",
@@ -2038,6 +2040,7 @@ const CODE_WORDS = {
   PORTFOLIO_UPDATE_PLAN: "Portfolio update PLAN",
   PORTFOLIO_UPDATE_READBACK: "Read Portfolio update",
   PORTFOLIO_UPDATE_RUN: "Portfolio update RUN",
+  REFLECTION_READ: "observation.reflection_read",
   RESEARCH_HISTORY: "Research history",
   EXPERIENCE_READ: "experience.label.trials",
   EXPERIENCE_CLASS: "experience.label.class",
@@ -2268,6 +2271,7 @@ const CODE_WORDS = {
   RESEARCH_INPUT_PLAN: 'Input publication PLAN', RESEARCH_INPUT_CONFIRM: 'Input publication confirmed', WORKSPACE_PREPARE_PLAN: 'Preparation PLAN', WORKSPACE_PREPARE_CONFIRM: 'Preparation confirmed', DATA_UPDATE_PLAN: 'Data update PLAN', DATA_UPDATE_RUN: 'Data update RUN',
   CASE_SAVE: 'Research case saved', CANCEL: 'Cancel requested', RECOVER: 'Resume requested', PLAN: 'PLAN', RUN: 'RUN',
   RESEARCH_PREPARATION: 'Research preparation', DEVELOPMENT_REPLAY: 'Development replay', DISCOVERY_ONLY_SELECTED_OPERATIONS_REVALIDATE: 'Discovery only · selected operations re-validate',
+  AWAITING_PREPARATION: 'No maintained data yet',
   INITIALIZATION_REQUIRED: 'initialization required', FEATURE_BUILDING: 'Features being built', RESEARCH_READY: 'research-ready', MANIFEST_UPDATE_PENDING: 'membership transition pending', ONBOARDING_IN_PROGRESS: 'onboarding in progress',
   SOURCE_VERIFICATION_BLOCKED: 'source verification blocked', SOURCE_CHECK_REQUIRED: 'source check required', LOCAL_DATA_PRESENT: 'local data present · no research input',
   // a recorded fold's metrics: the words the Alpha tables use
@@ -2359,7 +2363,7 @@ const CODE_LINES = {
     'research_workspace.manifest_unreadable':'The workspace\'s manifest could not be read, so what this workspace holds is not known here. Nothing was changed; the service log names the file.'}; // a refusal the Home, Research inputs and Storage show, in words
 Object.assign(CODE_LINES, {
   "portfolio_application.pipeline_manifest_unreadable": "The saved result index could not be verified. Its Task and result contents are unknown. Read workspace show and backup list; restore a generation that holds this index into a new directory, then read the result there.",
-  "workspace_backup.generation_unreadable": "A backup-root record could not be verified. Its sealed identity, workspace association and suitability for restore are unknown. Read workspace show and backup list; restore an appropriate verified full generation hash with alphalattice backup restore --dir <new directory> --generation <verified generation hash> --workspace-id <workspace id> --root <backup root>. Do not select an unverified filename prefix.",
+  "workspace_backup.generation_unreadable": "workspace_backup.generation_unreadable",
   "model_extension.review_unavailable": "This model's review packet could not be read. Repair its declaration, module, or required runtime, then run the model check command shown here.",
   "task_control.projection_unavailable": "The named Task record could not be projected. Its lifecycle, progress and artifacts are unknown. Read workspace show and backup list; restore a generation that holds this Task into a new directory before reading it there.",
   "alternative_evidence.artifact_missing": "The named evidence artifact is missing from this workspace. Inspect storage and backup list; restore a generation that holds this artifact into a new directory before reading it there.",

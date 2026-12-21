@@ -58,7 +58,9 @@ def log_failure(log: Path) -> str:
     codes = re.findall(
         r"^\w+(?:Error|Exception):\s*([a-z][a-z0-9_]*\.[a-z][a-z0-9_:-]*)(?=\s|$)", tail, re.M
     )
-    named = [reason for code in codes if (reason := product_reason(code))]
+    named = [reason for code in codes if (reason := product_reason(code.rstrip(":")))]
+    # A refusal type leads its message with its own code (public_snapshot.SnapshotRefused).
+    named += re.findall(r"^[\w.]+Refused:\s*([a-z][a-z0-9_]*\.[a-z][a-z0-9_]*)", tail, re.M)[-1:]
     # The native leg's own refusal, raised by name (SystemExit "native_leg.<name>: ..."), ends it.
     named += re.findall(r"^(native_leg\.[a-z][a-z0-9_]*)(?=:|\s*$)", tail, re.M)[-1:]
     errors = re.findall(r"^(\w+(?:Error|Exception))\b", tail, re.M)

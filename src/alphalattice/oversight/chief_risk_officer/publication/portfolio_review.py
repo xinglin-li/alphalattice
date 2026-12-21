@@ -565,6 +565,24 @@ class PortfolioReviewPublicationService:
         policy changed after the review was published leaves the review
         readable, with `under_installed_policy` false.
         """
+        publication, dossier, receipt, recommendation = self._verified_lineage(publication_hash)
+        return PortfolioReviewView(
+            action="READBACK",
+            publication=publication,
+            dossier=dossier,
+            receipt=receipt,
+            recommendation=recommendation,
+            under_installed_policy=self.under_installed_policy(receipt.decision_policy_hash),
+        )
+
+    def _verified_lineage(
+        self, publication_hash: str
+    ) -> tuple[
+        PortfolioReviewPublication,
+        PortfolioReviewDossier,
+        PortfolioReviewReceipt,
+        PortfolioReviewRecommendation,
+    ]:
         publication = self.store.load(
             "cro-review-publications", publication_hash, PortfolioReviewPublication
         )
@@ -592,14 +610,7 @@ class PortfolioReviewPublicationService:
             or publication.decision_policy_hash != receipt.decision_policy_hash
         ):
             raise AlternativeEvidencePublicationError("chief_risk_officer.review_lineage_mismatch")
-        return PortfolioReviewView(
-            action="READBACK",
-            publication=publication,
-            dossier=dossier,
-            receipt=receipt,
-            recommendation=recommendation,
-            under_installed_policy=self.under_installed_policy(receipt.decision_policy_hash),
-        )
+        return publication, dossier, receipt, recommendation
 
     def under_installed_policy(self, recorded: str) -> bool:
         """Whether a receipt's policy is the installed one or a recorded move leads to it."""
@@ -626,16 +637,35 @@ class PortfolioReviewPublicationService:
 
     def find_for_review_key(self, review_key: str) -> PortfolioReviewView | None:
         """The exact prior answer to this question, or nothing."""
+        publication_hash = self._recorded_publication_id(review_key)
+        if publication_hash is None:
+            return None
+        view = self.read(publication_hash)
+        self._check_review_key(view.publication, review_key)
+        # An answer sealed under an earlier policy is historical: the question
+        # is answered again, and the earlier review stays readable by its hash.
+        return view if view.under_installed_policy else None
+
+    def recorded_for_review_key(self, review_key: str) -> PortfolioReviewPublication | None:
+        """Verify the publication recorded for this question under its original policy."""
+        publication_hash = self._recorded_publication_id(review_key)
+        if publication_hash is None:
+            return None
+        publication, _, _, _ = self._verified_lineage(publication_hash)
+        self._check_review_key(publication, review_key)
+        return publication
+
+    def _recorded_publication_id(self, review_key: str) -> str | None:
         path = self.store.root / _REVIEW_KEY_CATEGORY / f"{blake3_filename(review_key)}.json"
         if not path.is_file():
             return None
         recorded = json.loads(path.read_text(encoding="utf-8"))
-        view = self.read(str(recorded["publication_hash"]))
-        if view.publication.review_key != review_key:
+        return str(recorded["publication_hash"])
+
+    @staticmethod
+    def _check_review_key(publication: PortfolioReviewPublication, review_key: str) -> None:
+        if publication.review_key != review_key:
             raise AlternativeEvidencePublicationError("chief_risk_officer.review_key_tampered")
-        # An answer sealed under an earlier policy is historical: the question
-        # is answered again, and the earlier review stays readable by its hash.
-        return view if view.under_installed_policy else None
 
     def _write_review_key(self, publication: PortfolioReviewPublication) -> None:
         path = (

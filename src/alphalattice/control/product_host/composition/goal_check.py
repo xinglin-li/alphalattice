@@ -40,6 +40,7 @@ from alphalattice.interface.local_application.portfolio_research import (
 # unless a successor that succeeded continued it.
 MOVING = frozenset({"QUEUED", "RUNNING", "CANCEL_REQUESTED"})
 NO_EVIDENCE = "goal.criterion_evidence_required"
+COMPLETION_GUIDANCE = "goal.closure.ready"
 READING_GOAL_REFERENCE: ContextVar[bool] = ContextVar("reading_goal_reference", default=False)
 """An owner read that supplies evidence to a Goal, without embedding its completion offer."""
 WAITING = frozenset({"DEFERRED", "REVIEW_PENDING", "BLOCKED", "RECOVERY_REQUIRED"})
@@ -467,8 +468,8 @@ def completion_template(goal: Goal, references: Sequence[dict[str, Any]] = ()) -
     lines = [
         f"# The completion of goal {quoted(said(declared.title))}, revision {goal.revision}: your",
         "# judgment only; the Host adds its own facts (sessions, Tasks, requests). Replace each",
-        "# <...>, then `request --file <this file>`: it completes this goal's revision, and a",
-        "# later revision refuses it (read the goal again). Evidence names a reference by its id:",
+        "# <...>, then pass this file to `request` with --file to complete this revision.",
+        "# A later revision refuses it (read the goal again). Use the reference ID for evidence:",
         *(f"#   {ref.reference_id}: {said(ref.label)} ({ref.stage})" for ref in goal.references),
         "# A read the goal does not hold yet goes under `references:` with its own id.",
         "operation: GOAL_SUBMIT",
@@ -545,4 +546,4 @@ def offer_completion(
     for criterion in request["goal_submission"]["criteria"]:
         criterion["answer"] = None
     body["next_requests"]["complete"] = request
-    body["detail"] = "goal.closure.ready"
+    body["detail"] = worded(COMPLETION_GUIDANCE)

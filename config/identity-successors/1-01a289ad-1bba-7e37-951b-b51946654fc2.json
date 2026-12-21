@@ -1,0 +1,41 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "product_host.conditional_decision_advancement",
+   "predecessor": "blake3:d6d0b9d22047b79c171287c539a6c01674bd7ee3d093def1eacbbddd26e2f521",
+   "successor": "blake3:c9df63be64e4ea52d3cffc804115a6e248bfad9fddf3df0bac3706ecf4f25b9a",
+   "change": "A Daily updates each formula from its recent history alone",
+   "reason": "Lawful change: with restored values, a session formula's Daily step reads only its declared finite history before the new session and appends the same values; every output is unchanged."
+  },
+  {
+   "role": "product_host.portfolio_updates",
+   "predecessor": "blake3:3c8067c3c2b81779b18c7eff474dcd6e4d26a5696adff90dbbc759a1a5fa3e82",
+   "successor": "blake3:e2cbca899d42185de4926d70668b7d739de8d2c3663e55f1daed2ef391c2b55d",
+   "change": "A Daily updates each formula from its recent history alone",
+   "reason": "Lawful change: with restored values, a session formula's Daily step reads only its declared finite history before the new session and appends the same values; every output is unchanged."
+  },
+  {
+   "role": "product_host.research_component_training_input",
+   "predecessor": "blake3:cce686e5c00b06d3cfaa3f5a28dbc95d20597ea37eae02cea8271952f51b1df2",
+   "successor": "blake3:55c021e9972ca3e96325e629325a7e068a3033877dd7d22d7f0f216d0ebe653f",
+   "change": "A Daily updates each formula from its recent history alone",
+   "reason": "Lawful change: with restored values, a session formula's Daily step reads only its declared finite history before the new session and appends the same values; every output is unchanged."
+  },
+  {
+   "role": "product_host.strategy_calibration",
+   "predecessor": "blake3:abd2c2048d2c178d6bed0dcf9585f6bab4e1aa653b364f52ab40e2e19bcbf40b",
+   "successor": "blake3:1b5ecd1792bdf727c6cb664e37e124c1922ad5b228b4cabf9855afdc59a07218",
+   "change": "A Daily updates each formula from its recent history alone",
+   "reason": "Lawful change: with restored values, a session formula's Daily step reads only its declared finite history before the new session and appends the same values; every output is unchanged."
+  },
+  {
+   "role": "product_host.strategy_scoring",
+   "predecessor": "blake3:2cf6dbed4fecd6ca88ad6b39ca7639badd99d1e1b5601498d22030a90c71c290",
+   "successor": "blake3:c05d439654d307d749d0b6a58b8a3716f29eeb9e9b8e57fd60fba6cb0700ae20",
+   "change": "A Daily updates each formula from its recent history alone",
+   "reason": "Lawful change: with restored values, a session formula's Daily step reads only its declared finite history before the new session and appends the same values; every output is unchanged."
+  }
+ ]
+}

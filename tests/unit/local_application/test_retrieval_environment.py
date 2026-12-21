@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import os
 import sys
-from importlib.machinery import ModuleSpec
+from importlib.machinery import ModuleSpec, PathFinder
 from pathlib import Path
 
 import pytest
@@ -121,6 +121,23 @@ def test_a_checkout_builds_its_retrieval_environment_beside_its_lock(
         monkeypatch.setattr(setup, name, value)
     python = environment / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
     assert setup.declared_environment() == environment
+    version = ".".join(str(part) for part in sys.version_info[:2])
+    site = environment / (
+        "Lib/site-packages" if os.name == "nt" else f"lib/python{version}/site-packages"
+    )
+    monkeypatch.setattr(sys, "path", list(sys.path))
+    monkeypatch.setattr(
+        setup.importlib.util,
+        "find_spec",
+        lambda name: PathFinder.find_spec(name, [str(site)]) if str(site) in sys.path else None,
+    )
+    original = tuple(sys.path)
+    assert not setup.available()
+    (site / "fastembed").mkdir(parents=True)
+    (site / "fastembed" / "__init__.py").touch()
+    (environment / "pyvenv.cfg").write_text(f"version_info = {version}.0\n", encoding="utf-8")
+    assert setup.available()
+    assert tuple(sys.path) == original
     assert setup.install_steps(offline=False) == [
         ("sync", "--project", str(checkout), "--locked", "--all-extras", "--group", "dev"),
         ("pip", "install", "--python", str(python), "-r", str(setup.ADDITIONS)),

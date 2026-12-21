@@ -1,4 +1,4 @@
-"""Native request replay uses the host's captured bytes and never sends in these tests."""
+"""Native request replay uses the host's captured bytes offline."""
 
 import json
 from io import BytesIO
@@ -13,7 +13,7 @@ SESSION = str(UUID(int=1, version=4))
 
 
 @pytest.mark.proves("evaluation.native_request_replay_uses_exact_capture")
-def test_native_request_replay_uses_exact_bytes_and_requires_capture(tmp_path, capsys, monkeypatch):
+def test_native_request_replay_uses_exact_bytes_and_requires_capture(tmp_path, capsys):
     """A successful lead request replays offline and a missing step names the refusal."""
     capture = tmp_path / "requests"
     capture.mkdir()
@@ -38,10 +38,6 @@ def test_native_request_replay_uses_exact_bytes_and_requires_capture(tmp_path, c
         "".join(json.dumps(row) + "\n" for row in rows), encoding="utf-8"
     )
 
-    def refused(*_):
-        pytest.fail("offline replay must never reach the provider")
-
-    monkeypatch.setattr(replay, "HTTPSConnection", refused)
     command = ["--run", str(tmp_path), "--host", "claude-code", "--session", SESSION, "--step"]
     assert replay.main([*command, "1"]) == 0
     result = json.loads(capsys.readouterr().out)
@@ -50,47 +46,10 @@ def test_native_request_replay_uses_exact_bytes_and_requires_capture(tmp_path, c
     assert replay.first_difference(BytesIO(b"abc"), iter([b"a", b"xc"])) == 1
     assert replay.main([*command, "2"]) == 1
     assert json.loads(capsys.readouterr().out)["reason"].startswith("request_capture.step_unproved")
-
-    run_root = tmp_path / "registered-runs"
-    date = "2026-01-02"
-
-    def record_leg(run, kind="seeded"):
-        fresh = run / "fresh"
-        fresh.mkdir(parents=True)
-        (run / "README.md").write_text("State: active\n", encoding="utf-8")
-        scenario = run / "scenario.json"
-        scenario.write_text("{}", encoding="utf-8")
-        leg = {"host": "claude-code", kind: str(scenario), "date": date}
-        (run / "leg.json").write_text(json.dumps(leg), encoding="utf-8")
-        env = {}
-        lead = {"host": leg["host"], "session": SESSION, "date": date}
-        lead |= replay.launch_capture(env, fresh, leg["host"], (kind, scenario))
-        assert env[replay.RAW_BODIES] == f"file:{run / 'requests'}"
-        (fresh / "session.json").write_text(json.dumps(lead), encoding="utf-8")
-        return leg, lead
-
-    record_leg(tmp_path)
-    with pytest.raises(replay.CaptureError, match=r"request_capture\.paid_run_unproved"):
-        replay.admit_paid_replay(tmp_path, SESSION, run_root=run_root)
-    admitted = run_root / "seeded"
-    leg, lead = record_leg(admitted)
-    replay.admit_paid_replay(admitted, SESSION, run_root=run_root)
-    recording = run_root / "recorded"
-    record_leg(recording, kind="recorded")
-    replay.admit_paid_replay(recording, SESSION, run_root=run_root)
-    with pytest.raises(replay.CaptureError, match=r"request_capture\.paid_run_unproved"):
-        replay.admit_paid_replay(admitted, str(UUID(int=2, version=4)), run_root=run_root)
-    manifest = admitted / "fresh/session.json"
-    launch_without_capture = {key: value for key, value in lead.items() if key != "request_capture"}
-    manifest.write_text(json.dumps(launch_without_capture), encoding="utf-8")
-    with pytest.raises(replay.CaptureError, match=r"request_capture\.paid_run_unproved"):
-        replay.admit_paid_replay(admitted, SESSION, run_root=run_root)
-    manifest.write_text(json.dumps(lead), encoding="utf-8")
-    (admitted / "leg.json").write_text(
-        json.dumps(leg | {"real_use": {"scenario": "person"}}), encoding="utf-8"
-    )
-    with pytest.raises(replay.CaptureError, match=r"request_capture\.paid_run_unproved"):
-        replay.admit_paid_replay(admitted, SESSION, run_root=run_root)
+    with pytest.raises(SystemExit) as refused:
+        replay.main([*command, "1", "--send"])
+    assert refused.value.code == 2
+    assert "unrecognized arguments: --send" in capsys.readouterr().err
 
 
 @pytest.mark.proves("evaluation.native_request_replay_uses_exact_capture")

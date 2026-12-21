@@ -598,7 +598,9 @@ def test_a_history_row_offers_its_reads_bound_to_it():
     offered = entry.body()["next_requests"]
     fields = book.request_fields()
     assert offered["task"] == {"operation": "STATUS", "task_id": str(task)}
-    assert offered["review"] == {"operation": "EVIDENCE_CRO", **fields}
+    # A date names no strategy here, so it offers its Evidence and CRO read, not a review.
+    assert "review" not in offered
+    assert offered["evidence_state"] == {"operation": "EVIDENCE_CRO", **fields}
     assert offered["export"] == {
         "operation": "EVIDENCE_CRO_EXPORT",
         **fields,
@@ -655,11 +657,13 @@ def test_history_book_discovery_offers_exact_reads_without_a_full_projection(fie
     EvidenceBookSummary.model_validate(summary)
     assert summary["state"] == "NOT_READ"
     assert summary["verification"] == "METADATA_ONLY_SELECTED_READBACK_VERIFIES_DESCENDANTS"
-    assert summary["next_requests"]["review"] == {
+    # A date's row names no strategy, so its book offers the Evidence and CRO read, not a review.
+    read = "evidence_state" if book.update_task_id is not None else "review"
+    assert summary["next_requests"][read] == {
         "operation": "EVIDENCE_CRO",
         **book.request_fields(),
     }
-    assert summary["next_requests"]["review"] == row["next_requests"]["review"]
+    assert summary["next_requests"][read] == row["next_requests"][read]
     assert "evidence_as_of" not in summary and "review_standing" not in summary
 
 

@@ -34,6 +34,7 @@ import subprocess
 import sys
 from collections.abc import Iterator, Mapping
 from contextlib import contextmanager, nullcontext
+from importlib.machinery import PathFinder
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from urllib.parse import parse_qsl, unquote, urlsplit
@@ -42,7 +43,6 @@ from alphalattice.capabilities.domain_contracts import spawn
 from alphalattice.capabilities.domain_contracts.environment import (
     package_versions,
     python_series,
-    recorded_environment,
 )
 from alphalattice.capabilities.domain_contracts.project_layout import (
     resolve_playpen_root,
@@ -262,6 +262,30 @@ _LOADED: list[str] = []
 """The site folders `load` added to this process's import path, which `release` takes back."""
 
 
+def _compatible_site() -> Path | None:
+    """The declared environment's site for this interpreter's Python series."""
+    built = declared_environment()
+    config, version = built / "pyvenv.cfg", python_series()
+    site = built / (
+        "Lib/site-packages" if os.name == "nt" else f"lib/python{version}/site-packages"
+    )
+    if not site.is_dir() or not config.is_file():
+        return None
+    lines = config.read_text(encoding="utf-8").splitlines()
+    cfg = {key.strip(): value.strip() for key, _, value in (line.partition("=") for line in lines)}
+    served = cfg.get("version_info") or cfg.get("version") or ""
+    return site if served == version or served.startswith(version + ".") else None
+
+
+def available() -> bool:
+    """Check retrieval readiness without loading the serving Host's site into this process."""
+    importlib.invalidate_caches()
+    if importlib.util.find_spec("fastembed") is not None:
+        return True
+    site = _compatible_site()
+    return site is not None and PathFinder.find_spec("fastembed", [str(site)]) is not None
+
+
 def load() -> bool:
     """Whether FastEmbed imports in this process, reading the declared environment it lacks.
 
@@ -270,22 +294,12 @@ def load() -> bool:
     version, until the Host stops (`release`).
     """
     importlib.invalidate_caches()
-    running = str(recorded_environment()["python"]).split(".")
-    built = declared_environment()
-    config, version = built / "pyvenv.cfg", ".".join(running[:2])
-    site = built / (
-        "Lib/site-packages" if os.name == "nt" else f"lib/python{version}/site-packages"
-    )
-    if importlib.util.find_spec("fastembed") is None and site.is_dir() and config.is_file():
-        lines = config.read_text(encoding="utf-8").splitlines()
-        cfg = {
-            key.strip(): value.strip() for key, _, value in (line.partition("=") for line in lines)
-        }
-        served = cfg.get("version_info") or cfg.get("version") or ""
-        if (served == version or served.startswith(version + ".")) and str(site) not in sys.path:
-            sys.path.append(str(site))
-            _LOADED.append(str(site))
-            importlib.invalidate_caches()
+    if importlib.util.find_spec("fastembed") is not None:
+        return True
+    if (site := _compatible_site()) is not None and str(site) not in sys.path:
+        sys.path.append(str(site))
+        _LOADED.append(str(site))
+        importlib.invalidate_caches()
     return importlib.util.find_spec("fastembed") is not None
 
 

@@ -1105,6 +1105,8 @@ def test_a_refused_detached_start_reaps_the_child_and_closes_its_pipe(monkeypatc
     """A denied Job breakaway still reaps the child through its owned process handle; a held
     start asks no breakaway and keeps the child its caller's Job holds."""
     assert execution_spawn.sandboxed_token() is False  # this test's own process is no sandbox's
+    reading = execution_spawn.token_reading()  # the same reader, which the preflight's probe sends
+    assert reading is not None and not reading["restricted"] and reading["integrity"] >= 0x2000
     events = []
     flags = []
     unconfirmed = "tree_stop_unconfirmed"

@@ -29,6 +29,8 @@ from itertools import pairwise
 from pathlib import Path
 from typing import Any
 
+from alphalattice.control.observation_runtime.question_digest import exclusive_intervals
+
 # verb(): the product command a shell command runs, by its first two words
 VALUED = {
     "--data-root",
@@ -489,14 +491,7 @@ def path(
         marks.update(m for m in (a, b) if start < m < end)
     for call in lead.calls:
         marks.update(m for m in (call.start, call.end) if start < m < end)
-    edges = sorted(marks)
-    intervals: list[list[Any]] = []
-    for a, b in pairwise(edges):
-        who = owner((a + b) / 2, lead, tasks)
-        if intervals and intervals[-1][2] == who:
-            intervals[-1][1] = b
-        else:
-            intervals.append([a, b, who])
+    intervals = exclusive_intervals(start, end, marks, lambda at: owner(at, lead, tasks))
     # Each interval at its offset from the start and its length in tenths of a second, so the
     # lengths sum to the wall exactly.
     tenths = [(round(10 * (a - start)), round(10 * (b - start)), who) for a, b, who in intervals]

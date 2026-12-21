@@ -97,7 +97,8 @@ def _moved(changes: list[Change]) -> tuple[dict[str, str | None], dict[str, str]
     gone, hoisted, homes = dict[str, str | None](), dict[str, str](), dict[str, str]()
     for path, before, after, renamed in changes:
         module, package = module_of(path), _package(path)
-        (own, imports), (now, now_imports) = _bound(before, package), _bound(after, package)
+        own, imports = _bound(before, package)
+        now, now_imports = _bound(after, _package(renamed) if renamed else package)
         homes |= (added := {n: f"{module}.{n}" for n in now - own})
         only = next(iter(added.values())) if len(added) == 1 else None
         removed = {*own, *imports} - now - set(now_imports) if after is not None else set()
@@ -160,8 +161,10 @@ def problems(root: Path, *, staged: bool) -> list[str]:
     diff = ("diff", "--cached" if staged else "HEAD", "--name-status", "-M", "--", "*.py")
     for status, *paths in (row.split("\t") for row in git(*diff).splitlines()):
         old, new = paths[0], paths[-1]
-        after = None if status[0] in "DR" else read(new)
-        changes.append((old, git("show", f"HEAD:{old}") or None, after, (old != new) * new or None))
+        renamed = new if old != new else None
+        name_gone = status[0] == "D" or (renamed is not None and module_of(old) != module_of(new))
+        after = None if name_gone else read(new)
+        changes.append((old, git("show", f"HEAD:{old}") or None, after, renamed))
     listed = git("ls-files", "--", *(f"{r}/*.py" for r in SCANNED)).splitlines() if changes else []
     files = {p: read(p) for p in listed if p in dirty or (root / p).is_file()}
     roles = json.loads(read(ROLES)) if (root / ROLES).is_file() else {}

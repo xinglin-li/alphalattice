@@ -800,6 +800,9 @@ class Explorer:
                     set(original) <= set(schema.get("properties", {})),
                 )
             )
+        if baseline is not None and request["operation"] == "TASK_RECOVERY":
+            task_id = _data(baseline).get("task_id")
+            return bool(task_id) and request.get("task_id") == task_id == _data(sent).get("task_id")
         if not baseline and self._discovered_binding(original, request, sent):
             return True
         if self._recovery_source(original, request, sent):
@@ -819,8 +822,6 @@ class Explorer:
             and all(_data(sent).get(k) == v for k, v in bindings.items())
         )
         if baseline:
-            if request["operation"] == "TASK_RECOVERY":
-                return bound and _data(sent).get("task_id") == _data(baseline).get("task_id")
             return bool(
                 bound
                 and request["operation"] == "COMMITTEE_READ"

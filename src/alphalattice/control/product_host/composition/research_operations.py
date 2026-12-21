@@ -11,9 +11,6 @@ from alphalattice.control.product_host.composition.plain_refusals import (
     invalid_plan_document,
     refused,
 )
-from alphalattice.control.product_host.composition.portfolio_research_operations import (
-    _PREPARATION_IN_FLIGHT,
-)
 from alphalattice.control.product_host.data_preparation.application import (
     WorkspacePreparationCommand,
 )
@@ -206,23 +203,6 @@ def _prepare_confirm(
             **refused("workspace_preparation.preview_stale"),
             "next_requests": {"replan": {"operation": "WORKSPACE_PREPARE_PLAN"}},
         }
-    previous = next(
-        (
-            t
-            for t in operations.preparation.tasks()
-            if t.input.payload["plan"]["plan_hash"] == request.preparation_plan_hash
-            and t.lifecycle.value != "CANCELLED"
-        ),
-        None,
-    )
-    if previous is not None:
-        tid = str(previous.task_id)
-        reused = {
-            TaskLifecycle.SUCCEEDED: ("REUSED_EXACT", None, tid),
-            **dict.fromkeys(_PREPARATION_IN_FLIGHT, ("REUSED_IN_FLIGHT", tid)),
-        }.get(previous.lifecycle)
-        if reused is not None:
-            return dict(zip(("status", "task_id", "publication_task_id"), reused, strict=False))
     sent = operations.dispatcher.submit(
         WorkspacePreparationCommand(
             operations.preparation,
@@ -231,6 +211,14 @@ def _prepare_confirm(
             grant_hash=request.data_issue_grant_hash,
         )
     )
+    if sent.disposition == "JOINED":
+        if sent.lifecycle == TaskLifecycle.SUCCEEDED.value:
+            return {
+                "status": "REUSED_EXACT",
+                "task_id": None,
+                "publication_task_id": str(sent.task_id),
+            }
+        return {"status": "REUSED_IN_FLIGHT", "task_id": str(sent.task_id)}
     return {
         **operations._run_answer(sent),
         **explain(sent.refusal_detail or "", **operations._network()),

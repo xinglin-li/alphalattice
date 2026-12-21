@@ -270,6 +270,10 @@ def _first_use_prompt(
             (question["choices"][mode]["en"], question["choices"][mode]["zh-CN"]) for mode in modes
         )
     else:  # the first use's daily committee choice
+        if "--goal" in prefix:
+            goal = prefix.index("--goal")
+            prefix = (*prefix[:goal], *prefix[goal + 2 :])
+        named = named or ("--question-id", "<offered-id>")
         header = "Committee"
         labels = (("Enable for Daily", "为每日更新启用"), ("Keep it off", "保持关闭"))
         details = (("Convene the committee", "召集委员会"), ("Use the PM's view", "使用 PM 的观点"))
@@ -842,7 +846,9 @@ class Goal(GoalContract):
     goal_hash: str = Field(pattern=_HASH)
 
     def outcome(self) -> str:
-        """Whether this revision records an attributed conclusion (the case page's word)."""
+        """Read this revision's sealed outcome or its earlier conclusion standing."""
+        if self.submission is not None:
+            return self.submission.outcome
         return (
             "ATTRIBUTED_CONCLUSION_RECORDED"
             if any(s.kind == "CONCLUSION" for s in self.statements)

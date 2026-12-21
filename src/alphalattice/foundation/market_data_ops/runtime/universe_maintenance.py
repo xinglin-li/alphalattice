@@ -15,12 +15,18 @@ from dataclasses import asdict, dataclass, field, replace
 from datetime import UTC, date, datetime, timedelta
 from enum import StrEnum
 from functools import partial
+from sys import getsizeof
 from typing import TYPE_CHECKING, Any, NamedTuple, Protocol
 
 import pyarrow as pa
 import pyarrow.compute as pc
 
 from alphalattice.capabilities.domain_contracts.spans import span
+from alphalattice.control.observation_runtime.telemetry.process_metrics import (
+    RuntimeCapacityRequest,
+    resident_memory_pressure,
+    runtime_machine_capacity,
+)
 from alphalattice.foundation.market_data_ops.publication.projection import action_set_hash
 from alphalattice.foundation.market_data_ops.runtime.diagnostics import (
     RestatementObservationReceipt,
@@ -85,6 +91,7 @@ from alphalattice.foundation.market_data_ops.storage.rebase import (
 from alphalattice.kernel.clock import observation_time
 from alphalattice.kernel.execution import ExecutionStopped, execution_port, stop_reason
 from alphalattice.kernel.identity import identity_blake3, tagged_blake3
+from alphalattice.kernel.resources import ProcessCapacityError
 
 if TYPE_CHECKING:
     from duckdb import DuckDBPyConnection
@@ -155,16 +162,56 @@ _Chunk = list[CurrentUniverseMaintenanceListing]
 _Job = tuple[CurrentUniverseMaintenanceListing, ManifestListing, pa.Table, date]
 
 
+def fetches_locally(provider: object) -> bool:
+    """Whether `provider` declares `fetches_locally`: it delivers a listing sooner than a
+    batch's fixed write cost, so its writes need not overlap its fetches."""
+    return bool(getattr(provider, "fetches_locally", False))
+
+
 def chunk_apply_at(provider: object, chunk_size: int) -> int:
     """The arrivals a fetch chunk applies at. A network fetch writes its first half while the
-    rest arrive; a provider that declares `fetches_locally` delivers the whole chunk sooner than
-    a batch's fixed write cost, so its chunk applies as one transaction."""
-    return chunk_size if getattr(provider, "fetches_locally", False) else (chunk_size + 1) // 2
+    rest arrive; a provider that fetches locally delivers the whole chunk sooner than a batch's
+    fixed write cost, so its chunk applies as one transaction."""
+    return chunk_size if fetches_locally(provider) else (chunk_size + 1) // 2
 
 
 _Ready = tuple[
     CurrentUniverseMaintenanceListing, ManifestListing, pa.Table, date, HydrationEvidence
 ]
+
+
+def _evidence_bytes(items: Sequence[object]) -> int:
+    """A fetched surface's bytes: its first item measured with its values, times its count."""
+    if not items:
+        return 0
+    first = items[0]
+    values = first.values() if isinstance(first, Mapping) else vars(first).values()
+    item = getsizeof(first) + sum(getsizeof(value) for value in values)
+    return getsizeof(items) + item * len(items)
+
+
+def held_bytes(ready: Sequence[_Ready]) -> int:
+    """What arrivals hold until their apply, each counted once: a listing's stored history and
+    its fetched evidence, its bars, actions and adjusted closes."""
+    return sum(
+        existing.nbytes
+        + _evidence_bytes(evidence.daily_rows)
+        + _evidence_bytes(evidence.actions)
+        + _evidence_bytes(evidence.adjusted_closes)
+        for _item, _listing, existing, _start, evidence in ready
+    )
+
+
+def carried_admitted(held: int) -> bool:
+    """Whether the Host's memory meter admits holding `held` bytes of arrivals until one apply:
+    within the share of available memory a runtime plan admits by default, and the meter not
+    reading short. An unreadable capacity admits nothing."""
+    try:
+        available = runtime_machine_capacity().available_memory_bytes
+    except ProcessCapacityError:
+        return False
+    admitted = available * RuntimeCapacityRequest().maximum_memory_fraction
+    return held <= admitted and not resident_memory_pressure()
 
 
 class _Before(NamedTuple):
@@ -386,12 +433,25 @@ class CurrentUniverseMaintenance:
         if not isinstance(prepared, tuple):
             return prepared
         chunks, first_jobs = prepared
+        # A provider that fetches locally carries its arrivals across chunks to one apply. Each
+        # chunk is still prepared, its attempts counted, just before its own fetch. Before a
+        # chunk's arrivals join the carry, the meter reads both measured; a carry they would
+        # not fit beside applies first, by name, and the chunk starts a new one.
+        local = fetches_locally(self.provider)
+        carry: list[_Ready] = []
+        carry_bytes = 0  # the carry's measured bytes, each chunk's added once as it joins
+        ready: list[_Ready] = []
         for index, chunk in enumerate(chunks):
             if index == 0:
                 jobs = first_jobs
             else:
                 with self._retained():
-                    jobs = self._prepare_chunk(chunk, observed_at=now)
+                    try:
+                        jobs = self._prepare_chunk(chunk, observed_at=now)
+                    except BaseException:
+                        if carry:  # carried arrivals keep what their fetch delivered
+                            self._apply_batch(carry, now=now)
+                        raise
             if before_fetch is not None:
                 before_fetch()
             systemic_failure: str | None = None
@@ -408,7 +468,6 @@ class CurrentUniverseMaintenance:
                     )
                     futures[future] = item, listing, existing, audit_start
                 pending = set(futures)
-                ready: list[_Ready] = []
                 # A network chunk starts writing halfway so the write overlaps its remaining
                 # fetches; a local one, and an already finished chunk, apply together.
                 apply_at = chunk_apply_at(self.provider, self.chunk_size)
@@ -421,18 +480,17 @@ class CurrentUniverseMaintenance:
                             retained.enter_context(self._retained())
                             held = True
 
-                    def apply_ready() -> None:
-                        nonlocal ready, systemic_failure
-                        if not ready:
-                            return
-                        batch, ready = ready, []
-                        hold_writer()
-                        with span("write", "listing_maintenance"):
-                            results = self._apply_listings(batch, observed_at=now)
-                        for result in results:
-                            if result.startswith("DEFERRED:"):
-                                systemic_failure = systemic_failure or result.partition(":")[2]
-                        self._publish_applied(batch, results)
+                    def apply(batch: list[_Ready]) -> None:
+                        nonlocal systemic_failure
+                        if batch:
+                            hold_writer()
+                            deferred = self._apply_batch(batch, now=now)
+                            systemic_failure = systemic_failure or deferred
+
+                    def apply_ready() -> None:  # every successful arrival, carried or new
+                        nonlocal carry, carry_bytes, ready
+                        batch, carry, carry_bytes, ready = carry + ready, [], 0, []
+                        apply(batch)
 
                     while pending:
                         arrivals: list[_Ready] = []
@@ -448,7 +506,8 @@ class CurrentUniverseMaintenance:
                                         (item, listing, existing, audit_start, future.result())
                                     )
                                 except ProviderFetchError as exc:
-                                    apply_ready()
+                                    if not local:  # a local set keeps its arrivals for one apply
+                                        apply_ready()
                                     hold_writer()
                                     systemic_failure = self._fetch_failed(
                                         item, exc, observed_at=now, systemic=systemic_failure
@@ -460,11 +519,20 @@ class CurrentUniverseMaintenance:
                             apply_ready()
                             raise
                         ready.extend(arrivals)
-                        if len(ready) >= apply_at or not pending:
+                        if not local and (len(ready) >= apply_at or not pending):
                             apply_ready()
                         if held and pending and not any(f.done() for f in pending):
                             retained.close()
                             held = False
+                    if local:
+                        joining = held_bytes(ready)
+                        if carry and not carried_admitted(carry_bytes + joining):
+                            with span("verify", "maintenance_set_over_memory"):
+                                batch, carry, carry_bytes = carry, [], 0
+                                apply(batch)
+                        carry, carry_bytes, ready = carry + ready, carry_bytes + joining, []
+                        if last_chunk or systemic_failure is not None:
+                            apply_ready()
                     if after_fetch is not None and (last_chunk or systemic_failure is not None):
                         after_fetch()
                     if not held:
@@ -494,6 +562,15 @@ class CurrentUniverseMaintenance:
                 raise
         with self._retained():
             return self._close_run(now)
+
+    def _apply_batch(self, batch: list[_Ready], *, now: datetime) -> str | None:
+        """Apply fetched arrivals as one transaction and publish them; the first systemic
+        failure code a listing deferred on, if any."""
+        with span("write", "listing_maintenance"):
+            results = self._apply_listings(batch, observed_at=now)
+        self._publish_applied(batch, results)
+        deferred = (r.partition(":")[2] for r in results if r.startswith("DEFERRED:"))
+        return next(deferred, None)
 
     def _open_run(
         self, now: datetime, *, work_budget: int | None

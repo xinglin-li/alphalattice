@@ -826,6 +826,27 @@
       },
       "stability": "userspace"
     },
+    "operation:COMMITTEE_DAILY_ASK": {
+      "conformance_suite": [],
+      "consumers": [
+        "cli:committee ask-daily"
+      ],
+      "description": "Offers the person's Daily committee question without changing the workspace setting.",
+      "implementations": [
+        "alphalattice.control.product_host.composition.portfolio_research_operations:route_committee"
+      ],
+      "kind": "operation",
+      "owner": "alphalattice.control.product_host.composition.portfolio_research_operations",
+      "schema": {
+        "answer": "alphalattice.interface.local_application.answers.CommitteeDailyAskAnswer",
+        "request": {
+          "allowed": [],
+          "model": "alphalattice.interface.local_application.portfolio_research.PortfolioResearchRequestDocument",
+          "required": []
+        }
+      },
+      "stability": "userspace"
+    },
     "operation:COMMITTEE_DAILY_SET": {
       "conformance_suite": [],
       "consumers": [
@@ -4186,6 +4207,31 @@
           "required": [
             "task_id"
           ]
+        }
+      },
+      "stability": "userspace"
+    },
+    "operation:REFLECTION_READ": {
+      "conformance_suite": [],
+      "consumers": [
+        "cli:reflection read"
+      ],
+      "description": "Reads the recorded digest of one closed question.",
+      "implementations": [
+        "alphalattice.control.product_host.composition.reflection_operations:route"
+      ],
+      "kind": "operation",
+      "owner": "alphalattice.control.product_host.composition.reflection_operations",
+      "schema": {
+        "answer": "alphalattice.interface.local_application.answers.ReflectionReadAnswer",
+        "request": {
+          "allowed": [
+            "goal_id",
+            "road_id",
+            "task_id"
+          ],
+          "model": "alphalattice.interface.local_application.portfolio_research.PortfolioResearchRequestDocument",
+          "required": []
         }
       },
       "stability": "userspace"

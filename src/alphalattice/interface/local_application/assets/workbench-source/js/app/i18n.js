@@ -265,14 +265,22 @@ const I18N = (() => {
       'goal.experience.optional_recording', 'local_application.wait_seconds_invalid.detail',
       'goal.page_token_invalid.detail', 'goal.page_token_scope_mismatch.detail',
       'goal.page_token_stale.detail',
-      'goal.reference_operation_not_admitted.detail', 'research_workspace.data_root_conflict.detail',
+      'goal.reference_operation_not_admitted.detail', 'goal.goal_id_required.detail',
+      'research_workspace.data_root_conflict.detail',
       'host.start.breakaway_denied', 'host.start.breakaway_denied.panel', 'committee.agenda.detail',
-      'upgrade.in_progress']) {
+      'upgrade.in_progress', 'local_application.request_refused',
+      'portfolio_update.revised_split_basis_requires_review', 'research_experiment.refused',
+      'research_workspace.manifest_refused', 'storage.input_binding_missing',
+      'task_control.wake_task_stopped', 'research_history.saved_result_unreadable',
+      'portfolio_results.saved_risk_link_missing', 'portfolio_results.saved_risk_link_unverified']) {
       const words = MESSAGE_WORDS[id];
       if (!words) continue;
       // Every slot the sentence names is captured, and each Chinese slot takes its own value.
       const pieces = words.en.split(/(\{\w+\})/), slots = pieces.filter((_, i) => i % 2);
       const parts = pieces.filter((_, i) => !(i % 2));
+      if (slots.length === 1 && !parts[1] && s === parts[0].trimEnd()) {
+        return words['zh-CN'].replace(slots[0], '').trim();
+      }
       if (!s.startsWith(parts[0])) continue;
       const pattern = '^' + parts.map((p) => p.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('(.*?)') + '$';
       const match = s.match(new RegExp(pattern));

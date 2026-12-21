@@ -857,6 +857,69 @@ def _memory_checks_read_no_host():
 GUARD_SCALE = {"timeout": 6000, "guard-runs": 10}
 
 
+def _collect_here(monkeypatch, capsys, public, args, root, given):
+    """A collect case's pytest run in this process, with no cold child interpreter whose start a
+    loaded machine could push past a bound: the child's whole environment (child_environment: the
+    platform and carried keys, then ``given``), its working folder, the public policy every size
+    owner reads, and its arguments, importing each case's own file by path. The SIZE_ITEMS line
+    and exit code are what the child printed and returned."""
+    from types import SimpleNamespace
+
+    from devtools.testing import collection, layout, requirements, sizes
+
+    read = sizes.load_policy
+    for module in (sizes, collection, layout, requirements):  # each binds load_policy at its import
+        monkeypatch.setattr(module, "load_policy", lambda _root: read(public))
+    environment = child_environment(**given)  # the one projection a child's spawn also takes
+    for key in list(os.environ):
+        if key not in environment:
+            monkeypatch.delenv(key)
+    for key, value in environment.items():
+        monkeypatch.setenv(key, value)
+    monkeypatch.chdir(root)
+    rows = []
+
+    class Reader:
+        def pytest_collection_finish(self, session):
+            for item in session.items:
+                marker = item.get_closest_marker("timeout")
+                rows.append(
+                    dict(
+                        item.user_properties,
+                        timeout_marker=marker.args[0] if marker else None,
+                        markers=sorted(
+                            {
+                                m.name
+                                for m in item.iter_markers()
+                                if m.name in {"small", "medium", "large"}
+                            }
+                        ),
+                    )
+                )
+
+    capsys.readouterr()
+    # the suite conftest makes and removes this process's roots (tests/pytest_environment.py):
+    # loaded here it would replace the outer session's, so the collection owner it registers is
+    # loaded alone, as the bare cases do
+    at = args.index("tests.conftest")
+    args = [*args[:at], "devtools.testing.collection", "--noconftest", *args[at + 1 :]]
+    loaded = set(sys.modules)
+    try:
+        code = pytest.main([*args, "--import-mode=importlib", "--capture=no"], plugins=[Reader()])
+    finally:  # each case's own test_example.py, never another's of that name; suite modules stay
+        for name in set(sys.modules) - loaded:
+            if Path(getattr(sys.modules[name], "__file__", None) or root).is_relative_to(
+                public.parent
+            ):
+                del sys.modules[name]
+    out = capsys.readouterr()
+    return SimpleNamespace(
+        returncode=int(code),
+        stdout=out.out + "SIZE_ITEMS=" + json.dumps(rows) + "\n",
+        stderr=out.err,
+    )
+
+
 @pytest.mark.parametrize(
     "declared",
     [
@@ -867,7 +930,9 @@ GUARD_SCALE = {"timeout": 6000, "guard-runs": 10}
     ids=lambda declared: "-".join(declared) or "undeclared",
 )
 @pytest.mark.proves("testing.layer_contract")
-def test_collection_resolves_owned_size_or_names_the_conflict(tmp_path, monkeypatch, declared):
+def test_collection_resolves_owned_size_or_names_the_conflict(
+    tmp_path, monkeypatch, capsys, declared
+):
     """Owned size declarations enforce their bounds and provenance, refusing invalid catalogs."""
     if declared == ("required-file",):
         from types import SimpleNamespace
@@ -1555,9 +1620,10 @@ def test_collection_resolves_owned_size_or_names_the_conflict(tmp_path, monkeypa
         mandatory.parent.mkdir(parents=True)
         mandatory.write_text(header + "@pytest.mark.large\ndef test_mandatory(): pass\n")
     if registered:
-        target = str(root / "tests/integration/product_host/test_strategy_activation.py")
+        target = str(root / "tests/integration/product_host/test_strategy_activation_updates.py")
         target += "::test_the_daily_update_resumes_its_deferral_then_goes_on_to_the_next_session"
     guard_runs = case == "guard-runs"
+    sibling_race = guard_runs or case == "sibling-race"
     bare = case in GUARD_SCALE  # the live guard alone: no suite conftest to start (11-28)
     call_duration = (
         " @pytest.hookimpl(tryfirst=True)\n"
@@ -1587,7 +1653,7 @@ def test_collection_resolves_owned_size_or_names_the_conflict(tmp_path, monkeypa
         + call_duration
         + "raise SystemExit(pytest.main(sys.argv[1:],plugins=[Reader()]))\n"
     )
-    if case == "sibling-race":
+    if sibling_race:
         sibling = tmp_path.parent / (tmp_path.name + "-sibling")
         sibling.mkdir()
         script = (
@@ -1620,6 +1686,8 @@ def test_collection_resolves_owned_size_or_names_the_conflict(tmp_path, monkeypa
             "addopts=",
             "--rootdir",
             str(tmp_path),
+            "--confcutdir",
+            str(tmp_path),
         ]
     elif not registered:
         command += [
@@ -1638,23 +1706,29 @@ def test_collection_resolves_owned_size_or_names_the_conflict(tmp_path, monkeypa
     command += [str(target)] if bare else ["--no-cov", str(target)]
     if lane:
         command += ["--keep-duplicates", str(target), str(mandatory)]
-    result = spawn.run(
-        command,
-        cwd=root,
-        env=child_environment(
-            PYTHONPATH=str(root / "src"),
-            # the registered node is nightly_only (the person, 11-19): collected in its own lane
-            ALPHALATTICE_TEST_LANE=lane or ("nightly" if registered else ""),
-            ALPHALATTICE_PIPELINE_STAGE=post_stage,
-            **({"PYTEST_DISABLE_PLUGIN_AUTOLOAD": "1", "PYTEST_PLUGINS": ""} if bare else {}),
-        ),
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        timeout=45,
-        creationflags=getattr(subprocess, "BELOW_NORMAL_PRIORITY_CLASS", 0),
+    given = dict(
+        # the registered node is nightly_only (the person, 11-19): collected in its own lane
+        ALPHALATTICE_TEST_LANE=lane or ("nightly" if registered else ""),
+        ALPHALATTICE_PIPELINE_STAGE=post_stage,
     )
-    if case == "sibling-race":
+    if not (bare or sibling_race or registered):  # a collect case with no timer runs here
+        result = _collect_here(monkeypatch, capsys, public, command[3:], root, given)
+    else:  # the guard's timer and the sibling race need their own process, ended by exit or bound
+        result = spawn.run(
+            command,
+            cwd=root,
+            env=child_environment(
+                PYTHONPATH=str(root / "src"),
+                **given,
+                **({"PYTEST_DISABLE_PLUGIN_AUTOLOAD": "1", "PYTEST_PLUGINS": ""} if bare else {}),
+            ),
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            timeout=45,
+            creationflags=getattr(subprocess, "BELOW_NORMAL_PRIORITY_CLASS", 0),
+        )
+    if sibling_race:
         assert not sibling.exists() and sibling.with_name(sibling.name + "-moved").is_dir()
     if post_stage == "commit":
         assert result.returncode == 5 and "SIZE_ITEMS=[]" in result.stdout
@@ -2483,3 +2557,80 @@ def test_the_published_policy_keeps_the_whole_tree_rule_without_its_private_node
         for name in sources
         if classify(name, set(), set(), set(), declared=declared)[0] == "PRIVATE"
     ]
+
+
+# The suite's own collection of the files given: every conftest loads, as a stage collects, and a
+# first Reader records each node and its size markers before any collection hook can refuse it.
+COLLECT_NODES = (
+    "import json,sys\nimport pytest\n"
+    "class Reader:\n"
+    " nodes={}\n errors=[]\n"
+    " @pytest.hookimpl(tryfirst=True)\n"
+    " def pytest_collection_modifyitems(self,items):\n"
+    "  sizes={'small','medium','large'}\n"
+    "  self.nodes.update({i.nodeid:sorted({m.name for m in i.iter_markers() if m.name in sizes})\n"
+    "   for i in items})\n"
+    "  items[:]=[]\n"
+    " def pytest_collectreport(self,report):\n"
+    "  if report.failed: self.errors.append(report.nodeid)\n"
+    "reader=Reader()\n"
+    "pytest.main(['--collect-only','-q','-p','no:cacheprovider',*sys.argv[1:]],plugins=[reader])\n"
+    "print('SIZE_NODES='+json.dumps(dict(nodes=reader.nodes,errors=reader.errors)))\n"
+)
+
+
+@pytest.mark.proves("testing.a_large_row_takes_its_nodes_defaults_owner")
+def test_a_large_row_takes_its_nodes_defaults_owner():
+    """A Large row whose owner is not its node's defaults owner is refused where it is written."""
+    from fnmatch import fnmatchcase
+
+    from devtools.testing.sizes import large_owner_conflicts, load_policy
+
+    root = Path(__file__).resolve().parents[2]
+    policy = load_policy(root)
+    listed = spawn.check_output(["git", "ls-files", "-z", "--", "tests"], cwd=root)
+    tracked = [name for name in listed.decode("utf-8").split("\0") if name.endswith(".py")]
+    files = sorted(
+        {
+            name
+            for row in policy["large"]
+            for name in tracked
+            if fnmatchcase(name, row["pattern"].partition("::")[0])
+        }
+    )
+    child = spawn.run(
+        [sys.executable, "-c", COLLECT_NODES, *files],
+        cwd=root,
+        env=child_environment(),
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        timeout=600,
+    )
+    line = [row for row in child.stdout.splitlines() if row.startswith("SIZE_NODES=")]
+    assert line, child.stdout[-2000:] + child.stderr[-2000:]
+    found = json.loads(line[-1].removeprefix("SIZE_NODES="))
+    collected = found["nodes"]
+    assert found["errors"] == [] and collected, found["errors"]
+    assert large_owner_conflicts(policy, collected) == []
+
+    # A parametrized case a Large row's character class matches (a supported glob, never a sample)
+    case = next(
+        node
+        for node in collected
+        if node.endswith("]")
+        and "[" in node
+        and any(fnmatchcase(node, r["pattern"]) for r in policy["large"])
+    )
+    base, _, param = case[:-1].partition("[")
+    owner = next(r for r in policy["large"] if fnmatchcase(case, r["pattern"]))["owner"]
+    glob = f"{base}[[]{param[:-1]}[{param[-1]}x][]]"
+    assert fnmatchcase(case, glob) and glob.removesuffix("[]]") not in case
+    narrower = {"pattern": base + "[[]" + param + "[]]", "owner": owner + ".narrower"}
+    for planted, refused in (
+        ({"large": [{"pattern": glob, "owner": owner + ".another"}]}, "owner_conflict:" + case),
+        ({"defaults": [*policy["defaults"], narrower]}, "owner_conflict:" + case),
+        ({"large": [{"pattern": base + "_gone*", "owner": owner}]}, "large_row_stale"),
+    ):
+        found_refused = large_owner_conflicts({**policy, **planted}, collected)
+        assert any(refused in line for line in found_refused), (planted, found_refused)

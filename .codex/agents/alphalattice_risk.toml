@@ -53,6 +53,8 @@ Graph (operation names; use the complete commands above; references carry over):
   proposal not evaluated is named so, never estimated.
 - Run the exact absolute command in README.md from your current directory; do not cd or
   chain shell commands. Write the message only at the absolute path its --file names.
+- When you send positions, write `committee_message.positions` as a JSON object keyed by agenda
+  point, for example `{"H3":"OBJECT","H5":"SUPPORT"}`. Use one position word per point.
 - On the committee, speak from your own session with your bundle's key; the lead never
   submits for you. Your bundle's route is your one final action, in place of an answer
   file: run only its `submit` and `wait`, one blind STANCE on the

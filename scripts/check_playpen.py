@@ -57,11 +57,13 @@ REUSED_STEPS: dict[str, str] = {
     "source-semgrep": "parent",
     "registries": "parent",
     "identity-reach": "parent",
-    "counts": "parent",
+    "identity-successors": "tree",
+    "counts": "base",
 }
 """The steps whose verdict a stage takes from the hook, by what each compares the tree with:
 `tree`, the tree alone; `parent`, the hook's HEAD and the stage's merge base, so a stage reuses
-it only when its card's change is the hook's. Every key also names the installed gate tools. A
+it only when its card's change is the hook's; `base`, the merge base with the target at both,
+which the count ratchets judge a commit against. Every key also names the installed gate tools. A
 stage asks registries, identity-reach and counts in its staged snapshot, under the same names.
 Never reused: Ruff (changed files at the hook, every file at the stage), develop-conflict (a
 commit graph, not a tree), the materializer (it reads the person's user layer), tool-versions
@@ -313,11 +315,13 @@ def verdict_context(*, staged: bool, base_ref: str, baseline: str | None) -> dic
             return None
 
     merge_base = _git_text("merge-base", base_ref, "HEAD")
+    base = _git_text("rev-parse", f"{merge_base}^{{tree}}")  # what the count ratchets judge against
     public = ledger_records(ROOT)
     return {
         "schema": VERDICT_SCHEMA,
         "tree": _staged_tree() if staged else _git_text("rev-parse", "HEAD^{tree}"),
-        "parent": _git_text("rev-parse", f"{'HEAD' if staged else merge_base}^{{tree}}"),
+        "parent": _git_text("rev-parse", "HEAD^{tree}") if staged else base,
+        "base": base,
         "tools": {name: installed(name) for name in GATE_TOOLS},
         "target": _git_text("rev-parse", "--verify", f"{base_ref}^{{commit}}"),
         "ledger": public[0] if public else None,
@@ -829,8 +833,17 @@ def _maintainer_entries_without_roots(root: Path) -> list[Path]:
         )
     }
     # The gates launch product children through the native leg's owned roots.
-    # Replay reads named files under its run and never opens the product's roots.
-    owned_run_modules = {modules / "evaluation/gates.py", modules / "evaluation/request_replay.py"}
+    # Replay reads named files under its run and never opens the product's roots; the step fork
+    # reads a recorded transcript and denies the fork's first tool request before it runs.
+    owned_run_modules = {
+        modules / relative
+        for relative in (
+            "evaluation/gates.py",
+            "evaluation/request_replay.py",
+            "evaluation/step_fork.py",
+            "evaluation/text_loop.py",
+        )
+    }
 
     def unreadable(error: OSError) -> None:
         raise error
@@ -1343,11 +1356,12 @@ def _check_scoped_structural(*, staged: bool, base_ref: str = "develop") -> bool
 def _check_counts(*, staged: bool, base_ref: str = "develop") -> bool:
     """Refuse an unbounded wait or loop above ``config/wait-baseline.json`` and a ``type: ignore``
     above ``config/type-ignore-baseline.json``, in one child (scripts/check_counts.py): the staged
-    files for the hook, every tracked file otherwise against the merge base with ``base_ref``."""
+    files for the hook, every tracked file otherwise, each against its merge base with ``base_ref``
+    (the target)."""
 
     started = perf_counter()
     script = [sys.executable, str(ROOT / "scripts" / "check_counts.py")]
-    scope = ["--staged"] if staged else ["--all", "--base", base_ref]
+    scope = ["--staged", "--base", base_ref] if staged else ["--all", "--base", base_ref]
     result = _relay("counts", [*script, *scope], timeout=600)
     print(f"PLAYPEN_GATE_TIMING counts {perf_counter() - started:.3f}s", flush=True)
     return result.returncode == 0
@@ -1703,10 +1717,8 @@ def _test_budget(*, staged: bool, base_ref: str = "develop") -> bool:
                 "scripts/",
             ).split("\0")
         ) - {""}
-        removed_tests = {
-            path: blobs[f"{base}:{path}"]
-            for path in changed_tests & before
-            if (path not in indexed if staged else not (ROOT / path).is_file())
+        removed_tests = {  # each changed test file's base text: a function retires by its body
+            path: blobs[f"{base}:{path}"] for path in changed_tests & before
         }
         registry = requirements.REGISTRY.as_posix()
         here = git("ls-files", "--", registry).strip() if staged else (ROOT / registry).is_file()
@@ -1796,13 +1808,76 @@ def _check_evidence_bindings() -> bool:
     return not found
 
 
+def _check_identity_successors(*, staged: bool) -> bool:
+    """Refuse recorded identity successors this tree cannot keep (identity_closures'
+    successor_problems): read whole, in about a tenth of a second, so a merge commit's hook meets
+    a second successor for one predecessor that two cleanly merged records make. The hook judges
+    the index's records and roles table, never an untracked draft beside them; a whole-tree run
+    reads the checkout."""
+
+    started = perf_counter()
+    sys.path.insert(0, str(ROOT / "src"))
+    try:
+        from devtools.architecture.identity_closures import successor_problems
+
+        if not staged:
+            found = successor_problems(ROOT)
+        else:
+            with tempfile.TemporaryDirectory(prefix="staged-successors-") as folder:
+                names = (
+                    "config/identity-successors",
+                    "config/identity-successors.json",
+                    "config/identity-roles.json",
+                )
+                listed = _quiet_run(
+                    ("git", "ls-files", "-z", "--", *names),
+                    cwd=ROOT,
+                    check=True,
+                    capture_output=True,
+                ).stdout
+                _quiet_run(
+                    (
+                        "git",
+                        "checkout-index",
+                        "-z",
+                        "--stdin",
+                        f"--prefix={Path(folder).as_posix()}/",
+                    ),
+                    cwd=ROOT,
+                    check=True,
+                    input=listed,
+                )
+                found = successor_problems(Path(folder))
+    finally:
+        sys.path.pop(0)
+    for line in found:
+        print(f"IDENTITY_SUCCESSORS {line}", flush=True)
+    print(f"PLAYPEN_GATE_TIMING identity-successors {perf_counter() - started:.3f}s", flush=True)
+    return not found
+
+
 def _walk_operation_registry(walk: Callable[[Path], list[str]]) -> list[str]:
-    """Compose the installed native profile for the existing CLI walk."""
-    from alphalattice.control.product_host.plugins.registry import BUILTIN_NATIVE_HOSTS
+    """Compose the installed native profile for the existing CLI walk. A capability the
+    installed entry points do not list is an environment older than this tree: its refusal
+    also names the sync that repairs it, and refuses as before."""
+    from alphalattice.control.product_host.plugins.registry import (
+        BUILTIN_NATIVE_HOSTS,
+        PluginRefused,
+    )
     from alphalattice.interface.local_application.native_usage import native_host_scope
 
     with native_host_scope(BUILTIN_NATIVE_HOSTS):
-        return walk(ROOT)
+        try:
+            return walk(ROOT)
+        except PluginRefused as error:
+            if error.code == "plugin_registry.capability_unlisted":
+                print(
+                    f"OPERATION_REGISTRY this environment's installed entry points do not list "
+                    f"{error.name}; bring it to the lockfile with: "
+                    "uv sync --locked --offline --all-extras",
+                    flush=True,
+                )
+            raise
 
 
 def _check_operation_registry(base_ref: str) -> bool:
@@ -2043,6 +2118,7 @@ def main(*, ensure_environment: Callable[[], None] = _ensure_workspace_environme
             lambda: _report_identity_closures(staged=args.staged, base_ref=args.base),
         ),
         ("identity-reach", lambda: _check_identity_reach(staged=args.staged)),
+        ("identity-successors", lambda: _check_identity_successors(staged=args.staged)),
         ("evidence-bindings", _check_evidence_bindings),
         ("operation-registry", lambda: _check_operation_registry(args.base)),
         (
@@ -2118,7 +2194,8 @@ def main(*, ensure_environment: Callable[[], None] = _ensure_workspace_environme
                         lambda: _check_registries(staged=True, baseline=args.registry_baseline),
                     ),
                     ("staged-identity-reach", lambda: _check_identity_reach(staged=True)),
-                    ("staged-counts", lambda: _check_counts(staged=True, base_ref=args.base)),
+                    # the snapshot pinned the merge base as its HEAD; it holds no other target name
+                    ("staged-counts", lambda: _check_counts(staged=True, base_ref="HEAD")),
                 )
                 refused += static_refusals(
                     (label, check)

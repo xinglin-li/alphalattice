@@ -1,0 +1,41 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "product_host.conditional_decision_advancement",
+   "predecessor": "blake3:c9df63be64e4ea52d3cffc804115a6e248bfad9fddf3df0bac3706ecf4f25b9a",
+   "successor": "blake3:92206f8bc8331805762b15a40898308af4d8139cf2fe96560b8e240314e84ad0",
+   "change": "A Daily updates each formula from its recent history alone",
+   "reason": "Lawful change: a session formula with no preceding history frames only its new session, and a whole-window formula keeps its computed values without a copy; every output is unchanged."
+  },
+  {
+   "role": "product_host.portfolio_updates",
+   "predecessor": "blake3:e2cbca899d42185de4926d70668b7d739de8d2c3663e55f1daed2ef391c2b55d",
+   "successor": "blake3:10f1f0ac9b162fa09961658467b8a78050f4b033815906ca9de469711c24b8d3",
+   "change": "A Daily updates each formula from its recent history alone",
+   "reason": "Lawful change: a session formula with no preceding history frames only its new session, and a whole-window formula keeps its computed values without a copy; every output is unchanged."
+  },
+  {
+   "role": "product_host.research_component_training_input",
+   "predecessor": "blake3:55c021e9972ca3e96325e629325a7e068a3033877dd7d22d7f0f216d0ebe653f",
+   "successor": "blake3:669e5b73fe79990b99f603fcdf19408458af3409b07d9354ca1d8fb545845eac",
+   "change": "A Daily updates each formula from its recent history alone",
+   "reason": "Lawful change: a session formula with no preceding history frames only its new session, and a whole-window formula keeps its computed values without a copy; every output is unchanged."
+  },
+  {
+   "role": "product_host.strategy_calibration",
+   "predecessor": "blake3:1b5ecd1792bdf727c6cb664e37e124c1922ad5b228b4cabf9855afdc59a07218",
+   "successor": "blake3:e8cc85f46485a4b053955138819a62f0c6c588e8d215c4ea2473106309022f46",
+   "change": "A Daily updates each formula from its recent history alone",
+   "reason": "Lawful change: a session formula with no preceding history frames only its new session, and a whole-window formula keeps its computed values without a copy; every output is unchanged."
+  },
+  {
+   "role": "product_host.strategy_scoring",
+   "predecessor": "blake3:c05d439654d307d749d0b6a58b8a3716f29eeb9e9b8e57fd60fba6cb0700ae20",
+   "successor": "blake3:aa123f554d05915a5c6e50bf1a13003e8bb374571b27f18311309900da367da3",
+   "change": "A Daily updates each formula from its recent history alone",
+   "reason": "Lawful change: a session formula with no preceding history frames only its new session, and a whole-window formula keeps its computed values without a copy; every output is unchanged."
+  }
+ ]
+}

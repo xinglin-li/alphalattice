@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import shlex
 import sqlite3
 import sys
 import time
@@ -46,10 +47,12 @@ from alphalattice.control.product_host.data_preparation.application import (
 )
 from alphalattice.control.product_host.publication.goals import GoalStore
 from alphalattice.control.workspace_runtime.network_access import NetworkAccess, network_access
+from alphalattice.evidence.alternative_evidence.sources.admission import CONSENT
 from alphalattice.foundation.data_layer import history
 from alphalattice.interface.local_application.cli_contract import (
     REQUEST_PROVENANCE,
     RequestProvenance,
+    command,
     worded,
 )
 from alphalattice.interface.local_application.goals import (
@@ -57,6 +60,7 @@ from alphalattice.interface.local_application.goals import (
     FIRST_USE_HOURS,
     Goal,
     GoalCompletion,
+    GoalSession,
     GoalSubmission,
     target_sessions,
 )
@@ -442,10 +446,53 @@ def test_the_first_use_deadline_names_the_hosts_local_moment(live, monkeypatch, 
 
 def test_sec_source_consent_is_the_persons_outside_a_first_use(
     live: Any,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """SEC consent is the person's; malformed setup and unoffered installs refuse."""
-    code, refused = _cli(live, "evidence-consent", "set", "--per-issuer", "3")
-    assert code == 2 and refused["failure_code"] == "evidence_review.consent_human_only"
+    """The Daily can restate the person's budget and receive the Host's install."""
+    consent_file = live.workspace / CONSENT
+    offered = ["--acquire-sec", "--entities", "MSFT", "AAPL", "--network-consent", "--install"]
+    review = live.operations.review
+    assert review is not None
+    granted = None
+    with monkeypatch.context() as offers:
+        offers.setattr(review, "offered_installs", lambda: [offered])
+        for label, standing, arguments, accepted in (
+            ("no standing consent", False, ("3",), False),
+            ("equal budget", True, ("3",), True),
+            ("larger budget", True, ("5",), False),
+            ("different document cap", True, ("3", "--documents", "599"), False),
+            ("different byte cap", True, ("3", "--bytes", "2999999999"), False),
+        ):
+            if standing and granted is None:
+                granted = live.operations.execute(
+                    Request(operation="EVIDENCE_CONSENT_SET", evidence_documents_per_issuer=3),
+                    caller="HUMAN",
+                )
+                assert granted["consent"]["actor"] == "HUMAN"
+            before = consent_file.read_bytes() if standing else None
+            code, envelope = _cli(
+                live, "evidence-consent", "set", "--per-issuer", *arguments, envelope=True
+            )
+            answer = envelope["data"]
+            if accepted:
+                assert code == 0, (label, answer)
+                assert granted is not None
+                assert answer["consent"] == granted["consent"]
+                assert answer["detail"] == worded("evidence_review.consent_in_force")
+                install = answer["next_requests"]["install"]
+                assert install["operation"] == "EVIDENCE_INSTALL"
+                assert shlex.split(install["evidence_setup"]) == offered
+                rendered = command(install, prefix=())
+                assert rendered and envelope["next_commands"]["install"].endswith(rendered)
+            else:
+                assert code == 2 and _code(answer) == "evidence_review.consent_human_only", (
+                    label,
+                    answer,
+                )
+            if standing:
+                assert consent_file.read_bytes() == before
+            else:
+                assert not consent_file.exists()
     code, refused = _cli(live, "evidence", "install", INSTALL)
     assert code == 2 and refused["failure_code"] == "evidence_review.consent_human_only"
     # Each names its reason in the parser's own words (an unquoted path with a space hid it).
@@ -622,6 +669,16 @@ def test_the_daily_yes_relayed_as_offered_outlives_the_first_use(
             q["words_zh"] for q in asked
         ]
         assert all(set(item["prompt"]) == fields and len(item["relay"]) == 2 for item in batch)
+        for option in batch[-1]["relay"]:
+            [line] = option
+            assert "--goal" not in line
+            assert line[line.index("--person-said") + 1 :] == [
+                "<their words>",
+                "--question-code",
+                "committee.daily",
+                "--question-id",
+                asked[-1]["question_id"],
+            ]
     watch = body["before_first_use"][0]
     network, analysts, committee = body["ask_now"]
     for prompt in ("prompt", "prompt_zh"):
@@ -738,6 +795,11 @@ def _named(question: dict[str, Any]) -> tuple[str, ...]:
         ("held", "person_confirmation.question_answered"),
         ("analyst_reads", None),
         ("after_its_report", None),
+        ("first_daily_answer", None),
+        ("change_daily_answer", None),
+        ("old_daily_question_id", "person_confirmation.question_answered"),
+        ("same_daily_words", "person_confirmation.already_used"),
+        ("wrong_question_id", "person_confirmation.question_not_issued"),
         ("abandoned", "person_confirmation.question_not_issued"),
         ("another_session", "person_confirmation.question_not_issued"),
         ("another_workspace", "person_confirmation.question_not_issued"),
@@ -759,6 +821,67 @@ def test_a_coded_answer_is_admitted_only_against_the_hosts_open_question(
 
     monkeypatch.chdir(live.workspace.parent)  # isolate the Host's project discovery from dogfood
     monkeypatch.setenv("ALPHALATTICE_SHELL", "posix")
+    if case in {
+        "first_daily_answer",
+        "change_daily_answer",
+        "old_daily_question_id",
+        "same_daily_words",
+    }:
+
+        def ask_daily() -> str:
+            exit_code, offered_again = _cli(live, "committee", "ask-daily")
+            assert exit_code == 0, offered_again
+            (offered_question,) = offered_again["person_questions"]
+            assert offered_question["code"] == "committee.daily"
+            return str(offered_question["question_id"])
+
+        def daily(question_id: str, enabled: str, words: str) -> tuple[int, dict[str, Any]]:
+            return _cli(
+                live,
+                "committee",
+                "daily",
+                "--enabled",
+                enabled,
+                "--person-said",
+                words,
+                "--question-code",
+                "committee.daily",
+                "--question-id",
+                question_id,
+            )
+
+        first_id = ask_daily()
+        assert ask_daily() == first_id
+        assert committee_daily(live.workspace) is None
+        yes, no = "Yes, convene it.", "No, use the PM's view."
+        exit_code, settled = daily(first_id, "true", yes)
+        assert (exit_code, settled["committee_daily"]) == (0, "ON"), settled
+        expected = [(first_id, yes)]
+        if case == "same_daily_words":
+            exit_code, duplicate = daily(first_id, "true", yes)
+            assert exit_code == 2 and str(_code(duplicate)).partition(":")[0] == refusal
+            assert committee_daily(live.workspace) is True
+        if case in {"change_daily_answer", "old_daily_question_id"}:
+            second_id = ask_daily()
+            assert second_id != first_id and ask_daily() == second_id
+            assert committee_daily(live.workspace) is True
+            exit_code, changed = daily(second_id, "false", no)
+            assert (exit_code, changed["committee_daily"]) == (0, "OFF"), changed
+            expected.append((second_id, no))
+            if case == "old_daily_question_id":
+                assert ask_daily() not in {first_id, second_id}
+                exit_code, old = daily(second_id, "true", yes)
+                assert (exit_code, _code(old)) == (2, refusal), old
+                assert "alphalattice committee ask-daily" in old["detail"]
+                assert committee_daily(live.workspace) is False
+        decisions = live.operations.goals.store.decisions.path
+        with closing(sqlite3.connect(decisions)) as ledger:
+            rows = ledger.execute(
+                "SELECT id, answer FROM decision WHERE kind = 'question' AND answer IS NOT NULL "
+                "AND json_extract(request, '$.code') = 'committee.daily' ORDER BY rowid"
+            ).fetchall()
+        assert rows == expected
+        return
     if case == "never_offered":  # the person said no before this goal opened, as in that Daily
         set_daily(live.workspace, enabled=False, relayed_by=None)
     _, answer = _cli(live, "first-use", "prepare", "--sentence", "A book.", "--date", "2026-10-09")
@@ -770,13 +893,24 @@ def test_a_coded_answer_is_admitted_only_against_the_hosts_open_question(
         line = [
             words if arg == "<their words>" else arg for arg in offered[kind]["relay"][option][0]
         ][1:]
-        if not goal:  # a closed goal's refusal names this retry: under the session's own
+        if not goal and "--goal" in line:
             named = line.index("--goal")
             line = line[:named] + line[named + 2 :]
         return _cli(live, *line, *more, session=session)
 
     asked = {q["code"]: q for q in answer["first_use"]["person_questions"]}
-    late = {"after_its_report", "abandoned", "another_session", "another_workspace"}
+    if case == "open":
+        exit_code, repeated = _cli(live, "committee", "ask-daily")
+        assert exit_code == 0, repeated
+        (repeated_question,) = repeated["person_questions"]
+        assert repeated_question["question_id"] == asked["committee.daily"]["question_id"]
+    late = {
+        "after_its_report",
+        "wrong_question_id",
+        "abandoned",
+        "another_session",
+        "another_workspace",
+    }
     if case in late | {"another_question"}:
         goals = live.operations.goals
         first = goals.first_use()
@@ -808,9 +942,9 @@ def test_a_coded_answer_is_admitted_only_against_the_hosts_open_question(
             assert (code, _code(kept)) == (2, refusal), kept
             assert not _network(live)
             return
-        code, closed = relay("committee.daily", 1, "否")  # as offered, naming the closed goal
-        assert (code, _code(closed)) == (2, "goal.closed_open_a_follow_up"), closed
-        elsewhere: tuple[str, ...] = ()
+        question_override: tuple[str, ...] = ()
+        if case == "wrong_question_id":
+            question_override = _named(asked["network.daily_updates"])
         if case == "another_workspace":  # issued there under this session and first use's key:
             # only the workspace fence refuses it, and it stays open there
             other = GoalStore(tmp_path / "elsewhere" / "artifacts", "elsewhere").decisions
@@ -818,11 +952,44 @@ def test_a_coded_answer_is_admitted_only_against_the_hosts_open_question(
             issued = other.ask(
                 "question", "GOAL_OPEN", asked["committee.daily"], attended=True, key=key
             )
-            elsewhere = ("--question-id", str(issued.id))
+            question_override = ("--question-id", str(issued.id))
         session = OTHER_SESSION if case == "another_session" else SESSION
-        code, kept = relay("committee.daily", 1, "否", *elsewhere, goal=False, session=session)
+        owner = GoalSession(vendor="claude-code", session_id=session)
+        if case == "after_its_report":
+            open_goal = live.operations._open_session_goal(
+                "EXPERIENCE_RECALL", RequestProvenance(vendor="claude-code", session=session)
+            )
+            assert open_goal is not None and goals.store.bound(owner) == open_goal
+            other_goal = live.operations._open_session_goal(
+                "AGENT_BUNDLE_PREPARE",
+                RequestProvenance(vendor="claude-code", session=OTHER_SESSION),
+            )
+            assert other_goal is not None and other_goal.goal_id != open_goal.goal_id
+            before = goals.store.attributed(other_goal.goal_id)
+            code, wrong_goal = relay("committee.daily", 1, "?", "--goal", str(other_goal.goal_id))
+            assert (code, _code(wrong_goal)) == (2, "person_confirmation.session_required")
+            assert goals.store.attributed(other_goal.goal_id) == before
+            assert goals.store.bound(owner) == open_goal
+            assert committee_daily(live.workspace) is None
+        prior_goals, prior_binding = goals.store.goal_ids(), goals.store.bound(owner)
+        named_goal = ("--goal", str(first.goal_id))
+        if case == "abandoned":
+            code, closed = relay("committee.daily", 1, "?", *named_goal)
+            assert (code, _code(closed)) == (2, "goal.closed_open_a_follow_up"), closed
+            named_goal = ()
+        code, kept = relay(
+            "committee.daily",
+            1,
+            "否",
+            *named_goal,
+            *question_override,
+            session=session,
+        )
         assert (code, _code(kept)) == ((0, None) if refusal is None else (2, refusal)), kept
         assert committee_daily(live.workspace) is (False if refusal is None else None)
+        if case in {"wrong_question_id", "after_its_report"}:
+            assert goals.store.goal_ids() == prior_goals
+            assert goals.store.bound(owner) == prior_binding
         if case == "another_workspace":
             assert other.pending_question(key, "GOAL_OPEN") is not None
         if refusal is None:  # recorded once: a second answer to it is refused by name

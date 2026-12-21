@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 import re
-from datetime import date, datetime
-from typing import Literal, Self, cast
+from collections.abc import Mapping
+from datetime import UTC, date, datetime
+from typing import Literal, Self, TypedDict, cast, get_args
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
@@ -441,6 +442,12 @@ def parse_source_set(payload: object) -> AcquiredEvidenceSourceSet:
     raise ValueError("alternative_evidence.source_set_kind_unknown")
 
 
+_NEGATIVE_EVENT_ITEMS = frozenset({"1.03", "2.04", "2.06", "3.01", "4.01", "4.02"})
+"""Current-report items that are major negatives by their number: bankruptcy,
+an acceleration trigger, a material impairment, a delisting notice, an
+auditor change and non-reliance on issued statements."""
+
+
 SecMaterialForm = Literal[
     "8-K",
     "8-K/A",
@@ -455,6 +462,226 @@ SecMaterialForm = Literal[
 ]
 """The forms the selection reads: the baselines, the current reports, and the
 late-filing notices (Form 12b-25), which are events beside the current reports."""
+
+
+def current_report_items(form: str, value: object) -> tuple[str, ...]:
+    """Read the modern item numbers on an official current report."""
+    if form.removesuffix("/A") != "8-K":
+        return ()
+    return tuple(
+        dict.fromkeys(
+            item
+            for item in (part.strip() for part in str(value).split(","))
+            if re.fullmatch(r"[1-9]\.[0-9]{2}", item) is not None
+        )
+    )
+
+
+def signal_rank(form: str, items: tuple[str, ...]) -> int:
+    """Rank major negatives, periodic filings, then routine current reports."""
+    if form.startswith("NT ") or _NEGATIVE_EVENT_ITEMS.intersection(items):
+        return 0
+    return 1 if form.removesuffix("/A") in {"10-K", "10-Q"} else 2
+
+
+_SEC_MATERIAL_FORMS = frozenset(get_args(SecMaterialForm))
+
+
+class SecSubmissionFields(TypedDict):
+    """Source fields shared by the child selector and the Host proof check."""
+
+    accession: str
+    form: SecMaterialForm
+    report_date: date | None
+    filed_on: date
+    accepted_at: datetime
+    primary_document: str
+    size_bytes: int | None
+    amendment_of_accession: str | None
+    amendment_relation: Literal["NOT_APPLICABLE", "LINKED", "ORIGINAL_NOT_IN_RECENT_SUBMISSIONS"]
+    items: tuple[str, ...]
+
+
+def sec_submission_fields(
+    submissions: Mapping[str, object],
+    *,
+    evidence_as_of: datetime,
+) -> tuple[SecSubmissionFields, ...]:
+    """Project cutoff-valid SEC rows with their accession and amendment provenance."""
+    filings = submissions.get("filings")
+    if not isinstance(filings, Mapping):
+        raise ValueError("alternative_evidence.sec_submissions_invalid")
+    recent = filings.get("recent")
+    if not isinstance(recent, Mapping):
+        raise ValueError("alternative_evidence.sec_submissions_invalid")
+    required_names = (
+        "accessionNumber",
+        "filingDate",
+        "acceptanceDateTime",
+        "form",
+        "primaryDocument",
+    )
+    columns = {name: recent.get(name) for name in required_names}
+    if any(not isinstance(value, list) for value in columns.values()):
+        raise ValueError("alternative_evidence.sec_submissions_invalid")
+    lengths = {len(value) for value in columns.values() if isinstance(value, list)}
+    if len(lengths) != 1:
+        raise ValueError("alternative_evidence.sec_submissions_invalid")
+    row_count = lengths.pop() if lengths else 0
+    report_dates = recent.get("reportDate")
+    if report_dates is None:
+        report_dates = [""] * row_count
+    if not isinstance(report_dates, list) or len(report_dates) != row_count:
+        raise ValueError("alternative_evidence.sec_submissions_invalid")
+    # A current report's items, as the index states them; an index without the
+    # column (or with another length) states none, which is not a refusal.
+    item_values = recent.get("items")
+    if not isinstance(item_values, list) or len(item_values) != row_count:
+        item_values = [""] * row_count
+    rows: list[dict[str, object]] = []
+    for index in range(row_count):
+        row = {name: _submissions_column(columns[name])[index] for name in required_names}
+        row["reportDate"] = report_dates[index]
+        accepted = _sec_acceptance_clock(str(row["acceptanceDateTime"]))
+        if accepted > evidence_as_of:
+            continue
+        form = str(row["form"])
+        if form in _SEC_MATERIAL_FORMS:
+            row["items"] = item_values[index]
+            rows.append(row)
+    rows.sort(key=lambda value: _sec_acceptance_clock(str(value["acceptanceDateTime"])))
+    sizes = recent.get("size")
+    size_of: dict[str, int] = {}
+    if isinstance(sizes, list) and len(sizes) == row_count:
+        for index in range(row_count):
+            value = sizes[index]
+            if isinstance(value, int) and not isinstance(value, bool) and value >= 0:
+                size_of[str(_submissions_column(columns["accessionNumber"])[index])] = value
+
+    originals: dict[tuple[str, str], str] = {}
+    entries: list[SecSubmissionFields] = []
+    for row in rows:
+        form = str(row["form"])
+        base_form = form.removesuffix("/A")
+        report_date = str(row["reportDate"]).strip()
+        relation_key = (base_form, report_date)
+        amendment_of = originals.get(relation_key) if form.endswith("/A") else None
+        accession = str(row["accessionNumber"])
+        if not form.endswith("/A"):
+            originals[relation_key] = accession
+        entries.append(
+            SecSubmissionFields(
+                accession=accession,
+                form=cast(SecMaterialForm, form),
+                report_date=(datetime.fromisoformat(report_date).date() if report_date else None),
+                filed_on=datetime.fromisoformat(str(row["filingDate"])).date(),
+                accepted_at=_sec_acceptance_clock(str(row["acceptanceDateTime"])),
+                primary_document=str(row["primaryDocument"]),
+                size_bytes=size_of.get(accession),
+                amendment_of_accession=amendment_of,
+                amendment_relation=(
+                    "LINKED"
+                    if amendment_of is not None
+                    else "ORIGINAL_NOT_IN_RECENT_SUBMISSIONS"
+                    if form.endswith("/A")
+                    else "NOT_APPLICABLE"
+                ),
+                items=current_report_items(form, row["items"]),
+            )
+        )
+    return tuple(entries)
+
+
+def _sec_acceptance_clock(value: str) -> datetime:
+    normalized = value.rstrip("Z")
+    parsed = datetime.fromisoformat(normalized)
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=UTC)
+    return parsed.astimezone(UTC)
+
+
+def _submissions_column(value: object) -> list[object]:
+    """Read a submissions column already admitted as an array."""
+    if not isinstance(value, list):
+        raise ValueError("alternative_evidence.sec_submissions_invalid")
+    return value
+
+
+class SecCompanyFactFields(TypedDict):
+    """The observed fields that a compact Companyfacts result must name."""
+
+    concept: str
+    unit: str
+    value: float
+    period_end: str
+    filed_on: str
+    form: str
+    accession: str
+
+
+def companyfact_witnesses(payload: Mapping[str, object]) -> tuple[SecCompanyFactFields, ...]:
+    """Name the eligible newest row for each supported concept, in contract order."""
+    raw_facts = payload.get("facts")
+    if not isinstance(raw_facts, Mapping):
+        raise ValueError("alternative_evidence.companyfacts_payload_invalid")
+    us_gaap = raw_facts.get("us-gaap")
+    if not isinstance(us_gaap, Mapping):
+        return ()
+    allowed = (
+        "Assets",
+        "Liabilities",
+        "Revenues",
+        "NetIncomeLoss",
+        "CashAndCashEquivalentsAtCarryingValue",
+    )
+    points: list[SecCompanyFactFields] = []
+    for concept in allowed:
+        value = us_gaap.get(concept)
+        if not isinstance(value, Mapping):
+            continue
+        units = value.get("units")
+        if not isinstance(units, Mapping):
+            continue
+        newest: SecCompanyFactFields | None = None
+        for unit, records in units.items():
+            if not isinstance(records, list):
+                continue
+            for record in records:
+                point = _companyfact_fields(concept, unit, record)
+                if point is not None and (
+                    newest is None
+                    or (point["filed_on"], point["period_end"])
+                    > (newest["filed_on"], newest["period_end"])
+                ):
+                    newest = point
+        if newest is not None:
+            points.append(newest)
+    return tuple(points)
+
+
+def _companyfact_fields(concept: str, unit: object, record: object) -> SecCompanyFactFields | None:
+    """Interpret one eligible periodic fact. A malformed row supplies no observation."""
+    if not isinstance(record, Mapping) or record.get("form") not in {"10-K", "10-Q"}:
+        return None
+    try:
+        fields = SecCompanyFactFields(
+            concept=concept,
+            unit=str(unit),
+            value=float(record["val"]),
+            period_end=str(record["end"]),
+            filed_on=str(record["filed"]),
+            form=str(record["form"]),
+            accession=str(record["accn"]),
+        )
+    except (KeyError, TypeError, ValueError):
+        return None
+    if (
+        1 <= len(fields["unit"]) <= 20
+        and len(fields["period_end"]) == len(fields["filed_on"]) == 10
+        and 18 <= len(fields["accession"]) <= 24
+    ):
+        return fields
+    return None
 
 
 class SecFilingInventoryEntry(AlternativeEvidenceContract):
@@ -507,6 +734,17 @@ class SecFilingInventoryEntry(AlternativeEvidenceContract):
             raise ValueError("alternative_evidence.inventory_amendment_binding_invalid")
         return self
 
+    @property
+    def signal_rank(self) -> int:
+        """Rank filing signals for material negative evidence.
+
+        0 for a filing that carries a major negative by its form or its item
+        number -- a late-filing notice, a current report with a negative item --
+        1 for a periodic report (10-K, 10-Q and their amendments), and 2 for every
+        other current report.
+        """
+        return signal_rank(self.form, self.items)
+
 
 class SecFilingSelectionDeferral(BaseModel):  # type: ignore[misc]
     """One discovered filing this plan did not select, with the reason it names."""
@@ -532,7 +770,7 @@ class SecFilingSelectionDeferral(BaseModel):  # type: ignore[misc]
     read by an earlier current analysis, whose findings carry."""
 
 
-class SecFilingSelectionPlan(AlternativeEvidenceContract):
+class SecFilingSelectionDraft(AlternativeEvidenceContract):
     """What one issuer's cutoff-valid SEC inventory holds and what will be fetched.
 
     Planned before any filing is acquired: the filings accepted inside the
@@ -583,18 +821,16 @@ class SecFilingSelectionPlan(AlternativeEvidenceContract):
     superseded_baseline_count: int = Field(ge=0)
     outside_window_event_count: int = Field(ge=0)
     limitations: tuple[str, ...]
-    plan_hash: str = Field(pattern=_HASH)
 
     @model_validator(mode="after")  # type: ignore[untyped-decorator]
     def validate_plan(self) -> Self:
-        """Validate capacity, inventory accounting, accession scope and plan identity.
+        """Validate capacity, inventory accounting and accession scope.
 
         Returns:
             This validated contract.
 
         Raises:
-            ValueError: Clock, capacity, accession/resource scope, discovery accounting or canonical
-                identity disagrees.
+            ValueError: Clock, capacity, accession/resource scope, discovery accounting disagrees.
         """
         if self.evidence_as_of.tzinfo is None or self.evidence_as_of.utcoffset() is None:
             raise ValueError("alternative_evidence.selection_plan_clock_invalid")
@@ -622,7 +858,6 @@ class SecFilingSelectionPlan(AlternativeEvidenceContract):
                 value.accession not in self.accession_scope for value in self.required
             ):
                 raise ValueError("alternative_evidence.selection_plan_outside_scope")
-        validate_contract_identity(self, "plan_hash")
         return self
 
     @property
@@ -643,6 +878,18 @@ class SecFilingSelectionPlan(AlternativeEvidenceContract):
         never says so.
         """
         return not self.accession_scope and not self.selected and not self.deferred
+
+
+class SecFilingSelectionPlan(SecFilingSelectionDraft):
+    """The Host's sealed filing plan, with the existing durable identity."""
+
+    plan_hash: str = Field(pattern=_HASH)
+
+    def validate_plan(self) -> Self:
+        """Validate the plan's fields and its durable identity."""
+        super().validate_plan()
+        validate_contract_identity(self, "plan_hash")
+        return self
 
 
 def inventory_read_key(

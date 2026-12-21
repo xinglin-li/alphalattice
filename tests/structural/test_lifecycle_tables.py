@@ -31,12 +31,6 @@ STOPPED = "stopped and owed a way on; a deferral has its own branch"
 
 REGISTER: dict[tuple[str, str, str], str] = {
     (
-        "control/product_host/composition/portfolio_operations_core.py",
-        "_PREPARATION_IN_FLIGHT",
-        "CANCEL_REQUESTED,QUEUED,RECOVERY_REQUIRED,RUNNING",
-    ): "an admitted preparation leaves these states by itself, including recovery; "
-    "no second admission",
-    (
         "control/product_host/data_preparation/application.py",
         "WorkspacePreparationApplication._resumable",
         "CANCEL_REQUESTED,QUEUED,RECOVERY_REQUIRED,RUNNING,SUCCEEDED",
@@ -59,6 +53,12 @@ REGISTER: dict[tuple[str, str, str], str] = {
         "BLOCKED,CANCELLED,RECOVERY_REQUIRED,SUCCEEDED",
     ): "the sandbox's existing wait ends on success or a stopped/interrupted attempt; "
     "queued, running, cancelling and deferred states are not a finished sandbox attempt",
+    (
+        "control/observation_runtime/question_digest.py",
+        "_task_intervals",
+        "BLOCKED,CANCELLED,DEFERRED,RECOVERY_REQUIRED,SUCCEEDED",
+    ): "the observed Task attempt's clock stops at its recorded release, deferral or recovery; "
+    "a later RUNNING record opens its own measured interval",
     ("control/data_platform/task_telemetry.py", "EXECUTING", "CANCEL_REQUESTED,RUNNING"): EXECUTING,
     (
         "control/product_host/composition/application_session.py",
@@ -79,10 +79,10 @@ REGISTER: dict[tuple[str, str, str], str] = {
     "recovery; only theirs can be an own move, and a blocked update keeps its own stop's way on",
     (
         "control/product_host/composition/decision_advancement.py",
-        "DecisionAdvancementApplication.in_flight",
-        "CANCEL_REQUESTED,QUEUED,RECOVERY_REQUIRED,RUNNING",
-    ): "every state the Task leaves by itself answers the admitted Task; a deferral is not in "
-    "flight: its rerun resumes it once due and is refused before then",
+        "DecisionAdvancementApplication.admit",
+        "BLOCKED,SUCCEEDED",
+    ): "an exact terminal update can disclose its completed result or its owner's stop and "
+    "recovery. Cancelled records cannot be reused, and live joins are decided by Task Control",
     (
         "control/product_host/composition/evidence_review_application.py",
         "EvidenceReviewApplication._active_refresh_task.active",
@@ -246,11 +246,6 @@ REGISTER: dict[tuple[str, str, str], str] = {
         "WorkspacePreparationApplication.plan",
         "CANCELLED,SUCCEEDED",
     ): "an unfinished preparation is one not succeeded or cancelled",
-    (
-        "control/product_host/data_preparation/application.py",
-        "WorkspacePreparationApplication.confirm",
-        "BLOCKED,DEFERRED",
-    ): "the retry path: refused before the retry time, resumed after it",
     (
         "control/product_host/data_preparation/application.py",
         "WorkspacePreparationApplication.confirm",
@@ -444,6 +439,12 @@ REGISTER: dict[tuple[str, str, str], str] = {
         "QUEUED,RECOVERY_REQUIRED",
     ): "a command that returned before its Task's turn came is kept and driven again once the "
     "running place is free; a Task in any other state has nothing left for it",
+    (
+        "control/product_host/composition/portfolio_operations_core.py",
+        "_REFLECTABLE_REVIEW_STATES",
+        "CANCELLED,SUCCEEDED",
+    ): "A review Task can be read for reflection only once it succeeds or is cancelled. "
+    "A blocked Task can still be resumed.",
     (
         "control/product_host/composition/research_update_automation.py",
         "_MOVING",

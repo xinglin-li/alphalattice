@@ -2,9 +2,14 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from typing import TYPE_CHECKING
 
 from alphalattice.control.product_host.composition.plain_refusals import refused
+from alphalattice.control.product_host.composition.portfolio_operations_core import (
+    _REFLECTABLE_REVIEW_STATES,
+    _REVIEW_TASK_KIND,
+)
 from alphalattice.control.product_host.composition.portfolio_research_operations import (
     _TASK_PAGE_ROWS,
     _runner_retry_reason,
@@ -12,7 +17,10 @@ from alphalattice.control.product_host.composition.portfolio_research_operations
 from alphalattice.control.product_host.composition.research_experiments import (
     TASK_KIND as RESEARCH_EXPERIMENT_TASK_KIND,
 )
-from alphalattice.interface.local_application.cli_contract import REQUEST_PROVENANCE
+from alphalattice.interface.local_application.cli_contract import (
+    REQUEST_PROVENANCE,
+    reflection_offer,
+)
 
 if TYPE_CHECKING:
     from alphalattice.interface.local_application import portfolio_research as requests
@@ -34,6 +42,19 @@ def execute(
                 wait_seconds=request.wait_seconds,
                 awaited_request=request.awaited_request,
             )
+            if (
+                result.get("task_kind") == _REVIEW_TASK_KIND
+                and result.get("lifecycle") in _REFLECTABLE_REVIEW_STATES
+                and (offer := reflection_offer("task_id", str(request.task_id)))
+            ):
+                requests = result.get("next_requests")
+                result = {
+                    **result,
+                    "next_requests": {
+                        **(requests if isinstance(requests, Mapping) else {}),
+                        **offer,
+                    },
+                }
             if request.status_section == "storage":
                 return {**result, "storage": operations.storage.status()}
             return result

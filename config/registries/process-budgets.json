@@ -2,8 +2,11 @@
   "note": "What the product may leave on the person's machine, by process kind. The runtime reads tree_memory_bytes as the aggregate process-tree limit. A budget_ref observes the named owner's budget while that owner enforces it. The hygiene gate separately reads idle process, commit, CPU, teardown, console and file settings.",
   "kinds": {
     "host": {
-      "owner": "src/alphalattice/control/product_host/composition/web_launcher.py",
+      "owner": "src/alphalattice/control/product_host/serving.py",
       "tree_memory_bytes": 10000000000,
+      "worker_admission_bytes": 9000000000,
+      "kept_worker_bytes": 400000000,
+      "kept_worker_reason": "Kept workers start only while the tree's held bytes plus 400 MB each stay within 9.0 GB: the 0.2.15 journey's largest fold worker held 331 MB at 518 listings, and a Host holding 7.6 GB beside seven of them reached the 10 GB budget.",
       "idle_processes": 3,
       "idle_processes_reason": "the Host's interpreter, its venv launcher and the hidden console a windowless process keeps",
       "idle_commit_gib": 2.5,
@@ -549,9 +552,9 @@
       }
     },
     "attached_retrieval_host_child": {
-      "owner": "src/alphalattice/control/product_host/composition/web_launcher.py",
+      "owner": "src/alphalattice/control/product_host/serving.py",
       "owner_package": "alphalattice.control.product_host.composition",
-      "defined_by": "src/alphalattice/control/product_host/composition/web_launcher.py::attached_child",
+      "defined_by": "src/alphalattice/control/product_host/serving.py::attached_child",
       "budget_ref": "host",
       "requests": {
         "memory_bytes": "undeclared",
@@ -585,7 +588,7 @@
   "declared_temporary_files": [
     {
       "pattern": "alphalattice-host-*.log",
-      "owner": "src/alphalattice/control/product_host/composition/web_launcher.py",
+      "owner": "src/alphalattice/control/product_host/serving.py",
       "reason": "a detached Host's log, which holds no launch key"
     },
     {

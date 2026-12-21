@@ -128,19 +128,25 @@ class EvidenceCroProjector:
     """The one typed state of the section, over the application it reads."""
 
     @staticmethod
-    def book_summary(selector: BookSelector) -> dict[str, object]:
+    def book_summary(selector: BookSelector, package: str | None = None) -> dict[str, object]:
         """Discover an exact book without opening its evidence or claiming current standing.
 
         Args:
             selector: The book identity already checked by its metadata owner.
+            package: The strategy an update's book belongs to, which its review road starts on.
 
         Returns:
-            Metadata-only standing and the exact full read that verifies descendants.
+            Metadata-only standing and the exact full read that verifies descendants: a study
+            book's review, or an update's review road and its Evidence and CRO read.
         """
+        from .research_experiment_plan import review_requests  # lazy: the offers' one owner
+
+        offered = review_requests(selector.request_fields(), package)
+        offered.pop("evidence_preview")
         return {
             "verification": "METADATA_ONLY_SELECTED_READBACK_VERIFIES_DESCENDANTS",
             "state": "NOT_READ",
-            "next_requests": {"review": {"operation": "EVIDENCE_CRO", **selector.request_fields()}},
+            "next_requests": offered,
         }
 
     def __init__(

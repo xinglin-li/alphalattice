@@ -688,6 +688,46 @@ def _rule(nodeid: str, rules: list[dict[str, Any]]) -> dict[str, Any] | None:
     return min(closest, key=lambda r: r["pattern"])
 
 
+def defaults_owner(nodeid: str, policy: dict[str, Any]) -> str:
+    """The owner a node's defaults row names (the closest pattern, ``_rule``): every row naming the
+    node, a Large one included, takes it; a node no defaults row names is ``owner_missing``."""
+    rule = _rule(nodeid.replace("\\", "/"), policy["defaults"])
+    if rule is None:
+        raise ValueError("test_size.owner_missing:" + nodeid)
+    return str(rule["owner"])
+
+
+def _named(node: str, error: ValueError, policy: dict[str, Any]) -> str:
+    """Classify's refusal of a node with the Large row that governs it and both owners."""
+    try:
+        row, default = _rule(node, policy["large"]) or {}, defaults_owner(node, policy)
+    except ValueError:
+        row, default = {}, "unresolved"
+    return f"{error}; Large row {row.get('pattern')} owner {row.get('owner')}, defaults {default}"
+
+
+def large_owner_conflicts(policy: dict[str, Any], collected: dict[str, list[str]]) -> list[str]:
+    """Each collected node a Large row matches that classify refuses, as collection would refuse
+    it, and each Large row matching no collected node (stale), by name: ``collected`` maps every
+    node the suite collects from the tracked files a Large row can match to its size markers, and
+    classify checks only the nodes a run collects, so a row is refused where it is written."""
+    refused: list[str] = []
+    seen: set[str] = set()  # a node matched by several rows is classified once
+    for row in policy["large"]:
+        pattern = row["pattern"]
+        nodes = [node for node in collected if fnmatchcase(node, pattern)]
+        if not nodes:
+            refused.append(f"test_size.large_row_stale: {pattern} matches no collected test")
+        for node in nodes:
+            try:
+                if node not in seen:
+                    seen.add(node)
+                    classify(node, collected[node], policy)
+            except ValueError as error:
+                refused.append(_named(node, error, policy))
+    return refused
+
+
 def classify(
     nodeid: str, declared: Iterable[str], policy: dict[str, Any]
 ) -> tuple[str, str, str, float]:

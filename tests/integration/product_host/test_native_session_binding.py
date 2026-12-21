@@ -675,9 +675,9 @@ def _usage_observation(live, host: str, session: str, *, output_tokens: int | No
         ],
     }
     payload = {"resourceLogs": [{"scopeLogs": [{"logRecords": [record]}]}]}
-    from alphalattice.interface.local_application.native_usage import claude_profile
+    from alphalattice.interface.local_application.native_usage import native_profile
 
-    profile = claude_profile()
+    profile = native_profile(host)
     rows = decode(
         "logs",
         json.dumps(payload).encode(),
@@ -874,7 +874,7 @@ def test_only_a_person_turns_usage_reading_off_and_then_nothing_is_read(
         }
     )
     assert opened["status"] == "GOAL_SAVED", opened
-    analysts = (live.workspace.parent / "analysts").resolve()
+    analysts = (live.workspace / "analysts").resolve()
     (analysts / "analyst-u01").mkdir(parents=True)
     (analysts / cli.BUNDLE_WORKSPACE).write_text(
         json.dumps({"workspace": str(live.workspace.resolve())}) + "\n", encoding="utf-8"
@@ -1281,7 +1281,8 @@ def test_a_workspace_left_out_is_the_bound_sessions_and_any_other_is_refused_in_
     code, body = run("task", "list", session=lead)
     assert (code, body["failure_code"]) == (1, "local_client.workspace_unbound")
     offered = [shlex.split(command) for command in re.findall(r"`([^`]+)`", body["detail"])]
-    assert ["alphalattice", "--workspace", "<dir>", "session", "bind"] in offered
+    assert "session command's bind action" in body["detail"]
+    assert "Name the directory with the global `--workspace` option" in body["detail"]
     # The refused line itself, its workspace named: the exact next command.
     assert [*command_prefix(), "--workspace", "<dir>", "task", "list"] in offered, body["detail"]
     assert body["detail"].startswith(client_refusal("local_client.workspace_unbound").detail)
@@ -1295,7 +1296,9 @@ def test_a_workspace_left_out_is_the_bound_sessions_and_any_other_is_refused_in_
     assert (body["data"]["project"], body["data"]["session_id"]) == (str(project), lead)
     code, body = run("task", "list", session=other)
     assert (code, body["failure_code"]) == (1, "local_client.workspace_unbound")
-    assert "alphalattice --workspace <dir>" in body["detail"]
+    assert [*command_prefix(), "--workspace", "<dir>", "task", "list"] in [
+        shlex.split(command) for command in re.findall(r"`([^`]+)`", body["detail"])
+    ]
     assert body["detail"].startswith(client_refusal("local_client.workspace_unbound").detail)
     assert body["next_action"] == client_refusal("local_client.workspace_unbound").next_action
     code, body = run("--workspace", str(workspace), "session", "bind", session=other)
@@ -1386,9 +1389,9 @@ def test_session_unbind_removes_this_projects_binding_for_its_session_or_the_per
     words = client_refusal("local_client.session_unbind_refused:native_bridge.session_mismatch")
     assert body["detail"] == words.detail
     assert body["next_action"] == words.next_action
-    assert ["alphalattice", "--workspace", "<dir>", "session", "bind"] in [
-        shlex.split(command) for command in re.findall(r"`([^`]+)`", body["detail"])
-    ]
+    assert (
+        "session command's bind action with the intended `--workspace` directory" in body["detail"]
+    )
     assert run(*bind, session=second)[0] == 0
     assert (project / ".codex" / BINDING_NAME).read_bytes() == before
     code, body = run("session", "unbind", session=None)

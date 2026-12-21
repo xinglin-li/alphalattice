@@ -223,10 +223,16 @@ def test_book_controls_update_readback_and_first_use_prepare_are_the_bounded_rea
 
 
 @pytest.mark.proves("local_application.a_summary_names_each_part_it_leaves_out")
-@pytest.mark.parametrize("case", ["answer", "preview-overflow", "malformed-update", "total-room"])
+@pytest.mark.parametrize(
+    "case",
+    ["answer", "ask-now", "ask-now-compact", "preview-overflow", "malformed-update", "total-room"],
+)
 def test_a_bounded_first_use_keeps_how_its_next_command_runs_whole(case: str, capsys) -> None:
     """regression: a first use's compact answer cut its launch words (how the next command runs
     and waits) to an omission when little of its print was left; they show whole at any budget."""
+    if case in {"ask-now", "ask-now-compact"}:
+        _assert_first_use_relays_lead(compact=case == "ask-now-compact")
+        return
     if case != "answer":
         _assert_first_use_print_allowance(case, capsys)
         return
@@ -252,6 +258,49 @@ def test_a_bounded_first_use_keeps_how_its_next_command_runs_whole(case: str, ca
 
         assert shown["data"]["next_command_launch"] == FIRST_USE_LAUNCH, budget
         assert shown["omitted_sections"], budget
+
+
+def _assert_first_use_relays_lead(*, compact: bool) -> None:
+    selector = str(UUID(int=1))
+    relay = [[["alphalattice", "analyst-reads", "set", "--question-id", selector]]]
+    question = "Who reads?"
+    if compact:
+        question += (
+            " Choose who reads the Analyst bundles and confirm the standing for the next Daily."
+        ) * 16
+    asks = [{"relay": relay, "kind": "review.analyst_reads", "prompt": {"question": question}}]
+    data = {
+        "checkpoint": {"detail": "long checkpoint " * 1_000},
+        "next_command": "alphalattice first-use prepare",
+        "first_use": {
+            "road": ["later path " * 1_000],
+            "person_questions": [{"detail": "repeated explanation " * 600}],
+            "ask_now": asks,
+        },
+    }
+    if compact:
+        budget = 2_000
+        assert len(json.dumps(data).encode()) > 10 * budget
+        shown = compact_display(data, budget=budget)
+        printed = shown["data"]["first_use"]["ask_now"]
+        assert printed == asks and all(next(iter(item)) == "relay" for item in printed)
+        assert len(json.dumps(shown).encode()) <= budget
+        assert "first_use.road" in shown["omitted_sections"]
+        return
+
+    token = client._PRINT.set(client._PrintAllowance(client.BOUNDED_READ_BYTES, first_use=True))
+    try:
+        shown = _summary({"status": "PERSON_DECISION", "output_file": "answer.json", "data": data})
+    finally:
+        client._PRINT.reset(token)
+
+    assert next(iter(shown)) == "data"
+    assert next(iter(shown["data"])) == "first_use"
+    assert next(iter(shown["data"]["first_use"])) == "ask_now"
+    assert shown["data"]["first_use"]["ask_now"] == asks
+    assert selector in json.dumps(shown).split('"output_file"', 1)[0]
+    assert shown["full_answer"] == {"file": "answer.json"}
+    assert any(section.startswith("checkpoint") for section in shown["omitted_sections"])
 
 
 def _assert_first_use_print_allowance(case, capsys):

@@ -55,6 +55,7 @@ from alphalattice.control.product_host.composition.committee_materials import (
 from alphalattice.control.product_host.composition.committee_words import (
     ALIAS_RULE,
     BELOW_FINDING,
+    COMPLETE_CRITERIA,
     COMPLETE_DATE,
     COMPLETE_FIRST_USE,
     COMPLETE_HERE,
@@ -90,15 +91,20 @@ from alphalattice.control.product_host.composition.committee_words import (
     WAIT_REVEAL,
     WAIT_TURNS,
 )
-from alphalattice.control.product_host.composition.goal_check import READING_GOAL_REFERENCE
+from alphalattice.control.product_host.composition.goal_check import (
+    COMPLETION_GUIDANCE,
+    READING_GOAL_REFERENCE,
+)
 from alphalattice.control.product_host.composition.plain_refusals import explain
 from alphalattice.control.product_host.publication.goals import GoalStore
+from alphalattice.control.task_control.registry import TaskNotFoundError
 from alphalattice.control.workspace_runtime.content_store import replace_shared_file
 from alphalattice.foundation.data_layer.history_surfaces import held_adv20
 from alphalattice.interface.local_application.activity import SUMMARY_MAXIMUM_CHARACTERS
 from alphalattice.interface.local_application.cli_contract import (
     REQUEST_PROVENANCE,
     RequestProvenance,
+    bundle_command,
     entry,
     join,
     schema_request,
@@ -110,7 +116,7 @@ from alphalattice.interface.local_application.native_bridge import SUBJECT_VALUE
 from alphalattice.interface.local_application.portfolio_research import (
     PortfolioResearchOperationRequest,
 )
-from alphalattice.interface.local_application.request_offers import bundle_command
+from alphalattice.interface.local_application.questions import person_question
 from alphalattice.investment.portfolio_strategy_lab.application.advancement_task import (
     ADVANCEMENT_TASK_KIND,
 )
@@ -349,11 +355,13 @@ def delivery(floor: Floor) -> dict[str, Any]:
     }
 
 
-def research_update(registry: Any, task: str | None) -> bool:
-    """Whether the Task is a research update, the one a committee opens on."""
+def research_update(registry: Any, task: str | None, *, task_required: bool = False) -> bool:
+    """Whether the named Task is an update, requiring it for a committee bundle."""
     try:
         return bool(registry.task(UUID(task)).task_kind == ADVANCEMENT_TASK_KIND)
-    except (LookupError, TypeError):  # an unknown Task is the specialist bundle's own refusal
+    except (LookupError, TypeError) as error:
+        if task_required and isinstance(error, TaskNotFoundError):
+            raise
         return False
 
 
@@ -412,8 +420,7 @@ def offer(host: Any, review: dict[str, Any], book: Any, caller: str) -> dict[str
                 _date_goal(host.goals),
                 review,
                 "COMPLETE_THE_GOAL",
-                "Give the PM's view in your final message and complete the Session's open goal "
-                "before ending the turn.",
+                COMPLETE_DATE,
                 partial(_completion, host.goals, caller),  # its completion, whole, offered here
             )
     return review
@@ -462,7 +469,8 @@ def daily_answer(workspace: Path) -> dict[str, object]:
             else {"detail": DAILY_WORDS[standing]}
         ),
         "next_requests": {
-            "set": {"operation": "COMMITTEE_DAILY_SET", "committee_daily_enabled": not enabled}
+            "ask": {"operation": "COMMITTEE_DAILY_ASK"},
+            "set": {"operation": "COMMITTEE_DAILY_SET", "committee_daily_enabled": not enabled},
         },
     }
 
@@ -548,7 +556,7 @@ def _complete(
     shown: Callable[[Any], dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """An open goal's completion, offered where its road ends, with the read that writes it;
-    given the goal's own read (`shown`), the completion it offers, whole."""
+    given the goal's own read (`shown`), the completion it offers, whole, and no read beside it."""
     if goal is None or goal.state != "OPEN" or answer.get("status") == "REFUSED":
         return answer
     read = {"operation": "GOAL_SHOW", "goal_id": str(goal.goal_id)}
@@ -559,7 +567,13 @@ def _complete(
         and not READING_GOAL_REFERENCE.get()
         and (complete := shown(goal)["next_requests"].get("complete"))
     ):
-        offered["complete"], how = complete, COMPLETE_HERE
+        offered["complete"], how = complete, f"{COMPLETE_HERE} {worded(COMPLETION_GUIDANCE)}"
+        del offered["goal"]  # the whole completion is the one way on: no goal read competes
+    criteria = "; ".join(
+        f"`{c.criterion_id}`: {c.text.rstrip('.')}" for c in goal.declaration.criteria
+    )
+    if criteria:
+        how = f"{how} {COMPLETE_CRITERIA.format(criteria=criteria)}"
     return answer | {
         "next_action": action,
         "detail": f"{answer.get('detail', '')} {words} {how}".strip(),
@@ -667,7 +681,7 @@ def update_offer(host: Any, body: dict[str, Any], caller: str) -> dict[str, Any]
     }
 
 
-def _member_thread(request: Any) -> tuple[str, tuple[str, ...]]:
+def _member_thread(request: Any, bundle_reference: str | None) -> tuple[str, tuple[str, ...]]:
     """The thread a member's own request speaks on and the roles its key may hold.
 
     A bundle prepare carries no key (it hands one over); any other request has no thread ("").
@@ -677,12 +691,20 @@ def _member_thread(request: Any) -> tuple[str, tuple[str, ...]]:
     if request.operation == "COMMITTEE_SUBMIT" and request.committee_role in ROLES[1:]:
         return str(request.update_task_id or ""), (request.committee_role,)
     if request.operation == "AGENT_ANSWER_SUBMIT" and request.bundle_directory:
-        return thread_id(bundle_slot(request.bundle_directory)), tuple(REVIEWERS)
+        return thread_id(bundle_reference or bundle_slot(request.bundle_directory)), tuple(
+            REVIEWERS
+        )
     return "", ()
 
 
 def member_goal(
-    store: GoalStore, request: Any, held: Any, provenance: Any, now: datetime
+    store: GoalStore,
+    request: Any,
+    held: Any,
+    provenance: Any,
+    now: datetime,
+    *,
+    bundle_reference: str | None = None,
 ) -> tuple[bool, Any]:
     """Whether a request is a member's own on an open thread, and the goal it counts toward.
 
@@ -693,7 +715,7 @@ def member_goal(
     none; otherwise it keeps `held`, the goal it named or its Session holds. A key is checked
     against the thread's seed alone, so no ledger is read twice for it.
     """
-    thread, roles = _member_thread(request)
+    thread, roles = _member_thread(request, bundle_reference)
     kept = store.committee(thread) if thread else None
     goal = None if kept is None else store.head(UUID(kept["goal_id"]))
     if kept is None or goal is None or goal.state != "OPEN" or getattr(provenance, "goal_id", None):
@@ -822,6 +844,9 @@ def operate(
     the floor, at the open and again on its later open, so a lead whose context was cut keeps
     the floor. A row `file_floor` cannot file now is filed at the next read.
     """
+    if request.operation == "COMMITTEE_DAILY_ASK":
+        assert workspace is not None
+        return {**daily_answer(workspace), "person_questions": [person_question("committee.daily")]}
     if request.operation == "COMMITTEE_DAILY_SET":
         assert workspace is not None
         answer = _set_daily(request, caller, workspace, provenance)
@@ -2210,8 +2235,14 @@ def bundle_parts(
 
     def render(parts: list[str]) -> str:
         current = bundle_command(parts)
-        if quoting is not None and (old := join(parts, quoting)) != current:
-            previous[f"`{current}"] = f"`{old}"
+        if quoting is not None:
+            # Reconstruct the previous index for a held bundle's byte check.
+            if parts[-1] in {"<message.yaml>", "<seen>"}:
+                old = f"{join(parts[:-1], quoting)} {parts[-1]}"
+            else:
+                old = join(parts, quoting)
+            if old != current:
+                previous[f"`{current}"] = f"`{old}"
         return current
 
     if dated is None:
@@ -2245,12 +2276,15 @@ def route(
     args = ("--update", task, "--role", role, "--key", key)
     options = ("--goal", str(floor.goal_id))
     submit = [*entry(workspace, options, action=tuple(MEMBER_COMMANDS[0].split())), *args, "--file"]
-    if directory:
-        send = render([*submit, (Path(directory) / "message.yaml").as_posix()])
-    else:
-        send = f"{render(submit)} <message.yaml>"
+    message = (Path(directory) / "message.yaml").as_posix() if directory else "<message.yaml>"
+    send = render([*submit, message])
     wait = render(
-        [*entry(workspace, options, action=tuple(MEMBER_COMMANDS[1].split())), *args, "--seen"],
+        [
+            *entry(workspace, options, action=tuple(MEMBER_COMMANDS[1].split())),
+            *args,
+            "--seen",
+            "<seen>",
+        ],
     )
     point = "agenda" if "agenda" in floor.opened else "tension"
     return (
@@ -2264,7 +2298,7 @@ def route(
         "Write each message as a YAML file in this bundle directory "
         "(kind, text, positions, targets, reply_to), send it "
         f"with `{send}` and follow what is addressed to you with "
-        f"`{wait} <seen>`. Run these from your own session; the key is yours alone. "
+        f"`{wait}`. Run these from your own session; the key is yours alone. "
         "A refused message names its rule; where only "
         "its shape is wrong, send the corrected message the refusal offers.",
         ROUTE_END,
@@ -2295,9 +2329,14 @@ def pm_citations(floor: Floor) -> dict[str, list[dict[str, str]]]:
 def pm_route(floor: Floor) -> tuple[str, ...]:
     """The PM's own keyed route, returned with its key: nothing is read from source."""
     task, key = floor.opened["update_task_id"], floor.key("PM")
-    launch = join(list(bundle_route_command()), shell())
-    send = f"`{launch} committee submit --update {task} --role PM --key {key} --file "
-    send += "<message.yaml>`"
+    launch = bundle_route_command()
+    quoting = shell()
+    args = ("--update", task, "--role", "PM", "--key", key)
+    send = join([*launch, "committee", "submit", *args, "--file", "<message.yaml>"], quoting)
+    wait = join(
+        [*launch, "committee", "wait", *args, "--seen", "<seen>", "--max-wait", "540"],
+        quoting,
+    )
     return (
         MEMBER_START,
         "Right after starting them, before any wait and before you answer the person, send your "
@@ -2309,10 +2348,9 @@ def pm_route(floor: Floor) -> tuple[str, ...]:
         "discussion window has passed: give the VERDICT then, your discussion record: "
         f"{VERDICT_RULE} End your reply to the person with the report's last line: {NO_NUMBER}",
         "Write each message as a YAML file from the template your last answer offers (kind, "
-        f"text, positions, targets, reply_to) and send it with {send}; its answer names your "
+        f"text, positions, targets, reply_to) and send it with `{send}`; its answer names your "
         f"next step. {ALIAS_RULE} Follow what is addressed to you with one bounded wait in the "
-        f"foreground, `{launch} committee wait --update {task} --role PM --key {key} "
-        "--seen <seen> --max-wait 540`: it prints what is addressed to you with your next step, "
+        f"foreground, `{wait}`: it prints what is addressed to you with your next step, "
         "so no schema or whole-floor read is needed.",
     )
 

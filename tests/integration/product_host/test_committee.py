@@ -65,12 +65,14 @@ from alphalattice.control.product_host.composition.research_workspace import (
 from alphalattice.control.product_host.composition.workspace_activity import WorkspaceActivity
 from alphalattice.control.product_host.publication.goals import GoalStore
 from alphalattice.control.task_control.contracts import TaskLifecycle
+from alphalattice.control.task_control.registry import TaskNotFoundError
 from alphalattice.control.workspace_runtime.mutation_gate import WorkspaceMutationGate
 from alphalattice.control.workspace_runtime.verified_readbacks import VerifiedReadbacks
 from alphalattice.evidence.alternative_evidence.publication.artifacts import (
     AlternativeEvidenceArtifactStore,
 )
 from alphalattice.foundation.data_layer import history as data_history
+from alphalattice.interface.local_application import cli_contract
 from alphalattice.interface.local_application.activity import (
     ExternalActivityEventDocument,
     ExternalActivityReadQuery,
@@ -1204,7 +1206,7 @@ def _assert_readme_routes(
         "task_id": TASK,
         "analysis_context_hash": fixture_digest("launcher analysis context"),
     }
-    artifacts = AlternativeEvidenceArtifactStore(tmp_path / "answers")
+    artifacts = AlternativeEvidenceArtifactStore(workspace / "runtime" / "artifacts")
 
     def fixture_analysis(request, *, accepted_bundle, **_fields):
         """File the synthetic analysis result where the real receipt owner reads it."""
@@ -1244,6 +1246,11 @@ def _assert_readme_routes(
 
     legacy_layout = False
 
+    def legacy_command(words):
+        if words[-1] in {"<message.yaml>", "<seen>"}:
+            return f"{join(list(words[:-1]), quoting)} {words[-1]}"
+        return join(list(words), quoting)
+
     def prepare_bundle(bundles, *, role, directory, route, **_fields):
         assert route is not None, directory
         if legacy_layout:
@@ -1258,6 +1265,7 @@ def _assert_readme_routes(
     monkeypatch.setattr(EvidenceReviewBundles, "prepare_agent_bundle", prepare_bundle)
     preparation = SimpleNamespace(
         review=SimpleNamespace(
+            workspace=workspace,
             artifacts=artifacts,
             _answer_turns_lock=Lock(),
             _answer_turns={},
@@ -1268,10 +1276,14 @@ def _assert_readme_routes(
             release_reader=lambda _: None,
         ),
         goals=SimpleNamespace(store=store),
-        roads=SimpleNamespace(holding=lambda _: None),
+        roads=SimpleNamespace(
+            holding=lambda _: None,
+            prepared_bundle=lambda _: None,
+            answer_received_elsewhere=lambda _: False,
+        ),
         workspace_session=SimpleNamespace(workspace=workspace),
         _agent_run=lambda: None,
-        _dated=lambda _: (readback, EVIDENCE),
+        _dated=lambda _, **_options: (readback, EVIDENCE),
         _file_floor=lambda *_: None,
         _review_operation=fixture_analysis,
     )
@@ -1285,7 +1297,7 @@ def _assert_readme_routes(
         resolver=_Resolver(_resolved()),
     )
     goal = str(UUID(int=7))
-    analyst_directory = tmp_path / "uvx ANALYST review bundle"
+    analyst_directory = workspace / "uvx ANALYST review bundle"
     cases = (
         ("uvx", "CRO", UUID(TASK), goal, "COMMITTEE_SUBMIT"),
         ("uvx", "ANALYST", None, goal, "AGENT_ANSWER_SUBMIT"),
@@ -1303,7 +1315,7 @@ def _assert_readme_routes(
                 lambda captured=mode: uvx if captured == "uvx" else None,
             )
             monkeypatch.setattr(project_layout, "tool_command", lambda: (str(stale),))
-            directory = tmp_path / f"{mode} {role} {'floor' if task_id else 'review'} bundle"
+            directory = workspace / f"{mode} {role} {'floor' if task_id else 'review'} bundle"
             request = Request(
                 operation="AGENT_BUNDLE_PREPARE",
                 agent_role=role,
@@ -1325,9 +1337,7 @@ def _assert_readme_routes(
                 if mode == "uvx":
                     legacy_layout = True
                     with monkeypatch.context() as legacy:
-                        legacy.setattr(
-                            committee, "bundle_command", lambda words: join(list(words), quoting)
-                        )
+                        legacy.setattr(committee, "bundle_command", legacy_command)
                         previous = prepare()
                     legacy_layout = False
                     client._write_bundle(directory, previous, workspace, prefix=entry(workspace))
@@ -1359,12 +1369,13 @@ def _assert_readme_routes(
             agent_type = current.get("agent_type", committee.REVIEWERS[role])
             card = role_cards / f"{agent_type}.md"
             relative = card.relative_to(project).as_posix()
-            render = native_setup._installed_command_renderer(installed, "claude-code")
+            profile = native_setup.claude_profile()
+            render = native_setup._installed_command_renderer(installed, profile)
             roles = {relative: render(card.read_bytes(), relative)}
             bundle_launch = native_setup.bundle_tool_command()
-            permissions = native_setup._project_role_tools(installed, (bundle_launch,), roles)[
-                bundle_launch
-            ][relative]
+            permissions = native_setup._project_role_tools(
+                installed, (bundle_launch,), roles, profile.markdown_setup
+            )[bundle_launch][relative]
             frontmatter = permissions.decode("utf-8").split("---\n", 2)[1]
             tools = yaml.safe_load(frontmatter)["tools"]
             allowed = re.findall(r"Bash\(([^()]+):\*\)", tools)
@@ -1925,8 +1936,12 @@ def _assert_update_road_answer(
         result = host._positions(app, dict(readback), "HUMAN")["next_requests"]
         if road_state == "OPEN":
             assert result == {"review": run}
-        else:
-            assert result["review"] == {"operation": "EVIDENCE_CRO", **selector}
+        else:  # an unheld date is reviewed only through a new road on it
+            assert result["review"]["road_inputs"] == {
+                "update_task_id": selector["update_task_id"],
+                "strategy_package_id": readback["strategy_package_id"],
+            }
+            assert result["evidence_state"] == {"operation": "EVIDENCE_CRO", **selector}
             assert result["evidence_preview"] == {"operation": "EVIDENCE_PREVIEW", **selector}
         return
     if operation == "prepare":
@@ -1969,6 +1984,7 @@ def _assert_update_road_answer(
     result = host._delivery_export(app, request, _CALLER)
     if road_state == "REVIEW_PUBLISHED":
         assert result["next_action"] == "COMPLETE_THE_FIRST_USE_GOAL"
+        assert "are yours, taken from the recorded evidence, never the person's" in result["detail"]
         assert result["next_requests"]["goal"]["goal_id"] == str(UUID(int=7))
     else:
         assert result == exported
@@ -2061,7 +2077,7 @@ def test_the_daily_committee_is_the_persons_and_the_first_use_asks_it_once(
     assert asked["next_action"] == "COMPLETE_THE_FIRST_USE_GOAL", asked
     # The report offers the completion its goal's own read gives, whole, read for its caller.
     read = {"operation": "GOAL_SHOW", "goal_id": str(UUID(int=7))}
-    assert asked["next_requests"] == {"goal": read, "complete": complete}, asked
+    assert asked["next_requests"] == {"complete": complete}, asked  # no goal read beside it
     assert (
         committee.COMPLETE_HERE in asked["detail"] and committee.COMPLETE_HOW not in asked["detail"]
     )
@@ -2127,13 +2143,20 @@ def test_the_daily_committee_is_the_persons_and_the_first_use_asks_it_once(
     assert answered["next_action"] == "COMPLETE_THE_FIRST_USE_GOAL"  # asked, so the road ends
     assert answered["next_requests"] == {"goal": read}, answered  # none offered: its read
     assert committee.COMPLETE_HOW in answered["detail"], answered["detail"]
+    # each criterion's text rides with the completion, so no read is needed to learn what it asks
+    assert "`positions`: The positions stand, argued." in answered["detail"], answered["detail"]
     goals.attributed_goal = lambda _: SimpleNamespace(
-        goal_id=UUID(int=8), state="OPEN", declaration=SimpleNamespace(kind="RESEARCH")
+        goal_id=UUID(int=8), state="OPEN", declaration=SimpleNamespace(kind="RESEARCH", criteria=())
     )
     for task in (TASK, "the-next-dates-task"):
         later = committee.delivery_completed(goals, task, {"status": "EXPORTED"}, _CALLER)
         assert later["next_action"] == "COMPLETE_THE_GOAL"
         assert "ask_now" not in later and "person_questions" not in later
+        # with no completion offered, the date's words lead to its goal read, never past it
+        assert (
+            committee.COMPLETE_DATE in later["detail"] and committee.COMPLETE_HOW in later["detail"]
+        )
+        assert "comes first" not in later["detail"], later["detail"]
     # The review's Analyst reads are the same kind of standing answer: more than one bundle
     # asks the coded question until a relayed answer covers that many.
     from alphalattice.control.product_host.composition import evidence_review_bundles as reads
@@ -2334,11 +2357,13 @@ def test_a_silent_member_reads_not_addressed_when_the_time_boxes_end(
     # regression (the first daily): a date's road ends at the PM's view or the committee's report,
     # and each offers the Session's open goal's completion, as the first use's last answer does.
     read = {"operation": "GOAL_SHOW", "goal_id": str(UUID(int=7))}
-    assert viewed["next_requests"]["goal"] == read
-    # regression (a lead's Daily): the PM's view offers the goal's completion whole, so the lead
-    # fills it through a file instead of reading the goal and rebuilding the request.
+    # regression (a lead's Daily): the PM's view offers the goal's completion whole, and no goal
+    # read beside it, so the lead fills it through a file instead of reading the goal first.
+    assert "goal" not in viewed["next_requests"]
     assert viewed["next_requests"]["complete"] == completion
     assert committee.COMPLETE_HERE in viewed["detail"]
+    assert "ACHIEVED, PARTLY_ACHIEVED or NOT_ACHIEVED" in viewed["detail"]
+    assert "MET, NOT_MET or NOT_ASSESSED" in viewed["detail"]
     has_open_goal = False
     without_goal = offered(other)
     assert without_goal["next_action"] == "GIVE_THE_PM_VIEW"
@@ -2444,7 +2469,7 @@ def test_only_the_leads_superseded_refusal_is_offered_its_published_committee(
     assert committee.DAILY_VIEW[True] in viewed["message"]
     assert committee.LEAD_PUBLISHED not in viewed["message"]
     open_goal[0] = SimpleNamespace(
-        goal_id=UUID(int=7), state="OPEN", declaration=SimpleNamespace(kind="RESEARCH")
+        goal_id=UUID(int=7), state="OPEN", declaration=SimpleNamespace(kind="RESEARCH", criteria=())
     )
     completing = way("agent_bundle.preparation_stale")
     assert completing["next_action"] == "COMPLETE_THE_GOAL"
@@ -2607,6 +2632,15 @@ def test_a_roles_bundle_carries_its_view_of_a_dates_positions(
     assert at in said and f"CRO route {committee.status_word(route)}" in said
     way = committee.route("CRO", floor, NOW, workspace=tmp_path) or ()
     assert f"--role CRO --key {floor.key('CRO')}" in way[1] and "only final action" in way[-1]
+    for action, option, value in (
+        ("submit", "--file", "<message.yaml>"),
+        ("wait", "--seen", "<seen>"),
+    ):
+        offered_command = re.search(rf"`([^`]+ committee {action} [^`]+)`", way[1])
+        assert offered_command is not None, way
+        lexer = shlex.shlex(offered_command[1], posix=True, punctuation_chars=True)
+        lexer.whitespace_split = True
+        assert list(lexer)[-2:] == [option, value]
     assert "general subagent" not in way[-1].lower()
     assert committee.route("CRO", None, NOW, workspace=tmp_path) is None
     directory = Path("bundle with spaces 文")
@@ -2676,6 +2710,7 @@ def test_a_roles_bundle_carries_its_view_of_a_dates_positions(
         updates=object(),
         dispatcher=SimpleNamespace(clock=lambda: NOW),
         goals=SimpleNamespace(store=store),
+        roads=SimpleNamespace(prepared_bundle=lambda _: None),
         _date_risk=lambda *_: {},
         _file_floor=lambda *_: None,
         workspace_session=SimpleNamespace(
@@ -2762,6 +2797,34 @@ def test_a_roles_bundle_carries_its_view_of_a_dates_positions(
             assert standing_reads[-1] == (task_id, status) and generation_reads[-1] == generation
             assert "review_standing" not in books[task_id], label
             readings[label] = actual["view"]
+
+        absent = UUID(int=123)
+        unknown = Request(
+            operation="AGENT_BUNDLE_PREPARE",
+            task_id=absent,
+            agent_role="RISK",
+            bundle_directory=str(directory),
+        )
+        app.goals.attributed_goal = lambda _: None
+        app.goals.clock = lambda: NOW
+        app.goals.relayed = lambda *_: None
+        app.roads = SimpleNamespace(asks=None)
+        app._autobind = app._name_goal = lambda *_: None
+        app._network = lambda: {}
+        app._execute_observed = lambda request, **_: review_operations.execute(
+            app, request, **caller
+        )
+        registry = app.workspace_session.task_control_registry
+        with (
+            patch.object(registry, "task", side_effect=TaskNotFoundError(absent)) as missing,
+            patch.object(cli_contract, "refusal_words", wraps=cli_contract.refusal_words) as words,
+        ):
+            refused = host._execute_request(app, unknown, caller="HUMAN", agent_execution=None)
+        missing.assert_called_once_with(absent)
+        words.assert_called_once_with("committee.update_task_unknown", workspace=None, now=None)
+        assert refused.get("failure_code") == "committee.update_task_unknown"
+        assert refused["next_action"] == "NAME_AN_EXISTING_UPDATE_TASK"
+        assert "`alphalattice task list`" in refused["detail"]
     assert any(at in line for line in readings["review re-ask"] or ())
     assert readings["new generation"] != readings["review re-ask"]
     assert not binding_reads

@@ -107,6 +107,27 @@ def _data_update(
     request: requests.PortfolioResearchOperationRequest,
     caller: requests.OperationCaller,
 ) -> dict[str, object]:
+    if (
+        request.operation == "DATA_UPDATE_READBACK"
+        and request.task_id is None
+        and operations.workspace_manifest.data_update is None
+    ):
+        return {
+            "status": "AWAITING_PREPARATION",
+            "detail": "The first workspace preparation sets up data updates.",
+            "inputs": None,
+            "current_input_failure": None,
+            "receipt": None,
+            "membership": None,
+            "foundation_action": "UNCHANGED_NO_RESEARCH_OR_REVIEW",
+            "task_id": None,
+            "task_lifecycle": None,
+            "selected": False,
+            "latest_task_id": None,
+            "plan_hash": None,
+            "retry_after_at": None,
+            "next_action": None,
+        }
     try:
         if operations.data_update is None:
             raise ValueError("workspace_data_update.not_configured")

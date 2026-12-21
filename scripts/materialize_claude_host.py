@@ -374,6 +374,12 @@ SKILL_COMMANDS: tuple[RoleCommand, ...] = (
         "Writes a redacted local problem report; show it and ask before sending it.",
     ),
     RoleCommand(
+        "goal list",
+        "Goals newest first, a page at a time (`--cursor` with the page's `next_cursor`), each "
+        "with its kind and state: a `FIRST_USE` goal in state `COMPLETE` makes a dated sentence "
+        "that date's Daily.",
+    ),
+    RoleCommand(
         'first-use prepare --sentence "Positions for 2026-10-09, reviewed." --date 2026-10-09',
         "Opens the first use from the person's exact sentence and prepares numerical inputs "
         "through the preceding formation session's information cutoff; activation publishes "
@@ -416,7 +422,8 @@ SKILL_COMMANDS: tuple[RoleCommand, ...] = (
     RoleCommand(
         f'review continue --dir "{SESSION}/analysts"',
         "Sends the answers sub-agents wrote in the folder but did not submit, then runs the "
-        "road on to its next checkpoint.",
+        "road on to its next checkpoint; when an open road holds the update, it refuses "
+        "`road.update_held` and offers that road's run request.",
         ("--dir",),
     ),
     RoleCommand(
@@ -481,6 +488,12 @@ SKILL_COMMANDS: tuple[RoleCommand, ...] = (
     ),
     _PREVIEW,
     _TASK,
+    RoleCommand(
+        "reflection read --goal <goal>",
+        "The recorded digest of one closed question; `--road-id <road>` or `--task <task>` "
+        "names a road or review instead.",
+        ("--goal",),
+    ),
     _WAIT,
 )
 """The lead's commands in the Skill's `## Commands`: every command its shortest paths use."""
@@ -612,7 +625,12 @@ def _render(
             else set()
         )
         by_flag = {"--" + table["flags"][f]: f for f in allowed if f in table["flags"]}
-        lines.append(f"- `{COMMAND} {command.form}`: {command.does}")
+        prefix = (
+            f'{COMMAND} --workspace "<workspace>"'
+            if owner == "skill" and command is _WORKSPACE
+            else COMMAND
+        )
+        lines.append(f"- `{prefix} {command.form}`: {command.does}")
         named = [word for word in words if word.startswith("--")] + list(command.options)
         for flag in named:
             if flag not in flags[(noun, verb)]:

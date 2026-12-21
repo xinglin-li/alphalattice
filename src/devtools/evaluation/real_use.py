@@ -82,6 +82,74 @@ def require_outside_repository(folder: Path) -> None:
         raise ValueError("fresh_folder.output_inside_repository")
 
 
+WINDOWS = os.name == "nt"
+"""A Codex Daily here starts its Host through serve_workspace, which a release folder answers."""
+WHEEL_STEP_SECONDS = 3600
+
+
+def at_daily(leg: dict[str, Any], run: Path) -> dict[str, Any]:
+    """A default leg where its Daily would start: on Windows a Codex Daily runs in the journey's
+    release folder, since the source export's editable install lies inside the opened folder,
+    which the held start refuses as it would a person's. Such a leg stops there by name, its
+    first use kept; any other leg goes on unchanged."""
+    if leg["host"] != "codex" or not WINDOWS:
+        return leg
+    reason = (
+        "native_leg.release_folder_required: a Codex Daily on Windows runs in a release folder, "
+        "as a person's does; run its journey: python -m scripts.agent_eval.runners.native_leg "
+        "start --run <new run> --host codex --real-use <scenario> (--wheel names a candidate; "
+        "without it the candidate is built from --source)"
+    )
+    evidence = [str(run / "first_use.log")]
+    return leg | dict(state="STOPPED", stop=dict(step="daily", reason=reason, evidence=evidence))
+
+
+def wheel(run: Path, plan: Mapping[str, Any]) -> Path:
+    """A real use's candidate wheel: the one its start named, else built in its snapshot."""
+    named = plan.get("wheel")
+    return Path(named) if named else candidate_wheel(run, run / "release-source", None)
+
+
+def candidate_wheel(run: Path, snapshot: Path, named: str | None) -> Path:
+    """The candidate wheel a person's release folder is made from: the one the leg named, else
+    one built in the leg's own public snapshot as a release builds it: its locked sync, the
+    product web UI, then the release build owner (scripts/release/wheel_build.py: --no-sources,
+    the embedded-lock check, its sidecars). A step that fails or does not finish is refused by
+    name with the log that holds it."""
+    if named:
+        return Path(named)
+    import subprocess  # lazy: the folder step alone
+
+    from alphalattice.capabilities.domain_contracts import spawn  # lazy: as subprocess
+
+    out, log, env = run / "wheel", run / "wheel.log", dict(os.environ)  # the step's own roots
+    python = str(snapshot / ".venv" / ("Scripts/python.exe" if os.name == "nt" else "bin/python"))
+    steps = (
+        ["uv", "sync", "--locked", "--all-extras"],
+        [python, "scripts/build_local_web_ui.py", "--product"],
+        [python, "-m", "scripts.release.wheel_build", "--out", str(out)],
+    )
+    with log.open("a", encoding="utf-8") as stream:
+        for argv in steps:
+            name = " ".join(Path(part).name for part in argv[:3])
+            print(f"candidate wheel: {name}", file=stream, flush=True)
+            try:
+                code = spawn.run(
+                    argv, cwd=snapshot, env=env, stdout=stream, stderr=subprocess.STDOUT,
+                    stdin=subprocess.DEVNULL, timeout=WHEEL_STEP_SECONDS, check=False,
+                ).returncode  # fmt: skip
+            except (OSError, subprocess.SubprocessError) as error:
+                print(f"{type(error).__name__}: {error}", file=stream, flush=True)
+                code = None
+            if code != 0:
+                ended = "did not finish" if code is None else f"exited {code}"
+                raise ValueError(f"real_use.wheel_unbuilt: {name} {ended}; see {log}")
+    wheels = [path for path in out.iterdir() if path.suffix == ".whl"] if out.is_dir() else []
+    if len(wheels) != 1:
+        raise ValueError(f"real_use.wheel_unbuilt: {len(wheels)} wheels in {out}; see {log}")
+    return wheels[0]
+
+
 def journey_folder(
     run: Path, plan: Mapping[str, Any], export_path: Callable[[str, Path], Path]
 ) -> Path:

@@ -85,6 +85,7 @@
     "src/alphalattice/control/product_host/composition/result_standing.py": "COMPOSITION",
     "src/alphalattice/control/product_host/composition/retrieval_pack_setup.py": "COMPOSITION",
     "src/alphalattice/control/product_host/composition/retrieval_recipe.py": {"kind": "COMPOSITION", "description": "Projects the bound retrieval recipe and its resolved device needs for a reader, moved out of the evidence review module."},
+    "src/alphalattice/control/product_host/composition/reflection_operations.py": {"kind": "COMPOSITION", "description": "Binds a closed question's observation digest to its stored authority and requesting session."},
     "src/alphalattice/control/product_host/composition/review_operations.py": {"kind": "COMPOSITION", "description": "Dispatches Evidence and committee review operations on their first request."},
     "src/alphalattice/control/product_host/composition/review_updates.py": {"kind": "COMPOSITION", "description": "Reads a sealed review update once for the readers verifying it at the same time."},
     "src/alphalattice/control/product_host/composition/rolling_portfolio_report.py": "COMPOSITION",
@@ -100,7 +101,7 @@
     "src/alphalattice/control/product_host/composition/task_supervision.py": "COMPOSITION",
     "src/alphalattice/control/product_host/composition/upgrade_overview.py": "COMPOSITION",
     "src/alphalattice/control/product_host/composition/verification_sweep.py": "COMPOSITION",
-    "src/alphalattice/control/product_host/composition/web_launcher.py": "COMPOSITION",
+    "src/alphalattice/control/product_host/composition/web_launcher.py": {"kind": "COMPOSITION", "description": "Preserves the installed module command for Host processes."},
     "src/alphalattice/control/product_host/composition/workspace.py": "COMPOSITION",
     "src/alphalattice/control/product_host/composition/workspace_activity.py": "COMPOSITION",
     "src/alphalattice/control/product_host/composition/workspace_folder.py": {"kind": "COMPOSITION", "description": "Answers whether a folder can become a research workspace, for a launch that has not loaded the Host."},
@@ -120,8 +121,10 @@
     "src/alphalattice/control/product_host/plugins/__init__.py": {"kind": "COMPOSITION", "description": "Names the Host's plugin composition package."},
     "src/alphalattice/control/product_host/plugins/authoring.py": {"kind": "COMPOSITION", "description": "Writes a workspace plugin from its template and runs its checks in the guarded child."},
     "src/alphalattice/control/product_host/plugins/claude_code.py": {"kind": "COMPOSITION", "description": "Adapts admitted native host setup and observations using the Claude Code entry point."},
+    "src/alphalattice/control/product_host/plugins/codex.py": {"kind": "COMPOSITION", "description": "Binds the Codex entry point to the verified native host projections."},
     "src/alphalattice/control/product_host/plugins/factor_slot.py": {"kind": "COMPOSITION", "description": "Binds an enabled workspace factor plugin to the factor registry and runs it once per build in the guarded child."},
     "src/alphalattice/control/product_host/plugins/recorded_source.py": {"kind": "COMPOSITION", "description": "Binds recorded review inputs and admits each result returned by the guarded source."},
+    "src/alphalattice/control/product_host/plugins/sec_source.py": {"kind": "COMPOSITION", "description": "Dispatches admitted SEC observations through the guarded Evidence registry and reads its typed result."},
     "src/alphalattice/control/product_host/plugins/registry.py": {"kind": "COMPOSITION", "description": "Binds installed and workspace plugin manifests to the Host's lazy worker activation."},
     "src/alphalattice/control/product_host/plugins/session_dollar_volume.py": {"kind": "COMPOSITION", "description": "Adapts the capability input schema to the existing Feature dollar volume kernel."},
     "src/alphalattice/control/product_host/publication/__init__.py": "COMPOSITION",
@@ -160,7 +163,8 @@
     "src/alphalattice/control/product_host/storage/input_references.py": "COMPOSITION",
     "src/alphalattice/control/product_host/storage/inventory.py": "COMPOSITION",
     "src/alphalattice/control/product_host/storage/plan_previews.py": "COMPOSITION",
-    "src/alphalattice/control/product_host/storage/retention.py": "COMPOSITION"
+    "src/alphalattice/control/product_host/storage/retention.py": "COMPOSITION",
+    "src/alphalattice/control/product_host/serving.py": {"kind": "COMPOSITION", "description": "Owns Serve policy and the Local Web Host process lifetime."}
   },
   "note": "G2 (LAWS.md OW6): the Host's modules. DOMAIN ones the owner map moves to their owners and only go; a new module is registered here as COMPOSITION, or goes to its owner.",
   "schema": "alphalattice.playpen.registry.host-modules"

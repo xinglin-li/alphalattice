@@ -211,6 +211,11 @@ GRAMMAR: Final[dict[str, Command]] = {
         "submit",
         "Sends one member's message to the committee's floor, checked by its rules.",
     ),
+    "COMMITTEE_DAILY_ASK": Command(
+        "committee",
+        "ask-daily",
+        "Offers the person's Daily committee question without changing the workspace setting.",
+    ),
     "COMMITTEE_DAILY_SET": Command(
         "committee",
         "daily",
@@ -647,6 +652,9 @@ GRAMMAR: Final[dict[str, Command]] = {
         "narrative",
         "Shows a goal's saved revision as recorded, without re-verifying its evidence.",
         "goal_id",
+    ),
+    "REFLECTION_READ": Command(
+        "reflection", "read", "Reads the recorded digest of one closed question."
     ),
     "GOAL_PROFILE": Command(
         "goal", "profile", "Reads recorded stage times and coverage for a goal.", "goal_id"
@@ -1416,6 +1424,7 @@ HELP_GROUPS: Final[tuple[tuple[str, tuple[tuple[str, str], ...]], ...]] = (
             ("road", "A registered road the Host walks: propose it, run it, cancel it."),
             ("first-use", "The first use from the person's sentence: its goal and its data."),
             ("task", "A Task, the work a command started: show it, wait on it, cancel it."),
+            ("reflection", "The recorded digest of a closed question."),
             ("activity", "The activity feed, and a wait on a Task or a goal."),
             ("decision", "Everything waiting on a person, each with its request."),
             ("recovery", "Unfinished Tasks: what stopped one and how it resumes."),
@@ -1534,6 +1543,7 @@ TOOL_OPERATIONS: Final[frozenset[str]] = frozenset(
         "CANCEL",
         "RUN",
         "GOAL_SHOW",
+        "REFLECTION_READ",
         "GOAL_SUBMIT",
         "DATA_ISSUES",
         # The person's answers a first use relays.
@@ -1572,6 +1582,7 @@ def tool_name(line: str) -> str:
 ALTERNATIVES: Final[dict[str, tuple[tuple[str, ...], ...]]] = {
     # The plan reads one declaration, its YAML text or its object, and refuses both or none
     # (`research_experiment.one_document_required`).
+    "REFLECTION_READ": (("goal_id",), ("road_id",), ("task_id",)),
     "EXPERIMENT_PLAN": (("experiment_yaml",), ("experiment_document",)),
     "EXPERIMENT_DECLARATION_CONVERT": (("experiment_yaml",), ("experiment_document",)),
     # A delivery reports a study's book or a date's published positions.

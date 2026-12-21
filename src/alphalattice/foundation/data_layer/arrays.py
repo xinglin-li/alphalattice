@@ -70,6 +70,7 @@ from alphalattice.capabilities.domain_contracts.spans import span
 from alphalattice.control.workspace_runtime.verified_facts import (
     file_fact,
     file_read_stamp,
+    held_digest,
     record_file_fact,
     record_sealed_file,
     verified_file_digest,
@@ -814,6 +815,17 @@ def _settled(
                     record_sealed(target, seal)
         finally:
             del _unplaced[target]
+
+
+def array_sealed(path: Path, observed: Stamp) -> bool:
+    """Whether the trust record holds the array seal of the body at `path`, its physical identity
+    as its filename, under exactly the settled stamp `observed` the caller already read: the seal
+    the door takes to trust that body unread. It opens nothing."""
+    try:
+        seal = _artifact_seal(path.name)
+    except ValueError:  # a name that is no physical identity
+        return False
+    return held_digest(path, holding=seal.__eq__, observed=observed) is not None
 
 
 def _artifact_seal(artifact_id: str) -> str:

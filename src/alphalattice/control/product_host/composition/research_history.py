@@ -208,7 +208,9 @@ class HistoryEntry:
 
             value["book"] = {k: v for k, v in value["book"].items() if v is not None}
             assert self.book is not None
-            value["book_summary"] = EvidenceCroProjector.book_summary(self.book)
+            value["book_summary"] = EvidenceCroProjector.book_summary(
+                self.book, self.strategy_package_id
+            )
         value["next_requests"] = self.requests()
         return value
 
@@ -231,7 +233,7 @@ class HistoryEntry:
             )
 
             fields = self.book.request_fields()
-            offered.update(review_requests(fields))
+            offered.update(review_requests(fields, self.strategy_package_id))
             if self.review_publication_hash is not None:
                 offered["export"] = {
                     "operation": "EVIDENCE_CRO_EXPORT",
@@ -452,9 +454,9 @@ class ResearchHistory:
                             "originating Task and whether the result can be read remain unknown. "
                             "Read `workspace show` and `backup list`; if a listed verified "
                             "generation holds it, restore that generation into a new directory "
-                            "with `alphalattice backup restore --dir <new directory> "
-                            "--generation <verified generation hash> --workspace-id "
-                            "<workspace id> --root <backup root>`, then read it there."
+                            "with `alphalattice backup restore`. Give the directory with --dir, "
+                            "the verified hash with --generation, the workspace ID with "
+                            "--workspace-id and the backup root with --root. Then read it there."
                         ),
                         "next_requests": requests,
                     }

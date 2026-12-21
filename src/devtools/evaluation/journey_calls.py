@@ -12,6 +12,7 @@ from collections import Counter, defaultdict
 from collections.abc import Sequence
 from dataclasses import dataclass
 
+from alphalattice.control.observation_runtime.question_digest import CauseCall, cause_totals
 from devtools.evaluation.critical_path import (
     Exchange,
     Lead,
@@ -690,14 +691,20 @@ def journey_calls(lead: Lead, tasks: Sequence[TaskSpan]) -> dict:
     exchanges = {id(tool): _action(tool) for tool in lead.exchanges if tool.lead}
     frames = _frames(lead, exchanges)
     placed, estimate = _places(frames, tasks)
-    groups: dict[str, list[tuple[int, Frame]]] = {cause: [] for cause in (*CASES, "unplaced")}
-    for i, frame in enumerate(frames):
-        groups[placed.get(i, "unplaced")].append((i + 1, frame))
+    groups = cause_totals(
+        (
+            CauseCall(
+                placed.get(i, "unplaced"),
+                frame.seconds,
+                {"number": i + 1, "turn": frame.turn, "timestamp": frame.response.timestamp},
+            )
+            for i, frame in enumerate(frames)
+        ),
+        (*CASES, "unplaced"),
+    )
     causes = {}
-    for cause, observations in groups.items():
-        if not observations:
-            continue
-        count = len(observations)
+    for cause, group in groups.items():
+        count = group["observed_calls"]
         kept = {
             "first_use_wake": estimate,
             "committee_wait_reads": 2,
@@ -707,15 +714,10 @@ def journey_calls(lead: Lead, tasks: Sequence[TaskSpan]) -> dict:
         }.get(cause, count)
         causes[cause] = {
             "cause": CASES.get(cause, "No rule placed these calls"),
-            "observed_calls": count,
-            "observed_seconds": round(sum(frame.seconds for _, frame in observations)),
+            **group,
             "estimated_removals": max(0, count - kept)
             if kept is not None and cause not in ("unplaced", "other-book")
             else None,
-            "calls": [
-                {"number": n, "turn": frame.turn, "timestamp": frame.response.timestamp}
-                for n, frame in observations
-            ],
         }
     return {"surface": _surface(lead, exchanges, frames), "calls_by_cause": causes}
 

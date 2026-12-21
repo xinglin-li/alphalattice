@@ -1315,7 +1315,8 @@ _PUBLISHED = """
 import sys
 from contextlib import suppress
 from pathlib import Path
-from alphalattice.control.product_host.composition import entry, web_launcher
+from alphalattice.control.product_host import serving as web_launcher
+from alphalattice.control.product_host.composition import entry
 def published(_workspace):
     print(*(m for m in ("numpy", "pyarrow", "duckdb") if m in sys.modules), flush=True)
     raise SystemExit
@@ -1345,7 +1346,7 @@ def test_the_host_publishes_its_ceiling_first_and_its_workers_stay_polite(monkey
         monkeypatch.setattr(child, "native_thread_ceiling", lambda held=ceiling: held)
         with using(Config({})), use_resource_lease(grant):  # no operator share narrows it
             assert child._native_width(threads) == width
-    from alphalattice.control.product_host.composition import web_launcher
+    from alphalattice.control.product_host import serving as web_launcher
     from alphalattice.evidence.alternative_evidence.runtime.execution import CpuBudgetStore
     from alphalattice.kernel.resources import cpu_budget
 

@@ -2891,7 +2891,7 @@
           "src/alphalattice/control/product_host/composition/local_web_session.py:215",
           "src/alphalattice/control/product_host/composition/portfolio_result_context.py:52",
           "src/alphalattice/control/product_host/composition/saved_object_readback.py:18",
-          "src/alphalattice/control/product_host/composition/web_launcher.py:40",
+          "src/alphalattice/control/product_host/serving.py:40",
           "src/alphalattice/interface/local_application/activity.py:41",
           "src/alphalattice/interface/local_application/workbench_assets.py:10",
           "tests/alternative_evidence_desk/review_http_support.py:33",
@@ -2924,8 +2924,8 @@
           "src/alphalattice/control/product_host/composition/local_web_session.py:1420",
           "src/alphalattice/control/product_host/composition/local_web_session.py:1424",
           "src/alphalattice/control/product_host/composition/local_web_session.py:1984",
-          "src/alphalattice/control/product_host/composition/web_launcher.py:271",
-          "src/alphalattice/control/product_host/composition/web_launcher.py:377",
+          "src/alphalattice/control/product_host/serving.py:271",
+          "src/alphalattice/control/product_host/serving.py:377",
           "src/alphalattice/interface/local_application/assets/workbench-source/js/data/zh.js:5996",
           "src/alphalattice/interface/local_application/web.py:100",
           "src/alphalattice/interface/local_application/web.py:488",
@@ -2953,7 +2953,7 @@
       "capability": "product-host.detached-launch",
       "description": "Starts an independent workspace Host with Windows Job escape and authenticated readiness checks so research can outlive the agent shell, or reuses an authenticated serving instance with its existing lifetime.",
       "owner": "alphalattice.control.product_host.composition",
-      "defined_by": "src/alphalattice/control/product_host/composition/web_launcher.py::_spawn_detached",
+      "defined_by": "src/alphalattice/control/product_host/serving.py::_spawn_detached",
       "definition_line": 184,
       "conditions": [
         "Both Claude Code and Codex use serve --no-browser --detach; STARTED requires an authenticated ready Host.",
@@ -2971,9 +2971,9 @@
         "No logout or reboot survival guarantee; no broker, scheduler or service escape is used."
       ],
       "supporting_definitions": [
-        "src/alphalattice/control/product_host/composition/web_launcher.py::_detach:231",
-        "src/alphalattice/control/product_host/composition/web_launcher.py::_served:331",
-        "src/alphalattice/control/product_host/composition/web_launcher.py::_failed_start:354"
+        "src/alphalattice/control/product_host/serving.py::_detach:231",
+        "src/alphalattice/control/product_host/serving.py::_served:331",
+        "src/alphalattice/control/product_host/serving.py::_failed_start:354"
       ],
       "consumers": {
         "import": [
@@ -2998,14 +2998,14 @@
           "config/registries/agent-surface.json:38377",
           "src/alphalattice/control/product_host/composition/entry.py:87",
           "src/alphalattice/control/product_host/composition/portfolio_research_operations.py:967",
-          "src/alphalattice/control/product_host/composition/web_launcher.py:184",
-          "src/alphalattice/control/product_host/composition/web_launcher.py:204",
-          "src/alphalattice/control/product_host/composition/web_launcher.py:206",
-          "src/alphalattice/control/product_host/composition/web_launcher.py:215",
-          "src/alphalattice/control/product_host/composition/web_launcher.py:223",
-          "src/alphalattice/control/product_host/composition/web_launcher.py:231",
-          "src/alphalattice/control/product_host/composition/web_launcher.py:324",
-          "src/alphalattice/control/product_host/composition/web_launcher.py:331",
+          "src/alphalattice/control/product_host/serving.py:184",
+          "src/alphalattice/control/product_host/serving.py:204",
+          "src/alphalattice/control/product_host/serving.py:206",
+          "src/alphalattice/control/product_host/serving.py:215",
+          "src/alphalattice/control/product_host/serving.py:223",
+          "src/alphalattice/control/product_host/serving.py:231",
+          "src/alphalattice/control/product_host/serving.py:324",
+          "src/alphalattice/control/product_host/serving.py:331",
           "src/alphalattice/interface/local_application/assets/workbench-source/js/data/zh.js:5998",
           "src/alphalattice/interface/local_application/cli.py:405",
           "src/alphalattice/interface/local_application/cli_contract.py:956",
@@ -3761,7 +3761,7 @@
           "src/alphalattice/control/product_host/composition/local_web_session.py:215",
           "src/alphalattice/control/product_host/composition/portfolio_result_context.py:52",
           "src/alphalattice/control/product_host/composition/saved_object_readback.py:18",
-          "src/alphalattice/control/product_host/composition/web_launcher.py:40",
+          "src/alphalattice/control/product_host/serving.py:40",
           "src/alphalattice/interface/local_application/activity.py:41",
           "src/alphalattice/interface/local_application/workbench_assets.py:10",
           "tests/alternative_evidence_desk/review_http_support.py:33",
@@ -3794,8 +3794,8 @@
           "src/alphalattice/control/product_host/composition/local_web_session.py:1420",
           "src/alphalattice/control/product_host/composition/local_web_session.py:1424",
           "src/alphalattice/control/product_host/composition/local_web_session.py:1984",
-          "src/alphalattice/control/product_host/composition/web_launcher.py:271",
-          "src/alphalattice/control/product_host/composition/web_launcher.py:377",
+          "src/alphalattice/control/product_host/serving.py:271",
+          "src/alphalattice/control/product_host/serving.py:377",
           "src/alphalattice/interface/local_application/assets/workbench-source/js/data/zh.js:5996",
           "src/alphalattice/interface/local_application/web.py:100",
           "src/alphalattice/interface/local_application/web.py:488",
@@ -3823,7 +3823,7 @@
       "capability": "product-host.detached-launch",
       "description": "Starts an independent workspace Host with Windows Job escape and authenticated readiness checks so research can outlive the agent shell, or reuses an authenticated serving instance with its existing lifetime.",
       "owner": "alphalattice.control.product_host.composition",
-      "defined_by": "src/alphalattice/control/product_host/composition/web_launcher.py::_spawn_detached",
+      "defined_by": "src/alphalattice/control/product_host/serving.py::_spawn_detached",
       "definition_line": 184,
       "conditions": [
         "Both Claude Code and Codex use serve --no-browser --detach; STARTED requires an authenticated ready Host.",
@@ -3841,9 +3841,9 @@
         "No logout or reboot survival guarantee; no broker, scheduler or service escape is used."
       ],
       "supporting_definitions": [
-        "src/alphalattice/control/product_host/composition/web_launcher.py::_detach:231",
-        "src/alphalattice/control/product_host/composition/web_launcher.py::_served:331",
-        "src/alphalattice/control/product_host/composition/web_launcher.py::_failed_start:354"
+        "src/alphalattice/control/product_host/serving.py::_detach:231",
+        "src/alphalattice/control/product_host/serving.py::_served:331",
+        "src/alphalattice/control/product_host/serving.py::_failed_start:354"
       ],
       "consumers": {
         "import": [
@@ -3868,14 +3868,14 @@
           "config/registries/agent-surface.json:38377",
           "src/alphalattice/control/product_host/composition/entry.py:87",
           "src/alphalattice/control/product_host/composition/portfolio_research_operations.py:967",
-          "src/alphalattice/control/product_host/composition/web_launcher.py:184",
-          "src/alphalattice/control/product_host/composition/web_launcher.py:204",
-          "src/alphalattice/control/product_host/composition/web_launcher.py:206",
-          "src/alphalattice/control/product_host/composition/web_launcher.py:215",
-          "src/alphalattice/control/product_host/composition/web_launcher.py:223",
-          "src/alphalattice/control/product_host/composition/web_launcher.py:231",
-          "src/alphalattice/control/product_host/composition/web_launcher.py:324",
-          "src/alphalattice/control/product_host/composition/web_launcher.py:331",
+          "src/alphalattice/control/product_host/serving.py:184",
+          "src/alphalattice/control/product_host/serving.py:204",
+          "src/alphalattice/control/product_host/serving.py:206",
+          "src/alphalattice/control/product_host/serving.py:215",
+          "src/alphalattice/control/product_host/serving.py:223",
+          "src/alphalattice/control/product_host/serving.py:231",
+          "src/alphalattice/control/product_host/serving.py:324",
+          "src/alphalattice/control/product_host/serving.py:331",
           "src/alphalattice/interface/local_application/assets/workbench-source/js/data/zh.js:5998",
           "src/alphalattice/interface/local_application/cli.py:405",
           "src/alphalattice/interface/local_application/cli_contract.py:956",
@@ -4381,7 +4381,7 @@
       "capability": "product-host.terminal-panel",
       "description": "Offers the Claude Code desktop Terminal-panel recovery only when this invocation declares its recorded outside-Job capability so a refused launch can be retried with the same child-escape and ready-Host checks.",
       "owner": "alphalattice.control.product_host.composition",
-      "defined_by": "src/alphalattice/control/product_host/composition/web_launcher.py::_detach",
+      "defined_by": "src/alphalattice/control/product_host/serving.py::_detach",
       "availability": "probed",
       "declaration_environment": "ALPHALATTICE_TERMINAL_PANEL_HOST",
       "conditions": [
@@ -4400,7 +4400,7 @@
         "string": [
           "AGENTS.md",
           ".agents/skills/alphalattice-research/references/operating.md",
-          "src/alphalattice/control/product_host/composition/web_launcher.py::_detach"
+          "src/alphalattice/control/product_host/serving.py::_detach"
         ]
       },
       "consumer_basis": {
@@ -4415,7 +4415,7 @@
       "capability": "product-host.terminal-panel",
       "description": "Records that Codex Terminal-panel recovery is undeclared so a refused detached launch offers a person-owned terminal instead of assuming a probed panel route.",
       "owner": "alphalattice.control.product_host.composition",
-      "defined_by": "src/alphalattice/control/product_host/composition/web_launcher.py::_detach",
+      "defined_by": "src/alphalattice/control/product_host/serving.py::_detach",
       "availability": "undeclared",
       "declaration_environment": "ALPHALATTICE_TERMINAL_PANEL_HOST",
       "conditions": [
@@ -4434,7 +4434,7 @@
         "string": [
           "AGENTS.md",
           ".agents/skills/alphalattice-research/references/operating.md",
-          "src/alphalattice/control/product_host/composition/web_launcher.py::_detach"
+          "src/alphalattice/control/product_host/serving.py::_detach"
         ]
       },
       "consumer_basis": {

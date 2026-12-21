@@ -7,6 +7,7 @@ import pytest
 
 from alphalattice.interface.local_application import native_bridge
 from alphalattice.kernel.config import Config
+from alphalattice.protocols.plugin_contract.agent_host import HostProfile, TomlSetup
 
 TEST_SOURCE = "src/alphalattice/interface/local_application/native_bridge.py"
 
@@ -30,6 +31,23 @@ def test_codex_trust_is_read_at_the_project_root_with_the_persons_step(
     """Only the root Codex finds by `.git` counts; untrusted names the step or the setting and
     the layer that holds it; an unreadable configuration is unknown, named, and never a gate."""
 
+    # This unit owns the trust cases. The installed descriptor is exercised by the native
+    # contract and the CLI integration holders.
+    trust_rules = TomlSetup.model_construct(
+        windows_system_config="OpenAI/Codex/config.toml",
+        windows_system_home="C:/ProgramData",
+        windows_system_variable="PROGRAMDATA",
+        root_markers_key="project_root_markers",
+        default_root_marker=".git",
+        projects_key="projects",
+        trust_key="trust_level",
+        trust_levels=("trusted", "untrusted"),
+        trust_command=("codex", "exec", "--trust", "-C", "{project}", "Reply OK."),
+    )
+    profile = HostProfile.model_construct(
+        configuration=".codex/config.toml", home_variable="CODEX_HOME", toml=trust_rules
+    )
+    monkeypatch.setattr(native_bridge, "native_profile", lambda _host: profile)
     project, home = tmp_path / "project", tmp_path / "codex-home"
     system = tmp_path / "system" / "OpenAI" / "Codex" / "config.toml"
     (project / ".git").mkdir(parents=True)

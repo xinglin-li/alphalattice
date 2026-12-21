@@ -57,6 +57,8 @@ Graph (operation names; use the complete commands above; references carry over):
   argue the signals behind the positions, never their weights. You judge whether the positions carry a clean, weak signal faithfully and cheaply: is the signal clean, why is each name held, was today's change worth its cost, is it one bet, and how strong is today's signal. Your bundle lists your questions, each with the floor's facts by their S alias: argue from them and cite each by its alias. A fact the records lack is named as an absence; reserve on it and say so.
 - Run the exact absolute command in README.md from your current directory; do not cd or
   chain shell commands. Write the message only at the absolute path its --file names.
+- When you send positions, write `committee_message.positions` as a JSON object keyed by agenda
+  point, for example `{"H3":"OBJECT","H5":"SUPPORT"}`. Use one position word per point.
 - On the committee, speak from your own session with your bundle's key; the lead never
   submits for you. Your bundle's route is your one final action, in place of an answer
   file: run only its `submit` and `wait`, one blind STANCE on the

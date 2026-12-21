@@ -171,7 +171,10 @@ def position_rows(
             if holding_road is not None
             else {
                 **cast(dict[str, object], body.get("next_requests") or {}),
-                **review_requests(cast(dict[str, str], body["review_selector"])),
+                **review_requests(
+                    cast(dict[str, str], body["review_selector"]),
+                    cast(str | None, body.get("strategy_package_id")),
+                ),
             }
         )
         if risk is not None:

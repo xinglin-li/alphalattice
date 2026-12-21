@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import ast
 import subprocess
 from pathlib import Path
 from runpy import run_path
@@ -10,7 +11,7 @@ from typing import Protocol
 import pytest
 
 from alphalattice.capabilities.domain_contracts import spawn
-from devtools.architecture import import_contracts
+from devtools.architecture import import_contracts, structural
 from devtools.architecture.structural import (
     OwnerBypass,
     PackageArchitectureRegistry,
@@ -1347,8 +1348,32 @@ def test_each_converged_owner_refuses_a_new_bypass_by_name(module, source, refus
 
 
 @pytest.mark.proves("architecture.import_law_refuses_higher_levels_and_retired_names")
+def test_serve_assembly_cannot_use_the_host_process_entry_as_a_launcher() -> None:
+    root = Path(__file__).resolve().parents[2]
+    policy = load_package_architecture_registry(root / "config/package-architecture.json")
+    policy = policy.model_copy(update={"legacy_lazy_imports": {}})
+    host = "alphalattice.control.product_host"
+    entry = f"{host}.composition.entry"
+    process_entry = f"{host}.composition.web_launcher"
+    owner = f"{host}.serving"
+    for source in (
+        f"from {process_entry} import main",
+        "from .web_launcher import main",
+    ):
+        assert import_contract_violations({entry: source}, registry=policy) == (
+            f"{entry}:1: owned-import {process_entry}.main; use {owner}",
+        )
+    old_launch = f"command = ['-m', {process_entry!r}]"
+    assert import_contract_violations({entry: old_launch}, registry=policy) == (
+        f"{entry}:1: retired-literal {process_entry!r}",
+    )
+    bound = f"def serve():\n    from {owner} import serve_profile  # lazy: serve profile\n"
+    assert import_contract_violations({entry: bound, owner: ""}, registry=policy) == ()
+
+
+@pytest.mark.proves("architecture.import_law_refuses_higher_levels_and_retired_names")
 def test_recorded_source_edges_stay_behind_the_guarded_entry() -> None:
-    """Refuse direct recorded-source edges and Host imports in the guarded closure."""
+    """Refuse direct Evidence source edges and Host imports in the guarded closure."""
     policy = load_package_architecture_registry(
         Path(__file__).resolve().parents[2] / "config/package-architecture.json"
     )
@@ -1357,6 +1382,9 @@ def test_recorded_source_edges_stay_behind_the_guarded_entry() -> None:
     library = f"{sources}.recorded_library"
     acquisition = f"{sources}.acquisition"
     old_owner = f"{sources}.recorded.RecordedEvidenceSource"
+    sec = f"{sources}.sec_plugin"
+    selector = f"{sources}.sec_selection"
+    transport = f"{sources}.sec_edgar.HttpxSecOfficialTransport"
     host = "alphalattice.control.product_host.plugins"
     runtime = "alphalattice.control.workspace_runtime.core"
     planted = {
@@ -1364,6 +1392,8 @@ def test_recorded_source_edges_stay_behind_the_guarded_entry() -> None:
         f"{host}.recorded_source": f"from {sources} import recorded_plugin",
         library: f"from {runtime} import Workspace",
         plugin: f"from {host}.registry import PluginRegistry",
+        f"{sources}.sec_edgar": "from .sec_selection import plan_sec_filing_selection",
+        sec: "from .sec_edgar import HttpxSecOfficialTransport",
     }
     assert import_contract_violations(planted, registry=policy) == (
         f"{host}.recorded_source:1: owned-import {plugin}; "
@@ -1372,24 +1402,32 @@ def test_recorded_source_edges_stay_behind_the_guarded_entry() -> None:
         "use alphalattice.control.task_control.plugin_guard",
         f"{library}:1: guarded-source-import {runtime}.Workspace",
         f"{plugin}:1: guarded-source-import {host}.registry.PluginRegistry",
+        f"{sources}.sec_edgar:1: owned-import {selector}.plan_sec_filing_selection; use {sec}",
+        f"{sec}:1: guarded-source-import {transport}",
+        f"{sec}:1: owned-import {transport}; use {sources}.admission",
     )
     admitted = {
         acquisition: "from .recorded import RecordedEvidenceDocument",
         plugin: f"from {sources}.recorded_library import select_library_documents",
+        f"{sources}.admission": "from .sec_edgar import HttpxSecOfficialTransport",
+        sec: "from .sec_selection import plan_sec_filing_selection",
     }
     assert import_contract_violations(admitted, registry=policy) == ()
 
 
 @pytest.mark.proves("architecture.import_law_refuses_higher_levels_and_retired_names")
-def test_claude_host_edges_stay_behind_the_guarded_entry() -> None:
+@pytest.mark.parametrize("adapter", ("claude_code", "codex"))
+def test_native_host_edges_stay_behind_the_guarded_entry(
+    adapter: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     policy = load_package_architecture_registry(
         Path(__file__).resolve().parents[2] / "config/package-architecture.json"
     )
     hosts = "alphalattice.control.product_host.plugins"
-    vendor = f"{hosts}.claude_code"
+    vendor = f"{hosts}.{adapter}"
     core = "alphalattice.interface.local_application"
     planted = {
-        f"{core}.native_setup": f"from {hosts} import claude_code",
+        f"{core}.native_setup": f"from {hosts} import {adapter}",
         vendor: f"from {core}.native_bridge import NativeResearchBinding",
     }
     assert import_contract_violations(planted, registry=policy) == (
@@ -1404,6 +1442,28 @@ def test_claude_host_edges_stay_behind_the_guarded_entry() -> None:
         )
         == ()
     )
+
+    if adapter == "codex":
+        activity = "alphalattice.control.product_host.composition.workspace_activity"
+        direct = 'command = [executable, "queue", "--thread", thread, "--message", line]'
+        setup = f"{core}.native_setup"
+        legacy_path = 'declarations = ROOT / ".codex/config.toml"'
+        sources = {activity: direct, setup: legacy_path}
+        expected = (
+            f"{activity}:1: retired-literal '--message'",
+            f"{setup}:1: retired-literal '.codex/config.toml'",
+        )
+        monkeypatch.setenv(structural.SCAN_CACHE_ENV, str(tmp_path))
+        assert import_contract_violations(sources, registry=policy) == expected
+
+        parse = ast.parse
+
+        def parse_without_repeating_the_scan(source, *args, **options):
+            assert source not in (direct, legacy_path)
+            return parse(source, *args, **options)
+
+        monkeypatch.setattr(ast, "parse", parse_without_repeating_the_scan)
+        assert import_contract_violations(sources, registry=policy) == expected
 
 
 @pytest.mark.proves("architecture.converged_owners_refuse_a_new_bypass")
@@ -1478,3 +1538,43 @@ def test_a_deleted_files_named_unit_is_stale() -> None:
     unit = "src/alphalattice/control/high/store.py::<module>::connect"
     assert vacated_bypasses([unit], {"src/alphalattice/control/high/store.py"}) == []
     assert vacated_bypasses([unit], set()) == [f"stale-owner-bypass {unit}"]
+
+
+@pytest.mark.proves("architecture.import_law_refuses_higher_levels_and_retired_names")
+@pytest.mark.parametrize("mutation", [None, "edited", "added", "unproved"])
+def test_legacy_import_allowances_follow_only_the_moved_callable(tmp_path, mutation):
+    from devtools.architecture import registries
+    from devtools.architecture.git_inputs import CensusInputs
+
+    git = ["git", "-c", "user.name=test", "-c", "user.email=test@example.test", "-C", str(tmp_path)]
+    old, new = "src/alphalattice/legacy.py", "src/alphalattice/owner.py"
+    stay = "def legacy_entry():\n    import os\n"
+    moving = "def launch():\n    import time\n"
+    old_path = tmp_path / old
+    old_path.parent.mkdir(parents=True)
+    old_path.write_text(stay + "\n\n" + moving, "utf-8")
+    spawn.run([*git, "init", "-q"], check=True, timeout=30)
+    spawn.run([*git, "add", "-A"], check=True, timeout=30)
+    spawn.run([*git, "commit", "-qm", "source with two scoped imports"], check=True, timeout=30)
+
+    if mutation != "unproved":
+        old_path.write_text(stay, "utf-8")
+    if mutation == "edited":
+        moving += "    return time.monotonic()\n"
+    retained = f"{old}::legacy_entry::import os"
+    held = {retained: 1, f"{old}::launch::import time": 1}
+    landed = f"{new}::launch::import time"
+    needed = {retained: 1, landed: 1}
+    refused = landed if mutation in {"edited", "unproved"} else None
+    if mutation == "added":
+        moving += "\n\ndef extra():\n    import sys\n"
+        refused = f"{new}::extra::import sys"
+        needed[refused] = 1
+    (tmp_path / new).write_text(moving, "utf-8")
+    spawn.run([*git, "add", "-A"], check=True, timeout=30)
+    snapshot = CensusInputs(tmp_path, None, set(), set())
+
+    errors = registries.legacy_import_growth(held, needed, {}, snapshot)
+    assert errors == (
+        [f"import-hygiene: retained import allowance grew {refused}"] if refused else []
+    )

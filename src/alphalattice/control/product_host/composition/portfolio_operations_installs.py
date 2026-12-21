@@ -437,13 +437,15 @@ class PortfolioOperationsInstalls(_PortfolioOperationsCore):
         return date_risk(self.workspace_session.workspace, manifest, body, positions)
 
     def _dated(
-        self, task: str, *, night: bool = False
+        self, task: str, *, night: bool = False, task_required: bool = False
     ) -> tuple[dict[str, Any], dict[str, Any]] | None:
         """A research update's publication and the Evidence on it; None for another Task. Only a
         floor's opening asks for the entered book's night, which its PM's facts read."""
         from . import committee  # lazy: this operation reads the committee
 
-        if not committee.research_update(self.workspace_session.task_control_registry, task):
+        if not committee.research_update(
+            self.workspace_session.task_control_registry, task, task_required=task_required
+        ):
             return None
         readback = self.execute(
             PortfolioResearchOperationRequest(

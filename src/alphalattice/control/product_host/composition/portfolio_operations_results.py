@@ -20,6 +20,7 @@ from alphalattice.control.product_host.composition.review_updates import (
 )
 from alphalattice.control.task_control.contracts import (
     TaskLifecycle,
+    TaskRecord,
     TaskSafeProjection,
 )
 from alphalattice.control.workspace_runtime.content_store import (
@@ -105,6 +106,33 @@ class PortfolioOperationsResults(_PortfolioOperationsCore):
             "failure_code": code,
         }
 
+    def review_artifact_reference(self, task: TaskRecord) -> ArtifactReference | None:
+        """Open the publication belonging to this review Task's sealed input."""
+        if self._review is None:
+            return None
+        view = self._review.review_publications.find_for_review_key(task.input.input_hash)
+        if view is None:
+            return None
+        return ArtifactReference(
+            _PUBLISHED_ARTIFACTS[_REVIEW_TASK_KIND], view.publication.publication_hash
+        )
+
+    def recorded_review_artifact_reference(self, task: TaskRecord) -> ArtifactReference | None:
+        """Open this completed Task's recorded publication for historical readback."""
+        if self.review_artifacts is None:
+            return None
+        from ....oversight.chief_risk_officer.publication.portfolio_review import (  # lazy: on use
+            PortfolioReviewPublicationService,
+        )
+
+        publications = PortfolioReviewPublicationService(self.review_artifacts)
+        publication = publications.recorded_for_review_key(task.input.input_hash)
+        if publication is None:
+            return None
+        return ArtifactReference(
+            _PUBLISHED_ARTIFACTS[_REVIEW_TASK_KIND], publication.publication_hash
+        )
+
     def artifact_reference(self, command_kind: str, task_id: UUID) -> ArtifactReference | None:
         """Open the owner's published result for a returned command, if it has one.
 
@@ -133,10 +161,7 @@ class PortfolioOperationsResults(_PortfolioOperationsCore):
             if self._review is None:
                 return None
             task = self.workspace_session.task_control_registry.task(task_id)
-            view = self._review.review_publications.find_for_review_key(task.input.input_hash)
-            if view is None:
-                return None
-            return ArtifactReference(published, view.publication.publication_hash)
+            return self.review_artifact_reference(task)
         if command_kind == PORTFOLIO_RUN_COMMAND:
             if self.service is None or self.application is None:
                 return None
@@ -237,9 +262,10 @@ class PortfolioOperationsResults(_PortfolioOperationsCore):
                     f"The saved result record {identifier} could not be verified. Its originating "
                     "Task and whether the result can be read remain unknown. Read `workspace "
                     "show` and `backup list`; if a listed verified generation holds it, restore "
-                    "that generation into a new directory with `alphalattice backup restore "
-                    "--dir <new directory> --generation <verified generation hash> "
-                    "--workspace-id <workspace id> --root <backup root>`, then read it there."
+                    "that generation into a new directory with `alphalattice backup restore`. "
+                    "Give the directory with --dir, the verified hash with --generation, the "
+                    "workspace ID with --workspace-id and the backup root with --root. "
+                    "Then read the result there."
                 ),
                 "next_requests": requests,
             }
@@ -650,7 +676,7 @@ class PortfolioOperationsResults(_PortfolioOperationsCore):
         )
 
         book = self.review.default_selector(selector) or book_evidence.BookSelector()
-        selection = self.review.select_evidence(
+        selection, sealed = self.review.select_evidence(
             selector=book,
             analysis_publication_hash=analysis_publication_hash,
             chosen_by=chosen_by,
@@ -665,7 +691,12 @@ class PortfolioOperationsResults(_PortfolioOperationsCore):
             # The book the choice was recorded for, and its review read against it.
             "review_selector": book.request_fields(),
             "next_requests": {
-                **review_requests(book.request_fields()),
+                **review_requests(
+                    book.request_fields(),
+                    None
+                    if sealed.update_subject is None
+                    else sealed.update_subject.strategy_package_id,
+                ),
                 # This choice already names an admitted analysis. Its exact
                 # dossier stays readable independently of further source work.
                 "dossier": {"operation": "CRO_REVIEW_DOSSIER", **book.request_fields()},

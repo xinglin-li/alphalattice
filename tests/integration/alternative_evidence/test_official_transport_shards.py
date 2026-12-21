@@ -34,6 +34,7 @@ from alphalattice.evidence.alternative_evidence.sources.sec_edgar import (
     SecEdgarSource,
 )
 from tests._support.identity_fixtures import fixture_digest
+from tests.alternative_evidence_desk.sec_fixture_transport import fixture_sec_read
 
 AAPL = "0000320193"
 MSFT = "0000789019"
@@ -310,7 +311,7 @@ def test_the_body_resource_budget_refuses_a_new_body_before_any_request(
             SecScenarioTransport.locator(AAPL, f): filing_body(f.accession) for f in filings[AAPL]
         },
     )
-    source = SecEdgarSource(scenario, maximum_body_resources=2)
+    source = SecEdgarSource(scenario, read_observations=fixture_sec_read, maximum_body_resources=2)
     request = _request()
     with tempfile.TemporaryDirectory() as tmp:
         runtime = _runtime(Path(tmp))

@@ -458,6 +458,7 @@ RULES = [
             ".pre-commit-config.yaml",
             ".githooks/**",
             ".github/workflows/ci.yml",
+            ".github/workflows/publish-pypi.yml",
             ".github/workflows/supply-chain.yml",
             ".github/gitleaks.toml",
             ".test_durations",
@@ -514,6 +515,12 @@ RULES = [
             "Non-Python product resources, Local Web source/build assets and "
             "public Workbench illustrations support operation and product guidance."
         ),
+    },
+    {
+        "rule": "PUBLIC_HOST_PROCESS_ENTRY",
+        "kind": "PUBLIC",
+        "patterns": ["src/alphalattice/control/product_host/composition/web_launcher.py"],
+        "reason": "The installed launcher starts the Local Web Host at this Python module address.",
     },
     {
         "rule": "PUBLIC_RUNTIME",

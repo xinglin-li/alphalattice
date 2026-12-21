@@ -78,6 +78,7 @@ from tests.alternative_evidence_desk.incremental_acquisition_support import (
     _request as _live_request,
 )
 from tests.alternative_evidence_desk.planted_corpus import _runtime, tampered_reference
+from tests.alternative_evidence_desk.sec_fixture_transport import fixture_sec_read
 from tests.alternative_evidence_desk.sec_scenario_transport import NOW
 
 DCP = TypedDisclosureFamily.DISCLOSURE_CONTROLS_CONCLUSION.value
@@ -700,7 +701,7 @@ def _replay_amendment_sections(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) 
         _registry, snapshot, sources = runtime.acquire_live(
             request=request,
             admission=_admission(request),
-            source=SecEdgarSource(http),
+            source=SecEdgarSource(http, read_observations=fixture_sec_read),
             published_at=at,
             clock=lambda: at,
         )

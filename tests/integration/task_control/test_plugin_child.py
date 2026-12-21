@@ -7,20 +7,22 @@ changing itself for good; the hook's decisions are the staging holder's unit tab
 
 from __future__ import annotations
 
+import contextlib
 import ctypes
 import json
 import os
 import subprocess
 import sys
-from collections.abc import Collection
+from collections.abc import Collection, Iterator
 from dataclasses import dataclass
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
 
 from alphalattice.capabilities.domain_contracts import spawn
-from alphalattice.control.task_control import plugin_guard
+from alphalattice.control.task_control import plugin_guard, plugin_staging
 from alphalattice.control.task_control.plugin_child import GuardedPlugin
 from alphalattice.control.task_control.plugin_guard import REDIRECTED
 from alphalattice.control.task_control.plugin_staging import (
@@ -179,7 +181,17 @@ WINDOWS = pytest.mark.skipif(sys.platform != "win32", reason="only Windows label
 MODIFY = "D:P(A;OICI;0x1301bf;;;AU)"  # Authenticated Users (M): a data volume's default ACL
 FORGED = "task_control.plugin_child_unanswered"  # what the Host makes of a forged refusal frame
 USER, OWNS = "this token's user", "the folder's owner"  # read from the running token
+STOPPED = "a child that stopped before labelling its folder"
+UNCLEARED = "task_control.plugin_staging_label_uncleared"
+DEEP = "a workspace deep enough that the child's home passes MAX_PATH"
+UNENTERED = "task_control.plugin_staging_unentered"
+UNREAD = "a child that stopped on a folder whose owner may not read its security"
+UNREADABLE = "D:P(A;OICI;0x1101bf;;;OW)"  # every file right but READ_CONTROL and WRITE_DAC
+UNREAD_REFUSED = "a child that refused by name on a folder whose owner may not read it"
+REUSED = "task_control.plugin_staging_reused"
 OTHER = "S-1-5-18"  # SYSTEM, an account that owns no folder this test makes
+DACL_DECIDES = (UNCLEARED, UNREAD, UNREAD_REFUSED)  # the Host itself meets the folder's DACL
+PARTIAL_TOKEN_READ = "partial token read"
 
 
 @pytest.mark.proves("task_control.a_guarded_plugin_runs_confined_in_its_own_child")
@@ -212,6 +224,16 @@ OTHER = "S-1-5-18"  # SYSTEM, an account that owns no folder this test makes
             marks=WINDOWS,
         ),
         pytest.param(MODIFY, None, FORGED, id="label-forged-refusal-still-clears", marks=WINDOWS),
+        pytest.param(MODIFY, None, STOPPED, id="label-child-stopped-unlabelled", marks=WINDOWS),
+        pytest.param(MODIFY, (USER, OWNS), UNCLEARED, id="label-uncleared-refused", marks=WINDOWS),
+        pytest.param(MODIFY, None, DEEP, id="label-home-past-max-path", marks=WINDOWS),
+        pytest.param(MODIFY, None, UNENTERED, id="label-unentered-home-named", marks=WINDOWS),
+        pytest.param(UNREADABLE, None, UNREAD, id="label-unread-after-a-stop-named", marks=WINDOWS),
+        pytest.param(
+            UNREADABLE, None, UNREAD_REFUSED, id="label-unread-after-a-refusal-named", marks=WINDOWS
+        ),
+        pytest.param(MODIFY, None, REUSED, id="label-reused-folder-refused", marks=WINDOWS),
+        pytest.param(None, None, PARTIAL_TOKEN_READ, id="label-partial-token-read", marks=WINDOWS),
     ],
 )
 def test_a_plugin_runs_confined_in_its_child_and_each_wrong_reach_is_refused_by_name(
@@ -224,8 +246,12 @@ def test_a_plugin_runs_confined_in_its_child_and_each_wrong_reach_is_refused_by_
     """A plugin runs confined in its own child on any volume its user owns its folder on, even
     when WMI fails, its own peak in its receipt, and each wrong reach, the null device's too, is
     refused by name, while no plugin module named as the slice's decoder reaches that read."""
+    if refused == PARTIAL_TOKEN_READ:
+        _assert_partial_token_restored(monkeypatch)
+        return
     if dacl is not None:
-        _label_form(tmp_path, monkeypatch, dacl, owners, refused)
+        with _dacl_decides() if refused in DACL_DECIDES else contextlib.nullcontext():
+            _label_form(tmp_path, monkeypatch, dacl, owners, refused)
         return
     workspace, artifacts, outside = tmp_path / "workspace", tmp_path / "artifacts", tmp_path / "x"
     workspace.mkdir()
@@ -372,6 +398,129 @@ def _descriptor(path: Path, info: int) -> str:
     return str(text.value)
 
 
+def _file_privileges(adjust: int | None = None, names: Collection[str] = ()) -> tuple[str, ...]:
+    """Read the enabled file privileges after applying any named adjustment."""
+    advapi = ctypes.WinDLL("advapi32", use_last_error=True)
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel.GetCurrentProcess.restype = ctypes.c_void_p
+    advapi.OpenProcessToken.argtypes = [
+        ctypes.c_void_p,
+        ctypes.c_uint32,
+        ctypes.POINTER(ctypes.c_void_p),
+    ]
+    advapi.GetTokenInformation.argtypes = [
+        ctypes.c_void_p,
+        ctypes.c_int,
+        ctypes.c_void_p,
+        ctypes.c_uint32,
+        ctypes.POINTER(ctypes.c_uint32),
+    ]
+    advapi.AdjustTokenPrivileges.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.c_void_p]
+    advapi.AdjustTokenPrivileges.argtypes += [ctypes.c_uint32, ctypes.c_void_p, ctypes.c_void_p]
+    luids = {}
+    for name in plugin_guard._FILE_PRIVILEGES:
+        luid = plugin_guard._PrivilegeEntry()
+        assert advapi.LookupPrivilegeValueW(None, name, ctypes.byref(luid)), ctypes.get_last_error()
+        luids[(luid.low, luid.high)] = name
+    token = ctypes.c_void_p()
+    # TOKEN_ADJUST_PRIVILEGES | TOKEN_QUERY
+    assert advapi.OpenProcessToken(kernel.GetCurrentProcess(), 0x28, ctypes.byref(token))
+    try:
+        if adjust is not None and names:
+            chosen = [
+                plugin_guard._PrivilegeEntry(*luid, adjust)
+                for luid, name in luids.items()
+                if name in names
+            ]
+            entries = plugin_guard._PrivilegeEntry * len(chosen)
+
+            class Changes(ctypes.Structure):  # TOKEN_PRIVILEGES
+                _fields_ = [("count", ctypes.c_uint32), ("entries", entries)]
+
+            changes = Changes(len(chosen), entries(*chosen))
+            assert advapi.AdjustTokenPrivileges(token, 0, ctypes.byref(changes), 0, None, None)
+            assert ctypes.get_last_error() == 0  # never ERROR_NOT_ALL_ASSIGNED
+        size = ctypes.c_uint32()
+        advapi.GetTokenInformation(token, 3, None, 0, ctypes.byref(size))
+        buffer = ctypes.create_string_buffer(size.value)
+        assert advapi.GetTokenInformation(token, 3, buffer, size, ctypes.byref(size))
+        count = ctypes.c_uint32.from_buffer(buffer).value
+        return tuple(
+            luids[(entry.low, entry.high)]
+            for entry in (plugin_guard._PrivilegeEntry * count).from_buffer(buffer, 4)
+            if (entry.low, entry.high) in luids and entry.attributes & 0x2
+        )
+    finally:
+        kernel.CloseHandle(token)
+
+
+@contextlib.contextmanager
+def _dacl_decides() -> Iterator[None]:
+    """The precondition of a case whose Host meets a folder's DACL: this process cannot supersede
+    it. A token a service, an SSH session or an MSYS shell launched may hold the file privileges
+    enabled; GitHub's hosted Windows runner's tests run with SeBackupPrivilege and
+    SeRestorePrivilege enabled, and with them the Host clears and reads the label, as it should.
+    They are disabled for the case and enabled again after; a token that keeps one enabled skips
+    the case by name with what it measured."""
+    if sys.platform != "win32":
+        yield
+        return
+
+    enabled = _file_privileges()
+    try:
+        remaining = _file_privileges(0, enabled) if enabled else ()
+        if not remaining:
+            yield
+    finally:
+        restored = _file_privileges(0x2, enabled) if enabled else _file_privileges()
+        assert restored == enabled
+
+    if remaining:
+        pytest.skip(
+            f"this token keeps {', '.join(remaining)} enabled: the folder's DACL cannot decide"
+        )
+
+
+def _assert_partial_token_restored(monkeypatch: pytest.MonkeyPatch) -> None:
+    enabled = {1, 2}
+    snapshot = (ctypes.c_uint32 * 7)(2, 1, 0, 2, 2, 0, 2)  # two enabled LUID entries
+
+    def lookup(_system, name, luid):
+        luid._obj.low = plugin_guard._FILE_PRIVILEGES.index(name) + 1
+        return True
+
+    def query(_token, _kind, buffer, _length, size):
+        if enabled != {1, 2}:
+            raise OSError("injected token re-read failure")
+        size._obj.value = ctypes.sizeof(snapshot)
+        if buffer is not None:
+            ctypes.memmove(buffer, snapshot, size._obj.value)
+        return True
+
+    def adjust(_token, _all, changes, *_):
+        entries = changes._obj.entries
+        if entries[0].attributes == 0:
+            enabled.remove(entries[0].low)  # a partial adjustment
+        else:
+            enabled.update(entry.low for entry in entries if entry.attributes & 0x2)
+        return True
+
+    libraries = {
+        "advapi32": SimpleNamespace(
+            OpenProcessToken=lambda *_: True,
+            LookupPrivilegeValueW=lookup,
+            GetTokenInformation=query,
+            AdjustTokenPrivileges=adjust,
+        ),
+        "kernel32": SimpleNamespace(GetCurrentProcess=lambda: 1, CloseHandle=lambda _: True),
+    }
+    monkeypatch.setattr(ctypes, "WinDLL", lambda name, **_: libraries[name])
+    monkeypatch.setattr(ctypes, "get_last_error", lambda: 0)
+    with pytest.raises(OSError, match="token re-read failure"), _dacl_decides():
+        pytest.fail("the label case must not run after the re-read fails")
+    assert enabled == {1, 2}
+
+
 def _forged_child(args: object, **kwargs: Any) -> subprocess.CompletedProcess[bytes]:
     """A child that labels its staging folder, then answers with the staging refusal's code under
     another request's id: a frame the Host's reply validator refuses."""
@@ -381,6 +530,19 @@ def _forged_child(args: object, **kwargs: Any) -> subprocess.CompletedProcess[by
     frame = {"jsonrpc": "2.0", "id": 2, "error": {"code": -32000, "message": "x", "data": data}}
     kwargs["stdout"].write(json.dumps(frame).encode() + b"\n")
     return subprocess.CompletedProcess(args, 0)
+
+
+def _stopped_child(args: object, **kwargs: Any) -> subprocess.CompletedProcess[bytes]:
+    """A child that ends before it labels its staging folder, answering nothing."""
+    return subprocess.CompletedProcess(args, 1)
+
+
+def _unentered_child(args: object, **kwargs: Any) -> subprocess.CompletedProcess[bytes]:
+    """A child that cannot enter its home, refusing by name before it labels anything."""
+    data = {"code": UNENTERED, "detail": "its home cannot be entered", "refusals": []}
+    frame = {"jsonrpc": "2.0", "id": 1, "error": {"code": -32000, "message": "x", "data": data}}
+    kwargs["stdout"].write(json.dumps(frame).encode() + b"\n")
+    return subprocess.CompletedProcess(args, 1)
 
 
 def _label_form(
@@ -396,8 +558,8 @@ def _label_form(
     cleared after; another owner, or a DACL its owner may not read or change, refuses by name,
     unchanged, and a run's Host returns that refusal by its name."""
     if refused is not None and owners is None:  # through the child and its Host, as a run meets it
-        workspace = tmp_path / "workspace"
-        workspace.mkdir()
+        workspace = tmp_path.joinpath(*(["d" * 60] * 3 if refused == DEEP else []), "workspace")
+        workspace.mkdir(parents=True)
         _protect(workspace, dacl)
 
         def catalog(tables: Collection[str], snapshot: str | None) -> CatalogRead:
@@ -413,19 +575,47 @@ def _label_form(
         plain = SPEC.invoke({}, READ)
         source = {"plain.py": b"def run(params, context):\n    return {}\n"}
         cleared: list[str] = []
-        if refused == FORGED:  # a child that labelled, then answered another request's refusal
+        if refused in (FORGED, STOPPED, UNENTERED, UNREAD, UNREAD_REFUSED):  # no label, or forged
             clear = plugin_guard.clear_labels
 
             def counted(path: str) -> None:
                 cleared.append(path)
                 clear(path)
 
-            monkeypatch.setattr(spawn, "run", _forged_child)
+            children = {FORGED: _forged_child, UNENTERED: _unentered_child}
+            child = children.get(refused, _unentered_child if refused == UNREAD_REFUSED else None)
+            child = child or _stopped_child
+            monkeypatch.setattr(spawn, "run", child)
             monkeypatch.setattr(plugin_guard, "clear_labels", counted)
+        if refused == REUSED:  # another run's folder under this invocation's id, labelled Low
+            invocation = plugin_staging.uuid4()
+            monkeypatch.setattr(plugin_staging, "uuid4", lambda: invocation)
+            held = workspace / "staging" / "plugin-runs" / str(invocation)
+            held.mkdir(parents=True)
+            (held / "kept.txt").write_bytes(b"another run's")
+            plugin_guard.label_low(str(held))
+        if refused == DEEP:  # its home, staging/plugin-runs/<id>/.plugin-home, passes MAX_PATH
+            assert len(str(workspace)) + len("/staging/plugin-runs/") + 36 + 14 > 260
+            runs.request(SPEC, plain, GuardedPlugin("plain:run", source, plain)).result()
+            return
         with pytest.raises(StagingRefused) as returned:
             runs.request(SPEC, plain, GuardedPlugin("plain:run", source, plain)).result()
-        if refused == FORGED:  # refused as unanswered, its label cleared fail-closed
-            assert returned.value.code == FORGED and len(cleared) == 1
+        if refused in (FORGED, STOPPED):  # refused as unanswered, its labels cleared fail-closed:
+            assert returned.value.code == FORGED and len(cleared) == 1  # never a label it lacks
+            return
+        if refused == UNENTERED:  # the child's own refusal, by its name, through the Host
+            assert returned.value.code == UNENTERED and len(cleared) == 1
+            return
+        if refused in (UNREAD, UNREAD_REFUSED):  # the read refused by name, caused by its WinError,
+            assert returned.value.code == UNCLEARED and "cannot be read" in str(returned.value)
+            assert getattr(returned.value.__cause__.__cause__, "winerror", None) == 5
+            outcome = returned.value.__context__  # with the child's own outcome as its context
+            assert outcome.code == (FORGED if refused == UNREAD else UNENTERED)
+            return
+        if refused == REUSED:  # refused by name, the other run's folder and its label as they were
+            assert returned.value.code == REUSED
+            assert (held / "kept.txt").read_bytes() == b"another run's"
+            assert "(ML;OICI;NW;;;LW)" in _descriptor(held, 0x10)
             return
         assert returned.value.code == plugin_guard.UNLABELABLE and refused in str(returned.value)
         return
@@ -437,6 +627,14 @@ def _label_form(
         user, owner = plugin_guard.token_owners()
         token = tuple({USER: user, OWNS: owner}.get(sid, sid) for sid in owners)
         monkeypatch.setattr(plugin_guard, "token_owners", lambda: token)
+    if refused == UNCLEARED:  # labelled, then the WRITE_OWNER its label needs taken back
+        plugin_guard.label_low(str(staging))
+        _protect(staging, dacl)
+        with pytest.raises(plugin_guard.Refused) as error:
+            plugin_guard.clear_labels(str(staging))
+        assert error.value.code == UNCLEARED
+        assert "(ML;OICI;NW;;;LW)" in _descriptor(staging, 0x10)  # refused, never swallowed
+        return
     if refused is not None:
         with pytest.raises(plugin_guard.Refused) as error:
             plugin_guard.label_low(str(staging))
@@ -448,7 +646,12 @@ def _label_form(
     (staging / "made-by-the-child.parquet").write_bytes(b"x")  # inherits the label and the grant
     assert "(ML;OICI;NW;;;LW)" in _descriptor(staging, 0x10)
     assert "(ML;ID;NW;;;LW)" in _descriptor(staging / "made-by-the-child.parquet", 0x10)
-    plugin_guard.clear_labels(str(staging))
+    bound, load = [], ctypes.WinDLL
+    with monkeypatch.context() as counted:  # each load of advapi32 binds its calls again
+        counted.setattr(ctypes, "WinDLL", lambda name, **kw: bound.append(name) or load(name, **kw))
+        plugin_guard.clear_labels(str(staging))
+    bound = [name for name in bound if name == "advapi32"]
+    assert len(bound) == 1  # the label calls bound once for the whole traversal
     assert "LW" not in _descriptor(staging / "made-by-the-child.parquet", 0x10)
 
 

@@ -28,6 +28,7 @@ from alphalattice.control.product_host.composition.application_session import (
 )
 from alphalattice.control.product_host.composition.evidence_review_application import (
     ANSWER_CATEGORY,
+    BUNDLE_CATEGORY,
     PortfolioReviewCommand,
     agent_answer_result,
 )
@@ -46,6 +47,9 @@ from alphalattice.control.product_host.composition.saved_object_readback import 
 from alphalattice.control.task_control.contracts import TaskLifecycle
 from alphalattice.evidence.alternative_evidence.documents.contracts import (
     AlternativeEvidenceDocumentSet,
+)
+from alphalattice.evidence.alternative_evidence.publication.artifacts import (
+    AlternativeEvidenceArtifactStore,
 )
 from alphalattice.evidence.alternative_evidence.publication.contracts import (
     AlternativeEvidenceAnalysisPublication,
@@ -2143,7 +2147,7 @@ def test_review_continue_carries_a_real_book_from_its_analyst_to_its_published_r
         assert not worker.is_alive(), "review continue did not end"
         return result[0]
 
-    analysts = tmp_path / "analysts"
+    analysts = service.session.workspace / "analysts"
     code, analyst = run(
         *workspace,
         *("bundle", "prepare", "--role", "ANALYST"),
@@ -2157,6 +2161,14 @@ def test_review_continue_carries_a_real_book_from_its_analyst_to_its_published_r
         json.dumps({**full, "read": [item["name"] for item in analyst["files"]]}),
         encoding="utf-8",
     )
+    # The injected Evidence authority uses its own artifact root. Project its bundle binding
+    # into the workspace layout the installed client reads.
+    binding = EvidenceReviewBundles(service.review).agent_bundle(str(analysts / "analyst-u01"))
+    assert binding is not None
+    bundles_at_workspace = AlternativeEvidenceArtifactStore(
+        service.session.workspace / "runtime" / "artifacts"
+    )
+    bundles_at_workspace.publish(BUNDLE_CATEGORY, binding.record_hash, binding)
     code, carried = run_draining(
         *workspace, "review", "continue", "--dir", str(analysts), "--cro-dir", str(tmp_path / "cro")
     )

@@ -1,29 +1,41 @@
-"""What a finished test left changed in its interpreter, the import path or the working
-directory: named for that test, and put back so no later test inherits it; and the roots a run's
-own product processes take, so none reaches the person's folders."""
+"""Keep test changes to the import path, working directory and product roots from reaching
+later tests. Give a run's own product processes roots away from the person's folders."""
 
 from __future__ import annotations
 
 import os
 import shutil
 import sys
+from collections.abc import Iterable
 from pathlib import Path
 
-State = tuple[list[str], str]
+_PRODUCT_ROOTS = (
+    "ALPHALATTICE_DATA_ROOT",
+    "ALPHALATTICE_BACKUP_ROOT",
+    "ALPHALATTICE_CACHE_ROOT",
+)
+ROOTS = (*_PRODUCT_ROOTS, "ALPHALATTICE_MODEL_STORE")
+State = tuple[list[str], str, dict[str, str | None]]
+
+
+def product_roots() -> dict[str, str | None]:
+    """The product root variables now."""
+    return {name: os.environ.get(name) for name in _PRODUCT_ROOTS}
 
 
 def interpreter_state() -> State:
-    """The import path and the working directory, as a test starts."""
-    return list(sys.path), os.getcwd()
+    """The import path, working directory and product root variables as a test starts."""
+    return list(sys.path), os.getcwd(), product_roots()
 
 
 def _paths(entries: list[str]) -> set[str]:
     return {os.path.normcase(os.path.abspath(entry)) for entry in entries if entry}
 
 
-def interpreter_leak(nodeid: str, before: State) -> str:
-    """The test's leak by name, or "" when it left nothing; the state is put back either way."""
-    path, cwd = before
+def interpreter_leak(nodeid: str, before: State, restored: Iterable[str] = ()) -> str:
+    """The test's leak by name, or "" when it left nothing; the state is put back either way.
+    ``restored`` names roots the test left changed that a wider fixture's teardown put back."""
+    path, cwd, roots = before
     added = sorted(_paths(sys.path) - _paths(path))
     removed = sorted(_paths(path) - _paths(sys.path))
     moved = os.getcwd() != cwd
@@ -32,11 +44,18 @@ def interpreter_leak(nodeid: str, before: State) -> str:
     changes = [f"sys.path gained {added}"] if added else []
     changes += [f"sys.path lost {removed}"] if removed else []
     changes += [f"the working directory moved from {cwd}"] if moved else []
+    for name, previous in roots.items():
+        if os.environ.get(name) != previous or name in restored:
+            changes.append(f"the environment changed {name}")
+            if previous is None:
+                os.environ.pop(name, None)
+            else:
+                os.environ[name] = previous
     if not changes:
         return ""
     return (
         f"tests.interpreter_state_leaked: {nodeid} left {'; '.join(changes)}; change them "
-        "through monkeypatch (syspath_prepend, chdir), which puts them back"
+        "through monkeypatch (syspath_prepend, chdir, setenv, delenv), which puts them back"
     )
 
 
@@ -51,12 +70,6 @@ def history_leak(nodeid: str, root: str, left_recording: bool) -> str:
     )
 
 
-ROOTS = (
-    "ALPHALATTICE_DATA_ROOT",
-    "ALPHALATTICE_BACKUP_ROOT",
-    "ALPHALATTICE_CACHE_ROOT",
-    "ALPHALATTICE_MODEL_STORE",
-)
 LOCAL_DATA = "LOCALAPPDATA" if os.name == "nt" else "XDG_DATA_HOME"
 
 

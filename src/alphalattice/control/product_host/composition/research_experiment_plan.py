@@ -58,13 +58,40 @@ TASK_KIND = RESEARCH_EXPERIMENT_TASK_KIND
 STAGES = ("execute_sealed_experiment", "verify_experiment_evidence")
 
 
-def review_requests(selector: Mapping[str, str]) -> dict[str, dict[str, str]]:
+def review_road_start(update_task_id: str, strategy_package_id: str) -> dict[str, object]:
+    """The review road's start on an update's positions (`strategy-book review --update <task>
+    --package <package> --dir <dir>`): the new folder it writes its bundles to is the agent's
+    one input, left out as every offer leaves out the folder it chooses."""
+    return {
+        "operation": "ROAD_RUN",
+        "road": "evidence-review",
+        "road_inputs": {
+            "update_task_id": update_task_id,
+            "strategy_package_id": strategy_package_id,
+        },
+    }
+
+
+def review_requests(
+    selector: Mapping[str, str], package: str | None = None
+) -> dict[str, dict[str, object]]:
     """The requests that take a book to its Evidence and CRO review, bound to the book.
 
     Every answer that names a book for its review offers them -- a study book's readback, an
     update's positions, a recorded choice of analysis -- so the agent continues the book it
-    read, never the workspace's default.
+    read, never the workspace's default. An update's positions are reviewed only through the
+    review road: its `review` is the road's start on the update and its strategy (`package`),
+    and the book's Evidence and CRO read is `evidence_state`. An answer that cannot name the
+    strategy offers that read alone, whose CRO work leads to the same start.
     """
+    update = selector.get("update_task_id")
+    if update is not None:
+        road = {} if package is None else {"review": review_road_start(update, package)}
+        return {
+            **road,
+            "evidence_state": {"operation": "EVIDENCE_CRO", **selector},
+            "evidence_preview": {"operation": "EVIDENCE_PREVIEW", **selector},
+        }
     return {
         "review": {"operation": "EVIDENCE_CRO", **selector},
         # The book's Evidence begins at its preview.

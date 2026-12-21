@@ -1,5 +1,35 @@
 {
 "entries": {
+"src/alphalattice/capabilities/domain_contracts/project_layout.py::_BUNDLE_LOCATOR_BYTES::1024": {
+"class": "LIMIT",
+"count": 1,
+"description": "Express the existing bundle workspace locator read bound in bytes per KiB."
+},
+"src/alphalattice/capabilities/domain_contracts/project_layout.py::_BUNDLE_LOCATOR_BYTES::128": {
+"class": "LIMIT",
+"count": 1,
+"description": "Keep the existing 128 KiB limit for bundle workspace locators and earlier README markers."
+},
+"src/alphalattice/evidence/alternative_evidence/sources/contracts.py::_companyfact_fields::10": {
+"class": "LIMIT",
+"count": 1,
+"description": "Match the recorded Company's SEC filing-date and period-end shape."
+},
+"src/alphalattice/evidence/alternative_evidence/sources/contracts.py::_companyfact_fields::18": {
+"class": "LIMIT",
+"count": 1,
+"description": "Match the compact Companyfacts accession's minimum length."
+},
+"src/alphalattice/evidence/alternative_evidence/sources/contracts.py::_companyfact_fields::20": {
+"class": "LIMIT",
+"count": 1,
+"description": "Match the compact Companyfacts unit's maximum length."
+},
+"src/alphalattice/evidence/alternative_evidence/sources/contracts.py::_companyfact_fields::24": {
+"class": "LIMIT",
+"count": 1,
+"description": "Match the compact Companyfacts accession's maximum length."
+},
 "src/alphalattice/foundation/data_layer/result_receipts.py::_VALUE_BATCH_ROWS::4096": {
 "class": "LIMIT",
 "count": 1,
@@ -2499,6 +2529,11 @@
 "class": "LIMIT",
 "count": 4
 },
+"src/alphalattice/evidence/alternative_evidence/sources/contracts.py::signal_rank::2": {
+"class": "METHOD",
+"count": 1,
+"description": "Ranks routine current reports after material negatives and periodic filings."
+},
 "src/alphalattice/evidence/alternative_evidence/sources/recorded.py::max_length::120": {
 "class": "LIMIT",
 "count": 1
@@ -2523,10 +2558,6 @@
 "class": "METHOD",
 "count": 2
 },
-"src/alphalattice/evidence/alternative_evidence/sources/sec_edgar.py::_plan_scoped_selection::4": {
-"class": "METHOD",
-"count": 1
-},
 "src/alphalattice/evidence/alternative_evidence/sources/sec_edgar.py::_retry_delay::0.25": {
 "class": "METHOD",
 "count": 1
@@ -2538,10 +2569,6 @@
 "src/alphalattice/evidence/alternative_evidence/sources/sec_edgar.py::_retry_delay::30.0": {
 "class": "METHOD",
 "count": 2
-},
-"src/alphalattice/evidence/alternative_evidence/sources/sec_edgar.py::_signal_rank::2": {
-"class": "METHOD",
-"count": 1
 },
 "src/alphalattice/evidence/alternative_evidence/sources/sec_edgar.py::delay::0.25": {
 "class": "METHOD",
@@ -2578,6 +2605,26 @@
 "src/alphalattice/evidence/alternative_evidence/sources/sec_edgar.py::normalize_cik::10": {
 "class": "METHOD",
 "count": 2
+},
+"src/alphalattice/evidence/alternative_evidence/sources/sec_observations.py::max_length::240": {
+"class": "LIMIT",
+"count": 1,
+"description": "Bounds the reason returned for one refused SEC observation."
+},
+"src/alphalattice/evidence/alternative_evidence/sources/sec_observations.py::max_length::32": {
+"class": "LIMIT",
+"count": 1,
+"description": "Uses the Evidence issuer identifier limit for guarded SEC reads."
+},
+"src/alphalattice/evidence/alternative_evidence/sources/sec_observations.py::max_length::5": {
+"class": "LIMIT",
+"count": 1,
+"description": "Allows one point per supported Companyfacts concept."
+},
+"src/alphalattice/evidence/alternative_evidence/sources/sec_selection.py::_plan_scoped_selection::4": {
+"class": "METHOD",
+"count": 1,
+"description": "Preserves the repair request limit of four explicit filing accessions."
 },
 "src/alphalattice/foundation/causal_outcomes/execution/compile.py::_daily_session_axis::3": {
 "class": "METHOD",

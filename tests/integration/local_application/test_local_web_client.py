@@ -7,6 +7,7 @@ import http.client
 import http.cookiejar
 import json
 import os
+import shlex
 import subprocess
 import sys
 import time
@@ -94,7 +95,9 @@ def test_a_request_that_fills_an_object_in_part_is_a_template_naming_the_fields_
     assert choices(curate) == left
     line = command(curate, quoting="posix")
     assert line is not None and "--experiment-curation.choices" not in line
-    assert line.endswith("with choices, limitations_acknowledged>")
+    arguments = shlex.split(line)
+    assert arguments[-2] == "--file"
+    assert arguments[-1].endswith("with choices, limitations_acknowledged>")
     replan = {
         "operation": "EXPERIMENT_PLAN",
         "research_input_id": "in-1",
@@ -1072,6 +1075,27 @@ def test_cli_attaches_to_the_existing_host_and_reopens_exact_results(
     }
     assert context["inputs"]["status"] == "REFUSED"
     assert context["tasks"]["tasks"] == []
+    for name, answer, status, failure in (
+        ("workspace show", context["data_update"], "AWAITING_PREPARATION", None),
+        (
+            "selected update",
+            _json(live, f"/api/data-update?task_id={uuid4()}"),
+            "REFUSED",
+            "workspace_data_update.not_configured",
+        ),
+        (
+            "update plan",
+            _json(live, "/api/data-update/plan", method="POST", payload={}),
+            "REFUSED",
+            "workspace_data_update.not_configured",
+        ),
+    ):
+        assert answer["status"] == status and answer.get("failure_code") == failure, name
+        if failure is None:
+            assert "error_info" not in answer and "failure_code" not in answer
+            assert answer["detail"] == "The first workspace preparation sets up data updates."
+            assert answer["inputs"] is None and answer["next_action"] is None
+            assert answer == _json(live, "/api/data-update")
     assert context["actions"][0]["configured"] is (
         live.operations.data_update is not None
         and live.operations.workspace_manifest.data_update is not None
@@ -1300,8 +1324,32 @@ def test_cli_reports_an_interrupted_response_body_without_retrying_work(
     assert "private transport detail" not in json.dumps(body)
     assert timeouts == [120.0]
     assert read_only_live.session.task_control_registry.tasks() == tasks_before
-    bundle = tmp_path / "analyst"
+    from alphalattice.evidence.alternative_evidence.publication.artifacts import (
+        AlternativeEvidenceArtifactStore,
+    )
+    from alphalattice.protocols.actor_execution.bundles import (
+        BUNDLE_CATEGORY,
+        AgentBundleRecord,
+        bundle_directory_key,
+        bundle_slot,
+    )
+
+    bundle = read_only_live.workspace / "analyst"
     bundle.mkdir()
+    directory = bundle_directory_key(str(bundle.resolve()))
+    slot = bundle_slot(directory)
+    store = AlternativeEvidenceArtifactStore(read_only_live.workspace / "runtime" / "artifacts")
+    store.publish(
+        BUNDLE_CATEGORY,
+        slot,
+        AgentBundleRecord(
+            role="ANALYST",
+            bundle_directory=directory,
+            submission={"operation": "EVIDENCE_ANALYSIS_SUBMIT"},
+            files=("README.md",),
+            record_hash=slot,
+        ),
+    )
     answer = bundle / "answer.json"
     answer.write_text(json.dumps(member["agent_answer"]), encoding="utf-8")
     code = main(

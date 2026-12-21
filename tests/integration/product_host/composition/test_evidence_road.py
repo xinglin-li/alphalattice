@@ -14,6 +14,7 @@ import json
 import os
 import re
 import shlex
+import shutil
 import threading
 import time
 from collections.abc import Iterator
@@ -27,6 +28,9 @@ from uuid import UUID, uuid4
 import pytest
 
 from alphalattice.control.product_host.composition.goals import AnalystOfferChanged
+from alphalattice.control.product_host.composition.research_experiment_plan import (
+    review_requests,
+)
 from alphalattice.control.product_host.composition.roads import FILING, Roads, folder_answer
 from alphalattice.control.task_control.contracts import TaskLifecycle
 from alphalattice.evidence.alternative_evidence.runtime.task_adapter import (
@@ -71,14 +75,25 @@ def _review_store(tmp_path_factory: pytest.TempPathFactory) -> Iterator[None]:
 
 
 @pytest.fixture
-def host(tmp_path: Path, http_book: Any) -> Iterator[Any]:
+def host(tmp_path: Path, http_book: Any, native_host_services: None) -> Iterator[Any]:
     """Start Hosts on one workspace and clock, each stopped at the test's end."""
     workspace, report = http_book
     authority = build_authority(tmp_path=tmp_path, report=report, model_authority_admitted=False)
     now, started = [_NOW], []
 
-    def start(spelling: Path = workspace) -> Any:
-        started.append(start_service(spelling, authority, tmp_path, clock=lambda: now[0]))
+    def start(spelling: Path = workspace, *, workspace_artifacts: bool = False) -> Any:
+        admitted = authority
+        if workspace_artifacts:
+            from tests.alternative_evidence_desk.planted_corpus import _runtime
+
+            runtime = _runtime(spelling / "runtime")
+            admitted = dataclasses.replace(
+                authority,
+                artifacts=runtime.artifacts,
+                evidence_runtime=runtime,
+                evidence_publications=runtime.publications,
+            )
+        started.append(start_service(spelling, admitted, tmp_path, clock=lambda: now[0]))
         started[-1].now = now
         return started[-1]
 
@@ -225,7 +240,7 @@ def test_an_approved_road_walks_to_the_analysts_with_each_task_admitted_once(
 
 @pytest.mark.proves("product_host.a_road_admits_each_finished_step_once")
 def test_a_review_sent_in_another_folder_joins_the_books_walking_road(
-    host: Any, admitted: list[str]
+    host: Any, admitted: list[str], capsys: pytest.CaptureFixture[str]
 ) -> None:
     """A review of a book whose review road walks, sent with another folder (an agent's own
     `strategy-book review --dir` beside the Host's first-use road), joins that road and names its
@@ -237,10 +252,293 @@ def test_a_review_sent_in_another_folder_joins_the_books_walking_road(
     joined = _run(service, **_inputs(service, "agent-review"))
     assert (joined["road_id"], joined["step"]) == (first["road_id"], "briefs")
     assert joined["road_inputs"]["bundle_directory"] == str(_place(service, "first-use"))
+    resumed = _lead(
+        service, capsys, "strategy-book", "review", "--package", TEST_PACKAGE.strategy_id,
+        "--dir", str(_place(service, "first-use")),
+    )  # fmt: skip
+    assert (resumed["road_id"], resumed["checkpoint_seq"]) == (
+        first["road_id"],
+        first["checkpoint_seq"],
+    )
     assert admitted == [_BOOK, _PREPARATION]
     cutoff = (_NOW - timedelta(hours=1)).isoformat()
     other = _run(service, wait_seconds=1, **_inputs(service, "dated", evidence_as_of=cutoff))
     assert other["road_id"] != first["road_id"], other
+
+
+@pytest.mark.proves("product_host.a_road_keeps_its_folders_inside_its_workspace")
+@pytest.mark.parametrize(
+    "where",
+    [
+        "in-place",
+        "copied-collection",
+        "copied-cold-host",
+        "moved-bundle",
+        "reprepare",
+        "stored-reference",
+        "in-flight-copy",
+        "occupied-slot",
+        "legacy-checkpoint",
+        "reprepare-after-write",
+        "second-copy",
+    ],
+)
+def test_an_open_review_reuses_its_sealed_bundles_at_the_reopened_workspace(
+    host: Any,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    where: str,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """An open road projects its sealed paths when it reopens and keeps the original binding."""
+    from alphalattice.control.product_host.composition.evidence_review_bundles import (
+        EvidenceReviewBundles,
+    )
+    from alphalattice.control.product_host.composition.roads import RoadLedger
+
+    original = host(workspace_artifacts=True)
+    _sub_agents_read(original)
+    with monkeypatch.context() as legacy:
+        if where == "legacy-checkpoint":
+            checkpoint = RoadLedger.checkpoint
+
+            def pre_reference(ledger: Any, road: str, kind: str, step: str, packet: Any) -> int:
+                for row in packet.get("analyst_bundles", ()):
+                    row.pop("bundle_reference", None)
+                return checkpoint(ledger, road, kind, step, packet)
+
+            legacy.setattr(RoadLedger, "checkpoint", pre_reference)
+        held = _run(original, **_inputs(original, "review"))
+    assert (held["status"], held["step"]) == ("JUDGEMENT", "briefs"), held
+    road, checkpoint = held["road_id"], held["checkpoint_seq"]
+    folders = _answer_the_briefs(original, held["checkpoint"])
+    origin = Path(original.session.workspace)
+    relative = folders[0].relative_to(origin)
+    binding = EvidenceReviewBundles(original.review).agent_bundle(str(folders[0]))
+    assert binding is not None
+    ledger = original.session.operations.roads.ledger
+    raw = RoadLedger(ledger.workspace_id, log=ledger._log).read(road)
+    assert raw is not None and raw.checkpoint[3]["answer_folders"] == [
+        str(path) for path in folders
+    ]
+    if where == "legacy-checkpoint":
+        assert all("bundle_reference" not in item for item in raw.checkpoint[3]["analyst_bundles"])
+    reopened, root = original, origin
+    if where == "second-copy":
+        original.session.stop()
+        root = tmp_path / "reopened"
+        shutil.copytree(origin, root)
+        first = host(origin, workspace_artifacts=True)
+        sent = _lead(
+            first, capsys, "bundle", "submit", "--dir", str(folders[0]),
+            "--file", str(folders[0] / "answer.json"),
+        )  # fmt: skip
+        assert sent["status"] == "ACCEPTED", sent
+        first.session.stop()
+        reopened = host(root, workspace_artifacts=True)
+    elif where != "in-place":
+        original.session.stop()
+        root = tmp_path / "reopened"
+        if where == "moved-bundle":
+            origin.rename(root)
+        else:
+            shutil.copytree(origin, root)
+        if where == "copied-cold-host":
+            _continue_with_cold_review_host(root, road, host, capsys, monkeypatch)
+            return
+        reopened = host(root, workspace_artifacts=True)
+    from alphalattice.protocols.actor_execution.bundles import BUNDLE_CATEGORY, bundle_slot
+
+    folder = root / relative
+    if where == "second-copy":
+        open_file = Path.open
+
+        reads: list[Path] = []
+
+        def record_read(path: Path, *args: Any, **options: Any) -> Any:
+            if path == folder / "answer.json":
+                reads.append(path)
+            return open_file(path, *args, **options)
+
+        monkeypatch.setattr(Path, "open", record_read)
+        refused = _lead(
+            reopened, capsys, "bundle", "submit", "--dir", str(folder),
+            "--file", str(folder / "answer.json"), exits=None, view="summary",
+        )  # fmt: skip
+        assert refused.get("failure_code") == "agent_bundle.answer_settled", refused
+        assert reads == [], "a second copy may not reopen the settled answer"
+        assert EvidenceReviewBundles(reopened.review).agent_bundle(str(folder)) == binding
+        return
+    if where == "in-flight-copy":
+        reopened.review.artifacts._path(BUNDLE_CATEGORY, binding.record_hash).unlink()
+        refused = _run(reopened, road_id=road)
+        assert refused.get("failure_code") == "road.folder_outside_workspace", refused
+        still_held = reopened.session.operations.roads.ledger.read(road)
+        assert still_held is not None and not still_held.received
+        return
+    if where == "stored-reference":
+        from alphalattice.control.product_host.composition import evidence_review_bundles
+
+        stored = raw.checkpoint[3]["analyst_bundles"][0]["bundle_reference"]
+        assert stored == binding.record_hash
+
+        def derive_slot(_directory: str) -> str:
+            pytest.fail("a sealed checkpoint already holds the bundle reference")
+
+        monkeypatch.setattr(evidence_review_bundles, "bundle_slot", derive_slot)
+        assert EvidenceReviewBundles(reopened.review).reopened_directory(
+            str(folders[0]), stored
+        ) == str(folder)
+        return
+
+    placed = _run(reopened, road_id=road)
+    assert (placed.get("status"), placed.get("checkpoint_seq")) == ("JUDGEMENT", checkpoint), placed
+    assert placed["checkpoint"]["answer_folders"] == [
+        str(root / path.relative_to(origin)) for path in folders
+    ]
+    reopened_ledger = reopened.session.operations.roads.ledger
+    assert (
+        RoadLedger(reopened_ledger.workspace_id, log=reopened_ledger._log).read(road).checkpoint
+        == raw.checkpoint
+    )
+
+    if where == "legacy-checkpoint":
+        return
+    if where in {"reprepare", "reprepare-after-write", "occupied-slot"}:
+        if where == "occupied-slot":
+            slot = bundle_slot(str(folder))
+            occupied = type(binding).model_validate(
+                {
+                    **binding.model_dump(),
+                    "bundle_directory": bundle_directory_key(str(folder)),
+                    "record_hash": slot,
+                    "role": "CRO",
+                }
+            )
+            reopened.review.artifacts.publish(BUNDLE_CATEGORY, slot, occupied)
+        fields = {
+            k: v
+            for k, v in binding.submission.items()
+            if k not in {"operation", "analysis_context_hash"}
+        }
+        from alphalattice.interface.local_application.cli_contract import flag
+
+        selected = [item for key, value in fields.items() for item in (flag(key), value)]
+        arguments = ("bundle", "prepare", "--role", "ANALYST", "--dir", str(folder), *selected)
+        if where == "reprepare-after-write":
+            held_files = tuple((reopened.review.artifacts.root / BUNDLE_CATEGORY).glob("*.json"))
+            for filename in (*binding.files, "answer.json", "workspace.json"):
+                (folder / filename).unlink()
+            open_file = Path.open
+
+            @contextlib.contextmanager
+            def partial_write(path: Path, *args: Any, **options: Any) -> Iterator[Any]:
+                with open_file(path, *args, **options) as stream:
+
+                    def fail_write(body: str) -> int:
+                        stream.write(body[:1])
+                        raise OSError("the bundle file could not be fully written")
+
+                    yield SimpleNamespace(write=fail_write)
+
+            def refuse_write(path: Path, *args: Any, **options: Any) -> Any:
+                if path == folder / binding.files[-1] and args[:1] == ("x",):
+                    return partial_write(path, *args, **options)
+                return open_file(path, *args, **options)
+
+            with monkeypatch.context() as failure:
+                failure.setattr(Path, "open", refuse_write)
+                refused = _lead(reopened, capsys, *arguments, exits=None, view="summary")
+            failure_code = refused.get("local_failure", refused).get("failure_code")
+            assert failure_code == "local_client.bundle_write_refused", refused
+            assert list(folder.iterdir()) == []
+            assert (
+                reopened.review.artifacts.load(BUNDLE_CATEGORY, binding.record_hash, type(binding))
+                == binding
+            )
+        prepared = _lead(
+            reopened, capsys, *arguments, exits=None if where == "occupied-slot" else 0
+        )
+        if where == "occupied-slot":
+            assert prepared.get("failure_code") == "agent_bundle.directory_holds_another_bundle", (
+                prepared
+            )
+            assert reopened.review.artifacts.load(BUNDLE_CATEGORY, slot, type(binding)) == occupied
+            return
+        assert prepared["status"] == "AGENT_BUNDLE_READY", prepared
+        assert "local_failure" not in prepared, prepared
+        assert prepared["bundle_reference"] == binding.record_hash, prepared
+        assert not reopened.review.artifacts.exists(BUNDLE_CATEGORY, bundle_slot(str(folder)))
+        if where == "reprepare-after-write":
+            assert (
+                tuple((reopened.review.artifacts.root / BUNDLE_CATEGORY).glob("*.json"))
+                == held_files
+            )
+            assert {p.name for p in folder.iterdir()} == {*binding.files, "workspace.json"}
+            from alphalattice.capabilities.domain_contracts.project_layout import (
+                bundle_workspace_location,
+            )
+
+            assert bundle_workspace_location(folder) == origin
+            return
+    if where == "copied-collection":
+        continued = _lead(
+            reopened, capsys, "review", "continue", "--dir", str(root / "output" / "review")
+        )
+        assert (continued["road_id"], continued["step"]) == (road, "analyses"), continued
+    else:
+        sent = _lead(reopened, capsys, "bundle", "submit", "--dir", str(folder),
+                     "--file", str(folder / "answer.json"))  # fmt: skip
+        assert sent["status"] == "ACCEPTED", sent
+        state = reopened_ledger.read(road)
+        assert state is not None and bundle_directory_key(str(folder)) in state.received
+    assert EvidenceReviewBundles(reopened.review).agent_bundle(str(folder)) == binding
+
+
+def _continue_with_cold_review_host(
+    root: Path,
+    road: str,
+    host: Any,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Start the real test Host only on normal CLI attachment and count its folder proposal."""
+    from alphalattice.interface.local_application.thin_cli import HostContact
+
+    connect, request = client.connect_current_host, client.LocalResearchClient.request
+    services, proposals = [], []
+
+    def contact(workspace: Path, timeout: float, **options: Any) -> Any:
+        if workspace == root.resolve() and not services:
+            if options.get("mode") != "start":
+                return HostContact("REFUSED", failure_code="local_client.service_not_running")
+            services.append(host(root, workspace_artifacts=True))
+        return connect(workspace, timeout, **options)
+
+    def count(transport: Any, document: Any = None, **options: Any) -> Any:
+        if (
+            transport.workspace == root.resolve()
+            and document
+            and document["operation"] == "ROAD_PROPOSE"
+        ):
+            proposals.append(document["bundle_directory"])
+        return request(transport, document, **options)
+
+    def drain() -> None:
+        if services:
+            services[0].drain()
+            services[0].session.activity.drain_wakes()
+
+    monkeypatch.setattr(client, "connect_current_host", contact)
+    monkeypatch.setattr(client.LocalResearchClient, "request", count)
+    lead = SimpleNamespace(
+        session=SimpleNamespace(workspace=root, activity=SimpleNamespace(drain_wakes=lambda: None)),
+        drain=drain,
+    )
+    collection = str(root / "output" / "review")
+    continued = _lead(lead, capsys, "review", "continue", "--dir", collection)
+    assert (continued["road_id"], continued["step"]) == (road, "analyses"), continued
+    assert len(services) == 1 and proposals == [collection]
 
 
 @pytest.mark.proves("product_host.a_road_admits_each_finished_step_once")
@@ -740,9 +1038,14 @@ def test_a_first_use_filing_stops_at_a_spent_part_before_its_unit_completes(
         def __init__(self, _review: Any) -> None:
             pass
 
-        def agent_bundle(self, _folder: str) -> Any:
+        def agent_bundle(self, folder: str) -> Any:
             keys = tuple(bundle_directory_key(str(part)) for part in parts)
-            return SimpleNamespace(submission="s", analyst_issuers=("A",), analyst_parts=keys)
+            return SimpleNamespace(
+                submission="s",
+                analyst_issuers=("A",),
+                analyst_parts=keys,
+                bundle_directory=bundle_directory_key(folder),
+            )
 
         def settled_analyst_part(self, part: Any) -> Any:
             settled.append(part)
@@ -1551,7 +1854,8 @@ def codex_queue(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Any:
         "args = sys.argv[1:]\n"
         "if args[:2] == ['queue', '--thread']:\n"
         "    with open(os.environ['FAKE_CODEX_QUEUE'], 'a', encoding='utf-8') as out:\n"
-        "        out.write(json.dumps(args) + '\\n')\n",
+        "        out.write(json.dumps(args) + '\\n')\n"
+        "    print(f'Queued message fixture-item for thread {args[2]}.')\n",
         encoding="utf-8",
     )
     if os.name == "nt":
@@ -1710,6 +2014,7 @@ class _RoadDoor:
     """A Host whose road awaits two Analyst folders; it answers ROAD_RUN as `run` says."""
 
     def __init__(self, root: Path, run: dict[str, Any], ended: str | None = None) -> None:
+        self.workspace = root.parent
         self.awaited = [root / "a", root / "b"]
         self.run, self.sent, self.offer = run, list[dict[str, Any]](), dict[str, Any]()
         self.ended, self.evidence = ended, dict[str, Any]()
@@ -1733,13 +2038,75 @@ class _RoadDoor:
 
 
 @pytest.mark.proves("product_host.a_lead_drives_a_review_in_three_road_runs")
-@pytest.mark.parametrize("case", ["one-written", "both-written", "one-outside"])
+@pytest.mark.parametrize(
+    "case", ["one-written", "both-written", "one-outside", "standalone-collection"]
+)
 def test_review_continue_waits_past_the_checkpoint_only_when_it_sent_every_awaited_answer(
     tmp_path: Path, case: str
 ) -> None:
     """The road is run past its checkpoint only when this call sent each answer it awaits, never
-    counting one it skipped; the CRO's folder goes to the road before any answer it sends."""
+    counting one it skipped; the CRO's folder goes to the road before any answer it sends.
+    A standalone collection asks once per update before filing any of its answers."""
     root = tmp_path / "analysts"
+    if case == "standalone-collection":
+        from alphalattice.control.product_host.composition.evidence_review_application import (
+            BUNDLE_CATEGORY,
+        )
+        from alphalattice.evidence.alternative_evidence.publication.artifacts import (
+            AlternativeEvidenceArtifactStore,
+        )
+        from alphalattice.protocols.actor_execution.bundles import AgentBundleRecord, bundle_slot
+
+        store = AlternativeEvidenceArtifactStore(tmp_path / "runtime" / "artifacts")
+        first, second = str(uuid4()), str(uuid4())
+        folders = [root / name for name in ("a", "b", "c")]
+        for folder, update in zip(folders, (first, first, second), strict=True):
+            folder.mkdir(parents=True)
+            (folder / "answer.json").write_text("{}", encoding="utf-8")
+            directory = bundle_directory_key(str(folder))
+            slot = bundle_slot(directory)
+            store.publish(
+                BUNDLE_CATEGORY,
+                slot,
+                AgentBundleRecord(
+                    role="ANALYST",
+                    bundle_directory=directory,
+                    record_hash=slot,
+                    files=("README.md",),
+                    submission={
+                        "operation": "EVIDENCE_ANALYSIS_SUBMIT",
+                        "update_task_id": update,
+                    },
+                ),
+            )
+        held = {
+            "status": "REFUSED",
+            "failure_code": "road.update_held",
+            "next_requests": {"review": {"operation": "ROAD_RUN", "road_id": "holding"}},
+        }
+        proposed = []
+
+        def request(document: dict[str, Any], *, timeout: float) -> dict[str, Any]:
+            assert document["operation"] == "ROAD_PROPOSE", document
+            folder = Path(document["bundle_directory"])
+            proposed.append(folder)
+            return held if folder == folders[2] else {"status": "ROAD_PROPOSED"}
+
+        transport = SimpleNamespace(workspace=tmp_path, request=request)
+        chain = client._Chain(cast(Any, transport), "review_continue", time.monotonic() + 30)
+        assert client.review_continue(chain, root, package=None, cro_root=None) == held
+        assert proposed == [folders[0], folders[2]], proposed
+
+        proposed.clear()
+        unbound = root / "d"
+        unbound.mkdir()
+        (unbound / "answer.json").write_text("{}", encoding="utf-8")
+        with pytest.raises(client.LocalResearchClientError) as refusal:
+            client.review_continue(chain, root, package=None, cro_root=None)
+        assert refusal.value.document_location is not None
+        assert refusal.value.document_location["file"] == str(unbound)
+        assert proposed == []
+        return
     door = _RoadDoor(root, {"status": "JUDGEMENT", "road_id": "r1"})
     if case == "one-outside":  # written, but in no folder this call names: never sent
         door.awaited[1] = tmp_path / "elsewhere" / "b"
@@ -2006,7 +2373,6 @@ class _ScriptedHost:
                     if operation == "RESEARCH_UPDATE_READBACK"
                     else {"result_hash": str(request.result_hash)}
                 )
-                offers = {"operation": "EVIDENCE_PREVIEW", **subject}
                 return {
                     "status": operation,
                     "summary": {"positions_count": 2, "top_holdings": [{"name": "TXN"}]},
@@ -2014,10 +2380,8 @@ class _ScriptedHost:
                     "strategy_package_id": "BAL",
                     "update": {"target_session": "2026-12-07"},
                     "review_selector": subject,
-                    "next_requests": {
-                        "evidence_preview": offers,
-                        "review": {"operation": "EVIDENCE_CRO", **subject},
-                    },
+                    # as the Host offers them: a date's `review` is its review road's start
+                    "next_requests": review_requests(subject, "BAL"),
                 }
             case "EVIDENCE_PREVIEW":
                 subject = self._subject(request)
@@ -2303,7 +2667,11 @@ def test_a_first_use_review_reads_its_book_beside_the_update_and_rereads_only_wh
     _read_and_send(roads, book_answer, host.read)
     roads.advance(road)  # finish the Host's walk before reading the active checkpoint
     answer = _ran(roads, road, None)
-    assert (answer["status"], answer["step"]) == ("JUDGEMENT", "date"), answer
+    # a date with nothing left to read reaches its CRO's bundle through its own Evidence read
+    assert (answer["status"], answer["step"]) == ("JUDGEMENT", "date"), (
+        answer.get("failure_code"),
+        answer.get("checkpoint"),
+    )
     again = roads.given(road, {"update_task_id": str(uuid4())})
     assert again is not None and again["failure_code"] == "road.input_used"
     seen = ["briefs", "date"]
@@ -2728,11 +3096,15 @@ def test_a_replaced_round_keeps_its_folders_through_a_waited_task_that_ended_unw
     ],
 )
 def test_a_date_only_road_carrying_another_roads_book_briefs_is_refused_with_that_roads_run(
-    scripted: Any, tmp_path: Path, sealed: bool, ended: bool, code: str
+    scripted: Any,
+    tmp_path: Path,
+    sealed: bool,
+    ended: bool,
+    code: str,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A date-only road, sent by another Session than the first use's, whose review reads filings
-    that first use briefed to its book's Analysts and has not filed, is refused before any
-    Analyst reads: with that road's run while it is open, by its own code once it has ended."""
+    """Another Session joins an open review of its update. Once closed, a new review
+    still refuses to use that road's unfiled briefs."""
     host, roads, first_use = _first_use_at_its_book(scripted, tmp_path / "ws" / "review")
     host.states[host.update] = host.states[host.install] = "SUCCEEDED"
     roads.task_moved(host.install)  # the install's end continues the road it held, as the Host's
@@ -2758,12 +3130,30 @@ def test_a_date_only_road_carrying_another_roads_book_briefs_is_refused_with_tha
     }
     token = REQUEST_PROVENANCE.set(RequestProvenance("claude-code", "another-lead"))
     try:
+        resolved: list[str] = []
+        realpath = os.path.realpath
+
+        def resolving(path, *args, **kwargs):
+            resolved.append(os.fspath(path))
+            return realpath(path, *args, **kwargs)
+
+        with monkeypatch.context() as probe:
+            probe.setattr(os.path, "realpath", resolving)
+            proposal = roads.propose("evidence-review", given, caller="EXTERNAL_AUTOMATION")
+        assert set(resolved).isdisjoint(held["checkpoint"]["answer_folders"]), resolved
         answer = roads.run(
             road="evidence-review", given=given, road_id=None, decision=None, checkpoint=None,
             wake=None, wait_seconds=20, caller="EXTERNAL_AUTOMATION",
         )  # fmt: skip
     finally:
         REQUEST_PROVENANCE.reset(token)
+    if not ended:
+        assert proposal.get("road_id") == first_use, proposal
+        assert proposal["road_inputs"]["bundle_directory"] == str(tmp_path / "ws" / "review")
+        assert (answer["road_id"], answer["checkpoint_seq"]) == (first_use, held["checkpoint_seq"])
+        assert subjects == [] and not (tmp_path / "ws" / "lead").exists()
+        return
+    assert not proposal.get("road_id"), proposal
     assert answer["road_id"] != first_use  # its own road: another Session's
     step = "preparation" if sealed else "briefs"
     assert (answer["status"], answer["step"], answer["failure_code"]) == ("REFUSED", step, code)
@@ -3035,3 +3425,231 @@ def test_a_road_records_its_folders_inside_its_workspace_and_reads_them_where_it
     folders = {Path(b["bundle_directory"]) for b in answer["checkpoint"]["analyst_bundles"]}
     assert folders and all(f.is_relative_to(tmp_path / "ws" / "review") for f in folders), folders
     assert not (tmp_path / "old-place").exists()
+
+
+_UPDATE: Final = str(UUID(int=11))
+
+
+@pytest.mark.proves("product_host.an_update_review_publishes_only_through_its_road")
+@pytest.mark.parametrize(
+    "row",
+    [
+        pytest.param("update-run-by-hand-offers-the-road", id="update-run-by-hand-offers-the-road"),
+        pytest.param("road-held-keeps-its-holding-road", id="road-held-keeps-its-holding-road"),
+        pytest.param("bare-route-refuses-with-the-road", id="bare-route-refuses-with-the-road"),
+        pytest.param(
+            "ended-road-refuses-a-cro-only-review", id="ended-road-refuses-a-cro-only-review"
+        ),
+        pytest.param("road-publishes", id="road-publishes"),
+        pytest.param(
+            "published-review-replays-without-its-road",
+            id="published-review-replays-without-its-road",
+        ),
+        pytest.param("carried-forward-review-reopens", id="carried-forward-review-reopens"),
+        pytest.param("study-book-unchanged", id="study-book-unchanged"),
+    ],
+)
+def test_an_updates_review_is_offered_and_published_only_through_its_road(
+    tmp_path: Path, row: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Replay the offer and the publication of a date's review against the road ledger, through
+    the review owner's admission and through the CRO Task's own stages, which a recovered Task
+    resumes without that admission."""
+    from alphalattice.control.product_host.composition.evidence_review_application import (
+        EvidenceReviewApplication,
+        ReviewOutcome,
+    )
+    from alphalattice.control.product_host.composition.evidence_road import EVIDENCE_REVIEW
+    from alphalattice.control.product_host.composition.portfolio_research_operations import (
+        PortfolioResearchOperations,
+    )
+    from alphalattice.control.product_host.composition.roads import RoadLedger
+    from alphalattice.control.product_host.publication.goals import GoalStore
+    from alphalattice.foundation.data_layer import create_data_root
+    from alphalattice.foundation.data_layer.log import HostLog
+    from alphalattice.oversight.chief_risk_officer.runtime import portfolio_review_task
+    from tests._support.committee_fixtures import committee_readback
+
+    readback = committee_readback(_UPDATE, _NOW)
+    package = str(readback["strategy_package_id"])
+    start = {
+        "operation": "ROAD_RUN",
+        "road": "evidence-review",
+        "road_inputs": {"update_task_id": _UPDATE, "strategy_package_id": package},
+    }
+    create_data_root(tmp_path / "road-log")
+    with HostLog.open(tmp_path / "road-log") as log:
+        ledger = RoadLedger("workspace", log=lambda: log)
+        if row in {
+            "road-held-keeps-its-holding-road",
+            "road-publishes",
+            "ended-road-refuses-a-cro-only-review",
+        }:
+            inputs = {"strategy_package_id": package, "update_task_id": _UPDATE}
+            road = ledger.approve(EVIDENCE_REVIEW, inputs, caller="HUMAN", wake=None, requester={})
+            if row == "ended-road-refuses-a-cro-only-review":
+                ledger.ended(road, "ENDED", {"status": "REVIEW_PUBLISHED"})
+        operations = SimpleNamespace(roads=SimpleNamespace(ledger=ledger))
+        review = SimpleNamespace(
+            update_held=lambda task: PortfolioResearchOperations._update_held(operations, task)
+        )
+        review.road_refusal = lambda dossier: EvidenceReviewApplication.road_refusal(
+            review, dossier
+        )
+        subject = SimpleNamespace(
+            update_task_id=UUID(_UPDATE),
+            strategy_package_id=package,
+            update_publication_hash="f" * 64,
+        )
+        dossier = SimpleNamespace(
+            update_subject=None if row == "study-book-unchanged" else subject,
+            dossier_hash="d" * 64,
+            book_authority="RESEARCH_UPDATE",
+            report_hash=None,
+            experiment_subject=None,
+            result_hash=None,
+            issuer_scope_hash="s" * 64,
+            analysis_publication_hash="a" * 64,
+        )
+        if row in {"update-run-by-hand-offers-the-road", "road-held-keeps-its-holding-road"}:
+            host = SimpleNamespace(
+                roads=SimpleNamespace(ledger=ledger),
+                review=None,
+                dispatcher=SimpleNamespace(clock=lambda: _NOW),
+                goals=SimpleNamespace(store=GoalStore(tmp_path, "workspace")),
+                _date_risk=lambda *_: {},
+            )
+            offered = PortfolioResearchOperations._positions(host, dict(readback), "HUMAN")
+            requests = offered["next_requests"]
+            if row == "road-held-keeps-its-holding-road":
+                assert requests == {"review": {"operation": "ROAD_RUN", "road_id": road}}
+            else:
+                selector = readback["review_selector"]
+                assert requests["review"] == start
+                assert requests["evidence_state"] == {"operation": "EVIDENCE_CRO", **selector}
+            return
+        if row == "carried-forward-review-reopens":
+            carried = ReviewOutcome("REVIEW_CARRIED_FORWARD", "Nothing the CRO read has changed.")
+            app = SimpleNamespace(
+                **vars(review),
+                _review_selector=lambda selector: selector,
+                model_authority_admitted=True,
+                review_actor=object(),
+                _resolve_review_dossier=lambda *_, **__: dossier,
+                _carry_forward=lambda *_, **__: carried,
+                _submit_review=lambda *_: pytest.fail("a carried review is never filed anew"),
+            )
+            assert (
+                EvidenceReviewApplication.review(app, dispatcher=None, selector=object()) is carried
+            )
+            return
+        if row == "study-book-unchanged":
+            study = {"result_hash": "a" * 64}
+            assert review_requests(study, package)["review"] == {
+                "operation": "EVIDENCE_CRO",
+                **study,
+            }
+            assert review.road_refusal(dossier) is None
+            return
+        # Every write either owner would make is counted: the review filed by the owner's
+        # admission, the CRO Task's assessment and its publication.
+        writes: list[str] = []
+        published = ReviewOutcome("REVIEW_PUBLISHED", "Published through its road.")
+        app = SimpleNamespace(
+            **vars(review),
+            _review_selector=lambda selector: selector,
+            model_authority_admitted=True,
+            review_actor=object(),
+            _resolve_review_dossier=lambda *_, **__: dossier,
+            _carry_forward=lambda *_, **__: None,
+            _submit_review=lambda *_: writes.append("review") or published,
+        )
+        prior = None
+        if row == "published-review-replays-without-its-road":
+            publication = SimpleNamespace(
+                dossier_hash=dossier.dossier_hash,
+                decision_receipt_hash="r" * 64,
+                publication_hash="blake3:" + "a" * 64,
+                update_subject=None,
+            )
+            prior = SimpleNamespace(publication=publication)
+        adapter = SimpleNamespace(
+            resources=SimpleNamespace(
+                update_held=review.update_held,
+                actor=object(),
+                publications=SimpleNamespace(
+                    find_for_review_key=lambda _key: prior,
+                    publish=lambda **_: writes.append("publication"),
+                ),
+            ),
+            _dossier=lambda _task: dossier,
+            _verify_external_context=lambda *_: None,
+            _verify_subject=lambda _dossier: None,
+            _receipt=lambda _task: SimpleNamespace(
+                carried_forward=False, receipt_hash="r" * 64, decision_policy_hash="e" * 64
+            ),
+        )
+        adapter._require_its_road = lambda d, carried: (
+            portfolio_review_task.PortfolioReviewTaskAdapter._require_its_road(
+                adapter, d, carried=carried
+            )
+        )
+
+        # The publish stage's own compile and seal take a whole dossier; here they keep what they
+        # are given, so the row reaches the publication writer with the update it names.
+        monkeypatch.setattr(
+            portfolio_review_task,
+            "compile_portfolio_review_recommendation",
+            lambda **_: SimpleNamespace(recommendation_hash="c" * 64),
+        )
+        monkeypatch.setattr(
+            portfolio_review_task,
+            "seal_contract",
+            lambda _contract, _field, **fields: SimpleNamespace(
+                **fields, publication_hash="blake3:" + "b" * 64
+            ),
+        )
+        adapter.resources.clock = lambda: _NOW
+        adapter._execute = lambda **given: (
+            portfolio_review_task.PortfolioReviewTaskAdapter._execute(adapter, **given)
+        )
+        adapter.resources.publications.publish = lambda *, publication: writes.append(publication)
+        task = SimpleNamespace(input=SimpleNamespace(input_hash="k" * 64))
+        stage = SimpleNamespace(stage_id="publish_portfolio_review")
+
+        def resumed() -> object:
+            """The publish stage as Task Control runs it for a recovered Task."""
+            return portfolio_review_task.PortfolioReviewTaskAdapter.execute_stage(
+                adapter, task=task, execution=None, work_item=stage
+            )
+
+        if row == "published-review-replays-without-its-road":
+            # The review this Task already published replays exactly, with no road to hold it.
+            result = resumed()
+            assert result.evidence, result
+            assert result.evidence[0].content_hash == "blake3:" + "a" * 64, result
+            assert writes == []
+            return
+        outcome = EvidenceReviewApplication.review(app, dispatcher=None, selector=object())
+        if row == "road-publishes":
+            assert outcome is published and writes == ["review"]
+            result = resumed()
+            assert result.evidence, result
+            assert result.evidence[0].content_hash == "blake3:" + "b" * 64, result
+            filed = [write for write in writes if write != "review"]
+            assert len(filed) == 1 and filed[0].update_subject is subject, filed
+            return
+        assert outcome.failure_code == "evidence_cro.review_needs_its_road", outcome
+        assert outcome.disposition == "REFUSED_REVIEW_NEEDS_ITS_ROAD"
+        assert outcome.next_requests == {"review": start}
+        # A recovered CRO Task resumes its publication with no admission: Task Control records
+        # the named refusal, which reads in its own words with the road's start as its next step.
+        from alphalattice.control.product_host.composition.task_recovery import stop_detail
+        from alphalattice.interface.local_application.cli_contract import refusal_words
+
+        result = resumed()
+        assert result.failure_code == "evidence_cro.review_needs_its_road", result
+        words = refusal_words(result.failure_code)
+        assert words["next_action"] == "START_THE_REVIEW_ROAD"
+        assert stop_detail("CRO_REVIEW", result.failure_code, "TASK_CONTROL") == words["detail"]
+        assert writes == [], "nothing was filed, assessed or published"

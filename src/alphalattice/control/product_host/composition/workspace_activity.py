@@ -44,7 +44,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from threading import Lock
 from time import perf_counter
-from typing import Any, Final, cast
+from typing import TYPE_CHECKING, Any, Final, cast
 from uuid import UUID, uuid4
 
 from pydantic_core import to_jsonable_python
@@ -86,6 +86,7 @@ from alphalattice.control.product_host.composition.portfolio_research_operations
     PortfolioResearchOperations,
     task_status_body,
 )
+from alphalattice.control.product_host.plugins.registry import BUILTIN_NATIVE_HOSTS
 from alphalattice.control.product_host.publication.goals import sessions_of
 from alphalattice.control.task_control.contracts import TaskLifecycle
 from alphalattice.control.task_control.registry import DuckDbTaskControlRegistry
@@ -134,6 +135,7 @@ from alphalattice.interface.local_application.native_bridge import (
     first_line,
     joined_members,
 )
+from alphalattice.interface.local_application.native_usage import HOST_CODEX, native_host_scope
 from alphalattice.interface.local_application.portfolio_research import (
     OperationCaller,
     PortfolioResearchOperationRequest,
@@ -141,6 +143,10 @@ from alphalattice.interface.local_application.portfolio_research import (
 from alphalattice.interface.local_application.questions import asked_questions, person_question
 from alphalattice.kernel.clock import clock_metadata, utc_now
 from alphalattice.kernel.execution import ThreadWork, execution_port
+from alphalattice.protocols.plugin_contract.agent_host import WakeStatus
+
+if TYPE_CHECKING:
+    from alphalattice.control.observation_runtime.question_digest import QuestionScope
 
 """Under `<workspace>/runtime`, the same store the Desk publishers use."""
 
@@ -305,6 +311,7 @@ class WorkspaceActivity:
             operations.goals.profile = lambda goal: self.goal_profile(
                 goal, operations.heartbeats.runtime_paths
             )
+            operations.read_question_digest = self.question_digest
             operations.request_offered = self._wake_changed
         dispatcher.on_command_returned = self.command_returned
         drive = registry.started
@@ -958,6 +965,12 @@ class WorkspaceActivity:
             },
         }
 
+    def question_digest(self, scope: QuestionScope) -> bytes:
+        """Read one closed question without recording a new observation."""
+        if self._reads is None:
+            raise ValueError("observation.question_trace_unavailable")
+        return self._reads.question_digest(scope)
+
     def _profile_rows(self, goal: Goal) -> tuple[list[Any], list[Any], int, list[Any]]:
         ledger, head = self._reads, 0
         rows: list[dict[str, Any]] = []
@@ -1494,6 +1507,7 @@ class WorkspaceActivity:
             tasks[str(task_id)] = body
         return tasks
 
+    @native_host_scope(BUILTIN_NATIVE_HOSTS)
     def wake_readiness(
         self, path: str | None = None, *, thread: str | None = None
     ) -> dict[str, object]:
@@ -1763,47 +1777,49 @@ def _road_wake(thread: str, line: str) -> None:
 
 
 def _queue_wake(thread: str, message: str, path: str | None = None) -> dict[str, Any]:
-    """Queue one line to a Codex thread, once, and name the outcome.
-
-    A queued message arrives as a user message, so it carries no event body and no instruction:
-    only what happened and the command that reads it. The command's success means Codex stored the
-    line in its queue, not that the model read it: Codex takes its queue while the thread is idle,
-    and an active goal's next turn starts first.
-    """
-
-    codex, source = codex_command(path)
-    result: dict[str, Any] = {
-        "channel": "codex-queue",
+    """Run the verified transport's command once after the Host claims the wake."""
+    transport = BUILTIN_NATIVE_HOSTS(HOST_CODEX).queue_transport
+    command, source = codex_command(path, transport=transport)
+    status: WakeStatus
+    detail: str | None = None
+    if command is None:
+        status = "missing_executable"
+    else:
+        try:
+            completed = spawn.run(
+                [command, *transport.arguments(thread, message)],
+                process_kind=transport.process_kind,
+                check=True,
+                capture_output=True,
+                timeout=transport.deadline_seconds,
+            )
+        except subprocess.CalledProcessError as error:
+            status = "exit_failed"
+            detail = first_line(error.stderr)
+        except subprocess.TimeoutExpired:
+            status = "timeout"
+        except OSError:
+            status = "start_failed"
+        else:
+            confirmation = first_line(completed.stdout)
+            queued_item = r"Queued message \S+ for thread " + re.escape(thread) + r"\."
+            if confirmation and re.fullmatch(queued_item, confirmation):
+                status = "queued"
+            else:
+                status = "exit_failed"
+                detail = (
+                    first_line(completed.stderr)
+                    or confirmation
+                    or "Codex returned no queue confirmation."
+                )
+    result = {
+        "channel": transport.channel,
         "delivered": False,
-        "command": codex,
+        "command": command,
         "command_source": source,
     }
-    if codex is None:
-        return {**result, "failure": "CODEX_COMMAND_MISSING"}
-    try:
-        spawn.run(
-            [codex, "queue", "--thread", thread, "--message", message],
-            process_kind="codex_wake_queue",
-            check=True,
-            capture_output=True,
-            timeout=60,
-        )
-    except subprocess.CalledProcessError as error:
-        detail = first_line(error.stderr)
-        missing = f"no rollout found for thread id {thread}"
-        failure = (
-            "local_client.codex_thread_not_found"
-            if detail and detail.endswith((missing, f"{missing} (code -32603)"))
-            else "CODEX_QUEUE_FAILED"
-        )
-        return {**result, "failure": failure, "detail": detail}
-    except subprocess.TimeoutExpired:
-        return {**result, "failure": "CODEX_QUEUE_TIMED_OUT"}
-    except OSError:
-        return {**result, "failure": "CODEX_QUEUE_START_FAILED"}
-    # `delivered` is the stored spelling of queued: it and WAKE_DELIVERED and task.wake_delivered
-    # sit in people's activity histories, so they stay, and every word a reader sees says queued.
-    return {**result, "delivered": True}
+    result.update(transport.outcome(thread, status, detail=detail))
+    return result
 
 
 def _usage_view(usage: dict[str, Any]) -> dict[str, object]:

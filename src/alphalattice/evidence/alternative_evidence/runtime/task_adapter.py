@@ -120,9 +120,10 @@ from ..sources.recorded_library import (
     select_library_documents,
     select_recorded_unit,
 )
-from ..sources.sec_edgar import SecEdgarSource
+from ..sources.sec_edgar import SecEdgarSource, SecHeldResponse
 from .coverage import (
     COVERAGE_RUN_PURPOSE,
+    UNIT_LIMIT,
     UNKNOWN_SELECTION_RESERVATION,
     AlternativeEvidenceCoverageRun,
     AlternativeEvidenceCoverageUnit,
@@ -1448,22 +1449,35 @@ class AlternativeEvidenceDocumentTaskAdapter:
             return {entity: reason for entity, _request in pending}
         self.runtime.artifacts.publish("registries", registry.registry_hash, registry)
         self._inventory_registry = (evidence_as_of, registry)
+        observed: list[SecHeldResponse] = []
         for entity, request in pending:
             try:
-                plan = reader.plan_entity_filings(
-                    request=request,
-                    registry=registry,
-                    entity_id=entity,
-                    read_earlier=frozenset(
-                        self._readings().read_by(
-                            entity,
-                            evidence_as_of=evidence_as_of,
-                            window_days=request.source_policy.sec_recent_8k_days,
-                        )
-                    ),
+                observed.append(
+                    reader.observe_entity_filings(
+                        request=request,
+                        registry=registry,
+                        entity_id=entity,
+                        read_earlier=frozenset(
+                            self._readings().read_by(
+                                entity,
+                                evidence_as_of=evidence_as_of,
+                                window_days=request.source_policy.sec_recent_8k_days,
+                            )
+                        ),
+                    )
                 )
             except Exception as error:  # every source failure is named, never swallowed
                 failures[entity] = f"{type(error).__name__}: {str(error)[:200]}"
+                continue
+        # The guarded source plans a unit's issuers at a time, as each unit's acquisition sends
+        # them: a whole book's indexes in one child exceed its memory lease, and every issuer
+        # would then pack on its reservation with nothing it read earlier carried.
+        plans: dict[str, SecFilingSelectionPlan | ValueError] = {}
+        for start in range(0, len(observed), UNIT_LIMIT):
+            plans |= reader.plan_observed_filings(tuple(observed[start : start + UNIT_LIMIT]))
+        for entity, plan in plans.items():
+            if isinstance(plan, ValueError):
+                failures[entity] = f"{type(plan).__name__}: {str(plan)[:200]}"
                 continue
             read = SecFilingInventoryRead(
                 plan=plan,

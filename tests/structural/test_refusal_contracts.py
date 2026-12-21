@@ -1,7 +1,6 @@
 """Source contracts and whole owner refusal sentences."""
 
 import ast
-import json
 import re
 from pathlib import Path
 
@@ -83,8 +82,13 @@ def test_every_task_stop_sentence_fits_its_bound_and_reads_whole() -> None:
 def test_every_product_text_naming_the_workspace_flag_is_a_kept_full_form() -> None:
     """Every product text naming the workspace flag is a kept full form."""
 
+    from alphalattice.interface.local_application.cli_contract import refusal_words
+
     kept = {
-        ("control/product_host/composition/entry.py", "serve"): "the launcher's own option",
+        (
+            "control/product_host/serving.py",
+            "serve_profile",
+        ): "the launcher's own option",
         ("control/product_host/composition/evidence_authority_setup.py", "<module>"): (
             "its words: the launcher receives only --workspace"
         ),
@@ -110,12 +114,8 @@ def test_every_product_text_naming_the_workspace_flag_is_a_kept_full_form() -> N
         ("control/product_host/composition/goals.py", "goal_prompt.command"): (
             "a /goal prompt opens another session's initial phase"
         ),
-        ("control/product_host/composition/web_launcher.py", "<module>"): (
-            "the Local Web launcher script's usage"
-        ),
-        ("control/product_host/composition/web_launcher.py", "main"): (
-            "the Local Web launcher script's own option"
-        ),
+        ("control/product_host/serving.py", "<module>"): ("the Local Web launcher script's usage"),
+        ("control/product_host/serving.py", "main"): ("the Local Web launcher script's own option"),
         ("control/product_host/plugins/authoring.py", "<module>"): (
             "a scaffolded plugin's own test verifies it in the workspace it sits in"
         ),
@@ -123,13 +123,13 @@ def test_every_product_text_naming_the_workspace_flag_is_a_kept_full_form() -> N
             "the source setup script's command template"
         ),
         ("interface/local_application/cli.py", "_command"): "serve's arguments to its launcher",
-        ("control/product_host/composition/web_launcher.py", "_detach"): (
+        ("control/product_host/serving.py", "_detach"): (
             "a detached Host's arguments to its own launcher"
         ),
-        ("control/product_host/composition/web_launcher.py", "stop_command"): (
+        ("control/product_host/serving.py", "stop_command"): (
             "the stop line: the person's own launch and this workspace's host stop"
         ),
-        ("control/product_host/composition/web_launcher.py", "link_command"): (
+        ("control/product_host/serving.py", "link_command"): (
             "a reuse's fresh link: the person's own launch and this workspace's workbench link"
         ),
         ("interface/local_application/cli.py", "_global_options"): "the option and its help",
@@ -198,12 +198,11 @@ def test_every_product_text_naming_the_workspace_flag_is_a_kept_full_form() -> N
         relative = path.relative_to(source).as_posix()
         visit(ast.parse(path.read_text(encoding="utf-8")), "<module>", relative)
     assert found == set(kept), (sorted(found - set(kept)), sorted(set(kept) - found))
-    words = json.loads(
-        (source / "interface/local_application/refusal_words.json").read_text("utf-8")
-    )
     # backup restore's --workspace-id is a distinct option, not the global workspace flag.
     naming = {
-        code for code, entry in words.items() if re.search(r"--workspace(?![-\w])", entry["detail"])
+        code
+        for code in door_words()
+        if re.search(r"--workspace(?![-\w])", refusal_words(code)["detail"])
     }
     # The unexpected case's way on: a folder that holds no workspace names the right one.
     full_form_refusals = {

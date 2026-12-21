@@ -10,6 +10,7 @@ import sys
 import time
 from concurrent.futures import ThreadPoolExecutor
 from copy import deepcopy
+from dataclasses import replace
 from datetime import datetime, timedelta
 from pathlib import Path
 from shutil import copytree
@@ -29,7 +30,10 @@ from alphalattice.control.product_host.composition.roads import UpdateRoad
 from alphalattice.control.product_host.publication.goals import GoalStore, session_work_declaration
 from alphalattice.interface.local_application.activity import ExternalActivityEventDocument
 from alphalattice.interface.local_application.answers import declaration_problem
-from alphalattice.interface.local_application.cli_contract import RequestProvenance
+from alphalattice.interface.local_application.cli_contract import (
+    REQUEST_PROVENANCE,
+    RequestProvenance,
+)
 from alphalattice.interface.local_application.failure_codes import located_failure
 from alphalattice.interface.local_application.goals import (
     Goal,
@@ -2160,7 +2164,15 @@ def test_only_a_sealing_answer_offers_experience_with_sendable_owner_reads(live)
     offer = template.format(subject=gid)
     assert sealed["detail"] == offer
     assert gid in sealed["detail"] and "alphalattice_maintainer" in sealed["detail"]
-    assert f"experience record --reviews goal:{gid} --verdict" in sealed["detail"]  # its command
+    assert f"`goal:{gid}` in `--reviews`" in sealed["detail"]
+    assert all(
+        operand in sealed["detail"]
+        for operand in (
+            "`alphalattice experience record`",
+            "`--verdict` the outcome success, failure or inconclusive",
+            "`--file` the note",
+        )
+    )
     words = read_in_chinese([sealed["detail"]], missing="UI Node unavailable", required=True)
     assert words["missing"] == [] and words["read"] != [sealed["detail"]]
     reads = sealed["next_requests"]
@@ -2243,6 +2255,15 @@ def test_an_open_goal_offers_its_completion_to_fill(goal_app, tmp_path):
         GoalSubmission.model_validate(filled)
 
     offered = shown["next_requests"]
+    form = offered["complete"]["goal_submission"]
+    for advice in (
+        "goal_submission.outcome with ACHIEVED, PARTLY_ACHIEVED or NOT_ACHIEVED",
+        "Write a nonempty summary",
+        "each criterion's answer to MET, NOT_MET or NOT_ASSESSED",
+    ):
+        assert advice in shown["detail"]
+    assert form["outcome"] is None and form["summary"] is None
+    assert all(criterion["answer"] is None for criterion in form["criteria"])
     assert offered["submit"]["goal_submission"] is None
     assert offered["revise"]["goal_declaration"] is None
     assert offered["revise"]["change_reason"] is None
@@ -2288,7 +2309,7 @@ def test_an_open_goal_offers_its_completion_to_fill(goal_app, tmp_path):
         "EXTERNAL_AUTOMATION",
         SESSION,
     )
-    current = yaml.safe_load(app.operate(show, "HUMAN")["yaml"])
+    current = app.operate(show, "HUMAN")["next_requests"]["complete"]
     sealed = app.operate(written(current), "EXTERNAL_AUTOMATION", SESSION)
     assert sealed["goal_id"] == str(UUID(int=1)), sealed
     assert app.store.head(UUID(str(another["goal_id"]))).state == "OPEN"
@@ -2639,9 +2660,12 @@ def test_dated_goal_lookup_shares_records_and_bounds_rule_disclosure(goal_app):
     assert absent["current_goal"] is None
 
 
-@pytest.mark.parametrize("repair", [False, True])
-def test_one_bound_offer_selects_the_inline_refs_and_reuses_recovery_reads(goal_app, repair):
-    """A ready offer binds references and revision; recovery reuses this request's owner read."""
+@pytest.mark.parametrize(
+    ("repair", "sent"),
+    [(False, "session"), (True, "session"), (False, "goal"), (False, "unreadable")],
+)
+def test_one_bound_offer_selects_the_inline_refs_and_reuses_recovery_reads(goal_app, repair, sent):
+    """A ready offer seals its references, and the completion carries every delivery it names."""
     from alphalattice.control.product_host.composition.committee import delivery_completed
 
     app, _, calls, body, tasks = goal_app
@@ -2683,6 +2707,7 @@ def test_one_bound_offer_selects_the_inline_refs_and_reuses_recovery_reads(goal_
         },
     )
     exported = {"selection": delivery, "export_hash": fixture_digest("f")}
+    refused = {"status": "REFUSED", "failure_code": "fixture.unreadable", "next_action": "RETRY"}
     owner_read = app.read
 
     def read(request, caller):
@@ -2693,6 +2718,12 @@ def test_one_bound_offer_selects_the_inline_refs_and_reuses_recovery_reads(goal_
             if caller != "HUMAN":
                 return delivery_completed(app, str(task), answer, caller)
         if request.operation == "EXPERIMENT_DELIVERY_EXPORT":
+            try:  # attributed as the dispatcher attributes a research read
+                app.attributed_goal(REQUEST_PROVENANCE.get())
+            except ValueError as error:
+                return {"status": "REFUSED", "failure_code": str(error)}
+            if sent == "unreadable":
+                return refused
             assert request.update_task_id == task
             assert request.update_publication_hash == delivery["update_publication_hash"]
             assert request.position_basis == delivery["position_basis"]
@@ -2773,8 +2804,18 @@ def test_one_bound_offer_selects_the_inline_refs_and_reuses_recovery_reads(goal_
         refs = submission["references"]
         refs.append({**refs[0], "reference_id": "also-positions"})
     calls.clear()
+    # The submission names its goal (`--goal`) or only its Session.
+    named = replace(SESSION, goal_id=str(goal_id)) if sent == "goal" else SESSION
+    token = REQUEST_PROVENANCE.set(named)
     answer = send(request)
     assert answer["status"] == "COMPLETE" and answer["outcome"] == "NOT_ACHIEVED"
+    unavailable = {**refused, "status": "DELIVERY_UNAVAILABLE", "delivery": delivery}
+    if sent == "unreadable":
+        assert answer["report"]["portfolio_deliveries"] == []
+        assert answer["deliveries_unavailable"] == [unavailable]
+        REQUEST_PROVENANCE.reset(token)
+        return
+    assert "deliveries_unavailable" not in answer
     assert answer["report"]["portfolio_deliveries"] == [exported]
     if not repair:
         assert "also-positions" in {
@@ -2785,6 +2826,37 @@ def test_one_bound_offer_selects_the_inline_refs_and_reuses_recovery_reads(goal_
     report = app.operate(Request(**answer["next_requests"]["export"]), "HUMAN")
     assert report["portfolio_deliveries"] == [exported]
     assert calls.count(("EXPERIMENT_DELIVERY_EXPORT", "HUMAN")) == 1
+    # The open revision it submitted, exported once the goal has closed, still carries it.
+    saved = app.store.load(request["goal_hash"])
+    assert saved.state == "OPEN" and app.store.head(goal_id).state == "COMPLETE"
+    assert app.export(saved, answer["report"], caller)["portfolio_deliveries"] == [exported]
+    # The export names the head its readback holds: none read again, however many references.
+    sealed = app.store.head(goal_id)
+    body, heads, head, inside = app.readback(sealed, caller), [], app.store.head, []
+
+    def owner(request, actor):  # an owner's reads of goals are its own, not the export's
+        inside.append(request.operation)
+        try:
+            return read(request, actor)
+        finally:
+            inside.pop()
+
+    def counted(goal):
+        if not inside:
+            heads.append(goal)
+        return head(goal)
+
+    app.store.head, app.read = counted, owner
+    try:
+        assert app.export(sealed, body, caller)["portfolio_deliveries"] == [exported]
+    finally:
+        del app.store.head
+        app.read = read
+    assert goal_id not in heads, (heads, len(body["references"]))
+    if sent == "goal":  # any other write or research read named to the closed goal refuses
+        with pytest.raises(ValueError, match="closed_open_a_follow_up"):
+            app.attributed_goal(REQUEST_PROVENANCE.get())
+    REQUEST_PROVENANCE.reset(token)
 
 
 # A new goal's id is a Host UUIDv7; a goal opened before the declaration index is found again.

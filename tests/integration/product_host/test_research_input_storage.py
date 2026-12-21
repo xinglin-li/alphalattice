@@ -1027,7 +1027,7 @@ def test_a_cleanup_takes_only_its_eligible_targets_never_an_input(
 
 
 def test_storage_readback_breaks_managed_bytes_down_by_root(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, native_host_services: None
 ):
     """Storage readback breaks managed bytes down by root."""
 

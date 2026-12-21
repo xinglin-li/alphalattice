@@ -142,3 +142,21 @@ def test_a_failed_memory_watch_start_closes_its_pipe(monkeypatch, fault) -> None
         scope.close.assert_called_once_with()
         wake.assert_called_once_with(22, b"1")
     assert closed == [21, 22]
+
+
+@pytest.mark.parametrize(
+    ("held", "room"),
+    [
+        pytest.param(4_000_000_000, 12, id="normal-first-use"),
+        pytest.param(7_626_080_256, 3, id="the-journey-host"),
+        pytest.param(8_300_000_000, 1, id="room-for-one"),
+        pytest.param(8_900_000_000, 0, id="room-for-none"),
+        pytest.param(9_500_000_000, 0, id="above-the-ceiling"),
+    ],
+)
+@pytest.mark.proves("domain_contracts.kept_workers_fit_beside_the_held_bytes")
+def test_kept_workers_fit_the_ceiling_beside_the_held_bytes(monkeypatch, held, room):
+    """requirement: as many 400 MB workers fit as the 9.0 GB ceiling leaves beside held bytes."""
+    host = {"worker_admission_bytes": 9_000_000_000, "kept_worker_bytes": 400_000_000}
+    monkeypatch.setattr(spawn, "runtime_json", lambda _path: {"kinds": {"host": host}})
+    assert (spawn.kept_worker_bytes(), spawn.kept_worker_room(held)) == (400_000_000, room)

@@ -20,6 +20,7 @@ import sys
 from collections.abc import Callable, Collection, Iterator, Sequence
 from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
+from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, NoReturn, cast
 from uuid import UUID
@@ -1562,6 +1563,9 @@ def _acquire_sec_sources(
     accession_scopes: dict[str, frozenset[str]] | None = None,
     cancelled: Callable[[], bool] | None = None,
 ) -> tuple[Path, str, dict[str, object]]:
+    from ..plugins.registry import PluginRegistry  # lazy: official source admission
+    from ..plugins.sec_source import read_sec_observations  # lazy: official source admission
+
     workspace = arguments.workspace.resolve()
     owned = official_source is None
     official_source = official_source or admit_official_source(
@@ -1584,6 +1588,9 @@ def _acquire_sec_sources(
             raise ValueError(
                 official_source.refusal_code or "evidence_review.sec_contact_not_configured"
             )
+        source.bind_observations(
+            str(workspace), partial(read_sec_observations, PluginRegistry(workspace))
+        )
         if (
             arguments.maximum_documents_per_issuer > official_source.maximum_documents_per_issuer
             or (

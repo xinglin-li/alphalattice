@@ -84,32 +84,35 @@ jobs:
       - name: Build Local Web
         run: uv run python scripts/build_local_web_ui.py --product
       - name: Build the wheel
-        run: uv build --wheel --out-dir "${{ runner.temp }}/dist"
-      - name: Install the wheel as the setup guide does
-        env:
-          UV_TOOL_DIR: ${{ runner.temp }}/uv-tools
-          UV_TOOL_BIN_DIR: ${{ runner.temp }}/uv-bin
+        run: uv run --locked python -m scripts.release.wheel_build --out "${{ runner.temp }}/dist"
+      - name: Install the wheel from PyPI dependencies and compare the release lock
         run: |
-          $wheel = (Get-ChildItem "${{ runner.temp }}/dist/alphalattice-*-py3-none-any.whl").FullName
-          $requirements = "${{ runner.temp }}/alphalattice-runtime-requirements.txt"
-          $overrides = "${{ runner.temp }}/alphalattice-runtime-overrides.txt"
-          uv run --locked python -m scripts.release.install_smoke --wheel $wheel --out "${{ runner.temp }}" --assets-only
-          uv tool install --python 3.14 $wheel --with-requirements $requirements --constraints $requirements --overrides $overrides
+          $wheels = @(Get-ChildItem "${{ runner.temp }}/dist/alphalattice-*-py3-none-any.whl")
+          if ($wheels.Count -ne 1) { throw "install_smoke.wheel_count: expected one release wheel" }
+          $wheel = $wheels[0].FullName
+          uv run --locked python -m scripts.release.install_smoke --packaging --wheel $wheel --out "${{ runner.temp }}/wheel-install"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           "ALPHALATTICE_TEST_WHEEL=$wheel" >> $env:GITHUB_ENV
       - name: Smoke the installed command in fresh PowerShell and Git Bash
         shell: bash
         run: |
           temp="${RUNNER_TEMP//\\//}"
           for shell in powershell bash; do
-            uv run python scripts/release/wheel_smoke.py --command "$temp/uv-bin/alphalattice.exe" --output "$temp/smoke-$shell.json" --fresh-shell "$shell"
+            uv run python scripts/release/wheel_smoke.py --command "$temp/wheel-install/bin/alphalattice.exe" --output "$temp/smoke-$shell.json" --fresh-shell "$shell"
           done
       - name: Run the wheel runtime tests
         run: >-
           uv run python -m pytest tests/integration/local_application/test_wheel_runtime.py -n auto
           --basetemp "${{ runner.temp }}/alphalattice-wheel-tests"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-wheel
+          path: ${{ runner.temp }}/dist
+          if-no-files-found: error
 
   platforms:
     name: Offline first use (${{ matrix.os }})
+    needs: wheel
     if: ${{ !github.event.repository.private && github.event_name != 'schedule' }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
@@ -178,8 +181,10 @@ jobs:
           export ALPHALATTICE_WEAVER_KIT="$RUNNER_TEMP/weaver"
           uv run --no-sync python -m devtools.testing.telemetry check "$ALPHALATTICE_WEAVER_KIT"
           uv run --no-sync python -m pytest tests/integration/data_layer/test_spans.py::test_a_cli_trace_runs_through_a_host_step_into_its_worker_as_one_tree
-      - name: Build the distribution wheel
-        run: uv build --wheel --out-dir "$RUNNER_TEMP/dist"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-wheel
+          path: ${{ runner.temp }}/dist
       - name: Check the pinned launcher and Claude Code plugin in fresh folders
         run: |
           wheels=("$RUNNER_TEMP"/dist/alphalattice-*-py3-none-any.whl)

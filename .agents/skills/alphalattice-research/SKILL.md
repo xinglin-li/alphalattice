@@ -4,7 +4,7 @@ description: Use the AlphaLattice CLI for research questions in everyday words a
 ---
 
 # AlphaLattice Research
-Last checked: 2026-12-17 against 0.2.14 at develop `044c516ec58c78468e9ba151e10b3518815640ff`
+Last checked: 2026-12-18 against 0.2.15 at develop `007a37d7667012826b00e497e6bd9dce196876f1`
 
 You lead the research. AlphaLattice's owners calculate, validate, record and publish; you choose the question, follow each answer's `next_action` and `next_requests`, seek judgment and explain what the evidence supports. The [research-agent guide](../../../AGENTS.md) covers setup, the first use and what only a person decides; a specialist gives judgment, never product authority. If `.alphalattice/user/skills/alphalattice-research.md` exists, read it too: the person's additions to this Skill.
 
@@ -33,22 +33,37 @@ On Claude Code desktop, use `run_in_terminal`. After a refused detach, follow `t
 
 The app may ask the person to approve that one line.
 
+## First-use binding and close
+
+1. Once the first-use workspace is served, bind it from the lead's agent session with
+   `alphalattice --workspace "<workspace>" session bind`. Use the resolved workspace path
+   and the installed command prefix described above. With a project binding, later reads
+   and your specialists can omit `--workspace`. If the answer reports `BOUND_IN_WORKSPACE`,
+   keep naming the workspace as directed.
+2. After the first-use Goal seals and the maintainer gives you a verified lesson, the lead
+   records it in the Host's history before closing. Save the verified hypothesis, method,
+   conclusion and lessons with their evidence in the note file. Run
+   `alphalattice --workspace "<workspace>" experience record --reviews "goal:<goal-id>" --verdict "<verdict>" --file "<workspace>/output/<session>/experience.json"`
+   with the same installed command prefix. Use the sealed Goal's ID and the evidence's
+   verdict (`success`, `failure` or `inconclusive`). Confirm the Host answers `RECORDED`.
+
 ## Shortest paths
 
-Begin at the person's own target (a date's positions, a named request), else at `alphalattice workspace show`'s first `intents` entry, and each answer offers the next request ([command contract](references/operating.md)). One exact read needs no goal; multi-step work runs under one ([goals](references/goals.md)).
+Begin at the person's own target (a date's positions, a named request), else at `alphalattice --workspace "<workspace>" workspace show`'s first `intents` entry, and each answer offers the next request ([command contract](references/operating.md)). One exact read needs no goal; multi-step work runs under one ([goals](references/goals.md)).
 
 After a sealed answer or an ended Task or trial, record the verified hypothesis, method,
 conclusion and lesson through the Host's history. Restricted bundle specialists hand
 their findings back through their own routes. Use the
 [maintenance skill](../alphalattice-maintenance/SKILL.md) for the person's user layer.
 
-- **First use from one sentence**: `alphalattice first-use prepare --sentence "<sentence>" --date <date> --dir "<workspace>/output/<session>/review"` with the person's exact sentence and `--date` the date it names, run once using the launch route below. It takes the data, models and Risk, the book, activation with the date's update, and the review road the Host starts on the activated book (its bundles in `--dir`), joined at once: it waits on the Evidence install (its retrieval packs included) the Host starts at the book's result, prepares the book's Evidence while the update runs or is held, then offers the book and dated Analyst bundles together once both are ready, before the CRO judges the dated positions, and takes the default consent the delegation gives; its first stop is its answer; send the opening's Daily network, Analyst reading and daily committee prompts in one question call, then relay each reply as the opening offers. The Analyst subagent answer stands for later reviews, a Daily's included, within both limits shown. If the Host offers another question naming a limit the offer exceeds, ask it before dispatching. The `preparation preview` command shows the person a preliminary view while it prepares; then each answer's next action along its `first_use.road` ([guide](../../../AGENTS.md); [where a first use stands](references/research-lead.md)).
-  - On Claude Code, run the exact first-use invocation in the foreground with `--max-wait 540` and the Bash call's `timeout` at 600000, and the same for its offered continuation and any offered `activity wait`. An answer at its cap offers the same command again; any other answer is the next step, to act on as printed.
+- **A dated sentence once the first use is complete** (`alphalattice goal list` shows the goal of `kind` `FIRST_USE` in `state` `COMPLETE`, the fact the Host routes by; a page that lacks it is not the answer: send its `next_cursor` back as `--cursor` until that goal appears or `next_cursor` is null) is that date's Daily, never a second first use: `alphalattice research-update plan --date <date> --package <package>` with the date it names and the package `workspace show`'s `RUN_FORWARD` intent runs, then its offered run and the review road below. A first use still open (its review or committee owed) goes on through its own `first-use prepare`.
+- **First use from one sentence**, while no first use is complete: `alphalattice first-use prepare --sentence "<sentence>" --date <date> --dir "<workspace>/output/<session>/review" --output "<workspace>/output/<session>/first-use.json"` with the person's exact sentence and `--date` the date it names, run once using the launch route below. It takes the data, models and Risk, the book, activation with the date's update, and the review road the Host starts on the activated book (its bundles in `--dir`), joined at once: it waits on the Evidence install (its retrieval packs included) the Host starts at the book's result, prepares the book's Evidence while the update runs or is held, then offers the book and dated Analyst bundles together once both are ready, before the CRO judges the dated positions, and takes the default consent the delegation gives; its first stop is its answer. Read `first_use.ask_now` from the `--output` file for the complete relays. Send the opening's Daily network, Analyst reading and daily committee prompts in one question call, then relay each reply as the opening offers. The Analyst subagent answer stands for later reviews, a Daily's included, within both limits shown. If the Host offers another question naming a limit the offer exceeds, ask it before dispatching. The `preparation preview` command shows the person a preliminary view while it prepares; then each answer's next action along its `first_use.road` ([guide](../../../AGENTS.md); [where a first use stands](references/research-lead.md)).
+  - On Claude Code, run the exact first-use invocation in the foreground with `--max-wait 540` and the Bash call's `timeout` at 600000, and the same for its offered continuation and any offered `activity wait`. At its cap, run the continuation the answer prints with its fresh `--output`. Follow any other answer's next step as printed.
   - On Codex, run it once too, with `--notify codex-queue` when there is no active Codex goal: the Host then wakes you, or, where it cannot queue to your thread, the command goes on in the turn; wait on it as above ([waits and return visits](references/operating.md)).
-- **Orient**: `alphalattice workspace show` → the first intent's offered request.
-- **Run an installed research strategy forward**: `alphalattice strategy-book controls` → activation, which admits its update → `alphalattice research-update show` → `alphalattice strategy-book review --update <task> --package <package> --dir "<workspace>/output/<session>/review"` → its review road to the published review (below) → follow its offered next action, never the daily setting: `CONVENE_THE_COMMITTEE` (on the first use's date, and on a later date with the person's daily committee setting on) convenes the committee and its report; `REPORT_THE_COMMITTEE` once its floor has closed; `COMPLETE_THE_GOAL` closes a later date's open Session goal when the daily setting is off. Follow the offered goal read and include your PM view from the Host's materials in the final message. With no open goal, `GIVE_THE_PM_VIEW` delivers that view directly. When a later date offers an optional committee, mention the committee offered in one line (`alphalattice committee open --update <task>`; [leading research](references/research-lead.md)).
+- **Orient**: `alphalattice --workspace "<workspace>" workspace show` → the first intent's offered request.
+- **Run an installed research strategy forward**: `alphalattice strategy-book controls` → activation, which admits its update → `alphalattice research-update show` → `alphalattice strategy-book review --update <task> --package <package> --dir "<workspace>/output/<session>/review"` → its review road to the published review (below) → follow its offered next action, never the daily setting: `CONVENE_THE_COMMITTEE` (on the first use's date, and on a later date with the person's daily committee setting on) convenes the committee and its report; `REPORT_THE_COMMITTEE` once its floor has closed; `COMPLETE_THE_FIRST_USE_GOAL` closes the first use's goal, whose outcome and criterion answers are yours from the recorded evidence, never the person's; `COMPLETE_THE_GOAL` closes a later date's open Session goal when the daily setting is off. Follow the offered completion (`next_requests.complete`), or its goal read where none is offered, and include your PM view from the Host's materials in the final message. With no open goal, `GIVE_THE_PM_VIEW` delivers that view directly. After the person declines the Daily committee, give the PM view without offering to convene it. See [leading research](references/research-lead.md).
 - **A second strategy on a promoted study's own model**. Follow the strategy controls' `study_strategies` row to prepare its model and lifecycle study. To carry a specific sizing recipe, follow `install_selected_book` from its published [Portfolio study](references/intents.md), then follow the offered prepare and install requests. The install answer names the sizing and the new package. A strategy plan without a book selection uses the frozen sizing. A row's `refusal` and `detail` say why that study's model does not refit.
-- **Evidence and CRO review of a date's positions**: `alphalattice strategy-book review --update <task> --package <package> --dir "<workspace>/output/<session>/review"` starts the Host's review road; without `--update`, of the whole-support book when asked ([specialists](references/specialist-handoff.md)).
+- **Evidence and CRO review of a date's positions**: `alphalattice strategy-book review --update <task> --package <package> --dir "<workspace>/output/<session>/review"` starts the Host's review road or joins the one open for that update. Use the directory named in the answer. Without `--update`, review the whole-support book when asked ([specialists](references/specialist-handoff.md)).
 - **The review road**: the Host runs every step between checkpoints itself, and `strategy-book review` and each `road run` answer at the next one:
   - `JUDGEMENT`: follow `checkpoint.next_action`. For `DISPATCH_ANALYSTS`, start one fresh Analyst per pack in `checkpoint.analyst_packs`, in order: a pack lists the bundle folders one Analyst reads one after another, each whole, submitting each bundle's answer by its route before the next. Keep at most three active and start the next as one finishes: on Claude Code each Agent call runs in the background, and its end wakes you. For `READ_EACH_BUNDLE_HERE`, read each whole bundle in this session and submit its answer by its route. For `DISPATCH_CRO`, start the CRO with `checkpoint.cro_bundle`, in the foreground (on Claude Code, with `run_in_background: false`). With more packs than run at once, say your progress line, such as `reviewing 9 bundles (3/9)`, in the message that starts the next Analyst, and close that turn with nothing more; when all are in, tell the person one line. Never end a turn only to say the review still runs. Each answer reaches the road once its route accepts it. Then send the answer's `run` (`alphalattice road run --road-id <road> --road-checkpoint <n>`), which answers at the next checkpoint. A run sent while the road still waits on your own step answers `road.caller_step_owed` with only that step: each `answer_<n>` still missing sends that folder's finished answer into the road.
   - `PERSON_DECISION`: ask the person `ask_now`'s question as worded and relay their answer by `next_requests.relay`, the command it offers, then send `run`.
@@ -71,18 +86,42 @@ Before activating, read `strategy_dates.information_cutoff` and the conditional 
 Activation admits the first update in the same act: follow it at once, then review its published positions on their own publication.
 Hold positions only from the first actionable session; sessions before it are a causal replay, inside the research window where marked.
 
+## Reflect on a closed question
+
+Read the digest once when the person asks to reflect on a Goal, Daily or review. Send the filled
+`REFLECTION_READ` request when the answer offers one. Otherwise use `reflection_read`, or
+`alphalattice reflection read --goal <goal>` (`--road-id <road>`, `--task <task>`), with the
+answer's Goal, road or review Task ID. If the person leaves the question unspecified, use this
+session's latest closed answer and send its ID. The Host authorizes the read in the connected
+workspace. The session provides context for choosing a question. A missing trace or an open
+question is a stopping point. Keep the reflection about how the work ran.
+
+1. Establish the question and its recorded result. Read coverage before interpreting a zero.
+   Check the exclusive critical path for work that overlapped. For a refusal, distinguish
+   the initial issue, any attempt to follow the advice, and what happened after the attempt.
+2. Describe each observed episode with its evidence reference before grouping recurring causes.
+   Leave an uncertain cause unclassified. Compare with a passing episode when there is one.
+   Base any estimate on comparable runs.
+3. Present up to three suggestions in chat. For each, name its destination, current measurement
+   and units, expected change, minimum worthwhile improvement, and an outcome check to preserve.
+   Cite one to three trace references and say what the evidence leaves uncertain.
+4. Put each suggestion in one of these categories: a project note or setting the person can
+   change, a lesson for the experience store, or counts-and-codes feedback the person could send.
+   Ask the person before applying a reflection suggestion. If the evidence supports no suggestion, say so.
+
 ## Commands
 
 Each command's exact form; the [Command contract](references/operating.md) covers answers, continuations and waits.
-- `alphalattice workspace show`: Inputs, recent studies and Tasks, and `intents` with their next requests.
+- `alphalattice --workspace "<workspace>" workspace show`: Inputs, recent studies and Tasks, and `intents` with their next requests.
 - `alphalattice problem report --output "<workspace>/output/<session>/report.json"`: Writes a redacted local problem report; show it and ask before sending it.
+- `alphalattice goal list`: Goals newest first, a page at a time (`--cursor` with the page's `next_cursor`), each with its kind and state: a `FIRST_USE` goal in state `COMPLETE` makes a dated sentence that date's Daily.
 - `alphalattice first-use prepare --sentence "Positions for 2026-10-09, reviewed." --date 2026-10-09`: Opens the first use from the person's exact sentence and prepares numerical inputs through the preceding formation session's information cutoff; activation publishes the requested date's positions once that information is available, or holds until then; follow a calendar or source refusal's exact offered recovery. The declared current universe and Sector stay retrospective, with observation times recorded; historical membership is not claimed. With `--dir`, the same call goes on to the review's preparation, so it is waited for once.
 - `alphalattice preparation preview`: While a preparation runs, what the person can already see: its universe, then a preliminary market view over the listings loaded so far; say it is preliminary, never an input.
 - `alphalattice strategy build`: Runs the strategy's required Alpha and Risk studies on their defaults, then prepares and installs it.
 - `alphalattice strategy-book controls --package <package>`: The installed strategy's activation, book, horizon and review standing.
 - `alphalattice strategy-book review --package <package> --dir "<workspace>/output/<session>/analysts"`: Starts the Host's review road: it runs or reuses the book, prepares its Evidence and writes the Analyst bundles, and answers at the first checkpoint.
 - `alphalattice road run --road-id <road> --road-checkpoint <n>`: The answer's run request: once the answers the checkpoint names are in, it answers at the next checkpoint, the CRO's brief and then the published review; before then, `road.caller_step_owed` with the steps still owed.
-- `alphalattice review continue --dir "<workspace>/output/<session>/analysts"`: Sends the answers sub-agents wrote in the folder but did not submit, then runs the road on to its next checkpoint.
+- `alphalattice review continue --dir "<workspace>/output/<session>/analysts"`: Sends the answers sub-agents wrote in the folder but did not submit, then runs the road on to its next checkpoint; when an open road holds the update, it refuses `road.update_held` and offers that road's run request.
 - `alphalattice committee open --update <task>`: Opens the committee on a date's positions; offers each specialist's bundle.
 - `alphalattice bundle prepare --role ALPHA --task <task> --dir "<workspace>/output/<session>/committee/alpha"`: A specialist's bundle; on a date's update, its view of the positions and the floor.
 - `alphalattice committee wait --update <task> --role PM --key <key>`: Waits, as one member, for what the floor addresses to it, the settled debate, or its close.
@@ -99,6 +138,7 @@ Each command's exact form; the [Command contract](references/operating.md) cover
 - `alphalattice issue list --output "<workspace>/output/<session>/issues.json"`: Open data cases and their preview requests.
 - `alphalattice issue preview <id> --option <id> --output "<workspace>/output/<session>/preview.json"`: Previews one offered option; applies nothing.
 - `alphalattice task show <task>`: A Task's actual state and permitted next step.
+- `alphalattice reflection read --goal <goal>`: The recorded digest of one closed question; `--road-id <road>` or `--task <task>` names a road or review instead.
 - `alphalattice activity wait --task <task>`: One wait, never a poll: returns when the Task ends, needs a decision or is deferred.
 
 ## Authority and evidence

@@ -21,15 +21,19 @@ from alphalattice.capabilities.domain_contracts import spawn
 from alphalattice.capabilities.domain_contracts.project_layout import command_prefix
 from alphalattice.control.task_control.contracts import TaskEvidence, TaskStageReceipt
 from alphalattice.control.task_control.queue import write_queue_setting
+from alphalattice.interface.local_application import cli_invocation, native_bridge
 from alphalattice.interface.local_application.cli import main
 from alphalattice.interface.local_application.client import LocalResearchClient
 from alphalattice.interface.local_application.dispatcher import CommandAdmission
 from alphalattice.interface.local_application.portfolio_research import (
     PortfolioResearchOperationRequest as Request,
 )
+from alphalattice.protocols.plugin_contract.agent_host import HostProfile, QueueTransport
 from tests._support.identity_fixtures import fixture_digest
 from tests.portfolio_strategy_lab.cli_support import cli_environment
 from tests.workspace_task_runner.task_control_support import compatibility, task_contract
+
+pytestmark = pytest.mark.usefixtures("native_host_services")
 
 SCRIPT = Path(__file__).resolve().parents[3] / "scripts/run_alphalattice.py"
 THREAD = "019a0000-0000-7000-8000-00000000c0de"
@@ -80,7 +84,9 @@ def codex(tmp_path, monkeypatch):
         "    sys.exit(code)\n"
         "with open(os.environ['FAKE_CODEX_CALLS'], 'a', encoding='utf-8') as out:\n"
         "    out.write(json.dumps(args) + '\\n')\n"
-        "sys.exit(home if boxed else os.environ.get('FAKE_CODEX_QUEUE_STDERR'))\n",
+        "if error := home if boxed else os.environ.get('FAKE_CODEX_QUEUE_STDERR'):\n"
+        "    sys.exit(error)\n"
+        "print(f'Queued message fixture-item for thread {args[2]}.')\n",
         encoding="utf-8",
     )
     if os.name == "nt":
@@ -310,6 +316,14 @@ def test_a_held_wake_outlives_a_restart_and_an_interrupted_send_reads_uncertain(
         lifecycle="RECOVERY_REQUIRED",
         observed_at=live.clock(),
     )
+    from alphalattice.control.product_host.composition import workspace_activity
+
+    # Simulate the supported interruption window after the transport returned and before
+    # finish_wake could record its result. Replay must communicate uncertainty exactly once.
+    line = f"Read and verify this Task. {held['read_command']}"
+    delivery = workspace_activity._queue_wake(THREAD, line)
+    assert delivery["delivered"] is True
+    assert codex.calls()[-1] == ["queue", "--thread", THREAD, "--message", line]
     _restart(live)
     page = LocalResearchClient(live.workspace).activity(watch=(str(interrupted.task_id),))
     (wake,) = page["tasks"][str(interrupted.task_id)]["wakes"]
@@ -318,11 +332,11 @@ def test_a_held_wake_outlives_a_restart_and_an_interrupted_send_reads_uncertain(
         "CODEX_WAKE_DELIVERY_UNCERTAIN",
     )
     assert wake["next_action"] == "READ_THE_SAME_TASK"
-    assert len(codex.calls()) == 2
+    assert len(codex.calls()) == 3
 
 
 def _check_wake_sender_controls(monkeypatch):
-    """The sender distinguishes a missing executable from an unrelated queue error."""
+    """The sender requires confirmation for the exact thread even when Codex exits zero."""
     from alphalattice.control.product_host.composition import workspace_activity
 
     calls = []
@@ -334,19 +348,35 @@ def _check_wake_sender_controls(monkeypatch):
 
     with monkeypatch.context() as sender:
         sender.setattr(spawn, "run", refuse)
-        sender.setattr(workspace_activity, "codex_command", lambda _: (None, "HOST_PATH"))
+        sender.setattr(
+            workspace_activity, "codex_command", lambda _, **_options: (None, "HOST_PATH")
+        )
         missing = workspace_activity._queue_wake(THREAD, "read the Task")
         assert (missing["delivered"], missing["failure"]) == (False, "CODEX_COMMAND_MISSING")
         assert calls == []
 
-        sender.setattr(workspace_activity, "codex_command", lambda _: ("codex", "HOST_PATH"))
-        failed = workspace_activity._queue_wake(THREAD, "read the Task")
+        sender.setattr(
+            workspace_activity, "codex_command", lambda _, **_options: ("codex", "HOST_PATH")
+        )
+        line = "Read the Task.\nVerify its result."
+        failed = workspace_activity._queue_wake(THREAD, line)
         assert (failed["delivered"], failed["failure"], failed["detail"]) == (
             False,
             "CODEX_QUEUE_FAILED",
             stderr,
         )
-        assert calls == [["codex", "queue", "--thread", THREAD, "--message", "read the Task"]]
+        assert calls == [["codex", "queue", "--thread", THREAD, "--message", line]]
+
+        for stdout, stderr, delivered, failure in (
+            (f"Queued message fixture-item for thread {THREAD}.", "", True, None),
+            ("", NO_ROLLOUT, False, "local_client.codex_thread_not_found"),
+            ("Queued message fixture-item for thread other.", "", False, "CODEX_QUEUE_FAILED"),
+            ("", "", False, "CODEX_QUEUE_FAILED"),
+        ):
+            completed = subprocess.CompletedProcess(calls[0], 0, stdout, stderr)
+            sender.setattr(spawn, "run", lambda *_, result=completed, **_options: result)
+            delivery = workspace_activity._queue_wake(THREAD, line)
+            assert (delivery["delivered"], delivery.get("failure")) == (delivered, failure)
 
 
 def test_a_wake_the_host_cannot_send_is_named_in_the_tasks_activity_and_not_retried(
@@ -388,12 +418,50 @@ def test_a_wake_the_host_cannot_send_is_named_in_the_tasks_activity_and_not_retr
     assert len(codex.calls()) == 1
 
 
-@pytest.mark.parametrize("sandboxed", [True, False], ids=["sandboxed", "different-home"])
+def _check_one_profile_for_a_missing_reach_probe(tmp_path, monkeypatch):
+    """The reach refusal resolves the offered command through one profile."""
+    tmp_path.mkdir()
+    profile = HostProfile.model_construct(
+        supports_wake=True,
+        queue_reach=None,
+        wake_transport=QueueTransport.model_construct(
+            executable="codex", client_names=("codex.exe",)
+        ),
+    )
+    command = tmp_path / "codex.exe"
+    command.touch()
+    lookups = []
+
+    def read(host):
+        lookups.append(host)
+        return profile
+
+    monkeypatch.setattr(native_bridge, "native_profile", read)
+    assert native_bridge.codex_queue_reach(
+        "fixture-thread", str(command), scratch_root=tmp_path
+    ) == {
+        "present": False,
+        "command": str(command),
+        "command_source": "CLIENT_PATH",
+        "reason": "CODEX_UNREACHABLE",
+    }
+    assert lookups == ["codex"]
+
+
+@pytest.mark.parametrize("caller", ["sandboxed", "different-home", "current", "unset", "stale"])
 def test_a_host_that_cannot_reach_codex_refuses_the_wake_and_waits_in_the_turn(
-    live, codex, monkeypatch, sandboxed
+    live, codex, monkeypatch, caller, tmp_path, capsys
 ):
-    """An unreadable or different Codex home must not promise a wake."""
+    """Only the exact reachable caller can register a wake."""
+    if caller in {"current", "unset", "stale"}:
+        _assert_wait_uses_the_callers_thread_and_compact_task(
+            live, codex, monkeypatch, capsys, caller
+        )
+        return
+    sandboxed = caller == "sandboxed"
     if sandboxed:
+        with monkeypatch.context() as probe:
+            _check_one_profile_for_a_missing_reach_probe(tmp_path / "missing-probe", probe)
         monkeypatch.setenv("FAKE_CODEX_SANDBOXED", "1")
     else:
         host_home = codex.home.with_name("different-home")
@@ -414,7 +482,7 @@ def test_a_host_that_cannot_reach_codex_refuses_the_wake_and_waits_in_the_turn(
         "local_client.codex_unreachable" if sandboxed else "local_client.codex_thread_not_found"
     )
     assert answer["next_action"] == "WAIT_IN_THE_TURN"
-    assert "activity wait --task" in answer["detail"]
+    assert "`activity wait` using the Task ID in `--task`" in answer["detail"]
     assert "same Codex home" in answer["detail"]
     assert client.request(answer["next_requests"]["read"])["task_id"] == str(task.task_id)
     assert live.session.task_control_registry.wake_registrations(task.task_id) == ()
@@ -434,6 +502,56 @@ def test_a_host_that_cannot_reach_codex_refuses_the_wake_and_waits_in_the_turn(
         monkeypatch.setenv("CODEX_HOME", str(live.workspace))
         assert client.request(registration)["failure_code"] == "local_client.codex_unreachable"
         assert codex.probes() == [THREAD, THREAD]
+
+
+def _assert_wait_uses_the_callers_thread_and_compact_task(
+    live, codex, monkeypatch, capsys, caller
+) -> None:
+    """Forwarding must keep the caller's thread, and refusal never holds a delivery."""
+    task = _task(live, "caller")
+    task_id = str(task.task_id)
+    read = LocalResearchClient(live.workspace).request({"operation": "STATUS", "task_id": task_id})
+    assert read["task_id"] == task_id
+    monkeypatch.setenv("CODEX_THREAD_ID", codex.other_thread)  # the serving process is separate
+    environment = cli_environment()
+    environment.pop("CODEX_THREAD_ID", None)
+    if caller != "unset":
+        environment["CODEX_THREAD_ID"] = THREAD if caller == "current" else codex.other_thread
+    forward = cli_invocation.Call(live.workspace, environment, sys.stdout, sys.stderr)
+    scope = cli_invocation.CLI_CALL.set(forward)
+    try:
+        main(
+            [
+                "--workspace",
+                str(live.workspace),
+                "--view",
+                "full",
+                "activity",
+                "wait",
+                "--task",
+                task_id[:12],
+                "--notify",
+                "codex-queue",
+            ],
+            serve=lambda _: pytest.fail("no serve"),
+        )
+    finally:
+        cli_invocation.CLI_CALL.reset(scope)
+    answer = json.loads(capsys.readouterr().out)
+    registrations = live.session.task_control_registry.wake_registrations(task.task_id)
+    if caller == "current":
+        assert answer["data"]["wake"]["thread_id"] == THREAD
+        assert task_id in answer["data"]["wake"]["read_command"]
+        assert len(registrations) == 1
+        assert codex.probes() == [THREAD]
+    else:
+        code = "codex_queue_unavailable" if caller == "unset" else "codex_thread_not_found"
+        assert answer["failure_code"] == "local_client." + code
+        assert answer["next_action"] == "WAIT_IN_THE_TURN"
+        assert not registrations
+        if caller == "stale":
+            assert codex.probes() == [codex.other_thread]
+    assert not codex.calls()
 
 
 def test_a_missing_queue_refuses_before_the_host_holds_a_wake(live, codex, monkeypatch):
@@ -545,7 +663,13 @@ def test_an_agent_verb_registers_its_running_task_and_its_rerun_keeps_every_answ
     planned = {"operation": "WORKSPACE_PREPARE_CONFIRM", "preparation_plan_hash": "p"}
     trained = {"operation": "MODEL_TRAINING_INPUT_PREPARE", "experiment_plan_hash": "p"}
     route = {"operation": "MODEL_TRAINING_INPUT_PLAN", "component_id": "G2"}
+    folder = (live.workspace / "answer bundles").resolve()
     answers = {
+        "ROAD_PROPOSE": {
+            "status": "ROAD_PROPOSED",
+            "bound_folder": str(folder),
+            "bundle_reference": "blake3:" + "b" * 64,
+        },
         "ACTIVITY_LIST": {"observer": {"codex_queue": {"present": False}}},
         "CONTROLS": {"status": "CONTROLS", "template": {}},
         "RUN": running,
@@ -565,7 +689,6 @@ def test_an_agent_verb_registers_its_running_task_and_its_rerun_keeps_every_answ
         return original(client, document, **options)
 
     monkeypatch.setattr(LocalResearchClient, "request", request)
-    folder = tmp_path / "answer bundles"
     folder.mkdir()
     if verb == "review continue":
         (folder / "answer.json").write_text("{}\n", encoding="utf-8")
@@ -604,7 +727,7 @@ def test_an_agent_verb_refuses_unavailable_wakes_before_any_work(
     live, codex, monkeypatch, capsys, tmp_path, verb, native_host_services
 ):
     """An unavailable wake stops an agent verb before it changes the workspace."""
-    folder = tmp_path / "answer bundles"
+    folder = live.workspace / "answer bundles"
     folder.mkdir()
     if verb == "review continue":
         (folder / "answer.json").write_text("{}\n", encoding="utf-8")

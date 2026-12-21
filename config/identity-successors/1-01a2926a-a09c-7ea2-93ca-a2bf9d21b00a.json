@@ -1,0 +1,20 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "product_host.conditional_decision_advancement",
+   "predecessor": "blake3:92206f8bc8331805762b15a40898308af4d8139cf2fe96560b8e240314e84ad0",
+   "successor": "blake3:98c24ffaee5d9e10034e68eae32fd0fdbc6f7fca44f1662cf329f0f240e38d37",
+   "change": "A Task asked to run twice runs once, and a resumed stopped update or preparation starts as its confirmed recovery",
+   "reason": "The Daily's update and the workspace preparation return a stopped Task they reopen in their admission with the version they wrote, so it starts as that Task's confirmed recovery; what each computes is unchanged"
+  },
+  {
+   "role": "product_host.workspace_preparation",
+   "predecessor": "blake3:2d26c90a19c890f9c5efe9bb979481b7ee07232c26adcbd5add58bc0e6eeee02",
+   "successor": "blake3:c07ff05faa25a016d3d036f923abd28f741b268d676acb142411802483768773",
+   "change": "A Task asked to run twice runs once, and a resumed stopped update or preparation starts as its confirmed recovery",
+   "reason": "The Daily's update and the workspace preparation return a stopped Task they reopen in their admission with the version they wrote, so it starts as that Task's confirmed recovery; what each computes is unchanged"
+  }
+ ]
+}

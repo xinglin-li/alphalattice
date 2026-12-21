@@ -12,6 +12,7 @@ import os
 import re
 import shlex
 import shutil
+import subprocess
 import sys
 from contextlib import chdir, nullcontext
 from datetime import UTC, datetime, timedelta
@@ -23,8 +24,11 @@ from uuid import uuid4
 
 import pytest
 
-from alphalattice.capabilities.domain_contracts import project_layout, waits
+from alphalattice.capabilities.domain_contracts import project_layout, spawn, waits
 from alphalattice.capabilities.domain_contracts.project_layout import command_prefix
+from alphalattice.control.product_host.composition.evidence_review_application import (
+    BUNDLE_CATEGORY,
+)
 from alphalattice.control.product_host.composition.evidence_review_bundles import (
     analyst_reads_answer,
     set_analyst_reads,
@@ -41,12 +45,16 @@ from alphalattice.control.product_host.composition.research_workspace import (
 )
 from alphalattice.control.product_host.publication.goals import GoalStore
 from alphalattice.control.task_control.contracts import TaskLifecycle
-from alphalattice.interface.local_application import client as client_module
+from alphalattice.evidence.alternative_evidence.publication.artifacts import (
+    AlternativeEvidenceArtifactStore,
+)
 from alphalattice.interface.local_application import (
+    cli_contract,
     native_bridge,
     native_setup,
     retrieval_environment,
 )
+from alphalattice.interface.local_application import client as client_module
 from alphalattice.interface.local_application.cli import command_parser, main
 from alphalattice.interface.local_application.cli_contract import (
     AGENT_HOST_WAITS,
@@ -64,7 +72,11 @@ from alphalattice.interface.local_application.questions import (
     analyst_subagent_minutes,
 )
 from alphalattice.interface.local_application.review_evidence import REVIEW_DETAIL
-from alphalattice.protocols.actor_execution.bundles import bundle_slot
+from alphalattice.protocols.actor_execution.bundles import (
+    AgentBundleRecord,
+    bundle_directory_key,
+    bundle_slot,
+)
 
 
 @pytest.mark.parametrize("wait", [0, -1, 20.5, True, "5"])
@@ -396,7 +408,7 @@ def _assert_strategy_build_after_host_loss(
     monkeypatch, tmp_path, launch, returns_after, new_host, request_timeout, loss
 ):
     """A missing Host cannot make a strategy build or review publish a stale Task status."""
-    from alphalattice.control.product_host.composition.web_launcher import READY_SECONDS
+    from alphalattice.control.product_host.serving import READY_SECONDS
 
     task = str(uuid4())
     admission = {"status": "TASK_ADMITTED", "task_id": task, "lifecycle": "QUEUED"}
@@ -597,16 +609,22 @@ def test_a_wait_on_each_stage_returns_as_a_stage_is_verified(monkeypatch, capsys
 
 
 @pytest.mark.proves("local_application.a_capped_wait_offers_a_wait_that_waits")
-@pytest.mark.parametrize("end", ["cap", "host-loss", "replacement"])
+@pytest.mark.parametrize("end", ["cap", "cap-null", "cap-explicit", "host-loss", "replacement"])
 def test_max_wait_is_the_waiters_only_timer(monkeypatch, tmp_path, capsys, end) -> None:
     """The CLI keeps the follow outcome and reads storage only from its answering Host."""
     task_id = str(uuid4())
     running = {"status": "RUNNING", "lifecycle": "RUNNING", "task_id": task_id}
+    if end == "cap-null":
+        running["next_action"] = None
+    if end == "cap-explicit":
+        running["next_action"] = "OPEN_REVIEW"
+        running["next_command"] = "alphalattice task show " + task_id
+    capped = end.startswith("cap")
     ended = {**running, "status": "SUCCEEDED", "lifecycle": "SUCCEEDED"}
     storage = {"reclaimable_bytes": 7}
     lost = client_module.LocalResearchClientError("local_client.service_not_running")
     shelf = {**ended, "storage": storage}
-    stub = _Admitting({}, [running, running if end == "cap" else lost, shelf], tmp_path)
+    stub = _Admitting({}, [running, running if capped else lost, shelf], tmp_path)
     stub.connection = SimpleNamespace(launch="foreground" if end == "host-loss" else "detached")
     replacement = _Admitting({}, [ended, shelf], tmp_path)
     replacement_read = replacement.request
@@ -622,7 +640,7 @@ def test_max_wait_is_the_waiters_only_timer(monkeypatch, tmp_path, capsys, end) 
 
     def request(document, timeout=None):
         nonlocal now
-        if end == "cap" and document.get("wait_seconds"):
+        if capped and document.get("wait_seconds"):
             now += 1.0
         return read(document, timeout)
 
@@ -639,7 +657,7 @@ def test_max_wait_is_the_waiters_only_timer(monkeypatch, tmp_path, capsys, end) 
     output = tmp_path / "answer.json"
     command = ["--workspace", str(tmp_path), "task", "show", task_id, "--wait", "--max-wait"]
     exit_code = main(
-        [*command, "1" if end == "cap" else "10", "--section", "storage", "--output", str(output)],
+        [*command, "1" if capped else "10", "--section", "storage", "--output", str(output)],
         serve=lambda _: pytest.fail("no serve"),
     )
     final = json.loads(output.read_text("utf-8"))
@@ -658,6 +676,11 @@ def test_max_wait_is_the_waiters_only_timer(monkeypatch, tmp_path, capsys, end) 
         assert event["event"] == "MAX_WAIT_REACHED" and task_id in event["read"]
         assert final["lifecycle"] == "RUNNING" and outcome_of(final) == "PENDING"
         assert "storage" not in final and exit_code == 3
+        if end == "cap-explicit":
+            assert reported["next_action"] == "OPEN_REVIEW"
+            assert reported["next_command"] == running["next_command"]
+            return
+        assert reported["next_command"] == reported["next_commands"]["wait"]
         # The wait at its cap leads with its own step: read its status, then the same wait.
         assert final["next_action"] == "READ_ITS_STATUS_AND_WAIT_AGAIN"
         assert reported["next_action"] == "READ_ITS_STATUS_AND_WAIT_AGAIN"
@@ -688,7 +711,7 @@ def test_max_wait_is_the_waiters_only_timer(monkeypatch, tmp_path, capsys, end) 
         assert waited["next_commands"]["wait"] == reported["next_commands"]["wait"]
         assert "--wait" not in shlex.split(event["read"])
     assert [d.get("status_section") for d in stub.sent] == [None, None]
-    if end != "cap":
+    if not capped:
         return
 
     admitted = {"status": "TASK_ADMITTED", "task_id": task_id, "lifecycle": "QUEUED"}
@@ -1902,7 +1925,7 @@ def test_a_book_review_stops_at_the_first_answer_that_needs_another_step(tmp_pat
 
 
 def test_a_review_of_a_dates_positions_binds_their_publication(
-    tmp_path: Path, monkeypatch, capsys
+    tmp_path: Path, monkeypatch, capsys, native_host_services
 ) -> None:
     """A date review's wake resumes its exact preparation despite an advancing preview clock."""
     host = _ScriptedHost(tmp_path / "workspace")
@@ -1945,7 +1968,7 @@ def test_a_review_of_a_dates_positions_binds_their_publication(
 class _ReviewHost:
     """A Host answering a review's submissions, Evidence, dossier and offer as their owners do."""
 
-    BOOK: ClassVar[dict[str, str]] = {"result_hash": "b" * 64}
+    BOOK: ClassVar[dict[str, str]] = {"result_hash": "blake3:" + "b" * 64}
 
     def __init__(
         self, workspace: Path, *, correct: str | None = None, places: int = 8, dated: bool = False
@@ -2038,10 +2061,35 @@ class _ReviewHost:
         raise AssertionError(document)
 
 
-def _answers(root: Path, *names: str) -> Path:
+def _answers(root: Path, *names: str, workspace: Path | None = None) -> Path:
+    bindings = (
+        AlternativeEvidenceArtifactStore(workspace / "runtime" / "artifacts")
+        if workspace is not None
+        else None
+    )
     for name in names:
-        (root / name).mkdir(parents=True)
-        (root / name / "answer.json").write_text('{"findings": []}', encoding="utf-8")
+        folder = root / name
+        folder.mkdir(parents=True)
+        (folder / "answer.json").write_text('{"findings": []}', encoding="utf-8")
+        if bindings is not None:
+            directory = bundle_directory_key(str(folder.resolve()))
+            slot = bundle_slot(directory)
+            bindings.publish(
+                BUNDLE_CATEGORY,
+                slot,
+                AgentBundleRecord(
+                    role="CRO" if name == "cro" else "ANALYST",
+                    bundle_directory=directory,
+                    record_hash=slot,
+                    files=("README.md",),
+                    submission={
+                        "operation": "CRO_REVIEW_SUBMIT"
+                        if name == "cro"
+                        else "EVIDENCE_ANALYSIS_SUBMIT",
+                        **_ReviewHost.BOOK,
+                    },
+                ),
+            )
     return root
 
 
@@ -2066,7 +2114,12 @@ def test_review_continue_submits_the_analysts_and_writes_the_cros_bundle(
         return
     partial = case == "partial"
     host = _ReviewHost(tmp_path / "workspace", places=1)
-    root = _answers(tmp_path / "analysts", "analyst-u1", *(() if partial else ("analyst-u2",)))
+    root = _answers(
+        host.workspace / "analysts",
+        "analyst-u1",
+        *(() if partial else ("analyst-u2",)),
+        workspace=host.workspace,
+    )
     if partial:
         set_analyst_reads(host.workspace, mode="IN_SESSION", bundles=2, relayed_by=None)
         workspace = host.workspace.resolve()
@@ -2200,7 +2253,7 @@ def _assert_review_continue_host_loss(tmp_path, monkeypatch, capsys, accepted):
 
     workspace = tmp_path / "workspace"
     workspace.mkdir()
-    collection = _answers(tmp_path / "answers", "analyst-u1", "analyst-u2")
+    collection = _answers(workspace / "answers", "analyst-u1", "analyst-u2", workspace=workspace)
     task = str(uuid4())
     connection = client_module.LocalResearchConnection(
         workspace=str(workspace),
@@ -2251,7 +2304,9 @@ def test_review_continue_names_each_correction_and_goes_no_further(tmp_path: Pat
     """requirement: an answer the Host asks to correct is named with its
     problems; the accepted ones stand, and nothing past the submissions runs."""
     host = _ReviewHost(tmp_path / "workspace", correct="analyst-u2")
-    root = _answers(tmp_path / "analysts", "analyst-u1", "analyst-u2")
+    root = _answers(
+        host.workspace / "analysts", "analyst-u1", "analyst-u2", workspace=host.workspace
+    )
     answer = client_module._continue_steps(host, _continue_args(root))  # type: ignore[arg-type]
 
     assert answer["status"] == "REVIEW_ANSWERS_NEED_CORRECTION"
@@ -2262,11 +2317,11 @@ def test_review_continue_names_each_correction_and_goes_no_further(tmp_path: Pat
     # A folder with no answer, as a day with nothing new leaves it, offers the named strategy's
     # last review (the review of a28b30c73: unscoped, it named another strategy's).
     with pytest.raises(client_module.LocalResearchClientError) as missing:
-        client_module._continue_steps(host, _continue_args(tmp_path / "none"))  # type: ignore[arg-type]
+        client_module._continue_steps(host, _continue_args(host.workspace / "none"))  # type: ignore[arg-type]
     refusal, unscoped = client_failure(str(missing.value), {}, None, 1.0, False)
     assert "NOTHING_NEW" in refusal.detail and "--package" in refusal.detail and not unscoped
     with pytest.raises(client_module.LocalResearchClientError) as named:
-        client_module._continue_steps(host, _continue_args(tmp_path / "none", package="pkg"))  # type: ignore[arg-type]
+        client_module._continue_steps(host, _continue_args(host.workspace / "none", package="pkg"))  # type: ignore[arg-type]
     scoped, offered = client_failure(str(named.value), {}, None, 1.0, False)
     last = offered["next_requests"]["last_review"]
     assert scoped == refusal and last["strategy_package_id"] == "pkg"
@@ -2277,7 +2332,8 @@ def test_a_dated_review_goes_on_to_the_committee_its_evidence_offers(tmp_path: P
     """requirement: a dated update's published review answers with the committee its Evidence
     offers, ahead of an inactive strategy's activation."""
     host = _ReviewHost(tmp_path / "workspace", dated=True)
-    args = _continue_args(_answers(tmp_path, "cro") / "cro", package="pkg")
+    root = _answers(host.workspace, "cro", workspace=host.workspace) / "cro"
+    args = _continue_args(root, package="pkg")
     answer = client_module._continue_steps(host, args)  # type: ignore[arg-type]
 
     assert answer["status"] == "REVIEW_PUBLISHED", answer
@@ -2295,7 +2351,7 @@ def test_review_continue_publishes_the_cros_review_and_reads_the_activation_offe
     """requirement: after the CRO's answer its publication is followed and
     the answer is Evidence's state with the strategy's activation offer and reviewed holdings."""
     host = _ReviewHost(tmp_path / "workspace")
-    root = _answers(tmp_path, "cro") / "cro"
+    root = _answers(host.workspace, "cro", workspace=host.workspace) / "cro"
     (root / "workspace.json").write_text(
         json.dumps({"workspace": str(host.workspace.resolve())}) + "\n", encoding="utf-8"
     )
@@ -2426,6 +2482,153 @@ def _first_use(
     ready = mock.patch.object(native_bridge, "setup_reading", filled)
     with chdir(host.workspace.parent), ready if setup_ready else nullcontext():
         return client_module._first_use_steps(host, args)  # type: ignore[arg-type]
+
+
+def _assert_first_use_continues_on_the_same_task(
+    tmp_path,
+    monkeypatch,
+    capsys,
+    view: str,
+) -> None:
+    """A real CLI cap resumes the owner-held preparation using a free answer path."""
+    host = _FirstUseHost(tmp_path)
+    host.forward = {"strategy_package_id": "pkg", "status": "ACTIVE"}
+    task_id = str(uuid4())
+    now = 0.0
+    admissions = []
+    reads = []
+    held = False
+    finishing = False
+    original = host.request
+
+    def receive(document, timeout=None):
+        nonlocal now, held
+        operation = document["operation"]
+        if operation == "WORKSPACE_PREPARE_CONFIRM":
+            assert not held
+            held = True
+            admissions.append(task_id)
+            return {"status": "ADMITTED", "lifecycle": "QUEUED", "task_id": task_id}
+        if operation == "WORKSPACE_PREPARE_PLAN" and held and not host.prepared:
+            return {"status": "REUSED_EXACT", "lifecycle": "RUNNING", "task_id": task_id}
+        if operation == "STATUS":
+            reads.append(document["task_id"])
+            if finishing:
+                host.prepared = True
+                return {"status": "SUCCEEDED", "lifecycle": "SUCCEEDED", "task_id": task_id}
+            if document.get("wait_seconds"):
+                now += 2
+            return {"status": "RUNNING", "lifecycle": "RUNNING", "task_id": task_id}
+        return original(document, timeout)
+
+    monkeypatch.setattr(host, "request", receive)
+    monkeypatch.setattr(client_module, "attached", lambda *a, **k: host)
+    monkeypatch.setattr(client_module, "LocalResearchClient", lambda *a, **k: host)
+    monkeypatch.setattr(native_bridge, "first_use_setup", lambda *_: ({}, None))
+    monkeypatch.setattr(client_module.time, "monotonic", lambda: now)
+    powershell = view == "powershell"
+    saved = view not in {"stdout", "oversize-stdout"}
+    oversized = view in {"oversize-saved", "oversize-stdout"}
+    long_continuation = view == "long-continuation"
+    if oversized:
+        launcher = "C:/proof/" + "\u79d1" * 190 + "/alphalattice.exe"
+        monkeypatch.setattr(cli_contract, "command_prefix", lambda **_: (launcher,))
+    sentence = "\u95ee" * 900 if long_continuation else "Positions for Monday."
+    if powershell:
+        sentence = (
+            "Positions for \u201cMonday\u201d from the person\u2019s \u201eopening\u201c notes.\n"
+            'Use "C:\\research\\" and keep the $100 limit in C:\\research\\'
+        )
+        echo = tmp_path / "echo.py"
+        echo.write_text("import json, sys\nprint(json.dumps(sys.argv[1:]))\n", encoding="utf-8")
+        monkeypatch.setattr(
+            cli_contract, "command_prefix", lambda **_: ("alphalattice-echo", echo.name)
+        )
+    monkeypatch.setenv("ALPHALATTICE_SHELL", "powershell" if powershell else "posix")
+    monkeypatch.chdir(tmp_path)
+    saved_path = tmp_path / "answer.json"
+    if not saved:
+        saved_path.write_text("an earlier answer", encoding="utf-8")
+    prefix = ["--workspace", str(tmp_path)]
+    argv = [
+        *prefix,
+        "first-use",
+        "prepare",
+        "--sentence",
+        sentence,
+        "--date",
+        "2026-10-12",
+        "--max-wait",
+        "1",
+        *(["--output", str(saved_path)] if saved else []),
+    ]
+    assert main(argv, serve=lambda _: pytest.fail("no serve")) == 3
+    output = capsys.readouterr().out
+    answer = json.loads(output)
+    assert next(iter(answer)) == "data", answer
+    asks = answer["data"]["first_use"]["ask_now"]
+    assert len(output.rstrip("\n").encode("utf-8")) <= client_module.BOUNDED_READ_BYTES
+    saved_body = json.loads(saved_path.read_text(encoding="utf-8")) if saved else {}
+    saved_first_use = saved_body.get("first_use", {})
+    if oversized:
+        assert asks == {
+            "_omitted": "collection",
+            "item_count": 3,
+            "full_answer": {"file": str(saved_path)} if saved else {"view": "full"},
+        }
+        data = answer["data"]
+        first = data["first_use"]
+        omissions = set(answer["omitted_sections"])
+        assert first["date"]["entry_session"] == "2026-10-12"
+        assert {"first_use.ask_now", "first_use.road"} <= omissions
+        if saved:
+            assert first["date"] == saved_first_use["date"]
+            assert saved_body.keys() - data.keys() <= omissions
+            assert {
+                f"first_use.{key}" for key in saved_first_use.keys() - first.keys()
+            } <= omissions
+            intact = saved_first_use["ask_now"]
+            assert all(next(iter(item)) == "relay" for item in intact)
+            assert len(json.dumps(intact).encode("utf-8")) > client_module.BOUNDED_READ_BYTES
+        return
+    assert asks and all(next(iter(item)) == "relay" for item in asks)
+    if saved:
+        assert asks == saved_first_use["ask_now"]
+    if long_continuation:
+        assert "next_command" not in answer
+        printed = saved_first_use["continuation"]
+    else:
+        printed = answer["next_command"]
+    if powershell:
+        script = tmp_path / "continue.ps1"
+        executable = sys.executable.replace("'", "''")
+        script.write_text(
+            f"Set-Alias alphalattice-echo '{executable}'\n{printed}\n", encoding="utf-8-sig"
+        )
+        ran = spawn.run(
+            ["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(script)],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            stdin=subprocess.DEVNULL,
+            timeout=30,
+            check=True,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        )
+        words = json.loads(ran.stdout)
+    else:
+        words = shlex.split(printed)
+    assert words[words.index("--sentence") + 1] == sentence
+    goal = host.goal
+    assert words[words.index("--goal") + 1] == goal
+    resumed = Path(words[words.index("--output") + 1])
+    assert resumed.parent == tmp_path and resumed != saved_path and not resumed.exists()
+
+    finishing = True
+    workspace = words[words.index("--workspace") :]
+    assert main(workspace, serve=lambda _: pytest.fail("no serve")) == 0
+    assert resumed.is_file() and admissions == [task_id] and set(reads) == {task_id}
+    assert host.goal == goal
 
 
 @pytest.mark.proves("local_application.first_use_offers_delegated_network")
@@ -3000,11 +3203,28 @@ def test_a_delegated_preparation_takes_each_evidence_step_the_host_offers_once(
     assert not (held / "models").exists()  # refused before the store is written
 
 
+@pytest.mark.parametrize(
+    "view",
+    [
+        "owner",
+        "stdout",
+        "saved",
+        "long-continuation",
+        "oversize-saved",
+        "oversize-stdout",
+        pytest.param(
+            "powershell",
+            marks=pytest.mark.skipif(sys.platform != "win32", reason="Needs Windows PowerShell"),
+        ),
+    ],
+)
 def test_a_first_use_answer_lays_out_the_whole_first_use_and_what_it_did_not_record(
-    tmp_path: Path, setup_done: dict[str, str], monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, setup_done: dict[str, str], monkeypatch: pytest.MonkeyPatch, capsys, view: str
 ) -> None:
-    """requirement (plan first): every answer echoes the date's sessions, names what this
-    session's setup lacks, carries each later step's command and names an unrecorded sentence."""
+    """The answer offers the next command, including after an admitted Task outlives its wait."""
+    if view != "owner":
+        _assert_first_use_continues_on_the_same_task(tmp_path, monkeypatch, capsys, view)
+        return
     monkeypatch.chdir(tmp_path)  # a project with no declaration for this session's host
     monkeypatch.delenv("CLAUDE_CODE_SESSION_ID", raising=False)
     monkeypatch.setenv("CODEX_THREAD_ID", "thread-1")
@@ -3073,6 +3293,7 @@ def test_a_first_use_opens_nothing_while_its_agent_setup_is_missing(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     launcher_case: tuple[str, str, str | None] | None,
+    native_host_services: None,
 ) -> None:
     """The installed command and runtime gate first use; native role availability gates work."""
     if launcher_case is not None:
@@ -3083,7 +3304,7 @@ def test_a_first_use_opens_nothing_while_its_agent_setup_is_missing(
     monkeypatch.setenv("CODEX_THREAD_ID", "off-path-first-use")
     codex = Path(os.environ["CODEX_HOME"])  # this test's own Codex, which trusts no project yet
     (tmp_path / ".git").mkdir()  # an untrusted project still opens first use
-    monkeypatch.setattr(retrieval_environment, "load", lambda: False)
+    monkeypatch.setattr(retrieval_environment, "available", lambda: False)
     host, bare, held = _FirstUseHost(tmp_path / "w"), tmp_path / "a", tmp_path / "b"
     bare.mkdir()
     venv = tmp_path / "venv"  # under `uv run`, whose own command no specialist's shell has
@@ -3118,7 +3339,7 @@ def test_a_first_use_opens_nothing_while_its_agent_setup_is_missing(
     for name in ("alphalattice", "alphalattice.cmd"):
         (held / name).write_text("", encoding="utf-8")
         (held / name).chmod(0o755)
-    monkeypatch.setattr(retrieval_environment, "load", lambda: True)
+    monkeypatch.setattr(retrieval_environment, "available", lambda: True)
     host.binding = native_bridge.binding_notice(
         "BOUND_IN_WORKSPACE", "native_bridge.project_declaration_missing"
     )
@@ -3178,11 +3399,10 @@ def _exercise_first_use_launcher(
             "-I",
             "-c",
             "release boot",
-            "alphalattice-1-py3-none-any.whl",
+            "alphalattice==1",
+            "https://github.com/xinglin-li/alphalattice/releases/download/v1/alphalattice-runtime-requirements.txt",
             "pin",
-            "alphalattice-runtime-requirements.txt",
-            "pin",
-            "alphalattice-runtime-overrides.txt",
+            "https://github.com/xinglin-li/alphalattice/releases/download/v1/alphalattice-runtime-overrides.txt",
             "pin",
         ]
     (project / ".codex/config.toml").write_text(
@@ -3211,7 +3431,7 @@ def _exercise_first_use_launcher(
     monkeypatch.setattr(project_layout, "launch_from_parents", lambda: None)
     monkeypatch.setattr(project_layout, "get_path", lambda _: str(info.parent))
     monkeypatch.setattr(
-        retrieval_environment, "load", lambda: reason != "RETRIEVAL_RUNTIME_MISSING"
+        retrieval_environment, "available", lambda: reason != "RETRIEVAL_RUNTIME_MISSING"
     )
     if reason == "LAUNCHER_UNREADABLE":
 

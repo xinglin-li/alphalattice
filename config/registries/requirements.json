@@ -392,6 +392,12 @@
       "lower_layer": "The replay sends SEC responses through the HTTP retry owner and reads the verified source cache across runtime opens.",
       "seconds": 5
     },
+    "alternative_evidence.sec_observation_refuses_foreign_authority": {
+      "description": "SEC acquisition refuses foreign requests, mismatched proof references and resources absent from the admitted observation before fetching a filing.",
+      "owner": "alphalattice.evidence.alternative_evidence",
+      "layer": "unit",
+      "seconds": 1
+    },
     "alternative_evidence.sec_preflight_leaves_room_for_commits": {
       "description": "A fitting SEC preflight shares the invocation's storage measure with its commits and does not charge the projected bytes as a write.",
       "owner": "alphalattice.evidence.alternative_evidence",
@@ -2072,11 +2078,54 @@
         "decided": "2026-11-18: over the medium admission seconds as on develop; its process cases fall 9 -> 8 and its seconds stay at or below 60"
       }
     },
+    "data_platform.a_completed_cycle_cannot_be_cancelled": {
+      "description": "A completed maintenance cycle refuses a cancellation.",
+      "owner": "alphalattice.control.data_platform",
+      "layer": "integration",
+      "lower_layer": "It reads a maintenance cycle that a real Host's data update Task cancelled or resumed over a qualified workspace, which no unit of one function holds.",
+      "seconds": 60,
+      "exception": {
+        "kinds": [
+          "over_budget"
+        ],
+        "why": "Its shared resumed seed runs a full data update Task after a cancel, measured at 15.5 s quiet and 24.3 s loaded beside a 7 s Host start.",
+        "decided": "2026-12-18: registered large and nightly_only with its two siblings, which restore the same seed."
+      }
+    },
     "data_platform.a_decision_rule_bounds_cases_and_listing_share_apart": {
       "description": "The data-decision rule caps its grouped case count and its share of distinct listings by separate bounds.",
       "owner": "alphalattice.control.data_platform",
       "layer": "unit",
       "seconds": 1
+    },
+    "data_platform.a_deferred_update_resumes_once_due_on_its_own_universe": {
+      "description": "If an update the provider deferred did not resume once due on the universe its own data stage moved, or another writer's bind did not change its binding, the Daily would publish on the wrong universe or never.",
+      "lower_layer": "It crosses the data update, the Host's dispatch and the research update on an installed book's real stores, which no unit of one function holds.",
+      "owner": "alphalattice.control.data_platform",
+      "layer": "integration",
+      "seconds": 900,
+      "exception": {
+        "kinds": [
+          "large",
+          "over_budget"
+        ],
+        "why": "An installed book's real road: activation, a provider deferral and the Host's dispatch on real stores; measured 107 to 216 s on the Windows workshop host.",
+        "decided": "2026-12-19: nightly-only at its existing 900 s Large guard, as its own-move siblings are; it read no declared evidence root, so its real_evidence marker went."
+      }
+    },
+    "data_platform.a_new_plan_after_a_cancel_reuses_its_listing_progress": {
+      "description": "A new data update plan after a cancelled cycle succeeds and fetches none of the listings the cancelled cycle already fetched.",
+      "owner": "alphalattice.control.data_platform",
+      "layer": "integration",
+      "lower_layer": "It reads a maintenance cycle that a real Host's data update Task cancelled or resumed over a qualified workspace, which no unit of one function holds.",
+      "seconds": 60,
+      "exception": {
+        "kinds": [
+          "over_budget"
+        ],
+        "why": "Its shared resumed seed runs a full data update Task after a cancel, measured at 15.5 s quiet and 24.3 s loaded beside a 7 s Host start.",
+        "decided": "2026-12-18: registered large and nightly_only with its two siblings, which restore the same seed."
+      }
     },
     "data_platform.a_research_updates_audit_stop_resumes_by_its_own_run": {
       "description": "If a research update stopped for a full-history audit after binding its own universe were not found, confirmed and resumed as the same Task, its Daily would never complete.",
@@ -2094,11 +2143,39 @@
         "decided": "2026-12-03: one journey on the real road, nightly-only beside its siblings, at 900 s; the offer-only unit holder it replaces is removed."
       }
     },
+    "data_platform.an_honoured_cancel_marks_its_cycle_at_the_safe_checkpoint": {
+      "description": "An honoured cancel ends its data update step cancelled and marks its maintenance cycle cancelled at the safe checkpoint, phase kept and no retry time.",
+      "owner": "alphalattice.control.data_platform",
+      "layer": "integration",
+      "lower_layer": "It reads a maintenance cycle that a real Host's data update Task cancelled or resumed over a qualified workspace, which no unit of one function holds.",
+      "seconds": 20
+    },
+    "data_platform.recording_a_cancellation_twice_adds_nothing": {
+      "description": "Recording the cancellation of an already cancelled maintenance cycle again returns that cycle unchanged.",
+      "owner": "alphalattice.control.data_platform",
+      "layer": "integration",
+      "lower_layer": "It reads a maintenance cycle that a real Host's data update Task cancelled or resumed over a qualified workspace, which no unit of one function holds.",
+      "seconds": 20
+    },
     "data_platform.session_authority_is_content_addressed": {
       "description": "The Host resolves one trading calendar: weekends are covered but are not sessions, and one range always seals the same axis while a narrower range seals another.",
       "owner": "alphalattice.control.data_platform",
       "layer": "integration",
       "seconds": 2
+    },
+    "data_platform.the_resumed_cycle_completes": {
+      "description": "The maintenance cycle a new plan resumes after a cancel ends complete.",
+      "owner": "alphalattice.control.data_platform",
+      "layer": "integration",
+      "lower_layer": "It reads a maintenance cycle that a real Host's data update Task cancelled or resumed over a qualified workspace, which no unit of one function holds.",
+      "seconds": 60,
+      "exception": {
+        "kinds": [
+          "over_budget"
+        ],
+        "why": "Its shared resumed seed runs a full data update Task after a cancel, measured at 15.5 s quiet and 24.3 s loaded beside a 7 s Host start.",
+        "decided": "2026-12-18: registered large and nightly_only with its two siblings, which restore the same seed."
+      }
     },
     "domain_contracts.a_declared_record_is_validated_once": {
       "description": "If a record declared validated were validated again from its dump, every snapshot would be validated twice; a changed or invalid value is still refused.",
@@ -2197,6 +2274,12 @@
       "layer": "integration",
       "seconds": 25,
       "lower_layer": "The check calls the installed identity owners and reads the actual checkout ledger against a pinned cutover capture."
+    },
+    "domain_contracts.kept_workers_fit_beside_the_held_bytes": {
+      "description": "If the room for kept workers ignored the Host tree's held bytes or its registered ceiling, a held Host plus its workers would reach the tree's budget.",
+      "owner": "alphalattice.capabilities.domain_contracts",
+      "layer": "unit",
+      "seconds": 1
     },
     "domain_contracts.offered_commands_start_with_the_persons_launch": {
       "description": "Every offered command starts with the person's own launch, their uvx line or the installed command, and names a set data root with --data-root.",
@@ -2340,6 +2423,12 @@
         "decided": "2026-12-15: the test manager admitted it as one Large nightly-only journey beside the Home read journey."
       }
     },
+    "evaluation.a_host_update_reprobes_a_stale_fact": {
+      "description": "A fact observed under an older host version is re-observed by its model-free probe and judged on that reading, and a fact no probe covers stays STALE by name.",
+      "owner": "devtools.evaluation",
+      "layer": "unit",
+      "seconds": 1
+    },
     "evaluation.a_native_real_use_owns_an_external_person_folder": {
       "description": "The native runner prepares the allocation-derived person folder outside any repository, keeps tool evidence in the run, confines both hosts' product roots and refuses a repository before export.",
       "owner": "devtools.evaluation",
@@ -2448,11 +2537,11 @@
       "lower_layer": "Its behaviour is pytest's own fixture scopes, a real Host's construction and the wrapped operation door the root conftest installs."
     },
     "evaluation.cited_precision_adjudicates_only_cited_text": {
-      "description": "The precision grader admits only cited finding text to a three-model panel and counts unsupported or overstated findings separately from proved answer-key errors.",
+      "description": "Precision counts findings covered by the answer key and names every uncovered finding without including it in the denominator.",
       "owner": "devtools.evaluation",
       "layer": "integration",
       "seconds": 5,
-      "lower_layer": "This proof drives Inspect's evaluator and log end to end, including the event loop's local socket pair even when every model is mocked."
+      "lower_layer": "This proof replays retained publication reads through the quality ledger and checks the rendered grade table."
     },
     "evaluation.codex_real_use_removes_only_its_own_sign_in": {
       "description": "A sign-in copy is removed only by the take that created it, in a Codex turn or a fresh run; a pre-existing copy survives a fileless, missing or refused take, and none lands on its source or the person's Codex.",
@@ -2471,6 +2560,12 @@
       "owner": "devtools.evaluation",
       "layer": "integration",
       "seconds": 5
+    },
+    "evaluation.daily_committee_grade_follows_the_setting": {
+      "description": "The Daily grader passes its committee check only on the answer the product gives for the person's setting: OFF offers and convenes none, UNANSWERED offers it, ON delivers its report.",
+      "owner": "devtools.evaluation",
+      "layer": "unit",
+      "seconds": 1
     },
     "evaluation.first_failed_native_phase_ends_the_run": {
       "description": "A controller run ends at its first native phase with a nonzero exit, NATIVE_FAILED, and a run whose phases all exit zero ends STOPPED_BY_HARNESS, with its owner and Host stopped either way.",
@@ -2682,6 +2777,67 @@
       "owner": "devtools.evaluation",
       "layer": "integration",
       "seconds": 10
+    },
+    "evaluation.step_fork_child_reaches_no_model_api": {
+      "description": "A fork's child carries no ANTHROPIC_ variable and none of a calling Claude Code session's, refuses when one is present, and starts with no MCP server or plugin.",
+      "owner": "devtools.evaluation",
+      "layer": "unit",
+      "seconds": 1
+    },
+    "evaluation.step_fork_entry_admits_only_the_configured_root": {
+      "description": "The workshop's step evaluator entry runs the public command on the configured fresh root alone and refuses any other root a caller names.",
+      "owner": "devtools.evaluation",
+      "layer": "unit",
+      "seconds": 1
+    },
+    "evaluation.step_fork_reads_a_step_and_refuses_its_hazards": {
+      "description": "A recorded lead step is read with its result, model and next action, and a step no fork reproduces faithfully, such as one with agents in flight or from a subagent transcript, is refused by name.",
+      "owner": "devtools.evaluation",
+      "layer": "unit",
+      "seconds": 1
+    },
+    "evaluation.step_fork_reaps_its_child_tree_before_cleanup": {
+      "description": "A step fork that reaches its deadline returns only after its whole process tree has exited, its session still named for cleanup.",
+      "owner": "devtools.evaluation",
+      "layer": "integration",
+      "lower_layer": "It needs a real child and grandchild running past their deadline, which no in-memory unit holds.",
+      "seconds": 20
+    },
+    "evaluation.step_fork_reports_each_arms_agreement": {
+      "description": "A step's forks are bounded per call, given the recorded or changed text by arm, and reported with each arm's actions, agreement, seconds and usage, their transcripts kept in the output.",
+      "owner": "devtools.evaluation",
+      "layer": "unit",
+      "seconds": 1
+    },
+    "evaluation.step_fork_runs_in_the_recorded_folder_unchanged": {
+      "description": "A fork runs in its step row's own folder inside a run or fresh root, held by a lock and proved unchanged after each fork, and only its own transcript is moved.",
+      "owner": "devtools.evaluation",
+      "layer": "unit",
+      "seconds": 1
+    },
+    "evaluation.text_loop_finds_friction_steps": {
+      "description": "A run's friction steps are failed results it later recovered from, keyed by the recovery's invocation and first new argument, one per refusal code first or named by request id.",
+      "owner": "devtools.evaluation",
+      "layer": "unit",
+      "seconds": 1
+    },
+    "evaluation.text_loop_forks_one_changed_text": {
+      "description": "A friction step's changed arm is given its recorded result with one proposed text replaced, and only text the product's source holds, named by file and line, is forked.",
+      "owner": "devtools.evaluation",
+      "layer": "unit",
+      "seconds": 1
+    },
+    "evaluation.text_loop_reads_each_arm_against_its_key": {
+      "description": "Each arm counts its first requests that hold the key, its verb and argument, over its readings, a text ending misses, a refused fork leaves the count, and a gain is two more matches.",
+      "owner": "devtools.evaluation",
+      "layer": "unit",
+      "seconds": 1
+    },
+    "evaluation.text_loop_stops_at_its_cost_cap": {
+      "description": "The loop reads each fork's own cost, unrounded, before the next and starts none once its forks have spent the cap or after a started fork without a cost, naming the arms it cut incomplete and reporting one fork's overshoot.",
+      "owner": "devtools.evaluation",
+      "layer": "unit",
+      "seconds": 1
     },
     "evaluation.the_path_explorer_follows_a_lost_connection": {
       "description": "If the path explorer resent a request whose connection was lost, cut work could run twice, and a served Host that died would read as a missing Task.",
@@ -3111,6 +3267,12 @@
       "layer": "integration",
       "seconds": 2
     },
+    "local_application.a_published_reviews_next_action_keeps_its_words": {
+      "description": "A published review that names its next action from the dated read carries that read's words with it, so the road's end says what to do now.",
+      "owner": "alphalattice.interface.local_application",
+      "layer": "unit",
+      "seconds": 1
+    },
     "local_application.a_read_of_a_running_task_offers_its_wait": {
       "description": "A pending write, or a read finding its Task still running, offers that Task's wait, beside no other wait.",
       "owner": "alphalattice.interface.local_application",
@@ -3119,6 +3281,12 @@
     },
     "local_application.a_recall_query_and_limit_are_bounded_before_a_model_runs": {
       "description": "If a recall's empty, over-long or out-of-range query or limit reached a model, the model would embed or rank an unbounded request before the Host named the error.",
+      "owner": "alphalattice.interface.local_application",
+      "layer": "unit",
+      "seconds": 1
+    },
+    "local_application.a_reflection_tool_takes_one_read_selector": {
+      "description": "The reflection tool is declared read-only and takes exactly one Goal, road or Task selector.",
       "owner": "alphalattice.interface.local_application",
       "layer": "unit",
       "seconds": 1
@@ -3188,6 +3356,20 @@
       "owner": "alphalattice.interface.local_application",
       "layer": "integration",
       "seconds": 5
+    },
+    "local_application.an_interrupted_task_recovers_once_its_one_command_returns": {
+      "description": "A second request for a Task whose command still runs waits for that command, so the Task has one execution and one scratch scope at a time; once an interrupted attempt returns, its recovery runs once to the end.",
+      "owner": "alphalattice.interface.local_application",
+      "layer": "integration",
+      "lower_layer": "The dispatcher's worker threads, its running set and a Task's scratch folder act together; the worker pool's process handles keep it out of a unit.",
+      "seconds": 10,
+      "exception": {
+        "kinds": [
+          "growth"
+        ],
+        "why": "The case needs the dispatcher's worker pool, which a unit test cannot reach under the layer contract, so it is one integration case with its own fixture command and status reads.",
+        "decided": "2026-12-20: this row's growth is admitted; the case stays its own integration function"
+      }
     },
     "local_application.an_invalid_data_root_is_refused_before_any_command": {
       "description": "A data root override naming no absolute folder is refused as a usage error before any command runs, never read as another root.",
@@ -3350,6 +3532,13 @@
       "seconds": 2,
       "lower_layer": "Dispatch words its refusal from the refusal registry file, which the unit layer refuses to read."
     },
+    "local_application.install_smoke_preserves_doctor_report": {
+      "description": "The install smoke reports the original doctor response when a required readiness field is absent.",
+      "owner": "alphalattice.interface.local_application",
+      "layer": "unit",
+      "seconds": 1,
+      "retired": "2026-12-19: the install smoke returns to the 0.2.15 candidate's form; the doctor-report change waits for 0.2.16 with its macOS proof"
+    },
     "local_application.installed_launcher_with_retrieval_needs_no_setup": {
       "description": "An installed launcher given the release's runtime requirements finds the retrieval runtime where it runs, so first use offers no setup and nothing is built.",
       "owner": "alphalattice.interface.local_application",
@@ -3400,6 +3589,13 @@
       "layer": "integration",
       "seconds": 1.313
     },
+    "local_application.offered_commands_parse_as_printed": {
+      "description": "Shell parsers accept complete commands and preserve named choices, nested fields and confirmation placeholders as single arguments.",
+      "owner": "alphalattice.interface.local_application",
+      "layer": "integration",
+      "seconds": 3,
+      "lower_layer": "The Windows case needs the real PowerShell parser in a subprocess to establish that the printed command parses."
+    },
     "local_application.one_command_prints_within_an_agents_inline_read": {
       "description": "If a command's progress lines and its answer together printed past what an agent host shows inline, the host would save the print to a file and the agent would spend a model call parsing each field out of it.",
       "owner": "alphalattice.interface.local_application",
@@ -3432,6 +3628,38 @@
       "owner": "alphalattice.interface.local_application",
       "layer": "integration",
       "seconds": 10
+    },
+    "local_application.pypi_publish_grants_identity_only_to_uploads": {
+      "description": "The public release workflow grants the PyPI OIDC permission only to its two ordered upload jobs, with verification and Windows rehearsal outside those grants.",
+      "owner": "alphalattice.interface.local_application",
+      "layer": "contract",
+      "seconds": 1
+    },
+    "local_application.pypi_publish_verifies_the_approved_release": {
+      "description": "PyPI publication refuses an unapproved repository, version, release commit or asset before upload, and index readback refuses a file with different bytes.",
+      "owner": "alphalattice.interface.local_application",
+      "layer": "unit",
+      "seconds": 1
+    },
+    "local_application.release_build_records_one_wheel": {
+      "description": "The release builder invokes a source-free uv wheel build once and records the one wheel with its assets.",
+      "owner": "alphalattice.interface.local_application",
+      "layer": "integration",
+      "seconds": 1,
+      "lower_layer": "The builder coordinates the destination directory, the uv process boundary and the release asset writer."
+    },
+    "local_application.release_install_checks_exact_package_versions": {
+      "description": "The Windows release install matches all locked versions after the active lock exclusions and refuses an obsolete exclusion.",
+      "owner": "alphalattice.interface.local_application",
+      "layer": "unit",
+      "seconds": 1
+    },
+    "local_application.release_install_uses_verified_wheel_assets": {
+      "description": "The packaging check validates Core Metadata and exact release assets against the embedded lock before starting a fresh Windows install.",
+      "owner": "alphalattice.interface.local_application",
+      "layer": "integration",
+      "seconds": 1,
+      "lower_layer": "The packaging check binds the wheel archive, release sidecars and lock inputs to the actual installer boundary."
     },
     "local_application.repo_link_first_use_passes_the_install_smoke": {
       "description": "If the install smoke's repo-link leg ran only on the public Verify, a change to the thin CLI or the smokes could ship a red offline first use that no private stage ran.",
@@ -3992,6 +4220,12 @@
       "layer": "integration",
       "seconds": 4.0
     },
+    "observation_runtime.question_digest_uses_bounded_facts": {
+      "description": "A digest accounts for one question within its read and response bounds and credits only evidenced work and advice.",
+      "owner": "alphalattice.control.observation_runtime",
+      "layer": "unit",
+      "seconds": 1
+    },
     "observation_runtime.records_refuse_what_they_must_never_hold": {
       "description": "If secrets, private cognition or unbacked decisions passed the recording policy, the Host's history would keep them durably or claim authority nobody gave.",
       "owner": "alphalattice.control.observation_runtime",
@@ -4153,6 +4387,13 @@
       "layer": "unit",
       "seconds": 1
     },
+    "pipeline.native_launchers_name_one_release": {
+      "description": "The plugin, its marketplace entry and Codex's project server start the project version from PyPI through the reviewed release boot, with that version's tag's two runtime files, and both READMEs name the same files.",
+      "owner": "devtools.pipeline",
+      "layer": "integration",
+      "seconds": 5,
+      "lower_layer": "The check reads the tracked manifests, the Codex configuration and both README files together."
+    },
     "pipeline.new_maintainer_commands_pin_their_write_roots": {
       "description": "The gate refuses a new maintainer command or hook that omits the shared write-root boundary.",
       "owner": "devtools.pipeline",
@@ -4248,6 +4489,13 @@
         "decided": "2026-11-15: the excess is shared build-once fixtures and tool stubs that remove child processes; every case kept"
       }
     },
+    "pipeline.release_modules_change_no_interpreter_state": {
+      "description": "Importing the release modules that graders and tests read (install_smoke, wheel_build) changes no sys.path and loads no setuptools; only the wheel build's own setuptools command puts the checkout on sys.path.",
+      "owner": "devtools.pipeline",
+      "layer": "integration",
+      "seconds": 5,
+      "lower_layer": "Only a fresh interpreter shows what an import adds to sys.path and sys.modules."
+    },
     "pipeline.result_cache_hits_only_on_unchanged_inputs": {
       "description": "A result-cache entry hits only while every file, listing, probe and variable value its group read is unchanged, and its declared key is the same.",
       "owner": "devtools.pipeline",
@@ -4314,6 +4562,12 @@
       "layer": "integration",
       "seconds": 5,
       "lower_layer": "The guard's main sequences its checks in one process over a tree, and no unit test of one check can show that all of them run to their ends."
+    },
+    "pipeline.the_cut_pins_the_checkout_to_its_release": {
+      "description": "The cut writes the plugin, its marketplace entry and Codex's project server from the cut wheel: its exact PyPI version and its tag's two runtime files by the sha256 of the wheel's own copies, keeping Codex's tool policy.",
+      "owner": "devtools.pipeline",
+      "layer": "unit",
+      "seconds": 1
     },
     "pipeline.the_hook_keeps_its_bytecode_outside_the_checkout": {
       "description": "If the hook obeyed a caller's ban on bytecode, every check would compile the product's modules again on every commit; if it wrote bytecode into the checkout, the tree would carry caches.",
@@ -4668,6 +4922,21 @@
       "seconds": 6,
       "lower_layer": "The mover is the real dispatcher's idle and foreground-idle hooks over the real Task registry and mutation gate; only a started Host has them together."
     },
+    "product_host.a_plan_answers_a_waiting_update_and_a_cancel_leaves_a_way_on": {
+      "description": "If a plan did not answer the update that waits, or a cancelled update stranded its workspace with no way on, the person could not finish or restart that Daily.",
+      "lower_layer": "It crosses the data update, the Host's dispatch and the research update on an installed book's real stores, which no unit of one function holds.",
+      "owner": "alphalattice.control.product_host",
+      "layer": "integration",
+      "seconds": 900,
+      "exception": {
+        "kinds": [
+          "large",
+          "over_budget"
+        ],
+        "why": "An installed book's real road: activation, a provider deferral and the Host's dispatch on real stores; measured 107 to 216 s on the Windows workshop host.",
+        "decided": "2026-12-19: nightly-only at its existing 900 s Large guard, as its own-move siblings are; it read no declared evidence root, so its real_evidence marker went."
+      }
+    },
     "product_host.a_preparation_reusing_local_data_shows_no_preliminary_view": {
       "description": "A preparation over the workspace's qualified local data loads no listings, so its preview answers that no preliminary view exists, naming its source mode, never a universe or market view it did not freeze.",
       "lower_layer": "The view reads the stage record a real preparation over a real workspace's bound local data writes, which no unit can compose.",
@@ -4808,6 +5077,13 @@
       "seconds": 1,
       "lower_layer": "It reads the scrub cycle's own thread priority in the trust table holder, whose cases run the real file facts."
     },
+    "product_host.an_update_review_publishes_only_through_its_road": {
+      "description": "If a date's review could publish outside its review road, an update run by hand and offered the bare review would publish it with no Analyst coverage and no committee; every offer of it names the road's start.",
+      "owner": "alphalattice.control.product_host",
+      "layer": "integration",
+      "seconds": 5,
+      "lower_layer": "It needs the Host's road ledger on a real log and the update's sealed readback together, which no unit holds."
+    },
     "product_host.analyst_reads_stand_for_the_workspace": {
       "description": "An Analyst-read answer to a question that said it stands covers a later review within its limits; past a limit it asks once, an older answer covers only its own review.",
       "owner": "alphalattice.control.product_host",
@@ -4939,6 +5215,13 @@
       "layer": "integration",
       "seconds": 20,
       "lower_layer": "The recorded revisions are a real workspace's readiness record, data revision and active Panel; only a real store shows a writer moving them."
+    },
+    "product_host.kept_workers_fit_the_host_tree": {
+      "description": "If a Task's kept workers started beyond the room the Host's tree leaves under its ceiling, a held Host plus its workers would end the tree at its budget.",
+      "owner": "alphalattice.control.product_host",
+      "layer": "integration",
+      "lower_layer": "The admission is the Host session's own composition, which the layer contract keeps out of unit tests.",
+      "seconds": 1
     },
     "product_host.multi_scene_down_settles_a_dead_storage_owner": {
       "description": "Multi-scene down settles a dead Storage owner's record and sends stop to the following scene.",
@@ -5079,6 +5362,21 @@
       "layer": "integration",
       "lower_layer": "It reads the Host composition's committee materials, which the unit layer contract keeps out of unit tests.",
       "seconds": 4
+    },
+    "product_host.the_daily_automation_resumes_a_deferral_then_plans_the_next_session": {
+      "description": "If the Host's daily automation did not resume a provider's deferral at its retry time, publish that session once its bars are final and plan the next session on that publication, the Daily would stall behind a deferral.",
+      "lower_layer": "It crosses the data update, the Host's dispatch and the research update on an installed book's real stores, which no unit of one function holds.",
+      "owner": "alphalattice.control.product_host",
+      "layer": "integration",
+      "seconds": 900,
+      "exception": {
+        "kinds": [
+          "large",
+          "over_budget"
+        ],
+        "why": "An installed book's real road: activation, a provider deferral and the Host's dispatch on real stores; measured 107 to 216 s on the Windows workshop host.",
+        "decided": "2026-12-19: nightly-only at its existing 900 s Large guard, as its own-move siblings are; it read no declared evidence root, so its real_evidence marker went."
+      }
     },
     "product_host.the_hosts_start_imports_no_adapter_module": {
       "description": "A fresh interpreter importing the Host's entry and its web session holds no module an adapter family's entry point names.",
@@ -5602,6 +5900,13 @@
       "seconds": 30,
       "lower_layer": "It times whole Panel-sized loops in pairs until the cost's margin is within 1%, in a serial run of its own, beyond a unit test's one second."
     },
+    "testing.a_large_row_takes_its_nodes_defaults_owner": {
+      "description": "Each collected node a Large size row matches is classified as collection would, so a row naming another owner than its node's defaults, or matching no collected test, is refused where written.",
+      "lower_layer": "The guard collects the committed tests with the suite's own conftests in a child pytest, which a unit fixture cannot stand in for.",
+      "owner": "devtools.testing",
+      "layer": "integration",
+      "seconds": 30
+    },
     "testing.a_merge_is_budgeted_against_the_tip_it_lands_on": {
       "description": "The commit hook measures a merge's test budget against the tip its committer names in ALPHALATTICE_TEST_BUDGET_BASE, so a merge onto a tip ahead of develop is not charged with the changes beneath it; unset, the base is develop.",
       "owner": "devtools.testing",
@@ -5736,6 +6041,13 @@
       "layer": "integration",
       "seconds": 1,
       "lower_layer": "The guard reads the registered key and axis owners from the checkout."
+    },
+    "testing.larger_set_tests_run_only_in_the_nightly": {
+      "description": "A test that builds a data set larger than the optimal development set is refused unless a nightly_only Large rule keeps each of its ids out of the merge stage.",
+      "lower_layer": "The guard reads the whole tests tree, its conftest scopes and the size registry as committed, which a unit fixture cannot stand in for.",
+      "owner": "devtools.testing",
+      "layer": "integration",
+      "seconds": 10
     },
     "testing.layer_contract": {
       "description": "Registered unit layers obey resource and own-phase time boundaries, while integration layers retain their declared database and file access.",

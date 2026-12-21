@@ -1,0 +1,13 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "alternative_evidence.acquisition_binding",
+   "predecessor": "blake3:4f3b8c0118a17b4ae90b259542ca81448f8d3c9563999a13253920b8144d3bdf",
+   "successor": "blake3:9efa82e2e8aaf050839f88369ee3840aaf596bc70ce1900a8fc1041c231dc81e",
+   "change": "Carry the composed SEC acquisition identity forward",
+   "reason": "The composed product preserves the development replay and the verified SEC evidence."
+  }
+ ]
+}

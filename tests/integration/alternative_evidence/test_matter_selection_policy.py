@@ -42,6 +42,7 @@ from alphalattice.evidence.alternative_evidence.runtime.policy import (
     REINSTALL_INTEGRATED_SELECTION,
     AdmittedEvidencePolicy,
 )
+from alphalattice.interface.local_application.cli_contract import join, shell
 from tests._support.identity_fixtures import fixture_digest
 from tests.alternative_evidence_desk.matter_selection_support import (
     _filings,
@@ -236,9 +237,16 @@ def test_a_workspace_under_a_retired_selection_is_refused_by_name(
         # The rebind as it is typed, its workspace filled in.
         rebind = preview["setup"]["authority"]["install"]
         assert rebind.endswith(
-            '--setup="--rebind-installed --matter-selection INTEGRATED_TOPIC_ROUTING --install"'
+            " evidence install "
+            + join(
+                [
+                    "--setup=--rebind-installed --matter-selection "
+                    "INTEGRATED_TOPIC_ROUTING --install"
+                ],
+                shell(),
+            )
         )
-        assert '--workspace "' in rebind and " evidence install --setup=" in rebind
+        assert "--workspace " in rebind
         assert preview["matter_selection"]["retired"] is True
         # Its one offered request reads the workspace where the rebind is set up; nothing is
         # prepared or run under the retired selection (f72430809, verified recovery routes).

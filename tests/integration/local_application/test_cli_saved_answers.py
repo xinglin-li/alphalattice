@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import argparse
+import io
 import json
 import shlex
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 from uuid import uuid4
 
@@ -24,9 +26,11 @@ from alphalattice.interface.local_application.cli_contract import (
     declaration_contracts,
     envelope,
     exit_problem,
+    join,
     named_read,
     outcome_of,
     request_problem,
+    shell,
     task_state,
 )
 from tests.portfolio_strategy_lab.cli_support import (
@@ -76,7 +80,9 @@ def test_a_request_a_listed_item_offers_is_followed(tmp_path: Path, fake_host, c
     templates = client._next_commands(answer, tmp_path, left=True)
     assert templates is not None
     assert templates["portfolio-draft"]["choose"] == ["candidate_id"]
-    assert templates["portfolio-draft"]["command"].endswith(" --candidate <candidate_id>")
+    assert templates["portfolio-draft"]["command"].endswith(
+        " " + join(["--candidate", "<candidate_id>"], shell())
+    )
     saved.write_text(json.dumps(answer), encoding="utf-8")
     ask = argparse.Namespace(from_response=saved, action="portfolio-draft", file=None)
     with pytest.raises(client.LocalResearchClientError, match="needs_choice:candidate_id"):
@@ -381,7 +387,28 @@ def test_a_retry_replaces_only_a_saved_refusal(
         assert cli.main(arguments, serve=lambda _: 99) == 1
         refused = json.loads(capsys.readouterr().out)
         assert refused["failure_code"] == "local_client.output_exists_choose_another_path"
+        assert refused["detail"].startswith("The output cannot replace this file;")  # as measured
+        assert refused["detail"].endswith("as given: it already names an unused output path.")
         assert saved.read_text("utf-8") == held and len(fake_host.sent) == 2
+    # A save with no command line to retry (cli._saved: a restore's or an unbind's answer) names
+    # no path, so it reads the family's words, not the next_commands sentence.
+    failure = cli._saved(SimpleNamespace(output=saved), {"status": "OK"})["local_failure"]
+    assert failure["failure_code"] == "local_client.output_exists_choose_another_path"
+    assert failure["detail"].endswith("Choose an unused writable path.")
+    # A retry that reads stdin lacks its input stream, so it reads the stdin words instead.
+    monkeypatch.setattr("sys.stdin", io.TextIOWrapper(io.BytesIO(b'{"operation": "TASKS"}')))
+    piped = [*arguments[:2], "request", "--file", "-", "--output", str(saved)]
+    assert cli.main(piped, serve=lambda _: 99) == 1
+    stdin = json.loads(capsys.readouterr().out)
+    assert stdin["failure_code"] == "local_client.output_exists_choose_another_path"
+    assert stdin["detail"].startswith("Input read from stdin cannot be sent again")
+    assert shlex.split(stdin["next_commands"][0])[-3:-1] == ["--file", "-"]
+    # A file named `request=-` is a disk file, not the input stream: the measured words.
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "request=-").write_text('{"operation": "TASKS"}', "utf-8")
+    named = [*arguments[:2], "request", "--file", "request=-", "--output", str(saved)]
+    assert cli.main(named, serve=lambda _: 99) == 1
+    assert json.loads(capsys.readouterr().out)["detail"].endswith("an unused output path.")
     retry = shlex.split(refused["next_commands"][0])[1:]
     assert "--data-root" not in retry
     assert cli.main(retry, serve=lambda _: 99) == 0
@@ -406,7 +433,7 @@ def test_an_accepted_bundle_heads_the_compact_answer_before_its_queued_task_deta
 ) -> None:
     """Accepted submission succeeds while its queued Task remains visible and followable."""
     task = str(uuid4())
-    fake_host.answer = {
+    accepted = {
         "status": "ACCEPTED",
         "answer_status": "ACCEPTED",
         "task_id": task,
@@ -416,10 +443,24 @@ def test_an_accepted_bundle_heads_the_compact_answer_before_its_queued_task_deta
         "next_requests": {"task": {"operation": "STATUS", "task_id": task}},
         "payload": "x" * 20_000,
     }
-    source = tmp_path / "answer.json"
+    bundle = (tmp_path / "bundle").resolve()
+    bundle.mkdir()
+
+    def reply(document: dict[str, Any]) -> dict[str, Any]:
+        if document["operation"] == "ROAD_PROPOSE":
+            assert document["bundle_directory"] == str(bundle)
+            return {
+                "status": "ROAD_PROPOSED",
+                "bound_folder": str(bundle),
+                "bundle_reference": "blake3:" + "b" * 64,
+            }
+        return accepted
+
+    fake_host.answer = reply
+    source = bundle / "answer.json"
     source.write_text("{}", "utf-8")
     saved = tmp_path / "saved.json"
-    options = ["--dir", str(tmp_path), "--file", str(source), "--output", str(saved)]
+    options = ["--dir", str(bundle), "--file", str(source), "--output", str(saved)]
     arguments = ["--workspace", str(tmp_path), "--view", view, "bundle", "submit", *options]
     assert cli.main(arguments, serve=lambda _: 99) == 0
     stdout = capsys.readouterr().out
@@ -442,11 +483,11 @@ def test_an_accepted_bundle_heads_the_compact_answer_before_its_queued_task_deta
     shown_task = task[:12] if view == "compact" else task
     assert answer["task_id"] == shown_task and answer["outcome"] == "OK"
     assert answer["data"]["task_lifecycle"] == "QUEUED"
-    assert answer["data"]["receipt"] == fake_host.answer["receipt"]
+    assert answer["data"]["receipt"] == accepted["receipt"]
     assert answer["next_requests"]["task"] == {"operation": "STATUS", "task_id": shown_task}
     assert list(answer)[-1] == "data"
     assert f'"output_file": {json.dumps(str(saved.resolve()))}' in stdout[:9000]
-    assert json.loads(saved.read_text("utf-8")) == fake_host.answer
+    assert json.loads(saved.read_text("utf-8")) == accepted
     # A committee answer's step leads its data where the owner keeps it, in each view, and a
     # waiting member's reply, or its wait whose cap came first, prints its bounded wait from
     # the cursor past the messages it returned (3, not the request's 0).
@@ -827,6 +868,23 @@ def test_every_read_reads_its_whole_selection_again_from_its_answer() -> None:
     for operation in sorted(table["reads"]):
         fields = table["fields"][operation]
         allowed = frozenset(fields["allowed"])
+        if operation == "REFLECTION_READ":
+            for (selector,) in table["alternatives"][operation]:
+                request = {"operation": operation, selector: str(uuid4())}
+                body = {"status": "REFLECTION_READ", "goal_id": str(uuid4())}
+                saved = named_read(request, body)
+                assert client.continued(operation, saved, {}, allowed) == request
+                with pytest.raises(
+                    client.LocalResearchClientError, match="bound_reference_override"
+                ):
+                    client.continued(operation, saved, {selector: str(uuid4())}, allowed)
+            bare = named_read({"operation": operation}, {"status": "REFLECTION_READ"})
+            with pytest.raises(
+                client.LocalResearchClientError, match=r"observation\.question_scope_invalid"
+            ):
+                client.continued(operation, bare, {}, allowed)
+            defaults_checked += 1
+            continue
         targets = {name: str(uuid4()) for name in ("task_id", "goal_id") if name in allowed}
         named = {
             name: (str(uuid4()) if name.endswith("_id") else "a" * 64)

@@ -286,7 +286,9 @@ KERNELS = (*session_observation_factor_specs(), *session_liquidity_factor_specs(
 
 
 @pytest.mark.parametrize("spec", KERNELS, ids=lambda spec: spec.factor_id)
-def test_a_reviewed_per_listing_kernel_gives_a_listing_alone_its_full_frame_bytes(spec):
+def test_a_reviewed_per_listing_kernel_gives_a_listing_alone_its_full_frame_bytes(
+    spec, monkeypatch
+):
     """The reviewed set is every kernel the capture computes, and each one computes a listing
     subset exactly as within the whole frame; a new kernel fails here until reviewed."""
     reviewed = {
@@ -318,6 +320,26 @@ def test_a_reviewed_per_listing_kernel_gives_a_listing_alone_its_full_frame_byte
     compute = default_extension_kernel_registry().compute
     whole, mask = compute(frame, spec), (frame["listing_id"] == "B").to_numpy()
     assert compute(frame[mask], spec).to_numpy().tobytes() == whole[mask].to_numpy().tobytes()
+    # A Daily with all but its last session restored frames an owned recipe's declared history
+    # and new session only, and a recipe without finite reuse the whole window.
+    from alphalattice.control.product_host.composition import strategy_score_inputs as owner
+
+    framed, append = [], owner.append_session_observation_values
+    monkeypatch.setattr(
+        owner,
+        "append_session_observation_values",
+        lambda source, *a, **k: framed.append(len(source)) or append(source, *a, **k),
+    )
+    values = whole.to_numpy(dtype=np.float64)
+    lanes = owner._extension_columns(
+        {name: frame[name].to_numpy() for name in frame.columns[2:]}, (spec,),
+        tuple(frame["session_date"].iloc[::3]), names, training=False, training_columns={},
+        restored={"formula::" + spec.factor_id: values[: (days - 1) * 3].reshape(days - 1, 3)},
+        rebuilt=[],
+    )  # fmt: skip
+    assert lanes[spec.factor_id].tobytes() == values.tobytes()
+    owned = spec in session_observation_factor_specs()
+    assert framed == [(spec.minimum_observations if owned else days) * 3]
 
 
 WIDE = (

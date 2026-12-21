@@ -46,6 +46,7 @@ from alphalattice.control.product_host.composition.roads import (
     FILING,
     WAITING,
     RoadSpec,
+    RoadState,
     RoadStep,
     RoadWalk,
     folder_answer,
@@ -445,7 +446,8 @@ def _combined(
     for parent, part_folders in partitions.items():
         held = owner.agent_bundle(parent)
         if held is None or held.analyst_parts != tuple(
-            bundle_directory_key(str(folder)) for folder in part_folders
+            part.bundle_directory
+            for part, _reference in (checked[folder] for folder in part_folders)
         ):
             return None, refused(invalid)
         references, findings, notes = [], [], []
@@ -628,10 +630,22 @@ def _published(walk: RoadWalk, folder: str, receipts: list[dict[str, Any]]) -> d
     }
 
 
-def _ended_folder_refusal(
-    host: Any, folder: str, refs: Mapping[str, Any], caller: OperationCaller
+def _folder_refusal(
+    host: Any,
+    folder: str,
+    state: RoadState | None,
+    bundle: AgentBundleRecord | None,
+    caller: OperationCaller,
 ) -> dict[str, Any] | None:
-    """An ended review still reads from its published CRO folder while its binding holds."""
+    """Offer the holding road before filing a standalone bundle or reading an ended road."""
+    update = state.inputs.get("update_task_id") if state is not None else None
+    if state is None and bundle is not None and bundle.role in {"ANALYST", "CRO"}:
+        update = bundle.submission.get("update_task_id")
+    if update and (holder := host.roads.ledger.outside_update_holder(str(update))) is not None:
+        return {**refused("road.update_held"), "next_requests": {"review": holder.run_request()}}
+    if state is None:
+        return None
+    refs = state.ended_refs or {}
     publication = refs.get("publication")
     if not publication:
         return None
@@ -646,7 +660,6 @@ def _ended_folder_refusal(
         for receipt in refs.get("receipts", ())
         if receipt.get("bundle_directory")
     )
-    bundle = EvidenceReviewBundles(host.review).agent_bundle(folder)
     if (bundle is None and not published) or (bundle is not None and bundle.role != "CRO"):
         return None  # an Analyst or collection can still read the end
     book = publication["subject"] if bundle is None else bundle_book(bundle.submission)
@@ -918,9 +931,13 @@ def _date_read(
     finally:
         CARRIED_LISTINGS.reset(token)
     marked = {"date_again": True} if again else {}
-    review = (final.get("next_requests") or {}).get("review")
-    if final.get("next_action") != "READ_EVIDENCE" or not isinstance(review, dict):
+    if final.get("next_action") != "READ_EVIDENCE":
         return {**final, **marked}
+    # The date's Evidence and CRO read, as its readback offers it; its `review` is this road's
+    # own start (`review_requests`), never a request its walk sends.
+    review = walk.chain.offered(found.readback, "evidence_state")
+    if review is None:
+        return walk.chain.stop("book_readback", found.readback)
     try:
         evidence = walk.chain.send("evidence", review)
         read = review_read(
@@ -1067,7 +1084,14 @@ def _refs(final: Mapping[str, Any]) -> dict[str, Any]:
         refs["analyst_bundles"] = [
             {
                 key: bundle[key]
-                for key in ("unit", "bundle_directory", "answer_file", "analyst_parent", "date")
+                for key in (
+                    "unit",
+                    "bundle_directory",
+                    "bundle_reference",
+                    "answer_file",
+                    "analyst_parent",
+                    "date",
+                )
                 if key in bundle
             }
             for bundle in bundles
@@ -1250,12 +1274,13 @@ EVIDENCE_REVIEW = RoadSpec(
     walk=_chain,
     refs=_refs,
     asked=_asked,
-    ended_folder_refusal=_ended_folder_refusal,
+    folder_refusal=_folder_refusal,
     accepted_answer=_accepted_answer,
     late={"cro_directory": "analyses", "evidence_install": "evidence"},
     folders=("bundle_directory", "cro_directory"),
     # New briefs take the update. Saved version-3 briefs could still be waiting for its handoff.
     handed={"update_task_id": ("book_task_id", "briefs", "date")},
+    shared_selector="update_task_id",
     selectors=(
         "strategy_package_id",
         "update_task_id",

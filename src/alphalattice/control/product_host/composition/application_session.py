@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import faulthandler
+import logging
 import platform
 import sys
 from collections.abc import Callable, Iterator
@@ -21,6 +22,7 @@ from alphalattice.capabilities.domain_contracts.identity import canonical_hash
 from alphalattice.capabilities.domain_contracts.project_layout import installation
 from alphalattice.capabilities.domain_contracts.source_identity import release_parsed_trees
 from alphalattice.control.observation_runtime.telemetry.process_metrics import (
+    ProcessCapacityError,
     busy_logical_processors,
     resident_memory_pressure,
     worker_processes,
@@ -110,6 +112,9 @@ _DAILY_ADVANCEMENT = "portfolio_public_watermark_advancement"
 """The Daily's Task, whose data stage builds the new sessions' Features in the Task's worker,
 and to whose lease a running Task gives way (`TaskCpuLeases`)."""
 
+_MODEL_TRAINING = "model_training_input_preparation"
+"""The Task that warms the strategy's training workers at its resource entry."""
+
 
 def lease_rank(task: TaskRecord) -> LeaseRank:
     """The Daily's Task is `daily` in the Host's lease, so a running Task gives way to it."""
@@ -119,13 +124,48 @@ def lease_rank(task: TaskRecord) -> LeaseRank:
 _TASK_READER_POLICY = Lock()
 
 
+_LOG = logging.getLogger(__name__)
+
+
+_KEPT_WIDTHS: dict[object, int | str] = {}
+"""Each running Task's kept-worker width, taken at its grant from the reading the grant decides
+on (`TASK_LEASES.lease`'s reserve), or why the Host's tree could not be read then: its lease
+reserves it and its workers start within it, so the ledger and the workers count one figure."""
+
+
+def _width_beside(tree: tuple[int, int] | str | None, capacity: int) -> int | str:
+    """How many of `capacity` kept workers the Host's tree has room for beside what this
+    reading of the one meter holds (`spawn.kept_worker_room`), all of them while no budget is
+    configured; else why the tree could not be read whole."""
+    if isinstance(tree, str):
+        return tree
+    return capacity if tree is None else min(capacity, spawn.kept_worker_room(tree[0]))
+
+
 def _admit_kept_workers(minimum: int = 2) -> KeptWorkerAdmission | None:
-    if current_resource_lease() is None:
+    lease = current_resource_lease()
+    if lease is None:
         return None
     capacity = worker_processes(cpu_width(), inline_if_full=minimum == 1)
     if capacity == 0:
         return None
-    width = worker_width(capacity)
+    granted = _KEPT_WIDTHS.get(lease.holder)
+    tree = _host_tree()  # read again now: the grant's room may have gone since
+    if isinstance(granted, int) and isinstance(tree, tuple):
+        # Its own kept workers already count within the width it was granted.
+        tree = (max(0, tree[0] - granted * spawn.kept_worker_bytes()), tree[1])
+    fresh = _width_beside(tree, capacity)
+    admitted = fresh if granted is None else granted
+    for figure in (admitted, fresh):
+        if isinstance(figure, str):
+            _LOG.warning("spawn.kept_workers_unread: %s", figure)
+            raise ProcessCapacityError("spawn.kept_workers_unread")
+    assert isinstance(admitted, int) and isinstance(fresh, int)
+    fit = min(capacity, admitted, fresh)
+    width = worker_width(fit) if fit else 0  # worker_width reads 0 as no request
+    if width < minimum <= worker_width(capacity):  # the cores admit them; the tree's room does not
+        _LOG.warning("spawn.kept_workers_unfittable: admitted=%s minimum=%s", admitted, minimum)
+        raise ProcessCapacityError("spawn.kept_workers_unfittable")
     return KeptWorkerAdmission(width, child_calls) if width >= minimum else None
 
 
@@ -151,15 +191,14 @@ def _apply_task_reader_policy() -> int:
         return threads
 
 
-_JOINING_STUDY_BYTES = 2 * 1024**3
-"""What a study starting beside a running one adds to the Host's tree, at most: at 518 listings
-on pc1 the tree held 6.9-7.1 GB of private bytes when the Alpha study would join the Risk study,
-and the pair peaked at 8.1-8.3 GB (1.2-1.4 GB more), the studies in series at 7.6 GB."""
-
-TREE_RESERVATIONS = {RESEARCH_EXPERIMENT_TASK_KIND: _JOINING_STUDY_BYTES}
-"""What a Task of each kind reserves of the Host tree's budget while it runs, where its growth
-was measured (`TASK_LEASES.bind_tree_budget`); another kind reserves none, and what it holds
-counts as the meter reads it."""
+def tree_reservation(task_kind: str, admitted: int | str) -> int:
+    """What a Task of this kind reserves of the Host tree's budget while it runs
+    (`TASK_LEASES.bind_tree_budget`): a research experiment its admitted kept workers at one
+    worker's registered bytes, none when its tree could not be read (its workers then refuse
+    by that reason); another kind reserves none, and what it holds counts as the meter reads it."""
+    if task_kind != RESEARCH_EXPERIMENT_TASK_KIND or isinstance(admitted, str):
+        return 0
+    return admitted * spawn.kept_worker_bytes()
 
 
 def _host_tree() -> tuple[int, int] | str | None:
@@ -175,6 +214,8 @@ def _host_tree() -> tuple[int, int] | str | None:
     reading = memory_reading()
     if reading is None:
         return f"the Host's tree could not be read against its {budget} bytes"
+    if reading["unread"]:  # its sum omits what those live processes hold
+        return f"the Host's tree read is incomplete: {len(reading['unread'])} processes unread"
     return reading["private_bytes"], budget
 
 
@@ -188,14 +229,17 @@ def _reserve_refusal() -> str | None:
 def _memory_refusal() -> str | None:
     """Why memory admits the Daily's Task beside the ones running, or None: available memory
     must stay above the OS reserve, and the Host's tree must keep room within its budget for
-    what a study beside the running ones adds (`_JOINING_STUDY_BYTES`)."""
+    what a study beside the running ones adds: the kept workers this one reading has room for
+    (`_width_beside`)."""
     if (refused := _reserve_refusal()) is not None:
         return refused
     tree = _host_tree()
     if tree is None or isinstance(tree, str):
         return tree
     held, budget = tree
-    if held + _JOINING_STUDY_BYTES > budget:
+    study = _width_beside(tree, worker_processes(cpu_width()))
+    assert isinstance(study, int)  # a readable tree
+    if held + study * spawn.kept_worker_bytes() > budget:
         return f"the Host's tree holds {held} of its {budget} bytes"
     return None
 
@@ -510,6 +554,15 @@ class WorkspaceApplicationSession:
 
         if shares:
             cores = workers = machine.processors
+        # Taken at the grant, before any worker starts: what the lease reserves and the
+        # workers use, from the reading the grant decides on and the cores it grants.
+        kept = task.task_kind in (RESEARCH_EXPERIMENT_TASK_KIND, _MODEL_TRAINING)
+        granted_width: list[int | str] = [0]
+
+        def reserve(tree: tuple[int, int] | str | None, granted_cores: int) -> int:
+            granted_width[0] = _width_beside(tree, worker_processes(granted_cores))
+            return tree_reservation(task.task_kind, granted_width[0])
+
         with (
             ExitStack() as after_release,
             own_task_scratch(self.workspace, task.task_id, self.scratch_epoch),
@@ -522,7 +575,8 @@ class WorkspaceApplicationSession:
                 live_workers=bool(processor_ids) and not shares,
                 policy=(budget, machine),
                 rank=lease_rank(task),
-                reserve=TREE_RESERVATIONS.get(task.task_kind, 0),
+                # The Daily's Task keeps its own memory admission (`_memory_refusal`).
+                reserve=reserve if lease_rank(task) != "daily" else 0,
             ) as beside,
             ExitStack() as after_task_resources,
             below_normal_thread() if shares or beside else nullcontext(False) as lowered,
@@ -531,6 +585,10 @@ class WorkspaceApplicationSession:
                 parallel_width=live_width if preparation else None,
             ),
         ):
+            admitted = granted_width[0]
+            if kept:
+                _KEPT_WIDTHS[task.task_id] = admitted
+                after_release.callback(_KEPT_WIDTHS.pop, task.task_id, None)
             # The Task's Market reads hold under the identity they were admitted with; its
             # release names that identity, since the lease may end before the release runs.
             reader = market_projection_owner()
@@ -580,10 +638,11 @@ class WorkspaceApplicationSession:
             start_log_reader()
             # Preparation starts workers after claim so their imports overlap source reads.
             # The Daily starts its own worker there and adds its other workers as needed.
-            training = task.task_kind == "model_training_input_preparation"
+            training = task.task_kind == _MODEL_TRAINING
             if training:
-                admission = _admit_kept_workers()
-                warm = admission.width if admission is not None else 0
+                # A tree with no room warms none; the Task's own admission refuses by name.
+                fit = admitted if isinstance(admitted, int) and admitted >= 2 else 0
+                warm = worker_width(fit) if fit else 0
             elif task.task_kind == "workspace_preparation":
                 warm = worker_processes(cores)
             else:

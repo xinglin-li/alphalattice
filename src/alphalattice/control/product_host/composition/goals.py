@@ -40,6 +40,7 @@ from alphalattice.control.product_host.composition.first_use_road import (
     daily_road,
     first_use_command,
     first_use_update_road,
+    record_first_use,
     undated,
 )
 from alphalattice.control.product_host.composition.goal_check import (
@@ -72,6 +73,7 @@ from alphalattice.interface.local_application.cli_contract import (
     REQUEST_PROVENANCE,
     RequestProvenance,
     join,
+    reflection_offer,
     refusal_words,
     shell,
     worded,
@@ -500,14 +502,32 @@ class GoalReferenceReadScope:
         request: PortfolioResearchOperationRequest,
         reader: Callable[[PortfolioResearchOperationRequest, str], dict[str, Any]],
         caller: str,
+        head: Mapping[str, Any] | None = None,
     ) -> dict[str, Any]:
-        """One owner read, answered once per request for the same exact document."""
+        """One owner read, answered once per request for the same exact document.
+
+        A read for a goal, by the identity of its head this request already holds, is sent as
+        that goal's, never as the goal the caller's request names or its Session holds: an open
+        goal counts it, and a closed goal's read names no goal and no Session, so it neither
+        refuses nor records under any.
+        """
         key = canonical_hash(dict(document))
         cached = self._responses.get(key)
         if cached is not None:
             self.owner_read_cache_hits += 1
             return cached
-        body = reader(request, caller)
+        sent = REQUEST_PROVENANCE.get()
+        token = REQUEST_PROVENANCE.set(
+            sent
+            if head is None or sent is None
+            else replace(sent, goal_id=head["goal_id"])
+            if head["state"] == "OPEN"
+            else replace(sent, goal_id=None, session=None)
+        )
+        try:
+            body = reader(request, caller)
+        finally:
+            REQUEST_PROVENANCE.reset(token)
         self._responses[key] = body
         self.owner_read_count += 1
         return body
@@ -573,25 +593,45 @@ class GoalApplication:
 
     # ------------------------------------------------------------------ attribution
 
-    def attributed_goal(self, provenance: RequestProvenance | Goal | None) -> Goal | None:
-        """The current Goal snapshot or the request's attributed Goal; neither grants authority.
+    def attributed_goal(
+        self,
+        provenance: RequestProvenance | Goal | None,
+        *,
+        request: PortfolioResearchOperationRequest | None = None,
+    ) -> Goal | None:
+        """Read the attributed Goal, or the completed first use for its Daily question.
 
-        A named goal that is absent or closed is refused by name, so no work is recorded
-        under a goal it cannot count toward (OP13).
+        The completed Goal supplies only the question's scope. The relay must still be
+        admitted against the question it issued before the workspace setting can change.
         """
         if isinstance(provenance, Goal):
             return provenance
         if provenance is None:
             return None
+        confirmation = request.person_confirmation if request is not None else None
+        daily = (
+            request is not None
+            and request.operation == "COMMITTEE_DAILY_SET"
+            and confirmation is not None
+            and confirmation.question_code == CODED_ONLY["COMMITTEE_DAILY_SET"]
+        )
         if provenance.goal_id is not None:
             head = self.store.head(UUID(str(provenance.goal_id)))
             if head is None:
                 raise ValueError("goal.not_found")
-            if head.state != "OPEN":
+            if head.state != "OPEN" and not (
+                head.state == "COMPLETE" and head.declaration.kind == "FIRST_USE" and daily
+            ):
                 raise ValueError("goal.closed_open_a_follow_up")
             return head
         session = self._session(provenance)
-        return None if session is None else self.store.bound(session)
+        if session is None:
+            return None
+        if daily and confirmation is not None:
+            completed = self._completed_daily_goal(confirmation.question_id, session.session_id)
+            if completed is not None:
+                return completed
+        return self.store.bound(session)
 
     def first_use(self) -> Goal | None:
         """The workspace's one first-use goal, if opened; its sentence and date reuse it."""
@@ -1091,15 +1131,25 @@ class GoalApplication:
         if confirmation is None or caller == "HUMAN":
             return None
         session = self._session(provenance)
-        held = None if session is None else self.store.bound(session)
-        if goal is None or held is None or held.goal_id != goal.goal_id:
+        if session is None:
             raise ValueError("person_confirmation.session_required")
+        workspace_daily = (
+            request.operation == "COMMITTEE_DAILY_SET"
+            and confirmation.question_code == CODED_ONLY["COMMITTEE_DAILY_SET"]
+            and (
+                goal is None or (goal.state == "COMPLETE" and goal.declaration.kind == "FIRST_USE")
+            )
+        )
+        if not workspace_daily:
+            held = self.store.bound(session)
+            if goal is None or held is None or held.goal_id != goal.goal_id:
+                raise ValueError("person_confirmation.session_required")
         decision = relayed_decision(
             {field.name: getattr(request, field.name) for field in fields(request)}, confirmation
         )
-        assert session is not None
         road_binding: dict[str, object] = {}
         if confirmation.question_code == ANALYST_READS_QUESTION:
+            assert goal is not None
             parts = (ANALYST_READS_QUESTION, str(goal.goal_id), session.session_id)
 
             def fits(question: Mapping[str, Any]) -> bool:
@@ -1167,14 +1217,15 @@ class GoalApplication:
             ANALYST_READS_QUESTION
         ):
             code, held_by = confirmation.question_code, session.session_id
-            claim = self._issued_question(
-                confirmation,
-                frozenset(
+            if goal is not None and goal.state == "COMPLETE":
+                keys = frozenset({question_key(code, str(goal.goal_id), held_by)})
+            elif goal is not None:
+                keys = frozenset(
                     question_key(code, asked_for, held_by) for asked_for in (str(goal.goal_id), "")
                 )
-                | self._completed_goal_key(confirmation.question_id, code, held_by),
-                decision,
-            )
+            else:
+                keys = frozenset({question_key(code, "", held_by)})
+            claim = self._issued_question(confirmation, keys, decision)
             road_binding = {"question_id": claim.question_id}
         if confirmation.nonce is not None:
             earlier = self.store.relay_nonce(confirmation.nonce)
@@ -1208,26 +1259,43 @@ class GoalApplication:
             raise ValueError(f"person_confirmation.already_used:{used['nonce']}")
         return {**record, "key": key, **road_binding}
 
-    def _completed_goal_key(
-        self, question_id: str | None, code: str, session: str
-    ) -> frozenset[str]:
-        """The key the first use's daily committee question was issued under in this session,
+    def ask_daily(self, question: Mapping[str, object], session: str) -> str:
+        """Offer the unanswered first-use question or issue the workspace's next Daily question."""
+        code = CODED_ONLY["COMMITTEE_DAILY_SET"]
+        decisions = self.store.decisions
+        first = self.first_use()
+        if first is not None and first.state in {"OPEN", "COMPLETE"}:
+            pending = decisions.pending_question(
+                question_key(code, str(first.goal_id), session), "GOAL_OPEN"
+            )
+            if pending is not None:
+                return pending[0]
+        asked = decisions.ask_again(
+            "COMMITTEE_DAILY_ASK", question, key=question_key(code, "", session)
+        )
+        return str(asked.id)
+
+    def _completed_daily_goal(self, question_id: str | None, session: str) -> Goal | None:
+        """The Goal that issued this session's Daily committee question,
         once that first use has completed: the person's answer, given after its report, sets
         the workspace's own setting, never the closed goal, once. No other question outlives
         its goal; an abandoned first use's stays withdrawn, and another session's or
         workspace's is not this relay's."""
-        if code != CODED_ONLY["COMMITTEE_DAILY_SET"] or question_id is None:
-            return frozenset()
+        if question_id is None:
+            return None
         issued = self.store.decisions.issued_key(question_id)
         try:
             kind, asked_code, goal_id, asked_session = json.loads(issued or "[]")
             head = self.store.head(UUID(goal_id))
         except (TypeError, ValueError):  # unissued, or issued outside a goal or on a road
-            return frozenset()
-        if (kind, asked_code, asked_session) != ("question", code, session) or head is None:
-            return frozenset()
-        first_use = head.declaration.kind == "FIRST_USE" and head.state == "COMPLETE"
-        return frozenset({str(issued)}) if first_use else frozenset()
+            return None
+        if (kind, asked_code, asked_session) != (
+            "question",
+            CODED_ONLY["COMMITTEE_DAILY_SET"],
+            session,
+        ) or head is None:
+            return None
+        return head if head.declaration.kind == "FIRST_USE" and head.state == "COMPLETE" else None
 
     @staticmethod
     def _issued_question(
@@ -2034,6 +2102,10 @@ class GoalApplication:
                     "claim": "Nothing was sealed. Each item names what the record lacks; the "
                     "Host does not judge whether the summary is true.",
                 }
+            if goal.declaration.kind == "FIRST_USE":
+                # Before the seal, which every reader of the record checks: a later session on
+                # either host serves this workspace, never one it names anew.
+                record_first_use(self.workspace)
             completion = GoalCompletion(
                 checked_at=self.clock(),
                 sessions=tuple(GoalSession.model_validate(s) for s in record["sessions"]),
@@ -2063,6 +2135,13 @@ class GoalApplication:
                 body = self.readback(sealed, caller, scope=scope, verified=checked, head=sealed)
                 result["report"] = self.export(sealed, body, caller, scope=scope)
                 result["closure_message_id"] = "goal.closure.complete"
+                # A delivery the export could not read is the answer's, not only its report's.
+                if unavailable := [
+                    gap
+                    for gap in result["report"]["delivery_gaps"]
+                    if gap["status"] == "DELIVERY_UNAVAILABLE"
+                ]:
+                    result["deliveries_unavailable"] = unavailable
             except Exception as error:
                 result["closure_message_id"] = "goal.closure.report_unavailable"
                 result["report_error"] = {
@@ -2444,7 +2523,7 @@ class GoalApplication:
             "export": {"operation": "GOAL_EXPORT", "goal_hash": goal.goal_hash},
         }
         if goal.state != "OPEN":
-            return base
+            return {**base, **reflection_offer("goal_id", identity["goal_id"])}
         base["take"] = {"operation": "GOAL_TAKE", **identity}
         # First use keeps the person's sentence and offers submission from its verified read.
         if goal.declaration.kind == "FIRST_USE":
@@ -2751,6 +2830,9 @@ class GoalApplication:
         from alphalattice.interface.local_application.experiment_report import render_goal
 
         scope = scope or GoalReferenceReadScope()
+        # The goal's head as the readback holds it, once per export: the head completion just
+        # sealed, or the one a saved revision's readback resolved, whatever revision is exported.
+        head = body["head"]
         deliveries = []
         seals: set[str] = set()
         delivery_gaps = []
@@ -2810,11 +2892,25 @@ class GoalApplication:
                     request=delivery_request,
                     reader=self.read,
                     caller=caller,
+                    head=head,
                 )
-                if seal := exported.get("export_hash"):
-                    if seal in seals:
-                        continue
-                    seals.add(seal)
+                seal = exported.get("export_hash")
+                if not seal:  # unsealed is no delivery: its owner's refusal and way on
+                    delivery_gaps.append(
+                        {
+                            "status": "DELIVERY_UNAVAILABLE",
+                            "delivery": delivery,
+                            **{
+                                key: exported[key]
+                                for key in ("failure_code", "next_action", "next_requests")
+                                if key in exported
+                            },
+                        }
+                    )
+                    continue
+                if seal in seals:
+                    continue
+                seals.add(seal)
                 deliveries.append(exported)
         snapshot = {
             **body,

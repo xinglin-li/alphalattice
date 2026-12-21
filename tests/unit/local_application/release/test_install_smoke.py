@@ -1,6 +1,9 @@
 """The install smoke launches the wheel it built with the documented command's flags."""
 
+import hashlib
 import itertools
+import json
+import tomllib
 import zipfile
 from pathlib import Path
 
@@ -8,6 +11,73 @@ import pytest
 from scripts.release import install_smoke
 
 TEST_SOURCE = "scripts/release/install_smoke.py"
+
+
+@pytest.mark.proves("local_application.release_install_checks_exact_package_versions")
+@pytest.mark.parametrize(
+    ("case", "refusal"),
+    [
+        pytest.param("locked", None, id="locked"),
+        pytest.param("wrong-version", "installed_graph_mismatch", id="wrong-version"),
+        pytest.param("missing-extra", "installed_graph_mismatch", id="missing-extra"),
+        pytest.param("unexpected-package", "installed_graph_mismatch", id="unexpected-package"),
+        pytest.param(
+            "dropped-package-present", "installed_graph_mismatch", id="dropped-package-present"
+        ),
+        pytest.param("obsolete-override", "override_unneeded", id="obsolete-override"),
+    ],
+)
+def test_release_install_requires_the_exact_locked_versions(case: str, refusal: str | None) -> None:
+    """requirement: exact installed versions are required and an obsolete override is refused."""
+    pins = {"alphalattice": "0.2.16", "hub": "1.0", "extra": "2.0", "hf-xet": "1.6"}
+    installed = {"alphalattice": "0.2.16", "hub": "1.0", "extra": "2.0"}
+    if case == "wrong-version":
+        installed["hub"] = "1.1"
+    elif case == "missing-extra":
+        installed.pop("extra")
+    elif case == "unexpected-package":
+        installed["unknown"] = "1"
+    elif case == "dropped-package-present":
+        installed["hf-xet"] = "1.6"
+    inventory = [
+        dict(
+            name=name,
+            version=version,
+            requires=["hf-xet"] if name == "hub" and case != "obsolete-override" else [],
+        )
+        for name, version in installed.items()
+    ]
+    if refusal is not None:
+        with pytest.raises(ValueError, match=rf"install_smoke\.{refusal}"):
+            install_smoke.checked_graph(pins, {"hf-xet"}, inventory, {}, {})
+    else:
+        assert install_smoke.checked_graph(pins, {"hf-xet"}, inventory, {}, {}) == installed
+
+
+@pytest.mark.proves("local_application.release_install_checks_exact_package_versions")
+@pytest.mark.parametrize(
+    ("line", "expected"),
+    [
+        pytest.param("Hub==1.0", {"hub": "1.0"}, id="exact"),
+        pytest.param("hub==1.0; sys_platform == 'darwin'", {}, id="inactive-exact"),
+        pytest.param("hub", None, id="bare"),
+        pytest.param("hub @ https://example.invalid/hub.whl", None, id="direct-reference"),
+        pytest.param("hub>=1,<2", None, id="range"),
+        pytest.param("hub==1.*", None, id="wildcard"),
+        pytest.param("hub===custom", None, id="non-version"),
+        pytest.param("hub=>1", None, id="malformed"),
+        pytest.param("hub; sys_platform == 'darwin'", None, id="inactive-invalid"),
+    ],
+)
+def test_release_lock_refuses_inexact_pins_by_name(line: str, expected: dict | None) -> None:
+    """requirement: each lock record declares one exact version, or names the invalid line."""
+    environment = {"sys_platform": "win32"}
+    if expected is not None:
+        assert install_smoke.locked_versions(line, environment) == expected
+    else:
+        with pytest.raises(ValueError, match=r"^install_smoke\.lock_pin_invalid:") as error:
+            install_smoke.locked_versions(line, environment)
+        assert str(error.value) == f"install_smoke.lock_pin_invalid: {line}"
 
 
 @pytest.mark.proves("local_application.the_install_smoke_launches_its_build_on_its_python")
@@ -41,7 +111,8 @@ def test_the_smoke_launches_its_wheel_on_the_python_that_wheel_declares(
     with zipfile.ZipFile(wheel, "w") as package:
         package.writestr(
             "alphalattice-0.0.0.dist-info/METADATA",
-            f"Metadata-Version: 2.4\nName: alphalattice\nRequires-Python: {requires}\n",
+            "Metadata-Version: 2.4\nName: alphalattice\nVersion: 0.0.0\n"
+            f"Requires-Python: {requires}\n",
         )
     command = [
         "uvx",
@@ -111,3 +182,61 @@ def test_a_release_folder_twin_is_not_read_as_the_published_launcher(
     monkeypatch.setattr(install_smoke, "ROOT", tmp_path)
     argv, _ = install_smoke.documented_launcher()
     assert argv[argv.index("--from") + 1] == "https://x/a.whl"
+
+
+@pytest.mark.proves("pipeline.the_cut_pins_the_checkout_to_its_release")
+def test_the_cut_pins_the_checkout_to_its_wheels_published_release(tmp_path: Path) -> None:
+    """The cut writes the plugin, its marketplace entry and Codex's server from the cut wheel:
+    its version from PyPI, its tag's runtime files by the sha256 of the wheel's own copies,
+    keeping Codex's tool policy."""
+    installed = {"command": "alphalattice-mcp", "args": []}
+    market = {"plugins": [{"name": "alphalattice", "version": "0"}]}
+    files = {
+        ".claude-plugin/plugin.json": json.dumps(
+            {"version": "0", "mcpServers": {"alphalattice": installed}}
+        ),
+        ".claude-plugin/marketplace.json": json.dumps(market),
+        ".codex/config.toml": (
+            '[agents.a]\nconfig_file = "agents/a.toml"\n\n[mcp_servers.alphalattice]\n'
+            'command = "alphalattice-mcp"\nenabled_tools = ["wait_task", "serve_workspace"]\n'
+            "tool_timeout_sec = 540\n\n[after]\nkept = 1\n"
+        ),
+    }
+    for name, text in files.items():
+        (tmp_path / name).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / name).write_text(text, encoding="utf-8")
+    wheel = tmp_path / "alphalattice-9.8.7-py3-none-any.whl"
+    with zipfile.ZipFile(wheel, "w") as package:
+        metadata = "Metadata-Version: 2.4\r\nName: alphalattice\r\nVersion: 9.8.7\r\n"
+        package.writestr(
+            "alphalattice-9.8.7.dist-info/METADATA", metadata + "Requires-Python: >=3.14,<4\r\n"
+        )
+        package.writestr(
+            "alphalattice-9.8.7.dist-info/WHEEL", "Wheel-Version: 1.0\nTag: py3-none-any\n"
+        )
+        for name in install_smoke.SIDECARS:
+            package.writestr(install_smoke.RUNTIME + name, f"{name} bytes")
+
+    install_smoke.pin_checkout(tmp_path, wheel)
+
+    plugin = json.loads((tmp_path / ".claude-plugin/plugin.json").read_text(encoding="utf-8"))
+    market = json.loads((tmp_path / ".claude-plugin/marketplace.json").read_text(encoding="utf-8"))
+    codex = tomllib.loads((tmp_path / ".codex/config.toml").read_text(encoding="utf-8"))
+    server = codex["mcp_servers"]["alphalattice"]
+    args = server["args"]
+    boot = args.index("-c") + 1
+    assert plugin["version"] == market["plugins"][0]["version"] == "9.8.7"
+    assert plugin["mcpServers"]["alphalattice"] == {"command": "uv", "args": args}
+    assert args[boot + 1] == "alphalattice==9.8.7" and "--python" in args[:boot]
+    assert args[args.index("--python") + 1] == "3.14"
+    assert args[boot + 2 :: 2] == [
+        f"https://github.com/xinglin-li/alphalattice/releases/download/v9.8.7/alphalattice-{name}"
+        for name in install_smoke.SIDECARS
+    ]
+    assert args[boot + 3 :: 2] == [
+        hashlib.sha256(f"{name} bytes".encode()).hexdigest() for name in install_smoke.SIDECARS
+    ]
+    policy = (server["enabled_tools"], server["tool_timeout_sec"])
+    assert policy == (["wait_task", "serve_workspace"], 540)
+    assert codex["after"] == {"kept": 1} and codex["agents"]["a"]["config_file"] == "agents/a.toml"
+    assert server["startup_timeout_sec"] == install_smoke.NATIVE_STARTUP_SECONDS <= 600

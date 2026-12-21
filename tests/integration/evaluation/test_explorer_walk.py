@@ -568,6 +568,7 @@ IDENTITIES = (
     *("same", "update-plan", "different", "missing", "cancelled", "cancelled-read"),
     *("successor", "recovered-same", "recovered-task", "recovered-message"),
     *("read-same", "read-update", "read-message", "read-empty"),
+    *("recovery-read-same", "recovery-read-wrong-request", "recovery-read-wrong-answer"),
     *("reused-same", "reused-finished", "reused-other"),
 )
 
@@ -594,10 +595,34 @@ def test_a_duplicate_is_clean_only_when_it_reuses_the_original_identity(
     if identity.startswith("read-"):
         request = {"operation": "COMMITTEE_SUBMIT", "update_task_id": "task-1"}
         baseline = {"outcome": "OK", "data": {"message_id": "original"}}
+    recovery_read = identity.startswith("recovery-read-")
+    if recovery_read:
+        request = {"operation": "RESEARCH_UPDATE_RUN", "update_plan_hash": "a" * 64}
+        baseline["operation"] = request["operation"]
+    recovery = {
+        "operation": "TASK_RECOVERY",
+        "task_id": "different" if identity == "recovery-read-wrong-request" else "original",
+    }
     sent: list[dict[str, Any]] = []
 
     def call(argv: list[str]) -> dict[str, Any]:
         sent.append(json.loads(Path(argv[-1]).read_text(encoding="utf-8")))
+        if recovery_read:
+            if len(sent) == 1:
+                return {
+                    "operation": request["operation"],
+                    "outcome": "REFUSED",
+                    "failure_code": "execution.memory_insufficient",
+                    "data": {"task_id": "original", "lifecycle": "BLOCKED"},
+                    "next_requests": {"recovery": recovery},
+                }
+            task_id = "different" if identity == "recovery-read-wrong-answer" else "original"
+            return {
+                "operation": "TASK_RECOVERY",
+                "outcome": "OK",
+                "data": {"task_id": task_id, "lifecycle": "BLOCKED"},
+                "next_requests": {"resume": {"operation": "RECOVER", "task_id": task_id}},
+            }
         if sent[-1] == {"operation": "TASKS"}:
             link = "different" if identity == "successor" else None
             row = {"task_id": "original", "attention": {"successor_task_id": link}}
@@ -648,7 +673,7 @@ def test_a_duplicate_is_clean_only_when_it_reuses_the_original_identity(
         tmp_path,
         "duplicate",
         "run the plan",
-        read_operations={"COMMITTEE_READ"},
+        read_operations={"COMMITTEE_READ", "TASK_RECOVERY"},
         mutation_owners={"COMMITTEE_SUBMIT": "committee.py", "COMMITTEE_READ": "committee.py"},
     )
     explorer.inject(request, "model", baseline=baseline, kinds={"duplicate"})
@@ -656,6 +681,8 @@ def test_a_duplicate_is_clean_only_when_it_reuses_the_original_identity(
         assert sent == [] and explorer.findings[0]["loop_part"] == "agent"
     elif identity.startswith("read-"):
         assert sent == [request, {"operation": "COMMITTEE_READ", "update_task_id": "task-1"}]
+    elif recovery_read:
+        assert sent == [request, recovery]
     else:
         listed = [{"operation": "TASKS"}] * (
             identity in {"different", "successor", "recovered-task", "reused-other"}
@@ -665,7 +692,7 @@ def test_a_duplicate_is_clean_only_when_it_reuses_the_original_identity(
         identity
         not in {
             *("same", "successor", "recovered-same", "read-same", "update-plan", "cancelled-read"),
-            *("reused-same", "reused-finished"),
+            *("reused-same", "reused-finished", "recovery-read-same"),
         }
     )
     assert len(explorer.mutation_checks) == 1

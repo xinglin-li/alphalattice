@@ -741,6 +741,7 @@
     "alphalattice.evidence.alternative_evidence.runtime.execution": "Load the typed workspace CPU setting before numerical imports.",
     "alphalattice.control.workspace_runtime.content_store": "Load the file writer when native usage settings are written.",
     "alphalattice.control.product_host.plugins.registry": "Read static plugin registrations when the Host composes or a native host's setup or observations need its verified profile.",
+    "alphalattice.control.product_host.plugins.sec_source": "Construct the guarded SEC source reader when the Host admits the official source.",
     "alphalattice.control.product_host.plugins.authoring": "Write or verify a workspace plugin only when plugin new or plugin verify runs.",
     "alphalattice.control.task_control.child": "Take a kept worker only after the installed capability is verified for dispatch.",
     "alphalattice.protocols.plugin_contract.evidence_source": "Project the verification center's held source manifest only for an admitted source read.",
@@ -752,6 +753,7 @@
     "alphalattice.interface.local_application.cli_invocation": "Diagnose a closed stream on the CLI error path without loading invocation support on the thin startup path.",
     "alphalattice.control.workspace_runtime.verified_facts": "Read verified plugin source bytes when a capability is requested.",
     "alphalattice.kernel.execution": "Report cancellation inside a kept capability worker.",
+    "alphalattice.control.observation_runtime.question_digest": "Load the digest projector when a reader reflects on a closed question.",
     "alphalattice.control.observation_runtime.telemetry.process_metrics": "Read resident memory once the Host starts serving.",
     "alphalattice.kernel.egress.http -> httpx": "Load the outbound HTTP backend only when a source opens or reads its session.",
     "alphalattice.kernel.egress.http -> requests": "Load the Requests backend only when a sender opens a direct session.",
@@ -872,7 +874,7 @@
     "alphalattice.control.product_host.composition.research_workspace": "Defer this numerical or optional implementation until its owner requests it; dependencies: numpy.",
     "alphalattice.control.product_host.composition.retrieval_pack_setup": "Defer this numerical or optional implementation until its owner requests it; dependencies: torch.",
     "alphalattice.control.product_host.composition.rolling_portfolio_report": "Defer this numerical or optional implementation until its owner requests it; dependencies: numpy.",
-    "alphalattice.control.product_host.composition.web_launcher": "Load the Host launcher only for the CLI serve command.",
+    "alphalattice.control.product_host.serving": "Load the Host launch owner for serve, its process entry or the sandbox thread ceiling.",
     "alphalattice.control.product_host.composition.workspace_folder": "Read the manifest data-root metadata when a command selects a workspace.",
     "alphalattice.control.product_host.maintenance.daily_health": "Load the catalog health writer and Task receipt reader when verifying or reading a Daily.",
     "alphalattice.control.product_host.maintenance.data_update": "Defer this numerical or optional implementation until its owner requests it; dependencies: duckdb.",
@@ -1108,20 +1110,76 @@
     "alphalattice.control.product_host.plugins.claude_code": [
       "alphalattice.protocols.plugin_contract"
     ],
+    "alphalattice.control.product_host.plugins.codex": [
+      "alphalattice.protocols.plugin_contract"
+    ],
     "alphalattice.evidence.alternative_evidence.sources.recorded_library": [],
     "alphalattice.evidence.alternative_evidence.sources.recorded_plugin": [
       "alphalattice.evidence.alternative_evidence.sources.recorded_library",
       "alphalattice.protocols.plugin_contract"
+    ],
+    "alphalattice.evidence.alternative_evidence.sources.sec_observations": [
+      "alphalattice.capabilities.domain_contracts.domain.base.DomainModel",
+      "alphalattice.evidence.alternative_evidence.contracts.SecCompanyFactPoint",
+      "alphalattice.evidence.alternative_evidence.sources.contracts.SecFilingSelectionDraft",
+      "alphalattice.protocols.plugin_contract.evidence_source.EvidenceSourceRequest"
+    ],
+    "alphalattice.evidence.alternative_evidence.sources.sec_plugin": [
+      "alphalattice.evidence.alternative_evidence.sources.sec_observations",
+      "alphalattice.evidence.alternative_evidence.sources.sec_selection",
+      "alphalattice.protocols.plugin_contract.ExecutionContext"
+    ],
+    "alphalattice.evidence.alternative_evidence.sources.sec_selection": [
+      "alphalattice.evidence.alternative_evidence.contracts.SecCompanyFactPoint",
+      "alphalattice.evidence.alternative_evidence.sources.contracts.SecFilingInventoryEntry",
+      "alphalattice.evidence.alternative_evidence.sources.contracts.SecFilingSelectionDeferral",
+      "alphalattice.evidence.alternative_evidence.sources.contracts.SecFilingSelectionDraft",
+      "alphalattice.evidence.alternative_evidence.sources.contracts.companyfact_witnesses",
+      "alphalattice.evidence.alternative_evidence.sources.contracts.sec_submission_fields"
     ]
   },
   "owned_imports": {
+    "alphalattice.control.product_host.serving": [
+      "alphalattice.control.product_host.composition.web_launcher"
+    ],
     "alphalattice.control.task_control.plugin_guard": [
       "alphalattice.control.product_host.plugins.claude_code",
+      "alphalattice.control.product_host.plugins.codex",
       "alphalattice.evidence.alternative_evidence.sources.recorded.RecordedEvidenceSource",
-      "alphalattice.evidence.alternative_evidence.sources.recorded_plugin"
+      "alphalattice.evidence.alternative_evidence.sources.recorded_plugin",
+      "alphalattice.evidence.alternative_evidence.sources.sec_plugin"
+    ],
+    "alphalattice.evidence.alternative_evidence.sources.admission": [
+      "alphalattice.evidence.alternative_evidence.sources.sec_edgar.HttpxSecOfficialTransport",
+      "alphalattice.evidence.alternative_evidence.sources.sec_edgar.SecOfficialTransport"
+    ],
+    "alphalattice.evidence.alternative_evidence.sources.sec_plugin": [
+      "alphalattice.evidence.alternative_evidence.sources.sec_selection"
     ],
     "alphalattice.kernel.config": ["os.environ", "os.getenv"],
     "alphalattice.kernel.egress": ["httpx", "requests", "urllib.request"]
+  },
+  "retired_literals": {
+    "alphalattice.control.product_host.composition.entry": [
+      "alphalattice.control.product_host.composition.web_launcher"
+    ],
+    "alphalattice.control.product_host.composition.workspace_activity": [
+      "--message",
+      "codex_wake_queue",
+      "CODEX_QUEUE_FAILED",
+      "CODEX_QUEUE_TIMED_OUT",
+      "CODEX_QUEUE_START_FAILED"
+    ],
+    "alphalattice.interface.local_application.native_bridge": [
+      "migrate-rollouts"
+    ],
+    "alphalattice.interface.local_application.native_setup": [
+      ".codex/config.toml"
+    ],
+    "alphalattice.interface.local_application.native_usage": [
+      "session_meta",
+      "thread_spawn"
+    ]
   },
   "retired_imports": {
     "shared_kernel.clocks": "ReplayClock and clock metadata moved to alphalattice.kernel.clock",

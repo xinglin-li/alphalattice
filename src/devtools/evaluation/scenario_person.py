@@ -17,7 +17,7 @@ import re
 import time
 import uuid
 from collections import Counter
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -70,7 +70,8 @@ class ScenarioPerson:
     """One run's person; ``sheet`` is the scenario's ``person`` block, ``out`` the run's folder, and
     ``ask`` posts a question's record (its path and text) and says whether the post was taken;
     ``sleep`` is the caller's pause between looks for an answer (a runner passes the wait
-    owner's)."""
+    owner's); ``stalls`` is a scenario script's words for a supervisor's stall code, given once:
+    a stall it already answered, or one it does not name, goes to the supervisor."""
 
     def __init__(
         self,
@@ -81,7 +82,9 @@ class ScenarioPerson:
         earlier: Path | None = None,
         clock: Callable[[], float] = time.monotonic,
         sleep: Callable[[float], object],
+        stalls: Mapping[str, str] | None = None,
     ) -> None:
+        self.stalls = dict(stalls or {})
         self.facts = list(sheet.get("facts") or [])
         self.nonblocking = set(sheet.get("nonblocking") or [])
         self.bound = float(sheet.get("ask_bound_seconds", 600))
@@ -145,6 +148,10 @@ class ScenarioPerson:
                 "answered", id=qid, source="repeat", answer=words, repeat_of=original, waited_s=0.0
             )
             return Answer(words, "repeat")
+        if mode == "supervisor" and code in self.stalls and code not in self._replies:
+            self._replies[code] = (qid, self.stalls[code])
+            self.record("answered", id=qid, source="script", answer=self.stalls[code], waited_s=0.0)
+            return Answer(self.stalls[code], "script")
         found = None if mode == "supervisor" else self._sheet(question, code)
         if found is not None:
             reply = Answer(found["answer"], "sheet")
@@ -203,10 +210,12 @@ class ScenarioPerson:
         """Return the prompt, terminal state, stop name and whether the person supplied words.
         ``turn`` holds
         the runner's ``prompt``, ``terminal``, its unanswered Host ``coded`` questions,
-        ``unavailable`` and ``acted``; ``scripted`` maps each code the script just answered to
-        (question, words).
+        ``unavailable``, ``unresolved`` (its Host reads failed) and ``acted``; ``scripted`` maps
+        each code the script just answered to (question, words).
         A Host question takes precedence over the agent's words, which often relay it, and an act
-        answers its own turn."""
+        answers its own turn. A Host that cannot be read cannot have asked again: an answered
+        question it still shows is never put to the person, and the turn ends on the Host's
+        named read failure."""
         for code, (question, said) in sorted(scripted.items()):
             self.scripted(question, said, code=code, session=session)
         prompt, terminal, coded = turn["prompt"], turn["terminal"], turn["coded"]
@@ -214,7 +223,9 @@ class ScenarioPerson:
         repeated = {row["code"] for row in findings}
         if terminal or repeated:
             replies = []
-            for code in dict.fromkeys([*(coded if terminal else ()), *sorted(repeated)]):
+            unread = turn["unavailable"] or turn.get("unresolved")
+            asks = [c for c in coded if not (unread and c in self._replies)] if terminal else []
+            for code in dict.fromkeys([*asks, *sorted(repeated)]):
                 host_code = None if code.rstrip("*_` ").endswith(("?", "\uff1f")) else code
                 reply = self.answer(
                     words(code),
@@ -324,6 +335,7 @@ def routed(
         terminal=decided["terminal"],
         coded=[p for p in decided["unanswered"] if p not in turn["ignore"]],
         unavailable=decided["unavailable"],
+        unresolved=decided.get("host_read_unresolved", False),
         acted=turn["acted"],
         question_reasked=decided["question_reasked"],
     )

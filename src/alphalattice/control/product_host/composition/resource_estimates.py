@@ -7,9 +7,9 @@ really lowers the peak, the estimate at that budget is given too, so an agent ca
 without a second call.
 
 The memory check compares the machine's available memory with the estimated peak, without
-padding: an estimate never refuses work that fits. It runs before admission (the run or confirm
-request is refused and no Task is made) and again before each stage of a Task this service
-admitted (the stage blocks; RECOVER reopens it once memory is free). Available memory is the
+padding: an estimate never refuses work that fits. Admission first resolves an active duplicate,
+then checks memory before creating a Task. The check runs again before each stage (the stage
+blocks; RECOVER reopens it once memory is free). Available memory is the
 commit Windows can still give, or Linux's MemAvailable plus SwapFree; elsewhere it is unknown
 and the check is skipped.
 
@@ -21,7 +21,8 @@ plan size and capped CPU scaling; another machine's speed differs.
 from __future__ import annotations
 
 import threading
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
+from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -136,6 +137,15 @@ def _estimate(calibration: _Calibration, units: float, cores: int) -> dict[str, 
     }
 
 
+class RunMemoryRefusal(Exception):
+    """A new Task would exceed the memory estimate at admission."""
+
+    def __init__(self, code: str, *, answer: dict[str, Any] | None = None) -> None:
+        """Carry the code and, when projected by the gate, its complete refusal answer."""
+        super().__init__(code)
+        self.answer = answer
+
+
 class ResourceGate:
     """Estimates heavy plans, remembers them by plan and Task, and refuses work that won't fit."""
 
@@ -236,17 +246,36 @@ class ResourceGate:
             self._by_plan[plan_hash] = (run_operation, units, component, remaining)
         body["resource_estimate"] = self.estimate(run_operation, units, component, remaining)
 
+    @contextmanager
+    def check_run_admission(
+        self,
+        run_operation: str,
+        plan_hash: str | None,
+        registry: DuckDbTaskControlRegistry,
+    ) -> Iterator[None]:
+        """Sample resources before the write unit, then guard only a new admission."""
+        remembered = self._by_plan.get(plan_hash or "")
+        if remembered is None or remembered[0] != run_operation:
+            yield
+            return
+        estimate = self.estimate(*remembered)
+
+        def check() -> None:
+            refusal = self.run_refusal(run_operation, plan_hash, registry, estimate)
+            if refusal is not None:
+                raise RunMemoryRefusal(MEMORY_INSUFFICIENT, answer=refusal)
+
+        with registry.check_new_admission(check):
+            yield
+
     def run_refusal(
         self,
         run_operation: str,
         plan_hash: str | None,
         registry: DuckDbTaskControlRegistry,
+        estimate: dict[str, Any],
     ) -> dict[str, Any] | None:
-        """A refusal answer when the plan's estimated peak exceeds available memory; else None."""
-        remembered = self._by_plan.get(plan_hash or "")
-        if remembered is None or remembered[0] != run_operation:
-            return None
-        estimate = self.estimate(*remembered)
+        """Judge the sampled estimate in the admission snapshot and name its memory holders."""
         available = estimate["available_memory_bytes"]
         if available is None or available >= estimate["peak_memory_bytes"]:
             return None
@@ -324,4 +353,4 @@ def gate_for(workspace: Path) -> ResourceGate:
         return _GATES.setdefault(key, ResourceGate(key))
 
 
-__all__ = ["MEMORY_INSUFFICIENT", "ResourceGate", "gate_for"]
+__all__ = ["MEMORY_INSUFFICIENT", "ResourceGate", "RunMemoryRefusal", "gate_for"]
