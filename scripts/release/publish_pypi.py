@@ -18,7 +18,8 @@ from alphalattice.capabilities.domain_contracts import waits
 from alphalattice.kernel.config import maintainer_entry
 
 REPOSITORY = "xinglin-li/alphalattice"
-TAG = re.compile(r"v((?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*))")
+# A final release: three numeric parts, or four for a patch of a published release (0.2.15.1).
+TAG = re.compile(r"v((?:0|[1-9][0-9]*)(?:\.(?:0|[1-9][0-9]*)){2,3})")
 CHECKSUM = re.compile(r"[0-9a-f]{64}")
 MANIFEST = "alphalattice-release-manifest.json"
 RUNTIME = ("alphalattice-runtime-requirements.txt", "alphalattice-runtime-overrides.txt")

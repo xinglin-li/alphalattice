@@ -1,7 +1,13 @@
 # AlphaLattice release notes
-Last checked: 2026-12-20 against 0.2.15
+Last checked: 2026-12-21 against 0.2.15.1
 
-Latest released version: [0.2.15](#0215). Earlier measurements describe their own versions.
+Latest released version: [0.2.15.1](#02151). Earlier measurements describe their own versions.
+
+## 0.2.15.1
+
+**AlphaLattice 0.2.15.1 is the same product as 0.2.15, now published to PyPI.** 0.2.15's PyPI publish stopped at its Windows rehearsal: the publish workflow named the package index with a trailing slash that the lock does not record, so the locked rehearsal refused it. The workflow now names the index exactly as its lock does, and a check holds every workflow's package index to the lock's.
+
+0.2.15.1 opens a 0.2.15, 0.2.14 or 0.2.13 data root and research workspace in place; see [Upgrading](upgrading.md#upgrade-from-0215). The measurements in the 0.2.15 notes below were taken with 0.2.15.
 
 ## 0.2.15
 

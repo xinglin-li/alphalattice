@@ -17,11 +17,11 @@
 
 研究计算遵循每项结果声明的信息截止时间。市场名单使用当前上市公司，报告会说明由此带来的幸存者偏差，以及历史行业和价格记录的局限。验证运行会检查前视偏差。委员会可以不认可某项结果。AlphaLattice 在本地运行，并且开源。
 
-## 0.2.15：现已提供
+## 0.2.15.1：现已提供
 
-**当前版本为 0.2.15。** 可以直接打开 0.2.14 或 0.2.13 的数据根目录和研究工作区。
+**当前版本为 0.2.15.1。** 它与 0.2.15 是同一产品，可以直接打开 0.2.15、0.2.14 或 0.2.13 的数据根目录和研究工作区。
 
-[0.2.15 发行说明（英文）](docs/public-source/release-notes.md#0215)
+[0.2.15.1 发行说明（英文）](docs/public-source/release-notes.md#02151)
 
 <a id="two-ways-to-use-alphalattice"></a>
 
@@ -60,11 +60,11 @@
 
 ## 安装并启动
 
-[0.2.15](https://github.com/xinglin-li/alphalattice/releases/tag/v0.2.15)
+[0.2.15.1](https://github.com/xinglin-li/alphalattice/releases/tag/v0.2.15.1)
 发布后，在选定的目录中执行这条 PowerShell 命令。
 
 ```powershell
-if (-not (Get-Command uvx -ErrorAction SilentlyContinue)) { throw 'Install uv / 安装 uv https://docs.astral.sh/uv/getting-started/installation/' } else { & { $priorRoot = $env:ALPHALATTICE_DATA_ROOT; try { $env:ALPHALATTICE_DATA_ROOT = Join-Path $PWD.Path 'alphalattice-data'; uvx --isolated --python 3.14 --from https://github.com/xinglin-li/alphalattice/releases/download/v0.2.15/alphalattice-0.2.15-py3-none-any.whl --with-requirements https://github.com/xinglin-li/alphalattice/releases/download/v0.2.15/alphalattice-runtime-requirements.txt --overrides https://github.com/xinglin-li/alphalattice/releases/download/v0.2.15/alphalattice-runtime-overrides.txt alphalattice --workspace ./alphalattice-workspace serve --no-browser } finally { $env:ALPHALATTICE_DATA_ROOT = $priorRoot } } }
+if (-not (Get-Command uvx -ErrorAction SilentlyContinue)) { throw 'Install uv / 安装 uv https://docs.astral.sh/uv/getting-started/installation/' } else { & { $priorRoot = $env:ALPHALATTICE_DATA_ROOT; try { $env:ALPHALATTICE_DATA_ROOT = Join-Path $PWD.Path 'alphalattice-data'; uvx --isolated --python 3.14 --from https://github.com/xinglin-li/alphalattice/releases/download/v0.2.15.1/alphalattice-0.2.15.1-py3-none-any.whl --with-requirements https://github.com/xinglin-li/alphalattice/releases/download/v0.2.15.1/alphalattice-runtime-requirements.txt --overrides https://github.com/xinglin-li/alphalattice/releases/download/v0.2.15.1/alphalattice-runtime-overrides.txt alphalattice --workspace ./alphalattice-workspace serve --no-browser } finally { $env:ALPHALATTICE_DATA_ROOT = $priorRoot } } }
 ```
 
 [安装并启动](docs/public-source/install.md)提供 macOS 和 Linux 命令及 Claude Code 插件的用法。
@@ -75,7 +75,7 @@ if (-not (Get-Command uvx -ErrorAction SilentlyContinue)) { throw 'Install uv / 
 ## 开始之前
 
 - **uv：** 请先[安装 uv](https://docs.astral.sh/uv/getting-started/installation/)。上面的命令通过 uv 启动 AlphaLattice，首次运行时会下载 Python 3.14 和固定版本的发布包，需要联网。
-- **环境：** Windows 是受支持的平台。0.2.15 源码检出和安装包使用 Python 3.14、uv 和锁定依赖，配合 Claude Code 或 Codex。在 Linux 和 macOS 上，CI 检查安装和离线首次使用；其他使用场景尚无保证。在 macOS 上，请安装 OpenMP 运行库：
+- **环境：** Windows 是受支持的平台。0.2.15.1 源码检出和安装包使用 Python 3.14、uv 和锁定依赖，配合 Claude Code 或 Codex。在 Linux 和 macOS 上，CI 检查安装和离线首次使用；其他使用场景尚无保证。在 macOS 上，请安装 OpenMP 运行库：
 
   ```bash
   brew install libomp
@@ -89,11 +89,11 @@ if (-not (Get-Command uvx -ErrorAction SilentlyContinue)) { throw 'Install uv / 
 
 ## 升级
 
-从 0.2.14 或 0.2.13 升级到 0.2.15 可以原地进行。自 0.2.10 起内部摘要使用带前缀的 BLAKE3，因此更早版本的数据根目录、工作区和备份会被拒绝打开或恢复。请保留原版本，以便读取这些记录。具体步骤见 [0.2.10 升级指南（英文）](docs/public-source/upgrading.md#start-with-fresh-data-on-0210)。
+从 0.2.15、0.2.14 或 0.2.13 升级到 0.2.15.1 可以原地进行。自 0.2.10 起内部摘要使用带前缀的 BLAKE3，因此更早版本的数据根目录、工作区和备份会被拒绝打开或恢复。请保留原版本，以便读取这些记录。具体步骤见 [0.2.10 升级指南（英文）](docs/public-source/upgrading.md#start-with-fresh-data-on-0210)。
 
 自 0.2.10 起，后台 Host 在没有待处理工作时，空闲 15 分钟后会停止。单次启动可加 `--resident` 使其常驻，也可设置 `ALPHALATTICE_HOST_RESIDENT=1`，让以后启动的 Host 常驻。详见 [Host 常驻设置（英文）](docs/public-source/cli.md#background-host-residency)。
 
-从 0.2.14 或 0.2.13 升级时，请按[原地升级步骤（英文）](docs/public-source/upgrading.md#upgrade-from-0214)停止旧版 Host，再用同一个数据根目录和工作区启动 0.2.15。
+从 0.2.15、0.2.14 或 0.2.13 升级时，请按[原地升级步骤（英文）](docs/public-source/upgrading.md#upgrade-from-0215)停止旧版 Host，再用同一个数据根目录和工作区启动 0.2.15.1。
 从 0.2.10 之前的版本升级，请使用新的数据根目录和新的工作区；原数据根目录、工作区和备份请与原版本一起保留，原版本仍可读取它们。
 如果命令拒绝且按提示仍无法解决，先用 `alphalattice problem report --output "<workspace>/output/<session>/report.json"` 生成报告，检查后再提交 GitHub issue。代理发送前会先征得你的同意。
 
@@ -189,7 +189,7 @@ if (-not (Get-Command uvx -ErrorAction SilentlyContinue)) { throw 'Install uv / 
 
 ## 本次发布与后续方向
 
-**当前版本为 0.2.15。** [0.2.15 发行说明（英文）](docs/public-source/release-notes.md#0215)
+**当前版本为 0.2.15.1。** [0.2.15.1 发行说明（英文）](docs/public-source/release-notes.md#02151)
 
 每个次版本提前规划范围；发行说明列出已运行的检查、已测工作负载和仍未证明的限制，期间的补丁让当前版本更顺畅。各版本借鉴已在其他地方得到验证的方法，并按 AlphaLattice 自身的规则调整：按日期限定的输入、封存的结果，以及你的决定权。
 
@@ -231,7 +231,7 @@ if (-not (Get-Command uvx -ErrorAction SilentlyContinue)) { throw 'Install uv / 
 
 ## 关于
 
-Last checked: 2026-12-21 against 0.2.15 at develop `0c2bbab26ad22c24d8e4440c6cfea7621138ca83`
+Last checked: 2026-12-21 against 0.2.15.1 at develop `a87c1227d5565e76d0a89f95cb0340e4be121b2b`
 
 [设计原则](docs/public-source/design-principles.md)解释了代理、软件和用户如何分工。
 

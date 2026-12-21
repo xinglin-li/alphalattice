@@ -35,7 +35,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           PYTHONPATH: src
-        run: uv run --no-project --python 3.14 --with packaging==26.4 --default-index https://pypi.org/simple/ python -m scripts.release.publish_pypi verify "$RUNNER_TEMP/release-assets"
+        run: uv run --no-project --python 3.14 --with packaging==26.4 --default-index https://pypi.org/simple python -m scripts.release.publish_pypi verify "$RUNNER_TEMP/release-assets"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: verified-pypi-release
@@ -96,7 +96,7 @@ jobs:
           $assets = Join-Path $env:RUNNER_TEMP 'release-assets'
           uv run --no-project --python 3.14 python -m scripts.release.publish_pypi readback testpypi $env:VERSION $env:DIGEST $assets
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          uv run --locked --default-index https://pypi.org/simple/ python -m scripts.release.install_smoke --index-rehearsal --wheel (Join-Path $assets $env:WHEEL) --out (Join-Path $env:RUNNER_TEMP 'testpypi-rehearsal.json')
+          uv run --locked --default-index https://pypi.org/simple python -m scripts.release.install_smoke --index-rehearsal --wheel (Join-Path $assets $env:WHEEL) --out (Join-Path $env:RUNNER_TEMP 'testpypi-rehearsal.json')
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: testpypi-rehearsal

@@ -3745,6 +3745,12 @@
       "layer": "contract",
       "seconds": 8
     },
+    "local_application.workflow_uv_indexes_match_the_lock": {
+      "description": "Every package index a workflow passes to uv is the lock's registry string exactly, so a locked run under it reads the lock as recorded; any other spelling is refused by its file, line and URL.",
+      "owner": "alphalattice.interface.local_application",
+      "layer": "contract",
+      "seconds": 1
+    },
     "market_data_ops.a_chunk_gives_each_unit_its_own_quality_verdict": {
       "description": "Units read together as one table each get the quality verdict and refusal code they get alone, whatever form their rows take.",
       "owner": "alphalattice.foundation.market_data_ops",

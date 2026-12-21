@@ -32,12 +32,43 @@ def test_both_readmes_name_the_current_release() -> None:
     assert all(all(result) for result in checks.values()), checks
 
 
+STAMP = re.compile(r"(?m)^Last checked: [^\n]+? against (\S+)")
+RELEASE = re.compile(r"(?:0|[1-9][0-9]*)(?:\.(?:0|[1-9][0-9]*)){2,3}")
+
+
+def _stale_stamps(text: str, current: tuple[int, ...]) -> list[str]:
+    """Each stamp in `text` older than `current`, and each naming no release form, by name."""
+    stale = []
+    for version in STAMP.findall(text):
+        if RELEASE.fullmatch(version) is None:
+            stale.append(f"malformed {version}")
+        elif tuple(map(int, version.split("."))) < current:
+            stale.append(version)
+    return stale
+
+
+@pytest.mark.proves("pipeline.agent_guide_stamps_cover_project_release")
+@pytest.mark.parametrize(
+    ("stamp", "stale"),
+    [
+        ("2026-12-21 against 0.2.15.1 at develop `a87c1227d`", []),
+        ("2026-12-21 against 0.2.16", []),
+        ("2026-12-18 against 0.2.15 at develop `007a37d76`", ["0.2.15"]),
+        ("2026-12-21 against 0.2.15.01 at develop `a87c1227d`", ["malformed 0.2.15.01"]),
+        ("2026-12-21 against 0.2.15.1.2", ["malformed 0.2.15.1.2"]),
+        ("2026-12-21 against 0.2", ["malformed 0.2"]),
+    ],
+    ids=["four-part", "later", "older", "padded", "fifth", "short"],
+)
+def test_a_stamp_reads_three_or_four_part_releases(stamp: str, stale: list[str]) -> None:
+    assert _stale_stamps(f"# Guide\nLast checked: {stamp}\n", (0, 2, 15, 1)) == stale
+
+
 @pytest.mark.proves("pipeline.agent_guide_stamps_cover_project_release")
 def test_agent_guides_are_checked_against_the_current_release() -> None:
     """Every stamped guide in the two shipped agent layouts covers the project release."""
     project = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
     current = tuple(map(int, project["project"]["version"].split(".")))
-    stamped = re.compile(r"(?m)^Last checked: [^\n]+ against (\d+\.\d+\.\d+)(?=[ \t]|$)")
     outdated = {}
     paths = (
         ROOT / "AGENTS.md",
@@ -47,9 +78,8 @@ def test_agent_guides_are_checked_against_the_current_release() -> None:
         *(ROOT / "skills").rglob("*.md"),
     )
     for path in paths:
-        for version in stamped.findall(path.read_text(encoding="utf-8")):
-            if tuple(map(int, version.split("."))) < current:
-                outdated[path.relative_to(ROOT).as_posix()] = version
+        if stale := _stale_stamps(path.read_text(encoding="utf-8"), current):
+            outdated[path.relative_to(ROOT).as_posix()] = stale
     assert not outdated, (
         f"Update Last checked stamps to {project['project']['version']}: {outdated}"
     )
