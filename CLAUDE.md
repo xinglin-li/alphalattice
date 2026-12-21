@@ -10,6 +10,8 @@ The person's own layer, when present; no release writes it:
 @.alphalattice/user/guide.md
 
 Use the shared guide's workspace, data root and command prefix with the installed
-research skill. Start the shipped Claude roles with their matching specialist cards.
+research skill. Follow its **First-use binding and close** steps to bind your session
+when the workspace is served and record the maintainer's verified lesson after the Goal seals.
+Start the shipped Claude roles with their matching specialist cards.
 For plugin-installed specialists, use Claude Code's `alphalattice:` role prefix.
 Leave a bundle specialist's keyed submission to that specialist.

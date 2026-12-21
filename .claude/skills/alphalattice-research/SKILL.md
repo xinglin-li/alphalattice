@@ -33,6 +33,20 @@ On Claude Code desktop, use `run_in_terminal`. After a refused detach, follow `t
 
 The app may ask the person to approve that one line.
 
+## First-use binding and close
+
+1. Once the first-use workspace is served, bind it from the lead's agent session with
+   `alphalattice --workspace "<workspace>" session bind`. Use the resolved workspace path
+   and the installed command prefix described above. With a project binding, later reads
+   and your specialists can omit `--workspace`. If the answer reports `BOUND_IN_WORKSPACE`,
+   keep naming the workspace as directed.
+2. After the first-use Goal seals and the maintainer gives you a verified lesson, the lead
+   records it in the Host's history before closing. Save the verified hypothesis, method,
+   conclusion and lessons with their evidence in the note file. Run
+   `alphalattice --workspace "<workspace>" experience record --reviews "goal:<goal-id>" --verdict "<verdict>" --file "<workspace>/output/<session>/experience.json"`
+   with the same installed command prefix. Use the sealed Goal's ID and the evidence's
+   verdict (`success`, `failure` or `inconclusive`). Confirm the Host answers `RECORDED`.
+
 ## Shortest paths
 
 Begin at the person's own target (a date's positions, a named request), else at `alphalattice --workspace "<workspace>" workspace show`'s first `intents` entry, and each answer offers the next request ([command contract](references/operating.md)). One exact read needs no goal; multi-step work runs under one ([goals](references/goals.md)).

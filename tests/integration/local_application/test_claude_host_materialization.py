@@ -224,6 +224,7 @@ def test_the_skill_carries_every_command_its_paths_use(materialize):
     }
     assert used and used <= listed | persons, used - listed - persons
     assert not listed & persons, listed & persons
+    assert "**First-use binding and close**" in (ROOT / "CLAUDE.md").read_text(encoding="utf-8")
 
     for owner in (".agents", ".claude"):
         guides = ROOT / owner / "skills/alphalattice-research"
@@ -236,6 +237,11 @@ def test_the_skill_carries_every_command_its_paths_use(materialize):
                 "references/cro-handoff.md",
             )
         }
+        first_use = documents["SKILL.md"].partition("\n## First-use binding and close\n")[2]
+        binding, _, close = first_use.partition("\n## ")[0].partition("\n2. ")
+        assert "workspace is served" in binding and " session bind`" in binding, owner
+        assert "Goal seals" in close and "maintainer" in close and "verified lesson" in close, owner
+        assert 'experience record --reviews "goal:<goal-id>"' in close, owner
         workspace_commands = re.findall(
             r"`(alphalattice[^`]*workspace show)`", documents["SKILL.md"]
         )

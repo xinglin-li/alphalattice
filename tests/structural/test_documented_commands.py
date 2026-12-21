@@ -696,6 +696,7 @@ def test_every_documented_command_line_parses(
             "reason": "Documentation example",
             "sentence": "Prepare the research workspace",
             "date": "2026-10-12",
+            "verdict": "success",
             "hash": "1" * 64,
             "ROLE": "ALPHA",
             "alpha-kind": "alpha.model-development",
@@ -718,9 +719,19 @@ def test_every_documented_command_line_parses(
         "featurePlan": "1" * 64,
         "inputBinding": "1" * 64,
     }
+    first_use_commands = {
+        'alphalattice --workspace "<workspace>" session bind',
+        'alphalattice --workspace "<workspace>" experience record --reviews "goal:<goal-id>" '
+        '--verdict "<verdict>" --file "<workspace>/output/<session>/experience.json"',
+    }
+    lead_skills = {root / "SKILL.md" for root in roots if root.name == "alphalattice-research"}
     commands, covered = ([], set())
     for path in paths:
         text = path.read_text(encoding="utf-8")
+        if path in lead_skills:
+            first_use = text.partition("\n## First-use binding and close\n")[2]
+            documented = {command for _, command in examples(first_use.partition("\n## ")[0])}
+            assert first_use_commands <= documented, (path, first_use_commands - documented)
         if path.name in {"AGENTS.md", "operating.md", "SKILL.md"}:
             assert re.search(r"run_in_terminal.*terminal_routes.*Only without", text, re.S), path
         # Every OS's command: `uv run python` for the checkout, `bin/python` beside `Scripts`.
