@@ -1511,8 +1511,8 @@
       "kind": "MESSAGE",
       "arguments": ["command"],
       "words": {
-        "en": "AlphaLattice is set up. If the tool lists the role, start it here. If the tool does not list the role, open a fresh session headlessly with `{command}`, then resume the returned session ID with the research handoff. If the role is still missing, stop and report it.",
-        "zh-CN": "AlphaLattice 已设置完成。如果工具列出了该角色，就在此启动该专家。如果工具未列出该角色，请用 `{command}` 在无界面模式下打开新会话，再用返回的会话 ID 恢复会话并交接研究。如果角色仍然缺失，请停止并报告。"
+        "en": "AlphaLattice is set up. Pass the role as `agent_type` to Codex `spawn_agent` or `subagent_type` to Claude Code `Agent`. A role is absent only if the call refuses it or the subagent tool's own role list omits it. `ALL_TOOLS` lists exec tools only. On Codex, stop at the checkpoint without filing if it cannot start. On Claude Code, if absent, open a fresh session headlessly with `{command}`. Resume its session ID with the research handoff. If still absent, stop and report it.",
+        "zh-CN": "AlphaLattice 已设置完成。启动专家时，Codex 使用 `spawn_agent` 的 `agent_type`，Claude Code 使用 `Agent` 的 `subagent_type`。只有调用拒绝该角色，或子代理工具自己的角色列表里没有该角色，才算角色缺失。`ALL_TOOLS` 只列出 exec 工具。Codex 遇到角色缺失或启动失败时，请停在检查点，不要提交该专家的答案。Claude Code 遇到角色缺失时，请用 `{command}` 在无界面模式下打开新会话，再用返回的会话 ID 恢复会话并交接研究。如果角色仍然缺失，请停止并报告。"
       }
     },
     "native_setup.serve_agent": {

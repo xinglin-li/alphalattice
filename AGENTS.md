@@ -152,12 +152,13 @@ For a locked DuckLake or SQLite scanner refusal, use `uv sync --locked --extra d
 
 After installing, read the guide and Skill in `configure`'s `continue_here`.
 Give its one-line `disclosure`.
-Check the subagent tool before each specialist. If the tool lists the role, start it with its assignment.
+Pass the role as `agent_type` to Codex `spawn_agent` or `subagent_type` to Claude Code `Agent`.
 On Codex, pass `fork_turns="none"` to `spawn_agent`.
-If the tool does not list the role or it cannot start, stop at the checkpoint without
-filing its answer. On Claude Code, if the tool does not list the role, open a fresh session
-with `continue_here.open_session` in the configured project and resume its session ID
-with the research handoff. If still absent, stop and report it.
+A role is absent only if the call refuses it or the subagent tool's own role list omits it.
+`ALL_TOOLS` lists exec tools only.
+On Codex, stop at the checkpoint without filing if it cannot start.
+On Claude Code, if absent, open a fresh session with `continue_here.open_session`.
+Resume its ID with the handoff. If still absent, stop and report.
 
 Claude Code startup and network permission are separate. Declare a Terminal panel only as
 [operating](.agents/skills/alphalattice-research/references/operating.md) proves it, never from the host name.

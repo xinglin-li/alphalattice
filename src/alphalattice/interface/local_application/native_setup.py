@@ -1379,9 +1379,9 @@ def _roles(host: str = "codex", root: Path | None = None) -> list[str]:
 def continue_here(project: Path, host: str) -> dict[str, Any]:
     """How the session that installed AlphaLattice continues the research.
 
-    The installing session reads the guide and Skill by path. The agent checks its own
-    subagent tool before each specialist; only a session advertising the role can start it.
-    `open_session` names the configured project where a fresh host session can load the role.
+    The installing session reads the guide and Skill by path. The disclosure explains how
+    to pass the role to the host's subagent tool and check availability there.
+    `open_session` gives Claude Code a fresh session in that project to load the role.
     """
     folder = project.resolve()
     profile = native_profile(host)
