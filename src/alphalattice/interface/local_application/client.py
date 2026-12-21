@@ -1875,8 +1875,61 @@ def _profile_hint(answer: dict[str, Any], body: dict[str, Any]) -> None:
         answer["full_response"] = body["stdout_hint"][locale]
 
 
+def _compact_frame(data: Any, omissions: list[str]) -> dict[str, Any]:
+    return {
+        "representation": _REPRESENTATION,
+        "data": data,
+        "omitted_sections": omissions,
+        "full_response": _FULL_RESPONSE,
+    }
+
+
+def _first_use_frame(
+    asks: list[Any], budget: int, output_file: str | None = None
+) -> dict[str, Any]:
+    """Reserve the intact relays, or the existing route to them if they cannot fit."""
+    frame = _compact_frame({"first_use": {"ask_now": asks}}, ["first_use"])
+    if _size(frame) <= budget:
+        return frame
+    route = {"file": output_file} if output_file else {"view": "full"}
+    mark = {"_omitted": "collection", "item_count": len(asks), "full_answer": route}
+    frame = _compact_frame({"first_use": {"ask_now": mark}}, ["first_use.ask_now"])
+    if output_file and _size(frame) > budget:
+        mark["full_answer"] = {"argument": "--output"}
+    return frame
+
+
+def _first_use_room(answer: dict[str, Any], asks: list[Any], budget: int) -> int:
+    """Spend the envelope's room only after holding the first-use relay display."""
+    room = budget - _size(short_references(answer))
+    intact = _compact_frame({"first_use": {"ask_now": asks}}, ["first_use"])
+    if _size(intact) <= room:
+        return room
+    essential = ("status", "outcome", "operation", "failure_code")
+    head = {key: answer[key] for key in essential if key in answer}
+    head["data"] = None
+    used = _size(short_references(head))
+    offer = _first_use_frame(asks, budget - used, answer.get("output_file"))
+    available = budget - _size(offer)
+    for key, value in answer.items():
+        if key in head:
+            continue
+        size = _size(key) + _size(short_references(value, key)) + 4
+        if used + size <= available:
+            head[key] = value
+            used += size
+    answer.clear()
+    answer.update(head)
+    return budget - used
+
+
 def compact_display(
-    body: Any, *, budget: int = COMPACT_ANSWER_BYTES, section: str = "", whole: bool = False
+    body: Any,
+    *,
+    budget: int = COMPACT_ANSWER_BYTES,
+    section: str = "",
+    whole: bool = False,
+    output_file: str | None = None,
 ) -> dict[str, Any]:
     """Project within budget without inventing values or changing the saved answer.
 
@@ -1895,21 +1948,39 @@ def compact_display(
         if trimmed and len(raw) > 1:
             body["_omitted_keys"] = len(trimmed)
     if whole and _size(body) + _size(trimmed) + len(_FULL_RESPONSE) + 160 <= budget:
-        return {
-            "representation": _REPRESENTATION,
-            "data": body,
-            "omitted_sections": trimmed,
-            "full_response": _FULL_RESPONSE,
-        }
+        return _compact_frame(body, trimmed)
+    relays = None
+    if not section and first_use_has_asks(body):
+        first_use = body["first_use"]
+        relays = _first_use_frame(first_use["ask_now"], budget, output_file)
+        shown_asks = relays["data"]["first_use"]["ask_now"]
+        if isinstance(shown_asks, dict):
+            body["first_use"] = {**first_use, "ask_now": shown_asks}
+            trimmed.extend(relays["omitted_sections"])
     limit = budget
     for _ in range(4):
-        shown = _compact(body, limit, section, list(trimmed))
+        shown = _compact(
+            body, limit, section, list(trimmed), keep_first_use_asks=relays is not None
+        )
         over = _size(shown) - budget
         if over <= 0:
-            break
+            return shown
         # The tally is close, not exact (long keys, escapes): draw again with less.
         limit -= over + _MARK_BYTES
-    return shown
+    if relays is None:
+        return shown
+    # If the regular drawing cannot fit, the first-use section opens its omitted context.
+    omissions = relays["omitted_sections"]
+    left = dict.fromkeys([*trimmed, "first_use", *(key for key in body if key != "first_use")])
+    room = budget - _size(relays)
+    for path in left:
+        if path in omissions:
+            continue
+        cost = _size(path) + (2 if omissions else 0)
+        if cost <= room:
+            omissions.append(path)
+            room -= cost
+    return relays
 
 
 _IMPORTANT: Final = frozenset(
@@ -2004,7 +2075,9 @@ def first_use_has_asks(body: Any) -> bool:
     return isinstance(asks, list) and bool(asks)
 
 
-def step_payload(body: Mapping[str, Any], budget: int) -> tuple[dict[str, Any], list[str]]:
+def step_payload(
+    body: Mapping[str, Any], budget: int, *, keep_first_use_asks: bool = False
+) -> tuple[dict[str, Any], list[str]]:
     """The parts of ``body`` its next move reads, each whole while together, with the section
     paths of what they leave out, they fit three quarters of ``budget``, the bytes the drawing
     still has; a part past it draws as any other.
@@ -2020,12 +2093,13 @@ def step_payload(body: Mapping[str, Any], budget: int) -> tuple[dict[str, Any], 
     drawn: dict[str, list[tuple[Any, list[str], int]]] = {}
     room = budget * 3 // 4
     parts: tuple[str, ...] = STEP_PAYLOAD
-    if first_use_has_asks(body):
+    if keep_first_use_asks or first_use_has_asks(body):
         parts = ("first_use", *(part for part in STEP_PAYLOAD if part != "first_use"))
     for key in parts:
         if key not in body:
             continue
         part, left = body[key], []
+        keep_asks = keep_first_use_asks and key == "first_use"
         if isinstance(part, Mapping) and (bulk := STEP_SECTIONS.get(key)) in part:
             part, left = {k: v for k, v in part.items() if k != bulk}, [f"{key}.{bulk}"]
         sized: list[tuple[Any, list[str], int]]
@@ -2044,12 +2118,14 @@ def step_payload(body: Mapping[str, Any], budget: int) -> tuple[dict[str, Any], 
             if whole <= room:
                 sized = [(part, [], whole)]
             else:
-                shown, marks, spent = _members(part, key, room, members or {})
+                shown, marks, spent = _members(
+                    part, key, room, members or {}, keep="ask_now" if keep_asks else None
+                )
                 sized = [(shown, marks, spent + _size(marks))]
         else:
             sized = [(part, [], _size(part))]
         sized = [(value, [*left, *marks], size + _size(left)) for value, marks, size in sized]
-        if sized[0][2] <= room:
+        if keep_asks or sized[0][2] <= room:
             drawn[key], room = sized, room - sized[0][2]
     if len(messages := drawn.get("messages", [])) > 1:
         room += messages[0][2]
@@ -2070,7 +2146,12 @@ def _measured(value: Any, depth: int) -> tuple[int, dict[str, Any] | None]:
 
 
 def _members(
-    part: Mapping[str, Any], path: str, room: int, members: dict[str, Any]
+    part: Mapping[str, Any],
+    path: str,
+    room: int,
+    members: dict[str, Any],
+    *,
+    keep: str | None = None,
 ) -> tuple[dict[str, Any], list[str], int]:
     """A part too large whole, within ``room`` bytes, from its members' counts (`_measured`):
     what a compact view always keeps whole first (its status, next requests and proof), then its
@@ -2092,7 +2173,7 @@ def _members(
         (size, inner), at = members[key], f"{path}.{key}"
         head = _size(key) + 2 + (2 if shown else 0)
         mark = _size(at) + 2
-        if spent + head + size + marked + mark <= room:
+        if key == keep or spent + head + size + marked + mark <= room:
             shown[key], spent = part[key], spent + head + size
             continue
         if inner is not None:
@@ -2134,7 +2215,9 @@ def _addressed(
     return shown, marks
 
 
-def _compact(body: Any, budget: int, section: str, omissions: list[str]) -> dict[str, Any]:
+def _compact(
+    body: Any, budget: int, section: str, omissions: list[str], *, keep_first_use_asks: bool
+) -> dict[str, Any]:
     """One drawing of ``compact_display`` within ``budget`` bytes by its own tally."""
     remaining = 300
     spent = len(_REPRESENTATION) + len(_FULL_RESPONSE) + 120 + _size(omissions)
@@ -2205,6 +2288,12 @@ def _compact(body: Any, budget: int, section: str, omissions: list[str]) -> dict
         # Each part shown keeps a mark's room until it is drawn; one more for this one's own.
         fits = max(0, room() // _MARK_BYTES - 1)
         if (not (available and fits) and value) or depth > 6:
+            if depth == 0 and keep_first_use_asks:
+                for key in value:
+                    if room() < _size(key) + 4:
+                        break
+                    mark(key, {})
+                return {}
             return mark(path, {"_omitted": "collection", "item_count": len(value)})
         if isinstance(value, list):
             count = min(3 if len(value) > 8 else len(value), available, fits)
@@ -2262,7 +2351,7 @@ def _compact(body: Any, budget: int, section: str, omissions: list[str]) -> dict
         else {}
     )
     if isinstance(body, dict) and not section:
-        payload, marks = step_payload(body, budget - spent)
+        payload, marks = step_payload(body, budget - spent, keep_first_use_asks=keep_first_use_asks)
         kept.update(payload)
         omissions.extend(mark for mark in marks if mark not in omissions)
         spent += _size(marks)
@@ -2279,12 +2368,7 @@ def _compact(body: Any, budget: int, section: str, omissions: list[str]) -> dict
     while pending:
         value, path, depth, parent, key = pending.popleft()
         parent[key] = render(value, path, depth)
-    return {
-        "representation": _REPRESENTATION,
-        "data": {**kept, **displayed} if kept else displayed,
-        "omitted_sections": omissions,
-        "full_response": _FULL_RESPONSE,
-    }
+    return _compact_frame({**kept, **displayed} if kept else displayed, omissions)
 
 
 _PAGE = re.compile(r"(\d*):(\d*)")
@@ -5407,13 +5491,21 @@ def run(
             answer["data"], left = _listing_page(listing, next_from, room)
             answer["next_left"] = left
         if compact and (selected or not viewed):
-            room = max(
-                _DATA_FLOOR_BYTES, budget - _size(short_references({**answer, "data": None}))
+            output_file = answer.get("output_file")
+            room = (
+                _first_use_room(answer, body["first_use"]["ask_now"], budget)
+                if not viewed and first_use_has_asks(body)
+                else max(
+                    _DATA_FLOOR_BYTES, budget - _size(short_references({**answer, "data": None}))
+                )
             )
             if not viewed:
                 answer.update(
                     compact_display(
-                        body, budget=room, whole=outcome in {"REFUSED", "INVALID_INPUT"}
+                        body,
+                        budget=room,
+                        whole=outcome in {"REFUSED", "INVALID_INPUT"},
+                        output_file=output_file,
                     )
                 )
             elif _size(selected) > room:
@@ -5449,7 +5541,9 @@ def run(
             saved_output[0] = path
             answer.update(output_fields(path))
             shown = display_answer(answer, default=_json_value)
-        if first_use_has_asks(shown.get("data")):
+        if first_use_has_asks(shown.get("data")) or (
+            compact and not viewed and first_use_has_asks(body)
+        ):
             shown = {"data": shown["data"], **shown}
         print(json.dumps(shown, default=_json_value))
         return EXIT_CODES[answer["outcome"]]

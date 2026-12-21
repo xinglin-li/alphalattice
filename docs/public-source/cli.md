@@ -339,7 +339,10 @@ alphalattice research-update plan --package <package> --date <date> --output "<w
 `alphalattice network show` reads the effective control. `alphalattice network set --enabled true` and `alphalattice network set --enabled false` change it under the person's decision or a valid first-use delegation. A person's setting wins over a delegation; the operator's offline switch and a research run's offline hold win over either.
 
 The first-use opening puts daily network access, who reads the Analyst bundles, and
-the daily committee choice in one `ask_now` list. Make one native question call with a
+the daily committee choice in one `ask_now` list, with each question's `relay` first.
+The compact view gives the whole list priority over the continuation. If the list alone
+cannot fit, its marker names the saved answer or `--view full` to read the whole list.
+Make one native question call with a
 `questions` list built from each entry's `prompt` or `prompt_zh` for the person's language.
 Keep each question's `kind` and `relay` with the lead. Use that relay with the person's
 exact words for yes, no, or their chosen reading method. For daily network access, yes uses

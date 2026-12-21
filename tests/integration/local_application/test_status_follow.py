@@ -2527,8 +2527,13 @@ def _assert_first_use_continues_on_the_same_task(
     monkeypatch.setattr(native_bridge, "first_use_setup", lambda *_: ({}, None))
     monkeypatch.setattr(client_module.time, "monotonic", lambda: now)
     powershell = view == "powershell"
-    saved = view != "stdout"
-    sentence = "Positions for Monday."
+    saved = view not in {"stdout", "oversize-stdout"}
+    oversized = view in {"oversize-saved", "oversize-stdout"}
+    long_continuation = view == "long-continuation"
+    if oversized:
+        launcher = "C:/proof/" + "\u79d1" * 190 + "/alphalattice.exe"
+        monkeypatch.setattr(cli_contract, "command_prefix", lambda **_: (launcher,))
+    sentence = "\u95ee" * 900 if long_continuation else "Positions for Monday."
     if powershell:
         sentence = (
             "Positions for \u201cMonday\u201d from the person\u2019s \u201eopening\u201c notes.\n"
@@ -2558,14 +2563,42 @@ def _assert_first_use_continues_on_the_same_task(
         *(["--output", str(saved_path)] if saved else []),
     ]
     assert main(argv, serve=lambda _: pytest.fail("no serve")) == 3
-    answer = json.loads(capsys.readouterr().out)
+    output = capsys.readouterr().out
+    answer = json.loads(output)
     assert next(iter(answer)) == "data", answer
     asks = answer["data"]["first_use"]["ask_now"]
+    assert len(output.rstrip("\n").encode("utf-8")) <= client_module.BOUNDED_READ_BYTES
+    saved_body = json.loads(saved_path.read_text(encoding="utf-8")) if saved else {}
+    saved_first_use = saved_body.get("first_use", {})
+    if oversized:
+        assert asks == {
+            "_omitted": "collection",
+            "item_count": 3,
+            "full_answer": {"file": str(saved_path)} if saved else {"view": "full"},
+        }
+        data = answer["data"]
+        first = data["first_use"]
+        omissions = set(answer["omitted_sections"])
+        assert first["date"]["entry_session"] == "2026-10-12"
+        assert {"first_use.ask_now", "first_use.road"} <= omissions
+        if saved:
+            assert first["date"] == saved_first_use["date"]
+            assert saved_body.keys() - data.keys() <= omissions
+            assert {
+                f"first_use.{key}" for key in saved_first_use.keys() - first.keys()
+            } <= omissions
+            intact = saved_first_use["ask_now"]
+            assert all(next(iter(item)) == "relay" for item in intact)
+            assert len(json.dumps(intact).encode("utf-8")) > client_module.BOUNDED_READ_BYTES
+        return
     assert asks and all(next(iter(item)) == "relay" for item in asks)
     if saved:
-        saved_asks = json.loads(saved_path.read_text(encoding="utf-8"))["first_use"]["ask_now"]
-        assert asks == saved_asks
-    printed = answer["next_command"]
+        assert asks == saved_first_use["ask_now"]
+    if long_continuation:
+        assert "next_command" not in answer
+        printed = saved_first_use["continuation"]
+    else:
+        printed = answer["next_command"]
     if powershell:
         script = tmp_path / "continue.ps1"
         executable = sys.executable.replace("'", "''")
@@ -3176,6 +3209,9 @@ def test_a_delegated_preparation_takes_each_evidence_step_the_host_offers_once(
         "owner",
         "stdout",
         "saved",
+        "long-continuation",
+        "oversize-saved",
+        "oversize-stdout",
         pytest.param(
             "powershell",
             marks=pytest.mark.skipif(sys.platform != "win32", reason="Needs Windows PowerShell"),
