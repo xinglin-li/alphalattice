@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import shlex
 import sqlite3
 import sys
 import time
@@ -46,10 +47,12 @@ from alphalattice.control.product_host.data_preparation.application import (
 )
 from alphalattice.control.product_host.publication.goals import GoalStore
 from alphalattice.control.workspace_runtime.network_access import NetworkAccess, network_access
+from alphalattice.evidence.alternative_evidence.sources.admission import CONSENT
 from alphalattice.foundation.data_layer import history
 from alphalattice.interface.local_application.cli_contract import (
     REQUEST_PROVENANCE,
     RequestProvenance,
+    command,
     worded,
 )
 from alphalattice.interface.local_application.goals import (
@@ -443,10 +446,53 @@ def test_the_first_use_deadline_names_the_hosts_local_moment(live, monkeypatch, 
 
 def test_sec_source_consent_is_the_persons_outside_a_first_use(
     live: Any,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """SEC consent is the person's; malformed setup and unoffered installs refuse."""
-    code, refused = _cli(live, "evidence-consent", "set", "--per-issuer", "3")
-    assert code == 2 and refused["failure_code"] == "evidence_review.consent_human_only"
+    """The Daily can restate the person's budget and receive the Host's install."""
+    consent_file = live.workspace / CONSENT
+    offered = ["--acquire-sec", "--entities", "MSFT", "AAPL", "--network-consent", "--install"]
+    review = live.operations.review
+    assert review is not None
+    granted = None
+    with monkeypatch.context() as offers:
+        offers.setattr(review, "offered_installs", lambda: [offered])
+        for label, standing, arguments, accepted in (
+            ("no standing consent", False, ("3",), False),
+            ("equal budget", True, ("3",), True),
+            ("larger budget", True, ("5",), False),
+            ("different document cap", True, ("3", "--documents", "599"), False),
+            ("different byte cap", True, ("3", "--bytes", "2999999999"), False),
+        ):
+            if standing and granted is None:
+                granted = live.operations.execute(
+                    Request(operation="EVIDENCE_CONSENT_SET", evidence_documents_per_issuer=3),
+                    caller="HUMAN",
+                )
+                assert granted["consent"]["actor"] == "HUMAN"
+            before = consent_file.read_bytes() if standing else None
+            code, envelope = _cli(
+                live, "evidence-consent", "set", "--per-issuer", *arguments, envelope=True
+            )
+            answer = envelope["data"]
+            if accepted:
+                assert code == 0, (label, answer)
+                assert granted is not None
+                assert answer["consent"] == granted["consent"]
+                assert answer["detail"] == worded("evidence_review.consent_in_force")
+                install = answer["next_requests"]["install"]
+                assert install["operation"] == "EVIDENCE_INSTALL"
+                assert shlex.split(install["evidence_setup"]) == offered
+                rendered = command(install, prefix=())
+                assert rendered and envelope["next_commands"]["install"].endswith(rendered)
+            else:
+                assert code == 2 and _code(answer) == "evidence_review.consent_human_only", (
+                    label,
+                    answer,
+                )
+            if standing:
+                assert consent_file.read_bytes() == before
+            else:
+                assert not consent_file.exists()
     code, refused = _cli(live, "evidence", "install", INSTALL)
     assert code == 2 and refused["failure_code"] == "evidence_review.consent_human_only"
     # Each names its reason in the parser's own words (an unquoted path with a space hid it).

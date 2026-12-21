@@ -2652,6 +2652,15 @@
         "zh-CN": "这项工作写入的某个文件在每次重试期间都被另一个程序（病毒扫描程序、备份或同步客户端）占用，因此没有被替换，之前写入的内容保持不变；待该程序释放工作区的文件后，请从其读回继续同一项工作，读回会提供其继续操作（对于已停止的准备，使用 `preparation confirm`，用 --from 指定回读文件）。"
       }
     },
+    "evidence_review.consent_in_force": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "The person's standing SEC consent is already in force at this budget.",
+        "zh-CN": "用户已按此预算给出长期授权，可以获取 SEC 文件。"
+      }
+    },
     "evidence_review.consent_human_only": {
       "owner": "alphalattice.interface.local_application",
       "kind": "MESSAGE",

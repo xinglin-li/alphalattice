@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import shlex
 from collections.abc import Callable, Mapping
 from contextlib import nullcontext, suppress
 from dataclasses import fields, replace
@@ -97,6 +98,7 @@ from alphalattice.interface.local_application.cli_contract import (
     RequestProvenance,
     disclosed,
     refusal_words,
+    worded,
     worded_refusal,
 )
 from alphalattice.interface.local_application.failure_codes import (
@@ -838,21 +840,38 @@ class PortfolioOperationsDispatch(_PortfolioOperationsCore):
         if request.operation == "EVIDENCE_CONSENT_SET":
             # Source consent is the person's; a first use's agent gives the default budget under
             # the goal's delegation, and asks the person for more.
-            if caller != "HUMAN":
-                return refused("evidence_review.consent_human_only")
-            delegated = self._delegating_goal()
             workspace = self.workspace_session.workspace
             current = evidence_source_consent(workspace)
-            assert request.evidence_documents_per_issuer is not None
+            per_issuer = request.evidence_documents_per_issuer
+            documents = request.evidence_total_documents
+            total_documents = current.total_documents if documents is None else documents
+            byte_budget = request.evidence_total_bytes
+            total_bytes = current.total_bytes if byte_budget is None else byte_budget
+            if caller != "HUMAN":
+                if current.actor != "HUMAN" or (per_issuer, total_documents, total_bytes) != (
+                    current.documents_per_issuer,
+                    current.total_documents,
+                    current.total_bytes,
+                ):
+                    return refused("evidence_review.consent_human_only")
+                answer = self._evidence_consent(current)
+                answer["detail"] = worded("evidence_review.consent_in_force")
+                review = self.review
+                if review is not None and (installs := review.offered_installs()):
+                    answer["next_requests"] = {
+                        "install": {
+                            "operation": "EVIDENCE_INSTALL",
+                            "evidence_setup": shlex.join(installs[0]),
+                        }
+                    }
+                return answer
+            delegated = self._delegating_goal()
+            assert per_issuer is not None
             try:
                 consent = EvidenceSourceConsent(
-                    documents_per_issuer=request.evidence_documents_per_issuer,
-                    total_documents=current.total_documents
-                    if request.evidence_total_documents is None
-                    else request.evidence_total_documents,
-                    total_bytes=current.total_bytes
-                    if request.evidence_total_bytes is None
-                    else request.evidence_total_bytes,
+                    documents_per_issuer=per_issuer,
+                    total_documents=total_documents,
+                    total_bytes=total_bytes,
                     actor="HUMAN" if delegated is None else f"first-use-goal:{delegated.goal_id}",
                     granted_at=self.dispatcher.clock().isoformat(),
                 )

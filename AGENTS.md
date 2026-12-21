@@ -146,7 +146,7 @@ python -m alphalattice.interface.local_application.native_setup --project . doct
 ```
 
 Outside downloaded release folders, fill doctor's `host_readiness` by `who_decides`. Disclose locked installs
-and repairs. Use `--offline` only when asked. Ask once before installing outside the lock.
+and repairs. Use `--offline` only if asked. Ask once before installing outside the lock.
 For a locked DuckLake or SQLite scanner refusal, use `uv sync --locked --extra data` in a checkout,
 `--reinstall` after `uvx` in its launch, or `uv tool install --reinstall` for a manual wheel.
 

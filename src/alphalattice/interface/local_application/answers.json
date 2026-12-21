@@ -6558,6 +6558,18 @@
     "kind": "object",
     "required": true,
     "meaning": "The default budget a first use's delegation may give, in the same fields."
+   },
+   {
+    "name": "detail",
+    "kind": "string",
+    "required": false,
+    "meaning": "An agent's restatement of the exact standing budget reads that the person's consent is already in force."
+   },
+   {
+    "name": "next_requests",
+    "kind": "object",
+    "required": false,
+    "meaning": "For that restatement, the Host's offered SEC install as `install`, when it has one."
    }
   ]
  },
