@@ -29,10 +29,9 @@ their layer before upgrading.
 Everything else is a default you take and disclose in one line. These are the
 person's. Name the decision and ask once, in one line; on a clear yes, send it
 with their words, `--person-said "<their words>" --asked "<your question>"`.
-Relay only the person's words that answer that question. If the person has not
-answered that question, leave it open and ask it again.
-Never paraphrase or invent the words, and never send the person to a page to
-click. Words that say no person gave them are refused
+Relay only the person's words that answer that question. Unanswered,
+leave it open and ask it again. Never paraphrase or invent them or send the person
+to a page to click. Words that say no person gave them are refused
 (`person_confirmation.not_the_persons_words`): with no person to ask, leave the
 decision undone and say so. Each yes answers one request, once. The daily network question's yes is the one
 standing exception: it answers its two requests (network on, SEC filings at the
@@ -42,8 +41,7 @@ as it stands; the Host takes nothing else for it.
 - Network access, except preparation and default SEC acquisition under the first
   use's delegation.
   If an Evidence install loses `evidence_setup`, read its offered form and restore
-  the exact setup from the original offer; that read grants no permission to
-  change issuers or scope.
+  the exact setup from the original offer; that read changes no issuer or scope.
 - Strategy activation, except under the first use's delegation; deactivation
   always. Model and Factor activation.
 - Daily research automation, the daily committee setting, how a review's Analyst bundles
@@ -148,12 +146,11 @@ python -m alphalattice.interface.local_application.native_setup --project . doct
 ```
 
 Outside downloaded release folders, fill doctor's `host_readiness` by `who_decides`. Disclose locked installs
-and repairs. Use `--offline` only if asked for no network. Ask once before installing outside the lock.
+and repairs. Use `--offline` only when asked. Ask once before installing outside the lock.
 For a locked DuckLake or SQLite scanner refusal, use `uv sync --locked --extra data` in a checkout,
 `--reinstall` after `uvx` in its launch, or `uv tool install --reinstall` for a manual wheel.
 
-After installing, read the guide and Skill in `configure`'s `continue_here`.
-Give its one-line `disclosure`.
+After installing, read the guide and Skill in `configure`'s `continue_here`; give its `disclosure`.
 Pass the role as `agent_type` to Codex `spawn_agent` or `subagent_type` to Claude Code `Agent`.
 On Codex, pass `fork_turns="none"` to `spawn_agent`.
 A role is absent only if the call refuses it or the subagent tool's own role list omits it.

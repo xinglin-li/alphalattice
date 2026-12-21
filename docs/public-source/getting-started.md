@@ -206,8 +206,8 @@ gives the exact consent words, activity disclosure and controls for stopping acc
 
 ## Measured preparation and CPU budget
 
-In 0.2.15's measured runs, first use reached the committee's report in 30.3
-minutes with Claude Code and Haiku and 42.9 minutes with Codex and GPT-6 Luna,
+In 0.2.15's measured runs, first use reached the committee's report in 28.6
+minutes with Claude Code and Haiku and 40.9 minutes with Codex and GPT-6 Luna,
 within the Host's 10 GB memory budget; the
 [0.2.15 release notes](release-notes.md#0215) hold the table.
 

@@ -110,13 +110,13 @@ research intent.
   brew install libomp
   ```
 - **Time:** In the [0.2.15 release measurements](docs/public-source/release-notes.md#0215)
-  on one Windows desktop, first use reached the committee's report in **30.3 minutes**
-  with Claude Code (Haiku) for **$1.34** in agent usage, and **42.9 minutes** with Codex
-  (GPT-6 Luna) for **$0.29**. The next-day Daily reached its report in **9.4 minutes**
-  for **$0.18** with Claude Code.
+  on one Windows desktop, first use reached the committee's report in **28.6 minutes**
+  with Claude Code (Haiku) for **$1.62** in agent usage, and **40.9 minutes** with Codex
+  (GPT-6 Luna) for **$0.34**. The next-day Daily reached its report in **12.3 minutes**
+  for **$0.50** with Claude Code and **12.6 minutes** for **$0.07** with Codex.
   Each host ran once.
 - **Disk and memory:** First use stays within the Host's **10 GB** memory budget; in the
-  0.2.15 measured run its sampled peak was **7.15 GB**. Leave disk space for the installed tool,
+  0.2.15 measured run its sampled peak was **7.44 GB**. Leave disk space for the installed tool,
   data root, and workspace, and leave memory for the operating system and coding app.
 - **Package downloads:** Locked retrieval packages install under the first use's
   network consent, including on a machine with an empty package cache. That
@@ -337,7 +337,7 @@ For a security vulnerability, report privately as described in [SECURITY](SECURI
 
 ## About
 
-Last checked: 2026-12-20 against 0.2.15 at develop `709581ca1d8158c2038f6cb705a6876de6bd53ed`
+Last checked: 2026-12-21 against 0.2.15 at develop `0c2bbab26ad22c24d8e4440c6cfea7621138ca83`
 
 The [design principles](docs/public-source/design-principles.md) explain how the
 agent, the software and the person share the work.
