@@ -164,19 +164,19 @@ COMPLETE_DATE: Final = (
 """What a date's last answer says while the Session's goal stands open."""
 
 COMPLETE_HOW: Final = (
-    "Its offered `goal` read writes the completion to fill (`goal show <goal-id> "
-    "--save-declaration <file>`): write your judgment, send it, and send each attach its answer "
-    "offers for a reference it lacks."
+    "Its offered goal read writes the completion to fill. Use `goal show` with the goal ID "
+    "and name the completion file with `--save-declaration`. Write your judgment, submit it, "
+    "and send each attach its answer offers for a reference it lacks."
 )
 """How a goal's completion is written, from the read its road's end offers."""
 
 COMPLETE_HERE: Final = (
     "Its completion is offered here whole, its references selected (`next_requests.complete`), "
     "so no goal read comes first: write its `goal_submission` as shown to a file, with your "
-    "judgment in its outcome, summary and each criterion's answer, and send it now as that "
-    "request's own command, `goal submit <goal_id> --revision <goal_hash> --file <file>`, with "
-    "the request's goal_id and goal_hash (shortened ids and hashes are made whole when sent); "
-    "then send each attach its answer offers for a reference it lacks."
+    "judgment in its outcome, summary and each criterion's answer. Send it with `goal submit`, "
+    "the request's goal ID, its goal hash as `--revision` and the completion path as `--file`. "
+    "Shortened IDs and hashes are made whole when sent. Then send each attach its answer "
+    "offers for a reference it lacks."
 )
 """How a goal's completion is written where its road's end offers it whole."""
 

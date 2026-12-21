@@ -34,6 +34,7 @@ from alphalattice.interface.local_application.portfolio_research import (
     validate_request_document,
 )
 from alphalattice.interface.local_application.questions import network_question, person_question
+from alphalattice.interface.local_application.request_offers import join, shell
 
 if TYPE_CHECKING:
     from alphalattice.control.product_host.composition.research_workspace import (
@@ -596,12 +597,8 @@ def explain(
             ),
         }
     if base == "goal.goal_id_required":
-        return {
-            "detail": (
-                "No goal is bound to this session, and the request names none: name it "
-                "(`goal show <id>`), or open one (`goal open`) or take one (`goal take`) first."
-            ),
-        }
+        invocation = join(["goal", "show", "<id>"], shell())
+        return {"detail": str(worded("goal.goal_id_required.detail")).format(command=invocation)}
     if base == "goal.revision_conflict_read_latest":
         # the refusal kept nothing to go on with, and the session's own goal may be another.
         return {

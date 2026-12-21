@@ -339,6 +339,7 @@ def test_every_printed_command_reads_back_as_the_request_it_came_from(
     assert table["commands"]["declaration convert"] == ["EXPERIMENT_DECLARATION_CONVERT"]
     for request in _offered_shapes():
         line = command(request, prefix=("alphalattice", "--workspace", "W"), quoting="posix")
+        primary = None
         if line is None:
             primary = next(name for name in table["primary"] if isinstance(request.get(name), str))
             line = command(
@@ -347,14 +348,16 @@ def test_every_printed_command_reads_back_as_the_request_it_came_from(
                 quoting="posix",
             )
             assert line is not None
+        arguments = shlex.split(line)
+        if primary is not None:
             placeholder = f"<{primary}>"
-            if placeholder not in line:
+            if placeholder not in arguments:
                 continue
-            declaration = tmp_path / "declaration.yaml"
+            declaration = tmp_path / "the agent's declaration.yaml"
             declaration.write_text(request[primary], encoding="utf-8", newline="\n")
-            line = line.replace(placeholder, shlex.quote(str(declaration)))
+            arguments[arguments.index(placeholder)] = str(declaration)
         read += 1
-        back = request_of(shlex.split(line)[1:])
+        back = request_of(arguments[1:])
         if _same(back) != _same(request):
             misread.append((line, back))
         for group in table["alternatives"].get(request["operation"], []):
@@ -575,6 +578,7 @@ def test_a_command_printed_for_powershell_sends_the_request_it_came_from(
         {"operation": "TASKS", "history_cursor": "@handle", "history_limit": 3},
         {"operation": "ACTIVITY_LIST", "after": "-leads with a dash ü 中", "limit": 2},
         {"operation": "CANCEL", "task_id": task},
+        {"operation": "ACTIVITY_LIST", "after": "\u2018single\u2019 \u201cdouble\u201d"},
     ]
     prefix = (sys.executable, str(echo), "--workspace", str(tmp_path / "workspace"))
     lines = [command(request, prefix=prefix, quoting="powershell") for request in requests]

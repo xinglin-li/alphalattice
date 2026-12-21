@@ -468,8 +468,8 @@ def completion_template(goal: Goal, references: Sequence[dict[str, Any]] = ()) -
     lines = [
         f"# The completion of goal {quoted(said(declared.title))}, revision {goal.revision}: your",
         "# judgment only; the Host adds its own facts (sessions, Tasks, requests). Replace each",
-        "# <...>, then `request --file <this file>`: it completes this goal's revision, and a",
-        "# later revision refuses it (read the goal again). Evidence names a reference by its id:",
+        "# <...>, then pass this file to `request` with --file to complete this revision.",
+        "# A later revision refuses it (read the goal again). Use the reference ID for evidence:",
         *(f"#   {ref.reference_id}: {said(ref.label)} ({ref.stage})" for ref in goal.references),
         "# A read the goal does not hold yet goes under `references:` with its own id.",
         "operation: GOAL_SUBMIT",

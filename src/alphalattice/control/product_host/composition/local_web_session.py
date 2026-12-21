@@ -151,7 +151,9 @@ from alphalattice.interface.local_application.cli_contract import (
     RequestProvenance,
     agent_session,
     command_table,
+    join,
     refusal_words,
+    shell,
     terminal_serve_command,
 )
 from alphalattice.interface.local_application.cli_invocation import ForwardedCli
@@ -185,7 +187,6 @@ from alphalattice.interface.local_application.portfolio_research import (
     PortfolioResearchOperationRequest,
     validate_request_document,
 )
-from alphalattice.interface.local_application.request_offers import join, shell
 from alphalattice.interface.local_application.thin_cli import (
     CLI_OPERATION,
     OPERATIONS_PATH,

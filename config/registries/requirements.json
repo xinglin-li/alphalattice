@@ -3589,6 +3589,13 @@
       "layer": "integration",
       "seconds": 1.313
     },
+    "local_application.offered_commands_parse_as_printed": {
+      "description": "Shell parsers accept complete commands and preserve named choices, nested fields and confirmation placeholders as single arguments.",
+      "owner": "alphalattice.interface.local_application",
+      "layer": "integration",
+      "seconds": 3,
+      "lower_layer": "The Windows case needs the real PowerShell parser in a subprocess to establish that the printed command parses."
+    },
     "local_application.one_command_prints_within_an_agents_inline_read": {
       "description": "If a command's progress lines and its answer together printed past what an agent host shows inline, the host would save the print to a file and the agent would spend a model call parsing each field out of it.",
       "owner": "alphalattice.interface.local_application",

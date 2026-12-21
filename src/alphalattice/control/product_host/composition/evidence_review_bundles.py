@@ -921,7 +921,7 @@ ANALYST_READS_ASK_HOW: Final = (
     "in place of `<their words>`. Then read the bundles as they chose:"
 )
 """How a review asks: its bundles wait for the person's answer."""
-_COMMAND: Final = join(list(tool_command()), shell())  # as a member's allowlist names it
+_COMMAND: Final = tool_command()  # as a member's allowlist names it
 
 
 def analyst_reading_record(workspace: Path) -> dict[str, Any] | None:
@@ -1012,16 +1012,26 @@ def analyst_reads_offer(question: dict[str, Any]) -> dict[str, object]:
     """Present the exact queued question and its one existing route for the person's answer."""
     offered = "<SUBAGENTS or IN_SESSION>" if "IN_SESSION" in question["choices"] else "SUBAGENTS"
     bundles = question["analyst_reads_bundles"]
-    relay = (
-        f"{_COMMAND} analyst-reads set --mode {offered} --bundles {bundles} "
-        f'--person-said "<their words>" --asked {join([question["words"]], shell())} '
-        f"--question-code {ANALYST_READS_QUESTION}"
-    )
+    relay = [
+        *_COMMAND,
+        "analyst-reads",
+        "set",
+        "--mode",
+        offered,
+        "--bundles",
+        str(bundles),
+        "--person-said",
+        "<their words>",
+        "--asked",
+        question["words"],
+        "--question-code",
+        ANALYST_READS_QUESTION,
+    ]
     if question_id := question.get("question_id"):
-        relay += f" --question-id {question_id}"
+        relay.extend(("--question-id", question_id))
         question = offered_question(question, question_id)
     return {
-        "ask_now": [ANALYST_READS_ASK_HOW, question["words"], relay],
+        "ask_now": [ANALYST_READS_ASK_HOW, question["words"], join(relay, shell())],
         "person_questions": [question],
     }
 

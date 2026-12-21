@@ -57,6 +57,7 @@ from alphalattice.interface.local_application.cli_contract import (
     REQUEST_PROVENANCE,
     WORKSPACE_HEADER,
     agent_session,
+    bundle_command,
     command,
     command_table,
     join,
@@ -108,7 +109,6 @@ from alphalattice.interface.local_application.native_usage import (
 )
 from alphalattice.interface.local_application.questions import person_question
 from alphalattice.interface.local_application.read_views import emit_owner
-from alphalattice.interface.local_application.request_offers import bundle_command
 from alphalattice.kernel.clock import utc_now
 from alphalattice.kernel.config import current as process_config
 from alphalattice.kernel.resources import logical_cpu_count, open_file_limit

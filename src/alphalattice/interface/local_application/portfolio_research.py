@@ -31,6 +31,7 @@ from uuid import UUID
 from pydantic import ConfigDict, create_model, model_validator
 
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
+from alphalattice.interface.local_application.cli_contract import join, shell
 from alphalattice.interface.local_application.portfolio_export import PortfolioExportManifest
 from alphalattice.interface.local_application.portfolio_research_fields import field_contract
 from alphalattice.interface.local_application.questions import (
@@ -1498,7 +1499,18 @@ class LocalPortfolioResearchService:
             execution_mode=spec.execution_mode,
             controls=tuple(report.control_receipt.selected),
             # The product's own command, the spec saved from `spec_document` (OP2).
-            command="alphalattice --workspace <dir> strategy-book run --file <spec.json>",
+            command=join(
+                [
+                    "alphalattice",
+                    "--workspace",
+                    "<dir>",
+                    "strategy-book",
+                    "run",
+                    "--file",
+                    "<spec.json>",
+                ],
+                shell(),
+            ),
             spec_document=_spec_document(spec),
         )
 

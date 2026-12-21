@@ -60,13 +60,14 @@ from alphalattice.interface.local_application.cli_contract import (
     agent_provenance_headers,
     agent_session,
     client_refusal,
+    join,
     refusal_words,
+    shell,
     terminal_serve_command,
     worded,
     worded_refusal,
 )
 from alphalattice.interface.local_application.failure_codes import OccupiedHost, host_contact_error
-from alphalattice.interface.local_application.request_offers import join, shell
 from alphalattice.interface.local_application.thin_cli import (
     DETACHED_BREAKAWAY_DENIED,
     HOST_HELD_VARIABLE,

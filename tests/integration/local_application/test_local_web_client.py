@@ -7,6 +7,7 @@ import http.client
 import http.cookiejar
 import json
 import os
+import shlex
 import subprocess
 import sys
 import time
@@ -94,7 +95,9 @@ def test_a_request_that_fills_an_object_in_part_is_a_template_naming_the_fields_
     assert choices(curate) == left
     line = command(curate, quoting="posix")
     assert line is not None and "--experiment-curation.choices" not in line
-    assert line.endswith("with choices, limitations_acknowledged>")
+    arguments = shlex.split(line)
+    assert arguments[-2] == "--file"
+    assert arguments[-1].endswith("with choices, limitations_acknowledged>")
     replan = {
         "operation": "EXPERIMENT_PLAN",
         "research_input_id": "in-1",

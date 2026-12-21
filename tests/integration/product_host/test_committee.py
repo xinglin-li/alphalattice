@@ -1246,6 +1246,11 @@ def _assert_readme_routes(
 
     legacy_layout = False
 
+    def legacy_command(words):
+        if words[-1] in {"<message.yaml>", "<seen>"}:
+            return f"{join(list(words[:-1]), quoting)} {words[-1]}"
+        return join(list(words), quoting)
+
     def prepare_bundle(bundles, *, role, directory, route, **_fields):
         assert route is not None, directory
         if legacy_layout:
@@ -1332,9 +1337,7 @@ def _assert_readme_routes(
                 if mode == "uvx":
                     legacy_layout = True
                     with monkeypatch.context() as legacy:
-                        legacy.setattr(
-                            committee, "bundle_command", lambda words: join(list(words), quoting)
-                        )
+                        legacy.setattr(committee, "bundle_command", legacy_command)
                         previous = prepare()
                     legacy_layout = False
                     client._write_bundle(directory, previous, workspace, prefix=entry(workspace))
@@ -2629,6 +2632,15 @@ def test_a_roles_bundle_carries_its_view_of_a_dates_positions(
     assert at in said and f"CRO route {committee.status_word(route)}" in said
     way = committee.route("CRO", floor, NOW, workspace=tmp_path) or ()
     assert f"--role CRO --key {floor.key('CRO')}" in way[1] and "only final action" in way[-1]
+    for action, option, value in (
+        ("submit", "--file", "<message.yaml>"),
+        ("wait", "--seen", "<seen>"),
+    ):
+        offered_command = re.search(rf"`([^`]+ committee {action} [^`]+)`", way[1])
+        assert offered_command is not None, way
+        lexer = shlex.shlex(offered_command[1], posix=True, punctuation_chars=True)
+        lexer.whitespace_split = True
+        assert list(lexer)[-2:] == [option, value]
     assert "general subagent" not in way[-1].lower()
     assert committee.route("CRO", None, NOW, workspace=tmp_path) is None
     directory = Path("bundle with spaces 文")

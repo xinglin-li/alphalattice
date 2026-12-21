@@ -19,7 +19,7 @@ an exhausted budget or an unrepaired source is not in this set and stays a stop.
 
 
 CAPACITY_BLOCKS = {
-    "storage.managed_capacity_exceeded": "Raise the cap (`storage set --cap-bytes <bytes>`) or "
+    "storage.managed_capacity_exceeded": "Use `storage set` with the new --cap-bytes value, or "
     "confirm a cleanup on the person's yes",
     "storage.disk_space_insufficient": "Free disk space or move the workspace to a larger disk",
 }

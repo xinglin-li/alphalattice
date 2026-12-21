@@ -58,7 +58,7 @@ from alphalattice.foundation.data_layer.log import COMMIT_TIMER, HostLog
 from alphalattice.foundation.data_layer.upgrade import Family, UpgradeRunner
 from alphalattice.interface.local_application import client, native_bridge, workbench_assets
 from alphalattice.interface.local_application.answers import continuation_problem
-from alphalattice.interface.local_application.cli_contract import refusal_words
+from alphalattice.interface.local_application.cli_contract import join, refusal_words, shell
 from alphalattice.interface.local_application.dispatcher import CommandAdmission
 from alphalattice.interface.local_application.portfolio_research import (
     PortfolioResearchRequestDocument as PortfolioResearchAgentRequest,
@@ -1642,8 +1642,9 @@ def test_export_round_trips_from_workspace_id_and_a_spec_path(
     manifest = _json(completed_host, f"/api/export?result_hash={result_hash}")
     assert manifest["workspace_id"] == completed_host.workspace_manifest.workspace_id
     assert manifest["result_hash"] == result_hash
-    assert (
-        manifest["command"] == "alphalattice --workspace <dir> strategy-book run --file <spec.json>"
+    assert manifest["command"] == join(
+        ["alphalattice", "--workspace", "<dir>", "strategy-book", "run", "--file", "<spec.json>"],
+        shell(),
     )
     for banned in ("--root", "--result", "--report-hash", "--program-hash"):
         assert banned not in manifest["command"], banned

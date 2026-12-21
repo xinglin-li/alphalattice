@@ -2164,7 +2164,15 @@ def test_only_a_sealing_answer_offers_experience_with_sendable_owner_reads(live)
     offer = template.format(subject=gid)
     assert sealed["detail"] == offer
     assert gid in sealed["detail"] and "alphalattice_maintainer" in sealed["detail"]
-    assert f"experience record --reviews goal:{gid} --verdict" in sealed["detail"]  # its command
+    assert f"`goal:{gid}` in `--reviews`" in sealed["detail"]
+    assert all(
+        operand in sealed["detail"]
+        for operand in (
+            "`alphalattice experience record`",
+            "`--verdict` the outcome success, failure or inconclusive",
+            "`--file` the note",
+        )
+    )
     words = read_in_chinese([sealed["detail"]], missing="UI Node unavailable", required=True)
     assert words["missing"] == [] and words["read"] != [sealed["detail"]]
     reads = sealed["next_requests"]

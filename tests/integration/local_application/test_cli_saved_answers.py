@@ -26,9 +26,11 @@ from alphalattice.interface.local_application.cli_contract import (
     declaration_contracts,
     envelope,
     exit_problem,
+    join,
     named_read,
     outcome_of,
     request_problem,
+    shell,
     task_state,
 )
 from tests.portfolio_strategy_lab.cli_support import (
@@ -78,7 +80,9 @@ def test_a_request_a_listed_item_offers_is_followed(tmp_path: Path, fake_host, c
     templates = client._next_commands(answer, tmp_path, left=True)
     assert templates is not None
     assert templates["portfolio-draft"]["choose"] == ["candidate_id"]
-    assert templates["portfolio-draft"]["command"].endswith(" --candidate <candidate_id>")
+    assert templates["portfolio-draft"]["command"].endswith(
+        " " + join(["--candidate", "<candidate_id>"], shell())
+    )
     saved.write_text(json.dumps(answer), encoding="utf-8")
     ask = argparse.Namespace(from_response=saved, action="portfolio-draft", file=None)
     with pytest.raises(client.LocalResearchClientError, match="needs_choice:candidate_id"):

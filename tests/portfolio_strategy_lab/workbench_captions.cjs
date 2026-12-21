@@ -279,11 +279,13 @@ try {
   const targetBody={failure_code:target.code,detail:target.detail};
   const markup=String(refusal(targetBody,'warning',{catalog:true}));
   translated(markup,target);
-  const command='alphalattice backup restore --dir <new directory> '+
-    '--generation <verified generation hash> --workspace-id <workspace id> --root <backup root>';
-  assert.ok(cause(markup).includes(command),'the full recovery command remains literal');
-  for(const name of ['new directory','verified generation hash','workspace id','backup root'])
-    assert.ok(markup.includes('&lt;'+name+'&gt;'),'metavariables remain escaped text');
+  const guidance=cause(markup);
+  for(const word of ['alphalattice backup restore','--dir','--generation','--workspace-id','--root'])
+    assert.ok(guidance.includes(word),'recovery guidance names '+word);
+  assert.ok(!guidance.includes('<'),'recovery guidance describes operands in prose');
+  const rawDetail={...targetBody,detail:'Keep <new directory> as literal text.'};
+  assert.ok(String(refusal(rawDetail,'warning')).includes('&lt;new directory&gt;'),
+    'an owner-supplied metavariable remains escaped text');
   // Independent former-cause control: the same real renderer with the old listing gate
   // fails the exact same translated-guidance assertion, without rewriting product source.
   const oldGate=(body,o)=>refusal(body,'warning',

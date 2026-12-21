@@ -104,6 +104,7 @@ from alphalattice.interface.local_application.activity import SUMMARY_MAXIMUM_CH
 from alphalattice.interface.local_application.cli_contract import (
     REQUEST_PROVENANCE,
     RequestProvenance,
+    bundle_command,
     entry,
     join,
     schema_request,
@@ -115,7 +116,6 @@ from alphalattice.interface.local_application.native_bridge import SUBJECT_VALUE
 from alphalattice.interface.local_application.portfolio_research import (
     PortfolioResearchOperationRequest,
 )
-from alphalattice.interface.local_application.request_offers import bundle_command
 from alphalattice.investment.portfolio_strategy_lab.application.advancement_task import (
     ADVANCEMENT_TASK_KIND,
 )
@@ -2230,8 +2230,14 @@ def bundle_parts(
 
     def render(parts: list[str]) -> str:
         current = bundle_command(parts)
-        if quoting is not None and (old := join(parts, quoting)) != current:
-            previous[f"`{current}"] = f"`{old}"
+        if quoting is not None:
+            # Reconstruct the previous index for a held bundle's byte check.
+            if parts[-1] in {"<message.yaml>", "<seen>"}:
+                old = f"{join(parts[:-1], quoting)} {parts[-1]}"
+            else:
+                old = join(parts, quoting)
+            if old != current:
+                previous[f"`{current}"] = f"`{old}"
         return current
 
     if dated is None:
@@ -2265,12 +2271,15 @@ def route(
     args = ("--update", task, "--role", role, "--key", key)
     options = ("--goal", str(floor.goal_id))
     submit = [*entry(workspace, options, action=tuple(MEMBER_COMMANDS[0].split())), *args, "--file"]
-    if directory:
-        send = render([*submit, (Path(directory) / "message.yaml").as_posix()])
-    else:
-        send = f"{render(submit)} <message.yaml>"
+    message = (Path(directory) / "message.yaml").as_posix() if directory else "<message.yaml>"
+    send = render([*submit, message])
     wait = render(
-        [*entry(workspace, options, action=tuple(MEMBER_COMMANDS[1].split())), *args, "--seen"],
+        [
+            *entry(workspace, options, action=tuple(MEMBER_COMMANDS[1].split())),
+            *args,
+            "--seen",
+            "<seen>",
+        ],
     )
     point = "agenda" if "agenda" in floor.opened else "tension"
     return (
@@ -2284,7 +2293,7 @@ def route(
         "Write each message as a YAML file in this bundle directory "
         "(kind, text, positions, targets, reply_to), send it "
         f"with `{send}` and follow what is addressed to you with "
-        f"`{wait} <seen>`. Run these from your own session; the key is yours alone. "
+        f"`{wait}`. Run these from your own session; the key is yours alone. "
         "A refused message names its rule; where only "
         "its shape is wrong, send the corrected message the refusal offers.",
         ROUTE_END,
@@ -2315,9 +2324,14 @@ def pm_citations(floor: Floor) -> dict[str, list[dict[str, str]]]:
 def pm_route(floor: Floor) -> tuple[str, ...]:
     """The PM's own keyed route, returned with its key: nothing is read from source."""
     task, key = floor.opened["update_task_id"], floor.key("PM")
-    launch = join(list(bundle_route_command()), shell())
-    send = f"`{launch} committee submit --update {task} --role PM --key {key} --file "
-    send += "<message.yaml>`"
+    launch = bundle_route_command()
+    quoting = shell()
+    args = ("--update", task, "--role", "PM", "--key", key)
+    send = join([*launch, "committee", "submit", *args, "--file", "<message.yaml>"], quoting)
+    wait = join(
+        [*launch, "committee", "wait", *args, "--seen", "<seen>", "--max-wait", "540"],
+        quoting,
+    )
     return (
         MEMBER_START,
         "Right after starting them, before any wait and before you answer the person, send your "
@@ -2329,10 +2343,9 @@ def pm_route(floor: Floor) -> tuple[str, ...]:
         "discussion window has passed: give the VERDICT then, your discussion record: "
         f"{VERDICT_RULE} End your reply to the person with the report's last line: {NO_NUMBER}",
         "Write each message as a YAML file from the template your last answer offers (kind, "
-        f"text, positions, targets, reply_to) and send it with {send}; its answer names your "
+        f"text, positions, targets, reply_to) and send it with `{send}`; its answer names your "
         f"next step. {ALIAS_RULE} Follow what is addressed to you with one bounded wait in the "
-        f"foreground, `{launch} committee wait --update {task} --role PM --key {key} "
-        "--seen <seen> --max-wait 540`: it prints what is addressed to you with your next step, "
+        f"foreground, `{wait}`: it prints what is addressed to you with your next step, "
         "so no schema or whole-floor read is needed.",
     )
 

@@ -90,7 +90,9 @@ def offered_requests(
 
 def _powershell(part: str) -> str:
     safe = bool(part) and part[0] != "@" and all(c.isalnum() or c in "-_.:/\\=" for c in part)
-    return part if safe else "'" + part.replace("'", "''") + "'"
+    if safe:
+        return part
+    return "'" + re.sub(r"['\u2018-\u201b]", lambda quote: quote[0] * 2, part) + "'"
 
 
 def _powershell_native_argument(part: str) -> str:
@@ -134,6 +136,9 @@ def join(parts: list[str], quoting: str, *, native: bool = False) -> str:
     return " ".join(shlex.quote(str(part)) for part in parts)
 
 
+_STAND_IN = re.compile(r"<[^<>]+>")
+
+
 _BUNDLE_PATH_FLAGS = frozenset(
     {
         WORKSPACE_OPTION,
@@ -175,7 +180,9 @@ def bundle_command(parts: Sequence[str], *, cwd: Path | None = None) -> str:
     for index, part in enumerate(parts):
         flag, equals, operand = part.partition("=") if part.startswith("-") else ("", "", part)
         kind = path_flag or flag
-        path_value = operand and "://" not in operand and operand != "-"
+        path_value = (
+            operand and "://" not in operand and operand != "-" and not _STAND_IN.fullmatch(operand)
+        )
         path_source = operand.startswith(".") or any(mark in operand for mark in ("/", "\\"))
         if path_value and (
             kind in _BUNDLE_PATH_FLAGS

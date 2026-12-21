@@ -1,7 +1,6 @@
 """Source contracts and whole owner refusal sentences."""
 
 import ast
-import json
 import re
 from pathlib import Path
 
@@ -82,6 +81,8 @@ def test_every_task_stop_sentence_fits_its_bound_and_reads_whole() -> None:
 
 def test_every_product_text_naming_the_workspace_flag_is_a_kept_full_form() -> None:
     """Every product text naming the workspace flag is a kept full form."""
+
+    from alphalattice.interface.local_application.cli_contract import refusal_words
 
     kept = {
         (
@@ -197,12 +198,11 @@ def test_every_product_text_naming_the_workspace_flag_is_a_kept_full_form() -> N
         relative = path.relative_to(source).as_posix()
         visit(ast.parse(path.read_text(encoding="utf-8")), "<module>", relative)
     assert found == set(kept), (sorted(found - set(kept)), sorted(set(kept) - found))
-    words = json.loads(
-        (source / "interface/local_application/refusal_words.json").read_text("utf-8")
-    )
     # backup restore's --workspace-id is a distinct option, not the global workspace flag.
     naming = {
-        code for code, entry in words.items() if re.search(r"--workspace(?![-\w])", entry["detail"])
+        code
+        for code in door_words()
+        if re.search(r"--workspace(?![-\w])", refusal_words(code)["detail"])
     }
     # The unexpected case's way on: a folder that holds no workspace names the right one.
     full_form_refusals = {

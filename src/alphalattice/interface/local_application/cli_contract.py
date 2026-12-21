@@ -46,7 +46,11 @@ from alphalattice.interface.local_application.cli_invocation import command_pref
 from alphalattice.interface.local_application.cli_refused import refused as refused
 from alphalattice.interface.local_application.message_catalog import catalog_words
 from alphalattice.interface.local_application.request_offers import (
+    _STAND_IN,
     _powershell,
+)
+from alphalattice.interface.local_application.request_offers import (
+    bundle_command as bundle_command,
 )
 from alphalattice.interface.local_application.request_offers import (
     join as join,
@@ -963,10 +967,7 @@ _CLIENT_REFUSALS: Final[tuple[tuple[str, ClientRefusal], ...]] = (
         ClientRefusal(
             "REFUSED",
             "RUN_THE_INSTALLED_ENTRY",
-            "This client was started without the restore its entry composes; run "
-            "`alphalattice backup restore --dir <new directory> --generation "
-            "<verified generation hash> --workspace-id <workspace id> --root <backup root>` "
-            "from the installed entry.",
+            "local_client.restore_unavailable",
         ),
     ),
     (
@@ -1033,8 +1034,7 @@ _CLIENT_REFUSALS: Final[tuple[tuple[str, ClientRefusal], ...]] = (
         ClientRefusal(
             "REFUSED",
             "RUN_THE_INSTALLED_ENTRY",
-            "The sandbox is the entry's own: run `model sandbox <model-id>` through "
-            "the installed command.",
+            "local_client.sandbox_unavailable",
         ),
     ),
     (
@@ -1051,8 +1051,7 @@ _CLIENT_REFUSALS: Final[tuple[tuple[str, ClientRefusal], ...]] = (
         ClientRefusal(
             "INVALID_INPUT",
             "GIVE_AN_ALPHA_STUDY_WITH_--file",
-            "The workspace holds no published Alpha study to declare anew with the model; "
-            "give an Alpha study's declaration with --file <study.yaml>.",
+            "model_sandbox.no_alpha_study",
         ),
     ),
     (
@@ -1079,9 +1078,7 @@ _CLIENT_REFUSALS: Final[tuple[tuple[str, ClientRefusal], ...]] = (
         ClientRefusal(
             "REFUSED",
             "AUTHOR_THE_MODEL_IN_AN_EDITABLE_CHECKOUT",
-            "Model scaffolding writes source and its contract test, so it needs an editable "
-            "checkout. Run uv sync --locked there, then model scaffold --file <declaration>; "
-            "the installed package can check and run the activated model but cannot edit itself.",
+            "model_extension.editable_checkout_required",
         ),
     ),
     (
@@ -1107,7 +1104,7 @@ _CLIENT_REFUSALS: Final[tuple[tuple[str, ClientRefusal], ...]] = (
         ClientRefusal(
             "INVALID_INPUT",
             "SCAFFOLD_THE_MODEL_FIRST",
-            "No extension names this model; `model scaffold --file <file>` writes its files.",
+            "model_extension.not_found",
         ),
     ),
     (
@@ -1115,8 +1112,7 @@ _CLIENT_REFUSALS: Final[tuple[tuple[str, ClientRefusal], ...]] = (
         ClientRefusal(
             "INVALID_INPUT",
             "CORRECT_THE_DECLARATION",
-            "The declaration is not a model's: the code names the fields to correct after "
-            "its colon; `model scaffold --save-declaration <file>` writes one to edit.",
+            "model_declaration.correct_fields",
         ),
     ),
     (
@@ -1132,8 +1128,7 @@ _CLIENT_REFUSALS: Final[tuple[tuple[str, ClientRefusal], ...]] = (
         ClientRefusal(
             "REFUSED",
             "CORRECT_THE_MODEL_AND_CHECK_AGAIN",
-            "The model's code or declaration refused; correct what the code names and run "
-            "`model check <model-id>` again.",
+            "model_extension.check_failure",
         ),
     ),
     (
@@ -1141,8 +1136,7 @@ _CLIENT_REFUSALS: Final[tuple[tuple[str, ClientRefusal], ...]] = (
         ClientRefusal(
             "REFUSED",
             "CORRECT_THE_MODEL_AND_CHECK_AGAIN",
-            "The model fails its contract at the check the code names; correct its fit, its "
-            "prediction or its declaration and run `model check <model-id>` again.",
+            "model_contract.check_failure",
         ),
     ),
     (
@@ -1322,8 +1316,7 @@ _CLIENT_REFUSALS: Final[tuple[tuple[str, ClientRefusal], ...]] = (
         ClientRefusal(
             "INVALID_INPUT",
             "USE_REQUEST_FILE_FOR_OPERATIONS_OR_RESPONSE_FROM_WITH_ACTION",
-            "This file is a request, not an answer with next requests: send it with "
-            "`request --file <file>`, or continue from an answer.",
+            "local_client.operation_document_has_no_next_request",
         ),
     ),
     (
@@ -1360,9 +1353,7 @@ _CLIENT_REFUSALS: Final[tuple[tuple[str, ClientRefusal], ...]] = (
         ClientRefusal(
             "INVALID_INPUT",
             "GIVE_THE_CHOICE_WITH_THE_SAME_ACTION",
-            "The next request you chose leaves a choice to you, named after the colon and in "
-            "`next_templates`: keep the same action and give it with the command's flag, or in "
-            "a file with `--choices <file>` beside `--from`.",
+            "local_client.next_request_needs_choice",
         ),
     ),
     (
@@ -1396,9 +1387,7 @@ _CLIENT_REFUSALS: Final[tuple[tuple[str, ClientRefusal], ...]] = (
         ClientRefusal(
             "INVALID_INPUT",
             "CONTINUE_FROM_THE_BOOKS_OWN_ANSWER",
-            "The answer's requests name more than one book, so this command cannot tell which "
-            "one it continues: continue from that book's own answer (`study show <task-id> "
-            "--output <output>`), or send a request file that names it.",
+            "local_client.answer_names_two_books",
         ),
     ),
     (
@@ -1473,8 +1462,7 @@ _CLIENT_REFUSALS: Final[tuple[tuple[str, ClientRefusal], ...]] = (
         ClientRefusal(
             "INVALID_INPUT",
             "CHECK_INPUT_DOCUMENT_AND_SCHEMA",
-            "The request document, YAML or JSON, does not fit this operation; "
-            "`schema show <command>` shows its fields.",
+            "local_client.document_shape",
         ),
     ),
     (
@@ -1491,8 +1479,7 @@ _CLIENT_REFUSALS: Final[tuple[tuple[str, ClientRefusal], ...]] = (
         ClientRefusal(
             "INVALID_INPUT",
             "READ_CAPABILITIES_SCHEMA",
-            "The request does not match the operation's schema; `schema show <command>` "
-            "shows it. The document is not echoed.",
+            "local_client.request_invalid",
         ),
     ),
     (
@@ -1517,9 +1504,7 @@ _CLIENT_REFUSALS: Final[tuple[tuple[str, ClientRefusal], ...]] = (
         ClientRefusal(
             "INVALID_INPUT",
             "ASK_FOR_A_PART_THE_ANSWER_HAS",
-            "The answer has no part at the path named after the colon; `data` holds the whole "
-            "answer, whose keys are its parts, and `schema show <command>` outlines a "
-            "readback's.",
+            "local_client.section_unknown",
         ),
     ),
     (
@@ -1536,12 +1521,7 @@ _CLIENT_REFUSALS: Final[tuple[tuple[str, ClientRefusal], ...]] = (
         ClientRefusal(
             "INVALID_INPUT",
             "NAME_THE_WORKSPACE_OR_BIND_THIS_SESSION",
-            "No workspace is named on the line, and no binding up from this folder gives this "
-            "agent session one, so nothing was sent. Name it, as in alphalattice --workspace "
-            "<dir> <object> <action> ...; or, inside an agent session, bind it once with "
-            "`alphalattice --workspace <dir> session bind`, and its commands and its own "
-            "specialists' may leave it out. A Session bound in the workspace's own folder (an "
-            "agent sandbox protects the project's `.codex`) names it on every line.",
+            "local_client.workspace_unbound",
         ),
     ),
     (
@@ -1549,10 +1529,7 @@ _CLIENT_REFUSALS: Final[tuple[tuple[str, ClientRefusal], ...]] = (
         ClientRefusal(
             "INVALID_INPUT",
             "NAME_THE_WORKSPACE",
-            "No workspace is named on the line, and the nearest binding up from this folder "
-            "names another agent session, whose workspace is not this session's to assume, so "
-            "nothing was sent. Name it on the line, as in alphalattice --workspace <dir> "
-            "<object> <action>.",
+            "local_client.workspace_bound_to_another_session",
         ),
     ),
     (
@@ -1560,10 +1537,7 @@ _CLIENT_REFUSALS: Final[tuple[tuple[str, ClientRefusal], ...]] = (
         ClientRefusal(
             "INVALID_INPUT",
             "BIND_FROM_INSIDE_THE_AGENT_SESSION",
-            "This shell names no single agent session, neither CLAUDE_CODE_SESSION_ID nor "
-            "CODEX_THREAD_ID or both at once, so there is no session to bind and nothing was "
-            "written. Bind from inside the agent's own session, or name the workspace on each "
-            "line, as in alphalattice --workspace <dir> <object> <action>.",
+            "local_client.session_unnamed",
         ),
     ),
     (
@@ -1587,15 +1561,7 @@ _CLIENT_REFUSALS: Final[tuple[tuple[str, ClientRefusal], ...]] = (
         ClientRefusal(
             "REFUSED",
             "RESOLVE_THE_NAMED_CAUSE_THEN_UNBIND",
-            "The binding was not removed, for the reason its code names after the colon: "
-            "`native_bridge.session_mismatch`, this Session has no binding to remove and other "
-            "Sessions' bindings stay. To continue, run `alphalattice --workspace <dir> session "
-            "bind` in this Session; no earlier Session needs to detach. "
-            "`native_bridge.binding_ambiguous`, several bindings exist and this shell names no "
-            "single owner: run `alphalattice session unbind` inside the intended bound Session; "
-            "`native_bridge.project_declaration_missing`, no folder up from here holds the "
-            "AlphaLattice project declaration, so there is no project here to unbind; "
-            "`native_bridge.files_unavailable`, the binding file could not be removed.",
+            "local_client.session_unbind_refused",
         ),
     ),
     (
@@ -1680,10 +1646,7 @@ _CLIENT_REFUSALS: Final[tuple[tuple[str, ClientRefusal], ...]] = (
         ClientRefusal(
             "INVALID_INPUT",
             "PLAN_FROM_CONTROLS_A_DRAFT_OR_A_PREVIEW",
-            "`study plan --from <that answer>` takes a `study controls` answer, a `study "
-            "draft` answer, a preview's answer or one offering a plan request; the answer "
-            "given is none of these (its status is after the colon). Or plan directly with "
-            "--binding and the declaration in --file.",
+            "local_client.plan_source_unsupported",
         ),
     ),
     (
@@ -1847,7 +1810,8 @@ def client_refusal(code: str) -> ClientRefusal:
     for prefix, refusal in _CLIENT_REFUSALS:
         # A prefix ends in `_`, `:` or `.`: a code's family, a code's subjects, an owner's codes.
         if code == prefix or (prefix.endswith(("_", ":", ".")) and code.startswith(prefix)):
-            return refusal
+            words = catalog_words().get(refusal.detail)
+            return refusal._replace(detail=words["en"]) if words else refusal
     return _OTHER
 
 
@@ -2498,8 +2462,6 @@ def choices(request: dict[str, object]) -> list[str]:
     return left
 
 
-_STAND_IN: Final = re.compile(r"<[^<>]+>")
-"""A value written in a choice's place (`<candidate_id>`), which no request takes."""
 _KINDS: Final = (
     (bool, "boolean"),
     (int, "integer"),
@@ -2686,10 +2648,9 @@ def command(
 ) -> str | None:
     """A next request as the command that sends it; None for an operation the CLI lacks.
 
-    A request that leaves a choice (`choices`) is a template: each such field is written
-    ``--candidate <candidate_id>``, unquoted, so no shell runs it as it stands; a
-    choice inside an object writes the object's flag so, with what the owner filled and the
-    fields to give. A person's confirmation is written as the CLI relays it: their words to
+    A request that leaves a choice (`choices`) is a template. The placeholder is quoted
+    as one argument, including any fields the owner already filled inside an object.
+    A person's confirmation is written as the CLI relays it: their words to
     give after ``--person-said``, the question as asked, its code and id; the CLI binds the
     decision hash.
 
@@ -2732,18 +2693,17 @@ def command(
         parts += [f"{flag(key)}={given}"] if given.startswith("-") else [flag(key), given]
     parts += last
     chosen = quoting or shell()
-    tail = "".join(
-        f" <{name}>" if name == shown else f" {flag(name)} <{name}>"
-        for name in left
-        if "." not in name
-    ) + "".join(
-        _relayed(request[key], chosen)
-        if key == "person_confirmation"
-        else f" {flag(key)} <{key}: {_json(request[key])} with "
-        + ", ".join(name.split(".", 1)[1] for name in left if name.startswith(key + "."))
-        + ">"
-        for key in sorted(inside)
-    )
+    for name in left:
+        if "." not in name:
+            if name != shown:
+                parts.append(flag(name))
+            parts.append(f"<{name}>")
+    for key in sorted(inside):
+        if key == "person_confirmation":
+            parts.extend(_relayed(request[key]))
+        else:
+            fields = ", ".join(name.split(".", 1)[1] for name in left if name.startswith(key + "."))
+            parts.extend((flag(key), f"<{key}: {_json(request[key])} with {fields}>"))
     if chosen == "powershell" and not left and any('"' in str(p) for p in parts[len(prefix) :]):
         # PowerShell 5.1 strips argument quotes. Pipe ASCII JSON with a BOM-free encoding
         # scoped to this invocation, leaving the caller's $OutputEncoding unchanged.
@@ -2757,10 +2717,10 @@ def command(
             "& { $OutputEncoding = [System.Text.UTF8Encoding]::new($false); "
             f"{_powershell(piped)} | {sent}; }}"
         )
-    return join(parts, chosen) + tail
+    return join(parts, chosen)
 
 
-def _relayed(confirmation: object, quoting: str) -> str:
+def _relayed(confirmation: object) -> list[str]:
     """A person's confirmation left to give, as the CLI flags relay it: their words, then the
     question as asked, its code and id when the owner named them."""
     given = confirmation if isinstance(confirmation, dict) else {}
@@ -2774,9 +2734,7 @@ def _relayed(confirmation: object, quoting: str) -> str:
         if isinstance(value := given.get(key), str)
         for part in (option, value)
     ]
-    return " --person-said <person_confirmation: their words>" + (
-        f" {join(named, quoting)}" if named else ""
-    )
+    return ["--person-said", "<person_confirmation: their words>", *named]
 
 
 _RETRY: ContextVar[Literal["runnable", "stdin", "none"]] = ContextVar("retry", default="runnable")

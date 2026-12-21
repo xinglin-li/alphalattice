@@ -262,9 +262,10 @@ class PortfolioOperationsResults(_PortfolioOperationsCore):
                     f"The saved result record {identifier} could not be verified. Its originating "
                     "Task and whether the result can be read remain unknown. Read `workspace "
                     "show` and `backup list`; if a listed verified generation holds it, restore "
-                    "that generation into a new directory with `alphalattice backup restore "
-                    "--dir <new directory> --generation <verified generation hash> "
-                    "--workspace-id <workspace id> --root <backup root>`, then read it there."
+                    "that generation into a new directory with `alphalattice backup restore`. "
+                    "Give the directory with --dir, the verified hash with --generation, the "
+                    "workspace ID with --workspace-id and the backup root with --root. "
+                    "Then read the result there."
                 ),
                 "next_requests": requests,
             }

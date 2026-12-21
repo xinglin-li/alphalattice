@@ -31,6 +31,7 @@ from alphalattice.capabilities.alpha_modeling.runtime.numerical_environment impo
     resolve_alpha_model_numerical_environment,
 )
 from alphalattice.capabilities.domain_contracts.persistence import replace_with_retry
+from alphalattice.interface.local_application.cli_contract import join, shell
 from alphalattice.kernel.identity import BLAKE3_PATTERN
 
 REGISTRY = Path("runtime") / "extensions" / "alpha-models.json"
@@ -273,7 +274,9 @@ class ModelExtensions:
             "next_requests": {"models": {"operation": "MODEL_EXTENSIONS"}},
         }
         if re.fullmatch(r"[a-z][a-z0-9_]*", model_id):
-            refusal["next_commands"] = {"check": f"alphalattice model check {model_id}"}
+            refusal["next_commands"] = {
+                "check": join(["alphalattice", "model", "check", model_id], shell())
+            }
         return refusal
 
     @staticmethod

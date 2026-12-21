@@ -264,7 +264,10 @@ selection, including a day or page. An explicit non-target selection flag wins;
 a different Task or goal is refused. For a next operation, it takes the offered
 request, draft's plan or named Task. Explicit values fill open choices while
 bound fields stay fixed. `--list-next` lists actions; `--choices choices.yaml`
-supplies missing values. Partly filled objects remain templates.
+supplies missing values. A printed template quotes each placeholder as one
+argument. Fill the named choices before running it, keeping each value as
+one argument. For a partly filled object, keep the fields shown and add the
+fields the template names.
 
 Compact view shortens issued references to twelve characters, resolved by the
 workspace. A tagged BLAKE3 reference keeps its `blake3:` prefix and twelve hex

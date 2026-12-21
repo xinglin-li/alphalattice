@@ -234,7 +234,7 @@
   "next_action": "NAME_AN_EXISTING_TASK_OR_OMIT_IT"
  },
  "activity.failure_detail_withheld": {
-  "detail": "The request failed for a reason the Host does not answer in words, since its text could carry a value or a path; the Host's log names it. Check the request against `schema show <operation>` and send it again.",
+  "detail": "The request failed for a reason the Host does not answer in words, since its text could carry a value or a path; the Host's log names it. Check the request against the schema command's show action with the operation name and send it again.",
   "next_action": "READ_CAPABILITIES_SCHEMA"
  },
  "activity.storage_unavailable": {
@@ -345,7 +345,7 @@
   "next_action": "EDIT_DECLARATION_AND_PLAN"
  },
  "alpha_research.development_receipt_child_unavailable": {
-  "detail": "A file this Alpha study's receipt names is missing or unreadable in the workspace, so its readback is not complete; restore the workspace from a backup that holds it (`alphalattice backup list`, then `alphalattice backup restore --dir <new directory> --generation <verified generation hash> --workspace-id <workspace id> --root <backup root>` into a new folder) and read the study there. Running the same declaration again reuses this sealed Task and meets the same missing file.",
+  "detail": "A file this Alpha study's receipt names is missing or unreadable in the workspace, so its readback is not complete; restore the workspace from a backup that holds it (`alphalattice backup list`, then the backup command's restore action with the new directory in --dir, the verified generation hash in --generation, the workspace ID in --workspace-id and the backup root in --root) and read the study there. Running the same declaration again reuses this sealed Task and meets the same missing file.",
   "next_action": "RESTORE_THE_WORKSPACE_FROM_A_BACKUP"
  },
  "alpha_research.development_training_policy_not_installed": {
@@ -366,15 +366,15 @@
   "next_action": "PLAN_FROM_THE_FACTOR_HANDOFF"
  },
  "alpha_research.frozen_inference_manifest_invalid": {
-  "detail": "The installed strategy's frozen inference record does not read as its contract says, so nothing is scored; restore the workspace from a backup that holds it (`alphalattice backup list`, then `alphalattice backup restore --dir <new directory> --generation <verified generation hash> --workspace-id <workspace id> --root <backup root>` into a new folder) and work there.",
+  "detail": "The installed strategy's frozen inference record does not read as its contract says, so nothing is scored; restore the workspace from a backup that holds it (`alphalattice backup list`, then the backup command's restore action with the new directory in --dir, the verified generation hash in --generation, the workspace ID in --workspace-id and the backup root in --root) and work there.",
   "next_action": "RESTORE_THE_WORKSPACE_FROM_A_BACKUP"
  },
  "alpha_research.frozen_input_content_invalid": {
-  "detail": "A frozen input the score reads no longer matches the content its record names, so it is not read; restore the workspace from a backup that holds it (`alphalattice backup list`, then `alphalattice backup restore --dir <new directory> --generation <verified generation hash> --workspace-id <workspace id> --root <backup root>` into a new folder) and work there.",
+  "detail": "A frozen input the score reads no longer matches the content its record names, so it is not read; restore the workspace from a backup that holds it (`alphalattice backup list`, then the backup command's restore action with the new directory in --dir, the verified generation hash in --generation, the workspace ID in --workspace-id and the backup root in --root) and work there.",
   "next_action": "RESTORE_THE_WORKSPACE_FROM_A_BACKUP"
  },
  "alpha_research.heterogeneous_closure_file_absent": {
-  "detail": "A file the installed strategy's model closure names is missing from the workspace, so its scores are not made; restore the workspace from a backup that holds it (`alphalattice backup list`, then `alphalattice backup restore --dir <new directory> --generation <verified generation hash> --workspace-id <workspace id> --root <backup root>` into a new folder) and work there.",
+  "detail": "A file the installed strategy's model closure names is missing from the workspace, so its scores are not made; restore the workspace from a backup that holds it (`alphalattice backup list`, then the backup command's restore action with the new directory in --dir, the verified generation hash in --generation, the workspace ID in --workspace-id and the backup root in --root) and work there.",
   "next_action": "RESTORE_THE_WORKSPACE_FROM_A_BACKUP"
  },
  "alternative_evidence.acquisition_deadline_exceeded": {
@@ -480,7 +480,7 @@
   "next_action": "READ_WITHOUT_THE_FILTERS"
  },
  "catalog.replace_blocked": {
-  "detail": "A file this work writes stayed open in another program (a virus scanner, a backup or a sync client) through every retry, so it was not replaced, and what was written before it stands; once that program lets the workspace's files go, continue the same work from its readback, which offers its resume (for a stopped preparation, `preparation confirm --from <its readback>`).",
+  "detail": "A file this work writes stayed open in another program (a virus scanner, a backup or a sync client) through every retry, so it was not replaced, and what was written before it stands; once that program lets the workspace's files go, continue the same work from its readback, which offers its resume (for a stopped preparation, the preparation command's confirm action with the readback file in --from).",
   "next_action": "RESUME_ONCE_THE_FILE_IS_RELEASED"
  },
  "chief_risk_officer.answer_problems": {
@@ -538,7 +538,7 @@
   "next_action": "CORRECT_THE_CONSENT_AND_SEND_AGAIN"
  },
  "evidence_review.consent_human_only": {
-  "detail": "Official SEC acquisition and the consent to it are the person's; a first use's agent takes them only within the default budget, under its goal (a shell holding none names it: --goal <goal_id>), and under the person's daily yes (their standing consent to SEC filings at the default budget) an agent sends only the install the Host offers, as it stands. With no such consent, or for any other install, ask the person in one line and, on a clear yes, send this again with `--person-said` and `--asked`.",
+  "detail": "Official SEC acquisition requires the person's consent. A first-use agent acts under the Goal and default budget. If the shell holds no Goal, name its ID with `--goal`. Under standing daily consent at that budget, send the Host's offered install as given. With no standing consent or for any other install, ask the person in one line and, on a clear yes, send again with `--person-said` and `--asked`.",
   "next_action": "ASK_THE_PERSON_FOR_SEC_SOURCE_CONSENT"
  },
  "evidence_review.source_admission_waits_for_evidence_task": {
@@ -725,7 +725,7 @@
   "next_action": "READ_THE_TASK_AND_CONFIRM_AGAIN"
  },
  "local_application.request_refused": {
-  "detail": "The Host refused this request for a reason without a product code (`{subject}`; the same fingerprint means the same cause); check it against `schema show <operation>` and send it again.",
+  "detail": "The Host refused this request for a reason without a product code (`{subject}`; the same fingerprint means the same cause); check it against the schema command's show action with the operation name and send it again.",
   "next_action": "READ_CAPABILITIES_SCHEMA"
  },
  "local_application.strategy_package_not_installed": {
@@ -777,7 +777,7 @@
   "next_action": "PLAN_THE_CALIBRATION_AGAIN"
  },
  "portfolio_calibration.result_evidence_invalid": {
-  "detail": "The calibration's stored result does not match the plan, score and observations its record names, so it is not read; restore the workspace from a backup that holds it (`alphalattice backup list`, then `alphalattice backup restore --dir <new directory> --generation <verified generation hash> --workspace-id <workspace id> --root <backup root>` into a new folder) and work there.",
+  "detail": "The calibration's stored result does not match the plan, score and observations its record names, so it is not read; restore the workspace from a backup that holds it (`alphalattice backup list`, then the backup command's restore action with the new directory in --dir, the verified generation hash in --generation, the workspace ID in --workspace-id and the backup root in --root) and work there.",
   "next_action": "RESTORE_THE_WORKSPACE_FROM_A_BACKUP"
  },
  "portfolio_research.alpha_development_required": {
@@ -810,11 +810,11 @@
   "next_action": "NAME_ONE_OF_THE_STUDYS_SESSIONS"
  },
  "portfolio_strategy_lab.artifact_absent": {
-  "detail": "A stored file this study's record names is absent from the workspace, so it is not read; restore the workspace from a backup that holds it (`alphalattice backup list`, then `alphalattice backup restore --dir <new directory> --generation <verified generation hash> --workspace-id <workspace id> --root <backup root>` into a new folder) and work there.",
+  "detail": "A stored file this study's record names is absent from the workspace, so it is not read; restore the workspace from a backup that holds it (`alphalattice backup list`, then the backup command's restore action with the new directory in --dir, the verified generation hash in --generation, the workspace ID in --workspace-id and the backup root in --root) and work there.",
   "next_action": "RESTORE_THE_WORKSPACE_FROM_A_BACKUP"
  },
  "portfolio_strategy_lab.artifact_tampered": {
-  "detail": "A stored artifact of this study no longer matches the hash its record names, so it is not read; restore the workspace from a backup that holds it (`alphalattice backup list`, then `alphalattice backup restore --dir <new directory> --generation <verified generation hash> --workspace-id <workspace id> --root <backup root>` into a new folder) and read the study there. Running the same declaration again reuses this sealed Task and meets the same missing file.",
+  "detail": "A stored artifact of this study no longer matches the hash its record names, so it is not read; restore the workspace from a backup that holds it (`alphalattice backup list`, then the backup command's restore action with the new directory in --dir, the verified generation hash in --generation, the workspace ID in --workspace-id and the backup root in --root) and read the study there. Running the same declaration again reuses this sealed Task and meets the same missing file.",
   "next_action": "RESTORE_THE_WORKSPACE_FROM_A_BACKUP"
  },
  "portfolio_strategy_lab.eligible_pool_short": {
@@ -835,11 +835,11 @@
  },
  "portfolio_update.revised_split_basis_requires_review": {
   "stop_detail": "A split for {subject} reaches issued positions. They stay published; this book stops. Read controls: build a newer reviewed book if absent; ask for Stop if active.",
-  "detail": "A split touches issued positions; they stay published. This book stops. Read `alphalattice strategy-book controls --package <package>`. If no newer reviewed book, build and review one from current data with PLAN preview. If active, ask the person to Stop; reread controls. When offered, ask the person: Activate this newer book? Follow prerequisites. Split: {subject}",
+  "detail": "Issued positions stay published. This book stops. Read `alphalattice strategy-book controls` with --package. If no newer reviewed book exists, use PLAN preview on current data and review the new book. If active, ask the person to Stop and reread controls. Follow prerequisites and ask the person to Activate the newer book when offered. Split: {subject}",
   "next_action": "ASK_A_PERSON_TO_ACTIVATE_A_NEWER_BOOK"
  },
  "portfolio_update.strategy_package_required": {
-  "detail": "This workspace holds Portfolio updates of more than one strategy, so its latest would be one of them by guess: read a strategy's own latest with --package <strategy-package-id> (`next_requests` offers each strategy's, and `strategy_package_ids` names them), or one update with --task.",
+  "detail": "This workspace holds Portfolio updates of more than one strategy, so its latest would be one of them by guess: read a strategy's own latest with --package and the strategy package ID (`next_requests` offers each strategy's, and `strategy_package_ids` names them), or one update with --task.",
   "next_action": "READ_ONE_STRATEGYS_LATEST_UPDATE"
  },
  "portfolio_update.task_of_another_strategy": {
@@ -935,11 +935,11 @@
   "next_action": "CORRECT_DECLARATION_AND_REPLAN"
  },
  "research_authoring.evidence_artifact_invalid": {
-  "detail": "A stored evidence file of this study does not read as its record says; restore the workspace from a backup that holds it (`alphalattice backup list`, then `alphalattice backup restore --dir <new directory> --generation <verified generation hash> --workspace-id <workspace id> --root <backup root>` into a new folder) and read the study there. Running the same declaration again reuses this sealed Task and meets the same missing file.",
+  "detail": "A stored evidence file of this study does not read as its record says; restore the workspace from a backup that holds it (`alphalattice backup list`, then the backup command's restore action with the new directory in --dir, the verified generation hash in --generation, the workspace ID in --workspace-id and the backup root in --root) and read the study there. Running the same declaration again reuses this sealed Task and meets the same missing file.",
   "next_action": "RESTORE_THE_WORKSPACE_FROM_A_BACKUP"
  },
  "research_authoring.evidence_unavailable_for_replay": {
-  "detail": "This study's sealed evidence is not in the workspace, so it is not read back or replayed; restore the workspace from a backup that holds it (`alphalattice backup list`, then `alphalattice backup restore --dir <new directory> --generation <verified generation hash> --workspace-id <workspace id> --root <backup root>` into a new folder) and read the study there. Running the same declaration again reuses this sealed Task and meets the same missing file.",
+  "detail": "This study's sealed evidence is not in the workspace, so it is not read back or replayed; restore the workspace from a backup that holds it (`alphalattice backup list`, then the backup command's restore action with the new directory in --dir, the verified generation hash in --generation, the workspace ID in --workspace-id and the backup root in --root) and read the study there. Running the same declaration again reuses this sealed Task and meets the same missing file.",
   "next_action": "RESTORE_THE_WORKSPACE_FROM_A_BACKUP"
  },
  "research_authoring.experiment_section_missing": {
@@ -1012,7 +1012,7 @@
   "next_action": "PLAN_THEN_RUN_THE_PREVIEW"
  },
  "research_experiment.refused": {
-  "detail": "The Host refused the request for a reason without a product code (`{subject}`, the same fingerprint for the same cause); check the request against `schema show <operation>` and send it again.",
+  "detail": "The Host refused the request for a reason without a product code (`{subject}`, the same fingerprint for the same cause); check the request against the schema command's show action with the operation name and send it again.",
   "next_action": "READ_CAPABILITIES_SCHEMA"
  },
  "research_experiment.task_binding_mismatch": {
@@ -1024,11 +1024,11 @@
   "next_action": "READ_INPUTS_AND_PLAN_A_FACTOR_STUDY"
  },
  "research_foundation.admission_binding_mismatch": {
-  "detail": "The sealed Foundation admission disagrees with its recorded Foundation binding, so it is not read. Read `alphalattice backup list --view full`; restore a verified generation that holds both records into a new or empty directory outside the backup root and the original workspace with `alphalattice backup restore --dir <new directory> --generation <verified generation hash> --workspace-id <workspace id> --root <backup root>`, then open the restored workspace and read the admission there.",
+  "detail": "The sealed Foundation admission disagrees with its binding. Read `alphalattice backup list --view full`. Use the backup command's restore action to restore a verified generation with both records into a new or empty directory outside the backup root and the original workspace. Pass the new directory in --dir, the verified generation hash in --generation, the workspace ID in --workspace-id and the backup root in --root. Then open the restored workspace and read the admission there.",
   "next_action": "RESTORE_THE_WORKSPACE_FROM_A_BACKUP"
  },
  "research_foundation.admission_identity_invalid": {
-  "detail": "This sealed Foundation admission no longer matches the hash it is named by, so it is not read; restore the workspace from a backup that holds it (`alphalattice backup list`, then `alphalattice backup restore --dir <new directory> --generation <verified generation hash> --workspace-id <workspace id> --root <backup root>` into a new folder) and read it there. Sealing the same Foundation again reuses the sealed admission and meets the same file.",
+  "detail": "This sealed Foundation admission no longer matches the hash it is named by, so it is not read; restore the workspace from a backup that holds it (`alphalattice backup list`, then the backup command's restore action with the new directory in --dir, the verified generation hash in --generation, the workspace ID in --workspace-id and the backup root in --root) and read it there. Sealing the same Foundation again reuses the sealed admission and meets the same file.",
   "next_action": "RESTORE_THE_WORKSPACE_FROM_A_BACKUP"
  },
  "research_foundation.preview_required": {
@@ -1180,7 +1180,7 @@
   "next_action": "READ_THE_TASK"
  },
  "research_update.binding_changed": {
-  "detail": "The update was planned on bindings that have changed since -- the strategy's activation or models, its catalog or the workspace's declaration -- so it no longer runs or resumes, and no later update of the strategy is planned while it waits; cancel its Task (`alphalattice research-update show --package <package>` names it), then plan the update again.",
+  "detail": "The update was planned on bindings that have changed since -- the strategy's activation or models, its catalog or the workspace's declaration -- so it no longer runs or resumes, and no later update of the strategy is planned while it waits; cancel its Task (the research-update command's show action with the package in --package names it), then plan the update again.",
   "next_action": "CANCEL_THE_UPDATE_AND_PLAN_AGAIN"
  },
  "research_update.features_binding_invalid": {
@@ -1226,7 +1226,7 @@
  },
  "research_update.strategy_package_required": {
   "message_id": "research_update.strategy_package_required",
-  "detail": "More than one strategy runs forward or holds research updates here, so the one meant would be a guess: name it with --package <strategy-package-id> (`next_requests` offers each strategy's request, and `strategy_package_ids` names them), or read one update with --task.",
+  "detail": "More than one strategy runs forward or holds research updates here, so the one meant would be a guess: name it with --package and the strategy package ID (`next_requests` offers each strategy's request, and `strategy_package_ids` names them), or read one update with --task.",
   "next_action": "NAME_ONE_STRATEGY"
  },
  "research_update.task_of_another_strategy": {
@@ -1242,7 +1242,7 @@
   "next_action": "TELL_THE_PERSON_THE_HOST_NEEDS_A_RESTART"
  },
  "research_workspace.manifest_refused": {
-  "detail": "The workspace's manifest does not read as its contract says (`{subject}`: each field refused and its rule), so nothing in it runs; restore the workspace from a backup that holds a readable manifest (`alphalattice backup list`, then `alphalattice backup restore --dir <new directory> --generation <verified generation hash> --workspace-id <workspace id> --root <backup root>` into a new folder) and work there.",
+  "detail": "The workspace's manifest does not read as its contract says (`{subject}`: each field refused and its rule), so nothing in it runs; restore the workspace from a backup that holds a readable manifest (`alphalattice backup list`, then the backup command's restore action with the new directory in --dir, the verified generation hash in --generation, the workspace ID in --workspace-id and the backup root in --root) and work there.",
   "next_action": "RESTORE_THE_WORKSPACE_FROM_A_BACKUP"
  },
  "research_workspace.data_root_conflict": {
@@ -1379,7 +1379,7 @@
   "next_action": "READ_STORAGE"
  },
  "storage.input_binding_missing": {
-  "detail": "The retained input manifest at {subject}/manifest.json is missing, so storage cannot verify its retained references. Restore the workspace from a backup that holds it (`alphalattice backup list`, then `alphalattice backup restore --dir <new directory> --generation <verified generation hash> --workspace-id <workspace id> --root <backup root>` into a new folder) and work there.",
+  "detail": "The retained input manifest at {subject}/manifest.json is missing, so storage cannot verify its retained references. Restore the workspace from a backup that holds it (`alphalattice backup list`, then the backup command's restore action with the new directory in --dir, the verified generation hash in --generation, the workspace ID in --workspace-id and the backup root in --root) and work there.",
   "next_action": "RESTORE_THE_WORKSPACE_FROM_A_BACKUP"
  },
  "storage.disk_space_insufficient": {
@@ -1387,7 +1387,7 @@
   "next_action": "FREE_SYSTEM_RESOURCES_AND_READ_TASK_RECOVERY"
  },
  "storage.managed_capacity_exceeded": {
-  "detail": "Managed storage exceeds the workspace cap. Raise the cap (`alphalattice storage set --cap-bytes <bytes>`) or preview a cleanup (`alphalattice storage plan`) for the person to confirm.",
+  "detail": "Managed storage exceeds the workspace cap. Raise the cap (the storage command's set action with the byte limit in --cap-bytes) or preview a cleanup (`alphalattice storage plan`) for the person to confirm.",
   "next_action": "RAISE_THE_CAP_OR_PLAN_A_CLEANUP"
  },
  "strategy_activation.refused": {
@@ -1399,7 +1399,7 @@
   "next_action": "SELECT_STRATEGY_PACKAGE_FROM_CONTROLS"
  },
  "strategy_calibration.strategy_package_required": {
-  "detail": "This workspace holds calibration Tasks of more than one strategy, so its latest would be one of them by guess: read a strategy's own latest with --package <strategy-package-id> (`next_requests` offers each strategy's, and `strategy_package_ids` names them), or one Task with --task.",
+  "detail": "This workspace holds calibration Tasks of more than one strategy, so its latest would be one of them by guess: read a strategy's own latest with --package and the strategy package ID (`next_requests` offers each strategy's, and `strategy_package_ids` names them), or one Task with --task.",
   "next_action": "READ_ONE_STRATEGYS_LATEST_TASK"
  },
  "strategy_calibration.task_of_another_strategy": {
@@ -1407,7 +1407,7 @@
   "next_action": "READ_THE_TASK_OR_THE_STRATEGYS_OWN_LATEST"
  },
  "strategy_score.alpha_artifact_unreadable": {
-  "detail": "A stored Alpha file this score reads is missing, stale or no longer matches its record, so it is not read; restore the workspace from a backup that holds it (`alphalattice backup list`, then `alphalattice backup restore --dir <new directory> --generation <verified generation hash> --workspace-id <workspace id> --root <backup root>` into a new folder) and work there.",
+  "detail": "A stored Alpha file this score reads is missing, stale or no longer matches its record, so it is not read; restore the workspace from a backup that holds it (`alphalattice backup list`, then the backup command's restore action with the new directory in --dir, the verified generation hash in --generation, the workspace ID in --workspace-id and the backup root in --root) and work there.",
   "next_action": "RESTORE_THE_WORKSPACE_FROM_A_BACKUP"
  },
  "strategy_score.input_preparation_not_installed": {
@@ -1423,7 +1423,7 @@
   "next_action": "PLAN_THE_SCORE_AGAIN"
  },
  "strategy_score.strategy_package_required": {
-  "detail": "This workspace holds scoring Tasks of more than one strategy, so its latest would be one of them by guess: read a strategy's own latest with --package <strategy-package-id> (`next_requests` offers each strategy's, and `strategy_package_ids` names them), or one Task with --task.",
+  "detail": "This workspace holds scoring Tasks of more than one strategy, so its latest would be one of them by guess: read a strategy's own latest with --package and the strategy package ID (`next_requests` offers each strategy's, and `strategy_package_ids` names them), or one Task with --task.",
   "next_action": "READ_ONE_STRATEGYS_LATEST_TASK"
  },
  "strategy_score.task_of_another_strategy": {
@@ -1501,7 +1501,7 @@
   "next_action": "READ_BACKUP_LIST_THEN_RUN_THE_UPDATE_AGAIN"
  },
  "workspace_data_update.artifact_missing": {
-  "detail": "A file the data update's record names is missing from the workspace; restore the workspace from a backup that holds it (`alphalattice backup list`, then `alphalattice backup restore --dir <new directory> --generation <verified generation hash> --workspace-id <workspace id> --root <backup root>` into a new folder) and update there.",
+  "detail": "A file the data update's record names is missing from the workspace; restore the workspace from a backup that holds it (`alphalattice backup list`, then the backup command's restore action with the new directory in --dir, the verified generation hash in --generation, the workspace ID in --workspace-id and the backup root in --root) and update there.",
   "next_action": "RESTORE_THE_WORKSPACE_FROM_A_BACKUP"
  },
  "workspace_data_update.existing_owner_action_required": {
@@ -1587,7 +1587,7 @@
   "next_action": "RESTORE_WITH_THE_ORIGINAL_RELEASE"
  },
  "workspace_backup.generation_unreadable": {
-  "detail": "A backup-root record could not be verified. Its sealed identity, workspace association and suitability for restore are unknown. Read workspace show and backup list; restore an appropriate verified full generation hash with alphalattice backup restore --dir <new directory> --generation <verified generation hash> --workspace-id <workspace id> --root <backup root>. Do not select an unverified filename prefix.",
+  "detail": "A backup-root record could not be verified. Its sealed identity, workspace association and suitability for restore are unknown. Read workspace show and backup list; restore an appropriate verified full generation hash through the backup command's restore action, using the new directory in --dir, the verified generation hash in --generation, the workspace ID in --workspace-id and the backup root in --root. Do not select an unverified filename prefix.",
   "next_action": "READ_BACKUPS_AND_RESTORE_A_VERIFIED_FULL_GENERATION_HASH"
  },
  "model_extension.review_unavailable": {
@@ -1623,7 +1623,7 @@
   "next_action": "INSPECT_WORKSPACE_BACKUPS_OR_FOLLOW_THE_OFFERED_OWNER_ACTION"
  },
  "task_control.database_authority_unreadable": {
-  "detail": "Part of the Task Control authority could not be read, so no state or queue order is inferred from it. Inspect workspace show and backup list. Restore a kept verified generation into a new directory with alphalattice backup restore --dir <new directory> --generation <verified generation hash> --workspace-id <workspace id> --root <backup root>, then open that workspace.",
+  "detail": "Part of the Task Control authority could not be read, so no state or queue order is inferred from it. Inspect workspace show and backup list. Restore a kept verified generation into a new directory through the backup command's restore action, using the new directory in --dir, the verified generation hash in --generation, the workspace ID in --workspace-id and the backup root in --root, then open that workspace.",
   "next_action": "INSPECT_BACKUPS_AND_RESTORE_TASK_CONTROL_INTO_A_NEW_DIRECTORY"
  },
  "storage.cap_setting_invalid": {
@@ -1651,7 +1651,7 @@
   "next_action": "RETRY_THE_SAME_ANSWER"
  },
  "task_control.queue_full": {
-  "detail": "Every waiting Task place is occupied. Read `alphalattice task list` and `alphalattice cpu-budget show`; the agent may change `tasks_waiting` with `alphalattice cpu-budget set --queue <tasks_waiting>` before submitting another Task, or wait for a queued Task to finish or cancel it.",
+  "detail": "Every waiting Task place is occupied. Read `alphalattice task list` and `alphalattice cpu-budget show`; the agent may change `tasks_waiting` with the cpu-budget command's set action with the desired waiting count in --queue before submitting another Task, or wait for a queued Task to finish or cancel it.",
   "next_action": "READ_TASKS_OR_CHANGE_TASKS_WAITING"
  },
  "local_client.short_reference_ambiguous": {
@@ -1760,7 +1760,7 @@
   "next_action": "RESTORE_A_VERIFIED_BACKUP_AND_READ_THE_UPDATE"
  },
  "workbench.performance_selection_invalid": {
-  "detail": "This performance selection is not supported. Read the saved report (`portfolio show <task-id>`) or the latest forward performance (`portfolio show <task-id> --performance latest`).",
+  "detail": "This performance selection is not supported. Read the saved report (the portfolio command's show action with the Task ID) or the latest forward performance (the portfolio command's show action with --performance latest and the Task ID).",
   "next_action": "CHOOSE_REPORT_OR_LATEST_PERFORMANCE"
  },
  "native_bridge.event_invalid": {
@@ -1792,7 +1792,7 @@
   "next_action": "BIND_FROM_THE_CONFIGURED_PROJECT"
  },
  "native_bridge.workspace_mismatch": {
-  "detail": "This host/Session binding names another workspace. Run alphalattice session unbind in this Session, then alphalattice --workspace <dir> session bind for the intended served workspace. Other Sessions' bindings and research stay.",
+  "detail": "This host/Session binding names another workspace. Run alphalattice session unbind in this Session, then the session command's bind action with the directory in --workspace for the intended served workspace. Other Sessions' bindings and research stay.",
   "next_action": "UNBIND_THEN_BIND_THIS_WORKSPACE"
  },
  "portfolio_rolling.baseline_axis_invalid": {
@@ -1873,27 +1873,27 @@
  },
  "native_bridge.existing_configuration_differs": {
   "message_id": "native_setup.binding_scope_conflict",
-  "detail": "This host and Session already have a binding. Run alphalattice session unbind here, then alphalattice --workspace <dir> session bind with the intended scope.",
+  "detail": "native_setup.binding_scope_conflict",
   "next_action": "UNBIND_THEN_BIND_THIS_WORKSPACE"
  },
  "native_bridge.binding_ambiguous": {
-  "detail": "Several Session bindings exist and this read names no single host/Session. Run alphalattice session unbind inside the intended bound Session to detach its own record. To start research in a new Session, run alphalattice --workspace <dir> session bind there; earlier bindings stay.",
+  "detail": "Several Session bindings exist and this read names no single host/Session. Run alphalattice session unbind inside the intended bound Session to detach its own record. To start research in a new Session, run the session command's bind action with the directory in --workspace there; earlier bindings stay.",
   "next_action": "USE_THE_INTENDED_SESSION_OR_BIND_THIS_SESSION"
  },
  "native_bridge.binding_invalid": {
-  "detail": "A local Session binding record is invalid, so it supplies no workspace or native observation. Run native_research.py doctor in the configured project. Continue research with alphalattice --workspace <dir> <object> <action>; retain the invalid record for diagnosis.",
+  "detail": "A local Session binding record is invalid, so it supplies no workspace or native observation. Run native_research.py doctor in the configured project. Continue research with `--workspace` naming the intended directory; retain the invalid record for diagnosis.",
   "next_action": "READ_LOCAL_READINESS_AND_NAME_THE_WORKSPACE"
  },
  "native_bridge.binding_limit_exceeded": {
-  "detail": "This project's bounded Session binding collection is full. An active Session can run alphalattice session unbind to remove only its own record. Continue research with alphalattice --workspace <dir> <object> <action>; no binding or research record was replaced.",
+  "detail": "This project's bounded Session binding collection is full. An active Session can run alphalattice session unbind to remove only its own record. Continue research with `--workspace` naming the intended directory; no binding or research record was replaced.",
   "next_action": "NAME_THE_WORKSPACE_OR_DETACH_AN_OWNED_SESSION"
  },
  "native_bridge.binding_path_invalid": {
-  "detail": "A Session binding path is not an ordinary owner file in the exact configured project. Use that project's real path and run native_research.py doctor. Continue research with alphalattice --workspace <dir> <object> <action>; no aliased path was followed.",
+  "detail": "A Session binding path is not an ordinary owner file in the exact configured project. Use that project's real path and run native_research.py doctor. Continue research with `--workspace` naming the intended directory; no aliased path was followed.",
   "next_action": "USE_THE_EXACT_PROJECT_PATH_AND_NAME_THE_WORKSPACE"
  },
  "native_bridge.binding_unreadable": {
-  "detail": "A local Session binding record cannot be read. Run native_research.py doctor in the configured project and retry the read through this Session's permitted tools. Continue research with alphalattice --workspace <dir> <object> <action>; no binding or research record was replaced.",
+  "detail": "A local Session binding record cannot be read. Run native_research.py doctor in the configured project and retry the read through this Session's permitted tools. Continue research with `--workspace` naming the intended directory; no binding or research record was replaced.",
   "next_action": "READ_LOCAL_READINESS_AND_NAME_THE_WORKSPACE"
  },
  "native_bridge.project_declaration_missing": {
@@ -1910,11 +1910,11 @@
   "next_action": "USE_LOCAL_DECLARATIONS_AND_METADATA_IN_THE_EXACT_PROJECT"
  },
  "native_bridge.not_bound": {
-  "detail": "This configured project has no native session binding. Start its workspace Host, then run alphalattice --workspace <dir> session bind inside the intended native agent session.",
+  "detail": "This configured project has no native session binding. Start its workspace Host, then run the session command's bind action with the directory in --workspace inside the intended native agent session.",
   "next_action": "SERVE_THE_WORKSPACE_THEN_BIND_THE_NATIVE_SESSION"
  },
  "goal.reference_not_found": {
-  "detail": "The saved Goal revision has no reference with this ID. Read its narrative (`alphalattice goal narrative --revision <goal_hash>`) and choose a reference recorded there.",
+  "detail": "The saved Goal revision has no reference with this ID. Read its narrative (the goal command's narrative action with the goal hash in --revision) and choose a reference recorded there.",
   "next_action": "READ_THE_SAVED_REVISION_AND_CHOOSE_A_REFERENCE"
  },
  "operations.schema_reference_not_local": {
@@ -2027,7 +2027,7 @@
   "next_action": "KEEP_THE_ACCEPTED_ANSWER"
  },
  "native_usage.read_limit_exceeded": {
-  "detail": "Native usage exceeded its bounded read limit, so no partial counts were published. Research can continue. To turn off optional usage reads, the bound Session runs `alphalattice session unbind`, then `alphalattice --workspace <dir> session bind --usage off`. Keep the original native file unchanged.",
+  "detail": "Native usage exceeded its bounded read limit, so no partial counts were published. Research can continue. To turn off optional usage reads, the bound Session runs `alphalattice session unbind`, then uses the session command's bind action with the directory in `--workspace` and `--usage off`. Keep the original native file unchanged.",
   "next_action": "TURN_OFF_OPTIONAL_USAGE_IN_THE_BOUND_SESSION_THEN_CONTINUE_RESEARCH"
  },
  "native_bridge.usage_reading_human_only": {
@@ -2035,7 +2035,7 @@
   "next_action": "ASK_THE_PERSON_THEN_RELAY_THEIR_YES"
  },
  "native_bridge.local_environment_missing": {
-  "detail": "The folder named for configure has no .venv, so it is not a source checkout. In a checkout, run `uv sync --locked --all-extras`, then `uv run python -m alphalattice.interface.local_application.native_setup configure --host <codex-or-claude-code>` from its root. A separate agent folder uses the release wheel: configure it with the tool's interpreter beneath `uv tool dir`, and `--project <agent-folder>`. Never a workspace or data folder; a configured project binds a workspace kept anywhere.",
+  "detail": "The configure folder has no .venv. In a source checkout, run `uv sync --locked --all-extras`, then `uv run python -m alphalattice.interface.local_application.native_setup configure` from its root with --host set to codex or claude-code. For a separate agent folder, use the wheel's interpreter under `uv tool dir` and give the agent folder with `--project`. Configure an agent folder outside the workspace and data folders. It may bind a workspace anywhere.",
   "next_action": "CONFIGURE_A_CHECKOUT_OR_AN_INSTALLED_AGENT_FOLDER"
  },
  "execution.memory_allocation_refused": {
@@ -2129,7 +2129,7 @@
   "next_action": "ASK_THE_PERSON_AGAIN"
  },
  "research_update.refused": {
-  "detail": "The update could not be planned or admitted, and the strategy's activation stands. Plan it again from the offered `update` request, or with `alphalattice research-update plan --package <package>`, adding `--date <date>` for a named date's positions.",
+  "detail": "The update could not be planned or admitted, and the strategy's activation stands. Plan it again from the offered `update` request, or with the research-update command's plan action and give the strategy with --package. Add `--date` to select a positions date.",
   "next_action": "PLAN_THE_UPDATE_AGAIN"
  },
  "first_use.date_outside_calendar": {
@@ -2165,7 +2165,7 @@
   "next_action": "ASK_THE_PERSON_THEN_RELAY_THEIR_ANSWER"
  },
  "committee.not_open": {
-  "detail": "No committee is open on this update; open it with `alphalattice committee open --update <task>`.",
+  "detail": "No committee is open on this update. Use the committee command's open action and give the update Task ID with `--update`.",
   "next_action": "OPEN_THE_COMMITTEE"
  },
  "committee.publication_required": {
@@ -2186,7 +2186,7 @@
   "next_action": "DECLARE_ON_YOUR_OWN_CHANNEL"
  },
  "research_delivery.export_failed": {
-  "detail": "The Host could not write this report, a fault in the product, not in your request; nothing changed. Send the same request once more; if it is refused the same way, report the problem with `alphalattice problem report --output <file>`.",
+  "detail": "The Host could not write this report, a fault in the product, not in your request; nothing changed. Send the same request once more; if it is refused the same way, report the problem with the problem command's report action with the destination file in --output.",
   "next_action": "SEND_ONCE_MORE_THEN_REPORT_THE_PROBLEM"
  },
  "research_delivery.subject_required": {
@@ -2216,7 +2216,7 @@
   "next_action": "READ_OR_WAIT_FOR_THE_EXISTING_TASK"
  },
  "task_control.wake_task_stopped": {
-  "detail": "The Task is {subject}, so it moves only on a request and a wake would never come. Read its way on with `alphalattice task show <task>` and follow the recovery it offers.",
+  "detail": "The Task is {subject}, so it moves only on a request and a wake would never come. Read its way on with the task command's show action with the Task ID and follow the recovery it offers.",
   "next_action": "READ_THE_TASKS_WAY_ON"
  },
  "research_update.date_not_session": {

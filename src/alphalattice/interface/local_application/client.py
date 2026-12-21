@@ -55,6 +55,7 @@ from alphalattice.interface.local_application.cli_contract import (
     agent_provenance_headers,
     agent_session,
     answer_json,
+    bundle_command,
     choices,
     client_refusal,
     command,
@@ -93,7 +94,6 @@ from alphalattice.interface.local_application.failure_codes import (
     host_contact_error,
 )
 from alphalattice.interface.local_application.host_lookup import failure_with_hosts
-from alphalattice.interface.local_application.request_offers import bundle_command
 from alphalattice.interface.local_application.review_evidence import (
     REVIEW_DETAIL,
     analyst_bundle_actions,
@@ -1757,7 +1757,7 @@ _MARK_BYTES = 192
 """Reserved bytes for an omission and its path, so every waiting part fits."""
 _REPRESENTATION = "COMPACT_DISPLAY_NOT_AN_AUTHORITY_DOCUMENT"
 _FULL_RESPONSE = (
-    "Each omitted part is a --section path: repeat a read with --section <part>; after a run "
+    "Each omitted part names a path to pass with --section when repeating a read. After a run, "
     "or submit, read its Task or its --output file. --view full prints all; --output saves the "
     "answer exactly, this envelope's `data` at the file's root (read `position` there, not "
     "`data.position`)."

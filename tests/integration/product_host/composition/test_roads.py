@@ -494,11 +494,12 @@ def test_each_road_status_waits_only_where_the_host_moves_it_next(
         ],
         shell(),
     )
-    assert offer["ask_now"][2].endswith(f'--person-said "<their words>" {asked}'), offer
+    spoken = join(["--person-said", "<their words>"], shell())
+    assert offer["ask_now"][2].endswith(f"{spoken} {asked}"), offer
     line = command(relay, prefix=("alphalattice",))
+    spoken = join(["--person-said", "<person_confirmation: their words>"], shell())
     assert line == (
-        f"alphalattice analyst-reads set --bundles 1 --mode SUBAGENTS "
-        f"--person-said <person_confirmation: their words> {asked}"
+        f"alphalattice analyst-reads set --bundles 1 --mode SUBAGENTS {spoken} {asked}"
     ), line
 
 

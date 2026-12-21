@@ -482,7 +482,7 @@ def test_a_host_that_cannot_reach_codex_refuses_the_wake_and_waits_in_the_turn(
         "local_client.codex_unreachable" if sandboxed else "local_client.codex_thread_not_found"
     )
     assert answer["next_action"] == "WAIT_IN_THE_TURN"
-    assert "activity wait --task" in answer["detail"]
+    assert "`activity wait` using the Task ID in `--task`" in answer["detail"]
     assert "same Codex home" in answer["detail"]
     assert client.request(answer["next_requests"]["read"])["task_id"] == str(task.task_id)
     assert live.session.task_control_registry.wake_registrations(task.task_id) == ()

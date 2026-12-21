@@ -1138,14 +1138,25 @@ def schema(operation: str) -> dict[str, Any]:
         **request,
     }
     shown = command_table()["positional"].get(operation)
-    invocation = f"alphalattice {' '.join(command)}{' <id>' if shown else ''}" if command else None
+    quoting = shell()
+    invocation = (
+        join(["alphalattice", *command, *(["<id>"] if shown else [])], quoting) if command else None
+    )
     answer = ANSWERS.get(operation)
     written = _WRITTEN_BY.get(operation)
     lines = [
-        f"# {operation}: {invocation}, or this file with alphalattice request --file <file>"
+        f"# {operation}: {invocation}"
         if invocation
         else f"# {operation}: sent by a composed client flow",
         *([f"# Its declaration is written elsewhere: {written}."] if written else []),
+        *(
+            [
+                "# Send this file with: "
+                + join(["alphalattice", "request", "--file", "<file>"], quoting)
+            ]
+            if invocation
+            else []
+        ),
         f"operation: {operation}",
     ]
     for name in sorted(allowed):
@@ -1276,8 +1287,8 @@ def _person_words(operations: tuple[str, ...], table: dict[str, Any]) -> str:
 _WRITTEN_BY = {
     "EXPERIMENT_PLAN": (
         "`study controls` writes a new study's declaration and `study draft` a "
-        "continuation's (`foundation draft` and `book draft` a study built on another's), and "
-        "`study plan --from <that answer>` plans it"
+        "continuation's (`foundation draft` and `book draft` a study built on another's). "
+        "Give the answer to the study command's plan action with `--from`"
     ),
     "RESEARCH_STRATEGY_PLAN": (
         "`strategy controls` names the completed parents and the declaration's schema"
@@ -2979,7 +2990,7 @@ def command_schema(command: str) -> dict[str, Any]:
     for branch in branches:
         definitions.update(branch.pop("$defs"))
     return {
-        "command": f"alphalattice {command}",
+        "command": join(["alphalattice", *command.split()], shell()),
         "operations": list(operations),
         "dispatch": (
             f"Give {_ways(operations)}, never both; with neither, a saved answer (--from) "

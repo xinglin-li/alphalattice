@@ -210,7 +210,7 @@ def _admit(capacity: StorageCapacity, additional_bytes: int) -> None:
         raise StorageInventoryError(
             "storage.managed_capacity_exceeded",
             "Managed storage exceeds the workspace cap. "
-            "Raise the cap (`storage set --cap-bytes <bytes>`) or plan a cleanup (`storage plan`).",
+            "Use `storage set` with the new --cap-bytes value or plan a cleanup (`storage plan`).",
         )
     if not roomy:
         raise StorageInventoryError(
