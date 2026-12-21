@@ -88,6 +88,11 @@ class LocalApplicationError(ValueError):
 
     allowed: list[str] | None = None  # the fields its operation takes
 
+    def __init__(self, code: str, *, request_field: str | None = None) -> None:
+        """Keep a single-field refusal's location when the document validates as a whole."""
+        super().__init__(code)
+        self.request_field = request_field
+
 
 _REQUEST_OPERATIONS = frozenset(get_args(PortfolioResearchOperation.__value__))
 
@@ -595,9 +600,13 @@ class PortfolioResearchOperationRequest:
             try:
                 parsed = datetime.fromisoformat(str(self.experience_known_at))
             except ValueError as error:
-                raise LocalApplicationError("experience.known_at_invalid") from error
-            if parsed.tzinfo is None or parsed.utcoffset() is None:
-                raise LocalApplicationError("experience.known_at_invalid")
+                raise LocalApplicationError(
+                    "experience.known_at_invalid", request_field="experience_known_at"
+                ) from error
+            if parsed.utcoffset() is None:
+                raise LocalApplicationError(
+                    "experience.known_at_invalid", request_field="experience_known_at"
+                )
         if self.experience_query is not None and (
             type(self.experience_query) is not str
             or not 1 <= len(self.experience_query) <= 512

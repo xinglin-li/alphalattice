@@ -252,13 +252,18 @@ class PortfolioOperationsDispatch(_PortfolioOperationsCore):
         name the goal. Reads and the goal's own operations are never attributed.
         """
         provenance = REQUEST_PROVENANCE.get()
+        confirmation = request.person_confirmation
+        daily = request.operation == "COMMITTEE_DAILY_SET"
+        completed = None
         try:
-            goal = (
-                None
-                if request.operation.startswith("GOAL_")
-                or not research_operation(request.operation)
-                else self.goals.attributed_goal(provenance)
-            )
+            if request.operation.startswith("GOAL_") or not research_operation(request.operation):
+                goal = None
+            elif daily and caller != "HUMAN":
+                goal = self.goals.attributed_goal(provenance, request=request)
+            else:
+                goal = self.goals.attributed_goal(provenance)
+            if goal is not None and goal.state == "COMPLETE":
+                completed, goal = goal, None
             member = False
             if request.operation in {
                 "AGENT_BUNDLE_PREPARE",
@@ -292,7 +297,7 @@ class PortfolioOperationsDispatch(_PortfolioOperationsCore):
                 )
             if goal is None and opens_goal(request.operation, provenance, member=member):
                 goal = self._open_session_goal(request.operation, provenance)
-            if not request.operation.startswith("GOAL_"):
+            if not daily and not request.operation.startswith("GOAL_"):
                 # Before the work, which may deliver to the Session's binding (AUTOBIND).
                 self._autobind(provenance, goal)
                 self._name_goal(provenance, goal)
@@ -311,7 +316,9 @@ class PortfolioOperationsDispatch(_PortfolioOperationsCore):
                 }
             )
         try:
-            relayed = self.goals.relayed(request, caller, goal, provenance, self.roads.asks)
+            relayed = self.goals.relayed(
+                request, caller, completed or goal, provenance, self.roads.asks
+            )
         except ValueError as error:
             code = public_failure(error, "person_confirmation.refused")
             relay = getattr(error, "relay", None)  # the pending question's own, when known
@@ -324,7 +331,11 @@ class PortfolioOperationsDispatch(_PortfolioOperationsCore):
                 },
                 **self._network(),
             )
-        if goal is None:
+        if daily and goal is not None and (caller == "HUMAN" or relayed is not None):
+            # A Daily reply can name a Session's Goal only after its authority is checked.
+            self._autobind(provenance, goal)
+            self._name_goal(provenance, goal)
+        if goal is None and relayed is None:
             # Every refusal leaves with its words and a way on (OP4).
             answered = worded_refusal(
                 _carried(
@@ -342,12 +353,16 @@ class PortfolioOperationsDispatch(_PortfolioOperationsCore):
                 self._autobind(provenance, held)
                 self._name_goal(provenance, held)
             return answered
-        delegation = None if relayed else self.goals.delegation(goal, request.operation, caller)
+        delegation = (
+            self.goals.delegation(goal, request.operation, caller)
+            if goal is not None and relayed is None
+            else None
+        )
         analyst_question = relayed.get("analyst_question") if relayed else None
         scope = REQUEST_PROVENANCE.set(
             replace(
                 provenance or RequestProvenance(),
-                goal_id=str(goal.goal_id),
+                goal_id=None if goal is None else str(goal.goal_id),
                 delegation=delegation,
                 relayed=relayed is not None,
                 analyst_read_limit=(
@@ -358,7 +373,6 @@ class PortfolioOperationsDispatch(_PortfolioOperationsCore):
             )
         )
         body: dict[str, object] = {"refused": "person_confirmation.refused"}
-        confirmation = request.person_confirmation
         road_id = relayed.get("road_id") if relayed is not None else None
         # The road question the relay answers: named by its id, or the one its words fit.
         question_id = relayed.get("question_id") if relayed is not None else None
@@ -385,7 +399,7 @@ class PortfolioOperationsDispatch(_PortfolioOperationsCore):
                     and confirmation is not None
                     and confirmation.question_code == ANALYST_READS_QUESTION
                 ):  # a coded question's relay was settled where it was admitted (`reserve_relay`)
-                    assert provenance is not None
+                    assert provenance is not None and goal is not None
                     key = relayed.get("question_key") or question_key(
                         confirmation.question_code, str(goal.goal_id), provenance.session or ""
                     )
@@ -419,20 +433,18 @@ class PortfolioOperationsDispatch(_PortfolioOperationsCore):
             if relayed is not None and refusal_code(body) is not None:
                 # A refused decision did not use the person's yes, nor settle its question.
                 self.goals.store.release_relay(str(relayed["key"]), _claimed(relayed, confirmation))
-        self._observe(
-            lambda: self.goals.attribute(
-                goal, request, body, provenance, delegation=delegation, relayed=relayed
+        if goal is not None:
+            self._observe(
+                lambda: self.goals.attribute(
+                    goal, request, body, provenance, delegation=delegation, relayed=relayed
+                )
             )
-        )
-        self._settle_first_use(goal)
-        body = self.goals.resume_decided(
-            goal, request, body, lambda r: self.execute(r, caller=caller)
-        )
-        # The goal the request counted toward, which the answer's context names.
-        return worded_refusal(
-            _carried({**body, "attributed_goal_id": str(goal.goal_id)}, request),
-            **self._network(),
-        )
+            self._settle_first_use(goal)
+            body = self.goals.resume_decided(
+                goal, request, body, lambda r: self.execute(r, caller=caller)
+            )
+            body = {**body, "attributed_goal_id": str(goal.goal_id)}
+        return worded_refusal(_carried(body, request), **self._network())
 
     def _execute_observed(
         self,

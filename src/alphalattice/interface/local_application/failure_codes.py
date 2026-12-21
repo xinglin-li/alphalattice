@@ -337,12 +337,15 @@ def located_failure(
             len(other) > len(place) and other[: len(place)] == place for other in located
         ):
             continue
+        cause = (item.get("ctx") or {}).get("error")
+        if not item["loc"] and (field := getattr(cause, "request_field", None)) is not None:
+            path = (*path, field)
+            place = tuple(map(str, path))
         location = (
             [str(part) for part in schema_error_path(path, schema)[0]]
             if schema is not None
             else list(place)
         )
-        cause = (item.get("ctx") or {}).get("error")
         code = (
             owner_failure_code(cause)
             if isinstance(cause, BaseException)
@@ -378,6 +381,10 @@ def located_failure(
         "message": "; ".join(words)[:600],
         **({"allowed_fields": allowed} if allowed else {}),
     }
+    if reasons == {"experience_known_at": "experience.known_at_invalid"}:
+        code = reasons["experience_known_at"]
+        answer["message_id"] = code
+        answer.update(refusal_words(code))
     if request is not None:
         answer["next_action"] = "READ_CAPABILITIES_SCHEMA"
         answer.update(_way_back(fields, reasons, request, fallback))

@@ -165,9 +165,11 @@ beside them."""
 
 
 OPENS_NO_GOAL: frozenset[str] = (
-    RECORDS_ITSELF | OBSERVED_READ_OPERATIONS | {"USAGE_READING_SET", "COMMITTEE_SUBMIT"}
+    RECORDS_ITSELF
+    | OBSERVED_READ_OPERATIONS
+    | {"USAGE_READING_SET", "COMMITTEE_DAILY_SET", "COMMITTEE_SUBMIT"}
 )
-"""Research that never opens a goal of its own: a record of itself, the usage switch, and a
+"""Research that never opens a goal of its own: a record of itself, workspace settings, and a
 committee message, which counts toward its floor's goal or is refused."""
 
 

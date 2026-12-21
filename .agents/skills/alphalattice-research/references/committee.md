@@ -40,6 +40,8 @@ digit. `--seen` takes a message's number: the answer's `seen`, so message M7 is 
 on the date's published review. `committee.update_task_unknown` means a member's
 `bundle prepare --task` named no update Task the Host holds: name the date's update Task, the
 one `committee open --update` used. `committee.daily_setting_human_only` means the daily setting is the
-person's: relay their words with `--person-said` only to the question the Host offered, with
-its `--question-id`. Once they have answered it, `person_confirmation.question_answered`
-refuses another relay and the setting stands: a change is the person's own command.
+person's. Relay the Host's offered question with
+`alphalattice committee daily --enabled true --person-said "Yes, convene it." --question-code committee.daily --question-id <id>`.
+Use the offered question ID and the person's exact words. Set `--enabled false` to keep it off.
+The same relay works after first use closes. Once they have answered it,
+`person_confirmation.question_answered` refuses another relay. A change is the person's own command.

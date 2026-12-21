@@ -593,25 +593,45 @@ class GoalApplication:
 
     # ------------------------------------------------------------------ attribution
 
-    def attributed_goal(self, provenance: RequestProvenance | Goal | None) -> Goal | None:
-        """The current Goal snapshot or the request's attributed Goal; neither grants authority.
+    def attributed_goal(
+        self,
+        provenance: RequestProvenance | Goal | None,
+        *,
+        request: PortfolioResearchOperationRequest | None = None,
+    ) -> Goal | None:
+        """Read the attributed Goal, or the completed first use for its Daily question.
 
-        A named goal that is absent or closed is refused by name, so no work is recorded
-        under a goal it cannot count toward (OP13).
+        The completed Goal supplies only the question's scope. The relay must still be
+        admitted against the question it issued before the workspace setting can change.
         """
         if isinstance(provenance, Goal):
             return provenance
         if provenance is None:
             return None
+        confirmation = request.person_confirmation if request is not None else None
+        daily = (
+            request is not None
+            and request.operation == "COMMITTEE_DAILY_SET"
+            and confirmation is not None
+            and confirmation.question_code == CODED_ONLY["COMMITTEE_DAILY_SET"]
+        )
         if provenance.goal_id is not None:
             head = self.store.head(UUID(str(provenance.goal_id)))
             if head is None:
                 raise ValueError("goal.not_found")
-            if head.state != "OPEN":
+            if head.state != "OPEN" and not (
+                head.state == "COMPLETE" and head.declaration.kind == "FIRST_USE" and daily
+            ):
                 raise ValueError("goal.closed_open_a_follow_up")
             return head
         session = self._session(provenance)
-        return None if session is None else self.store.bound(session)
+        if session is None:
+            return None
+        if daily and confirmation is not None:
+            completed = self._completed_daily_goal(confirmation.question_id, session.session_id)
+            if completed is not None:
+                return completed
+        return self.store.bound(session)
 
     def first_use(self) -> Goal | None:
         """The workspace's one first-use goal, if opened; its sentence and date reuse it."""
@@ -1111,15 +1131,25 @@ class GoalApplication:
         if confirmation is None or caller == "HUMAN":
             return None
         session = self._session(provenance)
-        held = None if session is None else self.store.bound(session)
-        if goal is None or held is None or held.goal_id != goal.goal_id:
+        if session is None:
             raise ValueError("person_confirmation.session_required")
+        workspace_daily = (
+            request.operation == "COMMITTEE_DAILY_SET"
+            and confirmation.question_code == CODED_ONLY["COMMITTEE_DAILY_SET"]
+            and (
+                goal is None or (goal.state == "COMPLETE" and goal.declaration.kind == "FIRST_USE")
+            )
+        )
+        if not workspace_daily:
+            held = self.store.bound(session)
+            if goal is None or held is None or held.goal_id != goal.goal_id:
+                raise ValueError("person_confirmation.session_required")
         decision = relayed_decision(
             {field.name: getattr(request, field.name) for field in fields(request)}, confirmation
         )
-        assert session is not None
         road_binding: dict[str, object] = {}
         if confirmation.question_code == ANALYST_READS_QUESTION:
+            assert goal is not None
             parts = (ANALYST_READS_QUESTION, str(goal.goal_id), session.session_id)
 
             def fits(question: Mapping[str, Any]) -> bool:
@@ -1187,14 +1217,15 @@ class GoalApplication:
             ANALYST_READS_QUESTION
         ):
             code, held_by = confirmation.question_code, session.session_id
-            claim = self._issued_question(
-                confirmation,
-                frozenset(
+            if goal is not None and goal.state == "COMPLETE":
+                keys = frozenset({question_key(code, str(goal.goal_id), held_by)})
+            elif goal is not None:
+                keys = frozenset(
                     question_key(code, asked_for, held_by) for asked_for in (str(goal.goal_id), "")
                 )
-                | self._completed_goal_key(confirmation.question_id, code, held_by),
-                decision,
-            )
+            else:
+                keys = frozenset()
+            claim = self._issued_question(confirmation, keys, decision)
             road_binding = {"question_id": claim.question_id}
         if confirmation.nonce is not None:
             earlier = self.store.relay_nonce(confirmation.nonce)
@@ -1228,26 +1259,27 @@ class GoalApplication:
             raise ValueError(f"person_confirmation.already_used:{used['nonce']}")
         return {**record, "key": key, **road_binding}
 
-    def _completed_goal_key(
-        self, question_id: str | None, code: str, session: str
-    ) -> frozenset[str]:
-        """The key the first use's daily committee question was issued under in this session,
+    def _completed_daily_goal(self, question_id: str | None, session: str) -> Goal | None:
+        """The Goal that issued this session's Daily committee question,
         once that first use has completed: the person's answer, given after its report, sets
         the workspace's own setting, never the closed goal, once. No other question outlives
         its goal; an abandoned first use's stays withdrawn, and another session's or
         workspace's is not this relay's."""
-        if code != CODED_ONLY["COMMITTEE_DAILY_SET"] or question_id is None:
-            return frozenset()
+        if question_id is None:
+            return None
         issued = self.store.decisions.issued_key(question_id)
         try:
             kind, asked_code, goal_id, asked_session = json.loads(issued or "[]")
             head = self.store.head(UUID(goal_id))
         except (TypeError, ValueError):  # unissued, or issued outside a goal or on a road
-            return frozenset()
-        if (kind, asked_code, asked_session) != ("question", code, session) or head is None:
-            return frozenset()
-        first_use = head.declaration.kind == "FIRST_USE" and head.state == "COMPLETE"
-        return frozenset({str(issued)}) if first_use else frozenset()
+            return None
+        if (kind, asked_code, asked_session) != (
+            "question",
+            CODED_ONLY["COMMITTEE_DAILY_SET"],
+            session,
+        ) or head is None:
+            return None
+        return head if head.declaration.kind == "FIRST_USE" and head.state == "COMPLETE" else None
 
     @staticmethod
     def _issued_question(

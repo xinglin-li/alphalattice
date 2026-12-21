@@ -86,7 +86,7 @@ For a person-only request that needs a decision now, complete its reads, prepare
 | The person asks | Route | Cost, change and authority |
 | --- | --- | --- |
 | Find that earlier result or session. | `alphalattice history list --help` | Read only; a listed short reference must resolve uniquely. |
-| What did earlier research find, and what should I avoid repeating? | `alphalattice experience recall --query "<sentence>"` | Start from the question or method. Include the requested `--known-at` cutoff for dated work. Inspect matching conclusions and lessons, including failed trials. |
+| What did earlier research find, and what should I avoid repeating? | `alphalattice experience recall --query "<sentence>"` | Start from the question or method. For dated work, give `--known-at` an ISO-8601 time with its offset, for example `2026-12-18T00:00:00+00:00`. Inspect matching conclusions and lessons, including failed trials. |
 | What decisions and lessons should I know for this Goal? | `alphalattice experience brief --goal <goal-id>` | Reads the Goal's decisions, lessons and related experiences within its token budget. |
 | What trials ran and how did they turn out? | `alphalattice experience list` | Reads recorded trials, measures and conclusions. Filter by Goal, method, hypothesis or source workspace when known. |
 | How often did each method appear in earlier work? | `alphalattice experience sql --statement "SELECT method, count(*) FROM experience GROUP BY method"` | Reads one SELECT over the history views, with at most 1,000 rows. Match the query to the person's question and cite the measured scope. |

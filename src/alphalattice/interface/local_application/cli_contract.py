@@ -162,6 +162,9 @@ def error_projection(
             for item in carried.get("field_violations", [])
         ]
     )
+    if code == "local_client.request_invalid":
+        # JSONPath's root identifies a refusal of the request document as a whole.
+        fields = [(field or ["$"], accepted) for field, accepted in fields] or [(["$"], [])]
     field_words = str(worded("protocol.error.field"))
     violations = [
         {

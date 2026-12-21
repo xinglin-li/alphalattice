@@ -81,7 +81,7 @@
  "experience.class_width_unknown": {"detail": "A class's width is recipe, method_version or method.", "next_action": "NAME_THE_CLASS_WIDTH"},
  "experience.goal_unknown": {"detail": "That goal is not in the Host's history as known then.", "next_action": "NAME_A_GOAL_THE_HISTORY_HELD"},
  "experience.brief_budget_invalid": {"detail": "A brief's budget is 100 to 32,000 tokens.", "next_action": "GIVE_A_BUDGET_IN_RANGE"},
- "experience.known_at_invalid": {"detail": "A known time is an ISO-8601 time with its offset.", "next_action": "GIVE_THE_TIME_WITH_ITS_OFFSET"},
+ "experience.known_at_invalid": {"detail": "Use an ISO-8601 time with its offset for experience_known_at, for example 2026-12-18T00:00:00+00:00.", "message_id": "experience.known_at_invalid", "next_action": "GIVE_THE_TIME_WITH_ITS_OFFSET"},
  "experience.history_unavailable": {"detail": "The Host's research history is unavailable, so its trial experience could not be read.", "next_action": "RESTORE_THE_HOST_HISTORY"},
  "experience.recall_model_unreadable": {"detail": "A retrieval model pack is in the model store but cannot be read, so experiences cannot be recalled. Install the retrieval-store packs again with the pack command this answer gives.", "next_action": "INSTALL_THE_RETRIEVAL_STORE_PACKS"},
  "experience.recall_query_invalid": {"detail": "A recall query is 1 to 512 characters and its limit 1 to 20.", "next_action": "GIVE_A_QUERY_AND_LIMIT_IN_RANGE"},

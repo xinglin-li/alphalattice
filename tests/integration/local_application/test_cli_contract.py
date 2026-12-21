@@ -551,6 +551,25 @@ def test_every_answer_is_one_envelope_and_exits_by_its_outcome(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """CLI and Host metadata preserve legacy envelopes, fields and exit codes."""
+    cutoff = "2026-12-18T00:00:00+00:00"
+    for known_at, expected in ((cutoff, (0, "OK")), ("2026-12-18", (2, "REFUSED"))):
+        code, recalled, _ = _inprocess_cli(
+            read_only_live.workspace,
+            "experience",
+            "recall",
+            "--query",
+            "Positions for 2026-12-18",
+            "--known-at",
+            known_at,
+            capsys=capsys,
+        )
+        assert (code, recalled["outcome"]) == expected, recalled
+        if code:
+            assert recalled["failure_code"] == "local_client.request_invalid"
+            [problem] = recalled["data"]["error_info"]["field_violations"]
+            assert problem["field"] == ["experience_known_at"]
+            assert cutoff in recalled["detail"]
+            assert cutoff in recalled["error_info"]["message"]
     from alphalattice.interface.local_application.cli_contract import join, shell
 
     monkeypatch.setenv("ALPHALATTICE_SHELL", "posix")  # shlex replays POSIX commands.

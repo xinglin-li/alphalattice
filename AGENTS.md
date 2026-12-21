@@ -104,7 +104,7 @@ question or `alphalattice experience brief --goal <goal-id>` for a Goal.
 `alphalattice experience list` reads trials and notes. For a read-only method
 comparison use
 `alphalattice experience sql --statement "SELECT method, count(*) FROM experience GROUP BY method"`.
-Use the requested cutoff for dated research and verify what still applies. See the
+Use an ISO-8601 `--known-at` time with its offset for dated research. See the
 [request index](.agents/skills/alphalattice-research/references/intents.md).
 Personal memory supplies context.
 
@@ -430,8 +430,7 @@ or your keyed read of the closed floor, prints.
 
 The first use asks about later Daily committees and convenes its own. After
 its floor closes, follow the report's `COMPLETE_THE_FIRST_USE_GOAL` offer and
-send its attaches. The person can change the Daily setting with
-`committee daily --enabled true|false`.
+send its attaches. Use the printed relay for the Daily question.
 
 ## Run an installed strategy forward
 

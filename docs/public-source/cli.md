@@ -369,11 +369,11 @@ show the saved value. The committee uses it when a new floor opens to estimate
 trading days at 20% of causal average daily dollar volume over 20 sessions.
 The read names holdings without ADV20 and leaves earlier floors as recorded.
 
-The first-use opening includes the daily committee question. Its two relays use
-`alphalattice committee daily --enabled true` or `alphalattice committee daily --enabled false`,
-with `--person-said`, `--question-code committee.daily` and the offered `--question-id`.
-Once the person has answered it, a later relay is refused and the setting keeps its value;
-a change is the person's own command. The setting applies to later dates.
+The first-use opening includes the daily committee question. Use its printed relay, including after
+first use closes. On a yes, send
+`alphalattice committee daily --enabled true --person-said "Yes, convene it." --question-code committee.daily --question-id <id>`.
+Use the offered question ID and the person's exact words. On a no, set `--enabled false`. The setting applies to later dates. Once the person has answered,
+a later relay is refused and only the person can change the setting.
 After its review publishes, first use follows `CONVENE_THE_COMMITTEE` and
 completes its goal after the floor closes. The report offers completion.
 

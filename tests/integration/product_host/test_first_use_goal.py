@@ -57,6 +57,7 @@ from alphalattice.interface.local_application.goals import (
     FIRST_USE_HOURS,
     Goal,
     GoalCompletion,
+    GoalSession,
     GoalSubmission,
     target_sessions,
 )
@@ -622,6 +623,16 @@ def test_the_daily_yes_relayed_as_offered_outlives_the_first_use(
             q["words_zh"] for q in asked
         ]
         assert all(set(item["prompt"]) == fields and len(item["relay"]) == 2 for item in batch)
+        for option in batch[-1]["relay"]:
+            [line] = option
+            assert "--goal" not in line
+            assert line[line.index("--person-said") + 1 :] == [
+                "<their words>",
+                "--question-code",
+                "committee.daily",
+                "--question-id",
+                asked[-1]["question_id"],
+            ]
     watch = body["before_first_use"][0]
     network, analysts, committee = body["ask_now"]
     for prompt in ("prompt", "prompt_zh"):
@@ -738,6 +749,7 @@ def _named(question: dict[str, Any]) -> tuple[str, ...]:
         ("held", "person_confirmation.question_answered"),
         ("analyst_reads", None),
         ("after_its_report", None),
+        ("wrong_question_id", "person_confirmation.question_not_issued"),
         ("abandoned", "person_confirmation.question_not_issued"),
         ("another_session", "person_confirmation.question_not_issued"),
         ("another_workspace", "person_confirmation.question_not_issued"),
@@ -770,13 +782,19 @@ def test_a_coded_answer_is_admitted_only_against_the_hosts_open_question(
         line = [
             words if arg == "<their words>" else arg for arg in offered[kind]["relay"][option][0]
         ][1:]
-        if not goal:  # a closed goal's refusal names this retry: under the session's own
+        if not goal and "--goal" in line:
             named = line.index("--goal")
             line = line[:named] + line[named + 2 :]
         return _cli(live, *line, *more, session=session)
 
     asked = {q["code"]: q for q in answer["first_use"]["person_questions"]}
-    late = {"after_its_report", "abandoned", "another_session", "another_workspace"}
+    late = {
+        "after_its_report",
+        "wrong_question_id",
+        "abandoned",
+        "another_session",
+        "another_workspace",
+    }
     if case in late | {"another_question"}:
         goals = live.operations.goals
         first = goals.first_use()
@@ -808,9 +826,9 @@ def test_a_coded_answer_is_admitted_only_against_the_hosts_open_question(
             assert (code, _code(kept)) == (2, refusal), kept
             assert not _network(live)
             return
-        code, closed = relay("committee.daily", 1, "否")  # as offered, naming the closed goal
-        assert (code, _code(closed)) == (2, "goal.closed_open_a_follow_up"), closed
-        elsewhere: tuple[str, ...] = ()
+        question_override: tuple[str, ...] = ()
+        if case == "wrong_question_id":
+            question_override = _named(asked["network.daily_updates"])
         if case == "another_workspace":  # issued there under this session and first use's key:
             # only the workspace fence refuses it, and it stays open there
             other = GoalStore(tmp_path / "elsewhere" / "artifacts", "elsewhere").decisions
@@ -818,11 +836,44 @@ def test_a_coded_answer_is_admitted_only_against_the_hosts_open_question(
             issued = other.ask(
                 "question", "GOAL_OPEN", asked["committee.daily"], attended=True, key=key
             )
-            elsewhere = ("--question-id", str(issued.id))
+            question_override = ("--question-id", str(issued.id))
         session = OTHER_SESSION if case == "another_session" else SESSION
-        code, kept = relay("committee.daily", 1, "否", *elsewhere, goal=False, session=session)
+        owner = GoalSession(vendor="claude-code", session_id=session)
+        if case == "after_its_report":
+            open_goal = live.operations._open_session_goal(
+                "EXPERIENCE_RECALL", RequestProvenance(vendor="claude-code", session=session)
+            )
+            assert open_goal is not None and goals.store.bound(owner) == open_goal
+            other_goal = live.operations._open_session_goal(
+                "AGENT_BUNDLE_PREPARE",
+                RequestProvenance(vendor="claude-code", session=OTHER_SESSION),
+            )
+            assert other_goal is not None and other_goal.goal_id != open_goal.goal_id
+            before = goals.store.attributed(other_goal.goal_id)
+            code, wrong_goal = relay("committee.daily", 1, "?", "--goal", str(other_goal.goal_id))
+            assert (code, _code(wrong_goal)) == (2, "person_confirmation.session_required")
+            assert goals.store.attributed(other_goal.goal_id) == before
+            assert goals.store.bound(owner) == open_goal
+            assert committee_daily(live.workspace) is None
+        prior_goals, prior_binding = goals.store.goal_ids(), goals.store.bound(owner)
+        named_goal = ("--goal", str(first.goal_id))
+        if case == "abandoned":
+            code, closed = relay("committee.daily", 1, "?", *named_goal)
+            assert (code, _code(closed)) == (2, "goal.closed_open_a_follow_up"), closed
+            named_goal = ()
+        code, kept = relay(
+            "committee.daily",
+            1,
+            "否",
+            *named_goal,
+            *question_override,
+            session=session,
+        )
         assert (code, _code(kept)) == ((0, None) if refusal is None else (2, refusal)), kept
         assert committee_daily(live.workspace) is (False if refusal is None else None)
+        if case in {"wrong_question_id", "after_its_report"}:
+            assert goals.store.goal_ids() == prior_goals
+            assert goals.store.bound(owner) == prior_binding
         if case == "another_workspace":
             assert other.pending_question(key, "GOAL_OPEN") is not None
         if refusal is None:  # recorded once: a second answer to it is refused by name
