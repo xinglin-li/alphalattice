@@ -931,9 +931,13 @@ def _date_read(
     finally:
         CARRIED_LISTINGS.reset(token)
     marked = {"date_again": True} if again else {}
-    review = (final.get("next_requests") or {}).get("review")
-    if final.get("next_action") != "READ_EVIDENCE" or not isinstance(review, dict):
+    if final.get("next_action") != "READ_EVIDENCE":
         return {**final, **marked}
+    # The date's Evidence and CRO read, as its readback offers it; its `review` is this road's
+    # own start (`review_requests`), never a request its walk sends.
+    review = walk.chain.offered(found.readback, "evidence_state")
+    if review is None:
+        return walk.chain.stop("book_readback", found.readback)
     try:
         evidence = walk.chain.send("evidence", review)
         read = review_read(

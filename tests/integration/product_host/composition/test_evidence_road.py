@@ -28,6 +28,9 @@ from uuid import UUID, uuid4
 import pytest
 
 from alphalattice.control.product_host.composition.goals import AnalystOfferChanged
+from alphalattice.control.product_host.composition.research_experiment_plan import (
+    review_requests,
+)
 from alphalattice.control.product_host.composition.roads import FILING, Roads, folder_answer
 from alphalattice.control.task_control.contracts import TaskLifecycle
 from alphalattice.evidence.alternative_evidence.runtime.task_adapter import (
@@ -2370,7 +2373,6 @@ class _ScriptedHost:
                     if operation == "RESEARCH_UPDATE_READBACK"
                     else {"result_hash": str(request.result_hash)}
                 )
-                offers = {"operation": "EVIDENCE_PREVIEW", **subject}
                 return {
                     "status": operation,
                     "summary": {"positions_count": 2, "top_holdings": [{"name": "TXN"}]},
@@ -2378,10 +2380,8 @@ class _ScriptedHost:
                     "strategy_package_id": "BAL",
                     "update": {"target_session": "2026-12-07"},
                     "review_selector": subject,
-                    "next_requests": {
-                        "evidence_preview": offers,
-                        "review": {"operation": "EVIDENCE_CRO", **subject},
-                    },
+                    # as the Host offers them: a date's `review` is its review road's start
+                    "next_requests": review_requests(subject, "BAL"),
                 }
             case "EVIDENCE_PREVIEW":
                 subject = self._subject(request)
@@ -2667,7 +2667,11 @@ def test_a_first_use_review_reads_its_book_beside_the_update_and_rereads_only_wh
     _read_and_send(roads, book_answer, host.read)
     roads.advance(road)  # finish the Host's walk before reading the active checkpoint
     answer = _ran(roads, road, None)
-    assert (answer["status"], answer["step"]) == ("JUDGEMENT", "date"), answer
+    # a date with nothing left to read reaches its CRO's bundle through its own Evidence read
+    assert (answer["status"], answer["step"]) == ("JUDGEMENT", "date"), (
+        answer.get("failure_code"),
+        answer.get("checkpoint"),
+    )
     again = roads.given(road, {"update_task_id": str(uuid4())})
     assert again is not None and again["failure_code"] == "road.input_used"
     seen = ["briefs", "date"]
@@ -3540,10 +3544,6 @@ def test_an_updates_review_is_offered_and_published_only_through_its_road(
             )
             return
         if row == "study-book-unchanged":
-            from alphalattice.control.product_host.composition.research_experiment_plan import (
-                review_requests,
-            )
-
             study = {"result_hash": "a" * 64}
             assert review_requests(study, package)["review"] == {
                 "operation": "EVIDENCE_CRO",
