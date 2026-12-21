@@ -255,6 +255,7 @@ _ROUTES = (
     FamilyRoute(("ROAD_CANCEL", "ROAD_PROPOSE", "ROAD_RUN"), "roads", "route"),
     FamilyRoute(
         (
+            "COMMITTEE_DAILY_ASK",
             "COMMITTEE_DAILY_SET",
             "COMMITTEE_OPEN",
             "COMMITTEE_READ",

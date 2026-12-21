@@ -116,6 +116,7 @@ from alphalattice.interface.local_application.native_bridge import SUBJECT_VALUE
 from alphalattice.interface.local_application.portfolio_research import (
     PortfolioResearchOperationRequest,
 )
+from alphalattice.interface.local_application.questions import person_question
 from alphalattice.investment.portfolio_strategy_lab.application.advancement_task import (
     ADVANCEMENT_TASK_KIND,
 )
@@ -468,7 +469,8 @@ def daily_answer(workspace: Path) -> dict[str, object]:
             else {"detail": DAILY_WORDS[standing]}
         ),
         "next_requests": {
-            "set": {"operation": "COMMITTEE_DAILY_SET", "committee_daily_enabled": not enabled}
+            "ask": {"operation": "COMMITTEE_DAILY_ASK"},
+            "set": {"operation": "COMMITTEE_DAILY_SET", "committee_daily_enabled": not enabled},
         },
     }
 
@@ -842,6 +844,9 @@ def operate(
     the floor, at the open and again on its later open, so a lead whose context was cut keeps
     the floor. A row `file_floor` cannot file now is filed at the next read.
     """
+    if request.operation == "COMMITTEE_DAILY_ASK":
+        assert workspace is not None
+        return {**daily_answer(workspace), "person_questions": [person_question("committee.daily")]}
     if request.operation == "COMMITTEE_DAILY_SET":
         assert workspace is not None
         answer = _set_daily(request, caller, workspace, provenance)

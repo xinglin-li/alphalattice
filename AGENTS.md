@@ -29,6 +29,8 @@ their layer before upgrading.
 Everything else is a default you take and disclose in one line. These are the
 person's. Name the decision and ask once, in one line; on a clear yes, send it
 with their words, `--person-said "<their words>" --asked "<your question>"`.
+Relay only the person's words that answer that question. If the person has not
+answered that question, leave it open and ask it again.
 Never paraphrase or invent the words, and never send the person to a page to
 click. Words that say no person gave them are refused
 (`person_confirmation.not_the_persons_words`): with no person to ask, leave the

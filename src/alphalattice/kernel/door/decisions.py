@@ -96,6 +96,17 @@ class Decisions:
         with self._writing(asked[0][0]) as connection:
             return [self._ask_row(connection, kind, *one) for one in asked]
 
+    def ask_again(self, operation: str, request: Mapping[str, object], *, key: str) -> Decision:
+        """Keep the answered question and its scope while issuing a new question at this key."""
+        with self._writing(operation) as connection:
+            connection.execute(
+                "UPDATE decision SET request = json_set(request, '$.issued_key', external_key), "
+                "external_key = NULL WHERE external_key = ? AND kind = 'question' "
+                "AND answer IS NOT NULL AND consumed = 1",
+                (key,),
+            )
+            return self._ask_row(connection, "question", operation, request, key)
+
     def _ask_row(
         self,
         connection: Connection,
@@ -458,7 +469,8 @@ class Decisions:
                 connect(self.path.resolve().as_uri() + "?mode=ro", uri=True)
             ) as connection:
                 row = connection.execute(
-                    "SELECT external_key, request FROM decision WHERE id = ? AND kind = "
+                    "SELECT COALESCE(external_key, json_extract(request, '$.issued_key')), request "
+                    "FROM decision WHERE id = ? AND kind = "
                     "'question' AND operation = ? AND consumed = ? "
                     "AND (answer IS NOT NULL) = ?",
                     (question_id, operation, settled, settled),
@@ -479,7 +491,8 @@ class Decisions:
                 connect(self.path.resolve().as_uri() + "?mode=ro", uri=True)
             ) as connection:
                 row = connection.execute(
-                    "SELECT external_key FROM decision WHERE id = ? AND kind = 'question'",
+                    "SELECT COALESCE(external_key, json_extract(request, '$.issued_key')) "
+                    "FROM decision WHERE id = ? AND kind = 'question'",
                     (question_id,),
                 ).fetchone()
         except (Error, OSError) as error:
@@ -532,7 +545,8 @@ def _settle_answered(connection: Connection, question: AnsweredQuestion, words: 
             `.question_closed`.
     """
     row = connection.execute(
-        "SELECT external_key, request, answer, consumed FROM decision "
+        "SELECT COALESCE(external_key, json_extract(request, '$.issued_key')), "
+        "request, answer, consumed FROM decision "
         "WHERE id = ? AND kind = 'question'",
         (question.question_id,),
     ).fetchone()

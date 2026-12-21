@@ -431,6 +431,7 @@ requirements = {
         frozenset({"task_id", "wake_thread", "wake_read", "wake_codex_path", "awaited_request"}),
     ),
     "USAGE_READING_SET": (frozenset({"usage_reading_enabled"}),) * 2,
+    "COMMITTEE_DAILY_ASK": (frozenset(), frozenset()),
     "COMMITTEE_DAILY_SET": (frozenset({"committee_daily_enabled"}),) * 2,
     "PLUGIN_LIST": (frozenset(), frozenset()),
     "PLUGIN_INVOKE": (frozenset({"capability"}), frozenset({"capability", "params"})),

@@ -682,6 +682,12 @@ Submits an agent's answer to its bundle; the Host accepts it or names each probl
 - Required `--file`, `--dir`.
 - Optional `--key`.
 
+### committee ask-daily
+
+Offers the person's Daily committee question without changing the workspace setting.
+
+This command has no command-specific arguments.
+
 ### committee daily
 
 Sets the person's relayed committee choice for later Daily dates without a floor, where off offers the PM's view and a committee on request, while existing floors continue to their reports and first use convenes its own committee.

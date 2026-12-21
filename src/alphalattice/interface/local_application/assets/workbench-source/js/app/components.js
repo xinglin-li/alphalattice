@@ -1937,6 +1937,7 @@ const CODE_WORDS = {
   ANALYST_READS: "analyst_reads.label.setting",
   ANALYST_READS_SET: "analyst_reads.label.set",
   COMPARE: "Compare installed results",
+  COMMITTEE_DAILY_ASK: "committee.daily.ask.label",
   COMMITTEE_DAILY_SET: "Set the daily committee",
   COMMITTEE_OPEN: "Open the committee",
   COMMITTEE_READ: "Committee floor",

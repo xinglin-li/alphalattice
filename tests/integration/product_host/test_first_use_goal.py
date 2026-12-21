@@ -749,6 +749,10 @@ def _named(question: dict[str, Any]) -> tuple[str, ...]:
         ("held", "person_confirmation.question_answered"),
         ("analyst_reads", None),
         ("after_its_report", None),
+        ("first_daily_answer", None),
+        ("change_daily_answer", None),
+        ("old_daily_question_id", "person_confirmation.question_answered"),
+        ("same_daily_words", "person_confirmation.already_used"),
         ("wrong_question_id", "person_confirmation.question_not_issued"),
         ("abandoned", "person_confirmation.question_not_issued"),
         ("another_session", "person_confirmation.question_not_issued"),
@@ -771,6 +775,67 @@ def test_a_coded_answer_is_admitted_only_against_the_hosts_open_question(
 
     monkeypatch.chdir(live.workspace.parent)  # isolate the Host's project discovery from dogfood
     monkeypatch.setenv("ALPHALATTICE_SHELL", "posix")
+    if case in {
+        "first_daily_answer",
+        "change_daily_answer",
+        "old_daily_question_id",
+        "same_daily_words",
+    }:
+
+        def ask_daily() -> str:
+            exit_code, offered_again = _cli(live, "committee", "ask-daily")
+            assert exit_code == 0, offered_again
+            (offered_question,) = offered_again["person_questions"]
+            assert offered_question["code"] == "committee.daily"
+            return str(offered_question["question_id"])
+
+        def daily(question_id: str, enabled: str, words: str) -> tuple[int, dict[str, Any]]:
+            return _cli(
+                live,
+                "committee",
+                "daily",
+                "--enabled",
+                enabled,
+                "--person-said",
+                words,
+                "--question-code",
+                "committee.daily",
+                "--question-id",
+                question_id,
+            )
+
+        first_id = ask_daily()
+        assert ask_daily() == first_id
+        assert committee_daily(live.workspace) is None
+        yes, no = "Yes, convene it.", "No, use the PM's view."
+        exit_code, settled = daily(first_id, "true", yes)
+        assert (exit_code, settled["committee_daily"]) == (0, "ON"), settled
+        expected = [(first_id, yes)]
+        if case == "same_daily_words":
+            exit_code, duplicate = daily(first_id, "true", yes)
+            assert exit_code == 2 and str(_code(duplicate)).partition(":")[0] == refusal
+            assert committee_daily(live.workspace) is True
+        if case in {"change_daily_answer", "old_daily_question_id"}:
+            second_id = ask_daily()
+            assert second_id != first_id and ask_daily() == second_id
+            assert committee_daily(live.workspace) is True
+            exit_code, changed = daily(second_id, "false", no)
+            assert (exit_code, changed["committee_daily"]) == (0, "OFF"), changed
+            expected.append((second_id, no))
+            if case == "old_daily_question_id":
+                assert ask_daily() not in {first_id, second_id}
+                exit_code, old = daily(second_id, "true", yes)
+                assert (exit_code, _code(old)) == (2, refusal), old
+                assert "alphalattice committee ask-daily" in old["detail"]
+                assert committee_daily(live.workspace) is False
+        decisions = live.operations.goals.store.decisions.path
+        with closing(sqlite3.connect(decisions)) as ledger:
+            rows = ledger.execute(
+                "SELECT id, answer FROM decision WHERE kind = 'question' AND answer IS NOT NULL "
+                "AND json_extract(request, '$.code') = 'committee.daily' ORDER BY rowid"
+            ).fetchall()
+        assert rows == expected
+        return
     if case == "never_offered":  # the person said no before this goal opened, as in that Daily
         set_daily(live.workspace, enabled=False, relayed_by=None)
     _, answer = _cli(live, "first-use", "prepare", "--sentence", "A book.", "--date", "2026-10-09")
@@ -788,6 +853,11 @@ def test_a_coded_answer_is_admitted_only_against_the_hosts_open_question(
         return _cli(live, *line, *more, session=session)
 
     asked = {q["code"]: q for q in answer["first_use"]["person_questions"]}
+    if case == "open":
+        exit_code, repeated = _cli(live, "committee", "ask-daily")
+        assert exit_code == 0, repeated
+        (repeated_question,) = repeated["person_questions"]
+        assert repeated_question["question_id"] == asked["committee.daily"]["question_id"]
     late = {
         "after_its_report",
         "wrong_question_id",

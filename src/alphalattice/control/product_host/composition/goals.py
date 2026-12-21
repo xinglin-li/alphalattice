@@ -1224,7 +1224,7 @@ class GoalApplication:
                     question_key(code, asked_for, held_by) for asked_for in (str(goal.goal_id), "")
                 )
             else:
-                keys = frozenset()
+                keys = frozenset({question_key(code, "", held_by)})
             claim = self._issued_question(confirmation, keys, decision)
             road_binding = {"question_id": claim.question_id}
         if confirmation.nonce is not None:
@@ -1258,6 +1258,22 @@ class GoalApplication:
         if used is not None:
             raise ValueError(f"person_confirmation.already_used:{used['nonce']}")
         return {**record, "key": key, **road_binding}
+
+    def ask_daily(self, question: Mapping[str, object], session: str) -> str:
+        """Offer the unanswered first-use question or issue the workspace's next Daily question."""
+        code = CODED_ONLY["COMMITTEE_DAILY_SET"]
+        decisions = self.store.decisions
+        first = self.first_use()
+        if first is not None and first.state in {"OPEN", "COMPLETE"}:
+            pending = decisions.pending_question(
+                question_key(code, str(first.goal_id), session), "GOAL_OPEN"
+            )
+            if pending is not None:
+                return pending[0]
+        asked = decisions.ask_again(
+            "COMMITTEE_DAILY_ASK", question, key=question_key(code, "", session)
+        )
+        return str(asked.id)
 
     def _completed_daily_goal(self, question_id: str | None, session: str) -> Goal | None:
         """The Goal that issued this session's Daily committee question,

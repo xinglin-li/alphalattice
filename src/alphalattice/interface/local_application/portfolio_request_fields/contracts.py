@@ -193,6 +193,7 @@ type PortfolioResearchOperation = Literal[
     "STRATEGY_DEACTIVATE",
     "COMMITTEE_OPEN",
     "COMMITTEE_SUBMIT",
+    "COMMITTEE_DAILY_ASK",
     "COMMITTEE_DAILY_SET",
     "COMMITTEE_READ",
     "PLUGIN_LIST",

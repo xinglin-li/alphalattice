@@ -325,7 +325,8 @@ plan with `alphalattice storage reclaim --output "<workspace>/output/<session>/c
 person approves that plan, apply it with
 `alphalattice storage reclaim --confirm <plan-hash> --asked "QUESTION_AS_ASKED" --person-said "YES_AS_SAID"`
 using the full saved `plan_hash`, the question as asked, and the person's own
-words. The Host checks that the plan is still eligible before removing
+words that answer that question. If the person has not answered that question,
+leave it open and ask it again. The Host checks that the plan is still eligible before removing
 anything. The answer's `deleted_paths` counts the paths removed. See [storage and workspace care](data-and-care.md#storage).
 
 ## Dates and network permission
@@ -344,8 +345,9 @@ The compact view gives the whole list priority over the continuation. If the lis
 cannot fit, its marker names the saved answer or `--view full` to read the whole list.
 Make one native question call with a
 `questions` list built from each entry's `prompt` or `prompt_zh` for the person's language.
-Keep each question's `kind` and `relay` with the lead. Use that relay with the person's
-exact words for yes, no, or their chosen reading method. For daily network access, yes uses
+Keep each question's `kind` and `relay` with the lead. Relay only the person's
+words that answer that question. If the person has not answered that question,
+leave it open and ask it again. For daily network access, yes uses
 `network set --enabled true` and `evidence-consent set --per-issuer 3`. No uses
 `network set --enabled false`. Both pass `--person-said` and
 `--question-code network.daily_updates`. Each offered question carries its `question_id`,
@@ -375,8 +377,11 @@ The read names holdings without ADV20 and leaves earlier floors as recorded.
 The first-use opening includes the daily committee question. Use its printed relay, including after
 first use closes. On a yes, send
 `alphalattice committee daily --enabled true --person-said "Yes, convene it." --question-code committee.daily --question-id <id>`.
-Use the offered question ID and the person's exact words. On a no, set `--enabled false`. The setting applies to later dates. Once the person has answered,
-a later relay is refused and only the person can change the setting.
+Use the offered question ID and relay only the person's words that answer that question.
+If the person has not answered that question, leave it open and ask it again.
+On a no, set `--enabled false`. The setting applies to later dates. To change it, run
+`alphalattice committee ask-daily`, ask the person the returned question, and relay
+their new answer with the new question ID. A second answer to the old ID is refused.
 After its review publishes, first use follows `CONVENE_THE_COMMITTEE` and
 completes its goal after the floor closes. The report offers completion.
 
@@ -415,7 +420,7 @@ their first-use review exceeds that size, give them the reason for the stop and
 keep their choice. A standalone review that needs a reading decision gives the
 bundle size and estimated minutes in `ask_now` (code `review.analyst_reads`).
 Above 300,000 bytes, such a review offers subagents.
-Use the offered `alphalattice analyst-reads set` command with the chosen `--mode`, the shown `--bundles` count and question (`--asked`), `--question-code review.analyst_reads`, and the person's exact words in `--person-said`. Keep the offered `--question-id` and the exact question from the relay. When a summary reply accepts subagent consent for a review road, it gives the Analyst packs, their bundle list and the native invocation. Start the Analysts from that reply. If the dispatch list exceeds the summary bound, use `alphalattice answer show --file "<workspace>/output/<session>/answer.json" --section checkpoint.analyst_packs`. Replace the quoted example path with the actual path in `full_answer.file`. For in-session reading or a full reply, follow the road?s offered `road run` command or use `review continue` in the bundle directory. While a standalone choice is pending, the road keeps its question and relay command. Subagent consent covers the same review while both the bundle count and estimated reading time fit the issued limits. A different review or a change outside either limit comes with a new question that names what changed. `alphalattice analyst-reads show` reads the standing setting.
+Use the offered `alphalattice analyst-reads set` command with the chosen `--mode`, the shown `--bundles` count and question (`--asked`), and `--question-code review.analyst_reads`. In `--person-said`, relay only the person's words that answer that question. If the person has not answered that question, leave it open and ask it again. Keep the offered `--question-id` and the exact question from the relay. When a summary reply accepts subagent consent for a review road, it gives the Analyst packs, their bundle list and the native invocation. Start the Analysts from that reply. If the dispatch list exceeds the summary bound, use `alphalattice answer show --file "<workspace>/output/<session>/answer.json" --section checkpoint.analyst_packs`. Replace the quoted example path with the actual path in `full_answer.file`. For in-session reading or a full reply, follow the road?s offered `road run` command or use `review continue` in the bundle directory. While a standalone choice is pending, the road keeps its question and relay command. Subagent consent covers the same review while both the bundle count and estimated reading time fit the issued limits. A different review or a change outside either limit comes with a new question that names what changed. `alphalattice analyst-reads show` reads the standing setting.
 
 ## Waits, document limits and units
 

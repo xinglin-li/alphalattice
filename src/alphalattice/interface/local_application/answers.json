@@ -12050,6 +12050,40 @@
    }
   ]
  },
+ "COMMITTEE_DAILY_ASK": {
+  "fields": [
+   {
+    "name": "status",
+    "kind": "string",
+    "required": true,
+    "meaning": "The answer's status: `COMMITTEE_DAILY`."
+   },
+   {
+    "name": "committee_daily",
+    "kind": "string",
+    "required": true,
+    "meaning": "The unchanged setting: `ON`, `OFF` or `UNANSWERED`."
+   },
+   {
+    "name": "detail",
+    "kind": "string",
+    "required": true,
+    "meaning": "What the current workspace setting means."
+   },
+   {
+    "name": "next_requests",
+    "kind": "object",
+    "required": true,
+    "meaning": "The request that asks the question and the request for the setting, which needs the person's answer."
+   },
+   {
+    "name": "person_questions",
+    "kind": "array",
+    "required": true,
+    "meaning": "The different-language words and the issued ID of the question to ask the person."
+   }
+  ]
+ },
  "COMMITTEE_DAILY_SET": {
   "fields": [
    {
@@ -12080,7 +12114,7 @@
     "name": "next_requests",
     "kind": "object",
     "required": true,
-    "meaning": "The request that turns the setting the other way, as `set`; only a person's relayed answer sends it. An open first-use goal whose review road ended in `REVIEW_PUBLISHED` offers its `goal` read, which writes the completion to fill."
+    "meaning": "The `ask` request gets a fresh question for a change. The `set` request turns the setting the other way and needs the person's relayed answer. An open first-use goal whose review road ended in `REVIEW_PUBLISHED` offers its `goal` read, which writes the completion to fill."
    },
    {
     "name": "attributed_goal_id",

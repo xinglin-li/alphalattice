@@ -211,6 +211,11 @@ GRAMMAR: Final[dict[str, Command]] = {
         "submit",
         "Sends one member's message to the committee's floor, checked by its rules.",
     ),
+    "COMMITTEE_DAILY_ASK": Command(
+        "committee",
+        "ask-daily",
+        "Offers the person's Daily committee question without changing the workspace setting.",
+    ),
     "COMMITTEE_DAILY_SET": Command(
         "committee",
         "daily",

@@ -752,13 +752,17 @@
       "kind": "PERSON_QUESTION",
       "reason": {"en": "The person decides whether future daily updates include the committee.", "zh-CN": "是否在未来每日更新中召开委员会由本人决定。"},
       "scope": {"en": "This workspace's future daily committee setting.", "zh-CN": "本工作区未来每日更新的委员会设置。"},
-      "way_on": {"en": "Relay the person's words with committee daily.", "zh-CN": "通过 committee daily 逐字转达本人的答复。"},
+      "way_on": {"en": "Relay only the person's words that answer this question, with committee daily. If they have not answered this question, leave it open and ask it again.", "zh-CN": "只用 committee daily 逐字转达本人对这个问题的答复。如果本人尚未回答这个问题，请保留这个问题，下次再问。"},
       "operations": ["COMMITTEE_DAILY_SET"],
-      "ask_operations": ["GOAL_OPEN"],
+      "ask_operations": ["GOAL_OPEN", "COMMITTEE_DAILY_ASK"],
       "words": {
         "en": "Should each daily update also convene the investment committee, about ten more minutes? Without it, the PM gives its view on the reviewed positions.",
         "zh-CN": "每次每日更新是否也召开投资委员会（约多花十分钟）？如果不召开，PM 会给出对已审核持仓的意见。"
       }
+    },
+    "committee.daily.ask.label": {
+      "owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [],
+      "words": {"en": "Ask about the Daily committee", "zh-CN": "询问每日委员会设置"}
     },
     "committee.daily.off": {
       "owner": "alphalattice.control.product_host.composition", "kind": "MESSAGE", "arguments": [],
@@ -1884,8 +1888,8 @@
       "kind": "MESSAGE",
       "arguments": [],
       "words": {
-        "en": "The person already answered the Host's question under this code for this goal and session, so another answer is not admitted and the setting keeps its value. A change is the person's own: they run the setting's command themselves.",
-        "zh-CN": "本人已回答主机在此目标与会话下以该代码提出的问题，因此不再接受另一个答复，设置保持原值。如要更改，由本人亲自运行该设置的命令。"
+        "en": "The person already answered this question, so another answer to this question ID is refused and the setting keeps its value. To change the Daily committee setting, run `alphalattice committee ask-daily` for a fresh question, ask the person again, and relay their answer with the new question ID. For other settings, use the Host's offered question for the change.",
+        "zh-CN": "本人已回答这个问题，因此主机拒绝再次使用这个问题 ID 作答，设置保持原值。如要更改每日委员会设置，请运行 `alphalattice committee ask-daily` 获取新问题，再次询问本人，并使用新问题 ID 逐字转达答复。更改其他设置时，请使用主机为该更改提供的问题。"
       }
     },
     "person_confirmation.question_closed": {

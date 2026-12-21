@@ -154,7 +154,12 @@ class PortfolioOperationsDispatch(_PortfolioOperationsCore):
             self._execute_request, request, caller=caller, agent_execution=agent_execution
         )
         with self.dispatcher.serving_request():
-            if request.operation in {"ANALYST_READS", "ANALYST_READS_SET"}:
+            if request.operation in {
+                "ANALYST_READS",
+                "ANALYST_READS_SET",
+                "COMMITTEE_DAILY_ASK",
+                "COMMITTEE_DAILY_SET",
+            }:
                 # A new offer can replace the pending question only after its relay settles.
                 with self.goals.store.lock:
                     return self._deliver_questions(request, run(), caller)
@@ -204,6 +209,14 @@ class PortfolioOperationsDispatch(_PortfolioOperationsCore):
             queued.append((operation, kept, key))
         if not queued:
             return answer
+        if request.operation == "COMMITTEE_DAILY_ASK":
+            if not attended:
+                return refused("door.person_unavailable")
+            if provenance is None or not provenance.vendor or not provenance.session:
+                return refused("person_confirmation.session_required")
+            ((_, question, _),) = queued
+            issued_id = self.goals.ask_daily(question, provenance.session)
+            return {**answer, "person_questions": [offered_question(question, issued_id)]}
         try:  # one request's questions, in one write
             offered = self.goals.store.decisions.ask_all("question", queued, attended=attended)
         except DoorRefusal as error:
@@ -253,10 +266,14 @@ class PortfolioOperationsDispatch(_PortfolioOperationsCore):
         """
         provenance = REQUEST_PROVENANCE.get()
         confirmation = request.person_confirmation
-        daily = request.operation == "COMMITTEE_DAILY_SET"
+        daily = request.operation in {"COMMITTEE_DAILY_ASK", "COMMITTEE_DAILY_SET"}
         completed = None
         try:
-            if request.operation.startswith("GOAL_") or not research_operation(request.operation):
+            if (
+                request.operation == "COMMITTEE_DAILY_ASK"
+                or request.operation.startswith("GOAL_")
+                or not research_operation(request.operation)
+            ):
                 goal = None
             elif daily and caller != "HUMAN":
                 goal = self.goals.attributed_goal(provenance, request=request)

@@ -5,7 +5,7 @@ Use this index when the person's request is not already an answer's offered next
 
 The routes below identify every command family. Their `--help` forms inspect the accepted request; use help only for a form or field the answer leaves unclear, not as a script to run before each step. Reads and plans do not authorize a run, confirmation or activation. Reads, local exports and requested Task cancellation are the agent's actions; a separate prerequisite decision keeps its own authority. Ask only for a currently required person-owned decision; discover ids and take and disclose defaults yourself.
 
-For a person-only request that needs a decision now, complete its reads, prepare the exact sendable command and include one plain question naming that decision in your response. Relay the actual answer through `person_confirmation`; a delegated decision is disclosed rather than asked again. Put permission conditions for later work in the relevant later step.
+For a person-only request that needs a decision now, complete its reads, prepare the exact sendable command and include one plain question naming that decision in your response. Through `person_confirmation`, relay only the person's words that answer that question. If the person has not answered that question, leave it open and ask it again. A delegated decision is disclosed rather than asked again. Put permission conditions for later work in the relevant later step.
 
 ## Start, coordinate and inspect
 

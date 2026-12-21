@@ -519,6 +519,21 @@ def test_every_documented_command_line_parses(
     """Every documented invocation parses through the CLI command grammar."""
     repository = SCRIPT.parents[1]
     guide = (repository / "AGENTS.md").read_text(encoding="utf-8")
+    references = [
+        repository / layer / "skills/alphalattice-research/references" / name
+        for layer in (".agents", ".claude")
+        for name in ("committee.md", "intents.md")
+    ]
+    for path in [repository / "CLAUDE.md", repository / "docs/public-source/cli.md", *references]:
+        words = " ".join(path.read_text(encoding="utf-8").lower().split())
+        assert "relay only the person's words that answer that question" in words, path
+        assert (
+            "if the person has not answered that question, leave it open and ask it again" in words
+        ), path
+    assert "Relay only the person's words that answer that question." in guide
+    assert "leave it open and ask it again." in guide
+    for path in (references[0], references[2], repository / "docs/public-source/cli.md"):
+        assert "`alphalattice committee ask-daily`" in path.read_text(encoding="utf-8"), path
     handoff = (
         repository / ".agents/skills/alphalattice-research/references/specialist-handoff.md"
     ).read_text(encoding="utf-8")

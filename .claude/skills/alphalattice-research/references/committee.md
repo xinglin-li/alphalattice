@@ -42,6 +42,9 @@ on the date's published review. `committee.update_task_unknown` means a member's
 one `committee open --update` used. `committee.daily_setting_human_only` means the daily setting is the
 person's. Relay the Host's offered question with
 `alphalattice committee daily --enabled true --person-said "Yes, convene it." --question-code committee.daily --question-id <id>`.
-Use the offered question ID and the person's exact words. Set `--enabled false` to keep it off.
-The same relay works after first use closes. Once they have answered it,
-`person_confirmation.question_answered` refuses another relay. A change is the person's own command.
+Use the offered question ID. Relay only the person's words that answer that question.
+If the person has not answered that question, leave it open and ask it again.
+Set `--enabled false` to keep it off. The same relay works after first use closes.
+To change the setting, run `alphalattice committee ask-daily`, ask the person the
+returned question, and relay their new answer with the new question ID.
+`person_confirmation.question_answered` refuses a second answer to the old ID.

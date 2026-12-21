@@ -2660,6 +2660,92 @@
         "type": "string"
       }
     },
+    "answer:COMMITTEE_DAILY_ASK.committee_daily": {
+      "required": true,
+      "schema": {
+        "type": "string"
+      }
+    },
+    "answer:COMMITTEE_DAILY_ASK.detail": {
+      "required": true,
+      "schema": {
+        "type": "string"
+      }
+    },
+    "answer:COMMITTEE_DAILY_ASK.error_info": {
+      "required": false,
+      "schema": {
+        "anyOf": [
+          {
+            "$ref": "#/$defs/ErrorInfo"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null
+      }
+    },
+    "answer:COMMITTEE_DAILY_ASK.next_requests": {
+      "required": true,
+      "schema": {
+        "additionalProperties": true,
+        "type": "object"
+      }
+    },
+    "answer:COMMITTEE_DAILY_ASK.person_questions": {
+      "required": true,
+      "schema": {
+        "items": {},
+        "type": "array"
+      }
+    },
+    "answer:COMMITTEE_DAILY_ASK.status": {
+      "required": true,
+      "schema": {
+        "type": "string"
+      }
+    },
+    "answer:COMMITTEE_DAILY_ASK/ErrorInfo.category": {
+      "required": true,
+      "schema": {
+        "type": "string"
+      }
+    },
+    "answer:COMMITTEE_DAILY_ASK/ErrorInfo.domain": {
+      "required": true,
+      "schema": {
+        "type": "string"
+      }
+    },
+    "answer:COMMITTEE_DAILY_ASK/ErrorInfo.field_violations": {
+      "required": true,
+      "schema": {
+        "items": {
+          "additionalProperties": true,
+          "type": "object"
+        },
+        "type": "array"
+      }
+    },
+    "answer:COMMITTEE_DAILY_ASK/ErrorInfo.message": {
+      "required": true,
+      "schema": {
+        "type": "string"
+      }
+    },
+    "answer:COMMITTEE_DAILY_ASK/ErrorInfo.message_id": {
+      "required": true,
+      "schema": {
+        "type": "string"
+      }
+    },
+    "answer:COMMITTEE_DAILY_ASK/ErrorInfo.reason": {
+      "required": true,
+      "schema": {
+        "type": "string"
+      }
+    },
     "answer:COMMITTEE_DAILY_SET.attributed_goal_id": {
       "required": false,
       "schema": {
@@ -29510,6 +29596,11 @@
       ]
     },
     "command:committee": {},
+    "command:committee ask-daily": {
+      "operations": [
+        "COMMITTEE_DAILY_ASK"
+      ]
+    },
     "command:committee daily": {
       "operations": [
         "COMMITTEE_DAILY_SET"
@@ -30752,6 +30843,10 @@
       "required": [
         "task_id"
       ]
+    },
+    "operation:COMMITTEE_DAILY_ASK": {
+      "allowed": [],
+      "required": []
     },
     "operation:COMMITTEE_DAILY_SET": {
       "allowed": [
@@ -35475,6 +35570,119 @@
       "type": "Path"
     },
     "option:candidate/-h": {
+      "choices": null,
+      "nargs": 0,
+      "required": false,
+      "type": null
+    },
+    "option:committee ask-daily/--choices": {
+      "choices": null,
+      "nargs": null,
+      "required": false,
+      "type": "Path"
+    },
+    "option:committee ask-daily/--data-root": {
+      "choices": null,
+      "nargs": null,
+      "required": false,
+      "type": "_data_root"
+    },
+    "option:committee ask-daily/--format": {
+      "choices": [
+        "json",
+        "yaml",
+        "html"
+      ],
+      "nargs": null,
+      "required": false,
+      "type": null
+    },
+    "option:committee ask-daily/--from": {
+      "choices": null,
+      "nargs": null,
+      "required": false,
+      "type": "Path"
+    },
+    "option:committee ask-daily/--goal": {
+      "choices": null,
+      "nargs": null,
+      "required": false,
+      "type": null
+    },
+    "option:committee ask-daily/--help": {
+      "choices": null,
+      "nargs": 0,
+      "required": false,
+      "type": null
+    },
+    "option:committee ask-daily/--lang": {
+      "choices": [
+        "en",
+        "zh"
+      ],
+      "nargs": null,
+      "required": false,
+      "type": null
+    },
+    "option:committee ask-daily/--list-next": {
+      "choices": null,
+      "nargs": 0,
+      "required": false,
+      "type": null
+    },
+    "option:committee ask-daily/--max-wait": {
+      "choices": null,
+      "nargs": null,
+      "required": false,
+      "type": "float"
+    },
+    "option:committee ask-daily/--next-from": {
+      "choices": null,
+      "nargs": null,
+      "required": false,
+      "type": "int"
+    },
+    "option:committee ask-daily/--output": {
+      "choices": null,
+      "nargs": null,
+      "required": false,
+      "type": "Path"
+    },
+    "option:committee ask-daily/--request-timeout": {
+      "choices": null,
+      "nargs": null,
+      "required": false,
+      "type": "float"
+    },
+    "option:committee ask-daily/--section": {
+      "choices": null,
+      "nargs": null,
+      "required": false,
+      "type": null
+    },
+    "option:committee ask-daily/--view": {
+      "choices": [
+        "compact",
+        "full",
+        "summary"
+      ],
+      "nargs": null,
+      "required": false,
+      "type": null
+    },
+    "option:committee ask-daily/--wait": {
+      "choices": null,
+      "nargs": 0,
+      "required": false,
+      "type": null
+    },
+    "option:committee ask-daily/--workspace": {
+      "choices": null,
+      "nargs": null,
+      "required": false,
+      "type": "Path"
+    },
+    "option:committee ask-daily/-h": {
       "choices": null,
       "nargs": 0,
       "required": false,
@@ -67723,6 +67931,7 @@
         "STRATEGY_DEACTIVATE",
         "COMMITTEE_OPEN",
         "COMMITTEE_SUBMIT",
+        "COMMITTEE_DAILY_ASK",
         "COMMITTEE_DAILY_SET",
         "COMMITTEE_READ",
         "PLUGIN_LIST",
