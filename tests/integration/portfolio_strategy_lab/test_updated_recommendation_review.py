@@ -683,6 +683,10 @@ def test_update_review_recovery_revalidates_its_exact_source(
     service = c.service
     service.post("/api/evidence-refresh", c.selector)
     service.drain()
+    # A review road on the date holds it, as its start records it: the CRO's review of the date
+    # is admitted, and recovered, only there.
+    task, package = c.selector["update_task_id"], c.n.checkpoint.package.strategy_id
+    _held_by_a_road(service, task, package, c.path / "road")
     if c.value.publication_hash is None:  # stored before the digest: its sealed review is read
         _read_a_review_sealed_before_the_digest(c)
         return
