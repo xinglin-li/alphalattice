@@ -249,7 +249,7 @@
     "name": "outcome",
     "kind": "string",
     "required": true,
-    "meaning": "Whether the revision records an attributed conclusion: `ATTRIBUTED_CONCLUSION_RECORDED` or `QUESTION_OPEN`."
+    "meaning": "The revision's sealed submission outcome, `ATTRIBUTED_CONCLUSION_RECORDED` for a conclusion statement alone, or `QUESTION_OPEN` when neither is recorded."
    },
    {
     "name": "open_choices",
@@ -396,7 +396,7 @@
     "name": "outcome",
     "kind": "string",
     "required": true,
-    "meaning": "Whether the revision records an attributed conclusion: `ATTRIBUTED_CONCLUSION_RECORDED` or `QUESTION_OPEN`."
+    "meaning": "The revision's sealed submission outcome, `ATTRIBUTED_CONCLUSION_RECORDED` for a conclusion statement alone, or `QUESTION_OPEN` when neither is recorded."
    },
    {
     "name": "open_choices",
@@ -594,7 +594,7 @@
     "name": "outcome",
     "kind": "string",
     "required": true,
-    "meaning": "Whether the revision records an attributed conclusion: `ATTRIBUTED_CONCLUSION_RECORDED` or `QUESTION_OPEN`."
+    "meaning": "The revision's sealed submission outcome, `ATTRIBUTED_CONCLUSION_RECORDED` for a conclusion statement alone, or `QUESTION_OPEN` when neither is recorded."
    },
    {
     "name": "open_choices",
@@ -785,6 +785,12 @@
  "GOAL_TAKE": {
   "fields": [
    {
+    "name": "native_observation",
+    "kind": "object",
+    "required": false,
+    "meaning": "For Claude Code CLI calls, the optional lead usage reading that could not be delivered. It carries its own status and reason."
+   },
+   {
     "name": "status",
     "kind": "string",
     "required": true,
@@ -830,6 +836,12 @@
  },
  "GOAL_SUBMIT": {
   "fields": [
+   {
+    "name": "native_observation",
+    "kind": "object",
+    "required": false,
+    "meaning": "For Claude Code CLI calls, the optional lead usage reading that could not be delivered. It carries its own status and reason."
+   },
    {
     "name": "open_assignments",
     "kind": "array",
@@ -8741,6 +8753,12 @@
  },
  "AGENT_ANSWER_SUBMIT": {
   "fields": [
+   {
+    "name": "native_observation",
+    "kind": "object",
+    "required": false,
+    "meaning": "For Claude Code CLI calls, the optional lead usage reading that could not be delivered. It carries its own status and reason."
+   },
    {
     "name": "status",
     "kind": "string",

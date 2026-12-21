@@ -842,7 +842,9 @@ class Goal(GoalContract):
     goal_hash: str = Field(pattern=_HASH)
 
     def outcome(self) -> str:
-        """Whether this revision records an attributed conclusion (the case page's word)."""
+        """Read this revision's sealed outcome or its earlier conclusion standing."""
+        if self.submission is not None:
+            return self.submission.outcome
         return (
             "ATTRIBUTED_CONCLUSION_RECORDED"
             if any(s.kind == "CONCLUSION" for s in self.statements)

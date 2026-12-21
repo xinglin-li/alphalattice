@@ -2689,11 +2689,19 @@ def _command(
         declaration=getattr(args, "declaration", None),
     )
 
-    def before(document: dict[str, Any]) -> None:
-        _read_lead(document, workspace=args.workspace, goal=args.goal)
+    observation: dict[str, Any] | None = None
 
-    def after(document: dict[str, Any], answer: dict[str, Any]) -> None:
-        _read_lead(document, workspace=args.workspace, goal=args.goal, after=True, answer=answer)
+    def before(document: dict[str, Any]) -> None:
+        nonlocal observation
+        observation = _read_lead(document, workspace=args.workspace, goal=args.goal)
+
+    def after(document: dict[str, Any], answer: dict[str, Any]) -> dict[str, Any] | None:
+        return (
+            _read_lead(
+                document, workspace=args.workspace, goal=args.goal, after=True, answer=answer
+            )
+            or observation
+        )
 
     routed = args.routed_request or args.routed_document
     if isinstance(routed, LocalResearchClientError):
@@ -3023,8 +3031,8 @@ def _read_lead(
     goal: str | None = None,
     after: bool = False,
     answer: dict[str, Any] | None = None,
-) -> None:
-    """Word optional lead-delivery failures without changing the research outcome.
+) -> dict[str, Any] | None:
+    """Return Claude Code's optional usage observation without changing the research outcome.
 
     Args:
         document: The exact request the client sends.
@@ -3035,9 +3043,9 @@ def _read_lead(
     """
     operation = document.get("operation")
     if operation not in LEAD_READING_OPERATIONS or (operation == "GOAL_TAKE") != after:
-        return
+        return None
     if after and (answer is None or answer.get("status") != "GOAL_TAKEN"):
-        return
+        return None
     from alphalattice.interface.local_application import client  # lazy: contact the owning Host
 
     note_loaded(client.__name__)
@@ -3056,30 +3064,35 @@ def _read_lead(
                 "reason": owner_failure_code(error) or "native_bridge.lead_usage_read_failed",
             }
         ]
+    session = agent_session(cli_invocation.environment())
+    host = session[0] if session else None
     for receipt in receipts:
         if receipt.get("status") in {"DELIVERED", "SKIPPED"}:
             continue
-
-        reason = safe_failure_code(receipt.get("reason")) or "native_bridge.lead_usage_read_failed"
-        if operation == "GOAL_SUBMIT" and reason == "native_bridge.lead_usage_not_observed":
-            session = agent_session(cli_invocation.environment())
-            if session is not None and session[0] == "codex":
-                continue
+        code = safe_failure_code(receipt.get("reason"))
+        if host == "claude-code" and code is None:
+            code = safe_failure_code(receipt.get("failure_code"))
+        reason = code or "native_bridge.lead_usage_read_failed"
+        if (
+            host == "codex"
+            and operation == "GOAL_SUBMIT"
+            and reason == "native_bridge.lead_usage_not_observed"
+        ):
+            continue
         words = refusal_words(reason) or refusal_words("native_bridge.lead_usage_read_failed")
-        print(
-            json.dumps(
-                {
-                    "native_observation": {
-                        "status": receipt.get("status", "UNAVAILABLE"),
-                        "phase": "LEAD_USAGE",
-                        "operation": operation,
-                        "reason": reason,
-                        **words,
-                    }
-                }
-            ),
-            file=sys.stderr,  # noqa: TID251
-        )
+        observation = {
+            "native_observation": {
+                "status": receipt.get("status", "UNAVAILABLE"),
+                "phase": "LEAD_USAGE",
+                "operation": operation,
+                "reason": reason,
+                **words,
+            }
+        }
+        if host == "claude-code":
+            return observation
+        print(json.dumps(observation), file=sys.stderr)  # noqa: TID251
+    return None
 
 
 __all__ = ["CLIENT_COMMANDS", "OFFLINE_COMMANDS", "main", "schema"]

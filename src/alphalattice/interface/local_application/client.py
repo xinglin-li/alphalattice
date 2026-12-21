@@ -1916,6 +1916,7 @@ _IMPORTANT: Final = frozenset(
     {
         "status",
         "session_binding",
+        "native_observation",
         "wake_delivery",
         "workbench",
         "answer_status",
@@ -5285,7 +5286,7 @@ def run(
     *,
     document_override: dict[str, Any] | Callable[[], dict[str, Any]] | None = None,
     before_send: Callable[[dict[str, Any]], None] | None = None,
-    after_send: Callable[[dict[str, Any], dict[str, Any]], None] | None = None,
+    after_send: Callable[[dict[str, Any], dict[str, Any]], dict[str, Any] | None] | None = None,
 ) -> int:
     """Print the envelope; lazy documents share errors, before/after_send observe transport."""
     started = time.perf_counter()
@@ -5293,6 +5294,7 @@ def run(
     counted = _PRINT.set(allowance)  # this command's print, from line 1
     body: dict[str, Any] | None = None
     raw_body: bytes | None = None
+    observation: dict[str, Any] | None = None
     saved_output: list[Path | None] = [None]
     replaced_output = False
     document: dict[str, Any] = (
@@ -5535,7 +5537,7 @@ def run(
                     else client.exchange(document)
                 )
             if after_send is not None:
-                after_send(document, body)
+                observation = after_send(document, body)
             if (named := named_read(document, body)) is not body:
                 # Save the full read's selectors for --from.
                 body, raw_body = named, None
@@ -5592,6 +5594,8 @@ def run(
         if getattr(args, "declaration", None) is not None:
             _save_declaration(args.declaration, body)
             saved_declaration.append(args.declaration)
+        if observation is not None:
+            body = {**body, **observation}
         if getattr(args, "section", None):
             # Report an unavailable section beside the owner's outcome.
             selected.update(answer_part(body, str(args.section)))

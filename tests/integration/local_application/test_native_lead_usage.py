@@ -108,6 +108,8 @@ def lead_scene(request, tmp_path, monkeypatch, recording_history):
         parent=parent,
         project=project,
         workspace=workspace,
+        workspace_id=recording_history,
+        catalog_usage=history.agent_telemetry,
         nested=nested,
         binding_path=binding_path,
         session=session,
@@ -123,7 +125,7 @@ def lead_scene(request, tmp_path, monkeypatch, recording_history):
     scene.telemetry = [_sample(scene, parent)]
 
     def observed(vendor, session_id, *, workspace_id):
-        assert workspace_id == "fixture-workspace"
+        assert workspace_id == recording_history
         return [
             row
             for row in scene.telemetry
@@ -164,6 +166,8 @@ def lead_scene(request, tmp_path, monkeypatch, recording_history):
             assert requested == project.resolve() and event == {"source": "native_usage_read"}
             if scene.failure == "unexpected":
                 raise RuntimeError(SECRET * 300)
+            if scene.failure == "refused":
+                return {"status": "REFUSED", "failure_code": "native_bridge.event_scope_invalid"}
             binding = NativeResearchBinding.read(requested)
             assert binding is not None and binding.workspace.resolve() == workspace.resolve()
             native_provenance = RequestProvenance(vendor=host, session=parent, goal_id=self.goal)
@@ -171,7 +175,7 @@ def lead_scene(request, tmp_path, monkeypatch, recording_history):
             return read_session_usage(
                 requested,
                 binding,
-                workspace_id="fixture-workspace",
+                workspace_id=scene.workspace_id,
                 publish=lambda document: publish(document, native_provenance),
                 goal_id=None if goal is None else str(goal.goal_id),
             )
@@ -487,6 +491,7 @@ def test_a_valid_later_response_block_forms_a_new_snapshot_without_counting_it_t
         ("read", "native_bridge.lead_usage_read_failed"),
         ("delivery", "activity.storage_unavailable"),
         ("unexpected", "native_bridge.lead_usage_read_failed"),
+        ("refused", "native_bridge.event_scope_invalid"),
     ],
 )
 def test_submit_reads_before_send_and_usage_failure_preserves_cli_output(
@@ -500,7 +505,12 @@ def test_submit_reads_before_send_and_usage_failure_preserves_cli_output(
     """BEHAVIOUR: optional lead observation never blocks the exact successful owner answer."""
     scene = lead_scene
     scene.failure = failure
-    if failure == "missing":
+    if operation == "GOAL_SUBMIT":
+        scene.answer = {"status": "COMPLETE", "outcome": "ACHIEVED"}
+    if scene.host == "claude-code" and failure is None:
+        _record_claude_usage(scene)
+        monkeypatch.setattr(history, "agent_telemetry", scene.catalog_usage)
+    elif failure == "missing":
         scene.telemetry.clear()
     elif failure == "read":
 
@@ -528,20 +538,83 @@ def test_submit_reads_before_send_and_usage_failure_preserves_cli_output(
         }
     )
     code, answer, error = run(scene, capsys, document)
-    assert code == 0 and answer["status"] == "ACCEPTED" and answer["data"] == scene.answer
+    assert code == 0 and answer["status"] == scene.answer["status"]
+    body = answer["data"]
+    observation = body.pop("native_observation", None)
+    assert body == scene.answer
     assert scene.order == ["usage", operation]
-    assert SECRET not in error and len(error) < 3000
+    assert SECRET not in error and SECRET not in json.dumps(observation) and len(error) < 3000
     rows = scene.observer.read_external(ExternalActivityReadQuery())["items"]
     if failure is None:
-        assert error == "" and len(rows) == 1
+        assert error == "" and observation is None and len(rows) == 1
+        if scene.host == "claude-code":
+            subject = rows[0]["payload"]["subject"]
+            assert subject["native_agent_id"] == scene.parent
+            assert (subject["responses"], subject["input_tokens"], subject["output_tokens"]) == (
+                "1",
+                "15",
+                "3",
+            )
     elif operation == "GOAL_SUBMIT" and scene.host == "codex" and failure == "missing":
-        assert error == "" and rows == []
+        assert error == "" and observation is None and rows == []
     else:
         assert rows == []
-        diagnostic = json.loads(error)["native_observation"]
-        assert diagnostic["status"] == "UNAVAILABLE" and diagnostic["phase"] == "LEAD_USAGE"
-        assert diagnostic["operation"] == operation and diagnostic["reason"] == reason
+        if scene.host == "claude-code":
+            assert error == "" and observation is not None
+            diagnostic = observation
+        else:
+            assert observation is None
+            diagnostic = json.loads(error)["native_observation"]
+        assert diagnostic["status"] == ("REFUSED" if failure == "refused" else "UNAVAILABLE")
+        assert diagnostic["phase"] == "LEAD_USAGE" and diagnostic["operation"] == operation
+        if failure == "refused" and scene.host == "codex":
+            reason = "native_bridge.lead_usage_read_failed"
+        assert diagnostic["reason"] == reason
         assert diagnostic["detail"] and diagnostic["next_action"]
+
+
+def _record_claude_usage(scene):
+    """Put the consented exporter's numerical log shape through the real catalog."""
+    from opentelemetry.proto.collector.logs.v1.logs_service_pb2 import ExportLogsServiceRequest
+
+    from alphalattice.foundation.data_layer.telemetry import decode
+    from alphalattice.interface.local_application.native_usage import native_profile
+
+    formats = {host: native_profile(host).telemetry for host in ("claude-code", "codex")}
+    for workspace, host, session, output in (
+        (scene.workspace_id, "claude-code", scene.parent, 3),
+        (scene.workspace_id + "-foreign", "claude-code", scene.parent, 101),
+        (scene.workspace_id, "codex", scene.parent, 102),
+        (scene.workspace_id, "claude-code", scene.parent + "-foreign", 103),
+    ):
+        request = ExportLogsServiceRequest()
+        service = "claude_code" if host == "claude-code" else "codex"
+        resource = request.resource_logs.add()
+        resource.resource.attributes.add(key="service.name").value.string_value = service
+        record = resource.scope_logs.add().log_records.add(time_unix_nano=int(AT.timestamp() * 1e9))
+        for key, value in {
+            "event.name": f"{service}.api_request",
+            "session.id": session,
+            "request_id": f"synthetic-response-{output}",
+            "model": "claude-haiku-5-5" if host == "claude-code" else "gpt-6-luna",
+        }.items():
+            record.attributes.add(key=key).value.string_value = value
+        for key, value in {
+            "input_tokens": 15,
+            "cache_read_tokens": 5,
+            "cache_creation_tokens": 1,
+            "output_tokens": output,
+        }.items():
+            record.attributes.add(key=key).value.int_value = value
+        (row,) = decode(
+            "logs",
+            request.SerializeToString(),
+            "application/x-protobuf",
+            workspace_id=workspace,
+            native_hosts=formats,
+        )
+        assert (row["workspace_id"], row["vendor"], row["session_id"]) == (workspace, host, session)
+        assert history.receive_agent_telemetry([row]) == 1
 
 
 def _sample(scene, agent):
@@ -585,7 +658,7 @@ def _read_owned_usage(scene, participant, child=None):
     result = read_session_usage(
         scene.project,
         binding,
-        workspace_id="fixture-workspace",
+        workspace_id=scene.workspace_id,
         publish=scene.publish,
         goal_id=scene.goal_id,
     )

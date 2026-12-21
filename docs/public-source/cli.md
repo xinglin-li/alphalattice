@@ -281,6 +281,11 @@ When `goal submit` returns `INCOMPLETE`, read `missing` for the items to correct
 If the outcome conflicts with the criteria, use the outcome the recorded answers
 require, or correct the criterion answers and cite why a criterion was unmet.
 The offered resubmission keeps the Goal and the evidence it already names.
+`goal show` returns the outcome recorded in the sealed submission. An unresolved
+Goal with no conclusion reports `QUESTION_OPEN`.
+
+On Claude Code, `data.native_observation` names a lead usage reading that could
+not be delivered. The Goal submission retains its own status and exit code.
 
 ## Goal time profiles
 
