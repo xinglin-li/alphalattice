@@ -22,9 +22,10 @@ from __future__ import annotations
 import json
 import os
 import re
-from collections.abc import Iterable, Mapping, Sequence
+import shlex
+from collections.abc import Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import UTC, datetime
 from itertools import pairwise
 from pathlib import Path
 from typing import Any
@@ -59,6 +60,70 @@ CLI_ASSIGNMENT = re.compile(
 )
 
 
+SEPARATORS = ";&|\n"  # what separates a shell command's commands
+BLOCKS = frozenset({"{", "}"})  # a script block's braces, as in try { ... }, separate them too
+ASSIGNED = re.compile(r"\$?[A-Za-z_][\w:]*=")  # X=v, $f=v, $env:X=v
+EXECUTABLE = re.compile(r"(?:^|[/\\])alphalattice(?:\.exe)?$", re.IGNORECASE)
+PYTHON = re.compile(r"(?:^|[/\\])python[\d.]*(?:\.exe)?$", re.IGNORECASE)
+QUOTED = re.compile(r""""[^"]*"|'(?:''|[^'])*'""")
+
+
+def shell_commands(
+    command: str, *, powershell: bool
+) -> Iterator[tuple[list[str], Mapping[str, str], bool]]:
+    """Each command a shell text runs, as its words, with the variables set before it and whether
+    a pipe feeds it: an assignment (export included) is no command, and a variable that holds the
+    program is read."""
+    values: dict[str, str] = {}
+    for words, piped in _commands(command, powershell=powershell):
+        if len(words) > 2 and words[1] == "=" and words[0].startswith("$"):
+            values[words[0].removeprefix("$")] = words[2]  # $name = value
+            continue
+        words = words[1:] if words[0] == "export" else words
+        while words and ASSIGNED.match(words[0]):
+            name, _, value = words.pop(0).partition("=")
+            values[name.removeprefix("$")] = value
+        if words and (name := words[0].removeprefix("$").strip("{}")) in values:
+            value = values[name]  # one program path, or a command line of its own
+            alone = EXECUTABLE.search(value) or PYTHON.search(value)
+            words = [*([value] if alone else shlex.split(value, posix=not powershell)), *words[1:]]
+        if words:
+            yield words, values, piped
+
+
+def _commands(command: str, *, powershell: bool) -> list[tuple[list[str], bool]]:
+    """A shell text's commands, split at ; & |, newlines and a script block's braces (a
+    redirection's & aside); an escaped line end joins two lines. PowerShell keeps its
+    backslashes, and its doubled apostrophe is one."""
+    command = re.sub(r"`\r?\n" if powershell else r"\\\r?\n", " ", command)
+    if powershell:  # the lexer would join 'it''s' as its: hold the apostrophe past it
+        command = QUOTED.sub(
+            lambda m: m[0] if m[0][0] == '"' else f"'{m[0][1:-1].replace("''", '\0')}'", command
+        )
+    lexer = shlex.shlex(command, posix=True, punctuation_chars=SEPARATORS)
+    lexer.whitespace, lexer.whitespace_split = " \t\r", True
+    if powershell:
+        lexer.escape = ""
+    try:
+        tokens = [*lexer, SEPARATORS[0]]
+    except ValueError:  # an unclosed quote: read the words as written, their quotes aside
+        tokens = [*(word.strip("'\"") for word in command.split()), SEPARATORS[0]]
+    commands: list[tuple[list[str], bool]] = []
+    words: list[str] = []
+    joined = piped = False
+    for token in (token.replace("\0", "'") for token in tokens):
+        if token == "&" and words and re.fullmatch(r"[\d*]*[<>]{1,2}", words[-1]):
+            words[-1], joined = words[-1] + token, True  # 2>&1 is one redirection
+        elif token.strip(SEPARATORS) and joined:
+            words[-1], joined = words[-1] + token, False  # the redirection's target
+        elif token.strip(SEPARATORS) and token not in BLOCKS:
+            words.append(token)
+        elif words:  # a separator, or a script block's brace
+            commands.append((words, piped))
+            words, piped = [], token.strip("\n") in ("|", "|&")
+    return commands
+
+
 def product_words(command: str) -> tuple[str, ...]:
     """The recorded product CLI arguments up to the next shell separator."""
     for name in CLI_ASSIGNMENT.findall(command):
@@ -77,8 +142,13 @@ def product_words(command: str) -> tuple[str, ...]:
 
 def verb(command: str) -> str | None:
     """The product command's first two words, or None when the command runs no AlphaLattice CLI."""
+    return command_words(product_words(command))
+
+
+def command_words(arguments: Iterable[str]) -> str | None:
+    """The first two command words of the product CLI's arguments."""
     words, skip = [], False
-    for w in product_words(command):
+    for w in arguments:
         if skip:
             skip = False
             continue
@@ -92,6 +162,10 @@ def verb(command: str) -> str | None:
 
 def _t(value: str) -> float:
     return datetime.fromisoformat(value.replace("Z", "+00:00")).timestamp()
+
+
+def _hms(seconds: float) -> str:
+    return datetime.fromtimestamp(seconds, UTC).strftime("%H:%M:%S")
 
 
 def _rollouts(folder: Path, thread: str) -> list[Path]:
@@ -203,6 +277,7 @@ class KeptChild:
     last: str
     role: str
     model_calls: int
+    records: Sequence[dict[str, Any]]
 
 
 def _codex_response_id(record: Mapping[str, Any]) -> str:
@@ -225,7 +300,9 @@ def kept_children(folder: Path, threads: Iterable[str]) -> dict[str, KeptChild]:
             meta = (records[0].get("payload") or {}) if records else {}
             role = meta.get("agent_role") or _spawn_role(meta.get("source")) or "subagent"
             if stamps:
-                found[thread] = KeptChild(min(stamps), max(stamps), str(role), len(responses))
+                found[thread] = KeptChild(
+                    min(stamps), max(stamps), str(role), len(responses), records
+                )
     return found
 
 

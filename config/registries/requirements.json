@@ -2457,7 +2457,7 @@
       "seconds": 1
     },
     "evaluation.a_real_use_report_reads_its_kept_run": {
-      "description": "A real use's report reads its kept transcripts, Codex's or Claude Code's, Task list and words: minutes to the report, the stage split, the lead's critical path and levers, AlphaLattice's share, cost by role and defects.",
+      "description": "A real use's report reads its kept transcripts, Task list and words: report minutes, stages, critical path, levers, share, cost by role and defects, naming the step to fork for each stumble and each answer sent as the person's.",
       "owner": "devtools.evaluation",
       "layer": "unit",
       "seconds": 1

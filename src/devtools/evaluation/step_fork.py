@@ -55,7 +55,6 @@ import errno
 import json
 import os
 import re
-import shlex
 import shutil
 import statistics
 import subprocess
@@ -71,6 +70,14 @@ from typing import Any
 
 from alphalattice.capabilities.domain_contracts import spawn
 from alphalattice.kernel.identity import change_xxh3_128_hex
+from devtools.evaluation.critical_path import EXECUTABLE, PYTHON, shell_commands
+from devtools.evaluation.fork_points import (
+    Record,
+    StepRefused,
+    fork_point,
+    require_session,
+    tool_uses,
+)
 from devtools.evaluation.real_use import (
     ALLOCATION,
     person_roots,
@@ -92,16 +99,11 @@ DENY_REASON = "step evaluator: the first tool request is read, never run"
 SOURCE_ROOT = Path(__file__).resolve().parents[2]
 UNRESOLVED = "unresolved"  # a recorded request whose own command cannot be read
 OWN_CODE = re.compile(r"step_fork\.[a-z_]+: [\w, ]+")  # the child's named refusal, names only
-SEPARATORS = ";&|\n"  # what separates a shell command's commands
-BLOCKS = frozenset({"{", "}"})  # a script block's braces, as in try { ... }, separate them too
-ASSIGNED = re.compile(r"\$?[A-Za-z_][\w:]*=")  # X=v, $f=v, $env:X=v
 LAUNCHERS = frozenset({"cd", "set-location", "pwd"})  # commands that run nothing of their own
 MOVES = frozenset({"cd", "set-location"})  # those that move the folder a path is read from
 DRIVE = re.compile(r"^/([A-Za-z])(?=/|$)")  # /d/x, Git Bash's spelling of d:/x
 VALUED = frozenset({"--from", "--with", "--with-requirements", "--overrides", "--python", "-p"})
 REDIRECT = re.compile(r"[\d*]*[<>]{1,2}\S*")  # >, 2>&1, 2>/dev/null, *>&1
-EXECUTABLE = re.compile(r"(?:^|[/\\])alphalattice(?:\.exe)?$", re.IGNORECASE)
-PYTHON = re.compile(r"(?:^|[/\\])python[\d.]*(?:\.exe)?$", re.IGNORECASE)
 MODULE = re.compile(r"alphalattice(?:\.\w+)*")
 VERB_WORD = re.compile(r"[a-z][\w-]*")
 CACHES = frozenset({".venv", "__pycache__", "uv-cache", ".uv-cache", "uv-tools"})
@@ -110,20 +112,8 @@ DIRECTORY, LINK = -1, -2  # a manifest entry's size field for a directory, and f
 LOCK_FILES = ("CLAUDE.md", "AGENTS.md")  # held, never written, to hold the folder
 LOCK_AT = 1 << 40  # the held byte, past the end of the file
 HELD = frozenset({errno.EACCES, errno.EAGAIN, errno.EWOULDBLOCK, errno.EDEADLK})
-# A background task's completion as the host delivers it into the conversation, read from its start.
-NOTICE = re.compile(
-    r"<task-notification>\s*<task-id>[^<]*</task-id>\s*<tool-use-id>([^<]+)</tool-use-id>"
-    r".*?<status>([a-z_]+)</status>",
-    re.DOTALL,
-)
-CLOSED = frozenset({"completed", "failed", "killed", "stopped", "cancelled"})
 
-type Record = dict[str, Any]
 type Runner = Callable[[Record, Path], Record]
-
-
-class StepRefused(ValueError):
-    """A step the evaluator cannot fork faithfully, named with its recovery."""
 
 
 class FolderChanged(StepRefused):
@@ -184,105 +174,14 @@ def transcript_lines(transcript: Path) -> tuple[list[str], list[Record]]:
             f"step_fork.transcript_unreadable: {transcript}: {type(error).__name__}; "
             "name a lead session's .jsonl transcript"
         ) from error
-    if not any(row.get("sessionId") == transcript.stem for row in rows):
-        raise StepRefused(
-            f"step_fork.not_a_session_transcript: no row of {transcript.name} names session "
-            f"{transcript.stem}; name the session's own transcript in Claude Code's projects folder"
-        )
+    require_session(rows, transcript.stem)
     return lines, rows
-
-
-def tool_uses(row: Record) -> list[Record]:
-    content = (row.get("message") or {}).get("content")
-    if row.get("type") != "assistant" or not isinstance(content, list):
-        return []
-    return [block for block in content if block.get("type") == "tool_use"]
-
-
-def tool_result(rows: list[Record], tool_use_id: str) -> Record | None:
-    for row in rows:
-        content = (row.get("message") or {}).get("content")
-        if row.get("type") == "user" and isinstance(content, list):
-            for block in content:
-                if block.get("tool_use_id") == tool_use_id:
-                    return block
-    return None
-
-
-def _launched(rows: list[Record]) -> set[str]:
-    """Tool requests the host ran in the background, by the launch its recorded result reports."""
-    found = set()
-    for row in rows:
-        content = (row.get("message") or {}).get("content")
-        launch = row.get("toolUseResult")
-        if (
-            row.get("type") != "user"
-            or not isinstance(content, list)
-            or not isinstance(launch, dict)
-        ):
-            continue
-        if (
-            launch.get("isAsync")
-            or launch.get("status") == "async_launched"
-            or launch.get("backgroundTaskId")
-        ):
-            found |= {block.get("tool_use_id") for block in content if block.get("tool_use_id")}
-    return found
-
-
-def _delivered_notice(row: Record) -> tuple[str, str] | None:
-    """A completion the host delivered into the conversation: a user turn or a queued command."""
-    if row.get("type") == "user":
-        text = (row.get("message") or {}).get("content")
-    elif row.get("type") == "attachment" and (row.get("attachment") or {}).get("type") == (
-        "queued_command"
-    ):
-        text = row["attachment"].get("prompt")
-    else:
-        return None
-    found = NOTICE.match(text) if isinstance(text, str) else None
-    return None if found is None else (found.group(1), found.group(2))
-
-
-def in_flight(rows: list[Record], index: int) -> list[str]:
-    """Background tasks launched up to the step whose delivered completion precedes it in none."""
-    requested = [use["id"] for row in rows[: index + 1] for use in tool_uses(row)]
-    background = _launched(rows) | {
-        use["id"]
-        for row in rows[: index + 1]
-        for use in tool_uses(row)
-        if (use.get("input") or {}).get("run_in_background")
-    }
-    notices = [_delivered_notice(row) for row in rows[:index]]
-    closed = {notice[0] for notice in notices if notice and notice[1] in CLOSED}
-    return [use for use in requested if use in background and use not in closed]
 
 
 def read_step(transcript: Path, at: str) -> Step:
     """Read the tool request ``at`` of a lead transcript, refusing a fork-point hazard by name."""
     lines, rows = transcript_lines(transcript)
-    if any(row.get("isSidechain") or row.get("agentId") for row in rows):
-        raise StepRefused(
-            "step_fork.subagent_transcript: a subagent's transcript does not resume; "
-            "fork a step of its lead session"
-        )
-    index = next((i for i, row in enumerate(rows) if row.get("uuid") == at), None)
-    if index is None:
-        raise StepRefused(f"step_fork.step_absent: no row {at} in {transcript.name}")
-    uses = tool_uses(rows[index])
-    if len(uses) != 1:
-        raise StepRefused(
-            f"step_fork.not_one_tool_request: row {at} makes {len(uses)} tool requests; "
-            "name an assistant row with exactly one"
-        )
-    if waiting := in_flight(rows, index):
-        raise StepRefused(
-            f"step_fork.agents_in_flight: {', '.join(waiting)} still run at {at}, and a fork is "
-            "told they failed; name a step after their notifications"
-        )
-    block = tool_result(rows, uses[0]["id"])
-    if block is None:
-        raise StepRefused(f"step_fork.no_recorded_result: {uses[0]['id']} has no recorded result")
+    index, use, block = fork_point(rows, transcript.stem, at)
     content = block.get("content")
     recorded = (
         content
@@ -291,13 +190,11 @@ def read_step(transcript: Path, at: str) -> Step:
     )
     following = (use for row in rows[index + 1 :] for use in tool_uses(row))
     first = next(following, None)
-    if not rows[index].get("cwd"):
-        raise StepRefused(f"step_fork.step_folder_unrecorded: row {at} records no cwd")
     costs = [row["totalCostUSD"] for row in rows if row.get("type") == "cost-state"]
     return Step(
         transcript=transcript,
         at=at,
-        tool_use_id=uses[0]["id"],
+        tool_use_id=use["id"],
         recorded=recorded,
         is_error=bool(block.get("is_error")),
         model=rows[index]["message"]["model"],
@@ -431,33 +328,6 @@ def matches(key: Key, request: Record | None) -> bool:
     return key.arg is None or key.arg in found.args
 
 
-def _commands(command: str, *, powershell: bool) -> list[list[str]]:
-    """A shell text's commands, split at ; & |, newlines and a script block's braces (a
-    redirection's & aside); PowerShell keeps its backslashes."""
-    lexer = shlex.shlex(command, posix=True, punctuation_chars=SEPARATORS)
-    lexer.whitespace, lexer.whitespace_split = " \t\r", True
-    if powershell:
-        lexer.escape = ""
-    try:
-        tokens = [*lexer, SEPARATORS[0]]
-    except ValueError:  # an unclosed quote: read the words as written
-        tokens = [*command.split(), SEPARATORS[0]]
-    commands: list[list[str]] = []
-    words: list[str] = []
-    joined = False
-    for token in tokens:
-        if token == "&" and words and re.fullmatch(r"[\d*]*[<>]{1,2}", words[-1]):
-            words[-1], joined = words[-1] + token, True  # 2>&1 is one redirection
-        elif token.strip(SEPARATORS) and joined:
-            words[-1], joined = words[-1] + token, False  # the redirection's target
-        elif token.strip(SEPARATORS) and token not in BLOCKS:
-            words.append(token)
-        elif words:  # a separator, or a script block's brace
-            commands.append(words)
-            words = []
-    return commands
-
-
 def _product(words: list[str]) -> tuple[str, list[str]] | None:
     """The product's name and the words after it, run as its executable or as python -m."""
     if words and EXECUTABLE.search(words[0]):
@@ -482,26 +352,14 @@ def _through_launcher(words: list[str]) -> tuple[str, list[str]] | None:
 
 
 def _shell(command: str, *, powershell: bool, here: str | None) -> tuple[str, tuple[str, ...]]:
-    aliases: dict[str, str] = {}
     first: tuple[str, tuple[str, ...]] | None = None
-    for words in _commands(command, powershell=powershell):
-        if len(words) > 2 and words[1] == "=" and words[0].startswith("$"):
-            aliases[words[0].removeprefix("$")] = words[2]  # $name = value
-            continue
-        words = words[1:] if words[0] == "export" else words
-        while words and ASSIGNED.match(words[0]):
-            name, _, value = words.pop(0).partition("=")
-            aliases[name.removeprefix("$")] = value
-        if words and (name := words[0].removeprefix("$").strip("{}")) in aliases:
-            value = aliases[name]  # one program path, or a command line of its own
-            alone = EXECUTABLE.search(value) or PYTHON.search(value)
-            words = [*([value] if alone else shlex.split(value, posix=not powershell)), *words[1:]]
+    for words, _, _ in shell_commands(command, powershell=powershell):
         places = [word for word in words[1:] if not word.startswith("-")]
-        if words and words[0].lower() in MOVES and places:  # cd moves where paths are read from
+        if words[0].lower() in MOVES and places:  # cd moves where paths are read from
             moved = _path(places[-1], None)
             absolute = re.match(r"[a-z]:(/|$)|/", moved)
             here = moved if absolute else (f"{here}/{moved}" if here else None)
-        if not words or words[0].lower() in LAUNCHERS or words[0].lower().startswith("$env:"):
+        if words[0].lower() in LAUNCHERS or words[0].lower().startswith("$env:"):
             continue
         launched = words[0] == "uvx" or words[:2] == ["uv", "run"]
         found = _through_launcher(words) if launched else _product(words)

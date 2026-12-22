@@ -9,8 +9,9 @@ import ntpath
 import posixpath
 import re
 from collections import Counter, defaultdict
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
+from typing import Any
 
 from alphalattice.control.observation_runtime.question_digest import CauseCall, cause_totals
 from devtools.evaluation.critical_path import (
@@ -19,12 +20,9 @@ from devtools.evaluation.critical_path import (
     Response,
     _arguments,
     _t,
-    product_words,
     verb,
 )
 
-REFUSED = re.compile(r'"(?:outcome|status)"\s*:\s*"REFUSED[A-Z_]*"')
-FAILURE = re.compile(r'"failure_code"\s*:\s*"([A-Za-z0-9_.:-]+)"')
 WRONG_INPUT = {
     "local_client.usage_invalid",
     "local_client.output_exists_choose_another_path",
@@ -564,23 +562,12 @@ def _places(frames: list[Frame], tasks: Sequence[TaskSpan]) -> tuple[dict[int, s
     return placed, estimate
 
 
-# Selectors identify a request. Mutable response and retry options, such as output paths,
-# question codes and the wait duration, are intentionally outside its identity.
-SELECTORS = {
-    "task_id": "--task",
-    "goal_id": "--goal",
-    "question_id": "--question-id",
-    "update_id": "--update",
-    "strategy_package_id": "--package",
-    "bundle_id": "--bundle",
-    "request_id": "--request-id",
-}
-REQUEST_OPTIONS = {"section": "--section", "role": "--role", "book": "--book"}
+SELECTORS = {"task_id": "--task", "strategy_package_id": "--package"}
 
 
 def _selectors(action: Action) -> dict[str, str]:
     selected = {}
-    for field, flag in (SELECTORS | REQUEST_OPTIONS).items():
+    for field, flag in SELECTORS.items():
         match = re.search(rf'(?<![\w-]){flag}\s+["\']?([\w:-]+)', action.shell)
         if value := (match[1] if match else action.argument(field)):
             selected[field] = value
@@ -603,46 +590,20 @@ def _refused(envelopes: Sequence[dict]) -> dict | None:
     )
 
 
-def _surface(lead: Lead, exchanges: dict[int, Action], frames: list[Frame]) -> dict:
+def _surface(
+    lead: Lead,
+    exchanges: dict[int, Action],
+    frames: list[Frame],
+    stumbles: Sequence[Mapping[str, Any]],
+) -> dict:
+    """The lead's calls and answers in numbers; its refusals, recoveries and wrong commands are
+    counted from the run's one stumble list."""
     calls = [action for action in exchanges.values() if action.product]
     sizes = sorted(len(a.answer) for a in calls if a.answer is not None)
-    refusals = Counter()
-    pending: dict[tuple[str, tuple[tuple[str, str], ...]], tuple[str, tuple[str, ...]]] = {}
-    recovery: Counter[str] = Counter()
-    recovered = 0
-    wrong = 0
-    for action in calls:
-        answer = action.answer or ""
-        envelopes = _envelopes(answer)
-        selectors = _selectors(action)
-        refused = _refused(envelopes)
-        failed = (
-            FAILURE.search(answer, marker.end()) if (marker := REFUSED.search(answer)) else None
-        )
-        code = None
-        if refused is not None:
-            code = str(refused.get("failure_code") or "unnamed")
-        elif marker:
-            code = failed[1] if failed else "unnamed"
-        # Identical request selectors link the next repeat even if other calls intervene.
-        # A changed command can hit a fresh refusal. The new failure is counted on its own.
-        if (
-            (words := product_words(action.shell))
-            and action.product != "request"
-            and (selectors.keys() & SELECTORS.keys())
-        ):
-            key = action.product or "", tuple(sorted(selectors.items()))
-            previous = pending.pop(key, None)
-            if previous and previous[1] != words:
-                recovery[previous[0]] += 1
-                recovered += code is None and any(
-                    row.get("outcome") in ("OK", "SUCCEEDED") for row in envelopes
-                )
-            if code and refused is not None:
-                pending[key] = code, words
-        if code:
-            refusals[code] += 1
-            wrong += code in WRONG_INPUT
+    refused = [row for row in stumbles if row["kind"] == "product"]
+    own = [row for row in refused if row["role"] == "lead"]
+    codes = Counter(row["code"] or "unnamed" for row in own)
+    specialists = Counter(row["code"] or "unnamed" for row in refused if row["role"] != "lead")
     counts = {
         "host": lead.host,
         "model_calls": len(frames),
@@ -650,11 +611,10 @@ def _surface(lead: Lead, exchanges: dict[int, Action], frames: list[Frame]) -> d
         + sum(not response.lead for response in lead.responses),
         "tool_calls": len(exchanges),
         "product_calls": len(calls),
-        "refusals": dict(refusals),
-        "recovery_calls": sum(recovery.values()),
-        "recovery_after": dict(recovery),
-        "recovered_calls": recovered,
-        "wrong_next_commands_lower_bound": wrong,
+        "refusals": dict(codes),
+        "specialist_refusals": dict(specialists),
+        "recovered_calls": sum(row["recovered"] is not None for row in own),
+        "wrong_next_commands_lower_bound": sum(row["code"] in WRONG_INPUT for row in own),
         "unkept_answers": len(calls) - len(sizes),
         "answer_tokens_approx": None,
         "agent_minutes": None,
@@ -687,7 +647,9 @@ def _surface(lead: Lead, exchanges: dict[int, Action], frames: list[Frame]) -> d
     return counts
 
 
-def journey_calls(lead: Lead, tasks: Sequence[TaskSpan]) -> dict:
+def journey_calls(
+    lead: Lead, tasks: Sequence[TaskSpan], stumbles: Sequence[Mapping[str, Any]]
+) -> dict:
     exchanges = {id(tool): _action(tool) for tool in lead.exchanges if tool.lead}
     frames = _frames(lead, exchanges)
     placed, estimate = _places(frames, tasks)
@@ -719,7 +681,7 @@ def journey_calls(lead: Lead, tasks: Sequence[TaskSpan]) -> dict:
             if kept is not None and cause not in ("unplaced", "other-book")
             else None,
         }
-    return {"surface": _surface(lead, exchanges, frames), "calls_by_cause": causes}
+    return {"surface": _surface(lead, exchanges, frames, stumbles), "calls_by_cause": causes}
 
 
 def lines(result: dict) -> list[str]:
@@ -744,8 +706,8 @@ def lines(result: dict) -> list[str]:
         f"{surface['tool_calls']} tool calls, and {surface['product_calls']} product calls.",
         f"- Specialists recorded {surface['specialist_model_calls']} model calls.",
         f"- {sum(refuses.values())} refusals ({refusal_counts}) "
-        f"and {surface['recovery_calls']} recovery attempts, "
-        f"including {surface['recovered_calls']} that succeeded.",
+        f"by the lead, {surface['recovered_calls']} followed by a call that succeeded; "
+        f"{sum(surface['specialist_refusals'].values())} by specialists.",
         f"- At least {surface['wrong_next_commands_lower_bound']} wrong next commands.",
         f"- {surface['unkept_answers']} product answers were unkept.",
         (

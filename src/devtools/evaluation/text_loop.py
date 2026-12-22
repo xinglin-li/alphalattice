@@ -65,6 +65,7 @@ from pathlib import Path
 import devtools.evaluation.codex_step as codex_step
 import devtools.evaluation.step_fork as step_fork
 from alphalattice.kernel.identity import change_xxh3_128_hex
+from devtools.evaluation.fork_points import in_flight, tool_result, tool_uses
 from devtools.evaluation.step_fork import (
     ARMS,
     UNRESOLVED,
@@ -170,9 +171,9 @@ def recovers(request: Record, shown: str, name: str) -> bool:
 
 def _hazard(rows: list[Record], index: int) -> Record | None:
     """Why no fork reproduces the step at a transcript's row, or None."""
-    if len(step_fork.tool_uses(rows[index])) != 1:
+    if len(tool_uses(rows[index])) != 1:
         return {"skipped": "not_one_tool_request"}
-    if waiting := step_fork.in_flight(rows, index):
+    if waiting := in_flight(rows, index):
         return {"skipped": "agents_in_flight", "agents": waiting}
     return None
 
@@ -196,11 +197,11 @@ def recording(transcript: Path) -> Recording:
             at=row.get("uuid", ""),
             request=use["id"],
             ask={"tool": use["name"], "input": use.get("input"), "cwd": row.get("cwd")},
-            block=step_fork.tool_result(rows, use["id"]),
+            block=tool_result(rows, use["id"]),
             hazard=partial(_hazard, rows, index),
         )
         for index, row in enumerate(rows)
-        for use in step_fork.tool_uses(row)
+        for use in tool_uses(row)
     ]
     return Recording(calls, None)
 
