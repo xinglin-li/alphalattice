@@ -3218,6 +3218,672 @@
         "en": "Saved Risk link {subject} was omitted because its record could not be read. A stored artifact of this study no longer matches the hash its record names, so it is not read; restore the workspace from a backup that holds it (`alphalattice backup list`, then the backup command's restore action with the new directory in --dir, the verified generation hash in --generation, the workspace ID in --workspace-id and the backup root in --root) and read the study there. Running the same declaration again reuses this sealed Task and meets the same missing file.",
         "zh-CN": "已省略保存的风险链接 {subject}，因为无法读取其记录。这个研究的某个保存产物已与其记录所指的哈希不符，因此不会被读取；请从保有它的备份恢复工作区（先 `alphalattice backup list`，再 `alphalattice backup restore`，通过 --dir 指定新目录、--generation 指定已验证的代次哈希、--workspace-id 指定工作区 ID、--root 指定备份根目录 到一个新文件夹），并在那里读取该研究。用同一份声明重新运行会复用这个已封存的任务，并遇到同样缺失的文件。"
       }
+    },
+    "data.decision.kept_as_reported": {
+      "owner": "alphalattice.control.product_host",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "An unexplained one-day move is kept as reported; it may be a data error.",
+        "zh-CN": "单日变动原因不明，按原值保留；可能是数据错误。"
+      }
+    },
+    "data.decision.set_aside": {
+      "owner": "alphalattice.control.product_host",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "Set aside until its next recheck; the original inputs are kept.",
+        "zh-CN": "先放一边，下次再查；原始数据仍保留。"
+      }
+    },
+    "data.decision.history_audited": {
+      "owner": "alphalattice.control.product_host",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "Its provider back-adjusted its history; its whole history was audited before use.",
+        "zh-CN": "来源回头改过历史价格；用之前已全部核对。"
+      }
+    },
+    "data.decision.precision_kept": {
+      "owner": "alphalattice.control.product_host",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "Its provider re-sent stored adjusted closes within the rule's precision; they stand.",
+        "zh-CN": "来源重发了收盘价，差别在规则允许的精度内；沿用原值。"
+      }
+    },
+    "data.decision.history_scaled": {
+      "owner": "alphalattice.control.product_host",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "Its provider back-adjusted its history; the stored closes were scaled by its factors, so their returns stand.",
+        "zh-CN": "来源回头调整过历史价格；已按同样比例换算，收益不变。"
+      }
+    },
+    "data.decision.split_scaled": {
+      "owner": "alphalattice.control.product_host",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "Its provider reported a split and rescaled its history; the stored bars were scaled by the split's factor, so their returns and Features stand.",
+        "zh-CN": "来源报告了拆股并换算了历史价格；已按拆股比例换算，收益和特征不变。"
+      }
+    },
+    "report.title": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": ["date"],
+      "words": {
+        "en": "Holdings report {date}",
+        "zh-CN": "持仓报告 {date}"
+      }
+    },
+    "report.passed": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "Passed, no dispute",
+        "zh-CN": "通过，没有异议"
+      }
+    },
+    "report.passed_disputed": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": ["count"],
+      "words": {
+        "en": "Passed, {count} disputed",
+        "zh-CN": "通过，{count} 只有异议"
+      }
+    },
+    "report.declined": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "Not passed",
+        "zh-CN": "没有通过"
+      }
+    },
+    "report.declined_disputed": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": ["count"],
+      "words": {
+        "en": "Not passed, {count} disputed",
+        "zh-CN": "没有通过，{count} 只有异议"
+      }
+    },
+    "report.yours": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "Yours to decide",
+        "zh-CN": "等你决定"
+      }
+    },
+    "report.yours_disputed": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": ["count"],
+      "words": {
+        "en": "Yours to decide, {count} disputed",
+        "zh-CN": "等你决定，{count} 只有异议"
+      }
+    },
+    "report.review_passed": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "Passed review",
+        "zh-CN": "复核通过"
+      }
+    },
+    "report.review_stale": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "Needs newer evidence",
+        "zh-CN": "要补新资料"
+      }
+    },
+    "report.review_failed": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "Did not pass review",
+        "zh-CN": "复核没有通过"
+      }
+    },
+    "report.review_absent": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "Not reviewed",
+        "zh-CN": "还没复核"
+      }
+    },
+    "report.expired": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "Review expired",
+        "zh-CN": "复核已过期"
+      }
+    },
+    "report.day": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": ["date"],
+      "words": {
+        "en": "Holding day {date}",
+        "zh-CN": "持仓日 {date}"
+      }
+    },
+    "report.last_close": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": ["date"],
+      "words": {
+        "en": "Last close {date}",
+        "zh-CN": "上次收盘 {date}"
+      }
+    },
+    "report.before_open": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": ["date"],
+      "words": {
+        "en": "Before the open {date}",
+        "zh-CN": "开盘前 {date}"
+      }
+    },
+    "report.same": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "unchanged",
+        "zh-CN": "不变"
+      }
+    },
+    "report.open_passed": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "Entry time passed",
+        "zh-CN": "已过建仓时间"
+      }
+    },
+    "report.more": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": ["count"],
+      "words": {
+        "en": "{count} more",
+        "zh-CN": "还有 {count} 只"
+      }
+    },
+    "report.count": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": ["count"],
+      "words": {
+        "en": "{count} holdings",
+        "zh-CN": "{count} 只"
+      }
+    },
+    "report.top": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "Top ten",
+        "zh-CN": "前十"
+      }
+    },
+    "report.watch": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "To watch",
+        "zh-CN": "要留意"
+      }
+    },
+    "report.disputes": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "Disputed",
+        "zh-CN": "有异议"
+      }
+    },
+    "report.objects": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "objects",
+        "zh-CN": "反对"
+      }
+    },
+    "report.reduce": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "says reduce",
+        "zh-CN": "建议减"
+      }
+    },
+    "report.ruling.none": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "Not answered, still open",
+        "zh-CN": "未回应，异议保留"
+      }
+    },
+    "report.ruling.reject": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "Not adopted, still open",
+        "zh-CN": "没有采纳，异议保留"
+      }
+    },
+    "report.ruling.point_adopt": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "Its point was adopted",
+        "zh-CN": "这一点已被采纳"
+      }
+    },
+    "report.ruling.point_for_the_person": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "Its point waits for you",
+        "zh-CN": "这一点等你决定"
+      }
+    },
+    "report.ruling.point_answered": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "You answered its point",
+        "zh-CN": "这一点你已答复"
+      }
+    },
+    "report.ruling.adopt": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "Adopted, plan unchanged",
+        "zh-CN": "已采纳，方案未改"
+      }
+    },
+    "report.ruling.for_the_person": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "Waits for you to decide",
+        "zh-CN": "等你决定"
+      }
+    },
+    "report.ruling.answered": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "You have answered",
+        "zh-CN": "你已答复"
+      }
+    },
+    "report.marked": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "To watch or disputed",
+        "zh-CN": "要留意或有异议"
+      }
+    },
+    "report.unchanged": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "Plan unchanged",
+        "zh-CN": "方案未改"
+      }
+    },
+    "report.nothing": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "Nothing here",
+        "zh-CN": "没有"
+      }
+    },
+    "report.largest": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "Largest weight",
+        "zh-CN": "占比最大"
+      }
+    },
+    "report.changes": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "Largest change",
+        "zh-CN": "变动最大"
+      }
+    },
+    "report.new": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "new",
+        "zh-CN": "新增"
+      }
+    },
+    "report.sold": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "exit",
+        "zh-CN": "退出"
+      }
+    },
+    "report.review": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "Review",
+        "zh-CN": "复核"
+      }
+    },
+    "report.checked": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "Checked",
+        "zh-CN": "已查"
+      }
+    },
+    "report.no_filing": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "No new filing",
+        "zh-CN": "无新文件"
+      }
+    },
+    "report.unread": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "Not checked",
+        "zh-CN": "没查成"
+      }
+    },
+    "report.all": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "All holdings",
+        "zh-CN": "全部持仓"
+      }
+    },
+    "report.exits": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "Exits",
+        "zh-CN": "退出"
+      }
+    },
+    "report.company": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "Company",
+        "zh-CN": "公司"
+      }
+    },
+    "report.companies": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "What the filings say",
+        "zh-CN": "文件里说了什么"
+      }
+    },
+    "report.hurts": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "Hurts",
+        "zh-CN": "不利"
+      }
+    },
+    "report.helps": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "Helps",
+        "zh-CN": "有利"
+      }
+    },
+    "report.mixed": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "Mixed",
+        "zh-CN": "有好有坏"
+      }
+    },
+    "report.quote": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "Source text",
+        "zh-CN": "原文"
+      }
+    },
+    "report.next": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "Next",
+        "zh-CN": "下次看"
+      }
+    },
+    "report.clean": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "Checked, nothing found",
+        "zh-CN": "查过，没有发现"
+      }
+    },
+    "report.days": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": ["days"],
+      "words": {
+        "en": "No filing in {days} days",
+        "zh-CN": "近 {days} 天没有新文件"
+      }
+    },
+    "report.record": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "Full record",
+        "zh-CN": "完整记录"
+      }
+    },
+    "report.claim": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "Research, not trade advice.",
+        "zh-CN": "研究用，不是交易建议。"
+      }
+    },
+    "report.earlier": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "an earlier message",
+        "zh-CN": "前面的发言"
+      }
+    },
+    "report.question.turnover_above_median": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "the turnover",
+        "zh-CN": "换手"
+      }
+    },
+    "report.question.kept_by_rule": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "the large holdings kept by rule",
+        "zh-CN": "按规则留下的大仓位"
+      }
+    },
+    "report.question.largest_position": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "the largest holding",
+        "zh-CN": "最大的持仓"
+      }
+    },
+    "report.question.top_risk_contributors": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "the largest risk contributors",
+        "zh-CN": "风险贡献最大的几只"
+      }
+    },
+    "report.question.risk_gap": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "the missing risk forecast",
+        "zh-CN": "缺少的风险预测"
+      }
+    },
+    "report.question.evidence_gap": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "the missing filings review",
+        "zh-CN": "缺少的文件复核"
+      }
+    },
+    "report.question.liquidity_above_participation": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "the holdings slow to sell",
+        "zh-CN": "一天卖不完的持仓"
+      }
+    },
+    "report.member.cro": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "Risk officer",
+        "zh-CN": "风险官"
+      }
+    },
+    "report.member.alpha": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "Stock analyst",
+        "zh-CN": "选股分析"
+      }
+    },
+    "report.member.risk": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "Risk analyst",
+        "zh-CN": "风险分析"
+      }
+    },
+    "report.member.pm": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "Portfolio manager",
+        "zh-CN": "组合经理"
+      }
     }
   }
 }

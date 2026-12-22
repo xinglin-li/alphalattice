@@ -27,15 +27,74 @@ from alphalattice.control.product_host.composition.local_web_session import (
     LocalPortfolioWebSession,
 )
 from alphalattice.foundation.data_layer import history
+from alphalattice.interface.local_application import client, web
+from alphalattice.interface.local_application.cli_contract import (
+    ANSWER_LANGUAGE,
+    LANGUAGE_HEADER,
+    REQUEST_LANGUAGE,
+)
 from alphalattice.interface.local_application.client import (
     LocalResearchClient,
     LocalResearchConnection,
 )
 from alphalattice.interface.local_application.retrieval_environment import interpreter_path
+from alphalattice.interface.local_application.thin_cli import workspace_connection_key
 from tests.portfolio_strategy_lab.cli_support import _cli
 from tests.portfolio_strategy_lab.host_requests import _json, _request
 from tests.portfolio_strategy_lab.local_web_support import serve_conflict
 from tests.pytest_environment import served_root
+
+
+@pytest.mark.proves("local_application.a_commands_language_reaches_the_host")
+@pytest.mark.parametrize(
+    ("sent", "read"), [("zh", "zh"), ("en", "en"), ("fr", "en"), (None, "en")], ids=str
+)
+def test_a_commands_language_is_the_language_of_what_the_host_writes(
+    monkeypatch, tmp_path, sent, read
+):
+    """The client's own exchange carries the language, the boundary sets it around the handler
+    alone, and one it does not know is English."""
+    app = web.LocalWebApplication(external_workspace_id=workspace_connection_key(tmp_path))
+    app.allowed_hosts = frozenset({"127.0.0.1:9"})
+    app.route("POST", "/api/page", mutates=True, external_client=True, traced=False)(
+        lambda _query, _payload: {"language": REQUEST_LANGUAGE.get()}
+    )
+
+    class Exchange:
+        """The loopback exchange, answered by the application in this process."""
+
+        def request(self, method, path, body, headers):
+            headers = headers | {"Host": "127.0.0.1:9", "Content-Length": str(len(body))}
+            if sent is None:
+                del headers[LANGUAGE_HEADER]
+            admitted = app.preflight(method=method, target=path, headers=headers)
+            assert isinstance(admitted, web.AdmittedRequest)
+            self.answer = app.dispatch(admitted, body)
+
+        def getresponse(self):
+            answer = self.answer
+            return SimpleNamespace(
+                status=int(answer.status),
+                read=lambda: answer.body,
+                headers={},
+                getheader=dict().get,
+            )
+
+        def close(self):
+            """Nothing is held open."""
+
+    monkeypatch.setattr(client, "loopback_connection", lambda *_: Exchange())
+    connection = SimpleNamespace(
+        token=app.external_token, instance=app.external_instance, url="http://127.0.0.1:9"
+    )
+    caller = SimpleNamespace(workspace=tmp_path, connection=connection, goal=None, timeout=5.0)
+    token = ANSWER_LANGUAGE.set(sent or "en")
+    try:
+        _answer, raw = client.LocalResearchClient._exchange(caller, "/api/page", {})
+    finally:
+        ANSWER_LANGUAGE.reset(token)
+    assert json.loads(raw) == {"language": read}
+    assert REQUEST_LANGUAGE.get() == "en"
 
 
 def test_a_controls_template_is_saved_as_its_declaration(tmp_path, monkeypatch, capsys):

@@ -130,8 +130,10 @@ def position_rows(
     review: Callable[[BookSelector], dict[str, object]] | None = None,
     risk: Callable[[dict[str, object], PortfolioUpdatePositions], dict[str, Any]] | None = None,
     now: datetime | None = None,
+    before: dict[str, str] | None = None,
 ) -> dict[str, object]:
-    """Project dated position rows and review standing from the verified publication."""
+    """Project dated position rows and review standing from the verified publication; `before`
+    takes each listing's share before the date, printed as its share now is."""
     raw = body.get("publication")
     if isinstance(raw, dict):
         value = PortfolioUpdatePublication.model_validate(raw)
@@ -159,6 +161,9 @@ def position_rows(
         rows = groups["position_rows"] + groups["exit_rows"]
         for row in rows:
             row["change_reference"] = reference
+        if before is not None and positions.preceding is not None:
+            shares = (format_book_weight(share, precision=2) for share in positions.preceding)
+            before.update(zip(labels.values(), shares, strict=True))
         body.update(groups)
         body["summary"] = position_summary(positions, labels, rows)
         body["review_selector"] = {

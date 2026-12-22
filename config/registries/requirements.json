@@ -3248,12 +3248,43 @@
       "seconds": 20,
       "lower_layer": "The question is issued by a served Host's goal opening and answered by the CLI from an agent's session; a unit test has neither the Host's decision store nor the session binding the relay is checked against."
     },
+    "local_application.a_commands_language_reaches_the_host": {
+      "description": "The language a command names reaches the Host with its request, for the pages the Host writes; a request naming none, or one the Host does not know, reads as English.",
+      "owner": "alphalattice.interface.local_application",
+      "layer": "integration",
+      "lower_layer": "The unit layer may not reference the Local Web application, whose module binds sockets, and the client's own exchange and the boundary must carry the same header.",
+      "seconds": 1
+    },
+    "local_application.a_dated_report_answers_on_its_first_screen": {
+      "description": "A dated delivery's page opens with the verdict, all holdings, what to watch, the disputes, the largest holdings and changes and the review's coverage, and says plainly which of them a date does not have.",
+      "owner": "alphalattice.interface.local_application",
+      "layer": "unit",
+      "seconds": 1
+    },
+    "local_application.a_dated_report_keeps_codes_to_its_full_record": {
+      "description": "A dated delivery's page shows no id, hash, enum or alias outside its closed full record, which keeps all that its sealed page, review and commentary say.",
+      "owner": "alphalattice.interface.local_application",
+      "layer": "unit",
+      "seconds": 1
+    },
     "local_application.a_disconnected_waiter_reports_the_task_continues": {
       "description": "An interrupted saved wait preserves the original admission document, the full Task identifier, and a recovery read in its JSON output.",
       "owner": "alphalattice.interface.local_application",
       "layer": "integration",
       "seconds": 1,
       "lower_layer": "The real local client imports process and Host facilities that the unit layer cannot load."
+    },
+    "local_application.a_disputed_holding_opens_its_members_words_on_it": {
+      "description": "Each reason beside a disputed holding opens that member's own words on that holding, shown first by the author's short line or their first sentence on it.",
+      "owner": "alphalattice.interface.local_application",
+      "layer": "unit",
+      "seconds": 1
+    },
+    "local_application.a_disputed_holding_says_how_it_was_ruled": {
+      "description": "Each objection on a dated delivery's first screen says in a few words whether it was adopted, not adopted, not answered, or waits for the person, and a stance another member's challenge settled says what became of its point.",
+      "owner": "alphalattice.interface.local_application",
+      "layer": "unit",
+      "seconds": 1
     },
     "local_application.a_goal_is_found_by_its_declaration_hash": {
       "description": "A reopened goal is found by its declaration's typed binary hash with its opener and encoding version, never by JSON text.",
@@ -4840,6 +4871,13 @@
       "layer": "integration",
       "seconds": 10,
       "lower_layer": "It needs the real CLI, the Host's wake thread and a fake Codex on PATH around the road's walk and its Tasks, which no unit holds."
+    },
+    "product_host.a_committee_ruling_reaches_the_objection_it_answers": {
+      "description": "A dated report shows a committee ruling only on the challenge it answers, and a stance on the same holding stays open or says what became of its point.",
+      "owner": "alphalattice.control.product_host",
+      "layer": "integration",
+      "lower_layer": "The rulings are read off a floor the committee's own submit accepted, and the unit layer may not import product_host.composition.",
+      "seconds": 2
     },
     "product_host.a_daily_continues_what_runs_forward": {
       "description": "Whichever book a person activated, workspace show names what runs forward, an update planned with no package continues it, and another package's update, an unnamed update with several or none, and a repeated activation each name the way on.",

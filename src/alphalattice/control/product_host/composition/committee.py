@@ -15,7 +15,7 @@ from __future__ import annotations
 import hmac
 import json
 import re
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from contextlib import suppress
 from dataclasses import asdict, dataclass, field, replace
 from datetime import date, datetime, timedelta
@@ -1877,16 +1877,20 @@ def unfiled(floor: Floor, now: datetime) -> list[dict[str, Any]]:
     ]
 
 
-def standing_messages(floor: Floor) -> dict[str, dict[str, str]]:
-    """What each member still holds, keyed by the message that holds it."""
-    # A challenge stands while a ruling rejects it or none answers it; a position stands until
-    # its member changes it on that point or a ruling adopts or hands the point to the person.
-    ruled = {m["reply_to"]: m["outcome"] for m in floor.messages if m["kind"] == "RULING"}
-    open_ = {m["id"] for m in floor.messages if ruled.get(m["id"], "REJECT") == "REJECT"}
+def ruled_messages(floor: Floor) -> dict[str, str]:
+    """Each ruled challenge's outcome: a ruling belongs to the one message it answers."""
+    return {m["reply_to"]: m["outcome"] for m in floor.messages if m["kind"] == "RULING"}
+
+
+def _positions_taken(floor: Floor) -> list[tuple[str, str, str, str | None]]:
+    """Each member's last position on a point: the message that took it, the point, the position,
+    and the challenge whose ruling adopted the point or handed it to the person; None while the
+    position stands, since a rejected challenge settles nothing."""
+    ruled = ruled_messages(floor)
     settled = {
-        t
+        t: m["id"]
         for m in floor.messages
-        if m["kind"] == "CHALLENGE" and m["id"] not in open_
+        if m["kind"] == "CHALLENGE" and ruled.get(m["id"], "REJECT") != "REJECT"
         for t in m["targets"]
     }
     since: dict[tuple[str, str], tuple[str, str]] = {}
@@ -1894,15 +1898,65 @@ def standing_messages(floor: Floor) -> dict[str, dict[str, str]]:
         for point, position in m["positions"].items():
             if since.get((m["role"], point), ("", ""))[1] != position:
                 since[(m["role"], point)] = (m["id"], position)
+    return [
+        (message, point, position, settled.get(point))
+        for (_role, point), (message, position) in since.items()
+    ]
+
+
+def standing_messages(floor: Floor) -> dict[str, dict[str, str]]:
+    """What each member still holds, keyed by the message that holds it."""
+    # A challenge stands while a ruling rejects it or none answers it; a position stands until
+    # its member changes it on that point or a ruling adopts or hands the point to the person.
+    ruled = ruled_messages(floor)
     held = {
         m["id"]: dict[str, str]()
         for m in floor.messages
-        if m["kind"] == "CHALLENGE" and m["id"] in open_
+        if m["kind"] == "CHALLENGE" and ruled.get(m["id"], "REJECT") == "REJECT"
     }
-    for (_role, point), (message, position) in since.items():
-        if point not in settled:
+    for message, point, position, settled in _positions_taken(floor):
+        if settled is None:
             held.setdefault(message, {})[point] = position
     return {m["id"]: held[m["id"]] for m in floor.messages if m["id"] in held}
+
+
+def other_objections(floor: Floor) -> list[dict[str, Any]]:
+    """The objections `_suggestions` words none of, in its items' shape, with what became of each.
+
+    They are each challenge not adopted, and each position whose point another member's challenge
+    settled. Such a position names that challenge (`settled_by`): its point was adopted or handed
+    to the person, and its own member was not answered.
+    """
+    said, ruled = {m["id"]: m for m in floor.messages}, ruled_messages(floor)
+    settled: dict[tuple[str, str], dict[str, str]] = {}
+    for message, point, position, by in _positions_taken(floor):
+        if position == "OBJECT" and by and said[by]["role"] != said[message]["role"]:
+            settled.setdefault((message, by), {})[point] = position
+    found: list[tuple[str, str, list[str], dict[str, str]]] = [
+        (m["id"], "CHALLENGE", _holdings(floor, m["targets"]), {})
+        for m in floor.messages
+        if m["kind"] == "CHALLENGE" and ruled.get(m["id"]) != "ADOPT"
+    ]
+    found += [
+        (message, "OBJECT", _suggested(floor, message, on, "OBJECT"), {"settled_by": by})
+        for (message, by), on in settled.items()
+    ]
+    held = floor.opened["holdings"]
+    return [
+        {
+            "position": position,
+            "text": render(said[message]["text"], held, floor.opened.get("facts", ())),
+            "attribution_words": {
+                "holdings": render(", ".join(aliases), held),
+                "member": said[message]["role"],
+                "message": message,
+            },
+            **_lines_on(floor, said[message], aliases),
+            **settlement,
+        }
+        for message, position, aliases, settlement in found
+        if aliases
+    ]
 
 
 def standing_dissents(floor: Floor) -> list[dict[str, Any]]:
@@ -2068,11 +2122,39 @@ def _appendix(floor: Floor) -> list[tuple[Any, ...]]:
     ]
 
 
+def _holdings(floor: Floor, targets: Iterable[str]) -> list[str]:
+    """The holdings some targets name: a point's own, or the holding itself, each once."""
+    points = {p["alias"]: p["targets"] for p in floor.opened["tension_points"]}
+    named = (h for t in targets for h in points.get(t, [t] if t.startswith("H") else []))
+    return list(dict.fromkeys(named))
+
+
+def _suggested(floor: Floor, message: str, on: Mapping[str, str], position: str) -> list[str]:
+    """The holdings a message suggests a position for: those of the points it holds it on that
+    its own words did not set apart."""
+    said = next(m for m in floor.messages if m["id"] == message)
+    apart = set_apart(said["text"], said["positions"])
+    aliases = (
+        h
+        for point, p in on.items()
+        if p == position
+        for h in _holdings(floor, [point])
+        if apart.get((point, h), apart.get(h, p)) == p
+    )
+    return list(dict.fromkeys(aliases))
+
+
+def _lines_on(floor: Floor, message: Mapping[str, Any], aliases: Sequence[str]) -> dict[str, Any]:
+    """The short lines a message's author wrote on these holdings, as the report shows them."""
+    written, known = message.get("lines") or {}, _known(floor)
+    lines = {a: short_line(written[a], known)["text"] for a in aliases if a in written}
+    return {"lines": lines} if lines else {}
+
+
 def _suggestions(floor: Floor) -> list[tuple[Any, ...]]:
     """Each member's standing OBJECT, then SUPPORT, on holdings, as a suggestion: the holdings
     its point targets (or the holding it names) that the member did not set apart, who holds
     it and the message that says why."""
-    targets = {p["alias"]: p["targets"] for p in floor.opened["tension_points"]}
     said, held = {m["id"]: m for m in floor.messages}, standing_messages(floor)
     # An adopted challenge is the floor's objection to its targets: kept, never erased.
     adopted = {m["reply_to"] for m in floor.messages if m.get("outcome") == "ADOPT"}
@@ -2080,25 +2162,14 @@ def _suggestions(floor: Floor) -> list[tuple[Any, ...]]:
         m["id"]: dict.fromkeys(m["targets"], "OBJECT") for m in said.values() if m["id"] in adopted
     }
     items: list[tuple[Any, ...]] = []
-    known = _known(floor)
     for position in SUGGESTIONS:
         for message, positions in held.items():
-            apart = set_apart(said[message]["text"], said[message]["positions"])
-            aliases = [
-                h
-                for point, p in positions.items()
-                if p == position
-                for h in targets.get(point, [point] if point.startswith("H") else [])
-                if apart.get((point, h), apart.get(h, p)) == p
-            ]
+            aliases = _suggested(floor, message, positions, position)
             if aliases:
-                aliases = list(dict.fromkeys(aliases))
                 shown = render(", ".join(aliases), floor.opened["holdings"])
                 words = {"holdings": shown, "member": said[message]["role"], "message": message}
-                details: dict[str, Any] = {"position": position, "holding_aliases": aliases}
-                written = said[message].get("lines") or {}
-                if lines := {a: written[a] for a in aliases if a in written}:
-                    details["lines"] = {a: short_line(t, known)["text"] for a, t in lines.items()}
+                details = {"position": position, "holding_aliases": aliases}
+                details |= _lines_on(floor, said[message], aliases)
                 items.append((SUGGESTIONS[position], words, said[message]["text"], details))
     return items or [(NO_SUGGESTION, {}, NO_SUGGESTION + ".", {"text_word": NO_SUGGESTION + "."})]
 

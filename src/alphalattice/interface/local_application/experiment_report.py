@@ -8,6 +8,7 @@ from typing import Any
 
 from alphalattice.interface.local_application.cli_contract import ANSWER_LANGUAGE, worded
 from alphalattice.interface.local_application.evidence_cro import render_review_export
+from alphalattice.interface.local_application.person_report import Reading, person_page
 from alphalattice.investment.portfolio_strategy_lab.reporting.static import (
     DECISION_WORDS,
     format_book_change,
@@ -912,14 +913,25 @@ def _data_decisions(decisions: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def render_research_delivery(snapshot: dict[str, Any]) -> str:
-    """Compose existing verified content; commentary stays escaped and non-authoritative."""
+def render_research_delivery(snapshot: dict[str, Any], reading: Reading | None = None) -> str:
+    """Compose existing verified content; commentary stays escaped and non-authoritative.
+
+    A date's positions are a page written for the person, whose full record is this module's
+    composition of the sealed page, the review and the commentary.
+
+    Args:
+        snapshot: The delivery, whole, before its page.
+        reading: The language, company names and filings a date's page is read with.
+
+    Returns:
+        One self-contained HTML document.
+    """
     token = ANSWER_LANGUAGE.set("en")
     try:
         sections = snapshot["sections"]
         if "positions" in sections:
             # A date's published positions: their own page, the review and the commentary.
-            return _delivered(
+            record = _delivered(
                 str(sections["positions"]["value"]["html"]),
                 '<section id="delivery-context"><h2>Research delivery</h2><p>'
                 + _text(snapshot["claim"])
@@ -946,6 +958,7 @@ def render_research_delivery(snapshot: dict[str, Any]) -> str:
                 snapshot,
                 render_review_export,
             )
+            return person_page(snapshot, record, reading or Reading())
         primary = _portfolio_report(sections["portfolio"]["value"])
         notice = (
             '<section id="delivery-context"><h2>Research delivery</h2><p>'

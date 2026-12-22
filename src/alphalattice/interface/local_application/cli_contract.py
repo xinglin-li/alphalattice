@@ -251,6 +251,10 @@ and a goal holds what was done for it."""
 
 ANALYST_DISPATCH_HEADER: Final = "X-Alphalattice-Analyst-Dispatch"
 
+LANGUAGE_HEADER: Final = "X-Alphalattice-Language"
+"""The language a command words its answer in (`--lang`), for what the Host itself writes for the
+person; codes, statuses and stored text stay as they are."""
+
 TRACE_VARIABLES: Final = {"TRACEPARENT": "traceparent", "BAGGAGE": "baggage"}  # W3C, as text
 
 AGENT_HOST_WAITS: Final = {
@@ -391,6 +395,12 @@ ANSWER_LANGUAGE: ContextVar[Literal["en", "zh"]] = ContextVar(
 )
 """The language one command words its answer's `detail` in (`--lang`, U19): set by `cli.main`
 around the command; codes, statuses and next actions stay English, for Agents."""
+
+REQUEST_LANGUAGE: ContextVar[Literal["en", "zh"]] = ContextVar(
+    "alphalattice_request_language", default="en"
+)
+"""The language of the command whose request the Host's boundary is running: set by `web.py` from
+`LANGUAGE_HEADER` around one external request's handler, read where the Host writes a page."""
 
 BOUND_WORKSPACE: ContextVar[Path | None] = ContextVar("alphalattice_bound_workspace", default=None)
 """The workspace this command's agent session is bound to (`session bind`), resolved; None when
@@ -2863,7 +2873,9 @@ __all__ = [
     "CLIENT_HEADER",
     "EXIT_CODES",
     "INSTANCE_HEADER",
+    "LANGUAGE_HEADER",
     "MAXIMUM_REQUEST_BODY_BYTES",
+    "REQUEST_LANGUAGE",
     "SCHEMA_VERSION",
     "SESSION_LAUNCHES",
     "WORKSPACE_HEADER",

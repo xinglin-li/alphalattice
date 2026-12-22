@@ -440,8 +440,10 @@ class PortfolioOperationsPlans(_PortfolioOperationsCore):
         caller: str | None = None,
         *,
         committee_context: dict[str, Any] | None = None,
+        before: dict[str, str] | None = None,
     ) -> dict[str, object]:
-        """Owner position rows and Committee context at the Host clock, and a caller's offer."""
+        """Owner position rows and Committee context at the Host clock, and a caller's offer;
+        `before` takes each listing's share before the date (`position_rows`)."""
         # lazy: only this operation needs evidence review delivery.
 
         from . import committee  # lazy: this operation reads the committee
@@ -470,6 +472,7 @@ class PortfolioOperationsPlans(_PortfolioOperationsCore):
             ),
             risk=self._date_risk,
             now=self.dispatcher.clock(),
+            before=before,
         )
         body.pop("committee_context", None)
         if committee_context is not None:

@@ -41,6 +41,7 @@ from alphalattice.interface.local_application.cli_contract import (
     CLIENT_HEADER,
     EXIT_CODES,
     INSTANCE_HEADER,
+    LANGUAGE_HEADER,
     MAXIMUM_REQUEST_BODY_BYTES,
     READ_OPERATIONS,
     READ_VIEW,
@@ -430,6 +431,7 @@ class LocalResearchClient:
             INSTANCE_HEADER: connection.instance,
             # The agent session this command runs in and the goal it names (OP13).
             **agent_provenance_headers(cli_invocation.environment(), self.goal),
+            LANGUAGE_HEADER: ANSWER_LANGUAGE.get(),
         }
         if (
             READ_VIEW.get()[0] == "summary"

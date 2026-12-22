@@ -670,6 +670,7 @@ class PortfolioOperationsDispatch(_PortfolioOperationsCore):
         """Export dated sealed disclosures."""
         from . import committee  # lazy: this operation reads the committee
         from .research_delivery import (  # lazy: numpy, for an export only
+            company_names,
             export_research_delivery,
             export_update_delivery,
         )
@@ -682,14 +683,17 @@ class PortfolioOperationsDispatch(_PortfolioOperationsCore):
             )
             context = cast(dict[str, Any] | None, readback.get("committee_context"))
             floor = committee.floor_of(self.goals.store, task) if context else None
+            before: dict[str, str] = {}
             exported = export_update_delivery(
                 request=request,
-                readback=self._positions(readback, committee_context=context),
+                readback=self._positions(readback, committee_context=context, before=before),
                 review=self.review,
                 committee=None if floor is None else committee.commentary(floor, now),
                 read_data_decisions=self.data_issues.rule_decisions,
                 goal_store=self.goals.store,
                 floor=floor,
+                companies=company_names(self.workspace_session.workspace),
+                before=before,
             )
             return committee.delivery_completed(self.goals, task, exported, caller)
         return export_research_delivery(
