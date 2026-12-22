@@ -36,7 +36,7 @@ import time
 from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import datetime, timedelta
 from functools import partial, wraps
 from time import monotonic
 from typing import Literal, Protocol, TypeVar, cast
@@ -61,9 +61,12 @@ from alphalattice.interface.local_application.thin_cli import HOST_ABORTED, TREE
 from alphalattice.kernel.clock import utc_now
 from alphalattice.kernel.execution import (
     EVENTS,
+    TIMERS,
     ExecutionLane,
     ExecutionPool,
     Loop,
+    Timer,
+    Timers,
     child_process,
     prefer_task,
 )
@@ -299,6 +302,8 @@ class LocalBackgroundDispatcher:
     `False`."""
     clock: Callable[[], datetime] = utc_now
     on_idle: Callable[[], None] | None = None
+    timers: Timers = TIMERS
+    """The Host's timer, which brings back idle work that failed."""
     on_command_returned: Callable[[str, UUID, str | None], None] | None = None
     """Told `(command_kind, task_id, worker_failure)` once a command has returned.
 
@@ -363,8 +368,9 @@ class LocalBackgroundDispatcher:
     _idle: threading.Lock = field(default_factory=threading.Lock, init=False, repr=False)
     """One idle observer at a time, however many workers come idle together."""
     _idle_again: bool = field(default=False, init=False, repr=False)
-    """An idle moment that came while the observer ran: it runs once more after."""
+    """An idle moment that came while the observer or a Task ran: it runs once more after."""
     _idle_work: Loop = field(default_factory=lambda: Loop("idle-work"), init=False, repr=False)
+    _idle_timer: Timer | None = field(default=None, init=False, repr=False)
     observer_failures: int = field(default=0, init=False)
     last_observer_failure: str | None = field(default=None, init=False)
     """Exception class of the last hook failure; never its message."""
@@ -1237,27 +1243,66 @@ class LocalBackgroundDispatcher:
                 with self._lock:
                     self._last_needed = monotonic()
                     callback = self.on_idle if not self._running and not self._closed else None
+                    if self._idle_work.left() and not self._idle_again:
+                        callback = None  # it failed: the timer brings it back after its pause
                     if callback is not None:
                         self._idle_again = True
-                while callback is not None and self._idle.acquire(blocking=False):
-                    try:
-                        # Its failure is its own, tried again at the next idle turn: it never
-                        # kills the Task worker nor reads as the failure of the Task before it.
-                        with self._idle_work:
-                            while self._idle_again:
-                                self._idle_again = False
-                                self._admit(callback)
-                    finally:
-                        self._idle.release()
-                    if not self._idle_again:
-                        break
+                if callback is not None:
+                    self._work_while_idle(callback, activity=True)
             finally:
-                self._depth.worker = False
-                with self._lock:
-                    self._pending -= 1
-                    self._progress += 1
-                    self._lock.notify_all()
-                    self._wake_if_idle()
+                self._worker_returned()
+
+    def _worker_returned(self) -> None:
+        self._depth.worker = False
+        with self._lock:
+            self._pending -= 1
+            self._progress += 1
+            self._lock.notify_all()
+            self._wake_if_idle()
+
+    def _work_while_idle(self, callback: Callable[[], None], *, activity: bool) -> None:
+        """Run the idle owner's work on this worker, one worker at a time. Its failure is its own:
+        it never kills the worker nor reads as the failure of the Task before it, and the work
+        comes back once its loop's pause is over, whether or not another Task ends."""
+        while self._idle.acquire(blocking=False):
+            try:
+                with self._idle_work:
+                    while self._idle_again:
+                        self._idle_again = False
+                        self._admit(callback, activity, idle=not activity)
+            finally:
+                self._idle.release()
+            if not self._idle_again:
+                break
+        if self._idle_work.owed:
+            if self._idle_timer is None:
+                self._idle_timer = self.timers.job("idle-work", utc_now, self._bring_back_idle_work)
+            self._idle_timer.arm(utc_now() + timedelta(seconds=self._idle_work.pause))
+
+    def _bring_back_idle_work(self) -> None:
+        """Give idle work that failed to a worker, at the timer's call, or leave it to the end of
+        the Task that runs. It is no activity: the Host still trims and stops when idle."""
+        with self._lock:
+            callback = self.on_idle
+            if callback is None or self._closed or not self._idle_work.owed:
+                return
+            self._idle_again = True
+            if self._running:
+                return
+            turn = partial(self._idle_turn, callback)
+            self._pending += 1
+            try:
+                self._open_slots().submit(partial(run_background, turn, "IDLE_WORK"))
+            except BaseException:
+                self._pending, self._idle_again = self._pending - 1, False
+                raise
+
+    def _idle_turn(self, callback: Callable[[], None]) -> None:
+        self._depth.worker = True
+        try:
+            self._work_while_idle(callback, activity=False)
+        finally:
+            self._worker_returned()
 
     def _stamp(self) -> tuple[str, ...] | None:
         try:

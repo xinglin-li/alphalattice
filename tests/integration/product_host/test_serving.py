@@ -12,6 +12,7 @@ from uuid import uuid4
 
 import pytest
 
+from alphalattice.capabilities.domain_contracts.waits import wait_until
 from alphalattice.control.product_host import serving
 from alphalattice.control.product_host.composition.task_supervision import TaskSupervisor
 from alphalattice.control.product_host.maintenance.signals import (
@@ -48,7 +49,7 @@ class Turn:
         if self.calls >= 4:  # the third failure is counted once the next turn begins
             self.third.set()
         if self.calls <= self.failures:
-            raise OSError("qa turn failed")
+            raise OSError("C:/private/qa turn failed")
         self.worked.set()
 
 
@@ -124,12 +125,16 @@ def _maintenance(turn: Turn, _tmp: Path, *, clock: bool = False) -> Iterator[Non
 
 
 @contextmanager
-def _supervisor(turn: Turn, tmp: Path) -> Iterator[None]:
+def _supervisor(turn: Turn, tmp: Path, *, arming: bool = False) -> Iterator[None]:
+    """With `arming`, the next pass's time cannot be armed, so no timer ever wakes it."""
     passes = SimpleNamespace(observe_while_awake=lambda action: action())
     host = SimpleNamespace(workspace_session=SimpleNamespace(workspace=tmp), dispatcher=passes)
     with closing(Timers(recheck_seconds=0.01)) as timers:
         supervisor = TaskSupervisor(cast(Any, host), interval=0.01, timers=timers)
-        cast(Any, supervisor).supervise_once = turn
+        cast(Any, supervisor).supervise_once = (lambda: None) if arming else turn
+        if arming:
+            refused = SimpleNamespace(arm=lambda at: None if at is None else turn())
+            cast(Any, supervisor)._timer = refused
         supervisor.start()
         yield
         supervisor.stop()
@@ -144,29 +149,77 @@ _LOOPS: dict[str, tuple[str, str, Callable[..., Any]]] = {
     "maintenance": ("qa", "qa", _maintenance),
     "maintenance-clock": ("qa", "qa", partial(_maintenance, clock=True)),
     "supervisor": ("guanyin-supervisor", "guanyin-supervisor", _supervisor),
+    "supervisor-arming": (
+        "guanyin-supervisor",
+        "guanyin-supervisor",
+        partial(_supervisor, arming=True),
+    ),
 }
 """Each loop's name in the Host's state, its thread's and what runs it."""
 
 
+@pytest.fixture
+def short_pauses(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Every loop made after this one waits a hundredth of a second after a failure."""
+    for pause in ("first", "longest"):
+        monkeypatch.setitem(cast(Any, Loop.__init__).__kwdefaults__, pause, 0.01)
+
+
+@pytest.mark.usefixtures("short_pauses")
 @pytest.mark.proves("product_host.no_background_failure_ends_the_host")
 @pytest.mark.parametrize("failures", [1, float("inf")], ids=["once", "forever"])
 @pytest.mark.parametrize("loop", _LOOPS, ids=str)
-def test_a_loop_whose_turn_fails_keeps_its_schedule(monkeypatch, tmp_path, loop, failures) -> None:
-    """One failure is followed by a turn that works; a lasting one is named with its cause."""
-    for pause in ("first", "longest"):
-        monkeypatch.setitem(cast(Any, Loop.__init__).__kwdefaults__, pause, 0.001)
+def test_a_loop_whose_turn_fails_keeps_its_schedule(tmp_path, loop, failures) -> None:
+    """One failure is followed by a turn that works; a lasting one is named by its class."""
     name, thread, running = _LOOPS[loop]
     turn = Turn(failures)
     with running(turn, tmp_path):
         assert (turn.worked if failures == 1 else turn.third).wait(WAIT), turn.calls
         assert thread in {each.name for each in threading.enumerate()}
-        named = [row["cause"] for row in failing_loops() if row["loop"] == name]
-        assert named == ([] if failures == 1 else ["OSError: qa turn failed"])
+        named = [row["failure_type"] for row in failing_loops() if row["loop"] == name]
+        assert named == ([] if failures == 1 else ["OSError"])
+
+
+def _ends_at_once() -> Any:
+    """A command whose Task does nothing."""
+    admission = CommandAdmission(task_id=uuid4(), lifecycle=cast(Any, "QUEUED"))
+    return SimpleNamespace(
+        command_kind="qa_done", admit=lambda: admission, execute=lambda _task: None
+    )
+
+
+@pytest.mark.usefixtures("short_pauses")
+@pytest.mark.proves("product_host.no_background_failure_ends_the_host")
+def test_work_that_failed_comes_back_with_no_further_event(live, monkeypatch) -> None:  # noqa: F811
+    """One Task ends, then nothing: the Host's upkeep comes back until it works. A road's advance
+    is not tried again by itself; the state names both by class until a turn of each works."""
+    idle, road = Turn(float("inf")), Turn(float("inf"))
+    monkeypatch.setattr(live.operations.roads, "advance", road)
+    live.dispatcher.on_idle = idle
+
+    def failing() -> dict[str, Any]:
+        rows = cast(Any, live.activity.observer_state()["host"]).get("failing_loops", ())
+        return {row["loop"]: row for row in rows if row["loop"] in {"codex-wake", "idle-work"}}
+
+    live.dispatcher.submit(_ends_at_once())
+    assert idle.third.wait(WAIT)
+    live.activity.drain_wakes()  # the ended Task's own
+    for _ in range(3):
+        live.activity.queue_road_advance("qa-road")
+    live.activity.drain_wakes()
+    assert road.calls == 3
+    named = failing()
+    assert {row["failure_type"] for row in named.values()} == {"OSError"} and len(named) == 2
+    assert "private" not in str(live.activity.observer_state())
+    idle.failures = 0
+    live.activity.replay_wakes()
+    assert idle.worked.wait(WAIT) and road.calls == 3
+    wait_until(lambda _: not failing(), timeout=WAIT, what="both named no more")
 
 
 @pytest.mark.proves("product_host.no_background_failure_ends_the_host")
 def test_a_host_answers_past_each_failure_of_its_own_upkeep(live, monkeypatch) -> None:  # noqa: F811
-    """After each the same Host takes a write, and its state names what keeps failing."""
+    """After each the same Host takes a write, and a failed idle turn waits its pause."""
     live.web.application.route("POST", "/api/qa-write", mutates=True)(lambda *_: {"written": True})
     ticks = [live.dispatcher._last_needed]
     monkeypatch.setattr(dispatcher, "monotonic", lambda: ticks[0])
@@ -195,21 +248,13 @@ def test_a_host_answers_past_each_failure_of_its_own_upkeep(live, monkeypatch) -
         live.trim_idle()
     assert live.session.writer_lease.held and live.dispatcher._idle_resume is None and writes()
 
-    idle, wakes, accepts = Turn(3), Turn(3), Turn(1)
+    idle, accepts = Turn(1), Turn(1)
     live.dispatcher.on_idle = idle
-    done = SimpleNamespace(command_kind="qa_done", execute=lambda _task: None)
-    for _ in range(3):
-        done.admit = partial(CommandAdmission, task_id=uuid4(), lifecycle="QUEUED")
-        task = live.dispatcher.submit(done).task_id
+    for _ in range(2):
+        task = live.dispatcher.submit(_ends_at_once()).task_id
         live.dispatcher.drain_for_tests()
-        assert "idle" not in str(live.dispatcher.failure(task))  # never the Task's before it
-    live.activity.drain_wakes()  # the Tasks' own
-    for _ in range(3):
-        cast(Any, live.activity)._wake_sender.submit(live.activity._wake_step, wakes)
-    live.activity.drain_wakes()
-    state = live.activity.observer_state()["host"]
-    failing = {row["loop"]: row["cause"] for row in cast(Any, state)["failing_loops"]}
-    assert failing["codex-wake"] == failing["idle-work"] == "OSError: qa turn failed"
+        assert "qa turn" not in str(live.dispatcher.failure(task))  # never the Task's before it
+    assert idle.calls == 1
 
     select = web.select
 

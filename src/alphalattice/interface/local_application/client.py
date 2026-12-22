@@ -65,6 +65,7 @@ from alphalattice.interface.local_application.cli_contract import (
     display_answer,
     entry,
     envelope,
+    host_checked,
     join,
     named_read,
     offered_requests,
@@ -3157,6 +3158,9 @@ def _flow_allowance(deadline: float, document: dict[str, Any], *, repeated: bool
 
 _ROAD_REQUEST: ContextVar[bool] = ContextVar("road_request", default=False)
 _ROAD_REPEAT: Final = READ_OPERATIONS | {"EXPERIMENT_PLAN", "PLAN", "WORKSPACE_PREPARE_PLAN"}
+_SENT_AGAIN: Final = _ROAD_REPEAT | {"RESEARCH_UPDATE_PLAN", "RESEARCH_UPDATE_RUN"}
+"""What a reader sends again when its answer was late: what changes nothing, and a dated update's
+plan and run, which read or join the one already sent."""
 _ROAD_RETRY_PAUSE: Final = 2.0
 _ROAD_RETRY_PAUSE_CAP: Final = 30.0
 
@@ -5181,6 +5185,17 @@ def _study_order(study: dict[str, Any]) -> tuple[bool, str]:
     return study["component_id"] is None, study["component_id"] or ""
 
 
+def _own_study(chain: _Chain, task: object, studies: list[dict[str, Any]]) -> dict[str, Any] | None:
+    """The status of the Task a refusal names, when this call or this agent session started it;
+    None for no Task, or another session's."""
+    if task is None:
+        return None
+    read = chain.send("study", {"operation": "STATUS", "task_id": task})
+    by, session = read.get("submitted_by") or {}, agent_session(cli_invocation.environment())
+    mine = session is not None and (by.get("vendor"), by.get("session")) == session
+    return read if mine or any(study["task_id"] == task for study in studies) else None
+
+
 def _started(
     chain: _Chain,
     route: dict[str, Any],
@@ -5192,7 +5207,14 @@ def _started(
     if route["operation"] == "MODEL_TRAINING_INPUT_PLAN":
         planned = chain.send("training_plan", route)
         prepare = chain.offered(planned, "prepare")
-        return chain.send("training", prepare) if prepare else chain.stop("training", planned)
+        if prepare is None:
+            return chain.stop("training", planned)
+        sent = chain.send("training", prepare)
+        running = _own_study(chain, sent.get("blocking_task_id"), studies)
+        if running is None:
+            return sent
+        # Its own study holds the preparation back: followed to its end, then asked again.
+        return chain.followed("study", running) or chain.send("training", prepare)
     drafted = chain.send("study_controls", route)
     template = drafted.get("template")
     if not isinstance(template, dict):
@@ -5875,6 +5897,32 @@ def run(
                 **transport,
             }
             return answered(client, refusal.outcome, wait_status=body["wait_status"])
+        if (
+            code == DELIVERY_LOST
+            and isinstance(error.__cause__, TimeoutError)
+            and "next_requests" in transport  # never a keyed submission, which has its own words
+        ):  # the same request where it is safe, else the read that finds the work
+            prefix, operation = _entry_of(client), failed_document.get("operation")
+            again, flow = operation in _SENT_AGAIN, args.command in AGENT_STEPS
+            read = (
+                failed_document
+                if again
+                else cast(dict[str, Any], transport["next_requests"]["read"])
+            )
+            transport["next_command"] = (
+                _rerun(prefix, args) if flow else command(read, prefix=prefix)
+            )
+            if flow or (again and operation not in READ_OPERATIONS):
+                transport["next_requests"] = {"retry" if again else "read": read}
+                del transport["guidance"]
+                refusal = refusal._replace(
+                    next_action="SEND_THE_OFFERED_REQUEST",
+                    detail=refusal.detail
+                    if refusal.outcome == "NO_ANSWER"
+                    else host_checked(
+                        str(worded("local_client.host_silent")), Path(args.workspace)
+                    ),
+                )
         print(
             answer_json(
                 envelope(
@@ -5888,7 +5936,7 @@ def run(
                     detail=refusal.detail,
                     next_action=refusal.next_action,
                     next_requests=transport.pop("next_requests", None),
-                    next_commands=error.next_commands,
+                    next_commands=transport.pop("next_commands", error.next_commands),
                     context=_context(args.workspace, getattr(args, "goal", None)),
                     **client_recovery_fields(error),
                     **transport,

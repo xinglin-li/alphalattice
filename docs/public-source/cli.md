@@ -194,6 +194,7 @@ references and follow that continuation.
 | `REFUSED` | 2 | Read the allowed continuation or person decision. |
 | `PENDING` | 3 | Follow admitted work or its decision. |
 | `NO_HOST` | 4 | The Host did not answer. Follow the recovery named in the answer. If it offers a start and retry, use the named launcher and workspace. If it offers a Task read, inspect the work already sent. |
+| `NO_ANSWER` | 5 | The Host is running, but its answer did not come inside the command's wait. Send the command in `next_command`: it reads or resumes the same work. A keyed submission goes again as it was sent, with the same key and answer file. |
 
 Analyst and committee bundle READMEs use the verified command from the installation running the Host. The managed role's permission matches the bundle command.
 

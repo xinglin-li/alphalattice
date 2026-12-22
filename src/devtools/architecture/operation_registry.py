@@ -35,6 +35,7 @@ from alphalattice.interface.local_application import cli
 from alphalattice.interface.local_application.answers import ANSWERS
 from alphalattice.interface.local_application.cli_contract import (
     AGENT_SESSION_VARIABLES,
+    LINE_AGAIN,
     SCHEMA_VERSION,
     Outcome,
     client_failure,
@@ -1470,23 +1471,27 @@ def walk(root: Path) -> list[str]:
 
 
 def _unexpected_diagnostic_path(
-    text: str, answer: dict[str, Any], outcome: str, empty: str
+    text: str, answer: dict[str, Any], outcome: str, empty: str, again: str
 ) -> bool:
-    """Allow only the owner's checked-workspace context and exact no-Host recovery words."""
+    """Allow only the owner's checked-workspace context, its exact no-Host recovery words and the
+    line sent, printed to send `again`."""
     checked = dict(answer)
     context = answer.get("context")
     if isinstance(context, dict) and context.get("workspace") == empty:
         checked["context"] = {k: v for k, v in context.items() if k != "workspace"}
     failure_code = answer.get("failure_code")
     if outcome == "NO_HOST" and failure_code == "local_client.service_not_running":
+        line = LINE_AGAIN.set(lambda: again)
         refusal, recovery = client_failure(failure_code, {}, None, 0, False, Path(empty))
+        LINE_AGAIN.reset(line)
         if (
             answer.get("detail") == refusal.detail
             and answer.get("next_action") == refusal.next_action
             and answer.get("next_requests") == recovery.get("next_requests")
+            and answer.get("next_commands") == recovery.get("next_commands")
         ):
-            checked.pop("detail")
-            checked.pop("next_requests")
+            for own in ("detail", "next_requests", "next_commands"):
+                checked.pop(own)
     elif outcome == "NO_HOST" and isinstance(failure_code, str):
         detail = host_checked(str(worded(client_refusal(failure_code).detail)), Path(empty))
         if answer.get("detail") == detail:
@@ -1541,12 +1546,10 @@ def _walk(root: Path, cli: Any) -> list[str]:
                 cases = _OFFLINE_CASES[(noun, verb)]
             for label, arguments, code, outcome in cases:
                 printed = io.StringIO()
+                line = ["--workspace", empty, noun, *([verb] if verb else []), *arguments]
                 with contextlib.redirect_stdout(printed), contextlib.redirect_stderr(io.StringIO()):
                     try:
-                        exit_code = cli.main(
-                            ["--workspace", empty, noun, *([verb] if verb else []), *arguments],
-                            serve=lambda _: 99,
-                        )
+                        exit_code = cli.main(line, serve=lambda _: 99)
                     except SystemExit as stop:
                         exit_code = int(stop.code or 0)
                 text = printed.getvalue()
@@ -1561,7 +1564,9 @@ def _walk(root: Path, cli: Any) -> list[str]:
                     out.append(
                         f"{noun} {verb} ({label}): the envelope lacks {_ENVELOPE - answer.keys()}"
                     )
-                elif _unexpected_diagnostic_path(text, answer, outcome, empty):
+                elif _unexpected_diagnostic_path(
+                    text, answer, outcome, empty, cli._same_line(line, None)
+                ):
                     out.append(f"{noun} {verb} ({label}): the answer carries a traceback or a path")
     return out
 

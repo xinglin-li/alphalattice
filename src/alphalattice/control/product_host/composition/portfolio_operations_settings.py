@@ -601,7 +601,7 @@ class PortfolioOperationsSettings(_PortfolioOperationsCore):
             ),
         ]
         if request.operation == "WORKSPACE_SHOW":
-            body["intents"] = [*self._forward_intents(), *self.experiments.intents()]
+            body["intents"] = list(self._intents())
             body["committee_daily"] = committee.daily_answer(self.workspace_session.workspace)
             return body
         body.update(operation_schema=schema, operation_fields=contracts)

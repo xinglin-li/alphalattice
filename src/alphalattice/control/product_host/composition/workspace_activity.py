@@ -1629,7 +1629,7 @@ class WorkspaceActivity:
 
     def _wake_step(self, step: Callable[[], None]) -> None:
         """Run one step on the wake thread: a failure is contained as any recording's, and
-        counted as this loop's."""
+        counted as this loop's. It is not tried again by itself."""
         with self._wakes:
             try:
                 step()

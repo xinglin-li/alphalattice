@@ -130,7 +130,7 @@ class Timers:
             for timer, at in woken:
                 with timer.wakes:
                     timer.fire()
-                if timer.wakes.failures:
+                if timer.wakes.owed:
                     self._again(timer, at)
 
     def _again(self, timer: Timer, at: datetime | None) -> None:

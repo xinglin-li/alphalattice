@@ -707,7 +707,8 @@ def test_the_two_commands_carry_each_specialist_from_its_bundle_to_a_receipt(
         patch.setattr(LocalResearchClient, "exchange", lost_reply)
         code = main(["--view", "full", *exact_submit], serve=lambda _: 99)
         stopped = json.loads(capsys.readouterr().out)
-    assert code == 4 and stopped["next_action"] == "RESEND_THE_SAME_KEYED_SUBMISSION"
+    assert (code, stopped["outcome"]) == (5, "NO_ANSWER")  # its Host is still up
+    assert stopped["next_action"] == "RESEND_THE_SAME_KEYED_SUBMISSION", stopped
     assert len(accepted) == 1 and accepted[0]["status"] == "ACCEPTED"
     task_count = len(service.registry.tasks())
     code, verdict = run(*exact_submit)

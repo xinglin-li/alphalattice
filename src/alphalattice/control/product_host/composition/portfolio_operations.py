@@ -161,7 +161,11 @@ def execute(
                         "lifecycle": sent.lifecycle,
                         **({} if way_on is None else {"next_requests": way_on}),
                     }
-                return operations._run_answer(sent, plan.data_plan)
+                again = {
+                    "operation": request.operation,
+                    "update_plan_hash": request.update_plan_hash,
+                }
+                return operations._run_answer(sent, plan.data_plan, again=again)
             except (ValueError, KeyError, FileNotFoundError) as error:
                 body = update_refusal(
                     error,

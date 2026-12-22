@@ -6,6 +6,7 @@ For the UI line's suite: tests/integration/local_application/test_status_follow.
 
 from __future__ import annotations
 
+import io
 import itertools
 import json
 import os
@@ -51,6 +52,7 @@ from alphalattice.evidence.alternative_evidence.publication.artifacts import (
 )
 from alphalattice.interface.local_application import (
     cli_contract,
+    host_lookup,
     native_bridge,
     native_setup,
     retrieval_environment,
@@ -74,6 +76,7 @@ from alphalattice.interface.local_application.questions import (
     analyst_subagent_minutes,
 )
 from alphalattice.interface.local_application.review_evidence import REVIEW_DETAIL
+from alphalattice.interface.local_application.thin_cli import HostContact
 from alphalattice.protocols.actor_execution.bundles import (
     AgentBundleRecord,
     bundle_directory_key,
@@ -2251,7 +2254,6 @@ def _link_directory(link: Path, target: Path) -> None:
 
 def _assert_review_continue_host_loss(tmp_path, monkeypatch, capsys, accepted):
     """The full CLI may have filed an answer even though the review verb has returned no body."""
-    from alphalattice.interface.local_application.thin_cli import HostContact
 
     workspace = tmp_path / "workspace"
     workspace.mkdir()
@@ -3981,6 +3983,93 @@ def _check_road_delivery(case, tmp_path, monkeypatch, capsys):
         assert answer["detail"] == "the Host answered"
     if host.timeout == 1:
         assert pauses == [2, 4, 8, 16, 30, 30, 30]
+
+
+_UPDATE_RUN = ["research-update", "run", "--plan", "p"]
+
+
+@pytest.mark.proves("local_application.a_late_answer_is_never_no_host")
+@pytest.mark.parametrize(
+    ("line", "host", "code", "outcome", "way", "onward"),
+    [
+        (["study", "run", "--plan", "p"], "SERVING", 5, "NO_ANSWER", "read", "task list"),
+        (["workspace", "show"], "SERVING", 5, "NO_ANSWER", "read", "workspace show"),
+        (["strategy", "build"], "SERVING", 5, "NO_ANSWER", "read", "strategy build"),
+        (_UPDATE_RUN, "SERVING", 5, "NO_ANSWER", "retry", "research-update run --plan p"),
+        (["study", "run", "--plan", "p"], "ABSENT", 4, "NO_HOST", "read", "task list"),
+        (_UPDATE_RUN, "ABSENT", 4, "NO_HOST", "retry", "research-update run --plan p"),
+    ],
+    ids=["work", "read", "flow", "update", "host-silent", "update-host-silent"],
+)
+def test_an_answer_past_the_clients_wait_names_its_way_on_while_the_host_is_up(
+    tmp_path: Path, monkeypatch, capsys, line, host, code, outcome, way, onward
+) -> None:
+    """A Host that still answers is never called absent: the answer prints the read that finds
+    the work, or the same request where it changes nothing."""
+
+    def late(*_: Any, **__: Any) -> dict[str, Any]:
+        raise client_module.LocalResearchClientError(cli_contract.DELIVERY_LOST) from TimeoutError()
+
+    served = SimpleNamespace(workspace=tmp_path, timeout=1.0, goal=None, request=late)
+    served.exchange = late
+    monkeypatch.setenv("ALPHALATTICE_SHELL", "posix")
+    monkeypatch.setattr(client_module, "attached", lambda *_, **__: served)
+    monkeypatch.setitem(client_module.AGENT_STEPS, "strategy-build", late)
+    monkeypatch.setattr(
+        host_lookup, "connect_current_host", lambda *_, **__: HostContact(cast(Any, host))
+    )
+    assert main(["--workspace", str(tmp_path), *line], serve=lambda _: 99) == code
+    answer = json.loads(capsys.readouterr().out)
+    assert (answer["outcome"], list(answer["next_requests"])) == (outcome, [way]), answer
+    assert ("serve --no-browser" in answer["detail"]) is (host == "ABSENT"), answer
+    assert answer["next_command"].endswith(onward), answer
+
+
+@pytest.mark.proves("local_application.a_late_answer_is_never_no_host")
+def test_a_line_the_host_ran_whole_goes_again_when_its_answer_is_late(
+    tmp_path: Path, monkeypatch, capsys
+) -> None:
+    """The short road to the Host reads a late answer as the whole client does."""
+    from alphalattice.interface.local_application import cli
+
+    monkeypatch.setenv("ALPHALATTICE_SHELL", "posix")
+    monkeypatch.setattr(
+        host_lookup, "connect_current_host", lambda *_, **__: HostContact("SERVING")
+    )
+    lost = cli.DeliveryLost(cli_contract.DELIVERY_LOST, tmp_path, 1.0)
+    lost.__cause__ = TimeoutError()
+    assert cli.delivery_lost(["--workspace", str(tmp_path), "study", "list"], lost) == 5
+    answer = json.loads(capsys.readouterr().out)
+    assert answer["outcome"] == "NO_ANSWER" and answer["next_command"].endswith(" study list")
+
+
+@pytest.mark.proves("local_application.a_line_no_host_took_is_printed_again")
+@pytest.mark.parametrize(
+    ("line", "given"),
+    [
+        (["--goal", "g", "task", "show", "t"], None),
+        (["request", "--file", "-"], '{"operation": "TASKS"}'),
+    ],
+    ids=["read", "with-its-input"],
+)
+def test_a_line_no_host_took_is_printed_to_send_again_beside_the_start(
+    tmp_path: Path, monkeypatch, capsys, line, given
+) -> None:
+    """Nothing was sent, so the start and then the same line, with its input, are the way on."""
+
+    def absent(*_: Any, **__: Any) -> None:
+        raise client_module.LocalResearchClientError("local_client.service_not_running")
+
+    monkeypatch.setenv("ALPHALATTICE_SHELL", "posix")
+    monkeypatch.setattr(client_module, "attached", absent)
+    monkeypatch.setattr(sys, "stdin", io.TextIOWrapper(io.BytesIO((given or "").encode())))
+    sent = ["--workspace", str(tmp_path), *line]
+    assert main(sent, serve=lambda _: 99) == 4
+    ways = json.loads(capsys.readouterr().out)["next_commands"]
+    assert list(ways) == ["serve", "retry"] and " serve --no-browser --detach" in ways["serve"]
+    again = shlex.split(ways["retry"])
+    assert again[-len(sent) :] == sent, ways
+    assert again[:3] == ["printf", "%s", given] if given else "printf" not in again, ways
 
 
 @pytest.mark.proves("local_application.strategy_build_bounds_flow_requests")

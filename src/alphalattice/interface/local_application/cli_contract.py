@@ -4,7 +4,8 @@ Every command prints one envelope: the operation, an `outcome` of five, the owne
 the owner's body under `data`, its failure code, its words and its next requests, and how
 long the command took. The exit code is `outcome`'s, one for one, so a script or an Agent
 branches on it without reading the body: 0 OK, 1 INVALID_INPUT (the request never reached an
-owner), 2 REFUSED, 3 PENDING (work continues), 4 NO_HOST (no Host answered). The owner's own
+owner), 2 REFUSED, 3 PENDING (work continues), 4 NO_HOST (no Host answered), 5 NO_ANSWER (the
+Host is up and its answer did not come inside the client's wait). The owner's own
 status stays in `data`, unchanged; the CLI renders the owners' words and computes nothing of
 its own. A refusal the client raises itself is read from one table: its outcome, the next
 action and the words.
@@ -415,6 +416,10 @@ by `--workspace`, or the session's binding."""
 
 WORKBENCH_LINK_PATH: Final = "/api/client/workbench/link"
 WORKBENCH_OFFER: ContextVar[dict[str, Any] | None] = ContextVar("cli_workbench_offer", default=None)
+LINE_AGAIN: ContextVar[Callable[[], str | None]] = ContextVar(
+    "cli_line_again", default=lambda: None
+)
+"""The command line being answered, as its shell sends it again; None where it cannot be printed."""
 """The Host's transient Workbench offer for this CLI invocation. None means no CLI is running."""
 
 SESSION_LAUNCHES: ContextVar[int | None] = ContextVar("alphalattice_session_launches", default=None)
@@ -484,6 +489,7 @@ EXIT_CODES: Final[dict[Outcome, int]] = {
     "REFUSED": 2,
     "PENDING": 3,
     "NO_HOST": 4,
+    "NO_ANSWER": 5,
 }
 
 _PENDING_DISPOSITIONS: Final = frozenset(
@@ -871,6 +877,7 @@ class ClientRefusal(NamedTuple):
 
 _REOPEN = "START_OR_REOPEN_LOCAL_WEB"
 _INSPECT = "RECONNECT_AND_INSPECT_SAME_TASK"
+RESEND_KEYED: Final = "RESEND_THE_SAME_KEYED_SUBMISSION"
 _FULL = "USE_FULL_RESPONSE_OR_EXACT_SAVED_EXPORT_FOR_THIS_ACTION"
 _DRAFT = "EXPORT_FRESH_EXPERIMENT_DRAFT"
 _BUNDLE = "CHOOSE_A_NEW_BUNDLE_DIRECTORY"
@@ -2024,6 +2031,7 @@ def _no_host_recovery(
     session = agent_session(cli_invocation.environment())
     requests: dict[str, Any] = {"retry": {"prefix": prefix}}
     facts: dict[str, Any] = {"next_requests": requests}
+    commands: dict[str, str] = {}
     if os.name == "nt" and session is not None and session[0] == "codex":
         project = project if project is not None else cli_invocation.cwd().resolve()
         if _held_start_uses_root(checked, project, root):
@@ -2046,6 +2054,9 @@ def _no_host_recovery(
         action = refusal.next_action
         requests["serve"] = {"argv": argv}
         detail = str(worded("cli.host_start_with_launcher")).format(command=join(argv, shell()))
+        commands["serve"] = join(argv, shell())
+    if again := LINE_AGAIN.get()():  # no Host took it, so it is sent for the first time
+        facts["next_commands"] = {**commands, "retry": again}
     if (bound := BOUND_WORKSPACE.get()) not in {None, checked}:
         detail += " " + str(worded(OTHER_BOUND)).replace("{subject}", str(bound))
     return refusal._replace(detail=f"{detail} {retry}", next_action=action), facts
@@ -2137,7 +2148,7 @@ def client_failure(
     if member_retry:
         refusal = ClientRefusal(
             "NO_HOST",
-            "RESEND_THE_SAME_KEYED_SUBMISSION",
+            RESEND_KEYED,
             "The submission outcome is unknown. Run the same bundle submit with its key and "
             "unchanged answer file once; if still refused, return the failure code to your lead.",
         )

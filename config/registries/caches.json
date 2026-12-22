@@ -2,6 +2,25 @@
   "schema": "alphalattice.playpen.registry.caches",
   "note": "Source-declared cache keys, bounds and rebuild conditions. Unbounded is literal; per-context limits are not aggregate quotas. Drop safety is conditional documentation, not deletion authority. Fixed successors name their own commits when this base predates them.",
   "entries": {
+    "src/alphalattice/kernel/execution/loops.py::<module>._FAILING::failing-loops": {
+      "owner": "alphalattice.kernel.execution",
+      "defined_by": [
+        "src/alphalattice/kernel/execution/loops.py::_FAILING"
+      ],
+      "definition_line": 31,
+      "key": "the loop's own id, its loop held weakly",
+      "dependency_coverage": "Exact: the loop itself, whose failures are read as they stand; no derived value",
+      "invalidation_rule": "the loop's next turn that ends well takes it out, and its collection drops it",
+      "size_bound": "one entry per live loop, held to its owner's thread or Task admission",
+      "bound_scope": "the live loops of this process whose last three turns or more failed",
+      "eviction": "weak value: gone with its loop; no LRU",
+      "safe_to_drop": "Yes. A loop that keeps failing puts itself back at its next turn.",
+      "location": {
+        "scope": "Process",
+        "path_expression": "In-memory _FAILING in its module"
+      },
+      "description": "Names the background loops that keep failing, for the Host's state."
+    },
     "src/alphalattice/control/product_host/plugins/registry.py::_product_agent_hosts": {
       "owner": "alphalattice.control.product_host.plugins",
       "defined_by": [

@@ -11,6 +11,7 @@ import ast
 import importlib
 import inspect
 from dataclasses import dataclass, fields
+from datetime import date
 from pathlib import Path
 from types import SimpleNamespace
 from typing import get_args, get_type_hints
@@ -18,6 +19,7 @@ from uuid import UUID
 
 import pytest
 
+from alphalattice.control.product_host.composition.goals import GoalApplication
 from alphalattice.control.product_host.composition.local_web_session import (
     HANDLED_OPERATION_ROUTES,
     OPERATION_ROUTES,
@@ -385,3 +387,104 @@ def test_every_offer_of_a_books_controls_names_an_installed_package() -> None:
     for unchanged in ({"next_requests": study}, {"status": "OK"}):
         assert named_books(unchanged, installed) == unchanged
     assert named_books(prepared, ()) == prepared
+
+
+_FIRST_USE = {"flow": "FIRST_USE", "status": "OPEN", "next_command": "first-use prepare"}
+_AGAIN = {"next_command": "first-use prepare"}
+
+
+def _strategy(package: str, name: str) -> dict[str, object]:
+    return {
+        "flow": "RUN_FORWARD",
+        "strategy_package_id": package,
+        "next_requests": {name: {"strategy_package_id": package}},
+    }
+
+
+@pytest.mark.proves("product_host.a_finished_task_names_the_workspaces_first_intent")
+@pytest.mark.parametrize(
+    ("kind", "lifecycle", "in_first_use", "updated", "offered"),
+    [
+        pytest.param("data", "SUCCEEDED", False, None, "second", id="data-update"),
+        pytest.param("dated", "SUCCEEDED", False, "third", "third", id="its-own-strategy"),
+        pytest.param("dated", "SUCCEEDED", False, "first", None, id="its-strategy-does-not-run"),
+        pytest.param("study", "SUCCEEDED", True, None, "first use", id="first-use-study"),
+        pytest.param("study", "SUCCEEDED", False, None, None, id="another-study"),
+        pytest.param("data", "BLOCKED", True, None, None, id="stopped"),
+    ],
+)
+def test_a_finished_task_names_the_workspaces_first_intent(
+    kind, lifecycle, in_first_use, updated, offered
+) -> None:
+    """Its way on is the first of `workspace show`'s intents that continues it."""
+    from alphalattice.control.product_host.maintenance.data_update import DATA_UPDATE_TASK_KIND
+
+    def studies():
+        raise AssertionError("the inputs' flows are read only past the intents before them")
+
+    forward = [_strategy("first", "books"), _strategy("second", "update")]
+    forward.append(_strategy("third", "update"))
+
+    class Workspace(PortfolioResearchOperations):
+        def _forward_intents(self):
+            return forward
+
+    operations = object.__new__(Workspace)
+    open_once = iter([_FIRST_USE] if in_first_use else [])  # it closes once it was read
+    operations.goals = SimpleNamespace(first_use_intent=lambda _task: next(open_once, {}))
+    operations.experiments = SimpleNamespace(intents=studies)
+    kinds = {"data": DATA_UPDATE_TASK_KIND, "dated": "update"}
+    task = SimpleNamespace(
+        task_id=UUID(int=84),
+        task_kind=kinds.get(kind, "research_experiment"),
+        lifecycle=TaskLifecycle(lifecycle),
+        input=SimpleNamespace(
+            input_schema_id=DECISION_ADVANCEMENT_SCHEMA if kind == "dated" else "other",
+            payload={"plan": {"package_id": updated}},
+        ),
+    )
+    ways = {i["strategy_package_id"]: {"next_requests": i["next_requests"]} for i in forward}
+    assert operations._onward(task) == (ways | {"first use": _AGAIN, None: {}})[offered]
+
+
+@pytest.mark.proves("product_host.a_held_file_leaves_an_activation_its_first_use")
+@pytest.mark.parametrize(
+    ("kind", "code", "held", "offered"),
+    [
+        ("strategy_activation", "catalog.replace_blocked", True, True),
+        ("strategy_activation", "catalog.replace_blocked", False, False),
+        ("strategy_activation", "storage.managed_capacity_exceeded", True, False),
+        ("research_experiment", "catalog.replace_blocked", True, False),
+    ],
+    ids=["first-use", "outside-it", "another-stop", "another-kind"],
+)
+def test_an_activation_a_held_file_stopped_offers_the_first_use_again(
+    tmp_path: Path, monkeypatch, kind, code, held, offered
+) -> None:
+    """The first use sent again admits the activation anew, so its stop names that command."""
+    monkeypatch.setenv("ALPHALATTICE_SHELL", "posix")
+    declared = SimpleNamespace(
+        objective="Positions, please.", target_date=date(2026, 8, 6), scope=None
+    )
+
+    open_once = iter([SimpleNamespace(declaration=declared, goal_id=UUID(int=2))])
+
+    class Goals(GoalApplication):
+        def first_use(self):
+            return next(open_once, None)  # it closes once it was read
+
+        def first_use_open(self, goal):
+            return True
+
+    goals = object.__new__(Goals)
+    goals.workspace = tmp_path
+    followed = [{"task_id": str(UUID(int=1))}] if held else []
+    goals.store = SimpleNamespace(first_use_attributed=lambda _goal: followed)
+    way = goals.held_file_way(
+        SimpleNamespace(task_id=UUID(int=1), task_kind=kind, failure_code=code)
+    )
+    assert list(way) == (["next_command"] if offered else [])
+    if offered:
+        assert way["next_command"].endswith(
+            "first-use prepare --sentence 'Positions, please.' --date 2026-08-06"
+        )

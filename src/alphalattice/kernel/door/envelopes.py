@@ -7,7 +7,7 @@ from typing import Any, Final, Literal
 OPERATIONS_PATH: Final = "/api/client/operations"
 CLI_OPERATION: Final = "CLI_INVOKE"
 SCHEMA_VERSION: Final = 1
-Outcome = Literal["OK", "INVALID_INPUT", "REFUSED", "PENDING", "NO_HOST"]
+Outcome = Literal["OK", "INVALID_INPUT", "REFUSED", "PENDING", "NO_HOST", "NO_ANSWER"]
 _NO_HOST_ENVELOPE = (None, "NO_HOST", "local_client.service_not_running")
 
 

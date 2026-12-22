@@ -1,8 +1,17 @@
 """The fault table's reading and its grade: each pair named, each case judged by its own facts."""
 
+import uuid
+
 import pytest
 
-from devtools.evaluation.fault_table import FAULTS, FaultTable, grade, load
+from devtools.evaluation.fault_table import (
+    FAULTS,
+    FaultTable,
+    Repeats,
+    grade,
+    its_own_study_followed,
+    load,
+)
 
 TEST_SOURCE = "src/devtools/evaluation/fault_table.py"
 REVIEW = "{task: evidence_install, operation: EVIDENCE_INSTALL, stops_at: review.offline}"
@@ -32,6 +41,7 @@ def ended(kind, lifecycle, resolution=None, code=None):
 
 PASSING = {
     "acted": {BUILD: "build_task", DAILY: "update_task scores"},
+    "started": [None, BUILD, DAILY],
     "refused": [{"code": "review.offline", "line": "review", "after": DAILY}],
     "published": {"first use": "POSITIONS", "day 1": "POSITIONS"},
     "tasks": [
@@ -53,6 +63,11 @@ FORMS = {
     "fault-never-acted": (
         {"acted": {BUILD: "build_task"}},
         {DAILY: ["fault_table.fault_not_met"]},
+        [],
+    ),
+    "host-back-by-no-printed-start": (
+        {"started": [None, BUILD]},
+        {DAILY: ["fault_table.host_not_started_as_printed"]},
         [],
     ),
     "printed-command-refused": (
@@ -119,6 +134,42 @@ def test_a_refusal_the_fault_table_still_owes_fails_once_repaired(met, timing, w
     assert grade(owed, "kill", {**PASSING, **met})["walk"] == walk
 
 
+@pytest.mark.proves("evaluation.a_fault_left_to_timing_reads_unproved_when_unmet")
+@pytest.mark.parametrize(
+    ("changed", "unproved", "cases"),
+    [
+        pytest.param({"acted": {DAILY: "update_task"}}, [BUILD], {DAILY: []}, id="unmet"),
+        pytest.param({}, [], {BUILD: [], DAILY: []}, id="met"),
+    ],
+)
+def test_a_fault_left_to_timing_reads_unproved_when_unmet(changed, unproved, cases):
+    """It is counted neither with the held cases nor with the red ones."""
+    table = _table("stage: build}", "stage: build, by_timing: true}")
+    graded = grade(table, "kill", {**PASSING, **changed})
+    assert (graded["unproved"], graded["cases"], graded["held"]) == (unproved, cases, True)
+
+
+_HELD = {"step": "training", "operation": "MODEL_TRAINING_INPUT_PREPARE", "task_id": None}
+_READ = {"step": "study", "operation": "STATUS", "task_id": "a"}
+_ENDED = {"step": "study_task", "operation": "STATUS", "task_id": "a", "outcome": "OK"}
+
+
+@pytest.mark.proves("evaluation.a_study_met_again_counts_only_once_followed_to_its_end")
+@pytest.mark.parametrize(
+    ("progress", "followed"),
+    [
+        pytest.param([_HELD, _READ, {"follow": {}}, _ENDED, _HELD], True, id="followed-and-asked"),
+        pytest.param([_HELD, _READ], False, id="read-alone"),
+        pytest.param([_HELD, _READ, _ENDED], False, id="never-asked-again"),
+        pytest.param([_READ, {**_ENDED, "task_id": "b"}, _HELD], False, id="another-study"),
+        pytest.param([_READ, {**_ENDED, "outcome": "PENDING"}, _HELD], False, id="still-running"),
+    ],
+)
+def test_a_study_met_again_counts_only_once_followed_to_its_end(progress, followed):
+    """The read that decides whose study it is comes before any wait."""
+    assert its_own_study_followed(progress) is followed
+
+
 def _table(old: str, new: str) -> FaultTable:
     assert old in TABLE
     return load(TABLE.replace(old, new))
@@ -141,3 +192,14 @@ def test_the_fault_table_names_every_pair_once(old, new, code):
     """A pair neither walked nor left out, or both, or outside the table is refused by name."""
     with pytest.raises(ValueError, match=f"fault_table.*{code}"):
         _table(old, new)
+
+
+@pytest.mark.proves("evaluation.a_fault_case_holds_only_when_its_road_ends_in_positions")
+@pytest.mark.parametrize(("stopped", "loops"), [(6, False), (1, True)], ids=["goes-on", "loops"])
+def test_a_command_printed_again_is_a_loop_only_while_no_other_task_is_named(stopped, loops):
+    """A first use whose Host dies at each of its Tasks is sent again after every one."""
+    repeats, met = Repeats(), []
+    for turn in range(6):
+        task = uuid.uuid5(uuid.NAMESPACE_OID, str(turn % stopped))
+        met += [repeats.loop(f"activity wait --task {task}"), repeats.loop("first-use prepare")]
+    assert any(met) is loops

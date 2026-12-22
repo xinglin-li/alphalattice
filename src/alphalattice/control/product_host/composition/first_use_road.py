@@ -254,13 +254,9 @@ def _unfinished(workspace: Path, goal: Goal, asked: GoalDeclaration | None) -> d
     """An open first use and its steps in order: its own sentence and date again, which resume
     it and show each question still unanswered, then a later date asked for, which its
     completed first use answers as its daily update."""
-    own, separate = goal.declaration, goal.declaration.scope == NEW_RESEARCH_SCOPE
+    own = goal.declaration
     named = str(own.target_date or "no named date")
-    steps = [
-        first_use_command(workspace, own.objective, named, new_research=separate)
-        if own.target_date
-        else join([*entry(workspace), "goal", "show", str(goal.goal_id)], shell())
-    ]
+    steps = [first_use_again(workspace, goal)]
     if asked and asked.target_date and own.target_date and asked.target_date > own.target_date:
         steps.append(first_use_command(workspace, asked.objective, str(asked.target_date)))
     return {
@@ -272,6 +268,14 @@ def _unfinished(workspace: Path, goal: Goal, asked: GoalDeclaration | None) -> d
         "next_commands": steps,
         "next_command_launch": FIRST_USE_LAUNCH,
     }
+
+
+def first_use_again(workspace: Path, goal: Goal) -> str:
+    """An open first use's own command, sent again to go on; its goal's read when undated."""
+    own, separate = goal.declaration, goal.declaration.scope == NEW_RESEARCH_SCOPE
+    if own.target_date is None:
+        return join([*entry(workspace), "goal", "show", str(goal.goal_id)], shell())
+    return first_use_command(workspace, own.objective, str(own.target_date), new_research=separate)
 
 
 def _road(selected: Path, workspace: Path, package: str, date: str | None) -> dict[str, Any]:

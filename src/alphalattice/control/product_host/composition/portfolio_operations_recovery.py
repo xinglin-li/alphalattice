@@ -551,11 +551,12 @@ class PortfolioOperationsRecovery(_PortfolioOperationsCore):
         *,
         preparation_plan_hash: str | None = None,
         preparation_grant_hash: str | None = None,
+        again: Mapping[str, object] | None = None,
     ) -> dict[str, Any]:
         """A run's answer by its Task as its status reads it, not the state it was admitted
         in: a stopped one with its stop's code, words and way on, an update resumed on its
         own move's checkpoint saying so. A refused admission names its code; a deferral refused
-        before its retry time, that time, read for `data_plan`.
+        before its retry time, that time, read for `data_plan`, and the run to send `again` then.
         """
         if sent.task_id is None:
             refused: dict[str, Any] = sent.answer()
@@ -566,6 +567,7 @@ class PortfolioOperationsRecovery(_PortfolioOperationsCore):
             ):
                 retry = self.data_update.retry_after(data_plan)
                 refused["retry_after_at"] = None if retry is None else retry.isoformat()
+                refused |= {"next_requests": {"run": again}} if again else {}
             if (
                 sent.refusal_detail == "workspace_preparation.retry_not_due"
                 and preparation_plan_hash
@@ -670,11 +672,9 @@ class PortfolioOperationsRecovery(_PortfolioOperationsCore):
         # refusal does at the door (OP4): a walk refused before it opens says why.
         way = way or dict(refusal_words(code) or {})
         way = self.review.next_install(way, task_id, code) if self.review else way
-        request = (
-            self._task_replan(self.workspace_session.task_control_registry.task(task_id))
-            if replan is None
-            else replan
-        )
+        task = self.workspace_session.task_control_registry.task(task_id)
+        way = {**way, **self.goals.held_file_way(task)}
+        request = self._task_replan(task) if replan is None else replan
         if request:
             offered = cast(dict[str, Any], way.get("next_requests") or {})
             continuation = (

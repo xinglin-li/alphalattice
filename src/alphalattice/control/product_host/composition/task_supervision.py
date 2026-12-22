@@ -49,6 +49,7 @@ from alphalattice.control.product_host.composition.application_session import (
 from alphalattice.control.product_host.composition.plain_refusals import refused
 from alphalattice.control.product_host.composition.task_recovery import (
     TaskAttentionFact,
+    asked_work,
     task_attention,
 )
 from alphalattice.control.task_control.contracts import TaskLifecycle, TaskRecord, WorkItemLifecycle
@@ -133,7 +134,6 @@ class TaskSupervisor:
         self._stop.clear()
         self._thread = Thread(target=self._run, name="guanyin-supervisor", daemon=True)
         self._thread.start()
-        self._arm()
 
     def stop(self) -> None:
         """Stop supervising and join the thread."""
@@ -145,19 +145,23 @@ class TaskSupervisor:
             thread.join(timeout=max(self.interval, 1.0) * 2)
 
     def _arm(self) -> None:
-        self._timer.arm(utc_now() + timedelta(seconds=max(self.interval, self._passes.left())))
+        self._timer.arm(utc_now() + timedelta(seconds=self.interval))
 
     def _run(self) -> None:
+        with self._passes:
+            self._arm()
         while not self._stop.is_set():
-            # The timer at the next pass, or `stop`; an hour with neither blocks again.
-            if not self._wake.wait(CEILING):
+            # The timer at the next pass, or `stop`; an hour with neither blocks again. A pass
+            # that failed, or whose next time could not be armed, waits its own pause instead.
+            owed = self._passes.owed
+            if not self._wake.wait(self._passes.left() if owed else CEILING) and not owed:
                 continue
             self._wake.clear()
             if self._stop.is_set():
                 return
-            with self._passes:  # a failed pass is tried again at the next
+            with self._passes:  # a pass and the arming of the next are one turn
                 self.operations.dispatcher.observe_while_awake(self.supervise_once)
-            self._arm()
+                self._arm()
 
     # ------------------------------------------------------------------ the rules' pass
 
@@ -319,7 +323,7 @@ class TaskSupervisor:
         completed: dict[tuple[str, str], TaskRecord] = {}
         for record in by_id.values():
             if record.lifecycle is TaskLifecycle.SUCCEEDED:
-                key = (record.task_kind, record.plan.plan_hash)
+                key = asked_work(record)
                 previous = completed.get(key)
                 if previous is None or (
                     admission_order.get(record.task_id, -1)
@@ -350,10 +354,9 @@ class TaskSupervisor:
                 successors=successors,
                 links=links,
                 incidents=incidents,
-                superseded_by=completed.get((record.task_kind, record.plan.plan_hash)),
+                superseded_by=completed.get(asked_work(record)),
                 superseded_is_later=(
-                    (candidate := completed.get((record.task_kind, record.plan.plan_hash)))
-                    is not None
+                    (candidate := completed.get(asked_work(record))) is not None
                     and record.task_id in admission_order
                     and candidate.task_id in admission_order
                     and admission_order[candidate.task_id] > admission_order[record.task_id]

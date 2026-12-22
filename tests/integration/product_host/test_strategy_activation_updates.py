@@ -91,15 +91,17 @@ def test_an_update_the_provider_defers_waits_with_it_and_resumes_once_due(
         assert registry.task(UUID(task)).lifecycle.value == "DEFERRED", seen
         assert (code, deferred["data"]["status"]) == (3, "DEFERRED"), seen
         assert retry is not None, seen
-        assert deferred["data"]["next_requests"]["resume"] == {
+        run = {
             "operation": "RESEARCH_UPDATE_RUN",
             "update_plan_hash": planned["data"]["update_plan_hash"],
         }
+        assert deferred["data"]["next_requests"]["resume"] == run
         asked, held = len(provider.calls), registry.task(UUID(task)).record_hash
         # A rerun before its time is refused with that time, and asks nothing of the provider.
         code, early = cli("research-update", "run", "--from", str(plan))
         assert (code, early["failure_code"]) == (2, "workspace_data_update.retry_not_due"), early
         assert early["data"]["retry_after_at"] == retry, early
+        assert early["next_requests"] == {"run": run}, early  # the same run, once that time comes
         assert len(provider.calls) == asked
         assert registry.task(UUID(task)).record_hash == held
         binds = DuckDbWorkspaceMaintenanceRegistry(

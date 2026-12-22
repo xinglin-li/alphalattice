@@ -1341,7 +1341,8 @@ def test_cli_reports_an_interrupted_response_body_without_retrying_work(
         serve=lambda _: 99,
     )
     body = json.loads(capsys.readouterr().out)
-    assert code == 4 and closed == [True]
+    # A late answer asks once whether the Host is still up, and sends the work no second time.
+    assert code == 4 and closed == [True] * (2 if fault.startswith("timeout") else 1)
     assert body["failure_code"] == "local_client.connection_lost_task_may_still_run"
     assert body["transport_reason"] == (
         "HTTP_WAIT_EXPIRED" if fault.startswith("timeout") else "CONNECTION_INTERRUPTED"
@@ -1381,7 +1382,7 @@ def test_cli_reports_an_interrupted_response_body_without_retrying_work(
     )
     assert keyless.next_action == "RECONNECT_AND_INSPECT_SAME_TASK"
     assert "private transport detail" not in json.dumps(body)
-    assert timeouts == [120.0]
+    assert timeouts == ([120.0, 1] if fault.startswith("timeout") else [120.0])  # the probe's
     assert read_only_live.session.task_control_registry.tasks() == tasks_before
     from alphalattice.evidence.alternative_evidence.publication.artifacts import (
         AlternativeEvidenceArtifactStore,

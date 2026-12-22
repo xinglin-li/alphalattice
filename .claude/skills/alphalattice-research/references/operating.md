@@ -118,6 +118,7 @@ The grammar is `alphalattice <object> <action>`, then any id and flags; `request
 | 2 | REFUSED | request refused or work blocked, cancelled or stopped: read `failure_code`, `fields`, `detail` and `next_requests`; take only an authorized continuation, else report the stop |
 | 3 | PENDING | follow the admitted Task or answer its decision; never resubmit queued or running work; use the answer's offered deferral resume after its retry time |
 | 4 | NO_HOST | Use an offered start and retry when nothing was submitted. Keep the launcher, workspace and `--data-root` in the offered retry prefix. If it offers a Task read, inspect that Task. Follow an explicitly offered keyed resend with the same key and unchanged answer file. If your role cannot use the route, give the lead the refusal. |
+| 5 | NO_ANSWER | the Host is running and its answer is late: start nothing; send the command `next_command` names, which reads or resumes the same work, or the keyed resend it offers |
 
 An accepted bundle submission exits 0; its `task_lifecycle` and offered Task read name the continuing review. Compact answers lead with `status`, `next_action` and `task_id`, repeated from the owner without removing its fields.
 

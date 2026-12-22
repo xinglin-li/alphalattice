@@ -13,10 +13,13 @@ import pytest
 
 from alphalattice.control.product_host.composition.pending_decisions import pending_decisions
 from alphalattice.control.product_host.composition.research_experiment_plan import ExperimentPlan
+from alphalattice.control.product_host.composition.task_kinds import DECISION_ADVANCEMENT_SCHEMA
 from alphalattice.control.product_host.composition.task_recovery import task_attention
 from alphalattice.control.product_host.storage.plan_previews import PreviewRegistry
 from alphalattice.control.task_control.contracts import (
+    ResearchGoal,
     ResearchPlan,
+    TaskInputEnvelope,
     TaskLifecycle,
     TaskRecord,
     TaskRecoveryLink,
@@ -591,6 +594,61 @@ def test_only_a_later_successful_exact_plan_supersedes_a_blocked_task(boundary: 
     assert answer["counts"] == ({} if clears else {"STOPPED_TASK": 1})
     assert bool(answer["decisions"]) is (not clears)
     assert source.model_dump(mode="json") == retained_source
+
+
+@pytest.mark.proves("product_host.a_later_update_ends_an_earlier_ones_stop")
+@pytest.mark.parametrize(
+    ("package", "target", "ended"),
+    [
+        ("held", "2026-08-07", True),
+        ("held", "2026-08-06", True),
+        ("held", "2026-08-05", False),
+        ("other", "2026-08-07", False),
+    ],
+    ids=["later-session", "same-session", "earlier-session", "another-strategy"],
+)
+def test_a_later_update_through_its_session_ends_a_stopped_daily(package, target, ended) -> None:
+    """The later update published the stopped one's session, so nothing is left to recover."""
+    _, goal, plan = task_contract()
+
+    def update(package: str, target: str, minutes: int) -> TaskRecord:
+        lifecycle = TaskLifecycle.SUCCEEDED if minutes else TaskLifecycle.BLOCKED
+        envelope = TaskInputEnvelope.create(
+            task_kind="portfolio_public_watermark_advancement",
+            input_schema_id=DECISION_ADVANCEMENT_SCHEMA,
+            payload={"plan": {"package_id": package, "target": target}},
+        )
+        own = ResearchGoal.create(
+            goal_kind=goal.goal_kind,
+            input_hash=envelope.input_hash,
+            deliverable_kind=goal.deliverable_kind,
+            summary=goal.summary,
+        )
+        return TaskRecord.from_identity(
+            task_id=uuid4(),
+            task_kind=envelope.task_kind,
+            input=envelope,
+            goal=own,
+            plan=ResearchPlan.create(
+                goal_hash=own.goal_hash,
+                workflow_definition_hash=plan.workflow_definition_hash,
+                verifier_catalog_hash=plan.verifier_catalog_hash,
+                work_items=plan.work_items,
+            ),
+            lifecycle=lifecycle,
+            active_work_item_id=None,
+            latest_execution_id=None,
+            admitted_at=NOW + timedelta(minutes=minutes),
+            started_at=None,
+            updated_at=NOW + timedelta(minutes=10),
+            failure_code=None if minutes else "feature.materialization_failed",
+            version=1,
+        )
+
+    stopped, later = update("held", "2026-08-06", 0), update(package, target, 1)
+    fact = task_attention(stopped, superseded_by=later)
+    assert fact.unresolved is (not ended)
+    assert fact.successor_task_id == (str(later.task_id) if ended else None)
 
 
 def test_a_rebuilt_ledger_task_holds_no_decision_and_keeps_its_stopped_record() -> None:

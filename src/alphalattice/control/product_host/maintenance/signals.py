@@ -205,7 +205,7 @@ class MaintenanceBackgroundHost:
             with self._loop, stage_digests(), source_role_acquisition():
                 # A cycle hashes each payload and observes each source once.
                 self.run_once()
-            if self._loop.failures and self.clock is not None:
+            if self._loop.owed and self.clock is not None:
                 try:
                     self._run_again(self.clock)
                 except Exception as error:
@@ -217,4 +217,4 @@ class MaintenanceBackgroundHost:
         armed, or its disarm, stands."""
         now = clock()
         if self.wake.seconds_until_due(now) == 0:
-            self.wake.set_next_due(now + timedelta(seconds=self._loop.left()))
+            self.wake.set_next_due(now + timedelta(seconds=self._loop.pause))

@@ -1,6 +1,7 @@
 """One failed turn of a long-lived loop is counted, logged once and tried again after a pause."""
 
 import logging
+from typing import Any, cast
 
 import pytest
 
@@ -13,8 +14,9 @@ TEST_SOURCE = "src/alphalattice/kernel/execution/loops.py"
 def test_a_failed_turn_is_counted_and_logged_once_and_waits_a_pause_that_doubles(
     monkeypatch,
 ) -> None:
-    """The pause doubles to ten minutes and one good turn ends it; a stop is no failure."""
-    now, pauses, logged = [0.0], [], []
+    """The pause doubles to ten minutes and one good turn ends it; a stop is no failure. What the
+    error says, a private path here, is named nowhere: its class and its owner's code are."""
+    now, pauses, logged = [0.0], list[float](), list[logging.LogRecord]()
     log, said = logging.getLogger(loops.__name__), logging.Handler()
     monkeypatch.setattr(said, "handle", logged.append)
     monkeypatch.setattr(log, "propagate", False)
@@ -23,18 +25,29 @@ def test_a_failed_turn_is_counted_and_logged_once_and_waits_a_pause_that_doubles
     for turn in range(7):
         assert any(row["loop"] == "qa-loop" for row in failing_loops()) is (turn >= 3)
         with loop:
-            raise OSError("no room")
+            error = OSError(2, "no room", "C:/private/book.csv")
+            cast(Any, error).failure_code = "storage.no_room"
+            raise error
         pauses.append(loop.left())
     assert pauses == [30, 60, 120, 240, 480, 600, 600]
-    assert {"loop": "qa-loop", "failures": 7, "cause": "OSError: no room"} in failing_loops()
-    assert len(logged) == 1  # one cause, one line
+    (row,) = (row for row in failing_loops() if row["loop"] == "qa-loop")
+    assert row == {
+        "loop": "qa-loop",
+        "failures": 7,
+        "failure_type": "FileNotFoundError",
+        "failure_code": "storage.no_room",
+    }
+    (line,) = (record.getMessage() for record in logged)  # one cause, one line
+    assert "FileNotFoundError storage.no_room at " + __name__ in line and "private" not in line
+    assert logged[0].exc_info is None
     now[0] += 600
     assert loop.left() == 0
     with loop:
         pass
-    assert (loop.failures, loop.cause, loop.left()) == (0, None, 0.0)
+    assert (loop.failures, loop.cause, loop.left(), loop.owed) == (0, None, 0.0, False)
     with loop:
         raise ExecutionStopped(CANCELLED)
+    assert loop.owed and loop.left() == 30  # its work is still to do
     ended = Loop("qa-ended", stopped=lambda: True)
     with ended:
         raise OSError("closed under it")

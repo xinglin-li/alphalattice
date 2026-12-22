@@ -2468,6 +2468,12 @@
       "layer": "unit",
       "seconds": 1
     },
+    "evaluation.a_fault_left_to_timing_reads_unproved_when_unmet": {
+      "description": "If a fault that timing kept from acting read as held or red, a lane would claim a proof it lacks or fail by chance.",
+      "owner": "devtools.evaluation",
+      "layer": "unit",
+      "seconds": 1
+    },
     "evaluation.a_fault_walk_grades_a_stop_by_its_bound_and_its_resume": {
       "description": "The fault walk passes a Host stop only inside a running stage, ended by its own stop within the bound, with the Task resumed by a second execution.",
       "owner": "devtools.evaluation",
@@ -2621,8 +2627,26 @@
       "layer": "unit",
       "seconds": 1
     },
+    "evaluation.a_start_is_credited_to_the_fault_that_ended_the_host": {
+      "description": "If a new day's start earned the case whose fault left the Host down, a lane would hold a recovery nobody made.",
+      "owner": "devtools.evaluation",
+      "layer": "unit",
+      "seconds": 1
+    },
     "evaluation.a_stopped_storage_scenario_names_its_step": {
       "description": "The storage scenario's reason is its first failed step with the product's code and words, and only a research workspace's first use says it is new research, so a refusal is read from the night's record.",
+      "owner": "devtools.evaluation",
+      "layer": "unit",
+      "seconds": 1
+    },
+    "evaluation.a_study_met_again_counts_only_once_followed_to_its_end": {
+      "description": "If a lookup of its own study earned the case, a first use that never waited for it nor asked again would read as held.",
+      "owner": "devtools.evaluation",
+      "layer": "unit",
+      "seconds": 1
+    },
+    "evaluation.a_walk_stops_only_the_host_it_observed": {
+      "description": "If a walk stopped its Host by number alone, a number reused by then would end a process that is not the walk's.",
       "owner": "devtools.evaluation",
       "layer": "unit",
       "seconds": 1
@@ -3455,6 +3479,12 @@
       "seconds": 5,
       "lower_layer": "The road is the client's requests against a scripted Host through the real goal store and command line; no unit owns a request sequence."
     },
+    "local_application.a_first_use_waits_for_its_own_study": {
+      "description": "If a build's training inputs were refused for a study it started itself, a first use would stop on its own running work.",
+      "owner": "alphalattice.interface.local_application",
+      "layer": "unit",
+      "seconds": 1
+    },
     "local_application.a_goal_is_found_by_its_declaration_hash": {
       "description": "A reopened goal is found by its declaration's typed binary hash with its opener and encoding version, never by JSON text.",
       "owner": "alphalattice.interface.local_application",
@@ -3467,12 +3497,26 @@
       "layer": "unit",
       "seconds": 1
     },
+    "local_application.a_late_answer_is_never_no_host": {
+      "description": "If an answer past the client's wait read as no Host while the Host works on, its reader would start a second Host or stop instead of reading the work.",
+      "owner": "alphalattice.interface.local_application",
+      "layer": "integration",
+      "seconds": 2,
+      "lower_layer": "The outcome joins the command line, the lost request and the Host probe; no unit owns all three."
+    },
     "local_application.a_lead_refusal_names_its_exact_recovery": {
       "description": "A summary of stdin input names its line with an unused --output, and a review folder already holding output names review continue on that folder.",
       "lower_layer": "The refusal is the CLI's own parse and folder check, read through main and its printed envelope, which no unit below forms.",
       "owner": "alphalattice.interface.local_application",
       "layer": "integration",
       "seconds": 2
+    },
+    "local_application.a_line_no_host_took_is_printed_again": {
+      "description": "If an answer with no Host only described the retry in words, a reader who sends printed commands would start the Host and then have nothing to send.",
+      "owner": "alphalattice.interface.local_application",
+      "layer": "integration",
+      "seconds": 2,
+      "lower_layer": "The printed line joins the shell's own arguments and input with the client's refusal; no unit owns both."
     },
     "local_application.a_published_reviews_next_action_keeps_its_words": {
       "description": "A published review that names its next action from the dated read carries that read's words with it, so the road's end says what to do now.",
@@ -5102,6 +5146,12 @@
       "seconds": 2,
       "lower_layer": "It reads an operating-system pipe another thread writes or closes, the launcher's real channel, which a pure unit cannot stand in for."
     },
+    "product_host.a_finished_task_names_the_workspaces_first_intent": {
+      "description": "A finished update or first-use Task names the workspace's first intent as its next step, and any other Task names none.",
+      "owner": "alphalattice.control.product_host",
+      "layer": "contract",
+      "seconds": 1
+    },
     "product_host.a_first_answer_waits_on_no_start_up_work_it_does_not_need": {
       "description": "If a cold Host loaded packages, or built or started owners, pools or threads, its first answer does not need before that answer, every start would make the agent's first request wait on later consumers' work.",
       "owner": "alphalattice.control.product_host",
@@ -5129,6 +5179,12 @@
       "layer": "integration",
       "seconds": 5,
       "lower_layer": "It opens a real floor in a goal's ledger and files a stance from another thread, which needs the goal store's files and its events together."
+    },
+    "product_host.a_held_file_leaves_an_activation_its_first_use": {
+      "description": "If an activation another program's open file stopped offered only its cancel, a first use would end one step before positions.",
+      "owner": "alphalattice.control.product_host",
+      "layer": "contract",
+      "seconds": 1
     },
     "product_host.a_host_owner_outlives_the_task_that_composed_it": {
       "description": "A Host owner a Task composed still serves requests after that Task ends, and a Task's own resource reached after it is refused naming the resource without its path.",
@@ -5164,6 +5220,13 @@
       "layer": "integration",
       "seconds": 1,
       "lower_layer": "The launcher's serving path composes the Host's session, which the unit layer cannot load."
+    },
+    "product_host.a_later_update_ends_an_earlier_ones_stop": {
+      "description": "If a stopped daily update stayed open after a later one published its session, its reader would be sent to recover work already done.",
+      "owner": "alphalattice.control.product_host",
+      "layer": "integration",
+      "seconds": 1,
+      "lower_layer": "The rule reads whole sealed Task records, which only the Task Control fixtures build."
     },
     "product_host.a_lead_drives_a_review_in_three_road_runs": {
       "description": "If the review road did not answer past checkpoints and name each checkpoint's owed steps, a lead sending only next requests would stall or read Tasks.",

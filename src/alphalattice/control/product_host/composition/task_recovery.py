@@ -619,7 +619,7 @@ def resolved_read(body: dict[str, object], fact: TaskAttentionFact | None) -> No
     """
     if fact is None or fact.resolution != "SUCCESSOR_SUCCEEDED":
         return
-    for key in ("failure_code", "network_access", "next_commands", "pack"):
+    for key in ("failure_code", "network_access", "next_command", "next_commands", "pack"):
         body.pop(key, None)
     successor = fact.successor_task_id
     # Only the fields each read already carries, so a typed read keeps its shape.
@@ -631,6 +631,25 @@ def resolved_read(body: dict[str, object], fact: TaskAttentionFact | None) -> No
     }
     body.update({key: value for key, value in owned.items() if key in body})
     body["next_requests"] = {"successor": {"operation": "STATUS", "task_id": successor}}
+
+
+def asked_work(task: TaskRecord) -> tuple[str, str]:
+    """What a Task was asked for, which a later Task of its kind may do in its place: a dated
+    update's strategy, whose later update publishes every session through its own; any other
+    kind's exact plan."""
+    if task.input.input_schema_id == DECISION_ADVANCEMENT_SCHEMA:
+        return task.task_kind, str(task.input.payload["plan"]["package_id"])
+    return task.task_kind, str(task.plan.plan_hash)
+
+
+def _does_its_work(task: TaskRecord, later: TaskRecord) -> bool:
+    """Whether a later Task did this one's work: the same ask, a dated update's through its
+    session at least."""
+    if asked_work(task) != asked_work(later):
+        return False
+    return task.input.input_schema_id != DECISION_ADVANCEMENT_SCHEMA or (
+        str(later.input.payload["plan"]["target"]) >= str(task.input.payload["plan"]["target"])
+    )
 
 
 def task_attention(
@@ -649,8 +668,9 @@ def task_attention(
     did (`_chain_end`). A pending, failed, unreadable or invalid child keeps the source stopped
     unless another exact-version child succeeded or a resolved incident gives independent evidence.
     A blocked request may also be superseded by a later successful admission with
-    its exact Task kind and ResearchPlan.plan_hash. A changed plan stays distinct;
-    it needs the owner's explicit recovery link. Successful unrelated Tasks are
+    its exact Task kind and ResearchPlan.plan_hash, and a dated update by a later one of its
+    strategy that published its session (`_does_its_work`). Any other changed plan stays
+    distinct; it needs the owner's explicit recovery link. Successful unrelated Tasks are
     never considered. Ledger-rebuilt Tasks cannot resume and hold no decision.
 
     A resolved incident is accepted only when it names this exact Task record hash
@@ -720,8 +740,7 @@ def task_attention(
         task.lifecycle is TaskLifecycle.BLOCKED
         and superseded_by is not None
         and superseded_by.task_id != task.task_id
-        and superseded_by.task_kind == task.task_kind
-        and superseded_by.plan.plan_hash == task.plan.plan_hash
+        and _does_its_work(task, superseded_by)
         and (
             superseded_is_later
             if superseded_is_later is not None
@@ -1325,7 +1344,7 @@ def way_on(
     requests = {**owned, **offered, **subject}
     if requests:
         body["next_requests"] = requests
-    for key in ("next_commands", "pack"):
+    for key in ("next_command", "next_commands", "pack"):
         if key in way:
             body[key] = way[key]
     if "detail" in body and body.get("lifecycle") == "CANCELLED":
@@ -1354,6 +1373,7 @@ __all__ = [
     "TaskAttentionFact",
     "TaskRecoveryView",
     "WorkerStop",
+    "asked_work",
     "build_task_recovery_view",
     "cancellation_pending",
     "stop_detail",

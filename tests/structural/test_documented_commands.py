@@ -505,7 +505,9 @@ def test_a_command_a_text_names_is_one_the_cli_has(
         )
         return 4
 
-    client = SimpleNamespace(CLIENT_COMMANDS={}, OFFLINE_COMMANDS={}, main=answer)
+    client = SimpleNamespace(
+        CLIENT_COMMANDS={}, OFFLINE_COMMANDS={}, main=answer, _same_line=lambda line, _: str(line)
+    )
     assert registry._walk(tmp_path, client) == []
     leak = True
     assert registry._walk(tmp_path, client) == [

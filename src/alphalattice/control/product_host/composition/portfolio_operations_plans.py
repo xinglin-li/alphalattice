@@ -335,15 +335,21 @@ class PortfolioOperationsPlans(_PortfolioOperationsCore):
                         body["next_requests"] = activation["next_requests"]
                 except (OSError, ValueError):
                     body.update(refused("strategy_activation.result_unreadable"))
-            elif projection.lifecycle is TaskLifecycle.BLOCKED and projection.latest_failure_code:
+            elif (
+                projection.lifecycle is TaskLifecycle.BLOCKED
+                and projection.latest_failure_code
+                and fact.resolution != "SUCCESSOR_SUCCEEDED"
+            ):
                 code = projection.latest_failure_code
-                body.update(refused(code))
+                body.update(refused(code) | self.goals.held_file_way(record))
                 if code == "storage.managed_capacity_exceeded":
                     body["next_requests"] = {
                         "cap": {"operation": "STORAGE_CAP_SHOW"},
                         "storage": {"operation": "STORAGE_READBACK"},
                         "cleanup": {"operation": "STORAGE_PLAN"},
                     }
+        if not body.get("next_requests"):
+            body.update(self._onward(record))
         return body
 
     def _preparation_readback(self, task_id: UUID | None) -> dict[str, Any]:

@@ -61,6 +61,7 @@ from alphalattice.interface.local_application.cli_contract import (
     ANSWER_LANGUAGE,
     BOUND_WORKSPACE,
     EXIT_CODES,
+    LINE_AGAIN,
     READ_VIEW,
     SESSION_LAUNCHES,
     SURFACE_USE,
@@ -72,7 +73,6 @@ from alphalattice.interface.local_application.cli_contract import (
     agent_session,
     agent_surface_manifest,
     answer_json,
-    client_failure,
     client_refusal,
     command_table,
     count_launch,
@@ -1055,7 +1055,8 @@ def _epilog() -> str:
     )
     closing = (
         "Every answer is one JSON envelope naming its context; exit by outcome: 0 OK, "
-        "1 INVALID_INPUT, 2 REFUSED, 3 PENDING, 4 NO_HOST. `alphalattice <object> --help` lists "
+        "1 INVALID_INPUT, 2 REFUSED, 3 PENDING, 4 NO_HOST, 5 NO_ANSWER. `alphalattice <object> "
+        "--help` lists "
         "its actions and what each does; `<object> <action> --help` its flags. --wait follows a "
         "run's Task; a command reads its one document by --file <path>, - for stdin."
     )
@@ -1779,6 +1780,7 @@ def _command_line(
     reading = READ_VIEW.set(("compact", (), summary_display))
     language = ANSWER_LANGUAGE.set(_line_context(arguments))
     surface_token = SURFACE_USE.set(())
+    line_token = LINE_AGAIN.set(lambda: None)
     try:
         parser = command_parser(_named(arguments))
         if _schema_line(arguments):  # its options past its own are its capability's
@@ -1798,6 +1800,7 @@ def _command_line(
             next(c for c in _commands_of(parser) if c.prog.endswith(" plugin run")).print_help()
             return 0
         args.command_line = tuple(arguments)
+        LINE_AGAIN.set(partial(_again, args, replay))
         source = _summary_source(parser, args)  # may settle the view a summary reads as
         READ_VIEW.set((args.view or "compact", source, summary_display))
         tags = tuple(f"option:{form}/{a.split('=')[0]}" for a in arguments if a.startswith("-"))
@@ -1885,6 +1888,7 @@ def _command_line(
     finally:
         READ_VIEW.reset(reading)
         SURFACE_USE.reset(surface_token)
+        LINE_AGAIN.reset(line_token)
         ANSWER_LANGUAGE.reset(language)
         SESSION_LAUNCHES.reset(launches)
 
@@ -2193,7 +2197,23 @@ def _retry_workspace(line: Sequence[str], workspace: Path, stdin: str | None) ->
                 corrected[index] = f"{option}={workspace}"
             else:
                 corrected[index + 1] = str(workspace)
-    argv = [*command_prefix(), *corrected]
+    return _same_line(corrected, stdin)
+
+
+def _again(args: argparse.Namespace, line: Sequence[str]) -> str | None:
+    """The caller's own line with the input it was given; None when that input is too long."""
+    if not reads_stdin(args):
+        return _same_line(line, None)
+    from alphalattice.interface.local_application import client  # lazy: read input
+
+    client._stdin()
+    stdin = client.consumed_stdin()
+    return None if stdin is None else _same_line(line, stdin)
+
+
+def _same_line(line: Sequence[str], stdin: str | None) -> str:
+    """One line of the caller's as its shell sends it, with its input attached."""
+    argv = [*command_prefix(), *line]
     quoting = shell()
     if stdin is not None:
         return with_stdin(argv, stdin, quoting)
@@ -2254,7 +2274,7 @@ def _refused(
                 failure_code=code,
                 detail=detail,
                 next_action=refusal.next_action,
-                next_commands=commands,
+                next_commands=recovery.pop("next_commands", commands),
                 **recovery,
                 **holder,
                 **(
@@ -2273,11 +2293,14 @@ def refuse_host_contact(
 ) -> int:
     """Use the CLI refusal wording with the workspace selected before thin dispatch."""
     language = ANSWER_LANGUAGE.set(_line_context(arguments))
+    # Its input, where it has one, was handed to the Host and is not held here.
+    again = LINE_AGAIN.set(lambda: None if "-" in arguments else _same_line(arguments, None))
     try:
         return _refused(
             host_contact_error(contact), time.perf_counter(), line=arguments, workspace=workspace
         )
     finally:
+        LINE_AGAIN.reset(again)
         ANSWER_LANGUAGE.reset(language)
 
 
@@ -2287,9 +2310,12 @@ def delivery_lost(arguments: list[str], error: DeliveryLost) -> int:
     try:
         started = time.perf_counter()
         code = str(error)
-        refusal, facts = client_failure(
+        refusal, facts = failure_with_hosts(
             code, {}, error.__cause__, error.timeout, False, error.workspace
         )
+        if refusal.outcome == "NO_ANSWER":  # each relayed line can go again: a read, or a value set
+            del facts["next_requests"]
+            facts["next_command"] = join([*command_prefix(), *arguments], shell(), native=True)
         print(
             answer_json(
                 envelope(

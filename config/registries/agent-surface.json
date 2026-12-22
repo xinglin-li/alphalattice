@@ -30547,7 +30547,8 @@
         "INVALID_INPUT",
         "REFUSED",
         "PENDING",
-        "NO_HOST"
+        "NO_HOST",
+        "NO_ANSWER"
       ]
     },
     "envelope:schema_version": {

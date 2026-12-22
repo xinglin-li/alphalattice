@@ -80,7 +80,7 @@ def test_a_stopped_task_resumes_only_through_its_confirmed_recovery(tmp_path: Pa
             assert sent.disposition == ("ADMITTED" if confirmed else "JOINED")
             if not confirmed:
                 assert sent.answer()["next_requests"]["recovery"]["operation"] == "TASK_RECOVERY"
-        if not after:
+        if not after and not release.is_set():
             assert recover(expected_task_hash="h") == ()  # refused while its scope is open
         release.set()
         dispatcher.drain_for_tests()  # a confirmed run waits for the attempt, then starts

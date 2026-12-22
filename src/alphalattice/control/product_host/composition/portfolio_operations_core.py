@@ -4,7 +4,7 @@ types, constants and helpers every responsibility reads."""
 from __future__ import annotations
 
 import threading
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterator, Mapping
 from contextlib import AbstractContextManager, nullcontext
 from dataclasses import dataclass, field, fields
 from datetime import date, datetime
@@ -523,7 +523,7 @@ class _PortfolioOperationsCore:
                 t.lifecycle.value == "SUCCEEDED" for t in self.preparation.tasks()
             ),
         )
-        self.dispatcher.on_idle = self._worker_idle
+        self.dispatcher.on_idle, self.dispatcher.timers = self._worker_idle, self.timers
         self._packages = {}
         if self.portfolio_factory is not None:
             assert self.review_factory is not None and self.installed_packages is not None
@@ -1185,6 +1185,10 @@ class _PortfolioOperationsCore:
         def _update_configured(self, package_id: str) -> bool: ...
 
         def _forward_intents(self) -> list[dict[str, object]]: ...
+
+        def _intents(self) -> Iterator[dict[str, object]]: ...
+
+        def _onward(self, task: TaskRecord) -> dict[str, object]: ...
 
         def status(
             self,

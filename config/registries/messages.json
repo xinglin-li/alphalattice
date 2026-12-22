@@ -543,6 +543,24 @@
         "zh-CN": "命令的等待期限已到，下一条请求尚未发送。请查看此前已启动的任务状态。"
       }
     },
+    "local_client.answer_late": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "The Host is running, but its answer did not come inside this command's wait. Whether the request took effect is not known yet. Send the command this answer names next; it reads or resumes the same work.",
+        "zh-CN": "Host 正在运行，但它的回答没有在本命令的等待时间内到达，请求是否已生效暂时未知。请发送本回答给出的下一条命令，它会读取或继续同一项工作。"
+      }
+    },
+    "local_client.host_silent": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "The Host did not answer inside this command's wait, and it answers nothing now. Once a Host serves this workspace again, send the command this answer names. It reads or joins the same work and starts none twice.",
+        "zh-CN": "Host 没有在本命令的等待时间内回答，现在也不回应任何请求。等 Host 重新为这个工作区提供服务后，请发送本回答给出的命令。它会读取或加入同一项工作，不会重复启动。"
+      }
+    },
     "local_client.request_deadline_ambiguous": {
       "owner": "alphalattice.interface.local_application",
       "kind": "MESSAGE",

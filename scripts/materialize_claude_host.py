@@ -528,6 +528,8 @@ _PROCEED = {
         "Follow an explicitly offered keyed resend with the same key and unchanged answer file. "
         "If your role cannot use the route, give the lead the refusal."
     ),
+    "NO_ANSWER": "the Host is running and its answer is late: start nothing; send the command "
+    "`next_command` names, which reads or resumes the same work, or the keyed resend it offers",
 }
 """What each outcome asks of an agent (docs/public-source/cli.md); its exit code is the CLI's."""
 

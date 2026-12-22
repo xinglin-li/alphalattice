@@ -163,7 +163,8 @@ def _data_update(
             WorkspaceDataUpdateCommand(operations.data_update, plan)
         )
         # Read the Task's current state after any admitted reopening.
-        answer = operations._run_answer(submitted, plan)
+        again = {"operation": request.operation, "update_plan_hash": request.update_plan_hash}
+        answer = operations._run_answer(submitted, plan, again=again)
         return {
             **answer,
             # A refused admission's words, a provider's wait among them.

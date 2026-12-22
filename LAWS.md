@@ -296,7 +296,7 @@ The registry declares `alphalattice [global options] <object> <action> [<id>] [-
 - *Source:* borrowed: Unix exit-status conventions.
 - *Adapted:* One envelope with a full saved answer and a bounded compact display.
 
-Exit 0 OK, 1 INVALID_INPUT, 2 REFUSED, 3 PENDING or 4 NO_HOST; `--output` saves the full answer and admission before waiting, while compact stdout shortens only typed references to uniquely resolvable twelve-character prefixes. Next requests retain the owner's order within a quarter of the display, `next_left` counts the rest, and `--list-next` pages them in the same envelope. The CLI expands each shortened reference to its whole value before sending, refusing ambiguity; the Host reads only whole values.
+Exit 0 OK, 1 INVALID_INPUT, 2 REFUSED, 3 PENDING, 4 NO_HOST or 5 NO_ANSWER; `--output` saves the full answer and admission before waiting, while compact stdout shortens only typed references to uniquely resolvable twelve-character prefixes. Next requests retain the owner's order within a quarter of the display, `next_left` counts the rest, and `--list-next` pages them in the same envelope. The CLI expands each shortened reference to its whole value before sending, refusing ambiguity; the Host reads only whole values.
 
 *Held by:*
 `test: tests/integration/local_application/test_cli_contract.py::test_every_answer_is_one_envelope_and_exits_by_its_outcome`,
