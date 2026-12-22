@@ -1349,6 +1349,7 @@ def _archive_table(connection: Any, name: str, rows: Sequence[tuple[object, ...]
         connection,
         f"portable_universe_schema:{name}",
         lambda: connection.sql(f"SELECT * FROM {name} LIMIT 0").to_arrow_table().schema,
+        by_name=".main." not in name,  # a temporary relation never answers a name with its database
     )
     values = [dict(zip(schema.names, row, strict=True)) for row in rows]
     return pa.Table.from_pylist(values, schema=schema)

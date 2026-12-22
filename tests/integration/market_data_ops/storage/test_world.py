@@ -512,6 +512,22 @@ def _universe_records_follow_their_rows(
             [manifest.manifest_id],
         ).fetchone() == (len(manifest.listings),)
     assert remaining == (0, 0, 0, 0)
+    shapes: list[str] = []
+
+    def shape_read(handle: WorkspaceConnection, statement: str, **kwargs: Any) -> Any:
+        if "LIMIT 0" in statement:
+            shapes.append(statement)
+        return handle.query(statement, **kwargs)
+
+    count = "SELECT count(*) FROM universe_manifest"
+    with store._connect() as earlier:
+        assert earlier.execute(count).fetchone() == (1,)
+        with monkeypatch.context() as again, store._connect() as later:
+            # neither writer's own views ask for the file's shape again
+            later.execute("CREATE TEMP VIEW its_own AS SELECT 1 AS x")
+            again.setattr(WorkspaceConnection, "sql", shape_read, raising=False)
+            assert later.execute(count).fetchone() == (1,)
+    assert shapes == []
     with store._connect() as connection:
         connection.begin()
         assert (
