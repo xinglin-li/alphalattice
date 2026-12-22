@@ -7,7 +7,18 @@ Latest released version: [0.2.15.2](#02152). Earlier measurements describe their
 
 **AlphaLattice 0.2.15.2 is for the person trying it for the first time. A first use you leave halfway is finished by your next session, and the report opens with what you need to know: did the portfolio pass, what to watch, who disagreed and how that was settled.**
 
-<!-- FILL after the newcomer runs: three first uses in a row on each host, each with its next day. Minutes, dollars, machine state. No number goes here that those runs did not give. -->
+### Measured on one Windows desktop
+
+| | 0.2.15.2, Claude Code with Haiku | 0.2.15.2, Codex with GPT-6 Luna | 0.2.15, Claude Code with Haiku | 0.2.15, Codex with GPT-6 Luna |
+| --- | --- | --- | --- | --- |
+| First use, to the committee's report | 32.0 min | 34.2 min | 28.6 min | 35.8 min |
+| Agent usage, first use | $1.80 | $0.29 | $1.62 | $0.34 |
+| The next-day Daily, to its reviewed positions | 14.6 min | 14.2 min | 12.3 min | 12.6 min |
+| Agent usage, next day | $0.55 | $0.06 | $0.50 | $0.07 |
+
+Before this release, a new user's first use and its next day ran three times in a row on each host, online, in a new folder, with no outside help. All six reached reviewed positions, and none had to be rescued. The table gives each host's third run, on 2026-12-22 for the trade date 2026-12-17, with most of the machine's other work paused; the two hosts' runs overlapped. The two runs before it shared the machine with software builds, and a first use took 51 to 59 minutes there, a next day 15 to 17. The first run of each host was a build a few fixes earlier.
+
+This release is about reaching the end, and it is not faster than 0.2.15. The next-day Daily took about two minutes longer here, on a different trade date. With Claude Code, that day gave the agent about a third more filing text to read (250 KB against 184 KB), and AlphaLattice's own update took 4.0 minutes against 3.7. With Codex, the update ran beside other work and took 4.5 minutes against 3.1. These are single runs. Every time stops when the reviewed result is there. The 0.2.15 notes gave Codex's first use as 40.9 minutes because they also counted its answer to a follow-up question. Agent usage covers the whole day, at each provider's list price.
 
 **The first days hold together.**
 - A first use you did not finish is found again. A new session in the same project goes back to that workspace, tells you what is left, and finishes it for its own date before any later one. Before, the agent could open a second, empty workspace and never reach your positions.
@@ -40,7 +51,7 @@ Latest released version: [0.2.15.2](#02152). Earlier measurements describe their
 **On PyPI,** the project page now shows its pictures, and its links open the release you are looking at.
 
 0.2.15.2 opens a 0.2.15.1, 0.2.15, 0.2.14 or 0.2.13 data root and research workspace in place; see [Upgrading](upgrading.md#upgrade-from-02151).
-<!-- CHECK before the cut: a 0.2.15.1 workspace upgraded in place runs its next Daily with no replan (the 15 successors of the model check). -->
+A finished 0.2.15 or 0.2.15.1 workspace opens in place, and its next daily update runs without replanning or retraining.
 
 ## 0.2.15.1
 
