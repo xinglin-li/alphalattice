@@ -30,6 +30,7 @@ from alphalattice.interface.local_application.cli_contract import (
     worded,
 )
 from alphalattice.interface.local_application.failure_codes import located_failure
+from alphalattice.interface.local_application.message_catalog import catalog_words
 from alphalattice.interface.local_application.portfolio_research import (
     validate_request_document,
 )
@@ -270,10 +271,9 @@ _STRATEGY_ACTIVATION_WORDS = {
         "A strategy runs forward from its book's last formation, decided from its first: run "
         "the book over its whole support ({subject}) and activate that run."
     ),
-    "strategy_activation.book_shorter_than_its_activation": (
-        "This book has fewer formations than its calibration reads before it sizes positions, "
-        "so it cannot run forward."
-    ),
+    "strategy_activation.book_shorter_than_its_activation": catalog_words()[
+        "strategy_activation.book_below_calibration"
+    ]["en"],
     "strategy_activation.schedule_unavailable": (
         "The installed market calendar plans no session after the book's last formation."
     ),
@@ -373,6 +373,32 @@ def _package_selection(
         }
         or {"strategies": {"operation": "RESEARCH_STRATEGY_CONTROLS"}},
     }
+
+
+def named_books(
+    answer: dict[str, object], installed: Collection[str], asked: str | None = None
+) -> dict[str, object]:
+    """An answer whose offers of a book's controls each name an installed package: the one
+    `asked` for, else each one, since controls without a package are refused once two are
+    installed, as a first use installs them."""
+    offered = answer.get("next_requests")
+    unnamed = {"operation": "CONTROLS"}
+    if not installed or not isinstance(offered, dict) or unnamed not in offered.values():
+        return answer
+    packages = [asked] if asked in installed else sorted(installed)
+    named: dict[str, object] = {}
+    for name, request in offered.items():
+        if request != unnamed:
+            named[name] = request
+            continue
+        named |= {
+            name if len(packages) == 1 else f"{name}:{package}": {
+                **unnamed,
+                "strategy_package_id": package,
+            }
+            for package in packages
+        }
+    return {**answer, "next_requests": named}
 
 
 def _updates(running: Sequence[str]) -> dict[str, Any]:
@@ -661,10 +687,14 @@ def explain(
             },
         }
     if base in _STRATEGY_ACTIVATION_WORDS:
+        words = _STRATEGY_ACTIVATION_WORDS[base]
+        if subject and base == "strategy_activation.book_shorter_than_its_activation":
+            # A stop kept from before the code carried its counts keeps the words above.
+            words = catalog_words()["strategy_activation.book_too_short"]["en"]
+        for part in subject.split(":", max(0, words.count("{subject}") - 1)):  # a slot a part
+            words = words.replace("{subject}", part.replace("..", " to ") or "its components", 1)
         return {
-            "detail": _STRATEGY_ACTIVATION_WORDS[base].format(
-                subject=subject.replace("..", " to ") or "its components"
-            ),
+            "detail": words,
             # Already running, its way on is the update, which continues it unnamed.
             "next_requests": {"update": {"operation": "RESEARCH_UPDATE_PLAN"}}
             if base == "strategy_activation.already_active"

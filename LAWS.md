@@ -300,7 +300,7 @@ Exit 0 OK, 1 INVALID_INPUT, 2 REFUSED, 3 PENDING or 4 NO_HOST; `--output` saves 
 
 *Held by:*
 `test: tests/integration/local_application/test_cli_contract.py::test_every_answer_is_one_envelope_and_exits_by_its_outcome`,
-`test: tests/integration/local_application/test_cli_contract.py::test_a_compact_answer_shows_references_short_and_they_can_be_sent_so`,
+`test: tests/unit/local_application/test_client.py::test_a_compact_answer_shows_references_short_and_they_can_be_sent_so`,
 `test: tests/integration/local_application/test_cli_contract.py::test_a_compact_answer_holds_its_next_requests_to_the_read`,
 `test: tests/integration/local_application/test_cli_contract.py::test_a_compact_answer_holds_its_next_requests_to_the_read`; `test: tests/integration/local_application/test_cli_contract.py::test_every_answer_is_one_envelope_and_exits_by_its_outcome`,
 `test: tests/integration/local_application/test_status_follow.py::test_an_interrupted_wait_keeps_the_admitted_task_in_its_output`.

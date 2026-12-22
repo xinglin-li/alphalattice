@@ -61835,6 +61835,7 @@
     "refusal:feature.catalog_outside_layer": {},
     "refusal:feature.catalog_restriction_outside_axis": {},
     "refusal:feature.manifest_revision_mismatch": {},
+    "refusal:feature.materialization_failed": {},
     "refusal:feature.membership_admission_required": {},
     "refusal:feature.membership_axis_unresolved": {},
     "refusal:feature.membership_sector_unresolved": {},

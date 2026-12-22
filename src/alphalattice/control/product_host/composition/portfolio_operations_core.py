@@ -483,6 +483,8 @@ class _PortfolioOperationsCore:
         init=False, default=None, repr=False, metadata={"owner": "review"}
     )
     _packages: dict[str, FrozenStrategyPackage] = field(init=False, repr=False)
+    _input_statuses: Any = field(init=False, default=None, repr=False)
+    """The input status the last readiness read kept (`_inputs_readiness`)."""
     _sweep: StudyVerificationSweep | None = field(
         init=False, default=None, repr=False, metadata={"owner": "sweep"}
     )
@@ -1233,7 +1235,19 @@ class _PortfolioOperationsCore:
 
         def _resume_offer(self, task_id: UUID) -> dict[str, object]: ...
 
-        def _stopped_way(self, task_id: UUID, code: str, lifecycle: str) -> dict[str, Any]: ...
+        def _stopped_way(
+            self,
+            task_id: UUID,
+            code: str,
+            lifecycle: str,
+            replan: dict[str, object] | None = None,
+        ) -> dict[str, Any]: ...
+
+        def _inputs_readiness(self) -> str | None: ...
+
+        def _inputs_way(self, answer: dict[str, Any]) -> dict[str, Any]: ...
+
+        def _settling(self) -> TaskRecord | None: ...
 
         @staticmethod
         def task_queue_authority_refusal(

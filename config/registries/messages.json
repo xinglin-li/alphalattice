@@ -2,6 +2,82 @@
   "schema": "alphalattice.message-catalog",
   "version": 1,
   "entries": {
+    "feature.build.stopped": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "Building the features stopped before it finished, as when its worker process ends early or runs out of memory. The market data and every stage verified before it are kept. The command this answer offers goes on from them.",
+        "zh-CN": "特征构建没有完成就停下了，例如工作进程提前结束或内存不足。市场数据和此前已验证的每个阶段都保留着。这个答复给出的命令会从那里继续。"
+      }
+    },
+    "research_update.inputs_first": {
+      "owner": "alphalattice.control.product_host",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "The workspace's data is not ready, so a new plan of this update would be refused. Update the data first, as this answer offers; then plan the update again.",
+        "zh-CN": "工作区的数据尚未就绪，因此现在重新规划这次更新会被拒绝。请先按这个答复给出的命令更新数据，再重新规划更新。"
+      }
+    },
+    "research_update.data_update_settles_inputs": {
+      "owner": "alphalattice.control.product_host",
+      "kind": "MESSAGE",
+      "arguments": ["subject"],
+      "words": {
+        "en": "A data update is running (Task {subject}). It brings this workspace's data up to date, and a new plan of the stopped update would be refused until it ends. Follow it with this answer's `status` command. Once it has ended, send `read_again`, which names the stopped update's own next step.",
+        "zh-CN": "一次数据更新正在运行（任务 {subject}）。它会把这个工作区的数据更新到最新；在它结束之前，重新规划这次停下的更新会被拒绝。请用这个答复中的 `status` 命令跟随它。它结束后，请发送 `read_again`，那里会给出这次停下的更新自己的下一步。"
+      }
+    },
+    "research_update.other_update_settles_inputs": {
+      "owner": "alphalattice.control.product_host",
+      "kind": "MESSAGE",
+      "arguments": ["subject"],
+      "words": {
+        "en": "Another strategy update is running (Task {subject}). It brings this workspace's data up to date first, and a new plan of the stopped update would be refused until it ends. Follow it with this answer's `status` command. Once it has ended, send `read_again`, which names the stopped update's own next step.",
+        "zh-CN": "另一次策略更新正在运行（任务 {subject}）。它会先把这个工作区的数据更新到最新；在它结束之前，重新规划这次停下的更新会被拒绝。请用这个答复中的 `status` 命令跟随它。它结束后，请发送 `read_again`，那里会给出这次停下的更新自己的下一步。"
+      }
+    },
+    "strategy_activation.book_below_calibration": {
+      "owner": "alphalattice.control.product_host",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "This book has fewer formations than its calibration reads before it sizes positions, so it cannot run forward.",
+        "zh-CN": "这个账本的形成日少于其校准在确定仓位规模前需要读取的数量，因此无法向前运行。"
+      }
+    },
+    "strategy_activation.book_too_short": {
+      "owner": "alphalattice.control.product_host",
+      "kind": "MESSAGE",
+      "arguments": [
+        "subject"
+      ],
+      "words": {
+        "en": "This book is too short to run forward: it holds {subject} of the {subject} sessions its calibration needs before it sizes positions.",
+        "zh-CN": "这个账本太短，无法向前运行：它有 {subject} 个交易日，而校准在确定仓位规模前需要 {subject} 个。"
+      }
+    },
+    "local_client.first_use_next_package": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [
+        "package"
+      ],
+      "words": {
+        "en": "The next command goes on with the installed package {package}.",
+        "zh-CN": "下一条命令改用已安装的策略包 {package} 继续。"
+      }
+    },
+    "local_client.first_use_no_package_left": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "No other installed package is left to go on with.",
+        "zh-CN": "没有其他已安装的策略包可以继续。"
+      }
+    },
     "workspace_preparation.resume_at": {
       "owner": "alphalattice.control.product_host.composition",
       "kind": "MESSAGE",

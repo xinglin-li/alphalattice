@@ -464,7 +464,8 @@ class StrategyActivation:
             source.manifest.selected_book is None
             and len(sessions) <= recipe.sizing_activation_formation
         ):
-            raise ValueError("strategy_activation.book_shorter_than_its_activation")
+            held = f"{len(sessions)}:{recipe.sizing_activation_formation + 1}"  # has:needs
+            raise ValueError(f"strategy_activation.book_shorter_than_its_activation:{held}")
         return _Book(task_id, package, recipe, source, execution, boundary)
 
     def standing(self, task_id: UUID | None, *, result_hash: str | None = None) -> ResultStanding:

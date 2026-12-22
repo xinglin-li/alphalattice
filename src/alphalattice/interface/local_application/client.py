@@ -1657,9 +1657,10 @@ _WITHHELD = json.dumps(
     }
 )
 _PROGRESS_ROOM = PRINTED_BYTES - _ANSWER_FLOOR_BYTES - len(_WITHHELD) - 1
-_FIRST_USE_DETAIL_ROOM = 15 * 1024
+_FIRST_USE_DETAIL_ROOM = 12 * 1024
 """First use's optional lines can spend this much of the existing room. The rest stays
-available for its request and road steps and the withholding count."""
+available for its request and road steps, the withholding count and an answer that holds its
+questions and its next command together."""
 BOUNDED_READ_BYTES = 12_000
 """What the compact and summary answers of `BOUNDED_READS` print at most: the parts their next
 command reads, their offered commands and the --section path of each part left to the full
@@ -1919,7 +1920,8 @@ def _first_use_frame(
 
 
 def _first_use_room(answer: dict[str, Any], asks: list[Any], budget: int) -> int:
-    """Spend the envelope's room only after holding the first-use relay display."""
+    """Spend the envelope's room only after holding the first-use relay display, on the next
+    command first."""
     room = budget - _size(short_references(answer))
     intact = _compact_frame({"first_use": {"ask_now": asks}}, ["first_use"])
     if _size(intact) <= room:
@@ -1930,9 +1932,10 @@ def _first_use_room(answer: dict[str, Any], asks: list[Any], budget: int) -> int
     used = _size(short_references(head))
     offer = _first_use_frame(asks, budget - used, answer.get("output_file"))
     available = budget - _size(offer)
-    for key, value in answer.items():
-        if key in head:
+    for key in dict.fromkeys(("next_command", *answer)):
+        if key in head or key not in answer:
             continue
+        value = answer[key]
         size = _size(key) + _size(short_references(value, key)) + 4
         if used + size <= available:
             head[key] = value
@@ -4608,6 +4611,8 @@ def _first_use_steps(client: LocalResearchClient, args: argparse.Namespace) -> d
                     _held_first_use_analyst(answer)
                     if (run := answer["next_requests"].get("run")) is not None:
                         answer["next_command"] = command(run, prefix=tuple(prefix))
+                stood = (answer[chain.name].get("strategy_package_id"), ended.get("activation"))
+                _past_a_short_book(answer, *stood, forwards, prefix, args)
                 if "next_command" in answer:
                     answer["next_command_launch"] = FIRST_USE_LAUNCH
                 return continue_at_cap(answer)
@@ -4615,6 +4620,7 @@ def _first_use_steps(client: LocalResearchClient, args: argparse.Namespace) -> d
             words = [*prefix, "strategy-book", "controls", "--package", str(package)]
             controls = join(words, shell())
             answer.update(next_action="READ_THE_STRATEGY_BOOK_CONTROLS", next_command=controls)
+            _past_a_short_book(answer, package, forward.get("activation"), forwards, prefix, args)
         elif package and note is None:  # the road, on the package whose book comes next
             taken = argparse.Namespace(**{**vars(args), "strategy_package_id": package})
             answer.update(next_action="RUN_THE_BOOK", next_command=_rerun(prefix, taken))
@@ -4626,6 +4632,36 @@ def _first_use_steps(client: LocalResearchClient, args: argparse.Namespace) -> d
     if "next_command" in answer:
         answer["next_command_launch"] = FIRST_USE_LAUNCH
     return continue_at_cap(answer)
+
+
+def _past_a_short_book(
+    answer: dict[str, Any],
+    package: object,
+    activation: dict[str, Any] | None,
+    forwards: list[dict[str, Any]],
+    prefix: tuple[str, ...],
+    args: argparse.Namespace,
+) -> None:
+    """Where `package`'s book is too short to run forward, say so in the first use's own answer,
+    with the first use of the next installed package whose book is not held, or that none is
+    left."""
+    held = (activation or {}).get("held") or {}
+    code = str(held.get("failure_code") or "").partition(":")[0]
+    if code != "strategy_activation.book_shorter_than_its_activation":
+        return
+    short = worded(held.get("detail"))
+    stopped = [i for i in forwards if (i.get("activation") or {}).get("held")]
+    past = {package, *(i.get("strategy_package_id") for i in stopped)}
+    others = (answer.get("first_use") or {}).get("other_packages") or []
+    listed = [i.get("strategy_package_id") for i in (*forwards, *others)]
+    onward = next((p for p in listed if p and p not in past), None)
+    if onward is None:
+        answer["detail"] = f"{short} {worded('local_client.first_use_no_package_left')}"
+        return
+    said = str(worded("local_client.first_use_next_package")).format(package=onward)
+    answer["detail"] = f"{short} {said}"
+    taken = argparse.Namespace(**{**vars(args), "strategy_package_id": onward})
+    answer.update(next_action="RUN_THE_BOOK", next_command=_rerun(prefix, taken))
 
 
 def _prepared(

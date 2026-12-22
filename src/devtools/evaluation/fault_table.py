@@ -21,6 +21,8 @@ FAULTS = (
     "late_answer",
     "rate_limited",
     "write_refused",
+    "book_too_short",
+    "no_other_package",
 )
 DAILY = "daily_update"
 ENDED_WELL = frozenset({"SUCCEEDED", "CANCELLED"})

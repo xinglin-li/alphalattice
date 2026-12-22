@@ -5684,7 +5684,6 @@ window.ALPHA_ZH = {
   "The its components component's training input is not the one its study read, or ends before the book's next formation: prepare and install the strategy again.": "其各组件的训练输入不是其研究读取的那一个，或在账本的下一个形成日之前就已结束：请重新准备并安装该策略。",
   "The training input the its components component's Alpha study read is no longer in this workspace: prepare and install the strategy again from current studies.": "其各组件的 Alpha 研究读取的训练输入已不在这个工作区：请用当前的研究重新准备并安装该策略。",
   "The workspace's configuration changed while the strategy was being activated: activate it again.": "激活策略期间工作区的配置发生了变化：请重新激活。",
-  "This book has fewer formations than its calibration reads before it sizes positions, so it cannot run forward.": "这个账本的形成日少于其校准在确定仓位规模前需要读取的数量，因此无法向前运行。",
   "This book has not completed: wait for its Task, review the book, then activate it.": "这个账本尚未完成：请等待其任务完成，复核账本，然后再激活。",
   "This book is not an installed research strategy's; only those books run forward.": "这个账本不属于已安装的研究策略；只有这类账本才能向前运行。",
   "This book ran under a strategy package that has changed since: run the book again and activate the new run.": "这个账本运行时所用的策略包此后已经改变：请重新运行账本，并激活新的运行。",

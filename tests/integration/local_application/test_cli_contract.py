@@ -2283,29 +2283,6 @@ def test_data_history_stops_have_installed_words_and_preserve_the_owners_way(
         cli_contract.ANSWER_LANGUAGE.reset(token)
 
 
-def test_a_compact_answer_shows_references_short_and_they_can_be_sent_so() -> None:
-    """A compact answer shows references short and they can be sent so."""
-
-    from alphalattice.interface.local_application.client import short_references
-
-    task = "927be8a3-305b-5237-9f9e-f765da4fa147"
-    note = f"run --task-id {task}; runtime/{task}/a.json, {task}.json"
-    bundle = f"D:/ws/bundles/cro-{task}-r1"
-    whole = {
-        "note": note,
-        "answer_file": f"{bundle}/answer.json",
-        "submit_arguments": ["bundle", "submit", "--dir", bundle],
-        "submit_command": f"alphalattice bundle submit --dir {bundle}",
-    }
-    shown = short_references(
-        {"data": {"task_id": task, "task_ids": [task], **whole}, "url": f"/?t={task}"}
-    )
-    assert shown == {
-        "data": {"task_id": task[:12], "task_ids": [task[:12]], **whole},
-        "url": f"/?t={task}",
-    }
-
-
 def test_the_global_options_are_read_anywhere_on_the_line(
     tmp_path: Path, monkeypatch: Any, capsys: Any, fake_host: Any
 ) -> None:

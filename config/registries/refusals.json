@@ -8386,6 +8386,10 @@
 "owner": "feature",
 "category": "FAILED_PRECONDITION"
 },
+"feature.materialization_failed": {
+"owner": "feature",
+"category": "FAILED_PRECONDITION"
+},
 "feature.membership_admission_required": {
 "owner": "feature",
 "category": "FAILED_PRECONDITION",

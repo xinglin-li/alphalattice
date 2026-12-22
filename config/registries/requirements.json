@@ -3399,6 +3399,12 @@
       "lower_layer": "The unit layer may not reference the Local Web application, whose module binds sockets, and the client's own exchange and the boundary must carry the same header.",
       "seconds": 1
     },
+    "local_application.a_compact_answers_short_references_can_be_sent_back": {
+      "description": "If a compact answer shortened a file path or a command beside its Task ids, the agent could not send back what it was shown.",
+      "owner": "alphalattice.interface.local_application",
+      "layer": "unit",
+      "seconds": 1
+    },
     "local_application.a_dated_report_answers_on_its_first_screen": {
       "description": "A dated delivery's page opens with the verdict, all holdings, what to watch, the disputes, the largest holdings and changes and the review's coverage, and says plainly which of them a date does not have.",
       "owner": "alphalattice.interface.local_application",
@@ -3435,6 +3441,13 @@
       "owner": "alphalattice.interface.local_application",
       "layer": "unit",
       "seconds": 1
+    },
+    "local_application.a_first_use_goes_on_past_a_book_too_short": {
+      "description": "A first use whose book is too short to run forward says so with the sessions it has and needs, and prints the next installed package's first use, or that none is left.",
+      "owner": "alphalattice.interface.local_application",
+      "layer": "integration",
+      "seconds": 5,
+      "lower_layer": "The road is the client's requests against a scripted Host through the real goal store and command line; no unit owns a request sequence."
     },
     "local_application.a_goal_is_found_by_its_declaration_hash": {
       "description": "A reopened goal is found by its declaration's typed binary hash with its opener and encoding version, never by JSON text.",
@@ -3506,6 +3519,12 @@
     },
     "local_application.a_summary_names_each_part_it_leaves_out": {
       "description": "A summary keeps the most parts whole within its bound, 12,000 bytes for the three large reads, what the next move reads and a readback's tables first, and names each part it leaves out.",
+      "owner": "alphalattice.interface.local_application",
+      "layer": "unit",
+      "seconds": 1
+    },
+    "local_application.a_tight_first_use_answer_keeps_its_next_command": {
+      "description": "If an answer short of room dropped its next command to print its questions, a first use would end with nothing to send.",
       "owner": "alphalattice.interface.local_application",
       "layer": "unit",
       "seconds": 1
@@ -5015,6 +5034,12 @@
       "seconds": 1,
       "lower_layer": "The generation is a product-host contract; a unit test may not import product-host storage, and the count is read through its own module's digest."
     },
+    "product_host.a_books_controls_name_an_installed_package": {
+      "description": "Every offer of a strategy book's controls names an installed package, since controls without one are refused once two are installed.",
+      "owner": "alphalattice.control.product_host",
+      "layer": "contract",
+      "seconds": 1
+    },
     "product_host.a_briefed_answer_is_held_until_its_carry_holds": {
       "description": "If a briefed preparation's brief were not a held part, a member's keyed answer would admit an analysis before the carry it counts on holds.",
       "owner": "alphalattice.control.product_host",
@@ -5323,6 +5348,12 @@
       "owner": "alphalattice.control.product_host",
       "layer": "integration",
       "seconds": 20
+    },
+    "product_host.a_stopped_update_offers_only_a_plan_its_inputs_admit": {
+      "description": "A stopped research update offers the data update while the workspace's inputs are not ready, read where its plan's refusal reads them, and its own plan once they are.",
+      "owner": "alphalattice.control.product_host",
+      "layer": "contract",
+      "seconds": 1
     },
     "product_host.a_trusted_call_requires_the_verified_entry": {
       "description": "The built-in pool refuses an unregistered callable, a missing registration or changed closure by name before starting a worker.",

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 from typing import Any
+from uuid import NAMESPACE_URL, uuid5
 
 import pytest
 
@@ -83,3 +84,36 @@ def test_a_published_review_carries_its_next_actions_words() -> None:
         "COMPLETE_THE_GOAL",
         "Complete the Session's open goal now.",
     )
+
+
+@pytest.mark.proves("local_application.a_compact_answers_short_references_can_be_sent_back")
+def test_a_compact_answer_shows_references_short_and_they_can_be_sent_so() -> None:
+    """A compact answer shows references short and they can be sent so."""
+    task = str(uuid5(NAMESPACE_URL, "a shown task"))
+    note = f"run --task-id {task}; runtime/{task}/a.json, {task}.json"
+    bundle = f"D:/ws/bundles/cro-{task}-r1"
+    whole = {
+        "note": note,
+        "answer_file": f"{bundle}/answer.json",
+        "submit_arguments": ["bundle", "submit", "--dir", bundle],
+        "submit_command": f"alphalattice bundle submit --dir {bundle}",
+    }
+    shown = client.short_references(
+        {"data": {"task_id": task, "task_ids": [task], **whole}, "url": f"/?t={task}"}
+    )
+    assert shown == {
+        "data": {"task_id": task[:12], "task_ids": [task[:12]], **whole},
+        "url": f"/?t={task}",
+    }
+
+
+@pytest.mark.proves("local_application.a_tight_first_use_answer_keeps_its_next_command")
+def test_a_tight_answer_keeps_its_questions_and_its_next_command() -> None:
+    """What the envelope holds beside them is left out first, however early it stands."""
+    asks = [{"relay": [["set"]], "prompt": "p" * 3_000}]
+    head = {"status": None, "next_action": "RUN_THE_BOOK", "detail": "d" * 500}
+    answer = {**head, "context": "c" * 200, "next_command": "first-use prepare " + "n" * 300}
+    room = client._first_use_room(answer, asks, 4_400)
+    assert answer["next_command"].startswith("first-use prepare ") and "context" not in answer
+    shown = client.compact_display({"first_use": {"ask_now": asks}}, budget=room)
+    assert shown["data"]["first_use"]["ask_now"] == asks

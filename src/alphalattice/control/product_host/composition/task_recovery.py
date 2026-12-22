@@ -30,7 +30,7 @@ from __future__ import annotations
 from collections import deque
 from collections.abc import Callable, Iterable, Mapping
 from datetime import datetime
-from typing import Any, Literal, cast
+from typing import Any, Final, Literal, cast
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, model_serializer, model_validator
@@ -57,6 +57,7 @@ from alphalattice.control.product_host.composition.plain_refusals import (
     explain,
     refused,
 )
+from alphalattice.control.product_host.composition.task_kinds import DECISION_ADVANCEMENT_SCHEMA
 from alphalattice.control.task_control.contracts import (
     PLAN_WORK_ITEM_LIMIT,
     StageFailureCause,
@@ -82,6 +83,7 @@ from alphalattice.interface.local_application.failure_codes import (
     FAILURE_DETAIL_WITHHELD,
     safe_failure_code,
 )
+from alphalattice.interface.local_application.message_catalog import catalog_words
 from alphalattice.interface.local_application.portfolio_research import (
     PortfolioResearchOperationRequest,
 )
@@ -491,6 +493,17 @@ _STOPPED = frozenset(
     {TaskLifecycle.BLOCKED, TaskLifecycle.RECOVERY_REQUIRED, TaskLifecycle.CANCELLED}
 )
 """The lifecycles `task_attention` reads as a stop, and a successor chain passes through."""
+
+
+UPDATE_INPUTS_FIRST: Final = catalog_words()["research_update.inputs_first"]["en"]
+"""Why a stopped update's plan is not offered while its inputs are not ready."""
+
+
+def settled_by(holder: TaskRecord) -> str:
+    """The same while a running update settles those inputs: that Task, and when to come back."""
+    kind = "other" if holder.input.input_schema_id == DECISION_ADVANCEMENT_SCHEMA else "data"
+    words = catalog_words()[f"research_update.{kind}_update_settles_inputs"]["en"]
+    return words.replace("{subject}", str(holder.task_id))
 
 
 def replan_offer(

@@ -34,6 +34,7 @@ from alphalattice.control.product_host.composition.evidence_review_bundles impor
     set_analyst_reads,
 )
 from alphalattice.control.product_host.composition.goals import GoalApplication
+from alphalattice.control.product_host.composition.plain_refusals import explain
 from alphalattice.control.product_host.composition.portfolio_research_operations import (
     PortfolioResearchOperations,
 )
@@ -63,6 +64,7 @@ from alphalattice.interface.local_application.cli_contract import (
     command,
     outcome_of,
 )
+from alphalattice.interface.local_application.failure_codes import public_failure
 from alphalattice.interface.local_application.portfolio_research import (
     LocalApplicationError,
     PortfolioResearchOperationRequest,
@@ -2723,6 +2725,7 @@ class _RoadHost(_FirstUseHost):
         self.road = True  # the Host starts the review road on the activated book
         self.asks_analysts = False  # the road stops at its own question on who reads
         self.active = False  # the book's activation ended after the call's wait
+        self.short: dict[str, Any] | None = None  # the activation of a book too short to run on
         self.packages = ["pkg"]
         self.first_use: str | None = None  # the package the installation names for a first use
         self.evidence_stops: list[dict[str, Any]] = []
@@ -2762,6 +2765,8 @@ class _RoadHost(_FirstUseHost):
             case "RUN":
                 assert document["spec"] == {"strategy_package_id": "pkg"}
                 answer = {**task, "task_id": "t-book"}
+            case "CONTROLS" if self.short is not None:
+                answer = {"activation": self.short}
             case "CONTROLS" if self.active:
                 answer = {"activation": {"status": "ACTIVE", "book_task_id": "t-book"}}
             case "CONTROLS":
@@ -3062,6 +3067,57 @@ def test_one_first_use_call_carries_the_road_to_the_reviews_preparation(
     # Without --dir, each case of the one call and of the opening's Analyst question.
     for case, row in _ROAD_CASES.items():
         _take_the_road(tmp_path / case, case, *row)
+
+
+_TOO_SHORT = public_failure(  # as the workspace's read keeps the owner's refusal
+    ValueError("strategy_activation.book_shorter_than_its_activation:1201:1764"), "refused"
+)
+_SHORT = {
+    "status": "INACTIVE",
+    "held": {"failure_code": _TOO_SHORT, "detail": explain(_TOO_SHORT)["detail"]},
+}
+
+
+@pytest.mark.proves("local_application.a_first_use_goes_on_past_a_book_too_short")
+@pytest.mark.parametrize(
+    ("installed", "kept", "onward"),
+    [
+        pytest.param(["pkg", "pkg-2"], [], "pkg-2", id="built-now-another-goes-on"),
+        pytest.param(["pkg"], [], None, id="built-now-none-other"),
+        pytest.param([], [_SHORT, None], "pkg-2", id="met-again-another-goes-on"),
+        pytest.param([], [_SHORT, _SHORT], None, id="met-again-none-left"),
+    ],
+)
+def test_a_first_use_whose_book_is_too_short_names_the_package_that_goes_on(
+    tmp_path: Path, installed: list[str], kept: list[dict[str, Any] | None], onward: str | None
+) -> None:
+    """Its own answer says the sessions the book has and needs, and prints the next package's
+    first use as the command line reads it, or says that none is left."""
+    host = _RoadHost(tmp_path / "workspace")
+    host.packages, host.short = installed, _SHORT
+    names = ("pkg", "pkg-2")
+    host.forwards = [
+        {"flow": "RUN_FORWARD", "strategy_package_id": name}
+        | ({"activation": held} if held else {"status": "NO_BOOK_YET"})
+        for name, held in zip(names, kept, strict=False)
+    ]
+    answer = _first_use(host, command="first-use")
+    language = cli_contract.ANSWER_LANGUAGE.set("zh")
+    try:
+        chinese = _first_use(host, command="first-use")["detail"]
+    finally:
+        cli_contract.ANSWER_LANGUAGE.reset(language)
+    assert "交易日" in chinese  # the filled sentence reads in the person's language
+    for detail in (answer["detail"], chinese):
+        assert {"1201", "1764"} <= set(re.findall(r"\d+", detail)), detail
+    if onward is None:
+        assert "No other installed package" in answer["detail"], answer
+        assert "first-use" not in answer.get("next_command", ""), answer
+        return
+    assert answer["next_action"] == "RUN_THE_BOOK" and onward in answer["detail"], answer
+    words = shlex.split(answer["next_command"])
+    sent = command_parser().parse_args(words[words.index("first-use") :])
+    assert sent.strategy_package_id == onward, words
 
 
 _PAST_ITS_BOOK = {"flow": "RUN_FORWARD", "strategy_package_id": "pkg", "status": "ACTIVE"}

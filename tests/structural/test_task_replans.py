@@ -16,6 +16,8 @@ from types import SimpleNamespace
 from typing import get_args, get_type_hints
 from uuid import UUID
 
+import pytest
+
 from alphalattice.control.product_host.composition.local_web_session import (
     HANDLED_OPERATION_ROUTES,
     OPERATION_ROUTES,
@@ -23,6 +25,7 @@ from alphalattice.control.product_host.composition.local_web_session import (
 from alphalattice.control.product_host.composition.portfolio_research_operations import (
     PortfolioResearchOperations,
 )
+from alphalattice.control.product_host.composition.task_kinds import DECISION_ADVANCEMENT_SCHEMA
 from alphalattice.control.task_control.contracts import TaskLifecycle, TaskReplan
 from alphalattice.interface.local_application.cli_contract import command_table
 from alphalattice.interface.local_application.portfolio_research import (
@@ -263,3 +266,122 @@ def test_a_new_composed_owner_reaches_recovery_without_a_second_owner_list() -> 
     filled = operations._task_replan(sentinel)
     assert filled == request and seen == [sentinel]
     PortfolioResearchRequestDocument.model_validate(filled)
+
+
+def _stopped_update(monkeypatch, readings, holders):
+    """A stopped dated update on a Host whose reads give each readiness and each holder of the
+    running place in turn: its operations, its Task, and what is left of both."""
+    from alphalattice.control.product_host.composition.decision_advancement import (
+        DecisionAdvancementApplication,
+    )
+    from alphalattice.control.product_host.maintenance import data_update
+
+    def read(*_named):
+        if (state := readings.pop(0)) is None:
+            raise ValueError("workspace_data_update.inputs_unread")
+        return SimpleNamespace(readiness_status=state)
+
+    def holder():
+        if (kind := holders.pop(0)) is None:
+            return None
+        schema = DECISION_ADVANCEMENT_SCHEMA if kind == "daily" else "data-update"
+        kinds = {
+            "daily": DecisionAdvancementApplication.task_kind,
+            "data": data_update.DATA_UPDATE_TASK_KIND,
+        }
+        return SimpleNamespace(
+            task_id=UUID(int=84),
+            task_kind=kinds.get(kind, kind),
+            input=SimpleNamespace(input_schema_id=schema),
+        )
+
+    monkeypatch.setattr(data_update, "installed_data_update_binding", lambda _workspace: None)
+    monkeypatch.setattr(data_update, "read_workspace_inputs", read)
+    request = {"operation": "RESEARCH_UPDATE_PLAN", "strategy_package_id": "synthetic"}
+    (declared,) = DecisionAdvancementApplication.replans
+
+    @dataclass
+    class OneOwner(PortfolioResearchOperations):
+        updates_owner: object = None
+
+    operations = object.__new__(OneOwner)
+    for item in fields(OneOwner):
+        setattr(operations, item.name, None)
+    operations.updates_owner = SimpleNamespace(
+        replans=(declared,), replan_request=lambda _task: request
+    )
+    registry = SimpleNamespace(running_place_holder=holder)
+    operations.workspace_session = SimpleNamespace(workspace=None, task_control_registry=registry)
+    task = SimpleNamespace(
+        task_kind=declared.task_kind,
+        lifecycle=TaskLifecycle.BLOCKED,
+        failure_code="feature.materialization_failed",
+        task_id=UUID(int=83),
+        record_hash=fixture_digest("a"),
+    )
+    return operations, task
+
+
+@pytest.mark.proves("product_host.a_stopped_update_offers_only_a_plan_its_inputs_admit")
+@pytest.mark.parametrize(
+    ("readiness", "holder", "offered", "said"),
+    [
+        ("FEATURE_BUILDING", None, ["DATA_UPDATE_PLAN"], "Update the data first"),
+        ("FEATURE_BUILDING", "study", ["DATA_UPDATE_PLAN"], "Update the data first"),
+        ("FEATURE_BUILDING", "data", ["STATUS", "TASK_RECOVERY"], "A data update is running"),
+        ("FEATURE_BUILDING", "daily", ["STATUS", "TASK_RECOVERY"], "Another strategy update"),
+        ("RESEARCH_READY", "data", ["RESEARCH_UPDATE_PLAN"], None),
+        (None, None, ["RESEARCH_UPDATE_PLAN"], None),
+    ],
+    ids=["free", "study-runs", "data-update-runs", "daily-runs", "ready", "inputs-unread"],
+)
+def test_a_stopped_update_offers_the_data_update_until_its_inputs_are_ready(
+    monkeypatch, readiness, holder, offered, said
+) -> None:
+    """The offer reads once the readiness the plan's refusal reads, and its words name the step
+    its command takes."""
+    readings, holders = [readiness], [holder]
+    operations, task = _stopped_update(monkeypatch, readings, holders)
+    offer = operations._task_replan(task)
+    held = offer.get("next_requests", {"replan": offer})
+    assert [request["operation"] for request in held.values()] == offered, offer
+    assert not readings and (said is None or offer["detail"].find(said) >= 0), offer
+    assert ("detail" in offer) is (said is not None), offer
+
+
+@pytest.mark.proves("product_host.a_stopped_update_offers_only_a_plan_its_inputs_admit")
+def test_a_stopped_update_is_reached_again_past_the_update_that_settles_its_inputs(
+    monkeypatch,
+) -> None:
+    """A reader who sends only what is printed follows the running update to its end, then comes
+    back to the stopped one's own plan; one that ends between two answers leaves no false step."""
+    readings, holders = ["FEATURE_BUILDING", "RESEARCH_READY"], ["data"]
+    operations, task = _stopped_update(monkeypatch, readings, holders)
+    first = operations._task_replan(task)["next_requests"]
+    assert first["status"] == {"operation": "STATUS", "task_id": str(UUID(int=84))}
+    assert first["read_again"] == {"operation": "TASK_RECOVERY", "task_id": str(task.task_id)}
+    assert operations._task_replan(task)["operation"] == "RESEARCH_UPDATE_PLAN"
+    assert not readings and not holders
+
+
+@pytest.mark.proves("product_host.a_books_controls_name_an_installed_package")
+def test_every_offer_of_a_books_controls_names_an_installed_package() -> None:
+    """Controls without a package are refused once two are installed, as a first use installs."""
+    from alphalattice.control.product_host.composition.plain_refusals import named_books
+    from alphalattice.control.product_host.data_preparation.application import research_next
+
+    manifest = SimpleNamespace(strategy_installation="NON_DEFAULT_RESEARCH")
+    study = {"research_controls:b": {"operation": "EXPERIMENT_CONTROLS"}}
+    prepared = {"next_requests": {**research_next(manifest)[1], **study}}
+
+    def book(package):
+        return {"operation": "CONTROLS", "strategy_package_id": package}
+
+    each = {"strategy_book:first": book("first"), "strategy_book:second": book("second")}
+    installed = ("second", "first")
+    assert named_books(prepared, installed)["next_requests"] == {**each, **study}
+    asked = {"strategy_book": book("second"), **study}
+    assert named_books(prepared, installed, "second")["next_requests"] == asked
+    for unchanged in ({"next_requests": study}, {"status": "OK"}):
+        assert named_books(unchanged, installed) == unchanged
+    assert named_books(prepared, ()) == prepared
