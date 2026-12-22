@@ -1446,6 +1446,43 @@ def test_partial_sector_result_quarantines_missing_listing_and_activates_safe_su
         **admission_scope, allow_sector_preparation=True, qualification_hash="a" * 64
     )
 
+    # A later recheck leaves an answered candidate to the build that follows, and asks for none
+    # whose recorded Sector is still current.
+    members, candidate = coordinator.manifest, listings[-1]
+    recheck = request.with_changes(
+        membership_revision=members.revision_sha256,
+        candidate_recheck=FeatureCandidateRecheck(
+            parent_manifest_revision=fixture_digest("feature-parent"),
+            listing_ids=(candidate.listing_id,),
+        ),
+    )
+    coordinator.manifest = manifest
+    answer = {
+        **observations[-1],
+        "listing_id": candidate.listing_id,
+        "provider": manifest.profile.provider,
+        "provider_symbol": candidate.provider_symbol,
+    }
+    asked = []
+
+    def observe(candidates, *, observed_at):
+        asked.append([item.listing_id for item in candidates])
+        return {candidate.listing_id: answer}, {}, False
+
+    feature_foundation.observe_candidate_sectors = observe
+    assert coordinator._candidate_only_sector_recheck(recheck, observed_at=NOW) == (False, None)
+    assert asked == [[candidate.listing_id]]
+    assert feature_foundation.rechecked_sectors == ((answer,), ())
+    alone = replace(
+        manifest, manifest_id="candidate-alone", listings=(candidate,), revision_sha256="6" * 64
+    )
+    market_data.bootstrap(alone)
+    feature_state.activate_sector_revision(manifest=alone, observations=(answer,), observed_at=NOW)
+    asked.clear()
+    assert coordinator._candidate_only_sector_recheck(recheck, observed_at=NOW) == (False, None)
+    assert asked == []
+    assert feature_foundation.rechecked_sectors == ((), ())  # an earlier answer never outlives it
+
     # Once these names are U0 members, the same partial Sector evidence must
     # not derive a smaller active manifest that a later bind could journal.
     from alphalattice.foundation.market_data_ops.sources.membership import UniverseBootstrapRecord

@@ -1651,11 +1651,13 @@ class WorkspaceMaintenanceCoordinator:
         revision inside its refresh interval, only the candidates are fetched. When none of
         them has a Sector, they stay quarantined by the recoverable exclusion over the members'
         carried evidence, which keeps its observation time; the answer is (True, its refusal or
-        None). Every other case answers (False, None) and the full refresh runs as before: no
-        recheck, a stale or incomplete reference, a candidate outside the recheck, a provider
-        failure other than a missing Sector, a candidate that now has a Sector, or a reduction
-        that would not be the active membership.
+        None). Every other case answers (False, None) and the Feature build's refresh runs over
+        what the recheck was answered (``rechecked_sectors``): no recheck, a stale or incomplete
+        reference, a candidate outside the recheck or with a recorded Sector, a provider failure
+        other than a missing Sector, a candidate that now has a Sector, or a reduction that would
+        not be the active membership.
         """
+        self.feature_foundation.rechecked_sectors = ((), ())
         scope = request.candidate_recheck
         if scope is None or self.feature_input is None:
             return False, None
@@ -1671,10 +1673,19 @@ class WorkspaceMaintenanceCoordinator:
             or self.feature_state.sector_revision_refresh_due(active, observed_at=observed_at)
             or self._sector_reduced_manifest(working, tuple(sorted(member_ids))).revision_sha256
             != active.revision_sha256
+            or {item.listing_id for item in candidates}
+            & {
+                str(item["listing_id"])
+                for item in self.feature_state.reusable_current_sector_observations(
+                    working, observed_at=observed_at
+                )
+            }
         ):
             return False, None
         evidence = self.feature_state.bindable_sector_evidence(active)
-        observed = self.feature_foundation.observe_candidate_sectors(candidates)
+        observed = self.feature_foundation.observe_candidate_sectors(
+            candidates, observed_at=observed_at
+        )
         if evidence is None or observed is None:
             return False, None
         observations, failures, provider_wide = observed
@@ -1687,6 +1698,10 @@ class WorkspaceMaintenanceCoordinator:
                 for item in failures.values()
             )
         ):
+            self.feature_foundation.rechecked_sectors = (
+                tuple(observations.values()),
+                tuple(failures.values()),
+            )
             return False, None
         return True, self._apply_sector_partial_exclusion(
             request=request, observed_at=observed_at, carried=evidence.observations

@@ -76,6 +76,7 @@ class SectorRevisionMapActivationCoordinator:
             for item in sorted(observations, key=lambda value: str(value["listing_id"]))
         )
         safe_observations = tuple(item.model_dump(mode="python") for item in entries)
+        retrieved = {str(item["listing_id"]): item.get("retrieved_at") for item in observations}
         expected_revision = sector_revision_hash(
             manifest_revision=manifest.revision_sha256,
             observations=safe_observations,
@@ -93,7 +94,10 @@ class SectorRevisionMapActivationCoordinator:
         revision, changed, store_receipt, effective_session = self._mutation_gate.run(
             self._store.activate_sector_revision,
             manifest=manifest,
-            observations=safe_observations,
+            observations=tuple(
+                {**item, "retrieved_at": retrieved[item["listing_id"]]}
+                for item in safe_observations
+            ),
             observed_at=observed_at,
         )
         state = self._store.current_sector_state(manifest)

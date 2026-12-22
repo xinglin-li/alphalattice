@@ -1,0 +1,41 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "portfolio_strategy_lab.public_path",
+   "predecessor": "blake3:448b984c0878981fafcacf41f3f24c9f927647d8e18e4ee4687c82ea365446d3",
+   "successor": "blake3:a0d1e4385487dad2013d554fec0096edffd22fca3a02daecb80d7987b06c8895",
+   "change": "A daily update asks for a sector only when the saved one is old",
+   "reason": "The Sector refresh keeps each saved observation that is under 30 days old and asks the provider for the others; the Sectors, their revision and everything computed from them are unchanged"
+  },
+  {
+   "role": "product_host.conditional_decision_advancement",
+   "predecessor": "blake3:21bba6c3b345b22037e2527b1f43a84c4fe424b0245d222e50d5d9934ca237f4",
+   "successor": "blake3:25049da5922ac5f7185662c5a78d5142223fece070c9bf4430c9bb1a665974d0",
+   "change": "A daily update asks for a sector only when the saved one is old",
+   "reason": "The Sector refresh keeps each saved observation that is under 30 days old and asks the provider for the others; the Sectors, their revision and everything computed from them are unchanged"
+  },
+  {
+   "role": "product_host.research_feature_source_projection",
+   "predecessor": "blake3:d997fd01f49e5674309453720f67442a81cd995968484891d0fc994f9444d9db",
+   "successor": "blake3:cdcc45bf633366d9a1038daf7a3d5771504b217daa03e04e49ded13b0c44f305",
+   "change": "A daily update asks for a sector only when the saved one is old",
+   "reason": "The Sector refresh keeps each saved observation that is under 30 days old and asks the provider for the others; the Sectors, their revision and everything computed from them are unchanged"
+  },
+  {
+   "role": "product_host.strategy_scoring",
+   "predecessor": "blake3:0b119c4fd3596753b25ee8127644480af8eca81834feff90855f7cf6beed9a40",
+   "successor": "blake3:626e136e197568d0cd5925dfafca03d953e7a7bea3f08e2796668917060db638",
+   "change": "A daily update asks for a sector only when the saved one is old",
+   "reason": "The Sector refresh keeps each saved observation that is under 30 days old and asks the provider for the others; the Sectors, their revision and everything computed from them are unchanged"
+  },
+  {
+   "role": "product_host.workspace_preparation",
+   "predecessor": "blake3:2e9ed4773cf08bc85862a04e2bb8e02f7e71a2d2c3f3e69f0b9c4ee361f45a29",
+   "successor": "blake3:62b2de9dca11729858073193cc1eb42800f3e5ca87626aee98c88b3f36121000",
+   "change": "A daily update asks for a sector only when the saved one is old",
+   "reason": "The Sector refresh keeps each saved observation that is under 30 days old and asks the provider for the others; the Sectors, their revision and everything computed from them are unchanged"
+  }
+ ]
+}

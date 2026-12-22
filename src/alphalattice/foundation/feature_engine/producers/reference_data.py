@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import logging
 import os
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from concurrent.futures import wait
 from dataclasses import asdict, dataclass, field, replace
 from datetime import UTC, date, datetime, timedelta
@@ -334,7 +334,7 @@ class SectorTransportPolicy:
                     "data.rate_limited",
                     "data.provider_session_unstable",
                 ],
-                "same_turn_retry": False,
+                "same_turn_retry": ["data.rate_limited"],
             }
         )
 
@@ -344,8 +344,11 @@ def _classify_sector_results(
     results: Sequence[tuple[ManifestListing, SectorObservation | ProviderFetchError]],
     observations: dict[str, dict[str, object]],
     failures: dict[str, dict[str, object]],
+    *,
+    retrieved_at: datetime,
 ) -> None:
-    """File each fetched Sector as an observation or a failure; provider-wide errors file none."""
+    """File each fetched Sector as an observation, under the time it was asked for, or a failure;
+    provider-wide errors file none."""
     for listing, result in results:
         if isinstance(result, ProviderFetchError):
             if result.code not in {
@@ -381,6 +384,7 @@ def _classify_sector_results(
                     "symbol": listing.provider_symbol,
                 }
             ),
+            "retrieved_at": retrieved_at.astimezone(UTC).isoformat(),
         }
 
 
@@ -393,6 +397,12 @@ class SectorRefreshStager:
     into the workspace DuckDB by :meth:`commit`. It binds the provider, the manifest and what
     it stages, never the transport: a staging deferred under two workers resumes under one,
     each chunk recording the workers that fetched it (PA2, PA3).
+
+    ``recorded`` holds the observations that need not be asked for again, each under its own
+    ``retrieved_at``: those the workspace has (``reusable_current_sector_observations``) and
+    those a candidate recheck just fetched, whose refusals are ``refused``. A new staging begins
+    with them and asks the provider for the other listings alone; a resumed one keeps what it
+    holds.
     """
 
     manifest: UniverseManifest
@@ -402,6 +412,8 @@ class SectorRefreshStager:
     activation_coordinator: SectorRevisionMapActivationCoordinator
     retry_budget: int = 2
     transport_policy: SectorTransportPolicy = field(default_factory=SectorTransportPolicy)
+    recorded: Sequence[Mapping[str, object]] = ()
+    refused: Sequence[Mapping[str, object]] = ()
 
     @property
     def path(self) -> Path:
@@ -457,7 +469,9 @@ class SectorRefreshStager:
                     "workers": workers,
                 }
             )
-            _classify_sector_results(self.provider.name, results, observations, failures)
+            _classify_sector_results(
+                self.provider.name, results, observations, failures, retrieved_at=observed_at
+            )
             payload["observations"] = [observations[key] for key in sorted(observations)]
             payload["failures"] = [failures[key] for key in sorted(failures)]
             payload["cursor_listing_id"] = chunk[-1].listing_id
@@ -501,6 +515,10 @@ class SectorRefreshStager:
     ) -> SectorRefreshOutcome:
         """Import one validated staging artifact at the fan-in boundary."""
         payload, content_hash = self._load()
+        observations = tuple(
+            {**item, "retrieved_at": self._datetime(item.get("retrieved_at"))}
+            for item in payload["observations"]
+        )
         outcome = self._outcome(payload, content_hash)
         if outcome.status != "completed":
             if outcome.status == "blocked" and outcome.failure_code == (
@@ -514,7 +532,7 @@ class SectorRefreshStager:
                 mutation_gate.run(
                     store.stage_sector_observations,
                     manifest_revision=self.manifest.revision_sha256,
-                    observations=tuple(payload["observations"]),
+                    observations=observations,
                     observed_at=observed_at,
                 )
             failures = payload.get("failures", [])
@@ -562,7 +580,7 @@ class SectorRefreshStager:
             return outcome
         revision, changed, receipt = self.activation_coordinator.activate(
             manifest=self.manifest,
-            observations=tuple(payload["observations"]),
+            observations=observations,
             observed_at=observed_at,
         )
         # The admitted revision and receipt now own the evidence. The resumable
@@ -592,8 +610,11 @@ class SectorRefreshStager:
             "observed_workers": self.transport_policy.max_workers,
             "next_workers": None,
             "chunks": [],
-            "observations": [],
-            "failures": [],
+            "observations": [
+                {**item, "retrieved_at": self._datetime(item["retrieved_at"]).isoformat()}
+                for item in self.recorded
+            ],
+            "failures": [dict(item) for item in self.refused],
         }
         return payload, self._write(payload)
 
@@ -669,7 +690,7 @@ class SectorRefreshStager:
         return content_hash
 
     def observe(
-        self, listings: Sequence[ManifestListing]
+        self, listings: Sequence[ManifestListing], *, observed_at: datetime
     ) -> tuple[dict[str, dict[str, object]], dict[str, dict[str, object]], bool]:
         """The current Sector of ``listings`` alone, by the refresh's rules; nothing is staged.
 
@@ -684,7 +705,9 @@ class SectorRefreshStager:
                 listings[offset : offset + self.transport_policy.chunk_size],
                 workers=self.transport_policy.max_workers,
             )
-            _classify_sector_results(self.provider.name, results, observations, failures)
+            _classify_sector_results(
+                self.provider.name, results, observations, failures, retrieved_at=observed_at
+            )
             provider_wide = provider_wide or any(
                 isinstance(error, ProviderFetchError)
                 and error.code in {"data.rate_limited", "data.provider_session_unstable"}
@@ -694,13 +717,16 @@ class SectorRefreshStager:
 
     def _fetch_chunk(self, chunk, *, workers: int):
         workers = worker_width(workers)
+        limits: list[ProviderFetchError] = []
         if workers == 1:
-            return [(listing, self._fetch_one(listing.provider_symbol)) for listing in chunk]
+            return [
+                (listing, self._fetch_one(listing.provider_symbol, limits)) for listing in chunk
+            ]
         by_future = {}
         pool = execution_port().held_threads("sector-fetch", workers=workers)
         try:
             for listing in chunk:
-                by_future[pool.submit(self._fetch_one, listing.provider_symbol)] = listing
+                by_future[pool.submit(self._fetch_one, listing.provider_symbol, limits)] = listing
             completed = {
                 listing.listing_id: (listing, future.result())
                 for future, listing in by_future.items()
@@ -709,18 +735,21 @@ class SectorRefreshStager:
             wait(by_future)
         return [completed[listing.listing_id] for listing in chunk]
 
-    def _fetch_one(self, provider_symbol: str):
+    def _fetch_one(self, provider_symbol: str, limits: list[ProviderFetchError]):
+        """One listing's answer. A rate limit that outlasts its retries joins ``limits``, and the
+        chunk's listings not yet asked then answer it without a request."""
         last_error: ProviderFetchError | None = None
-        for _attempt in range(self.retry_budget):
+        for attempt in range(1, self.retry_budget + 1):
+            if limits:
+                return limits[0]
             try:
                 return self.provider.fetch_current_sector(provider_symbol=provider_symbol)
             except ProviderFetchError as exc:
-                last_error = exc
-                if not exc.retryable or exc.code in {
-                    "data.rate_limited",
-                    "data.provider_session_unstable",
-                }:
+                last_error = exc.backed_off(attempt, self.retry_budget)
+                if not exc.retryable or exc.code == "data.provider_session_unstable":
                     break
+        if last_error is not None and last_error.code == "data.rate_limited":
+            limits.append(last_error)
         return last_error or ProviderFetchError(
             "sector.fetch_failed", "sector fetch produced no result", retryable=False
         )

@@ -2997,7 +2997,7 @@ class FeatureStateRepository(WorkspaceRepository):
                 str(item["sector_key"]) if item.get("sector_key") else None,
                 str(item["payload_hash"]),
                 str(item["evidence_hash"]),
-                _utc_naive(observed_at),
+                _utc_naive(_retrieved_at(item, observed_at)),
             )
             for item in observations
         )
@@ -3057,19 +3057,20 @@ class FeatureStateRepository(WorkspaceRepository):
             connection.close()
 
     def staged_sector_observations(self, manifest_revision: str) -> list[dict[str, object]]:
-        """Return staged sector observations ordered by listing identifier."""
+        """Return staged sector observations by listing identifier, each with its own time."""
         connection = self._connect(read_only=True)
         try:
             result = connection.execute(
                 """
                 SELECT listing_id, provider, provider_symbol, sector_name, sector_key,
-                       payload_hash, evidence_hash
+                       payload_hash, evidence_hash, retrieved_at
                 FROM sector_reference_staging WHERE manifest_revision = ? ORDER BY listing_id
                 """,
                 [manifest_revision],
             )
             names = [column[0] for column in result.description]
-            return [dict(zip(names, row, strict=True)) for row in result.fetchall()]
+            rows = [dict(zip(names, row, strict=True)) for row in result.fetchall()]
+            return [{**row, "retrieved_at": _utc_aware(row["retrieved_at"])} for row in rows]
         finally:
             connection.close()
 
@@ -3080,11 +3081,13 @@ class FeatureStateRepository(WorkspaceRepository):
         observed_at: datetime,
         every_days: int = 30,
     ) -> list[dict[str, object]]:
-        """Return fresh, identity-matched observations for a partial revision.
+        """Return the recorded observations a refresh takes as they are, each with its own time.
 
-        This is a migration/onboarding optimization, not an activation path.
-        Callers may stage the returned evidence and fetch only missing members;
-        :meth:`activate_sector_revision` still requires the complete manifest.
+        A listing absent from the answer is one a refresh asks the provider for: it has no
+        recorded observation, its observation is ``every_days`` old or older, or its provider
+        symbol changed. A refused or missing answer is never recorded, so its listing stays in
+        the case it was asked under. :meth:`activate_sector_revision` still requires the
+        complete manifest.
         """
         if every_days < 1:
             raise ValueError("sector reuse interval must be positive")
@@ -3109,10 +3112,10 @@ class FeatureStateRepository(WorkspaceRepository):
             connection.close()
         cutoff = _utc_naive(observed_at) - timedelta(days=every_days)
         return [
-            {key: value for key, value in row.items() if key != "retrieved_at"}
+            {**row, "retrieved_at": _utc_aware(row["retrieved_at"])}
             for row in rows
             if expected.get(str(row["listing_id"])) == str(row["provider_symbol"])
-            and row["retrieved_at"] >= cutoff
+            and row["retrieved_at"] > cutoff
         ]
 
     def clear_sector_staging(self, manifest_revision: str) -> None:
@@ -3151,6 +3154,9 @@ class FeatureStateRepository(WorkspaceRepository):
         observed_at: datetime,
     ) -> tuple[str, bool, str, date | None]:
         """Atomically publish a complete Yahoo-current-sector revision only.
+
+        An observation that carries its own ``retrieved_at`` keeps it; the others were
+        retrieved at ``observed_at``.
 
         A listing whose Sector changed is recorded as a reclassification in force from the
         session its update observed it, never on a session the active Panel published;
@@ -3191,6 +3197,10 @@ class FeatureStateRepository(WorkspaceRepository):
             }
         )
         observed = _utc_naive(observed_at)
+        retrieved = {
+            str(item["listing_id"]): _utc_naive(_retrieved_at(item, observed_at))
+            for item in observations
+        }
         connection = self._connect()
         changed = False
         try:
@@ -3245,7 +3255,7 @@ class FeatureStateRepository(WorkspaceRepository):
                         item["payload_hash"],
                         item["evidence_hash"],
                         revision,
-                        observed,
+                        retrieved[item["listing_id"]],
                     )
                     for item in safe_records
                 ]
@@ -3718,35 +3728,22 @@ class FeatureStateRepository(WorkspaceRepository):
     def sector_revision_refresh_due(
         self, manifest: UniverseManifest, *, observed_at: datetime, every_days: int = 30
     ) -> bool:
-        """Return whether the active Yahoo-current-sector revision needs a full check.
+        """Return whether the provider owes some listing of the manifest a current Sector.
 
-        A receipt is evidence of a complete revision, never a guarantee that
-        current Yahoo metadata has not changed.  This method deliberately uses
-        only a bounded freshness clock; it does not infer stability from raw
-        market-bar activity.
+        Each listing's own recorded observation decides it
+        (:meth:`reusable_current_sector_observations`), never a receipt of this manifest: a
+        changed universe asks for the listings that changed.
         """
-        if every_days < 1:
-            raise ValueError("sector refresh interval must be positive")
-        current = self.current_sector_revision(manifest)
-        if current is None:
-            return True
-        connection = self._connect(read_only=True)
-        try:
-            row = storage.first(
-                connection.execute(
-                    """
-                SELECT observed_at FROM sector_reference_receipt
-                WHERE manifest_revision = ? AND sector_revision = ? AND status = 'COMPLETED'
-                ORDER BY observed_at DESC LIMIT 1
-                """,
-                    [manifest.revision_sha256, current[0]],
-                )
-            )
-        finally:
-            connection.close()
-        if row is None:
-            return True
-        return _utc_naive(observed_at) - row[0] >= timedelta(days=every_days)
+        recorded = self.reusable_current_sector_observations(
+            manifest, observed_at=observed_at, every_days=every_days
+        )
+        return len(recorded) < len(manifest.listings)
+
+
+def _retrieved_at(observation: Mapping[str, object], observed_at: datetime) -> datetime:
+    """When a Sector observation was retrieved: its own time, else the caller's now."""
+    own = observation.get("retrieved_at")
+    return own if isinstance(own, datetime) else observed_at
 
 
 def _supersede_unbound_snapshots(
