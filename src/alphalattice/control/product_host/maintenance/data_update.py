@@ -813,18 +813,17 @@ class WorkspaceDataUpdateApplication:
             is not None
         )
 
-    def _candidate_sector_check_due(self, plan: WorkspaceDataUpdatePlan) -> bool:
-        """A captured Feature retry reads its parent's complete Sector reference."""
+    def _candidate_sector_needs_provider(self, plan: WorkspaceDataUpdatePlan) -> bool:
+        """A captured Feature retry needs the provider for unanswered parent listings."""
         scope = plan.request.candidate_recheck
         if scope is None:
             return False
         market = MarketDataRepository(self.session.workspace)
         parent = market.load_universe_manifest_revision(scope.parent_manifest_revision)
-        return bool(
-            FeatureStateRepository(market.database, market_data=market).sector_revision_refresh_due(
-                parent, observed_at=plan.request.request_clock
-            )
-        )
+        recorded = FeatureStateRepository(
+            market.database, market_data=market
+        ).reusable_current_sector_observations(parent, observed_at=plan.request.request_clock)
+        return len(recorded) < len(parent.listings)
 
     def network_work(self, plan: WorkspaceDataUpdatePlan) -> dict[str, str]:
         """Name the planned provider work, apart from local Feature/Panel completion."""
@@ -848,7 +847,7 @@ class WorkspaceDataUpdateApplication:
             plan
         ):
             work["CANDIDATES"] = NETWORK_WORK_WORDS["CANDIDATES"].format(session=target.isoformat())
-        if self._candidate_sector_check_due(plan):
+        if self._candidate_sector_needs_provider(plan):
             work["SECTOR"] = NETWORK_WORK_WORDS["SECTOR"].format(session=target.isoformat())
         if plan.request.full_history_listing_ids or (
             plan.change is not None and plan.change.additions

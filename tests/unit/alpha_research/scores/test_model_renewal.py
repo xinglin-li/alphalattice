@@ -100,6 +100,7 @@ A, B = ("a", TRAINING), ("b", TRAINING)
         ([[("a", "stopped")], [A]], 0, 1),
         ([[("a", "refused")], [A]], 0, 0),
         ([[A, B]], 0, 0),
+        ([], 0, 2),
         ([], 1, 2),
         ([[A]], 2, 1),
         ([[("c", OTHER_TRAINING)]], 2, 2),
@@ -116,6 +117,7 @@ A, B = ("a", TRAINING), ("b", TRAINING)
         "cut-then-published",
         "refused-then-published",
         "full",
+        "renewal-without-attempts",
         "old-number-none-published",
         "old-numbers-one-published",
         "old-numbers-of-another-training",
@@ -133,6 +135,15 @@ def test_an_attempt_is_spent_only_by_a_published_or_a_refused_fit(tmp_path, runs
             record.unlink()
         for number in range(1, numbered + 1):
             store._atomic_write(folder / f"{number}.json", f"{number}\n".encode())
+    if not runs:
+        recovered = model_renewal.AlphaRefitBudget(2, store=store, admission_hash=ADMISSION)
+        refusal = None
+        try:
+            recovered.require(room)
+        except model_renewal.AlphaLifecycleError as error:
+            refusal = str(error)
+        assert refusal is None, refusal
+        return
     _run(store).require(room)
     with pytest.raises(ValueError, match="refit_budget_insufficient"):
         _run(store).require(room + 1)

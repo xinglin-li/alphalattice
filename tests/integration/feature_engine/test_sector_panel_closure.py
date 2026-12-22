@@ -263,6 +263,22 @@ def _check_a_build_asks_only_for_missing_sectors(tmp_path, monkeypatch) -> None:
         record(4, NOW + timedelta(days=1))
         assert held.feature_state.current_sector_state(everyone) is None
         assert build(NOW + timedelta(days=2)) == ([], None)
+        before = held.feature_state.current_sector_state(everyone)
+        staged_at = NOW + timedelta(days=3)
+        rows = held.feature_state.reusable_current_sector_observations(
+            everyone, observed_at=staged_at
+        )
+        held.feature_state.stage_sector_observations(
+            manifest_revision=fixture_digest("answered apart from the active membership"),
+            observations=(dict(rows[0], retrieved_at=staged_at),),
+            observed_at=staged_at,
+        )
+        assert held.feature_state.sector_revision_refresh_due(everyone, observed_at=staged_at)
+        assert build(staged_at) == ([], None)
+        activated = held.feature_state.current_sector_state(everyone)
+        assert activated.sector_revision == before.sector_revision
+        assert activated.sector_observed_at == staged_at
+        assert not held.feature_state.sector_revision_refresh_due(everyone, observed_at=staged_at)
         # Later a recheck asks for the fourth and fifth: one has a Sector, the other none.
         later = NOW + timedelta(days=100)
         record(3, later)
@@ -273,6 +289,21 @@ def _check_a_build_asks_only_for_missing_sectors(tmp_path, monkeypatch) -> None:
         symbols, failure = build(later)
         assert (sorted(symbols), failure) == (["T03", "T04"], "sector.partial_current_sector")
         assert held.service.rechecked_sectors == ((), ())
+        assert build(later) == ([], "sector.partial_current_sector")
+
+        # Another reader verified the missing Sector before the next build of the same request.
+        answered_at = later + timedelta(days=1)
+        monkeypatch.setattr(held.provider, "fetch_current_sector", fetch)
+        found, _, _ = held.service.observe_candidate_sectors(
+            everyone.listings[-1:], observed_at=answered_at
+        )
+        monkeypatch.setattr(held.provider, "fetch_current_sector", counted_fetch)
+        held.feature_state.stage_sector_observations(
+            manifest_revision=everyone.revision_sha256,
+            observations=tuple(found.values()),
+            observed_at=answered_at,
+        )
+        assert build(answered_at) == ([], None)
 
 
 def _check_only_stale_sectors_are_asked(tmp_path, monkeypatch) -> None:
@@ -287,6 +318,7 @@ def _check_only_stale_sectors_are_asked(tmp_path, monkeypatch) -> None:
     activation = _activation(feature_state, gate, tmp_path / "closure")
     asked: list[str] = []
     limited: list[str] = []
+    missing: set[str] = set()
 
     class Provider:
         name = "fixture"
@@ -295,6 +327,8 @@ def _check_only_stale_sectors_are_asked(tmp_path, monkeypatch) -> None:
             asked.append(provider_symbol)
             if provider_symbol in limited:
                 raise ProviderFetchError("data.rate_limited", "fixture 429", retryable=True)
+            if provider_symbol in missing:
+                raise ProviderFetchError("sector.missing_current_sector", "none", retryable=False)
             payload = canonical_hash([provider_symbol, "sector"])
             return SectorObservation(self.name, provider_symbol, "Technology", None, payload)
 
@@ -315,7 +349,7 @@ def _check_only_stale_sectors_are_asked(tmp_path, monkeypatch) -> None:
         )
         stager.acquire(observed_at=at)
         stager.commit(store=feature_state, mutation_gate=gate, observed_at=at)
-        assert due == bool(asked)
+        assert not asked or due
         rows = feature_state.reusable_current_sector_observations(
             manifest, observed_at=at, every_days=365
         )
@@ -344,7 +378,7 @@ def _check_only_stale_sectors_are_asked(tmp_path, monkeypatch) -> None:
     # so the third is not asked, and the recorded set stands whole.
     before = feature_state.current_sector_state(renamed)
     limited.append("T02")
-    assert refresh(renamed, days[30]) == (["T01", "T02", "T02"], times)
+    assert refresh(renamed, days[30])[0] == ["T01", "T02", "T02"]
     assert feature_state.current_sector_state(renamed) == before
     assert waits == [RATE_LIMIT_BACKOFF_SECONDS]
     limited.clear()
@@ -352,6 +386,39 @@ def _check_only_stale_sectors_are_asked(tmp_path, monkeypatch) -> None:
     resumed = days[30] + timedelta(minutes=6)
     times |= {ids[1]: days[30], ids[2]: resumed, ids[3]: resumed}
     assert refresh(renamed, resumed) == (["T02", "T03"], times)
+
+    # A provider deferral leaves today's answers for a new staging, even across revisions.
+    day = resumed + timedelta(days=31)
+    before = feature_state.current_sector_state(renamed)
+    missing.add("T04")
+    assert refresh(renamed, day)[0] == ["T00X", "T01", "T02", "T03", "T04"]
+    assert feature_state.current_sector_state(renamed) == before
+    alternate = fixture_digest("another staging revision")
+    first = feature_state.staged_sector_observations(renamed.revision_sha256)[0]
+    second_day = day + timedelta(days=1)
+    outside = dict(first, listing_id="outside-active-manifest", provider_symbol="OUTSIDE")
+    feature_state.stage_sector_observations(
+        manifest_revision=alternate,
+        observations=(dict(first, retrieved_at=second_day), outside),
+        observed_at=second_day,
+    )
+    # A repeat delivery of the older response cannot replace the fresher staged observation.
+    feature_state.stage_sector_observations(
+        manifest_revision=alternate, observations=(first,), observed_at=second_day
+    )
+    asked_again, carried = refresh(renamed, second_day)
+    assert asked_again == ["T04"]
+    assert carried[first["listing_id"]] == second_day
+    assert feature_state.current_sector_state(renamed) == before
+
+    missing.clear()
+    third_day = day + timedelta(days=2)
+    assert refresh(renamed, third_day)[0] == ["T04"]
+    current = feature_state.current_sector_state(renamed)
+    assert current.sector_revision == before.sector_revision
+    assert current.sector_observed_at == third_day
+    assert feature_state.staged_sector_observations(alternate) == [outside]
+    assert feature_state.staged_sector_observations(renamed.revision_sha256) == []
 
 
 @pytest.mark.parametrize(
@@ -449,7 +516,12 @@ def test_sector_staging_is_resumable_and_commits_only_at_fan_in(
     assert feature_state.current_sector_state(manifest) is None
     stager.commit(store=feature_state, mutation_gate=gate, observed_at=NOW)
     calls_before_early_resume = dict(provider.calls)
-    held = len(json.loads(stager.path.read_text(encoding="utf-8"))["observations"])
+    held = {
+        row["listing_id"]
+        for row in json.loads(stager.path.read_text(encoding="utf-8"))["observations"]
+    }
+    assert calls_before_early_resume["Y02"] == 2
+    assert 0 < len(held) < len(listings)
     early = stager.acquire(observed_at=NOW)
     assert early.status == "deferred"
     assert provider.calls == calls_before_early_resume
@@ -463,9 +535,17 @@ def test_sector_staging_is_resumable_and_commits_only_at_fan_in(
     assert "transport_policy_hash" not in staged
     assert [(chunk["listings"], chunk["workers"]) for chunk in staged["chunks"]] == [
         (6, 2),
-        (6 - held, 1),
+        (6 - len(held), 1),
     ]
-    assert feature_state.staged_sector_observations(manifest.revision_sha256) == []
+    assert {
+        row["listing_id"]
+        for row in feature_state.staged_sector_observations(manifest.revision_sha256)
+    } == held
+    assert provider.calls == calls_before_early_resume | {
+        item.provider_symbol: calls_before_early_resume.get(item.provider_symbol, 0) + 1
+        for item in listings
+        if item.listing_id not in held
+    }
     assert feature_state.current_sector_state(manifest) is None
     committed = stager.commit(
         store=feature_state,
@@ -475,8 +555,6 @@ def test_sector_staging_is_resumable_and_commits_only_at_fan_in(
     assert committed.status == "completed"
     assert not stager.path.exists()
     assert feature_state.current_sector_state(manifest) is not None
-    assert all(count == 1 for symbol, count in provider.calls.items() if symbol != "Y02")
-    assert provider.calls["Y02"] == 3
 
     prior = feature_state.current_sector_state(manifest)
     fetch = provider.fetch_current_sector
@@ -488,9 +566,10 @@ def test_sector_staging_is_resumable_and_commits_only_at_fan_in(
 
     provider.fetch_current_sector = unavailable
     later = NOW + timedelta(days=31)
-    recorded = feature_state.reusable_current_sector_observations(manifest, observed_at=due)[:1]
     refresh = replace(
-        stager, staging_id=canonical_hash([stager.staging_id, "review"]), recorded=recorded
+        stager,
+        staging_id=canonical_hash([stager.staging_id, "review"]),
+        transport_policy=SectorTransportPolicy(max_workers=1),
     )
     assert refresh.acquire(observed_at=later).status == (
         "deferred" if refresh_failure == "data.rate_limited" else "blocked"
@@ -500,18 +579,32 @@ def test_sector_staging_is_resumable_and_commits_only_at_fan_in(
         "blocked" if refresh_failure == "sector.identity_mismatch" else "deferred"
     )
     assert feature_state.current_sector_state(manifest) == prior
-    assert provider.calls["Y00"] == 1
+    assert provider.calls["Y00"] == 2
     staged = feature_state.staged_sector_observations(manifest.revision_sha256)
     assert {row["listing_id"]: row["retrieved_at"] for row in staged} == (
-        {}
-        if refresh_failure == "data.rate_limited"
-        else {item.listing_id: later for item in listings[1:5]} | {listings[0].listing_id: NOW}
+        {item.listing_id: later for item in listings[:5]}
     )
     if refresh_failure == "sector.missing_current_sector":
         assert result.failure_code == "sector.refresh_unavailable_prior_reference_retained"
         assert feature_state.sector_progress(manifest.revision_sha256)["status"] == "DEFERRED"
     elif refresh_failure == "data.rate_limited":
         assert result.failure_code == "data.rate_limited" and result.retry_after_at is not None
+        provider.fetch_current_sector = fetch
+        calls = dict(provider.calls)
+        retry_at = result.retry_after_at
+        retried = replace(
+            refresh,
+            staging_id=canonical_hash([refresh.staging_id, "fresh retry"]),
+            recorded=feature_state.reusable_current_sector_observations(
+                manifest, observed_at=retry_at
+            ),
+        )
+        assert retried.acquire(observed_at=retry_at).status == "completed"
+        assert provider.calls == (calls | {"Y05": calls["Y05"] + 1})
+        # Same values, a complete set and newer individual observation clocks.
+        committed = retried.commit(store=feature_state, mutation_gate=gate, observed_at=retry_at)
+        assert committed.sector_revision == prior.sector_revision
+        assert feature_state.staged_sector_observations(manifest.revision_sha256) == []
 
 
 def test_reachability_reports_orphans_without_deleting(tmp_path, panel_machine) -> None:

@@ -692,7 +692,12 @@ def test_a_stage_the_memory_check_blocked_is_offered_and_takes_its_recovery(
         failure_code="alpha_research.refit_budget_insufficient",
     )
     operations: Any = live.operations
-    assert cut.failure_code in operations.experiments.blocked_retry_reason(cut)
+    reason = operations.experiments.blocked_retry_reason(cut)
+    assert cut.failure_code in reason
+    assert "RECOVER" in reason and "again" in reason
+    assert "refusals" in reason and "spent" in reason
+    assert "stops again" in reason
+    assert "0.2.15" not in reason
     short[0] = False
     resumed = _json(live, "/api/recover", method="POST", payload=view["next_requests"]["recover"])
     assert resumed["resumed_task_ids"] == [task_id]

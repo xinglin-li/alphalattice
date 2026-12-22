@@ -2276,6 +2276,121 @@ def _check_child_call_deadline(tmp_path, monkeypatch, finishes, entry):
         calls.close()
 
 
+def _check_settled_child_answers(tmp_path, monkeypatch, fault):
+    """Keep delivered data after an ordered-read failure until its handler succeeds."""
+    monkeypatch.setattr(child, "task_scratch_directory", lambda: tmp_path)
+    calls = child.ChildCalls("owner:call", workers=1)
+
+    class Pool:
+        def shutdown(self, **_options):
+            pass
+
+    class Queued(Future):
+        def result(self, timeout=None):
+            assert self.cancelled(), "a queued call was read before cancellation"
+            return super().result(timeout=timeout)
+
+    first, refusal, fit, queued = Future(), Future(), Future(), Queued()
+    if fault == "settled-beside-stop":
+        first.set_result(child._failed_call(ExecutionStopped(CANCELLED)))
+        expected = CANCELLED
+    else:
+        first.set_exception(BrokenProcessPool("worker lost its reply"))
+        expected = "task_control.child_process_ended"
+    refusal.set_result(child._failed_call(ValueError("REFIT_REFUSED")))
+    fit.set_result({"status": "OK"})
+    answer_path = Path(calls._folder.name) / "fit.answer"
+    answer_path.write_bytes(pickle.dumps("fitted"))
+    accounts = []
+
+    def record_refusal(take):
+        with pytest.raises(ChildRefused, match="REFIT_REFUSED") as refused:
+            take()
+        accounts.append(str(refused.value))
+
+    def publish(take):
+        accounts.append(take())
+
+    calls._pending.extend(
+        (
+            child._Submitted(1, Pool(), first),
+            child._Submitted(2, Pool(), refusal, on_close=record_refusal),
+            child._Submitted(3, Pool(), fit, answer_path, on_close=publish),
+            child._Submitted(4, Pool(), queued, on_close=publish),
+        )
+    )
+    with pytest.raises(ChildInterrupted, match=expected):
+        calls.answer()
+    calls.close()
+    assert accounts == ["REFIT_REFUSED", "fitted"]
+    assert queued.cancelled()
+    assert not answer_path.exists()
+
+
+def _check_held_fit_refusal_recovery(tmp_path):
+    """A refused write leaves the fit open for the next run of the same Task."""
+    from alphalattice.control.task_control.scratch import own_task_scratch
+    from alphalattice.investment.alpha_research.scores.model_renewal import AlphaRefitBudget
+    from alphalattice.kernel.identity import blake3_filename
+    from tests._support.identity_fixtures import fixture_digest
+
+    task, epoch = uuid4(), str(uuid4())
+    admission, operation = map(fixture_digest, ("stopped-study", "refused-fit"))
+    attempts = tmp_path / "current/lifecycle-fit-attempts" / blake3_filename(admission)
+    block_writes = False
+
+    def write(path, payload):
+        if block_writes and path.is_relative_to(attempts):
+            raise PermissionError("the entire admission is held")
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(payload)
+
+    store = SimpleNamespace(
+        root=tmp_path, _atomic_write=write, has_model_fit_sidecar=lambda _: False
+    )
+
+    class Pool:
+        def shutdown(self, **_options):
+            pass
+
+    def remember_refusal(take):
+        with pytest.raises(ChildRefused, match="REFIT_REFUSED") as refused:
+            take()
+        budget.refuse(operation, str(refused.value))
+
+    def answered_fit():
+        future = Future()
+        future.set_result(child._failed_call(ValueError("REFIT_REFUSED")))
+        return child._Submitted(2, Pool(), future, on_close=remember_refusal)
+
+    budget = AlphaRefitBudget(1, store=store, admission_hash=admission)
+
+    def stop_with_a_delivered_refusal():
+        nonlocal block_writes
+        with own_task_scratch(tmp_path, task, epoch), child_calls("owner:fit", workers=1) as calls:
+            budget.charge(operation)
+            lost = Future()
+            lost.set_exception(BrokenProcessPool("the earlier worker ended"))
+            calls._pending.extend((child._Submitted(1, Pool(), lost), answered_fit()))
+            block_writes = True
+            calls.answer()
+
+    with pytest.raises(ChildInterrupted, match=r"task_control\.child_process_ended") as stop:
+        stop_with_a_delivered_refusal()
+
+    assert any("the entire admission is held" in note for note in stop.value.__notes__)
+    block_writes = False
+    with own_task_scratch(tmp_path, task, epoch), child_calls("owner:fit", workers=1) as recovered:
+        budget = AlphaRefitBudget(1, store=store, admission_hash=admission)
+        budget.require(1)
+        budget.charge(operation)
+        recovered._pending.append(answered_fit())
+        remember_refusal(recovered.answer)
+    assert not (tmp_path / "staging/task-scratch" / str(task)).exists()
+    record = attempts / f"{blake3_filename(operation)}.json"
+    assert json.loads(record.read_text(encoding="utf-8"))["refusals"] == ["REFIT_REFUSED"]
+
+
 @pytest.mark.proves("task_control.ahead_children_follow_their_owner")
 @pytest.mark.parametrize(
     "fault",
@@ -2288,12 +2403,21 @@ def _check_child_call_deadline(tmp_path, monkeypatch, finishes, entry):
         "close-deadline",
         "host-stop-reply",
         "host-stop-deadline",
+        "settled-beside-loss",
+        "settled-beside-stop",
+        "settled-refusal-admission-held",
     ],
 )
 def test_a_failed_child_call_close_removes_its_answer_folder(monkeypatch, tmp_path, fault):
     """Closing keeps shared paths until both live call users have drained despite a stop error."""
     from alphalattice.control.task_control.scratch import own_task_scratch, reclaim_task_scratch
 
+    if fault == "settled-refusal-admission-held":
+        _check_held_fit_refusal_recovery(tmp_path)
+        return
+    if fault.startswith("settled-"):
+        _check_settled_child_answers(tmp_path, monkeypatch, fault)
+        return
     if fault.endswith(("-reply", "-deadline")):
         entry, _, outcome = fault.rpartition("-")
         _check_child_call_deadline(tmp_path, monkeypatch, outcome == "reply", entry)

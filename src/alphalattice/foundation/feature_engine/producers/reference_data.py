@@ -521,8 +521,9 @@ class SectorRefreshStager:
         )
         outcome = self._outcome(payload, content_hash)
         if outcome.status != "completed":
-            if outcome.status == "blocked" and outcome.failure_code == (
-                "sector.partial_current_sector"
+            if outcome.status == "deferred" or (
+                outcome.status == "blocked"
+                and outcome.failure_code == "sector.partial_current_sector"
             ):
                 # Preserve every verified success behind the DuckDB authority
                 # boundary.  A host policy may then preflight a reduced
@@ -595,7 +596,14 @@ class SectorRefreshStager:
 
     def _load_or_create(self, observed_at: datetime) -> tuple[dict[str, object], str]:
         if self.path.exists():
-            return self._load()
+            previous, content_hash = self._load()
+            if previous["status"] != "BLOCKED":
+                return previous, content_hash
+            started_at = self._datetime(previous.get("started_at"))
+            if started_at is None or observed_at <= started_at:
+                return previous, content_hash
+            # A later refresh starts from the repository's current evidence.
+            # Running and deferred transports keep their existing cursor.
         payload: dict[str, object] = {
             "schema": "alphalattice-sector-refresh-staging",
             "staging_id": self.staging_id,

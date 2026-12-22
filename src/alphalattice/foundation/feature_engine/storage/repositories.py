@@ -170,6 +170,8 @@ _INELIGIBILITY_FACT_COLUMNS = (
 """One diagnostic fact per session and factor, as ``_compress_ineligibility_rows`` takes them."""
 
 
+_SECTOR_OBSERVATION_MAX_AGE_DAYS: Final = 30
+
 _SECTOR_CURRENT: Final = (
     "listing_id",
     "provider",
@@ -3049,6 +3051,7 @@ class FeatureStateRepository(WorkspaceRepository):
                         payload_hash = excluded.payload_hash,
                         evidence_hash = excluded.evidence_hash,
                         retrieved_at = excluded.retrieved_at
+                    WHERE excluded.retrieved_at >= sector_reference_staging.retrieved_at
                     """
                     )
                 finally:
@@ -3079,44 +3082,79 @@ class FeatureStateRepository(WorkspaceRepository):
         manifest: UniverseManifest,
         *,
         observed_at: datetime,
-        every_days: int = 30,
+        every_days: int = _SECTOR_OBSERVATION_MAX_AGE_DAYS,
     ) -> list[dict[str, object]]:
-        """Return the recorded observations a refresh takes as they are, each with its own time.
+        """Read the Sector evidence that can be carried into a refresh."""
+        recorded, _ = self._sector_refresh_inputs(
+            manifest, observed_at=observed_at, every_days=every_days
+        )
+        return recorded
 
-        A listing absent from the answer is one a refresh asks the provider for: it has no
-        recorded observation, its observation is ``every_days`` old or older, or its provider
-        symbol changed. A refused or missing answer is never recorded, so its listing stays in
-        the case it was asked under. :meth:`activate_sector_revision` still requires the
-        complete manifest.
+    def _sector_refresh_inputs(
+        self,
+        manifest: UniverseManifest,
+        *,
+        observed_at: datetime,
+        every_days: int = _SECTOR_OBSERVATION_MAX_AGE_DAYS,
+    ) -> tuple[list[dict[str, object]], bool]:
+        """Read fresh answers and whether any listing needs a fetch or a staged activation.
+
+        A Sector stays research evidence only in the activated revision. The next refresh
+        considers all the workspace's staging revisions and prefers the activated row at
+        the same retrieval time.
         """
         if every_days < 1:
             raise ValueError("sector reuse interval must be positive")
-        expected = {item.listing_id: item.provider_symbol for item in manifest.listings}
+        symbols = {item.listing_id: item.provider_symbol for item in manifest.listings}
+        cutoff = _utc_naive(observed_at) - timedelta(days=every_days)
         connection = self._connect(read_only=True)
         try:
             result = connection.execute(
                 """
-                SELECT current.listing_id, current.provider, current.provider_symbol,
-                       current.sector_name, current.sector_key, current.payload_hash,
-                       current.evidence_hash, current.retrieved_at
-                FROM sector_classification_current AS current
-                JOIN universe_manifest_listing AS member USING (listing_id)
-                WHERE member.manifest_id = ? AND current.provider = ?
-                ORDER BY current.listing_id
+                WITH expected AS (
+                    SELECT named.listing_id, named.provider_symbol
+                    FROM (
+                        SELECT unnest(?::VARCHAR[]) AS listing_id,
+                               unnest(?::VARCHAR[]) AS provider_symbol
+                    ) AS named
+                    JOIN universe_manifest_listing AS member USING (listing_id)
+                    WHERE member.manifest_id = ?
+                ), observations AS (
+                    SELECT listing_id, provider, provider_symbol, sector_name, sector_key,
+                           payload_hash, evidence_hash, retrieved_at, NULL AS staging_revision
+                    FROM sector_classification_current
+                    UNION ALL
+                    SELECT listing_id, provider, provider_symbol, sector_name, sector_key,
+                           payload_hash, evidence_hash, retrieved_at, manifest_revision
+                    FROM sector_reference_staging
+                )
+                SELECT listing_id, provider, provider_symbol, sector_name, sector_key,
+                       payload_hash, evidence_hash, retrieved_at,
+                       staging_revision IS NOT NULL AS needs_activation
+                FROM observations JOIN expected USING (listing_id, provider_symbol)
+                WHERE provider = ? AND retrieved_at > ?
+                QUALIFY row_number() OVER (
+                    PARTITION BY listing_id
+                    ORDER BY retrieved_at DESC, staging_revision ASC NULLS FIRST
+                ) = 1
+                ORDER BY listing_id
                 """,
-                [manifest.manifest_id, manifest.profile.provider],
+                [
+                    list(symbols),
+                    list(symbols.values()),
+                    manifest.manifest_id,
+                    manifest.profile.provider,
+                    cutoff,
+                ],
             )
-            names = [column[0] for column in result.description]
-            rows = [dict(zip(names, row, strict=True)) for row in result.fetchall()]
+            names = [column[0] for column in result.description[:-1]]
+            rows = result.fetchall()
         finally:
             connection.close()
-        cutoff = _utc_naive(observed_at) - timedelta(days=every_days)
-        return [
-            {**row, "retrieved_at": _utc_aware(row["retrieved_at"])}
-            for row in rows
-            if expected.get(str(row["listing_id"])) == str(row["provider_symbol"])
-            and row["retrieved_at"] > cutoff
-        ]
+        recorded = [dict(zip(names, row[:-1], strict=True)) for row in rows]
+        for row in recorded:
+            row["retrieved_at"] = _utc_aware(row["retrieved_at"])
+        return recorded, len(rows) < len(symbols) or any(row[-1] for row in rows)
 
     def clear_sector_staging(self, manifest_revision: str) -> None:
         """Remove one consumed staging scope after a governed manifest transition."""
@@ -3348,8 +3386,9 @@ class FeatureStateRepository(WorkspaceRepository):
                         ],
                     )
                 connection.execute(
-                    "DELETE FROM sector_reference_staging WHERE manifest_revision = ?",
-                    [manifest.revision_sha256],
+                    "DELETE FROM sector_reference_staging WHERE listing_id IN "
+                    "(SELECT unnest(?::VARCHAR[]))",
+                    [list(expected)],
                 )
                 connection.execute(
                     """
@@ -3726,18 +3765,17 @@ class FeatureStateRepository(WorkspaceRepository):
         return {str(row[0]): str(row[1]) for row in rows if int(row[2]) == 1}
 
     def sector_revision_refresh_due(
-        self, manifest: UniverseManifest, *, observed_at: datetime, every_days: int = 30
+        self,
+        manifest: UniverseManifest,
+        *,
+        observed_at: datetime,
+        every_days: int = _SECTOR_OBSERVATION_MAX_AGE_DAYS,
     ) -> bool:
-        """Return whether the provider owes some listing of the manifest a current Sector.
-
-        Each listing's own recorded observation decides it
-        (:meth:`reusable_current_sector_observations`), never a receipt of this manifest: a
-        changed universe asks for the listings that changed.
-        """
-        recorded = self.reusable_current_sector_observations(
+        """Return whether a manifest needs Sector answers or a staged activation."""
+        _, due = self._sector_refresh_inputs(
             manifest, observed_at=observed_at, every_days=every_days
         )
-        return len(recorded) < len(manifest.listings)
+        return due
 
 
 def _retrieved_at(observation: Mapping[str, object], observed_at: datetime) -> datetime:

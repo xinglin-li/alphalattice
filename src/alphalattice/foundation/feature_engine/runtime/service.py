@@ -630,14 +630,12 @@ class FeatureFoundationService:
         # DuckDB interaction is serialized by the shared mutation gate.
         sector = self.feature_state.current_sector_state(self.manifest)
         prior_sector_revision = sector.sector_revision if sector is not None else None
-        recorded_sectors = (
-            self.feature_state.reusable_current_sector_observations(self.manifest, observed_at=now)
-            if refresh_sector
-            else []
-        )
-        should_refresh_sector = refresh_sector and len(recorded_sectors) < len(
-            self.manifest.listings
-        )
+        recorded_sectors: list[dict[str, object]] = []
+        should_refresh_sector = False
+        if refresh_sector:
+            recorded_sectors, should_refresh_sector = self.feature_state._sector_refresh_inputs(
+                self.manifest, observed_at=now
+            )
         (rechecked, refused), self.rechecked_sectors = self.rechecked_sectors, ((), ())
         sector_executor: ThreadWork | None = None
         sector_future: Future[SectorRefreshOutcome] | None = None

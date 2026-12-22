@@ -5769,7 +5769,7 @@
           "__call__(self, target: str, *, workers: int, cancelled: Callable[[], bool] | None=None, opens: Iterable[Path] | None=None, preload_models: bool=True) -> AbstractContextManager[KeptCalls]"
         ],
         "KeptCalls": [
-          "make(self, arguments: Mapping[str, Any], *, shared: Mapping[str, tuple[str, Any]] | None=None) -> None",
+          "make(self, arguments: Mapping[str, Any], *, shared: Mapping[str, tuple[str, Any]] | None=None, on_close: Callable[[Callable[[], Any]], None] | None=None) -> None",
           "answer(self) -> Any"
         ],
         "ThreadWork": [

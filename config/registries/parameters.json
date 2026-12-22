@@ -4648,16 +4648,13 @@
 "class": "METHOD",
 "count": 1
 },
-"src/alphalattice/foundation/feature_engine/storage/repositories.py::reusable_current_sector_observations::30": {
+"src/alphalattice/foundation/feature_engine/storage/repositories.py::_SECTOR_OBSERVATION_MAX_AGE_DAYS::30": {
 "class": "METHOD",
-"count": 1
+"count": 1,
+"description": "Reuse a verified sector answer for 30 days from its retrieval time."
 },
 "src/alphalattice/foundation/feature_engine/storage/repositories.py::seconds::2": {
 "class": "LIMIT",
-"count": 1
-},
-"src/alphalattice/foundation/feature_engine/storage/repositories.py::sector_revision_refresh_due::30": {
-"class": "METHOD",
 "count": 1
 },
 "src/alphalattice/foundation/market_data_ops/publication/projection.py::ADJUSTED_CLOSE_DIAGNOSTIC_POLICY_HASH::5.0": {

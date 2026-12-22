@@ -482,7 +482,11 @@ class ChildCalls:
         return worker
 
     def make(
-        self, arguments: Mapping[str, Any], *, shared: Mapping[str, tuple[str, Any]] | None = None
+        self,
+        arguments: Mapping[str, Any],
+        *,
+        shared: Mapping[str, tuple[str, Any]] | None = None,
+        on_close: Callable[[Callable[[], Any]], None] | None = None,
     ) -> None:
         """Submit the next call, waiting for room when the Task has a live parallel policy.
 
@@ -490,7 +494,8 @@ class ChildCalls:
         Each of `shared` -- an argument's
         name to its content key and value, the same for many calls -- goes to each worker
         once in these calls: later calls name it by its key, and the worker holds it until
-        these calls close. A worker started again receives it again.
+        these calls close. A worker started again receives it again. On close, an unread reply
+        that has finished or refused is handed to its on_close reader without waiting for it.
         """
         worker = self._next_worker()
         if shared:
@@ -513,6 +518,7 @@ class ChildCalls:
                 answer=answer,
                 preload_models=self._preload_models,
                 opens=self._opens,
+                on_close=on_close,
             )
         )
 
@@ -536,6 +542,11 @@ class ChildCalls:
                 self._pending.popleft()
             raise
         self._pending.popleft()
+        return self._take(submitted, answer)
+
+    @staticmethod
+    def _take(submitted: _Submitted, answer: dict[str, Any]) -> Any:
+        """Read a delivered reply and account for it as an ordered answer does."""
         absorb(answer.get("spans"))
         _traced(answer)
         if answer["status"] != "OK" or submitted.answer is None:
@@ -544,6 +555,17 @@ class ChildCalls:
             result = pickle.load(source)
         submitted.answer.unlink()
         return result
+
+    def _take_at_close(self, item: _Submitted) -> None:
+        """Take only a reply already delivered by the worker, using no stop allowance."""
+        future = item.future
+        if (reader := item.on_close) is None or not future.done() or future.cancelled():
+            return
+        if future.exception() is not None:
+            return
+        answer = _answer(future, timeout=0.0)
+        if answer is not None and (answer["status"] == "OK" or answer.get("kind") == "REFUSED"):
+            reader(partial(self._take, item, answer))
 
     def _settlement_deadline(self) -> float:
         if self._stop_by is None:
@@ -593,9 +615,7 @@ class ChildCalls:
                     remember(error, "Draining child calls")
         pending, self._pending = self._pending, deque()
         for item in pending:
-            if item.settled():
-                continue
-            if item.pool not in unconfirmed and item.broken():
+            if not item.settled() and item.pool not in unconfirmed and item.broken():
                 try:
                     _retire_worker(
                         item.worker,
@@ -606,7 +626,12 @@ class ChildCalls:
                 except BaseException as error:
                     unconfirmed.add(item.pool)
                     remember(error, "Retiring a broken child worker")
-            if not item.settled():
+            if item.settled():
+                try:
+                    self._take_at_close(item)
+                except BaseException as error:
+                    remember(error, "Taking a settled child answer")
+            else:
                 self._pending.append(item)
         if self._pending:
             unsettled = tuple(self._pending)
@@ -651,9 +676,13 @@ class _HostCalls:
         self._pending: deque[dict[str, Any]] = deque()
 
     def make(
-        self, arguments: Mapping[str, Any], *, shared: Mapping[str, tuple[str, Any]] | None = None
+        self,
+        arguments: Mapping[str, Any],
+        *,
+        shared: Mapping[str, tuple[str, Any]] | None = None,
+        on_close: Callable[[Callable[[], Any]], None] | None = None,
     ) -> None:
-        """Retain only this call's input until its answer is due."""
+        """Retain the input until answer; the Host has no unread settled calls on close."""
         values = {name: value for name, (_, value) in (shared or {}).items()}
         self._pending.append({**arguments, **values})
 
@@ -736,6 +765,7 @@ class _Submitted:
     pool: ProcessPoolExecutor
     future: Future[dict[str, Any]]
     answer: Path | None = None
+    on_close: Callable[[Callable[[], Any]], None] | None = None
 
     def broken(self) -> bool:
         return (
@@ -762,6 +792,7 @@ def _submitted(
     preload_models: bool = True,
     opens: Iterable[Path] | None = None,
     scope: ExitStack | None = None,
+    on_close: Callable[[Callable[[], Any]], None] | None = None,
 ) -> _Submitted:
     """Hand one call to a kept worker; one that has ended answers as an interruption. The worker
     may open the files this process holds that `opens` names (None: any), so none of them is kept
@@ -804,7 +835,7 @@ def _submitted(
         raise
     future.add_done_callback(lambda _done: ended())
     _hold(worker, pool, future, scope=scope)
-    return _Submitted(worker, pool, future, answer)
+    return _Submitted(worker, pool, future, answer, on_close)
 
 
 def _release_phase(pool: ProcessPoolExecutor, phase: str) -> None:

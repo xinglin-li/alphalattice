@@ -874,7 +874,21 @@ alpha:
         return open_file(file, *args, **kwargs)
 
     monkeypatch.setattr(Path, "open", counted_open)
-    grant = ResourceLease("monthly-lifecycle", ResourceAmounts(cpu=3, workers=2))
+    budget_scans: Counter[Path] = Counter()
+    path_glob = Path.glob
+
+    def counted_glob(folder, pattern, *args, **kwargs):
+        if (
+            pattern == "*.json"
+            and folder.parent.name == "lifecycle-fit-attempts"
+            and folder.is_relative_to(tmp_path / "output")
+        ):
+            budget_scans[folder] += 1
+        return path_glob(folder, pattern, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "glob", counted_glob)
+    resources = ResourceAmounts(cpu=3, workers=2) if own else ResourceAmounts(cpu=1, workers=0)
+    grant = ResourceLease("monthly-lifecycle", resources)
     kept_call_widths = []
 
     def observed_child_calls(target, *, workers, **kwargs):
@@ -889,6 +903,7 @@ alpha:
         patch.setattr(execution_port(), "kept_worker_admission", lambda: worker_admission)
         evidence, _ = workflow.run_sealed(document, **actor)
     assert set(kept_call_widths) == ({2} if own else set())
+    assert tuple(budget_scans.values()) == (1,), budget_scans
     assert evidence.program_hash == sealed.program_hash
     # Three fit vintages, with July scored in both formations.
     assert evidence.numerical_call_count == 7 * len(seeds)
