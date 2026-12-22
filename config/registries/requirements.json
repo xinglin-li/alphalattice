@@ -5906,7 +5906,7 @@
       "seconds": 1
     },
     "task_control.ahead_children_follow_their_owner": {
-      "description": "Task workers and the Host log reader start ahead, with leased workers reaped at Task end and failed starts replaced through their existing call paths.",
+      "description": "Task workers and the Host log reader start ahead, leased workers are reaped at Task end, failed starts are replaced, and an idle worker that exits late delays the next start but never refuses it once gone.",
       "lower_layer": "The worker pool and reader tests reach the process owners, and the idle row joins real spawned workers.",
       "owner": "alphalattice.control.task_control",
       "layer": "integration",

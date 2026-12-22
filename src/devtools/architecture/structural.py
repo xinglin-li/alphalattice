@@ -1143,7 +1143,12 @@ _OWNED_THREAD_SITES = {
     "control/product_host/composition/task_supervision.py": {"TaskSupervisor.start"},
     "control/product_host/serving.py": {"_ready", "_serve"},
     "control/product_host/maintenance/signals.py": {"MaintenanceBackgroundHost.__init__"},
-    "control/task_control/child.py": {"_hold.ended", "_hand_back", "_worker_started"},
+    "control/task_control/child.py": {
+        "_hold.ended",
+        "_hand_back",
+        "_worker_started",
+        "_await_retiring",
+    },
     "control/task_control/plugin_child.py": {"_held"},
     "foundation/data_layer/log.py": {"HostLog._arm"},
     "interface/local_application/client.py": {"LocalResearchClient._exchange"},

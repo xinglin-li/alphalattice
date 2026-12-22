@@ -1477,10 +1477,10 @@ def shared_length(value: int, payload: _Counted, cancelled) -> dict[str, int]:
 def _check_spare_workers(monkeypatch, case: str) -> None:
     """A finished Task's idle workers are the Host's spares: the next Task adopts one started as
     its own, a stop accepted meanwhile keeps it with the Task, and one unfit, idle, past the cap
-    or at the Host's stop retires, a start publishing none until each shutdown succeeds; one whose
-    shutdown fails stays for the Host's stop to join. A stop accepted before a spare's transfer
-    leaves it with the Host. Under a short memory meter the Task joins them."""
-    pools, order, bounds, exits, failing = [], [], [], threading.Event(), set()
+    or at the Host's stop retires, a start publishing none until each shutdown succeeds. A stop
+    accepted before a spare's transfer leaves it with the Host. Under a short memory meter the
+    Task joins them."""
+    pools, order, bounds, exits = [], [], [], threading.Event()
     exits.set()  # a spare's process exits at once, unless a case holds it
 
     class Pool:
@@ -1501,9 +1501,6 @@ def _check_spare_workers(monkeypatch, case: str) -> None:
             if not wait:  # the join by a deadline asks first, then waits on the manager
                 return
             exits.wait(10)
-            if self in failing:  # its tree outlives this shutdown
-                failing.discard(self)
-                raise child_process.TreeNotStopped("spawn.tree_not_stopped: a fixture tree")
             self.joined = True
             order.append("joined")
             self._processes.clear()
@@ -1546,10 +1543,6 @@ def _check_spare_workers(monkeypatch, case: str) -> None:
     def start_beside():  # a start beside spares whose idle expiry is retiring them
         child._worker(1, threads=1)
         order.append("started")
-
-    def failing_start():  # a start retires the spares; one's shutdown fails
-        failing.add(first[0])
-        child._worker(1, threads=1)
 
     def unwarmed():  # a start without the spares' warm imports adopts none; every spare retires
         child._worker(1, threads=1)
@@ -1605,13 +1598,6 @@ def _check_spare_workers(monkeypatch, case: str) -> None:
                 task(2, cancelled)
             assert list(child._SPARES) == first and len(pools) == 2
             assert not any(pool.joined for pool in first)
-        elif case == "stop-fails":
-            with pytest.raises(child_process.TreeNotStopped):
-                task(2, failing_start)
-            assert list(child._RETIRING) == first and not any(pool.joined for pool in first)
-            assert len(pools) == 2  # nothing started beside them
-            child.retire_idle_workers()
-            assert not child._RETIRING and all(pool.joined for pool in first)
         elif case == "started":
             assert task(2, unwarmed) == [pools[2]]
         elif case == "cap":
@@ -1647,6 +1633,149 @@ def _check_spare_workers(monkeypatch, case: str) -> None:
         child.install_memory_check(meter or (lambda: False))
         child.retire_idle_workers()
         pools.clear()
+
+
+def _check_late_spare(monkeypatch, caplog, case: str) -> None:
+    """A spare still running when its idle stop's allowance ends is logged once and taken over by
+    the next start, one thread stopping it at a time. The start waits until it has exited, refuses
+    by name past its bound and tries again, and ends at once with its Task's or its Host's stop.
+    A finishing Task is never failed by it, and a kept worker of its own ends before its next call.
+    """
+    exits, stops, active, together = threading.Event(), [], [], []
+
+    class Pool:
+        pid, exitcode = 4321, None
+
+        def __init__(self, **_):
+            self._processes = {4321: self}
+
+        def is_alive(self):
+            return True
+
+        def submit(self, call, *args):
+            future = Future()
+            future.set_result(None)
+            return future
+
+        def shutdown(self, *, wait, cancel_futures):
+            self._processes = None
+
+    def stop_pool(pool, *, deadline=None):
+        if pool is not late:
+            return
+        stops.append(threading.current_thread().name)
+        active.append(pool)
+        together.append(len(active))
+        try:
+            if not exits.wait(0.1 if deadline is None else max(0.0, deadline - time.monotonic())):
+                raise child_process.TreeNotStopped("spawn.tree_not_stopped: [4321]")
+        finally:
+            active.pop()
+
+    monkeypatch.setattr(child.child_process, "ProcessPoolExecutor", Pool)
+    monkeypatch.setattr(child.spawn, "stop_pool", stop_pool)
+    monkeypatch.setattr(child, "KEPT_WORKER_IDLE_SECONDS", 0.0)
+    monkeypatch.setattr(child, "CALL_CLOSE_SECONDS", 0.1)
+    monkeypatch.setattr(child, "RETIRING_RETRY_SECONDS", 0.05)
+    meter = child._MEMORY_METER.get("short")
+    child.install_memory_check(lambda: False)
+    stopping, ended = threading.Event(), {}
+
+    def start(number):  # a Task whose worker's start finds the late spare
+        execution = UUID(int=number)
+        lease = ResourceLease(execution, ResourceAmounts(cpu=4, workers=1))
+        with (
+            use_resource_lease(lease),
+            execution_cancellation(execution),
+            host_stop_scope(stopping.is_set),
+            child.warm_child_workers(1, modules=()),
+        ):
+            try:
+                child._worker(1, threads=1)
+                ended[number] = "started" if exits.is_set() else "started beside it"
+            except (child_process.TreeNotStopped, ExecutionStopped, HostStopping) as error:
+                ended[number] = type(error)
+
+    def waiting(number):
+        thread = threading.Thread(target=start, args=(number,), daemon=True)
+        thread.start()
+        return thread
+
+    def tried(count):
+        wait_until(lambda _: len(stops) >= count, timeout=10, what=f"{count} stops of the spare")
+
+    late, worker = None, KeptWorker()
+    try:
+        late = Pool()
+        timer = threading.Timer(0.0, child._retire_spare, (late,))
+        if case == "kept":
+            timer = child._IDLE[late] = threading.Timer(0.0, child._idle_expired, (worker, late))
+            child._WORKERS[worker] = late
+        else:
+            child._SPARES[late] = child._Spare((1, ()), timer)
+        if case == "finish":
+            finished = []
+            owned = child._TaskWorkers({1: Pool()}, None)
+            timer = threading.Thread(target=lambda: finished.append(child._hand_back(owned)))
+        with caplog.at_level("WARNING", logger=child.__name__):
+            timer.start()
+            timer.join(10)
+            assert len(stops) == 1  # nothing retries it alone
+            if case == "kept":
+                assert child._WORKERS[worker] is late
+                exits.set()
+                assert not worker.is_alive() and worker not in child._WORKERS
+            elif case == "finish":
+                assert late in child._RETIRING and finished == [None]
+            elif case == "ended":
+                exits.set()
+                start(1)
+                assert ended == {1: "started"} and len(stops) == 2
+            elif case == "never-ends":
+                monkeypatch.setattr(child, "RETIRING_WAIT_SECONDS", 0.3)
+                monkeypatch.setattr(child, "CALL_CLOSE_SECONDS", 0.0)  # each stop fails at once
+                waiting(1).join(5)
+                assert 2 <= len(stops) <= 9  # one each retry pause, never as fast as they fail
+                assert ended == {1: child_process.TreeNotStopped} and late in child._RETIRING
+                exits.set()
+                monkeypatch.setattr(child, "RETIRING_WAIT_SECONDS", 10.0)
+                start(2)
+                assert ended[2] == "started"
+            else:  # it is still running while each start waits
+                if case == "task-stop":  # its own signal ends the wait, not the next look
+                    monkeypatch.setattr(child, "POLL_SECONDS", 10.0)
+                    time.sleep(child.RETIRING_RETRY_SECONDS)  # so the start takes it over at once
+                starts = [waiting(number) for number in ((1, 2) if case == "two-tasks" else (1,))]
+                # taken over, and again after that stop failed too
+                tried(2 if case == "task-stop" else 3)
+                if case == "task-stop":  # that stop's own end has already woken the start
+                    ended_stop = lambda _: not child._RETIRING[late].stopping
+                    wait_until(ended_stop, timeout=10, what="the end of the second stop")
+                assert not ended
+                if case == "task-stop":
+                    cancel_execution(UUID(int=1))
+                elif case == "host-stop":
+                    stopping.set()
+                    with pytest.raises(child_process.TreeNotStopped):
+                        child.retire_idle_workers(time.monotonic() + 0.1)  # its own deadline
+                else:
+                    exits.set()
+                began = time.monotonic()
+                for thread in starts:
+                    thread.join(10)
+                assert time.monotonic() - began < 1.5
+                outcome = {"task-stop": ExecutionStopped, "host-stop": HostStopping}
+                assert set(ended.values()) == {outcome.get(case, "started")}
+                assert len(ended) == len(starts)
+        (logged,) = [r.getMessage() for r in caplog.records if r.name == child.__name__]
+        assert "4321" in logged and "tree_not_stopped" in logged
+        exits.set()
+        child.retire_idle_workers()
+        assert not child._RETIRING and set(together) == {1}  # one thread at a time
+    finally:
+        exits.set()
+        child.install_memory_check(meter or (lambda: False))
+        child.retire_idle_workers()
 
 
 def _check_idle_worker_retirement(monkeypatch) -> None:
@@ -1777,18 +1906,30 @@ def _check_bounded_host_calls(case: str) -> None:
         "spare-cancelled-adoption",
         "spare-idle",
         "spare-retiring",
-        "spare-stop-fails",
         "spare-short",
         "spare-started",
         "spare-cap",
         "spare-host-stop",
+        "late-ended",
+        "late-ends",
+        "late-never-ends",
+        "late-two-tasks",
+        "late-task-stop",
+        "late-host-stop",
+        "late-finish",
+        "late-kept",
     ],
 )
-def test_an_idle_kept_worker_retires_and_the_next_call_starts_it_again(tmp_path, monkeypatch, case):
+def test_an_idle_kept_worker_retires_and_the_next_call_starts_it_again(
+    tmp_path, monkeypatch, caplog, case
+):
     """Start ahead, use the same leased worker, join or replace at the owner's boundary, and hand
     a finished Task's idle workers to the next Task or retire them."""
     if case == "idle":
         _check_idle_worker_retirement(monkeypatch)
+        return
+    if case.startswith("late-"):
+        _check_late_spare(monkeypatch, caplog, case.removeprefix("late-"))
         return
     if case.startswith("spare-"):
         _check_spare_workers(monkeypatch, case.removeprefix("spare-"))

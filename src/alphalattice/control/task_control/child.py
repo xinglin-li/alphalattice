@@ -22,6 +22,7 @@ work's result does not depend on how many workers ran it.
 from __future__ import annotations
 
 import importlib
+import logging
 import multiprocessing
 import os
 import pickle
@@ -109,6 +110,7 @@ if TYPE_CHECKING:  # the SDK is imported by a traced call alone
 
     from alphalattice.foundation.data_layer.spans import RowsExporter
 
+_LOG = logging.getLogger(__name__)
 _TRACER: tuple[TracerProvider, RowsExporter] | None = None
 """This worker process's tracer provider and the exporter keeping its spans' rows."""
 POLL_SECONDS = 0.5
@@ -116,6 +118,11 @@ POLL_SECONDS = 0.5
 
 CALL_CLOSE_SECONDS = spawn.REAP_TIMEOUT
 """Local call-set close allowance when no execution stop deadline has been accepted."""
+
+RETIRING_WAIT_SECONDS = 60.0
+"""How long a worker's start waits for retiring spares to exit before it refuses by name."""
+RETIRING_RETRY_SECONDS = 1.0
+"""How long after a failed stop of a retiring spare a waiting start begins another."""
 
 WEDGED_SECONDS = 120.0
 """How long the worker owing a call may use no CPU at all before it is taken as wedged: a process
@@ -141,6 +148,8 @@ _TASK_WORKERS: dict[ResourceLease, _TaskWorkers] = {}
 """Kept workers and their pending warm start belong to the Task's exact grant."""
 _LOCAL_WORKERS: ContextVar[_TaskWorkers | None] = ContextVar("local_child_workers", default=None)
 _WORKER_LOCK = threading.Lock()
+_RETIRED = threading.Condition(_WORKER_LOCK)
+"""Woken when a retiring spare's stop ends either way, and when a waiting start's Task stops."""
 _BUSY: dict[ProcessPoolExecutor, int] = {}
 """Each kept worker's calls in flight; one with none retires after `KEPT_WORKER_IDLE_SECONDS`."""
 _BELLS: weakref.WeakKeyDictionary[ProcessPoolExecutor, Bell] = weakref.WeakKeyDictionary()
@@ -171,11 +180,26 @@ One no Task adopts retires after `KEPT_WORKER_IDLE_SECONDS`, before any start of
 it (`_worker`), past the last finished Task's width (`_hand_back`), and at the Host's stop
 (`retire_idle_workers`): a spare never runs beside a worker a Task had to start. A retiring one
 stays in `_RETIRING` until its shutdown succeeds."""
+SPARE_REMAINS = "spawn.tree_not_stopped: a retiring spare remains"
 type _Start = tuple[int, tuple[str, ...]]
-_RETIRING: dict[ProcessPoolExecutor, threading.Event] = {}
+
+
+@dataclass
+class _Retirement:
+    """A retiring spare's exit: one thread stops it at a time, and a stop that failed leaves it
+    free for the next worker's start or the Host's stop to take over."""
+
+    pids: tuple[int, ...]
+    since: float
+    stopping: bool = False
+    retry_at: float = 0.0
+    logged: bool = False
+
+
+_RETIRING: dict[ProcessPoolExecutor, _Retirement] = {}
 """Each spare taken out of `_SPARES` to retire, until its shutdown has succeeded (`_stop_spare`):
-a worker's start waits for them before it publishes one (`_await_retiring`), and the Host's stop
-joins each, one whose shutdown failed included."""
+a worker's start waits for them before it publishes one, stopping again each whose stop failed
+(`_await_retiring`), and the Host's stop joins each."""
 _STARTS: weakref.WeakKeyDictionary[ProcessPoolExecutor, _Start] = weakref.WeakKeyDictionary()
 """How each kept worker started: its native thread width and the modules it imported ahead. A
 spare serves only a start of the same, so it holds what a worker started anew would hold.
@@ -804,7 +828,7 @@ def _hold(
                 return
             _cancel_idle(pool)
             timer = _IDLE[pool] = threading.Timer(
-                KEPT_WORKER_IDLE_SECONDS, _retire_idle, (worker, pool)
+                KEPT_WORKER_IDLE_SECONDS, _idle_expired, (worker, pool)
             )
             timer.daemon = True
         timer.start()
@@ -813,6 +837,25 @@ def _hold(
         future.add_done_callback(ended)
     else:
         scope.callback(ended, future)
+
+
+def _idle_expired(worker: _WorkerKey, pool: ProcessPoolExecutor) -> None:
+    """Retire an idle kept worker on its timer's thread, which no caller joins: a failure is
+    logged, and the worker's next call or the Host's stop ends it."""
+    pids, since = _pids(pool), time.monotonic()
+    try:
+        _retire_idle(worker, pool)
+    except Exception as error:
+        _log_late_exit(pids, since, error)
+
+
+def _pids(pool: ProcessPoolExecutor) -> tuple[int, ...]:
+    return tuple(getattr(pool, "_processes", None) or ())
+
+
+def _log_late_exit(pids: tuple[int, ...], since: float, error: Exception) -> None:
+    seconds = time.monotonic() - since
+    _LOG.warning("Idle worker %s has not exited %.1f s after it retired: %s", pids, seconds, error)
 
 
 def _retire_idle(
@@ -843,7 +886,8 @@ def _retire_idle(
             if scheduled and lock is None:
                 del _WORKERS[worker]
                 _BUSY.pop(pool, None)
-        if lock is not None:
+        if isinstance(worker, KeptWorker):
+            worker._retiring = True  # its next call ends it first, should this stop fail
             _terminate_processes(pool, deadline=by)
             _retire_worker(worker, pool, wait_for_exit=True, deadline=by)
         elif scheduled:
@@ -897,7 +941,7 @@ def _hand_back(owned: _TaskWorkers) -> None:
     for timer in timers:
         timer.start()
     for pool in retired:
-        _stop_spare(pool)
+        _end_spare(pool)
 
 
 def _healthy(pool: ProcessPoolExecutor) -> bool:
@@ -943,7 +987,7 @@ def _drop_spare(pool: ProcessPoolExecutor) -> ProcessPoolExecutor:
 def _retiring(pool: ProcessPoolExecutor) -> ProcessPoolExecutor:
     """With `_WORKER_LOCK` held, move a spare from `_SPARES` to `_RETIRING`, where it stays
     until its process has exited (`_stop_spare`)."""
-    _RETIRING[_drop_spare(pool)] = threading.Event()
+    _RETIRING[_drop_spare(pool)] = _Retirement(_pids(pool), time.monotonic())
     return pool
 
 
@@ -954,31 +998,79 @@ def _retire_spare(pool: ProcessPoolExecutor) -> None:
         if spare is None or spare.timer is not threading.current_thread():
             return  # Adopted or retired while it waited for the lock.
         _retiring(pool)
-    _stop_spare(pool)
+    _end_spare(pool)
 
 
 def _stop_spare(pool: ProcessPoolExecutor, *, deadline: float | None = None) -> None:
     """End a retiring spare as an idle kept worker retires: its processes signalled, then joined
-    by `deadline` (else the call close allowance). Only once its shutdown has succeeded is it
-    taken out of `_RETIRING`; one that raises stays for the Host's stop to join."""
+    by `deadline` (else the call close allowance), which also bounds the wait for another thread
+    already stopping it. Only once its shutdown has succeeded is it taken out of `_RETIRING`; one
+    that raises stays there, free for the next start or the Host's stop."""
     by = _new_close_deadline() if deadline is None else deadline
-    _terminate_processes(pool, deadline=by)
-    _join_worker(pool, cancel_futures=True, deadline=by)
-    with _WORKER_LOCK:
-        exited = _RETIRING.pop(pool, None)
-    if exited is not None:
-        exited.set()
+    with _RETIRED:
+        while (retirement := _RETIRING.get(pool)) is not None and retirement.stopping:
+            if (remaining := by - time.monotonic()) <= 0:
+                raise child_process.TreeNotStopped(SPARE_REMAINS)
+            _RETIRED.wait(remaining)
+        if retirement is None:
+            return  # The other thread's stop succeeded.
+        retirement.stopping = True
+    exited = False
+    try:
+        _terminate_processes(pool, deadline=by)
+        _join_worker(pool, cancel_futures=True, deadline=by)
+        exited = True
+    finally:
+        with _RETIRED:
+            if exited:
+                del _RETIRING[pool]
+            retirement.stopping = False
+            retirement.retry_at = time.monotonic() + RETIRING_RETRY_SECONDS
+            _RETIRED.notify_all()
 
 
-def _await_retiring() -> None:
-    """Wait until every retiring spare's process has exited, within the call close allowance;
-    past it, refuse by name rather than start beside one or stop with one alive."""
-    with _WORKER_LOCK:
-        exits = list(_RETIRING.values())
-    deadline = time.monotonic() + CALL_CLOSE_SECONDS
-    for exited in exits:
-        if not exited.wait(max(0.0, deadline - time.monotonic())):
-            raise child_process.TreeNotStopped("spawn.tree_not_stopped: a retiring spare remains")
+def _end_spare(pool: ProcessPoolExecutor) -> None:
+    """Stop a retiring spare where no caller can use its failure, which is logged once and
+    leaves the spare to the next start."""
+    try:
+        _stop_spare(pool)
+    except Exception as error:
+        with _WORKER_LOCK:
+            retirement = _RETIRING.get(pool)
+            if retirement is None or retirement.logged:
+                return
+            retirement.logged = True
+        _log_late_exit(retirement.pids, retirement.since, error)
+
+
+def _await_retiring(only: list[ProcessPoolExecutor] | None = None) -> None:
+    """Wait until every retiring spare's process (or those of `only`) has exited, stopping again
+    on a thread of its own each one no thread is stopping, so the Task's or the Host's stop ends
+    the wait at once. Past `RETIRING_WAIT_SECONDS`, refuse by name rather than start beside one;
+    the next start tries again."""
+    by = time.monotonic() + RETIRING_WAIT_SECONDS
+    release = interrupt_on_execution_stop(_wake_starts)
+    try:
+        with _RETIRED:
+            while waiting := [pool for pool in _RETIRING if only is None or pool in only]:
+                now = time.monotonic()
+                for pool in waiting:
+                    if not (retirement := _RETIRING[pool]).stopping and now >= retirement.retry_at:
+                        threading.Thread(
+                            target=_end_spare, args=(pool,), name="spare-stop", daemon=True
+                        ).start()
+                _check_cancelled(None)
+                checkpoint()
+                if now >= by:
+                    raise child_process.TreeNotStopped(SPARE_REMAINS)
+                _RETIRED.wait(min(POLL_SECONDS, by - now))
+    finally:
+        release()
+
+
+def _wake_starts() -> None:
+    with _RETIRED:
+        _RETIRED.notify_all()
 
 
 def _new_close_deadline() -> float:
@@ -1344,10 +1436,8 @@ def _worker(
         try:
             kept = _kept_or_started(worker, threads, warm, retired)
         finally:  # before the started worker's process: it starts with its first call
-            for pool in retired:
-                _stop_spare(pool)
-        if kept is None:
-            _await_retiring()
+            if kept is None or retired:
+                _await_retiring(None if kept is None else retired)
     return kept
 
 
