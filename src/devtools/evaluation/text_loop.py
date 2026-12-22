@@ -1,4 +1,4 @@
-"""One flywheel loop on Claude Code: a run's friction steps, each forked with one changed text.
+"""One flywheel loop on either host: a run's friction steps, each forked with one changed text.
 
 A friction step is a recorded tool result that failed (a product refusal, or any other error
 that is not the product's own admission) and that the run later recovered from by a call of the
@@ -6,13 +6,16 @@ same invocation whose recorded result proves it succeeded, either a result with 
 product's admission (exit 3, outcome PENDING); a call with no recorded result proves nothing. Its
 key, read through the step evaluator's one invocation, is that recovery's verb and the first
 argument it gave that the failed call did not; with none, the next call whose invocation differs
-from the failed call's. Up to three are taken, one per distinct refusal code first, or the steps a
-plan names by request id; a step with an agent in flight is skipped, since its fork would be told
-that agent failed.
+from the failed call's. A plan may name a later recorded request as the key instead, one key for
+both arms; the report names the request it replaced. Up to three are taken, one per distinct
+refusal code first, or the steps a plan names by request id; a step with an agent in flight is
+skipped, since its fork would be told that agent failed.
 
 Each step is forked three times per arm by the step evaluator, the changed arm given the
 recorded result with one proposed text in its place. Each fork's first request is held before it
-runs, so the report shows what each fork proposed, never what it would have done. A fork's first
+runs, so the report shows what each fork proposed, never what it would have done. Where a build
+changed the whole answer, a plan may give the changed arm that answer, from the file the changed
+build wrote; the report carries the file's digest and its build. A fork's first
 request matches when it holds the key, its verb and the key's argument, which does not establish
 that the request would succeed; a fork that ends in text matches nothing; a refused fork leaves the
 denominator and is reported. An arm with fewer than two readings, or cut short, is incomplete
@@ -22,6 +25,11 @@ starts no fork once its forks have spent the cap, nor after a fork that started 
 has no cost; one fork's overshoot past the cap is reported. A fork runs in the step's own recorded
 folder, and a change to that folder during a fork stops the run, naming the path.
 
+A Codex rollout, known by its form, gives the same steps and is judged by the same rules
+(codex_step). Its forks are run by the command --codex-fork names, in one batch after the Claude
+Code steps; a run starts at most 18, each reported with its tokens, and a batch the command stops
+ends the loop with its reason.
+
 The loop proposes and measures; it changes no product text. Each proposal names where its
 original text sits in the product's own text: its package and the message catalog it reads,
 read once for every proposal.
@@ -30,10 +38,16 @@ Run from the checkout with the flywheel group:
 PYTHONPATH=src uv run --group flywheel python -m devtools.evaluation.text_loop frictions \\
     TRANSCRIPT...
 PYTHONPATH=src uv run --group flywheel python -m devtools.evaluation.text_loop run PLAN OUT \\
-    --fresh-root FRESH
-PLAN is a JSON object: transcripts, changes (each friction step's row uuid to its [old, new]) and,
-to rerun chosen steps, requests (their tool request ids). OUT is a new folder inside an active run
-allocation; FRESH is the fresh root, outside every repository.
+    --fresh-root FRESH [--codex-fork COMMAND ARGUMENT...]
+PLAN is a JSON object. A step is named by its `at`: its row uuid, or on Codex its call id.
+- transcripts: the recordings, Claude Code transcripts or Codex rollouts.
+- changes: each step's [old, new].
+- requests (optional): the tool request ids of the steps to run, in place of the first three.
+- key_requests (optional): a step's later tool request id whose call is its key.
+- answers (optional): a step's {file, build}, the changed build's own whole answer to the step's
+  request; old must stand in the recorded result and new in the answer.
+OUT is a new folder inside an active run allocation; FRESH is the fresh root, outside every
+repository.
 """
 
 from __future__ import annotations
@@ -43,12 +57,18 @@ import json
 import os
 import re
 import sys
+from collections.abc import Callable, Mapping
 from dataclasses import asdict, dataclass
+from functools import partial
 from pathlib import Path
 
+import devtools.evaluation.codex_step as codex_step
 import devtools.evaluation.step_fork as step_fork
+from alphalattice.kernel.identity import change_xxh3_128_hex
 from devtools.evaluation.step_fork import (
     ARMS,
+    UNRESOLVED,
+    Call,
     FolderChanged,
     Key,
     Record,
@@ -88,6 +108,7 @@ class Friction:
     """A failed tool request the run recovered from, and the run's own successful call."""
 
     transcript: str
+    host: str
     at: str
     request: str
     action: str
@@ -97,6 +118,7 @@ class Friction:
     key_arg: str | None
     key_exact: list[str] | None  # a removal-only recovery's whole remaining arguments
     key_request: str
+    key_replaced: str | None = None  # the run's own key request, where the plan named another
 
 
 def _text(block: Record) -> str:
@@ -146,55 +168,128 @@ def recovers(request: Record, shown: str, name: str) -> bool:
     return shown in RECOVERED and found.verb == name and not HELP & set(found.args)
 
 
+def _hazard(rows: list[Record], index: int) -> Record | None:
+    """Why no fork reproduces the step at a transcript's row, or None."""
+    if len(step_fork.tool_uses(rows[index])) != 1:
+        return {"skipped": "not_one_tool_request"}
+    if waiting := step_fork.in_flight(rows, index):
+        return {"skipped": "agents_in_flight", "agents": waiting}
+    return None
+
+
+@dataclass(frozen=True)
+class Recording:
+    """A session's tool calls, each read from its own row's recorded folder, and its rollout when
+    its form is Codex's."""
+
+    calls: list[Call]
+    rollout: codex_step.Rollout | None
+
+
+def recording(transcript: Path) -> Recording:
+    """A recorded session, its host read from its form."""
+    if (rollout := codex_step.rollout(transcript)) is not None:
+        return Recording(rollout.calls, rollout)
+    rows = step_fork.transcript_rows(transcript)
+    calls = [
+        Call(
+            at=row.get("uuid", ""),
+            request=use["id"],
+            ask={"tool": use["name"], "input": use.get("input"), "cwd": row.get("cwd")},
+            block=step_fork.tool_result(rows, use["id"]),
+            hazard=partial(_hazard, rows, index),
+        )
+        for index, row in enumerate(rows)
+        for use in step_fork.tool_uses(row)
+    ]
+    return Recording(calls, None)
+
+
+def _named_key(calls: list[Call], number: int, request: str) -> Key:
+    """The key a plan names for the failed call at ``number``: a later request of its session."""
+    later = calls[number + 1 :]
+    named = next((call.ask for call in later if call.request == request), None)
+    if named is None:
+        raise StepRefused(
+            f"step_fork.key_request_not_later: no call {request} follows "
+            f"{calls[number].request} in its session; name a later recorded request"
+        )
+    if action(named) == UNRESOLVED:
+        raise StepRefused(
+            f"step_fork.key_request_unresolved: {request} ran no one command to read; "
+            "name another later request"
+        )
+    key, _ = step_key(calls[number].ask, named, [named])
+    if matches(key, calls[number].ask):
+        raise StepRefused(
+            f"step_fork.key_request_unchanged: {request} repeats the failed call; "
+            "name a request that differs from it"
+        )
+    return key
+
+
 def frictions(
-    transcripts: list[Path], limit: int = FRICTIONS, requests: list[str] | None = None
+    transcripts: list[Path],
+    limit: int = FRICTIONS,
+    requests: list[str] | None = None,
+    keys: Mapping[str, str] | None = None,
+    read: Callable[[Path], Recording] = recording,
 ) -> tuple[list[Friction], list[Record]]:
     """The run's friction steps, one per distinct refusal code first, or the steps named by
-    request id in their given order; and those it skipped."""
+    request id in their given order; and those it skipped. ``keys`` names a step's key request."""
     found: list[Friction] = []
     skipped: list[Record] = []
     for transcript in transcripts:
-        rows = step_fork.transcript_rows(transcript)
-        calls = [(index, use) for index, row in enumerate(rows) for use in step_fork.tool_uses(row)]
-        asks = [  # each call read from its own row's recorded folder
-            {"tool": use["name"], "input": use.get("input"), "cwd": rows[index].get("cwd")}
-            for index, use in calls
-        ]
-        outcomes = [outcome(step_fork.tool_result(rows, use["id"])) for _, use in calls]
-        for number, (index, use) in enumerate(calls):
+        session = read(transcript)
+        host, calls = "codex" if session.rollout else "claude-code", session.calls
+        outcomes = [outcome(call.block) for call in calls]
+        for number, call in enumerate(calls):
             shown, code = outcomes[number]
-            if shown not in FAILED or (requests is not None and use["id"] not in requests):
+            if requests is not None and call.request not in requests:
                 continue
-            name = action(asks[number])
-            row = rows[index]
-            where = {"transcript": str(transcript), "at": row["uuid"], "request": use["id"]}
+            name = action(call.ask)
+            # A requested call no one command can be read for is named, whatever it printed.
+            if shown not in FAILED and (requests is None or name != UNRESOLVED):
+                continue
+            where = {"transcript": str(transcript), "at": call.at, "request": call.request}
             where["action"] = name
-            if len(step_fork.tool_uses(row)) != 1:
-                skipped.append(where | {"skipped": "not_one_tool_request"})
+            if hazard := call.hazard():
+                skipped.append(where | hazard)
                 continue
-            if waiting := step_fork.in_flight(rows, index):
-                skipped.append(where | {"skipped": "agents_in_flight", "agents": waiting})
+            if name == UNRESOLVED:
+                skipped.append(where | {"skipped": UNRESOLVED})
                 continue
             later = range(number + 1, len(calls))
-            back = next((n for n in later if recovers(asks[n], outcomes[n][0], name)), None)
+            back = next(
+                (n for n in later if recovers(calls[n].ask, outcomes[n][0], name)),
+                None,
+            )
             if back is None:
                 skipped.append(where | {"skipped": "no_recovery"})
                 continue
-            key, position = step_key(asks[number], asks[back], asks[number + 1 :])
-            read_from = back if position is None else number + 1 + position
-            block = step_fork.tool_result(rows, use["id"]) or {}
+            following = [after.ask for after in calls[number + 1 :]]
+            key, position = step_key(call.ask, calls[back].ask, following)
+            read_from = calls[back if position is None else number + 1 + position].request
+            replaced = None
+            if named := (keys or {}).get(call.at):
+                key, read_from, replaced = _named_key(calls, number, named), named, read_from
+            elif key.verb == UNRESOLVED:
+                skipped.append(where | {"skipped": "key_unresolved", "key_request": read_from})
+                continue
             found.append(
                 Friction(
                     transcript=str(transcript),
-                    at=row["uuid"],
-                    request=use["id"],
+                    host=host,
+                    at=call.at,
+                    request=call.request,
                     action=name,
                     code=code,
-                    is_error=bool(block.get("is_error")),
+                    is_error=bool((call.block or {}).get("is_error")),
                     key=key.verb,
                     key_arg=key.arg,
                     key_exact=None if key.exact is None else sorted(key.exact),
-                    key_request=calls[read_from][1]["id"],
+                    key_request=read_from,
+                    key_replaced=replaced,
                 )
             )
     if requests is not None:
@@ -260,6 +355,115 @@ def gain(arms: Record) -> bool:
     return arms["changed"]["matches"] >= arms["recorded"]["matches"] + GAIN
 
 
+@dataclass(frozen=True)
+class Answer:
+    """The changed build's whole answer to a step's request, and the exit code it ends with:
+    the product's own for a pending answer, None (as recorded) for one that still refuses."""
+
+    text: str
+    exit_code: int | None
+
+    def result(self, recorded: str) -> Record:
+        """The answer as Claude Code records a command's result, ``recorded`` the step's own."""
+        if self.exit_code is None:
+            prefix = EXIT.match(recorded)
+            return {"text": f"{prefix[0]}\n{self.text}" if prefix else self.text, "is_error": True}
+        if self.exit_code:
+            return {"text": f"Exit code {self.exit_code}\n{self.text}", "is_error": True}
+        return {"text": self.text, "is_error": False}
+
+
+def _answer_given(named: Record, new: str) -> tuple[Answer, Record]:
+    """The answer a plan names, read from the changed build's file, and what the report keeps."""
+    try:
+        data = Path(named["file"]).read_bytes()
+        text = data.decode("utf-8")
+    except (OSError, UnicodeDecodeError) as error:
+        raise StepRefused(
+            f"step_fork.answer_unreadable: {named['file']}: {type(error).__name__}; "
+            "name the file the changed build wrote"
+        ) from error
+    if not new or new not in text:
+        raise StepRefused(
+            f"step_fork.answer_lacks_the_change: the changed text is not in {named['file']}; "
+            "name the changed build's own answer to the step's request"
+        )
+    tops = [_answer(line) or {} for line in text.splitlines()]
+    pending = any(top.get("outcome") == "PENDING" for top in tops)
+    refused = any(top.get("status") == "REFUSED" for top in tops)
+    kept = {"file": named["file"], "build": named["build"], "xxh3_128": change_xxh3_128_hex(data)}
+    return Answer(text, None if refused else PENDING_EXIT if pending else 0), kept
+
+
+def _read(entry: Record, friction: Friction, arms: Record, cwd: str, following: Record) -> None:
+    """A step's entry with each arm scored against its key and the recorded next request."""
+    exact = None if friction.key_exact is None else frozenset(friction.key_exact)
+    key = Key(friction.key, friction.key_arg, exact)
+    entry["arms"] = {arm: score(arms[arm], key, cwd) for arm in ARMS}
+    entry["recorded_next"] = {"action": action(following), "holds_the_key": matches(key, following)}
+
+
+def _judged(entry: Record, stop: str | None = None) -> str:
+    """The step's outcome: an incomplete arm, by what stopped the loop when that is why, or
+    whether its changed text gains."""
+    if not all(entry["arms"][arm]["complete"] for arm in ARMS):
+        return f"incomplete: {stop}" if stop else "dropped: an arm is incomplete"
+    entry["gain"] = gain(entry["arms"])
+    return "gain" if entry["gain"] else "no gain"
+
+
+@dataclass
+class _Codex:
+    """A run's Codex steps: planned one by one within the cap, then forked in one batch, both
+    from the one read of each rollout."""
+
+    out: Path
+    rollouts: dict[str, codex_step.Rollout]
+    steps: Record
+    entries: list[tuple[Record, Friction]]
+
+    def add(self, entry: Record, friction: Friction, answer: Answer | None) -> None:
+        if (len(self.entries) + 1) * REPEATS * len(ARMS) > codex_step.FORKS:
+            cap = f"the run's cap of {codex_step.FORKS} Codex forks was reached"
+            entry["outcome"] = f"incomplete: {cap}"
+            return
+        transcript = Path(friction.transcript)
+        read = self.rollouts[friction.transcript]
+        change = (entry["change"]["old"], entry["change"]["new"])
+        given = None if answer is None else (answer.text, answer.exit_code)
+        copies = self.out / f"step-{entry['step']}"
+        step, first = codex_step.step(transcript, read, friction.at, change, given, copies)
+        self.steps[f"step-{entry['step']}"] = step
+        entry["first_turn"] = first
+        self.entries.append((entry, friction))
+
+    def fork(self, command: codex_step.ForkCommand) -> tuple[Record, str | None]:
+        """Fork every planned step and judge each; the forks' report, and why the batch stopped."""
+        run = step_fork.owning_run(self.out)
+        plan = codex_step.plan_of(list(self.steps), REPEATS)
+        forks = codex_step.fork(command, run, self.out, self.steps, plan)
+        for entry, friction in self.entries:
+            name = f"step-{entry['step']}"
+            calls = self.rollouts[friction.transcript].calls
+            at = next(n for n, call in enumerate(calls) if call.at == friction.at)
+            shell = calls[at].ask["tool"]
+            records: dict[str, list[Record | None]] = {arm: [] for arm in ARMS}
+            for (planned, arm), record in zip(plan, forks.records, strict=False):
+                if planned == name:
+                    records[arm].append(record)
+            arms = {arm: codex_step.arm(records[arm], shell) for arm in ARMS}
+            ran = next((r["cwd"] for arm in ARMS for r in records[arm] if r), "")
+            _read(entry, friction, arms, ran, calls[at + 1].ask)
+            entry["outcome"] = _judged(entry, forks.stopped)
+        told = [
+            {"step": name, "arm": arm}
+            | {key: (record or {}).get(key) for key in ("stopped", "error", "seconds")}
+            | {"tokens": (record or {}).get("tokens")}
+            for (name, arm), record in zip(plan, forks.records, strict=False)
+        ]
+        return {"cap": codex_step.FORKS, "forks": told, "stopped": forks.stopped}, forks.stopped
+
+
 def run(
     plan: Record,
     out: Path,
@@ -269,14 +473,27 @@ def run(
     config_dir: Path | None = None,
     product_root: Path = PRODUCT_ROOT,
     dollars: float = LOOP_DOLLARS,
+    codex_fork: codex_step.ForkCommand | None = None,
 ) -> Record:
     """Fork each friction step with its proposed text and report each arm against the key."""
-    chosen = plan.get("requests")
-    found, skipped = frictions([Path(path) for path in plan["transcripts"]], requests=chosen)
+    sessions = {path: recording(path) for path in map(Path, plan["transcripts"])}
+    found, skipped = frictions(
+        list(sessions),
+        requests=plan.get("requests"),
+        keys=plan.get("key_requests"),
+        read=sessions.__getitem__,
+    )
+    changes, answers = plan.get("changes") or {}, plan.get("answers") or {}
+    if codex_fork is None and any(f.host == "codex" and f.at in changes for f in found):
+        raise StepRefused(
+            "step_fork.codex_fork_unnamed: a Codex step's forks need a command that runs them; "
+            "name it with --codex-fork"
+        )
     out = step_fork.owned_destination(out)
     out.mkdir(parents=True)
-    changes = plan.get("changes") or {}
     product = ProductText(product_root) if changes else None
+    rollouts = {str(path): read.rollout for path, read in sessions.items() if read.rollout}
+    codex = _Codex(out, rollouts, {}, [])
     spent, stop = 0.0, None
     unknown: list[str] = []
     steps = []
@@ -294,12 +511,25 @@ def run(
             continue
         if stop is None and spent >= dollars:
             stop = "the loop's cost cap was reached"
-        if stop is not None:
+        if stop is not None and friction.host != "codex":
             entry["outcome"] = f"incomplete: {stop}"
             continue
-        request = {"transcript": friction.transcript, "at": friction.at, "change": [old, new]}
+        request: Record = {
+            "transcript": friction.transcript,
+            "at": friction.at,
+            "change": [old, new],
+        }
         request["repeats"] = REPEATS
         try:
+            answer = None
+            if friction.at in answers:
+                answer, entry["change"]["answer"] = _answer_given(answers[friction.at], new)
+            if friction.host == "codex":
+                codex.add(entry, friction, answer)
+                continue
+            if answer is not None:
+                recorded = step_fork.read_step(Path(friction.transcript), friction.at).recorded
+                request["answer"] = answer.result(recorded)
             report = step_fork.evaluate(
                 request,
                 out / f"step-{number}",
@@ -323,29 +553,22 @@ def run(
             stop = "a started fork's cost is unknown"
         elif report["stopped_at_dollars"]:
             stop = "the loop's cost cap was reached"
-        exact = None if friction.key_exact is None else frozenset(friction.key_exact)
-        key = Key(friction.key, friction.key_arg, exact)
         cwd = report["folder"]["path"]  # where every fork ran, as the step's own row did
-        arms = {arm: score(report["arms"][arm], key, cwd) for arm in ARMS}
         following = report["recorded_next_request"]
-        entry |= {"arms": arms, "own_cost_usd": report["own_cost_usd"], "folder": report["folder"]}
-        entry["recorded_next"] = {
-            "action": report["recorded_next"],
-            "holds_the_key": matches(key, following and following | {"cwd": cwd}),
-        }
-        if report["costs_unknown"]:
-            entry["outcome"] = f"incomplete: {stop}"
-        elif not all(arms[arm]["complete"] for arm in ARMS):
-            entry["outcome"] = "dropped: an arm is incomplete"
-        else:
-            entry["gain"] = gain(arms)
-            entry["outcome"] = "gain" if entry["gain"] else "no gain"
+        _read(entry, friction, report["arms"], cwd, following and following | {"cwd": cwd})
+        entry |= {"own_cost_usd": report["own_cost_usd"], "folder": report["folder"]}
+        entry["outcome"] = f"incomplete: {stop}" if report["costs_unknown"] else _judged(entry)
+    forked = None
+    if codex.entries and codex_fork is not None:
+        forked, ended = codex.fork(codex_fork)
+        stop = stop or ended
     return {
         "transcripts": plan["transcripts"],
         "dollars": dollars,
         "own_cost_usd": spent,
         "overshoot_usd": max(0.0, spent - dollars),
         "costs_unknown": unknown,
+        "codex": forked,
         "stopped": stop,
         "steps": steps,
         "skipped": skipped,
@@ -364,6 +587,12 @@ def main(argv: list[str] | None = None) -> int:
     running.add_argument(
         "--fresh-root", type=Path, required=True, help="where the recorded real-use folders sit"
     )
+    running.add_argument(
+        "--codex-fork",
+        nargs="+",
+        metavar="COMMAND",
+        help="the command that forks Codex steps, called with RUN STEPS PLAN; named last",
+    )
     arguments = parser.parse_args(argv)
     try:
         if arguments.command == "frictions":
@@ -372,8 +601,13 @@ def main(argv: list[str] | None = None) -> int:
             print(json.dumps({"frictions": found_rows, "skipped": skipped}, indent=1))
             return 0
         plan = json.loads(arguments.plan.read_text(encoding="utf-8"))
+        command = arguments.codex_fork
         report = run(
-            plan, arguments.out, runner=step_fork.run_child, fresh_root=arguments.fresh_root
+            plan,
+            arguments.out,
+            runner=step_fork.run_child,
+            fresh_root=arguments.fresh_root,
+            codex_fork=None if command is None else codex_step.fork_command(command),
         )
     except StepRefused as refusal:
         print(refusal, file=sys.stderr)

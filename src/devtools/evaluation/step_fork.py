@@ -90,6 +90,7 @@ DROPPED_VARIABLES = ("ANTHROPIC_", "CLAUDE")  # a model API's, or a calling Clau
 LOGIN_VARIABLE = "CLAUDE_CONFIG_DIR"  # where the sign-in lives, kept so the fork finds it
 DENY_REASON = "step evaluator: the first tool request is read, never run"
 SOURCE_ROOT = Path(__file__).resolve().parents[2]
+UNRESOLVED = "unresolved"  # a recorded request whose own command cannot be read
 OWN_CODE = re.compile(r"step_fork\.[a-z_]+: [\w, ]+")  # the child's named refusal, names only
 SEPARATORS = ";&|\n"  # what separates a shell command's commands
 BLOCKS = frozenset({"{", "}"})  # a script block's braces, as in try { ... }, separate them too
@@ -150,6 +151,19 @@ class Step:
     restored_cost_usd: float
     lines: tuple[str, ...] = field(default=(), repr=False, compare=False)  # the rows as read
     rows: tuple[Record, ...] = field(default=(), repr=False, compare=False)  # and as decoded
+
+
+@dataclass(frozen=True)
+class Call:
+    """A recorded tool call as the text loop reads it on either host: the row that names its step,
+    its request, what it asked (tool, input, cwd), its recorded result, and how to read why no
+    fork reproduces its step."""
+
+    at: str
+    request: str
+    ask: Record
+    block: Record | None
+    hazard: Callable[[], Record | None]
 
 
 def transcript_rows(transcript: Path) -> list[Record]:
@@ -367,6 +381,8 @@ def invocation(request: Record | None) -> Invocation:
         return Invocation("none", ())
     tool, data = request["tool"], request.get("input") or {}
     here = _path(request["cwd"], None) if request.get("cwd") else None
+    if tool == UNRESOLVED:
+        return Invocation(UNRESOLVED, ())
     if tool == "Agent":
         return Invocation(f"Agent:{data.get('subagent_type')}", ())
     if tool in ("Bash", "PowerShell"):
@@ -406,9 +422,9 @@ def step_key(
 
 def matches(key: Key, request: Record | None) -> bool:
     """Whether a request holds the key: its verb, and the key's argument among its own, or
-    exactly the key's remaining arguments."""
+    exactly the key's remaining arguments; an unresolved request holds none."""
     found = invocation(request)
-    if found.verb != key.verb:
+    if found.verb == UNRESOLVED or found.verb != key.verb:
         return False
     if key.exact is not None:
         return set(found.args) == key.exact
@@ -545,13 +561,19 @@ def fork_environment(environ: Mapping[str, str]) -> dict[str, str]:
     return kept | {"PYTHONPATH": str(SOURCE_ROOT)}
 
 
+def owning_run(out: Path) -> Path:
+    """The run allocation a folder stands in."""
+    run = next((folder for folder in out.parents if ALLOCATION.fullmatch(folder.name)), None)
+    if run is None:
+        raise SystemExit(RUN_NOT_OWNED)
+    return run
+
+
 def owned_destination(out: Path) -> Path:
     """The output, a new folder inside an active run allocation, resolved and refused by name
     before anything is created or copied."""
     out = out.absolute()
-    run = next((folder for folder in out.parents if ALLOCATION.fullmatch(folder.name)), None)
-    if run is None:
-        raise SystemExit(RUN_NOT_OWNED)
+    run = owning_run(out)
     owned = owned_folder(run, out.relative_to(run).as_posix(), workshop_run_root(run))
     if owned.exists():
         raise StepRefused(f"step_fork.output_exists: {owned}; name a new output folder")
@@ -810,12 +832,16 @@ def evaluate(
     step = read_step(Path(request["transcript"]), request["at"])
     old, new = request["change"]
     # a text the result lacks is changed before the step, the result as recorded
-    earlier = bool(old) and old not in step.recorded
+    answer = request.get("answer")  # the changed arm's whole result, in place of the one text
+    earlier = answer is None and bool(old) and old not in step.recorded
     early, places = earlier_changed(step, old, new) if earlier else (None, 0)
     texts = {
         "recorded": step.recorded,
         "changed": step.recorded if earlier else changed_text(step, old, new),
     }
+    errors = dict.fromkeys(ARMS, step.is_error)
+    if answer is not None:
+        texts["changed"], errors["changed"] = answer["text"], answer["is_error"]
     out = owned_destination(out)
     try:  # a repository's own agent files would reach a fork under it
         require_outside_repository(fresh_root.resolve())
@@ -853,7 +879,7 @@ def evaluate(
                         "at": step.at,
                         "tool_use_id": step.tool_use_id,
                         "text": texts[arm],
-                        "is_error": step.is_error,
+                        "is_error": errors[arm],
                         "model": step.model,
                         "effort": step.effort,
                         "folder": str(folder),

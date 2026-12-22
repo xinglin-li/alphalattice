@@ -2816,13 +2816,13 @@
       "seconds": 1
     },
     "evaluation.text_loop_finds_friction_steps": {
-      "description": "A run's friction steps are failed results it later recovered from, keyed by the recovery's invocation and first new argument, one per refusal code first or named by request id.",
+      "description": "On Claude Code and Codex, a run's friction steps are failed results it later recovered from, keyed by the recovery's invocation and first new argument or a named later request, one per refusal code or request id.",
       "owner": "devtools.evaluation",
       "layer": "unit",
       "seconds": 1
     },
     "evaluation.text_loop_forks_one_changed_text": {
-      "description": "A friction step's changed arm is given its recorded result with one proposed text replaced, and only text the product's source holds, named by file and line, is forked.",
+      "description": "A step's changed arm is given its recorded result with one proposed text replaced, or the changed build's whole answer from its file, and only text the product's source holds, named by file and line, is forked.",
       "owner": "devtools.evaluation",
       "layer": "unit",
       "seconds": 1
@@ -2833,8 +2833,15 @@
       "layer": "unit",
       "seconds": 1
     },
+    "evaluation.text_loop_runs_the_callers_fork_command": {
+      "description": "A Codex step's forks run through the caller's own command under a bound sized by its forks, and its error or passed deadline comes back as the reason.",
+      "owner": "devtools.evaluation",
+      "layer": "integration",
+      "lower_layer": "It needs a real child that fails or runs past its deadline, which no in-memory unit holds.",
+      "seconds": 5
+    },
     "evaluation.text_loop_stops_at_its_cost_cap": {
-      "description": "The loop reads each fork's own cost, unrounded, before the next and starts none once its forks have spent the cap or after a started fork without a cost, naming the arms it cut incomplete and reporting one fork's overshoot.",
+      "description": "The loop starts no fork past its cost cap, 18 Codex forks, a started fork without a cost or a batch its command stopped, naming the arms it cut incomplete and one fork's overshoot.",
       "owner": "devtools.evaluation",
       "layer": "unit",
       "seconds": 1
