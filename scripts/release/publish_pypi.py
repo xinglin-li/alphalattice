@@ -24,6 +24,14 @@ CHECKSUM = re.compile(r"[0-9a-f]{64}")
 MANIFEST = "alphalattice-release-manifest.json"
 RUNTIME = ("alphalattice-runtime-requirements.txt", "alphalattice-runtime-overrides.txt")
 INDEX = {"testpypi": "https://test.pypi.org", "pypi": "https://pypi.org"}
+# What main may have changed since a tag whose upload is sent again: text a person reads, and the
+# files of the upload itself. None is in the wheel, whose bytes the release's manifest binds.
+AFTER_TAG = re.compile(
+    r"docs/.+\.md|README(?:\.zh-CN)?\.md|\.github/workflows/publish-pypi\.yml"
+    r"|scripts/release/publish_pypi\.py"
+    r"|tests/unit/local_application/release/test_publish_pypi\.py"
+    r"|tests/structural/test_public_manifest\.py|config/registries/requirements\.json"
+)
 
 
 class PublishRefusal(ValueError):
@@ -67,6 +75,39 @@ def verify_source(
     """Require the tag, event and checkout to agree with the current public main."""
     if main is None or event_commit != main or checkout != main or tag != main:
         raise PublishRefusal("pypi.tag_not_main_head")
+    if project != version:
+        raise PublishRefusal(f"pypi.project_version_mismatch: v{version} names {project}")
+
+
+def verify_retry(
+    version: str,
+    event_commit: str,
+    checkout: str,
+    main: str | None,
+    project: str,
+    since_tag: Mapping[str, Any],
+) -> None:
+    """Admit a second upload of a published release from the current public main.
+
+    Args:
+        version: The release's version.
+        event_commit: The commit the workflow was started at.
+        checkout: The commit checked out.
+        main: The public main's head.
+        project: The version the checkout's project names.
+        since_tag: GitHub's comparison of the tag with that commit.
+
+    Raises:
+        PublishRefusal: The run is not at main's head, main does not descend from the tag, or it
+            changed more than text and the upload's own files since.
+    """
+    if main is None or event_commit != main or checkout != main:
+        raise PublishRefusal("pypi.retry_not_main_head")
+    if since_tag.get("status") not in {"ahead", "identical"}:
+        raise PublishRefusal("pypi.retry_tag_not_on_main")
+    paths = [str(entry["filename"]) for entry in since_tag.get("files", ())]
+    if len(paths) >= 300 or any(AFTER_TAG.fullmatch(path) is None for path in paths):
+        raise PublishRefusal("pypi.retry_main_moved_past_text")
     if project != version:
         raise PublishRefusal(f"pypi.project_version_mismatch: v{version} names {project}")
 
@@ -140,6 +181,11 @@ def _run(*argv: str) -> str:
 
 def _verify_release(folder: Path) -> None:
     event = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text(encoding="utf-8"))
+    if retry := os.environ.get("RETRY_TAG", ""):
+        if TAG.fullmatch(retry) is None:
+            raise PublishRefusal("pypi.release_not_final")
+        release = json.loads(_run("gh", "api", f"repos/{REPOSITORY}/releases/tags/{retry}"))
+        event = {**event, "action": "published", "release": release}
     version = release_version(event)
     tag = f"v{version}"
     ref = f"refs/tags/{tag}"
@@ -153,14 +199,15 @@ def _verify_release(folder: Path) -> None:
     )
     refs = {name: commit for commit, name in (line.split() for line in heads.splitlines())}
     project = tomllib.loads(Path("pyproject.toml").read_text(encoding="utf-8"))
-    verify_source(
-        version,
-        os.environ["GITHUB_SHA"],
-        _run("git", "rev-parse", "HEAD"),
-        refs.get(f"{ref}^{{}}", refs.get(ref)),
-        refs.get("refs/heads/main"),
-        project.get("project", {}).get("version", ""),
-    )
+    started, checkout = os.environ["GITHUB_SHA"], _run("git", "rev-parse", "HEAD")
+    main, named = refs.get("refs/heads/main"), project.get("project", {}).get("version", "")
+    if retry:
+        compared = f"repos/{REPOSITORY}/compare/{tag}...{started}"
+        since_tag = json.loads(_run("gh", "api", compared))
+        verify_retry(version, started, checkout, main, named, since_tag)
+    else:
+        tagged = refs.get(f"{ref}^{{}}", refs.get(ref))
+        verify_source(version, started, checkout, tagged, main, named)
     assets = {asset["name"]: asset.get("digest") for asset in event["release"]["assets"]}
     names = (MANIFEST, wheel_name(version), *RUNTIME)
     if missing := sorted(set(names) - assets.keys()):

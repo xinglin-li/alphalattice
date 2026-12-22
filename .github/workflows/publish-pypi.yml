@@ -3,6 +3,14 @@ name: Publish to PyPI
 "on":
   release:
     types: [published]
+  # A published release whose upload did not finish, sent again from main: the same verified wheel,
+  # admitted only while main has moved past the tag by text and this workflow's own files.
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: The published release's tag, such as v0.2.15.2
+        required: true
+        type: string
 
 permissions: {}
 
@@ -35,6 +43,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           PYTHONPATH: src
+          RETRY_TAG: ${{ inputs.tag }}
         run: uv run --no-project --python 3.14 --with packaging==26.4 --default-index https://pypi.org/simple python -m scripts.release.publish_pypi verify "$RUNNER_TEMP/release-assets"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
