@@ -106,6 +106,7 @@ class Recording:
     calls: list[Call]
     rollout: Rollout | None
     judged: list[stumbles.Judged]
+    rows: list[Record]
     content: bytes | None = None
 
 
@@ -135,7 +136,7 @@ def recording(transcript: Path, *, digest: str | None = None) -> Recording:
             and (call.ask["tool"] == UNRESOLVED or stumbles.PRODUCT_TOOL.match(call.ask["tool"]))
         }
         judged = stumbles.judge(stumbles.codex_steps(rows, "lead", command_calls, direct))
-        return Recording(rollout.calls, rollout, judged, content)
+        return Recording(rollout.calls, rollout, judged, rollout.rows, content)
     ordered = sorted(
         (row for row in rows if row.get("timestamp")), key=lambda row: row["timestamp"]
     )
@@ -151,7 +152,7 @@ def recording(transcript: Path, *, digest: str | None = None) -> Recording:
         for index, row in enumerate(rows)
         for use in tool_uses(row)
     ]
-    return Recording(calls, None, judged, content)
+    return Recording(calls, None, judged, rows, content)
 
 
 def judged_calls(

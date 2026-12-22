@@ -34,7 +34,9 @@ Run from the checkout with the flywheel group:
 PYTHONPATH=src uv run --group flywheel python -m devtools.evaluation.text_loop frictions \\
     TRANSCRIPT...
 PYTHONPATH=src uv run --group flywheel python -m devtools.evaluation.text_loop plan \\
-    INDEX SPLIT --id ID [--id ID...] [--out PLAN] [--held-out]
+    INDEX SPLIT --id ID [--id ID...] [--out PLAN] [--held-out] [--receipt RECEIPT]
+PYTHONPATH=src uv run --group flywheel python -m devtools.evaluation.text_loop receipt \\
+    INDEX BASE HEAD CARD OUT [--report FORK_REPORT ...]
 PYTHONPATH=src uv run --group flywheel python -m devtools.evaluation.text_loop run PLAN OUT \\
     --fresh-root FRESH [--codex-fork COMMAND ARGUMENT...]
 PLAN is a JSON object. A step is named by its `at`: its row uuid, or on Codex its call id.
@@ -53,14 +55,15 @@ from __future__ import annotations
 
 import argparse
 import json
-import os
 import re
 import sys
 from collections.abc import Callable, Mapping
 from dataclasses import asdict, dataclass
+from os import getenv, walk
 from pathlib import Path
 
 import devtools.evaluation.codex_step as codex_step
+import devtools.evaluation.replay_receipt as replay_receipt
 import devtools.evaluation.step_fork as step_fork
 from alphalattice.kernel.identity import change_xxh3_128_hex
 from devtools.evaluation.codex_step import Recording, judged_calls, recording, successful_later
@@ -204,7 +207,7 @@ class ProductText:
 
     def __init__(self, root: Path = PRODUCT_ROOT) -> None:
         files = [root / MESSAGE_CATALOG]
-        for current, folders, names in os.walk(root / PRODUCT_PACKAGE, onerror=_unreadable):
+        for current, folders, names in walk(root / PRODUCT_PACKAGE, onerror=_unreadable):
             folders.sort()
             files += [Path(current) / name for name in sorted(names)]
         self.lines: list[tuple[str, int, str]] = []
@@ -381,6 +384,9 @@ def run(
     codex_fork: codex_step.ForkCommand | None = None,
 ) -> Record:
     """Fork each friction step with its proposed text and report each arm against the key."""
+    binding, changed_places = replay_receipt.checked_plan(PRODUCT_ROOT, plan)
+    if binding and binding["host"] == "claude-code" and not getenv("CLAUDE_CODE_SESSION_ID"):
+        raise ValueError("Claude Code replay items need a Claude line")
     paths = list(dict.fromkeys(plan["transcripts"]))
     seals = plan.get("transcript_seals")
     if "transcript_seals" in plan and (
@@ -414,7 +420,7 @@ def run(
         )
     out = step_fork.owned_destination(out)
     out.mkdir(parents=True)
-    product = ProductText(product_root) if changes else None
+    product = ProductText(product_root) if changes and binding is None else None
     rollouts = {str(path): read.rollout for path, read in sessions.items() if read.rollout}
     codex = _Codex(out, rollouts, {}, [])
     sealed_rollouts: dict[Path, Path] = {}
@@ -428,7 +434,7 @@ def run(
             entry["outcome"] = "no proposal"
             continue
         old, new = changes[friction.at]
-        places = product.places(old) if product is not None else []
+        places = product.places(old) if product is not None else changed_places[friction.at]
         entry["change"] = {"old": old, "new": new, "product_source": places}
         if not entry["change"]["product_source"]:
             entry["outcome"] = "no product source: the original text is not in the product's text"
@@ -499,6 +505,7 @@ def run(
         stop = stop or ended
     return {
         "transcripts": plan["transcripts"],
+        **({"receipt": binding, "proposed": list(changes)} if binding is not None else {}),
         "dollars": dollars,
         "own_cost_usd": spent,
         "overshoot_usd": max(0.0, spent - dollars),
@@ -510,7 +517,15 @@ def run(
     }
 
 
-def write_plan(index: Path, split: str, ids: list[str], out: Path, *, held_out: bool) -> None:
+def write_plan(
+    index: Path,
+    split: str,
+    ids: list[str],
+    out: Path,
+    *,
+    held_out: bool,
+    receipt: Path | None = None,
+) -> None:
     """Select the named index rows and write a plan with no proposed changes."""
     steps = {step.id: step for step in fork_steps(index, split, held_out=held_out)}
     if missing := next((sample_id for sample_id in ids if sample_id not in steps), None):
@@ -523,6 +538,8 @@ def write_plan(index: Path, split: str, ids: list[str], out: Path, *, held_out: 
         "key_requests": {step.at: step.key_request for step in chosen},
         "changes": {},
     }
+    if receipt is not None:
+        plan["receipt"] = replay_receipt.plan_binding(PRODUCT_ROOT, receipt, ids, plan)
     target = step_fork.owned_destination(out)
     target.parent.mkdir(parents=True, exist_ok=True)
     with target.open("x", encoding="utf-8") as stream:
@@ -542,6 +559,16 @@ def main(argv: list[str] | None = None) -> int:
     planning.add_argument("--id", action="append", required=True)
     planning.add_argument("--out", type=Path, default=Path("PLAN"))
     planning.add_argument("--held-out", action="store_true")
+    planning.add_argument("--receipt", type=Path, help="bind this host's plan to a replay receipt")
+    receiving = commands.add_parser(
+        "receipt", help="write or add evidence to a text replay receipt"
+    )
+    receiving.add_argument("index", type=Path)
+    receiving.add_argument("base")
+    receiving.add_argument("head")
+    receiving.add_argument("card")
+    receiving.add_argument("out", type=Path)
+    receiving.add_argument("--report", type=Path, action="append", default=[])
     running = commands.add_parser("run", help="fork each friction step with its proposed text")
     running.add_argument("plan", type=Path)
     running.add_argument("out", type=Path)
@@ -563,8 +590,22 @@ def main(argv: list[str] | None = None) -> int:
                 arguments.id,
                 arguments.out,
                 held_out=arguments.held_out,
+                receipt=arguments.receipt,
             )
             return 0
+        if arguments.command == "receipt":
+            verdict = replay_receipt.receipt(
+                PRODUCT_ROOT,
+                arguments.index,
+                arguments.base,
+                arguments.head,
+                arguments.card,
+                arguments.out,
+                arguments.report,
+                gain,
+            )
+            print(verdict)
+            return 0 if verdict == "PASS" else 1
         if arguments.command == "frictions":
             found, skipped = frictions(arguments.transcripts)
             found_rows = [asdict(friction) for friction in found]

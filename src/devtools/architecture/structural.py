@@ -4100,7 +4100,7 @@ def evaluation_imports(sources: Mapping[str, str], entry: str) -> list[tuple[str
     kernel's files owner, the observation digest's pure aggregation seam, the product's process-tree
     owner (`spawn` from the domain contracts, which reaps a child's whole tree), the digest door's
     change digest (`change_xxh3_128_hex`, the step fork's folder manifest), the open-file integrity
-    check (`whole_digest`, the sealed transcript reader) and the `module:name` entry. Dynamic
+    check (`whole_digest`), the replay receipt checksum and the `module:name` entry. Dynamic
     imports are also refused."""
     (module, _, name), failures = entry.partition(":"), []
     for path, text in sources.items():
@@ -4125,7 +4125,14 @@ def evaluation_imports(sources: Mapping[str, str], entry: str) -> list[tuple[str
                     or (
                         node.module == "alphalattice.kernel.identity"
                         and all(
-                            alias.name in {"change_xxh3_128_hex", "whole_digest"}
+                            alias.name
+                            in {
+                                "change_xxh3_128_hex",
+                                "identity_blake3",
+                                "integrity_sha256_replay_receipt",
+                                "tagged_blake3",
+                                "whole_digest",
+                            }
                             for alias in node.names
                         )
                     )

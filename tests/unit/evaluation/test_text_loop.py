@@ -1,8 +1,10 @@
 """The text loop finds a run's friction steps and reads each changed text's forks, offline."""
 
 import json
+from collections import Counter
 from datetime import UTC, datetime
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -1213,6 +1215,256 @@ def test_index_plan_names_the_judged_request_and_key_without_forking(tmp_path, h
     with pytest.raises(step_fork.StepRefused, match=r"evaluation\.fork_transcript_changed"):
         text_loop.run(plan, run / "replaced", runner=unexpected_fork, fresh_root=tmp_path / "fresh")
     assert not (run / "replaced").exists()
+
+
+@pytest.mark.proves("evaluation.text_changes_have_replay_receipts")
+@pytest.mark.parametrize("case", ["mapped", "unread", "stale"])
+def test_text_replay_receipt_maps_recorded_inputs_without_starting_a_fork(
+    tmp_path, monkeypatch, case
+):
+    from devtools.evaluation import replay_receipt
+
+    dated = _workshop(tmp_path)
+    run = tmp_path / "run-artifacts" / "active" / "c1" / dated.parent.name / dated.name
+    run.parent.mkdir(parents=True)
+    dated.rename(run)
+    repo = tmp_path / "product"
+    folder = tmp_path / "fresh" / "leg"
+    claude = _run(
+        tmp_path,
+        [_ask("skill-row", "skill-call", "Skill", {"skill": "sample"}), _answer("skill-call", OK)],
+        _call(1, "goal show g1", _refusal("goal.absent", "Choose a recorded Goal.")),
+        _call(2, "goal show g2", OK),
+    )
+    (folder / "AGENTS.md").touch()
+    codex = _rollout(
+        tmp_path,
+        _turn(
+            "first",
+            _cell(1, "goal show g1", _refusal("goal.absent", "Choose a recorded Goal.")),
+            _cell(2, "goal show g2", OK),
+        ),
+    )
+    base, head = "a" * 40, "b" * 40
+    if case == "mapped":
+        changes = {
+            replay_receipt.REFUSALS: (
+                b'{"goal.absent": {"detail":"Choose a recorded Goal."}}',
+                b'{"goal.absent": {"detail":"Choose one of the listed Goals."}}',
+            ),
+            "CLAUDE.md": (b"Old guide\n", b"New guide\n"),
+            ".claude/skills/sample/SKILL.md": (b"Old Skill.\n", b"New Skill.\n"),
+            replay_receipt.COMMANDS: (b"### goal show\nOld help.\n", b"### goal show\nNew help.\n"),
+        }
+    else:
+        changes = {"notes/unused.md": (b"Old words.\n", b"New words.\n")}
+    for path, (_, new) in changes.items():
+        file = repo / path
+        file.parent.mkdir(parents=True, exist_ok=True)
+        file.write_bytes(new)
+    for name in replay_receipt.ENGINES:
+        file = repo / name
+        file.parent.mkdir(parents=True, exist_ok=True)
+        file.write_bytes(b"engine")
+
+    def git(command, **options):
+        program, flag, root, verb, *words = command
+        assert (program, flag, Path(root)) == ("git", "-C", repo)
+        if verb == "rev-parse":
+            output = (base if words[-1].startswith(base) else head).encode()
+        elif verb in {"diff", "ls-tree"}:
+            output = ("\0".join(changes) + "\0").encode()
+        else:
+            assert verb == "show"
+            ref, _, path = words[-1].partition(":")
+            output = changes[path][ref == head]
+        return SimpleNamespace(returncode=0, stdout=output)
+
+    monkeypatch.setattr("alphalattice.capabilities.domain_contracts.spawn.run", git)
+    monkeypatch.setattr(text_loop, "PRODUCT_ROOT", repo)
+    index = run / "index.jsonl"
+    rows = []
+    for host, path, shell, at, request, key in [
+        ("claude-code", claude, "Bash", "row1", "t1", "t2"),
+        ("codex", codex, "PowerShell", "c1", "c1", "c2"),
+    ]:
+        rows.append(
+            {
+                "id": host,
+                "target": {
+                    "verb": f"{shell}:alphalattice goal show",
+                    "argument": "g2",
+                    "exact": None,
+                    "request": key,
+                },
+                "metadata": {
+                    "dataset_version": 1,
+                    "source": "recorded",
+                    "level": "step",
+                    "origin_run": host,
+                    "split_group": host,
+                    "split": "development",
+                    "model": "m",
+                    "versions": {
+                        "native_cli": "1.2.3",
+                        "guide_source_sha256": (
+                            "3042e3848135c4fef473d91fbf5b3991c246d120891a8519979f41d0074d81d3"
+                            if host == "claude-code"
+                            else None
+                        ),
+                    },
+                    "failure_category": {"code": "goal.absent", "verb": "goal show"},
+                    "setup": {
+                        "kind": "fork-step",
+                        "host": host,
+                        "folder": str(folder),
+                        "at": at,
+                        "request": request,
+                        "transcript": {"path": str(path), "blake3": integrity_blake3_path(path)},
+                    },
+                },
+            }
+        )
+    index.write_text("".join(json.dumps(row) + "\n" for row in rows), encoding="utf-8")
+    receipt_path = run / "text-replay-receipt.json"
+    parses = Counter()
+    read = step_fork.recorded_lines
+
+    def tracked_read(transcript, content=None):
+        parses[transcript] += 1
+        return read(transcript, content)
+
+    for reader in (step_fork, codex_step):
+        monkeypatch.setattr(reader, "recorded_lines", tracked_read)
+    expected = "INCOMPLETE" if case == "mapped" else "UNREAD"
+    assert (
+        replay_receipt.receipt(repo, index, base, head, "CARD", receipt_path, [], text_loop.gain)
+        == expected
+    )
+    assert parses == {claude: 1, codex: 1}
+    document = json.loads(receipt_path.read_bytes())
+    assert document["index"] == {"kind": "run", "path": "index.jsonl"}
+    assert document["items_scanned"] == 2 and document["head"] == head
+    assert document["card"] == "CARD"
+    assert "Choose a recorded Goal." not in receipt_path.read_text(encoding="utf-8")
+    if case == "unread":
+        assert document["verdict"] == "UNREAD" and document["items"] == []
+        assert replay_receipt.current(repo, document, head=head, path=receipt_path)["mapped"] == []
+        return
+    if case == "stale":
+        assert document["verdict"] == "UNREAD"
+        (repo / "notes/unused.md").write_text("Changed again.")
+        with pytest.raises(ValueError, match="replay receipt is stale"):
+            replay_receipt.current(repo, document, head=head, path=receipt_path)
+        return
+
+    assert document["verdict"] == "INCOMPLETE"
+    reasons = {row["id"]: {why["kind"] for why in row["reason"]} for row in document["items"]}
+    assert reasons == {
+        "claude-code": {"refusal", "guide", "read", "help"},
+        "codex": {"refusal", "help"},
+    }
+    for host in ("codex", "claude-code"):
+        plan_path = run / f"{host}-plan.json"
+        text_loop.write_plan(
+            index, "development", [host], plan_path, held_out=False, receipt=receipt_path
+        )
+        plan = json.loads(plan_path.read_bytes())
+        setup = next(row["metadata"]["setup"] for row in rows if row["id"] == host)
+        plan["changes"] = {
+            setup["at"]: ["Choose a recorded Goal.", "Choose one of the listed Goals."]
+        }
+        binding, places = replay_receipt.checked_plan(repo, plan)
+        assert places == {setup["at"]: [replay_receipt.REFUSALS + ":1"]}
+        result = {
+            "receipt": binding,
+            "proposed": [setup["at"]],
+            "steps": [
+                {
+                    "step": 1,
+                    "friction": {
+                        "transcript": setup["transcript"]["path"],
+                        "request": setup["request"],
+                        "host": host,
+                        "at": setup["at"],
+                        "key_request": plan["key_requests"][setup["at"]],
+                    },
+                    "arms": {
+                        name: {
+                            "readings": 3,
+                            "matches": matches,
+                            "complete": True,
+                            "actions": ["recorded"] * 3,
+                            "own_cost_usd": [] if host == "codex" else [0.02, 0.03, 0.05],
+                        }
+                        for name, matches in (("recorded", 0), ("changed", 2))
+                    },
+                }
+            ],
+        }
+        report = run / f"{host}-report.json"
+        report.write_text(json.dumps(result), encoding="utf-8")
+        if host == "claude-code":
+            no_proposal = result["steps"][0]["friction"]
+            report.write_text(
+                json.dumps(
+                    {
+                        "receipt": binding,
+                        "proposed": [],
+                        "steps": [{"friction": no_proposal, "outcome": "no proposal"}],
+                    }
+                ),
+                encoding="utf-8",
+            )
+            assert (
+                replay_receipt.receipt(
+                    repo, index, base, head, "CARD", receipt_path, [report], text_loop.gain
+                )
+                == "INCOMPLETE"
+            )
+            report.write_text(json.dumps(result), encoding="utf-8")
+        verdict = replay_receipt.receipt(
+            repo, index, base, head, "CARD", receipt_path, [report], text_loop.gain
+        )
+        assert verdict == ("INCOMPLETE" if host == "codex" else "PASS")
+        judged = json.loads(receipt_path.read_bytes())
+        assert judged["verdict"] == ("INCOMPLETE" if host == "codex" else "PASS")
+        assert [item["id"] for item in judged["items"] if item["verdict"] == "PASS"] == (
+            ["codex"] if host == "codex" else ["claude-code", "codex"]
+        )
+        item = next(item for item in judged["items"] if item["host"] == host)
+        assert item["cost"]["recorded"]["usd"] == (None if host == "codex" else 0.1)
+
+    for arm in result["steps"][0]["arms"].values():
+        arm.update(
+            readings=0,
+            matches=0,
+            complete=False,
+            actions=["refused"] * 3,
+            own_cost_usd=[0.0] * 3,
+        )
+    report.write_text(json.dumps(result), encoding="utf-8")
+    assert (
+        replay_receipt.receipt(
+            repo, index, base, head, "CARD", receipt_path, [report], text_loop.gain
+        )
+        == "UNREPLAYABLE"
+    )
+    refused = json.loads(receipt_path.read_bytes())["items"][0]
+    assert refused["id"] == "claude-code" and refused["verdict"] == "UNREPLAYABLE"
+    assert refused["cost"]["recorded"] == {"usd": 0.0, "tokens": None}
+
+    run.rename(dated)
+    (dated / "README.md").write_text("# c1\n\nState: complete\n", encoding="utf-8")
+    (dated / index.name).unlink()
+    relocated = dated / receipt_path.name
+    document = json.loads(relocated.read_bytes())
+    assert len(replay_receipt.current(repo, document, head=head, path=relocated)["mapped"]) == 2
+    retained = dated / "text-replay-receipt-index-evidence.jsonl"
+    with retained.open("ab") as stream:
+        stream.write(b"\n")
+    with pytest.raises(ValueError, match="replay receipt is stale"):
+        replay_receipt.current(repo, document, head=head, path=relocated)
 
 
 IN_FORCE = json.dumps({"status": "DONE", "detail": "Consent at a new path is in force."})

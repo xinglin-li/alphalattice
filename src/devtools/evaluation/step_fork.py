@@ -106,6 +106,11 @@ VALUED = frozenset({"--from", "--with", "--with-requirements", "--overrides", "-
 REDIRECT = re.compile(r"[\d*]*[<>]{1,2}\S*")  # >, 2>&1, 2>/dev/null, *>&1
 MODULE = re.compile(r"alphalattice(?:\.\w+)*")
 VERB_WORD = re.compile(r"[a-z][\w-]*")
+PS_QUOTED = re.compile(
+    r"""@(?P<here>['"])|<#[\s\S]*?#>|(?<![^\s;{}|&])#[^\r\n]*|`[^\r\n]|"""
+    r"""'(?:''|[^'])*'|"(?:`[\s\S]|""|[^"`])*["]"""
+)
+PS_HERE_LINE = re.compile(r"[ \t]*\r?\n")
 CACHES = frozenset({".venv", "__pycache__", "uv-cache", ".uv-cache", "uv-tools"})
 HASHED_BELOW = 1 << 20  # a manifest digests each file smaller than this
 DIRECTORY, LINK = -1, -2  # a manifest entry's size field for a directory, and for a link
@@ -364,8 +369,14 @@ def _through_launcher(words: list[str]) -> tuple[str, list[str]] | None:
 
 
 def _shell(command: str, *, powershell: bool, here: str | None) -> tuple[str, tuple[str, ...]]:
+    literals: dict[str, str] = {}
+    if powershell:
+        command, literals = _powershell_here_strings(command)
     first: tuple[str, tuple[str, ...]] | None = None
     for words, _, _ in shell_commands(command, powershell=powershell):
+        if words[0] in literals:
+            continue  # a standalone here-string is a value, not a command
+        words = [literals.get(word, word) for word in words]
         places = [word for word in words[1:] if not word.startswith("-")]
         if words[0].lower() in MOVES and places:  # cd moves where paths are read from
             moved = _path(places[-1], None)
@@ -390,6 +401,39 @@ def _shell(command: str, *, powershell: bool, here: str | None) -> tuple[str, tu
             verb.append(word)
         return " ".join([name, *verb]), _arguments(options + product[len(verb) :], here)
     return first or ("", ())
+
+
+def _powershell_here_strings(command: str) -> tuple[str, dict[str, str]]:
+    """Give the command splitter one word per literal while keeping its exact body."""
+    marker = "\x01"
+    while marker in command:
+        marker += "\x01"
+    chunks: list[str] = []
+    literals = {}
+    copied = scanned = 0
+    while (token := PS_QUOTED.search(command, scanned)) is not None:
+        scanned = token.end()
+        if not (quote := token["here"]):
+            continue
+        opening = PS_HERE_LINE.match(command, scanned)
+        if opening is None:
+            raise StepRefused(
+                "request_capture.unreadable: a here-string opening mark must end the line"
+            )
+        closing = re.compile(
+            r"(?m)^" + re.escape(quote + "@") + r"(?=$|[ \t\r\n;&|,.)\]}<>])"
+        ).search(command, opening.end())
+        if closing is None:
+            raise StepRefused(
+                "request_capture.unreadable: a here-string closing mark must start the line"
+            )
+        key = f"{marker}{len(literals)}{marker}"
+        body = command[opening.end() : closing.start()]
+        literals[key] = body.removesuffix("\n").removesuffix("\r")
+        chunks.extend((command[copied : token.start()], f"'{key}'"))
+        copied = scanned = closing.end()
+    chunks.append(command[copied:])
+    return "".join(chunks), literals
 
 
 def _path(value: str, here: str | None) -> str:

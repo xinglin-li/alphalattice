@@ -2882,6 +2882,12 @@
       "layer": "unit",
       "seconds": 1
     },
+    "evaluation.text_changes_have_replay_receipts": {
+      "description": "A replay receipt maps changed words to recorded steps, retains host evidence and refuses a stale input without starting a fork.",
+      "owner": "devtools.evaluation",
+      "layer": "unit",
+      "seconds": 1
+    },
     "evaluation.text_loop_finds_friction_steps": {
       "description": "On Claude Code and Codex, a run's friction steps are failed results it later recovered from, keyed by the recovery's invocation and first new argument or a named later request, one per refusal code or request id.",
       "owner": "devtools.evaluation",
