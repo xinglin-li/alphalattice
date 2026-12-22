@@ -1,0 +1,34 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "product_host.conditional_decision_advancement",
+   "predecessor": "blake3:25049da5922ac5f7185662c5a78d5142223fece070c9bf4430c9bb1a665974d0",
+   "successor": "blake3:9d1eb4a82a53f99ab87d8b816eeaf58a8e778e5795a03ad0c2b0a817d8c0f853",
+   "change": "Preparing and updating many listings writes far fewer database statements",
+   "reason": "These roles read the market store whose writers now send each batch as one statement; no stored or computed value changes, as the offline development replay reads equal"
+  },
+  {
+   "role": "product_host.research_feature_source_projection",
+   "predecessor": "blake3:cdcc45bf633366d9a1038daf7a3d5771504b217daa03e04e49ded13b0c44f305",
+   "successor": "blake3:4920a1a9c0aaf180cd1f64fd3d3f08fd4c6ad1cbc7a391794b2dfd210077963b",
+   "change": "Preparing and updating many listings writes far fewer database statements",
+   "reason": "These roles read the market store whose writers now send each batch as one statement; no stored or computed value changes, as the offline development replay reads equal"
+  },
+  {
+   "role": "product_host.strategy_calibration",
+   "predecessor": "blake3:3c4d24f9144793dffca3e4a403a5597763f9262ed27d81159b7b4b60eac9a133",
+   "successor": "blake3:3f5f23d75a2bb95b32a76742b308f33043e0c482695c85193439df9ac7cac43b",
+   "change": "Preparing and updating many listings writes far fewer database statements",
+   "reason": "These roles read the market store whose writers now send each batch as one statement; no stored or computed value changes, as the offline development replay reads equal"
+  },
+  {
+   "role": "product_host.strategy_scoring",
+   "predecessor": "blake3:626e136e197568d0cd5925dfafca03d953e7a7bea3f08e2796668917060db638",
+   "successor": "blake3:9fdaa9ca31728b80f32baaf6ee75251b3f8d6418403fc18a8051b50f13004542",
+   "change": "Preparing and updating many listings writes far fewer database statements",
+   "reason": "These roles read the market store whose writers now send each batch as one statement; no stored or computed value changes, as the offline development replay reads equal"
+  }
+ ]
+}

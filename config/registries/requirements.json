@@ -4181,7 +4181,7 @@
       "lower_layer": "The guard reads the actual product source from several owner files in the checkout."
     },
     "market_data_ops.market_writes_take_one_statement_per_table": {
-      "description": "Market failures, membership events, retractions and onboarding audits each write their batch in one statement per table, as the per-item writes did.",
+      "description": "Market failures, membership events, retractions, onboarding audits, maintenance attempts and updated states, and a write's changed keys each write their batch in one statement per table, as the per-item writes did.",
       "owner": "alphalattice.foundation.market_data_ops",
       "layer": "integration",
       "seconds": 5,

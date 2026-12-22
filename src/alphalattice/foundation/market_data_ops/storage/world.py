@@ -2175,6 +2175,19 @@ def _register(run: Any) -> set[str]:
     return named
 
 
+def _fill(lake: Any, table: str, columns: Mapping[str, Sequence[str]]) -> None:
+    """Fill a new temp table with text columns, in the table's order, as one relation."""
+    import pyarrow as pa  # lazy: the optional data extra, as DuckDB
+
+    lake.register(
+        "temp_rows", pa.table({name: pa.array(held, pa.string()) for name, held in columns.items()})
+    )
+    try:
+        lake.execute(f"INSERT INTO temp.{table} FROM temp_rows").complete()
+    finally:
+        lake.unregister("temp_rows")
+
+
 def _admit(
     port: Any,
     providers: set[str],
@@ -2193,9 +2206,7 @@ def _admit(
     run, w = port.lake.execute, WORKSPACE
     named = storage.first(run(f"SELECT coalesce(list(listing_id), []) FROM {w}.listing"))[0]
     run("CREATE OR REPLACE TEMP TABLE market_ids (old VARCHAR, new UUID)").complete()
-    port.lake.executemany(
-        "INSERT INTO temp.market_ids VALUES (?, ?)", [(old, world_listing(old)) for old in named]
-    )
+    _fill(port.lake, "market_ids", {"old": named, "new": [world_listing(old) for old in named]})
     listings = run(
         "SELECT l.listing_id, l.mic, p.currency, p.calendar_id, p.provider,"
         " strftime(least(min(b.first), min(m.effective_from), min(a.effective_date),"
@@ -2218,10 +2229,8 @@ def _admit(
         for name in sorted(providers | PROVIDERS.keys())
     }
     run("CREATE OR REPLACE TEMP TABLE market_providers (name VARCHAR, id VARCHAR)").complete()
-    port.lake.executemany(
-        "INSERT INTO temp.market_providers VALUES (?, ?)",
-        [(name, provider_ids[name]) for name in sorted(providers)],
-    )
+    names = sorted(providers)
+    _fill(port.lake, "market_providers", {"name": names, "id": [provider_ids[n] for n in names]})
     rows: dict[str, int] = {}
     dropped: dict[str, int] = {}
     rewritten: dict[str, int] = {}

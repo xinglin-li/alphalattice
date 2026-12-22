@@ -259,11 +259,19 @@ class _Finished(NamedTuple):
     rebases: tuple[RawBarRebase, ...]
 
 
-_Steps = Generator[_Before | _Write | _Written | _Audit, Any, str]
+class _Updated(NamedTuple):
+    """A listing's finished refresh: the session its bars reach and its change document."""
+
+    listing_id: str
+    raw_through: date
+    change_document: dict[str, object]
+
+
+_Steps = Generator[_Before | _Write | _Written | _Audit | _Updated, Any, str]
 """A listing's hydration: it asks for its reads (`_Before`), receiving actions and adjusted
 closes, for its bar write when it has bars to write (`_Write`), receiving its counts, for its
 bars after the write (`_Written`), receiving them, then for its audit (`_Audit`), receiving
-receipt, counts and its reads after it."""
+receipt, counts and its reads after it, then to be marked updated (`_Updated`)."""
 
 
 @dataclass
@@ -657,6 +665,13 @@ class CurrentUniverseMaintenance:
                 histories = self.store.raw_bar_tables(
                     dict.fromkeys(listing_ids), through=self.as_of_session, _connection=connection
                 )
+            self._mutate(
+                self.store.begin_current_universe_maintenance_listing_attempt,
+                maintenance_id=self.maintenance_id,
+                listing_ids=listing_ids,
+                observed_at=observed_at,
+                _connection=connection,
+            )
             for item in chunk:
                 prepared = self._prepare_listing(
                     item,
@@ -700,15 +715,8 @@ class CurrentUniverseMaintenance:
         observed_at: datetime,
         connection: DuckDBPyConnection | None = None,
     ) -> tuple[ManifestListing, pa.Table, date] | None:
-        """Count the listing's attempt and plan its refresh from `existing`, its stored history
-        through the run's session, which its chunk read."""
-        self._mutate(
-            self.store.begin_current_universe_maintenance_listing_attempt,
-            maintenance_id=self.maintenance_id,
-            listing_id=item.listing_id,
-            observed_at=observed_at,
-            _connection=connection,
-        )
+        """Plan the listing's refresh from `existing`, its stored history through the run's
+        session, which its chunk read as it counted the attempt."""
         listing = self._listing(item.listing_id)
         if not existing.num_rows:
             self._record_failure(
@@ -817,14 +825,16 @@ class CurrentUniverseMaintenance:
         apply = partial(self._apply_hydration, job, observed_at=observed_at)
         try:
             with market_snapshots.transaction(self.store.database) as connection:
-                return self._driven([apply(connection=connection)], connection)[0]
+                return self._driven(
+                    [apply(connection=connection)], connection, observed_at=observed_at
+                )[0]
         except _ApprovalOwed:
             self._record_failure(
                 job[0], code="data.full_history_audit_approval_required", observed_at=observed_at
             )
             return "FAILED"
         except Exception:
-            return self._driven([apply()], None)[0]
+            return self._driven([apply()], None, observed_at=observed_at)[0]
 
     def _fetch_failed(
         self,
@@ -852,18 +862,21 @@ class CurrentUniverseMaintenance:
             try:
                 with market_snapshots.transaction(self.store.database) as connection:
                     steps = [apply(job, connection=connection) for job in ready]
-                    return self._driven(steps, connection)
+                    return self._driven(steps, connection, observed_at=observed_at)
             except Exception:
                 pass  # rolled back whole: each listing applies alone below
         return [self._apply_listing(job, observed_at=observed_at) for job in ready]
 
-    def _driven(self, steps: list[_Steps], connection: DuckDBPyConnection | None) -> list[str]:
+    def _driven(
+        self, steps: list[_Steps], connection: DuckDBPyConnection | None, *, observed_at: datetime
+    ) -> list[str]:
         """Run the listings' hydrations, each read and the audit one statement set for all.
 
         Each listing asks for its reads before its writes, then for its bar write, then for its
         bars after the write, then for its audit; it receives its receipt with the reads after
-        the audit. Every listing's bars are one batch write, their bars after it one read and
-        the audits one call, each listing's counts, bars and receipt its own. On
+        the audit, then asks to be marked updated. Every listing's bars are one batch write,
+        their bars after it one read, the audits one call and the updated states one write,
+        each listing's counts, bars and receipt its own. On
         the caller's transaction an error refuses the whole set; on separate commits
         (`connection` None, one listing) an audit's error goes back into the listing, which
         handles it.
@@ -917,6 +930,14 @@ class CurrentUniverseMaintenance:
                 else:
                     del asked[index]
         audits: dict[int, _Audit] = asked
+        updates: dict[int, _Updated] = {}
+
+        def audited_once(index: int, request: object) -> None:
+            if isinstance(request, _Updated):
+                updates[index] = request
+            elif request is not None:
+                raise RuntimeError("a listing audits once")
+
         receipts: dict[int, tuple[ActionAuditReceipt, dict[str, int]]] = {}
         if connection is not None and audits:
             with span("verify", "listing_action_audit"):
@@ -934,8 +955,7 @@ class CurrentUniverseMaintenance:
                         self.store.complete_action_audit, self.manifest, audit.observation
                     )[0]
             except Exception as exc:  # the listing handles it, alone, on separate commits
-                if advance(index, error=exc) is not None:
-                    raise RuntimeError("a listing audits once") from exc
+                audited_once(index, advance(index, error=exc))
         finished = self._finished_reads(
             {
                 audits[index].observation.listing_id: (audits[index].start, receipt.receipt_hash)
@@ -945,8 +965,17 @@ class CurrentUniverseMaintenance:
         )
         for index, (receipt, counts) in receipts.items():
             answer = (receipt, counts, finished[receipt.listing_id])
-            if advance(index, answer) is not None:
-                raise RuntimeError("a listing audits once")
+            audited_once(index, advance(index, answer))
+        if updates:
+            self._mutate(
+                self.store._complete_maintenance_listings,
+                tuple(updates.values()),
+                maintenance_id=self.maintenance_id,
+                observed_at=observed_at,
+                _connection=connection,
+            )
+            for index in updates:
+                advance(index)
         return [results[index] for index in range(len(steps))]
 
     def _before_reads(
@@ -1424,13 +1453,10 @@ class CurrentUniverseMaintenance:
                 connection=connection,
             )
             return "FAILED"
-        self._mutate(
-            self.store.update_current_universe_maintenance_listing,
-            maintenance_id=self.maintenance_id,
-            listing_id=item.listing_id,
-            state="UPDATED",
-            raw_through=raw_through,
-            change_document=self._change_document(
+        yield _Updated(
+            item.listing_id,
+            raw_through,
+            self._change_document(
                 listing_id=item.listing_id,
                 before_bars=before_bars,
                 after_bars=bars,
@@ -1452,8 +1478,6 @@ class CurrentUniverseMaintenance:
                 observed_at=observed_at,
                 rebases=finished.rebases,
             ),
-            observed_at=observed_at,
-            _connection=connection,
         )
         return "UPDATED"
 

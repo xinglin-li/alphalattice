@@ -567,16 +567,26 @@ def record_scope(
     keys: Sequence[tuple[str, str | None, date | None]] = (),
 ) -> None:
     """Journal (MARKET_DELTA) a write of a market profile's reference or universe rows, in the
-    write's open transaction: one row per key it changed, a listing's own row (listing, None,
-    None) or a provider symbol mapping (listing, provider, effective date), or one profile-wide
-    row without `keys`."""
+    write's open transaction: one row per key it changed, in their order, a listing's own row
+    (listing, None, None) or a provider symbol mapping (listing, provider, effective date), or
+    one profile-wide row without `keys`."""
     _ensure_market_journal(connection)
-    connection.executemany(
-        f"INSERT INTO market_delta ({COLUMNS})"
-        " VALUES (nextval('market_delta_seq'), ?, ?, ?, ?, ?, ?, NULL)",
-        [[kind, *key, market_profile_id, _utc_naive(observed_at)] for key in keys]
-        or [[kind, None, None, None, market_profile_id, _utc_naive(observed_at)]],
-    )
+    rows = keys or ((None, None, None),)
+    with _staged_rows(
+        connection,
+        "market_scope_keys",
+        {
+            "listing_id": pa.array([key[0] for key in rows], pa.string()),
+            "provider": pa.array([key[1] for key in rows], pa.string()),
+            "day": pa.array([key[2] for key in rows], pa.date32()),
+        },
+    ) as staged:
+        connection.execute(
+            f"INSERT INTO market_delta ({COLUMNS})"
+            " SELECT nextval('market_delta_seq'), ?, listing_id, provider, day, ?, ?, NULL"
+            f" FROM {staged}",
+            [kind, market_profile_id, _utc_naive(observed_at)],
+        ).complete()
 
 
 def record_revisions(
@@ -4643,41 +4653,37 @@ class MarketDataRepository(WorkspaceRepository):
         self,
         *,
         maintenance_id: str,
-        listing_id: str,
+        listing_ids: Sequence[str],
         observed_at: datetime,
         _connection: duckdb.DuckDBPyConnection | None = None,
-    ) -> int:
-        """Record one resumable listing attempt before any Provider call.
+    ) -> None:
+        """Record one resumable attempt of each listing, as one statement, before any
+        Provider call; a listing that is not pending refuses them all.
 
-        The attempt consumes a held retry grant: the grant was for this
+        An attempt consumes a held retry grant: the grant was for this
         attempt, whatever its outcome, so a later restart or continuation
         cannot spend it again.
 
         ``_connection`` is the caller's open transaction, which the caller commits.
         """
-        connection = _connection or self._connect()
-        try:
-            row = storage.first(
-                connection.execute(
-                    """
+        observed = _utc_naive(observed_at)
+        held = nullcontext(_connection) if _connection is not None else self.database.transaction()
+        with held as connection:
+            result = connection.execute(
+                """
                 UPDATE current_universe_maintenance_listing
                 SET attempt_count = attempt_count + 1, updated_at = ?,
                     retry_grant_consumed_at = CASE
                         WHEN retry_grant_receipt_hash IS NOT NULL
                              AND retry_grant_consumed_at IS NULL THEN ?
                         ELSE retry_grant_consumed_at END
-                WHERE maintenance_id = ? AND listing_id = ? AND state = 'PENDING'
-                RETURNING attempt_count
+                WHERE maintenance_id = ? AND state = 'PENDING'
+                  AND listing_id IN (SELECT unnest(?::VARCHAR[]))
                 """,
-                    [_utc_naive(observed_at), _utc_naive(observed_at), maintenance_id, listing_id],
-                )
+                [observed, observed, maintenance_id, list(listing_ids)],
             )
-            if row is None:
+            if result.rowcount != len(listing_ids):
                 raise ValueError("maintenance listing is not pending")
-            return int(row[0])
-        finally:
-            if _connection is None:
-                connection.close()
 
     def requeue_failed_current_universe_maintenance_listings(
         self,
@@ -4814,6 +4820,43 @@ class MarketDataRepository(WorkspaceRepository):
         finally:
             if _connection is None:
                 connection.close()
+
+    def _complete_maintenance_listings(
+        self,
+        updates: Sequence[tuple[str, date, dict[str, object]]],
+        *,
+        maintenance_id: str,
+        observed_at: datetime,
+        _connection: duckdb.DuckDBPyConnection | None = None,
+    ) -> None:
+        """Mark each listing UPDATED, as one statement, with the session its bars reach and its
+        change document; a listing the run does not hold refuses them all.
+
+        ``_connection`` is the caller's open transaction, which the caller commits.
+        """
+        documents = [json.dumps(row[2], sort_keys=True, default=str) for row in updates]
+        columns = {
+            "listing_id": pa.array([row[0] for row in updates], pa.string()),
+            "raw_through": pa.array([row[1] for row in updates], pa.date32()),
+            "change_json": pa.array(documents, pa.string()),
+        }
+        held = nullcontext(_connection) if _connection is not None else self.database.transaction()
+        with (
+            held as connection,
+            _staged_rows(connection, "completed_maintenance_listings", columns) as staged,
+        ):
+            result = connection.execute(
+                f"""
+                UPDATE current_universe_maintenance_listing AS listing
+                SET state = 'UPDATED', failure_code = NULL, raw_through = done.raw_through,
+                    change_json = done.change_json, updated_at = ?
+                FROM {staged} AS done
+                WHERE listing.maintenance_id = ? AND listing.listing_id = done.listing_id
+                """,
+                [_utc_naive(observed_at), maintenance_id],
+            )
+            if result.rowcount != len(updates):
+                raise ValueError("maintenance listing does not exist")
 
     def set_current_universe_maintenance_lifecycle(
         self,
@@ -9203,24 +9246,11 @@ class MarketDataRepository(WorkspaceRepository):
         connection = self._connect()
         try:
             with storage.transaction(connection) as held:
-                connection.executemany(
-                    "INSERT INTO listing VALUES (?, ?, ?, ?, ?)",
-                    [
-                        (
-                            "fixture-listing-class-a",
-                            market_profile_id,
-                            "FIXTUREA",
-                            "XNAS",
-                            "SEC:0000123456",
-                        ),
-                        (
-                            "fixture-listing-class-b",
-                            market_profile_id,
-                            "FIXTUREB",
-                            "XNYS",
-                            "SEC:0000123456",
-                        ),
-                    ],
+                connection.execute(
+                    "INSERT INTO listing VALUES"
+                    " ('fixture-listing-class-a', $1, 'FIXTUREA', 'XNAS', 'SEC:0000123456'),"
+                    " ('fixture-listing-class-b', $1, 'FIXTUREB', 'XNYS', 'SEC:0000123456')",
+                    [market_profile_id],
                 )
                 count = storage.first(
                     connection.execute(

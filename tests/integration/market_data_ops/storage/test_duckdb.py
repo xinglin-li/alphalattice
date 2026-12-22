@@ -24,7 +24,10 @@ from alphalattice.foundation.market_data_ops.sources.sanitization import (
     sanitize_payload,
 )
 from alphalattice.foundation.market_data_ops.storage.action_audit import ActionAuditObservation
-from alphalattice.foundation.market_data_ops.storage.duckdb import CurrentUniverseQualityAdmission
+from alphalattice.foundation.market_data_ops.storage.duckdb import (
+    CurrentUniverseQualityAdmission,
+    record_scope,
+)
 from tests._support.identity_fixtures import fixture_digest
 from tests.workspace_maintenance.acquisition_manifest import NOW
 from tests.workspace_maintenance.audit_workspace import audit_one
@@ -291,9 +294,8 @@ def _statements(market_data) -> Iterator[list[str]]:
 
 @pytest.mark.proves("market_data_ops.market_writes_take_one_statement_per_table")
 def test_failures_membership_and_retractions_take_one_statement_per_table(tmp_path: Path) -> None:
-    """Two listings' failures, membership events, retracted actions and corrected bars: one
-    statement per table each, the journal's included, the events in journal order and each
-    retraction counted for its listing."""
+    """Failures, membership events, retractions, corrected bars, maintenance attempts and states,
+    and a write's changed keys take one statement per table each, journaled in their order."""
     manifest, market, _, _ = _maintenance_workspace(tmp_path, eligible_listing_ids=HELD)
     payload = sanitize_payload(
         manifest, "fixture", dict.fromkeys(("AAPL", "MSFT"), ROWS), ("AAPL", "MSFT")
@@ -343,6 +345,17 @@ def test_failures_membership_and_retractions_take_one_statement_per_table(tmp_pa
     with _statements(market) as revised:
         at = NOW + timedelta(seconds=2)
         market.apply_validated_batch(manifest, corrected, ingestion_id="fix", observed_at=at)
+    run = {"maintenance_id": "run", "observed_at": NOW}
+    market.admit_current_universe_maintenance(manifest, as_of_session=SESSIONS[-1], **run)
+    with _statements(market) as begun:
+        market.begin_current_universe_maintenance_listing_attempt(listing_ids=HELD, **run)
+    with _statements(market) as updated:
+        market._complete_maintenance_listings(
+            [(listing, SESSIONS[-1], {"end": SESSIONS[-1]}) for listing in HELD], **run
+        )
+    keys = [(f"listing-{n}", "fixture", SESSIONS[0]) for n in range(5000, 0, -1)]
+    with _statements(market) as keyed, market.database.transaction() as connection:
+        record_scope(connection, "reference", "keyed", NOW, keys)
 
     def into(logged: list[str], table: str) -> int:
         return sum(f"INTO {table}" in s for s in logged)
@@ -360,7 +373,19 @@ def test_failures_membership_and_retractions_take_one_statement_per_table(tmp_pa
         sum("INTO market_delta" in s and "session_date" not in s for s in retracted),
         into(revised, "bar_revision"),
         into(revised, "market_delta"),
-    ] == [1] * 8
+        into(keyed, "market_delta"),
+        *(
+            sum(s.startswith("UPDATE current_universe_maintenance_listing") for s in logged)
+            for logged in (begun, updated)
+        ),
+    ] == [1] * 11
+    assert [
+        (unit.listing_id, unit.state, unit.attempt_count, unit.raw_through, unit.change_document)
+        for unit in market.current_universe_maintenance_listings("run")
+    ] == [(listing, "UPDATED", 1, SESSIONS[-1], {"end": str(SESSIONS[-1])}) for listing in HELD]
+    with closing(market._connect(read_only=True)) as connection:
+        journaled = "SELECT listing_id, provider, day FROM market_delta WHERE scope = 'keyed'"
+        assert connection.execute(f"{journaled} ORDER BY seq").fetchall() == keys
     assert [counts["retracted"] for _receipt, counts in audited] == [1, 1]
     assert market.membership_events(profile) == events
 

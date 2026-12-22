@@ -2314,8 +2314,17 @@ def test_interrupted_pending_listing_at_attempt_limit_is_not_fetched(
     for minute in (0, 1):
         market_data.begin_current_universe_maintenance_listing_attempt(
             maintenance_id=maintenance.maintenance_id,
-            listing_id="listing-aapl",
+            listing_ids=("listing-aapl",),
             observed_at=NOW + timedelta(minutes=minute),
+        )
+    # A set naming a listing the run does not hold is refused whole: nothing counted or updated.
+    run = {"maintenance_id": maintenance.maintenance_id, "observed_at": NOW}
+    named = ("listing-aapl", "listing-absent")
+    with pytest.raises(ValueError, match="maintenance listing is not pending"):
+        market_data.begin_current_universe_maintenance_listing_attempt(listing_ids=named, **run)
+    with pytest.raises(ValueError, match="maintenance listing does not exist"):
+        market_data._complete_maintenance_listings(
+            [(listing, date(2026, 7, 31), {}) for listing in named], **run
         )
 
     outcome = maintenance.run(observed_at=NOW + timedelta(minutes=2))
@@ -2409,7 +2418,7 @@ def _two_exhausted_listings(tmp_path: Path):
         for minute in (0, 1):
             market_data.begin_current_universe_maintenance_listing_attempt(
                 maintenance_id=seed.maintenance_id,
-                listing_id=listing_id,
+                listing_ids=(listing_id,),
                 observed_at=NOW + timedelta(minutes=minute),
             )
         market_data.update_current_universe_maintenance_listing(
@@ -2519,7 +2528,7 @@ def test_a_consumed_grant_is_not_spent_again_and_a_new_wait_grants_once_more(
     )
     market_data.begin_current_universe_maintenance_listing_attempt(
         maintenance_id=maintenance_id,
-        listing_id="listing-aapl",
+        listing_ids=("listing-aapl",),
         observed_at=NOW + timedelta(minutes=21),
     )
     interrupted = runner(**third_wait).run(observed_at=NOW + timedelta(minutes=22))
@@ -3906,34 +3915,35 @@ def _maintenance_rows(market_data: MarketDataRepository) -> dict[str, list[tuple
 
 
 def test_a_listing_that_fails_inside_its_transaction_is_rolled_back_and_applied_again(
-    tmp_path: Path, monkeypatch
+    tmp_path: Path,
 ) -> None:
-    """A listing that fails inside its transaction is rolled back and applied again."""
+    """A batch that fails after its bars, audit and updated states is rolled back whole, and
+    each listing is applied again."""
 
     def run(root: Path, *, fault: bool) -> dict[str, list[tuple[object, ...]]]:
         manifest, market_data, provider, as_of = _listings_one_session_due(root, dividend=True)
-        update = market_data.update_current_universe_maintenance_listing
         faults: list[str] = []
 
-        def failing(**kwargs):  # type: ignore[no-untyped-def]
-            if (
-                fault
-                and not faults
-                and kwargs.get("_connection") is not None
-                and kwargs["state"] == "UPDATED"
-            ):
-                faults.append(kwargs["listing_id"])
-                raise RuntimeError("fault after the listing's batch and audit")
-            return update(**kwargs)
+        class Gate(WorkspaceMutationGate):
+            def run(self, operation, /, *args, **kwargs):  # type: ignore[no-untyped-def]
+                result = super().run(operation, *args, **kwargs)
+                if (
+                    fault
+                    and not faults
+                    and operation.__name__ == "_complete_maintenance_listings"
+                    and kwargs["_connection"] is not None
+                ):
+                    faults.append(args[0][0].listing_id)
+                    raise RuntimeError("fault after the batch's bars, audit and states")
+                return result
 
-        monkeypatch.setattr(market_data, "update_current_universe_maintenance_listing", failing)
         outcome = CurrentUniverseMaintenance(
             store=market_data,
             manifest=manifest,
             provider=provider,
             as_of_session=as_of,
             max_workers=1,
-            mutation_gate=WorkspaceMutationGate(),
+            mutation_gate=Gate(),
         ).run(observed_at=NOW)
         assert (outcome.status, outcome.updated, outcome.failed) == (
             CurrentUniverseMaintenanceStatus.COMPLETED,
