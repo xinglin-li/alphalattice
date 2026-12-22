@@ -16,7 +16,7 @@ import json
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from datetime import UTC, date, datetime
-from typing import Final
+from typing import Final, TypedDict
 from zoneinfo import ZoneInfo
 
 from alphalattice.oversight.chief_risk_officer.portfolio_evidence.contracts import (
@@ -65,10 +65,84 @@ class EarlierReview:
     under_installed_policy: bool
 
 
+class IssueBookRead(TypedDict):
+    """The date of a sealed book and the day its review was published."""
+
+    book_date: str | None
+    reviewed_on: str
+
+
+class IssueHoldingRead(TypedDict):
+    """Both sealed position weights for one affected issuer."""
+
+    entity_id: str
+    name: str
+    assessed_weight: float | None
+    current_weight: float | None
+
+
+class CarriedIssueRead(TypedDict):
+    """Read-time context beside an open issue, outside all sealed identities."""
+
+    open_issue_handle: str
+    raised: IssueBookRead | None
+    assessed: IssueBookRead | None
+    current_book_date: str | None
+    holdings: list[IssueHoldingRead]
+    no_longer_held: bool
+    causal_channel: str
+    recommendation: str
+
+
+def dossier_book_date(dossier: PortfolioReviewDossier) -> str | None:
+    """The date the sealed positions answer for, where their authority names one."""
+    if dossier.update_subject:
+        return dossier.update_subject.entry_session
+    if dossier.experiment_subject:
+        return dossier.experiment_subject.portfolio_session.isoformat()
+    return None
+
+
+def carried_issue_words(issue: CarriedIssueRead) -> str:
+    """Date the assessment and compare its holdings with the book being read."""
+    raised = issue["raised"]
+    assessed = issue["assessed"]
+
+    def book_words(label: str, book: IssueBookRead | None) -> str:
+        if book is None:
+            return f"{label} book unavailable"
+        day = book["book_date"] or "date unavailable"
+        return f"{label} for book {day} (reviewed {book['reviewed_on']})"
+
+    weights = []
+    for holding in issue["holdings"]:
+        prior, current = holding["assessed_weight"], holding["current_weight"]
+        then = f"{_percent(prior)} then" if prior is not None else "prior weight unavailable"
+        if current is None:
+            now = "current weight unavailable"
+        elif current > POSITION_EPSILON:
+            now = f"{_percent(current)} now"
+        else:
+            now = "no longer held"
+        weights.append(f"{holding['name']} {then}, {now}")
+    book = issue["current_book_date"]
+    today = f" Current book {book}." if book is not None else ""
+    exposure = ". ".join(weights)
+    return (
+        f"{book_words('Raised', raised)}. {book_words('Last assessed', assessed)}."
+        f"{today} {exposure}."
+    )
+
+
 MAXIMUM_COVERAGE_LINES = 12
 """Coverage entries previewed in the index; complete long lists are filed."""
 MAXIMUM_UNREPORTED_NAMES = 40
 """Issuers with no finding previewed in the index; complete long lists are filed."""
+
+
+def carried_issue_body(issue: CarriedIssueRead) -> dict[str, object]:
+    """The displayed facts and their reading beside a dossier or review."""
+    return {**issue, "words": carried_issue_words(issue)}
 
 
 def render_review_bundle(
@@ -78,6 +152,7 @@ def render_review_bundle(
     last_review: EarlierReview | None = None,
     strategy_title: str | None = None,
     instructions: Sequence[str | BundleRoute] = (),
+    carried_issues: Sequence[CarriedIssueRead] = (),
 ) -> AgentBundle:
     """Render the task, holdings and findings in one file.
 
@@ -128,7 +203,7 @@ def render_review_bundle(
         sections.append(BundleSection(key=issuer.entity_id, heading=heading, blocks=blocks))
     findings = pack_sections(sections, stem="findings")
     coverage = _coverage_overflow(dossier)
-    index = _index(dossier, task_procedure, last_review)
+    index = _index(dossier, task_procedure, last_review, carried_issues)
     if dossier.update_subject is not None:
         package = dossier.update_subject.strategy_package_id
         name = strategy_title + " " if strategy_title else ""
@@ -256,13 +331,7 @@ def _finding_lines(
 
 def _book_header(dossier: PortfolioReviewDossier) -> list[str]:
     """Keep the positions' research date distinct from the Evidence and expiry instants."""
-    session = (
-        dossier.update_subject.entry_session
-        if dossier.update_subject
-        else dossier.experiment_subject.portfolio_session
-        if dossier.experiment_subject
-        else None
-    )
+    session = dossier_book_date(dossier)
     return [
         f"Book: {BOOK_NAMES[dossier.book_authority]} (`{dossier.book_authority}`).",
         *([f"Positions for {session}."] if session else []),
@@ -275,6 +344,7 @@ def _index(
     dossier: PortfolioReviewDossier,
     task_procedure: str,
     last_review: EarlierReview | None = None,
+    carried_issues: Sequence[CarriedIssueRead] = (),
 ) -> list[str]:
     coverage = dossier.coverage
     coverage_location = "the coverage sections below"
@@ -303,7 +373,15 @@ def _index(
     if task_procedure.strip():
         lines += ["", "## Procedure", "", *task_procedure.strip().splitlines()]
     aliases = {handle: alias for alias, handle in finding_aliases(dossier).items()}
-    if dossier.open_issues:
+    readings = {issue["open_issue_handle"]: issue for issue in carried_issues}
+    gone = [issue for issue in carried_issues if issue["no_longer_held"]]
+    gone_handles = {issue["open_issue_handle"] for issue in gone}
+    opened = [
+        (alias, issue)
+        for alias, issue in zip(open_issue_aliases(dossier), dossier.open_issues, strict=True)
+        if issue.open_issue_handle not in gone_handles
+    ]
+    if opened:
         lines += [
             "",
             "## Open issues",
@@ -314,15 +392,27 @@ def _index(
             "findings that resolve it. One you say nothing of counts as last assessed.",
             "",
         ]
-        for alias, issue in zip(open_issue_aliases(dossier), dossier.open_issues, strict=True):
+        for alias, issue in opened:
+            reading = readings.get(issue.open_issue_handle)
+            dates = (
+                f"raised {issue.raised_on.isoformat()}, last assessed "
+                f"{issue.assessed_on.isoformat()}. "
+                if reading is None
+                else ""
+            )
             lines += wrap_text(
-                f"- {alias} -- {', '.join(issue.affected_entities)}; raised "
-                f"{issue.raised_on.isoformat()}, last assessed {issue.assessed_on.isoformat()}: "
+                f"- {alias} -- {', '.join(issue.affected_entities)}. {dates}"
                 f"{issue.severity_if_true} if true, {issue.evidence_interpretation}. "
                 f"{issue.causal_channel} Rests on "
                 f"{', '.join(aliases[value] for value in issue.cited_finding_handles)}."
                 + (f" Advice then: {issue.recommendation}" if issue.recommendation else "")
             )
+            if reading is not None:
+                lines += wrap_text(carried_issue_words(reading))
+    if gone:
+        lines += ["", "## No longer held", ""]
+        for reading in gone:
+            lines += wrap_text(f"- {carried_issue_words(reading)} {reading['causal_channel']}")
     if last_review is not None:
         policy = (
             "the installed CRO policy"
@@ -359,7 +449,8 @@ def _index(
         "- `findings`: the aliases of the findings the risk rests on, exactly as shown; at "
         "least one, at most eight.",
         "- `why`: two sentences at most -- the fact, then why it matters to this position; "
-        "at most 600 characters.",
+        "at most 600 characters. The Host states the weights. Name the matter and how it "
+        "affects the holding in your own words.",
         f"- `severity` if true: {', '.join(value.value for value in CRORiskSeverity)}.",
         f"- `confidence`: {', '.join(value.value for value in CRORiskConfidence)}. A finding "
         "with a contradicting document is at best CONTESTED, one held up by one document at "
@@ -376,7 +467,7 @@ def _index(
                 "-- an open issue a finding here resolves; at most 600 characters of why, and "
                 f"at most {MAXIMUM_ANSWER_RESOLUTIONS} in one answer.",
             )
-            if dossier.open_issues
+            if opened
             else ()
         ),
         "",

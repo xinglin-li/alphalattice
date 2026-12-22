@@ -7336,6 +7336,12 @@
     "meaning": "The review's material risks, each with its source text, the CRO's inference, severity if true, exposure band, recommendation and the reviewer's short `line` where it wrote one; empty before a review is published."
    },
    {
+    "name": "carried_issues",
+    "kind": "array",
+    "required": false,
+    "meaning": "Open issues beside the sealed review. Each names the book dates and review days when raised and last assessed, the affected issuers' last and current weights, and whether the issue has no holdings in this book."
+   },
+   {
     "name": "coverage_progress",
     "kind": "object|null",
     "required": false,
@@ -8396,6 +8402,18 @@
     "kind": "object",
     "required": true,
     "meaning": "The sealed dossier the CRO reads: the book's findings, citations, issuers and coverage; a part holds some findings, with a `dossier_partial` note."
+   },
+   {
+    "name": "carried_issues",
+    "kind": "array",
+    "required": false,
+    "meaning": "This part's open issues shown beside the dossier with assessed and current weights, book dates, review days, and whether the issue's holdings have all left the book."
+   },
+   {
+    "name": "open_issue_aliases",
+    "kind": "object",
+    "required": false,
+    "meaning": "Aliases offered for reassessment across the whole dossier, by open issue handle. Every part gives the same map and omits issues whose holdings all left the book."
    },
    {
     "name": "decision_policy_hash",

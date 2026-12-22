@@ -705,6 +705,13 @@
       "layer": "contract",
       "seconds": 1
     },
+    "chief_risk_officer.carried_issues_name_both_books": {
+      "description": "The live review reads each carried issue against the dated positions where it was assessed and the current sealed book, and keeps exited issues out of the reassessment request.",
+      "owner": "alphalattice.oversight.chief_risk_officer",
+      "layer": "integration",
+      "lower_layer": "The replay needs the real sealed review lineage and issue register to identify the two books before the bundle renders them.",
+      "seconds": 10
+    },
     "composition.a_book_is_sealed_at_the_product_floors": {
       "description": "The product's own recipe seals the sufficient set's strategy book on Alpha's 1,260-session window, over at least 100 listings, with calibration's 80-member rule and a top-k inside its range.",
       "owner": "alphalattice.control.product_host.composition",

@@ -47,6 +47,16 @@ from alphalattice.oversight.chief_risk_officer.decision.submissions import (
     PORTFOLIO_REVIEW_POLICY_ROLE,
     build_portfolio_review_policy_binding,
 )
+from alphalattice.oversight.chief_risk_officer.decision.views import (
+    CarriedIssueRead,
+    IssueBookRead,
+    IssueHoldingRead,
+    dossier_book_date,
+)
+from alphalattice.oversight.chief_risk_officer.portfolio_evidence.contracts import (
+    POSITION_EPSILON,
+    PortfolioIssuerScope,
+)
 
 _REVIEW_KEY_CATEGORY = "cro-review-keys"
 _REGISTER_CATEGORY = "cro-review-register"
@@ -555,6 +565,125 @@ class PortfolioReviewPublicationService:
             for value in last.open_issues
             if set(value.issue.affected_entities) & entity_ids
         )
+
+    def carried_issue_reads(
+        self,
+        dossier: PortfolioReviewDossier,
+        *,
+        scope: PortfolioIssuerScope | None,
+        current_book_date: str | None,
+        report_book_date: Callable[[PortfolioReviewDossier], str | None] | None = None,
+    ) -> tuple[CarriedIssueRead, ...]:
+        """Join the displayed register issues to the books that actually assessed them."""
+        cutoff = dossier.evidence_as_of
+        previous = self._before((cutoff, _EARLIEST, ""))
+        if previous is None or not previous.open_issues:
+            return ()
+        positions = dossier.issuers if scope is None else scope.selected_issuers
+        current = {value.entity_id: value for value in positions}
+        mapping_failed = bool(
+            dossier.mapping_failure_count if scope is None else scope.mapping_failures
+        )
+        absent_weight = 0.0 if scope is not None and not mapping_failed else None
+        held = {value.entity_id for value in positions if value.ending_weight > POSITION_EPSILON}
+        exited = {value.entity_id for value in positions if value.transition == "EXITED"}
+        gone = {
+            value.open_issue_handle
+            for value in previous.open_issues
+            if not mapping_failed
+            and held.isdisjoint(value.issue.affected_entities)
+            and exited.intersection(value.issue.affected_entities)
+        }
+        visible = {value.open_issue_handle for value in dossier.open_issues} | gone
+        states = {
+            value.open_issue_handle: value
+            for value in previous.open_issues
+            if value.open_issue_handle in visible
+        }
+        if not states:
+            return ()
+        dates = {day for value in states.values() for day in (value.raised_on, value.assessed_on)}
+
+        raised: dict[str, str] = {}
+        assessed: dict[str, str] = {}
+        candidates = sorted(
+            (
+                entry
+                for day, names in self._fresh()
+                if any(abs((day - target).days) <= 1 for target in dates)
+                for name in names
+                if (entry := self._load(name)).cutoff < cutoff and entry.cutoff.date() in dates
+            ),
+            key=_Register.order,
+        )
+        for entry in candidates:
+            publication = self.store.load(
+                _PUBLICATION_CATEGORY, entry.publication_hash, PortfolioReviewPublication
+            )
+            receipt = self.store.load(
+                "cro-review-receipts", publication.decision_receipt_hash, PortfolioReviewReceipt
+            )
+            for issue in receipt.submission.material_issues:
+                if issue.carried_on is not None:
+                    continue
+                handle = issue.open_issue_handle or raised_issue_handle(
+                    receipt.receipt_hash, issue.issue_handle
+                )
+                state = states.get(handle)
+                if state is None:
+                    continue
+                if issue.open_issue_handle is None and entry.cutoff.date() == state.raised_on:
+                    raised[handle] = entry.publication_hash
+                if entry.cutoff.date() == state.assessed_on and issue == state.issue:
+                    assessed[handle] = entry.publication_hash
+
+        origins = {
+            digest: self._verified_lineage(digest)[:2]
+            for digest in dict.fromkeys((*raised.values(), *assessed.values()))
+        }
+
+        def book_read(digest: str | None) -> IssueBookRead | None:
+            if digest is None:
+                return None
+            published, book = origins[digest]
+            day = dossier_book_date(book)
+            if day is None and report_book_date is not None:
+                day = report_book_date(book)
+            return {"book_date": day, "reviewed_on": published.published_at.date().isoformat()}
+
+        reads: list[CarriedIssueRead] = []
+        for handle, state in states.items():
+            assessment = assessed.get(handle)
+            then = (
+                {}
+                if assessment is None
+                else {value.entity_id: value for value in origins[assessment][1].issuers}
+            )
+            holdings: list[IssueHoldingRead] = []
+            for entity in state.issue.affected_entities:
+                old, now = then.get(entity), current.get(entity)
+                named = now or old
+                holdings.append(
+                    {
+                        "entity_id": entity,
+                        "name": named.tickers[0] if named is not None else entity,
+                        "assessed_weight": old.ending_weight if old is not None else None,
+                        "current_weight": now.ending_weight if now is not None else absent_weight,
+                    }
+                )
+            reads.append(
+                {
+                    "open_issue_handle": handle,
+                    "raised": book_read(raised.get(handle)),
+                    "assessed": book_read(assessment),
+                    "current_book_date": current_book_date,
+                    "holdings": holdings,
+                    "no_longer_held": handle in gone,
+                    "causal_channel": state.issue.causal_channel,
+                    "recommendation": state.issue.recommendation,
+                }
+            )
+        return tuple(reads)
 
     def read(self, publication_hash: str) -> PortfolioReviewView:
         """Reopen the whole lineage exactly. No clock is consulted.

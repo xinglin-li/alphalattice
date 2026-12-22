@@ -476,11 +476,19 @@ const LiveReview = (() => {
    * carried it as it stood. */
   const issueDates=(c)=>[...(c.found_on ? [[t('Found'),dayWord(c.found_on)]] : []),...(c.open_since ? [[t('Open since'),dayWord(c.open_since)]] : []),...(c.carried_on ? [[t('Carried'),t('as last assessed {d}',{d:dayWord(c.carried_on)})]] : [])];
   const issueDayWords=(c)=>c.carried_on ? t('carried from {d}',{d:dayWord(c.carried_on)}) : c.open_since ? t('open since {d}',{d:dayWord(c.open_since)}) : c.found_on ? t('found {d}',{d:dayWord(c.found_on)}) : '';
+  const carriedIssueReads=()=>S.view?.carried_issues || bundleOf('cro')?.carried_issues || [];
+  function carriedIssueReport() {
+    const rows=carriedIssueReads();
+    if(!rows.length) return '';
+    const section=(title,items)=>items.length ? panel(t(title),'',html`<div class="review-claim-blocks">${items.map(item=>html`<section><p class="caption">${item.words}</p><p class="owner-text">${item.causal_channel}</p>${item.recommendation ? html`<p class="owner-text">${item.recommendation}</p>` : ''}</section>`)}</div>`) : '';
+    return html`${section('Open issues',rows.filter(item=>!item.no_longer_held))}${section('No longer held',rows.filter(item=>item.no_longer_held))}`;
+  }
   function issue(card) {
+    const carried=carriedIssueReads().find(item=>item.open_issue_handle===card.open_issue_handle);
     return html`${evidenceRow('issue',card,{named:true,brief:true,cls:'evidence-head'})}
       <div class="review-claim-blocks">
         <section><h3>${t('What the sources say (Analyst, cited)')}</h3><ul>${(card.observed_source_text || []).map(x=>html`<li>${x}</li>`)}</ul>${Array.isArray(card.cited_finding_handles) ? html`<p class="caption review-cites">${t('Cited findings')}: ${card.cited_finding_handles.length ? card.cited_finding_handles.map(h=>citePill(h)) : ''}</p>` : ''}</section>
-        <section><h3>${t('CRO assessment')}</h3><p>${card.cro_inference}</p>${kv([[t('Severity if true'),evidenceState(card.severity_if_true).word],[t('Interpretation'),html`${codeWords(card.effective_interpretation)} <span class="sub-cell">${t('stated')} ${codeWords(card.stated_interpretation)}</span>`],[hint(t('Support'),t('How a finding is held up by its own citations: supported, single source, contested, unsupported.')),codeWords(card.evidence_structure)],[t('Position impact'),codeWords(card.position_impact_direction)],[hint(t('Exposure'),t('The owner\u2019s ordinal band of a position from its weight and change: low, medium, high, critical.')),bandWords(card.exposure_band)]])}</section>
+        <section><h3>${t('CRO assessment')}</h3>${carried ? html`<p class="caption">${carried.words}</p>` : ''}<p>${card.cro_inference}</p>${kv([[t('Severity if true'),evidenceState(card.severity_if_true).word],[t('Interpretation'),html`${codeWords(card.effective_interpretation)} <span class="sub-cell">${t('stated')} ${codeWords(card.stated_interpretation)}</span>`],[hint(t('Support'),t('How a finding is held up by its own citations: supported, single source, contested, unsupported.')),codeWords(card.evidence_structure)],[t('Position impact'),codeWords(card.position_impact_direction)],[hint(t('Exposure'),t('The owner\u2019s ordinal band of a position from its weight and change: low, medium, high, critical.')),bandWords(card.exposure_band)]])}</section>
         ${card.portfolio_mitigation==null ? '' : html`<section><h3>${t('Portfolio mitigation')}</h3><p>${codeWords(card.portfolio_mitigation)}</p></section>`}${card.recommendation ? html`<section><h3>${t('Recommendation')}</h3><p class="owner-text">${card.recommendation}</p></section>` : ''}${issueDates(card).length ? html`<section><h3>${t('When')}</h3>${kv(issueDates(card))}</section>` : ''}
         <section><h3>${t('Still unknown')}</h3>${(card.unknowns || []).length ? html`<ul>${card.unknowns.map(x=>html`<li>${x}</li>`)}</ul>` : html`<p class="caption">${t('No unknown is recorded for this issue.')}</p>`}</section>
       </div>`;
@@ -1042,7 +1050,7 @@ const LiveReview = (() => {
   const ANSWER_FIELD={analyst:'analysis_answer',cro:'review_answer'};
   const findingAliases=()=>{ const m=bundleOf('cro')?.finding_aliases; return isObject(m) ? m : null; };
   const aliasOf=(handle)=>{ const m=findingAliases(); if(!m) return ''; for(const [a,h] of Object.entries(m)) if(h===handle) return a; return ''; };
-  const openIssueAliases=()=>{ const d=dossierOf(); return Array.isArray(d?.open_issues) ? Object.fromEntries(d.open_issues.map((v,i)=>['O'+(i+1),v?.open_issue_handle || ''])) : null; };
+  const openIssueAliases=()=>{ const m=bundleOf('cro')?.open_issue_aliases; return isObject(m) ? m : null; };
   function answerPreview(role) {
     const text=S.drafts[role]; if(!text) return null;
     let body; try{body=JSON.parse(text);}catch(e){return {error:t('Not valid JSON: {e}',{e:e.message})};}
@@ -1856,7 +1864,7 @@ const LiveReview = (() => {
     const decision=!v ? '' : !decided ? panel(t('Decision'),'',html`${emptyState(t(publications().some(p=>p.lapsed) || workingPublication() ? 'No current review is published for this book; nothing is decided' : 'No review is published for this book; nothing is decided.'))}${publications().some(p=>p.lapsed) || workingPublication() ? html`<p class="caption">${t('A review sealed under an earlier binding reads back as recorded; the book can be reviewed again.')}</p>` : ''}`,'','data-report-section="decision"') : panel(t('Decision'),'',html`${actions.length ? html`<div class="card-list lines decision-actions">${actions}</div>` : ''}${kv([[t('Route'),v.disposition ? codeWords(v.disposition) : '\u2014'],[t('Completeness'),v.review_state ? codeWords(v.review_state) : '\u2014'],...(x?.review?.recommendation?.action_activation ? [[t('Activation'),codeWords(x.review.recommendation.action_activation)]] : []),[t('Reviewer'),attributionWords(v.review_attribution || [],{facts:true}) || '\u2014'],[t('Policy'),v.policy_version ? codeCell(v.policy_version) : '\u2014'],[t('Rules'),(v.rule_ids || []).length ? html`<span class="mono">${v.rule_ids.join(', ')}</span>` : '\u2014'],[t('Reasons'),(v.reasons || []).length ? html`<span class="owner-text">${v.reasons.map((r,i)=>html`${i ? ' · ' : ''}${reasonWords(r)}`)}</span>` : '\u2014']].filter(([,x])=>x!=='\u2014'),'kv-columns')}${limits.length ? html`<details class="reveal-details"><summary>${t('Limits')} <span class="num">${count(limits.length)}</span></summary>${textCollection('report-limits',limits,said)}</details>` : ''}`,'','data-report-section="decision"');
     const questions=questionsSection(), changes=changesSection();
     // one column, the conclusion first -- the decision, then what it covered, issuer by issuer (the folds are the outline), what changed, what stays open, the delivery and the publications; the clock is the head's and Facts'
-    return html`${decision}${scope}${issuers}${changes}${questions}${withDelivery ? panel(t('Delivery'),'',deliverySection(),'','data-report-section="delivery"') : ''}${publicationsSection()}`;
+    return html`${decision}${scope}${issuers}${carriedIssueReport()}${changes}${questions}${withDelivery ? panel(t('Delivery'),'',deliverySection(),'','data-report-section="delivery"') : ''}${publicationsSection()}`;
   }
   function deliverySection() {
     const d=deliveryOf();

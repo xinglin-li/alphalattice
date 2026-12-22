@@ -219,6 +219,10 @@ from alphalattice.oversight.chief_risk_officer.decision.submissions import (
     screen_review_answer,
     seal_portfolio_review,
 )
+from alphalattice.oversight.chief_risk_officer.decision.views import (
+    CarriedIssueRead,
+    dossier_book_date,
+)
 from alphalattice.oversight.chief_risk_officer.portfolio_evidence.contracts import (
     AdmittedEvidenceSelection,
     AdmittedListingTickerAuthority,
@@ -5017,6 +5021,40 @@ class EvidenceReviewApplication:
             raise PortfolioEvidenceReviewError(
                 "product_host.evidence_review_experiment_subject_mismatch"
             )
+
+    def carried_issue_reads(
+        self,
+        dossier: PortfolioReviewDossier,
+        *,
+        book: SealedBook,
+        scope: PortfolioIssuerScope | None,
+    ) -> tuple[CarriedIssueRead, ...]:
+        """Read issue context beside a book its caller already opened."""
+        current_day = dossier_book_date(dossier)
+        if current_day is None and book.report is not None:
+            current_day = book.report.window_end_book.formation_session.isoformat()
+        report_dates: dict[str, str] = (
+            {book.report_hash: current_day}
+            if book.report_hash is not None and current_day is not None
+            else {}
+        )
+
+        def report_book_date(value: PortfolioReviewDossier) -> str | None:
+            digest = value.report_hash
+            if digest is None:
+                return None
+            if digest not in report_dates:
+                book = self._open_book(self.inputs(), self._selector_for_dossier(value))
+                if book.report is None or book.report_hash != digest:
+                    raise PortfolioEvidenceReviewError(
+                        "product_host.evidence_review_report_mismatch"
+                    )
+                report_dates[digest] = book.report.window_end_book.formation_session.isoformat()
+            return report_dates[digest]
+
+        return self.review_publications.carried_issue_reads(
+            dossier, scope=scope, current_book_date=current_day, report_book_date=report_book_date
+        )
 
     @staticmethod
     def _selector_for_dossier(dossier: PortfolioReviewDossier) -> BookSelector:

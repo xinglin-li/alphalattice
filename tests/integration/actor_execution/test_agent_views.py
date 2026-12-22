@@ -8,6 +8,7 @@ from datetime import timedelta
 from itertools import pairwise
 from pathlib import Path
 from types import SimpleNamespace
+from uuid import UUID
 
 import pytest
 
@@ -25,6 +26,7 @@ from alphalattice.evidence.alternative_evidence.contracts import seal_contract
 from alphalattice.oversight.chief_risk_officer.decision.views import (
     MAXIMUM_COVERAGE_LINES,
     MAXIMUM_UNREPORTED_NAMES,
+    carried_issue_words,
     render_review_bundle,
 )
 from alphalattice.oversight.chief_risk_officer.portfolio_evidence.contracts import (
@@ -616,3 +618,373 @@ def test_the_review_bundle_states_the_holdings_once_and_packs_the_findings() -> 
         read.count(f"Filed: {filed}.") == len(re.findall(r"^### F\d+ ·", read, flags=re.M))
         for read in reads
     )
+
+
+@pytest.mark.proves("chief_risk_officer.carried_issues_name_both_books")
+def test_the_cro_bundle_dates_carried_weights_to_the_books_that_hold_them(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Replay the two books with same-day reviews, carried, exited and partly held issues."""
+    from alphalattice.control.product_host.composition.evidence_review_application import (
+        EvidenceReviewApplication,
+    )
+    from alphalattice.control.product_host.composition.evidence_review_bundles import (
+        EvidenceReviewBundles,
+    )
+    from alphalattice.control.product_host.composition.evidence_review_delivery import (
+        EvidenceReviewDelivery,
+    )
+    from alphalattice.evidence.alternative_evidence.analysis import packet as packet_module
+    from alphalattice.evidence.alternative_evidence.publication.artifacts import (
+        AlternativeEvidenceArtifactStore,
+    )
+    from alphalattice.oversight.chief_risk_officer.decision.book_evidence import BookSelector
+    from alphalattice.oversight.chief_risk_officer.decision.portfolio_review import (
+        PortfolioReviewAnswer,
+        PortfolioReviewAnswerRisk,
+        PortfolioReviewOpenIssue,
+        PortfolioReviewPublication,
+        open_issue_aliases,
+    )
+    from alphalattice.oversight.chief_risk_officer.portfolio_evidence.contracts import (
+        PortfolioUpdateReviewSubject,
+    )
+    from alphalattice.oversight.chief_risk_officer.publication.portfolio_review import (
+        PortfolioReviewPublicationService,
+    )
+    from tests.alternative_evidence_desk.review_dossiers import _seal
+
+    class CountingStore(AlternativeEvidenceArtifactStore):
+        dossier_reads = 0
+
+        def load(self, category, identity, model):
+            self.dossier_reads += category == "cro-review-dossiers"
+            return super().load(category, identity, model)
+
+    store = CountingStore(tmp_path / "sealed")
+    service = PortfolioReviewPublicationService(store)
+    cutoff = _NOW.replace(month=12, day=21)
+    prior = (("ACN", 0.0040), ("ADI", 0.0193), ("ORCL", 0.0053))
+    current = (("ACN", 0.0092), ("ADI", 0.0144))
+    exited = (*current, ("ORCL", 0.0))
+    matters = (
+        (("ACN",), "ACN at 0.40% can see its margin reduced."),
+        (("ADI",), "The supplier constraint reduces shipments."),
+        (("ORCL",), "Delayed builds can reduce renewals."),
+        (("ADI", "ORCL"), "A shared supplier constrains both holdings."),
+    )
+    findings = tuple(
+        _finding(handle=f"FIND-PLANTED-{index}", entities=entities)
+        for index, (entities, _) in enumerate(matters, 1)
+    )
+
+    def position(name, weight, rank):
+        return _issuer(name, weight_rank=rank).model_copy(
+            update={"ending_weight": weight, "transition": "INCREASED" if weight else "EXITED"}
+        )
+
+    def book(day, weights, moment, issues=(), *, family="fixture", evidence=findings):
+        held = {name for name, _ in weights}
+        book_findings = tuple(
+            value.model_copy(
+                update={"affected_entities": tuple(e for e in value.affected_entities if e in held)}
+            )
+            for value in evidence
+            if held.intersection(value.affected_entities)
+        )
+        source = _dossier(
+            issuers=tuple(
+                position(name, weight, rank) for rank, (name, weight) in enumerate(weights, 1)
+            ),
+            findings=book_findings,
+        )
+        subject = PortfolioUpdateReviewSubject(
+            update_task_id=UUID(int=1),
+            update_publication_hash=fixture_digest("update-" + day),
+            position_hash=fixture_digest("book-" + day),
+            checkpoint_hash=fixture_digest("checkpoint-" + day),
+            position_basis="OBSERVED_RESEARCH_ENTRY",
+            strategy_package_id=family,
+            observed_through=day,
+            formation_session=day,
+            entry_session=day,
+        )
+        return seal_contract(
+            type(source),
+            "dossier_hash",
+            **{
+                **{key: value for key, value in source if key != "dossier_hash"},
+                **dict.fromkeys(("report_hash", "result_hash", "candidate_hash", "handoff_hash")),
+                "book_authority": subject.book_authority,
+                "update_subject": subject,
+                "evidence_as_of": moment,
+                "evidence_expires_at": moment + timedelta(days=1),
+                "open_issues": issues,
+            },
+        )
+
+    def publish(dossier, answer, moment):
+        receipt, recommendation = _seal(dossier, answer)
+        for owner, digest, value in (
+            ("cro-review-dossiers", dossier.dossier_hash, dossier),
+            ("cro-review-receipts", receipt.receipt_hash, receipt),
+            ("cro-review-recommendations", recommendation.recommendation_hash, recommendation),
+        ):
+            store.publish(owner, digest, value)
+        publication = seal_contract(
+            PortfolioReviewPublication,
+            "publication_hash",
+            **{
+                name: getattr(dossier, name)
+                for name in (
+                    "book_authority",
+                    "report_hash",
+                    "update_subject",
+                    "experiment_subject",
+                    "result_hash",
+                    "issuer_scope_hash",
+                    "analysis_publication_hash",
+                    "dossier_hash",
+                )
+            },
+            review_key=fixture_digest(moment.isoformat()),
+            decision_receipt_hash=receipt.receipt_hash,
+            recommendation_hash=recommendation.recommendation_hash,
+            decision_policy_hash=receipt.decision_policy_hash,
+            published_at=moment,
+        )
+        return service.publish(publication=publication)
+
+    def opened(moment, held):
+        return tuple(
+            PortfolioReviewOpenIssue(
+                open_issue_handle=state.open_issue_handle,
+                affected_entities=tuple(
+                    name for name in state.issue.affected_entities if name in held
+                ),
+                raised_on=state.raised_on,
+                assessed_on=state.assessed_on,
+                cited_finding_handles=state.issue.cited_finding_handles,
+                causal_channel=state.issue.causal_channel,
+                severity_if_true=state.issue.severity_if_true,
+                evidence_interpretation=state.issue.evidence_interpretation,
+                recommendation=state.issue.recommendation,
+            )
+            for state in service.open_issues(frozenset(held), as_of=moment)
+        )
+
+    def application_for(dossier, weights, *, mapping_failures=()):
+        subject = dossier.update_subject
+        selector = BookSelector(
+            update_task_id=subject.update_task_id,
+            update_publication_hash=subject.update_publication_hash,
+            position_basis=subject.position_basis,
+        )
+        scope = SimpleNamespace(
+            selected_issuers=tuple(
+                position(entity, weight, rank) for rank, (entity, weight) in enumerate(weights, 1)
+            ),
+            mapping_failures=mapping_failures,
+        )
+        resolved = SimpleNamespace(book=SimpleNamespace(report=None, report_hash=None), scope=scope)
+        app = SimpleNamespace(
+            _review_selector=lambda value: value,
+            clock=lambda: dossier.evidence_as_of,
+            playpen_root=Path(__file__).resolve().parents[3],
+            workspace=tmp_path,
+            artifacts=store,
+            review_publications=service,
+            resolve_book=lambda chosen: resolved,
+            _resolve_review_dossier=lambda chosen, **context: dossier,
+            _review_dossier_read=lambda chosen, **context: (dossier, dossier.evidence_as_of, None),
+            _selector_for_dossier=EvidenceReviewApplication._selector_for_dossier,
+            _decision_policy=lambda: SimpleNamespace(binding_hash=fixture_digest("policy")),
+            road_refusal=lambda value: None,
+            published_review_for_book=lambda value: None,
+            _review_submission=lambda value, **context: {
+                "operation": "CRO_REVIEW_SUBMIT",
+                "dossier_hash": value.dossier_hash,
+                "review_read_at": context["read_at"].isoformat(),
+            },
+        )
+        reads = []
+
+        def carried(value, **context):
+            reads[:] = EvidenceReviewApplication.carried_issue_reads(app, value, **context)
+            return tuple(reads)
+
+        app.carried_issue_reads = carried
+        return app, selector, reads
+
+    def read_bundle(dossier, weights, name, *, mapping_failures=()):
+        app, selector, reads = application_for(dossier, weights, mapping_failures=mapping_failures)
+        answer = EvidenceReviewBundles(app).prepare_agent_bundle(
+            role="CRO", selector=selector, directory=str(tmp_path / name)
+        )
+        assert answer["status"] == "AGENT_BUNDLE_READY"
+        bundle = AgentBundle(
+            files=tuple((row["name"], row["text"]) for row in answer["files"]),
+            read_through=answer.get("read_through"),
+        )
+        return reads, " ".join(" ".join(_within_bounds(bundle)).split())
+
+    first_positions = (("ACN", 0.0060), *prior[1:])
+    first = book("2026-12-17", first_positions, cutoff)
+    fresh_reads, fresh_text = read_bundle(first, first_positions, "first")
+    assert not fresh_reads and "## No longer held" not in fresh_text
+    risks = tuple(
+        PortfolioReviewAnswerRisk(
+            findings=(f"F{index}",),
+            why=words,
+            severity="HIGH",
+            confidence="SUPPORTED",
+            recommendation="Review the affected holding.",
+        )
+        for index, (_, words) in enumerate(matters, 1)
+    )
+    publish(first, PortfolioReviewAnswer(risks=risks), cutoff)
+    second = cutoff + timedelta(minutes=5)
+    reassessed = book("2026-12-18", prior, second, opened(second, dict(prior)))
+    acn = next(
+        alias
+        for alias, handle in open_issue_aliases(reassessed).items()
+        if any(
+            item.open_issue_handle == handle and item.affected_entities == ("ACN",)
+            for item in reassessed.open_issues
+        )
+    )
+    publish(
+        reassessed,
+        PortfolioReviewAnswer(risks=(risks[0].model_copy(update={"carries": acn}),)),
+        second,
+    )
+    third = second + timedelta(minutes=5)
+    today = book("2026-12-21", current, third, opened(third, dict(current)))
+    before = today.model_dump(mode="json")
+    register = store.root / "cro-review-register"
+    files = {path: path.read_bytes() for path in register.rglob("*") if path.is_file()}
+    reads, text = read_bundle(today, exited, "same-day")
+    table = (
+        (("ACN",), ((0.0040, 0.0092),), False),
+        (("ADI",), ((0.0193, 0.0144),), False),
+        (("ORCL",), ((0.0053, 0.0),), True),
+        (("ADI", "ORCL"), ((0.0193, 0.0144), (0.0053, 0.0)), False),
+    )
+    assert len(reads) == len(table)
+    for entities, weights, gone in table:
+        issue = next(
+            row for row in reads if tuple(item["name"] for item in row["holdings"]) == entities
+        )
+        assert issue["no_longer_held"] is gone
+        assert issue["raised"] == {"book_date": "2026-12-17", "reviewed_on": "2026-12-21"}
+        assessed_day = "2026-12-18" if entities == ("ACN",) else "2026-12-17"
+        assert issue["assessed"] == {"book_date": assessed_day, "reviewed_on": "2026-12-21"}
+        assert issue["current_book_date"] == "2026-12-21"
+        assert (
+            tuple((item["assessed_weight"], item["current_weight"]) for item in issue["holdings"])
+            == weights
+        )
+        words = carried_issue_words(issue)
+        assert words in text
+        for entity, (earlier, now) in zip(entities, weights, strict=True):
+            assert f"{entity} {earlier:.2%}" in words
+            if now:
+                assert f"{now:.2%}" in words
+    assert "## No longer held" in text
+    assert matters[0][1] in text
+    # ADI is absent from the dossier because there is no admitted finding.
+    # The exact current book still owns ADI, while ORCL has actually left it.
+    limited = book("2026-12-21", current[:1], third, opened(third, {"ACN"}))
+    partial_reads, partial_text = read_bundle(limited, exited, "partial-evidence")
+    assert {row["holdings"][0]["name"] for row in partial_reads if row["no_longer_held"]} == {
+        "ORCL"
+    }, partial_text
+    unread, _ = read_bundle(limited, exited, "mapping-gap", mapping_failures=("unmapped",))
+    assert not any(row["no_longer_held"] for row in unread)
+    assert today.model_dump(mode="json") == before
+    assert {path: path.read_bytes() for path in register.rglob("*") if path.is_file()} == files
+
+    # A later review of another strategy silently carries the earlier register
+    # issue. Its next book must keep the exit with its original assessment.
+    bridge_cutoff = cutoff + timedelta(days=1)
+    bridge = book(
+        "2026-12-21", prior, bridge_cutoff, opened(bridge_cutoff, dict(prior)), family="fixture-b"
+    )
+    publish(bridge, PortfolioReviewAnswer(), bridge_cutoff)
+    next_cutoff = bridge_cutoff + timedelta(days=1)
+    next_book = book(
+        "2026-12-22", current[:1], next_cutoff, opened(next_cutoff, {"ACN"}), family="fixture-b"
+    )
+    opened_before = store.dossier_reads
+    next_reads, next_text = read_bundle(next_book, exited, "carried-exit")
+    cohort_reads = store.dossier_reads - opened_before
+    assert cohort_reads == 2
+    exits = [row for row in next_reads if row["no_longer_held"]]
+    assert len(exits) == 1 and exits[0]["holdings"][0]["name"] == "ORCL", next_text
+    assert exits[0]["assessed"] == {"book_date": "2026-12-17", "reviewed_on": "2026-12-21"}
+    assert "## No longer held" in next_text
+
+    following = next_cutoff + timedelta(days=1)
+    following_book = book(
+        "2026-12-23", current[:1], following, opened(following, {"ACN"}), family="fixture-b"
+    )
+    _, following_text = read_bundle(following_book, current, "after-exit")
+    assert "## No longer held" not in following_text
+
+    alien = (_finding(handle="FIND-PLANTED-OTHER", entities=("IBM",)),)
+    other_risk = risks[0].model_copy(update={"why": "Disruption affects the other strategy."})
+    for index in range(100):
+        moment = third + timedelta(seconds=index + 1)
+        unrelated = book(
+            "2026-12-20", (("IBM", 0.02),), moment, family="fixture-other", evidence=alien
+        )
+        answer = PortfolioReviewAnswer(risks=(other_risk,) if index == 0 else ())
+        publish(unrelated, answer, moment)
+    opened_before = store.dossier_reads
+    crowded_reads, crowded_text = read_bundle(next_book, exited, "same-exit-with-unrelated-history")
+    assert store.dossier_reads - opened_before == cohort_reads
+    assert crowded_reads == next_reads
+    assert other_risk.why not in crowded_text
+
+    # A sealed dossier can still name an issuer that exited on this book.
+    # Every part with that issue's words carries its comparison and no alias offers it.
+    with_exit = book("2026-12-21", exited, third, opened(third, dict(exited)))
+    app, selector, _ = application_for(with_exit, exited)
+    evidence_records = {
+        ("analysis-publications", with_exit.analysis_publication_hash): SimpleNamespace(
+            analyst_brief_hash=with_exit.analyst_brief_hash,
+            access_receipt_hash=fixture_digest("carried issue access receipt"),
+        ),
+        ("analyst-briefs", with_exit.analyst_brief_hash): SimpleNamespace(completion=None),
+    }
+    analysis_store = SimpleNamespace(
+        load=lambda category, digest, contract: evidence_records[category, digest]
+    )
+    app._require_evidence_publications = lambda: SimpleNamespace(store=analysis_store)
+    app.evidence_task_adapter = None
+    delivery = EvidenceReviewDelivery(app)
+    monkeypatch.setattr(packet_module, "MINIMUM_DELIVERY_BUDGET_BYTES", 1024)
+    whole = delivery.export_dossier(selector)
+    assert whole["dossier"] == with_exit.model_dump(mode="json")
+    by_handle = {row["open_issue_handle"]: row for row in whole["carried_issues"]}
+    departed = {handle for handle, row in by_handle.items() if row["no_longer_held"]}
+    assert len(departed) == 1
+    assert whole["open_issue_aliases"] == {
+        alias: handle
+        for alias, handle in open_issue_aliases(with_exit).items()
+        if handle not in departed
+    }
+
+    budget = (
+        whole["delivery"]["response_bytes"] + packet_module.DELIVERY_ENVELOPE_ALLOWANCE_BYTES - 512
+    )
+    parts = [delivery.export_dossier(selector, delivery_budget_bytes=budget)]
+    for index in range(2, parts[0]["delivery"]["part_count"] + 1):
+        parts.append(
+            delivery.export_dossier(selector, delivery_budget_bytes=budget, delivery_part=index)
+        )
+    assert len(parts) > 1
+    for part in parts:
+        context = {row["open_issue_handle"] for row in part.get("carried_issues", ())}
+        assert {row["open_issue_handle"] for row in part["dossier"]["open_issues"]} == context
+        assert part["open_issue_aliases"] == whole["open_issue_aliases"]
