@@ -4802,6 +4802,13 @@
       "layer": "unit",
       "seconds": 1
     },
+    "pipeline.the_hook_formats_what_it_stages": {
+      "description": "The hook's formatter writes a staged file's formatted text to the index and the file alike; if it wrote over a file staged again while it ran, that later edit would be lost.",
+      "owner": "devtools.pipeline",
+      "layer": "integration",
+      "seconds": 2,
+      "lower_layer": "The formatter reads and patches a real Git index through Ruff's own program, so no unit test can show which bytes the commit takes."
+    },
     "pipeline.the_hook_keeps_its_bytecode_outside_the_checkout": {
       "description": "If the hook obeyed a caller's ban on bytecode, every check would compile the product's modules again on every commit; if it wrote bytecode into the checkout, the tree would carry caches.",
       "owner": "devtools.pipeline",

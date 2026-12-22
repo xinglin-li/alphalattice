@@ -78,6 +78,32 @@ def _assert_provider_refusal(tmp_path, case):
     assert refused.value.code == "pipeline." + wanted
 
 
+@pytest.mark.proves("pipeline.slow_guards_run_when_the_change_touches_what_they_read")
+def test_a_changed_operation_table_alone_selects_its_census(synthetic_history, tmp_path) -> None:
+    """A census file that is not Python is read for its facet as a Python file is (C3, 12-22)."""
+    git, commit = synthetic_history
+    table = tmp_path / "src/alphalattice/interface/local_application/operations.json"
+    policy = tmp_path / "config/registries/test-sizes.json"
+    for path in (table, policy):
+        path.parent.mkdir(parents=True)
+    shutil.copy(ROOT / "config/registries/test-sizes.json", policy)
+
+    def derived(required: list[str], words: str) -> list[str]:
+        base = git("rev-parse", "HEAD")
+        table.write_text(json.dumps({"fields": {"PLAN": {"required": required}}, "x": words}))
+        commit(words)
+        pinned = {"base": base, "head": git("rev-parse", "HEAD")}
+        _selected, record = stage._size_selection("commit", pinned, (), tmp_path)
+        assert record is not None
+        return [node for node in record["derived"] if "test_local_web_service.py" in node]
+
+    derived(["package"], "the table starts")
+    typed = "test_every_web_handler_preserves_every_typed_owner_exception"
+    path = "tests/integration/product_host/test_local_web_service.py"
+    assert derived([], "a field is no longer required") == [f"{path}::{typed}"]
+    assert derived([], "only words change") == []
+
+
 @pytest.mark.proves("pipeline.stage_runs_each_row_by_one_provider")
 @pytest.mark.proves("pipeline.stage_target_is_separate_from_stop")
 @pytest.mark.proves("pipeline.cost_receipt_contains_required_nodes")

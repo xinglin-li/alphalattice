@@ -104,12 +104,13 @@ def merge_scope(root: Path | None = None, *, target: str = "develop") -> MergeSc
     diff = ("diff", "--name-only", "-z", "--no-renames")
     theirs = names(*diff, base, parents[0])
     staged, settled = names(*diff, "--cached"), names(*diff, "--cached", parents[0])
-    # the merge made again from its two sides: exit 1 names its conflicts after the tree
+    # the merge made again from its two sides: exit 1 names its conflicts after the tree's ID
     again = ("merge-tree", "--write-tree", "--name-only", "--no-messages", "-z", "HEAD")
-    conflicts = names(*again, parents[0], expected=(0, 1))
-    if theirs is None or staged is None or settled is None or conflicts is None:
+    replay = git(*again, parents[0], expected=(0, 1))
+    if theirs is None or staged is None or settled is None or replay is None:
         return MergeScope()
-    hidden = (conflicts & theirs) - staged
+    conflicts = set(replay.split("\0")[1:]) - {""}
+    hidden = conflicts - staged
     held = names("--literal-pathspecs", "ls-files", "-z", "--", *hidden) if hidden else set()
     if held is None:
         return MergeScope()

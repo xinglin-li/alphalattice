@@ -655,7 +655,7 @@ def facet_holders(
     rows: Mapping[str, dict[str, Any]],
 ) -> tuple[str, ...]:
     """Each census whose facet a changed file under its ``within`` holds differently at base
-    and head (``facets``); ``blobs`` holds both sides of each changed Python file by object id."""
+    and head (``facets``); ``blobs`` holds both sides of each such file by object id."""
     found = set()
     for node, row in rows.items():
         for meta, path in pairs if "facet" in row else ():
@@ -936,23 +936,16 @@ def _size_selection(
         if any(len(meta) != 5 or not path for meta, path in pairs):
             raise ValueError("malformed Git diff")
         edited = selection(changed_families(root, base, head, pairs=pairs))
-        ids = sorted(
-            {
-                oid
-                for meta, path in pairs
-                if path.endswith(".py")
-                for oid in meta[2:4]
-                if set(oid) != {"0"}
-            }
-        )
         policy_spec = f"{head}:config/registries/test-sizes.json"
-        blobs = read_blobs([*ids, policy_spec], root, timeout=60)
-        if set(blobs) != {*ids, policy_spec}:
-            raise ValueError("a changed Python blob is missing")
-        policy = json.loads(blobs.pop(policy_spec))
+        if not (held := read_blobs([policy_spec], root, timeout=60)):
+            raise ValueError(f"the size policy is missing: {policy_spec}")
+        policy = json.loads(held[policy_spec])
         owed = tuple(family for family in edited if classify(family, (), policy)[0] == "large")
         edited = tuple(family for family in edited if family not in owed)
         rows = selection_readers(policy)
+        scopes = [pattern for row in rows.values() if "facet" in row for pattern in row["within"]]
+        ids = {oid for meta, path in pairs if _matched({path}, scopes) for oid in meta[2:4]}
+        blobs = read_blobs(sorted(oid for oid in ids if set(oid) != {"0"}), root, timeout=60)
         paths = {path for _meta, path in pairs}
         declared_paths = reach_paths((meta[4], path) for meta, path in pairs)
         helpers: tuple[str, ...] = ()
