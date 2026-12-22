@@ -41,6 +41,7 @@ from alphalattice.control.product_host.composition.plain_refusals import (
 )
 from alphalattice.control.product_host.composition.research_experiment_blocks import (
     CAPACITY_BLOCKS,
+    INTERRUPTED_FIT_BLOCKS,
     retryable_block,
 )
 from alphalattice.control.product_host.composition.research_experiment_blocks import (
@@ -2194,6 +2195,12 @@ class ResearchExperimentApplication:
                 "version re-checks the current capacity and plan and reopens the same Task; its "
                 "verified stages and checkpoint are kept."
             )
+        if code in INTERRUPTED_FIT_BLOCKS:
+            return (
+                f"The stage stopped on {code}: {INTERRUPTED_FIT_BLOCKS[code]}. RECOVER with this "
+                "version counts only the fits that finished or were refused and reopens the same "
+                "Task; its finished fits are kept."
+            )
         return (
             f"The stage stopped on {code}: a required artifact was missing or did not read. "
             "Once it is restored, RECOVER with this version re-checks the plan against the "
@@ -2205,7 +2212,7 @@ class ResearchExperimentApplication:
     ) -> dict[str, object]:
         """Reopen a BLOCKED Task whose retryable cause a person says is repaired.
 
-        The Task must be BLOCKED on an artifact or capacity stop this owner retries; its
+        The Task must be BLOCKED on a stop this owner retries (`retryable_block`); its
         plan must still be current (input binding, implementation, program); it
         is then handed back to Task Control as recovery-required, keeping its
         BLOCKED history and every verified stage. Nothing numerical runs here:

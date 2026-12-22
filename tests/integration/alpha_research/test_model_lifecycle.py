@@ -926,6 +926,41 @@ alpha:
         child.content_hash for child in next_set.children
     }
     assert len(shared_children) == len(seeds)
+    if not temporal:  # the same study, stopped between two of its fits and run again
+        from alphalattice.kernel.execution.cancel import CANCELLED, ExecutionStopped
+
+        stopped = ResearchProgramWorkflow(
+            dispatcher=dispatcher,
+            executors=(method,),
+            verifiers=(AlphaEvidenceVerifier(),),
+            workspace_root=tmp_path / "stopped",
+            source_workspace=tmp_path / "source",
+        )
+        stopped.preflight(document, **actor)
+        publish, fitted = AlphaCurrentArtifactStore.publish_model_fit_sidecar, []
+
+        def stop_after_one(target, **fit):
+            if fitted:
+                raise ExecutionStopped(CANCELLED)
+            fitted.append(publish(target, **fit))
+
+        with monkeypatch.context() as patch, use_resource_lease(grant):
+            patch.setattr(execution_port(), "kept_worker_admission", lambda: worker_admission)
+            with monkeypatch.context() as cut:
+                cut.setattr(AlphaCurrentArtifactStore, "publish_model_fit_sidecar", stop_after_one)
+                with pytest.raises(ExecutionStopped):
+                    stopped.run_sealed(document, **actor)
+            finished, _ = stopped.run_sealed(document, **actor)
+        after = AlphaCurrentArtifactStore(tmp_path / "stopped/output/alpha-lifecycle")
+        resumed = after._load(
+            CATEGORY,
+            after._hash_from_uri(finished.artifact_uris[0], "current/" + CATEGORY),
+            "content_hash",
+            AlphaLifecycleResearchReceipt,
+        )
+        counted = {"content_hash", "fit_call_count"}  # each run counts the fits it made itself
+        assert resumed.model_dump(exclude=counted) == receipt.model_dump(exclude=counted)
+        assert resumed.fit_call_count == receipt.fit_call_count - 1 == 3 * len(seeds) - 1
     authority = dispatcher.seal(document, **actor).authority
     history.keep_research_input(
         binding.binding_hash,
@@ -1589,6 +1624,22 @@ def test_source_successor_keeps_old_period_and_cannot_reset_fit_permission(tmp_p
     assert next_quarter.budget_binding == base.budget_binding
     assert next_quarter.maximum_fit_attempts == 0
     verify_lifecycle_successor(store, ancestor=base, successor=next_quarter)
+    # An activation whose fit was cut has room for it again, in the renewed admission that inherits
+    # its budget and in a plan that may still prepare the next quarter.
+    grant = AlphaModelLifecycleAdmission.create(
+        **{**base.model_dump(exclude={"content_hash"}), "maximum_fit_attempts": 2}
+    )
+    activated = renew_lifecycle_admission(
+        store, previous=grant, observations=newer, through=date(2025, 10, 1)
+    )
+    grant.refit_budget(store).charge(fixture_digest("the cut fit's operation"))
+    days, fits = (date(2025, 7, 1), date(2025, 10, 1)), (("2025-07", 1729), ("2025-10", 1729))
+    assert activated.planned_refits(store, days) == fits
+    assert grant.planned_refits(store, days, allow_preparation=True) == fits
+    activated.refit_budget(store).refuse(fixture_digest("the cut fit's operation"), "REFUSED")
+    for admission in (activated, grant):  # refused instead, it is spent for both
+        with pytest.raises(ValueError, match="refit_budget_insufficient"):
+            admission.planned_refits(store, days, allow_preparation=True)
     _verify_captured_successors(store, tmp_path, snapshot, base, updated, next_quarter, monkeypatch)
     bad = type(updated).create(
         **{**updated.model_dump(exclude={"content_hash"}), "maximum_fit_attempts": 1}

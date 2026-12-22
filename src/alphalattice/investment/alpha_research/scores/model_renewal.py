@@ -11,7 +11,7 @@ import json
 from collections import deque
 from collections.abc import Callable, Iterator
 from contextlib import ExitStack, contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date
 from functools import partial
 from itertools import groupby
@@ -35,6 +35,7 @@ from alphalattice.capabilities.alpha_modeling.catalog import AlphaModelCatalog
 from alphalattice.capabilities.alpha_modeling.contracts import (
     AlphaEstimatorContent,
     AlphaFitProvenanceReceipt,
+    AlphaModelFitSidecar,
     AlphaModelRecipeEnvelope,
     BoundAlphaModelFitInput,
     BoundAlphaTrainingInput,
@@ -859,20 +860,78 @@ def _verify_lifecycle_child(
 
 @dataclass
 class AlphaRefitBudget:
-    """Caller admission, separate from scientific policy; charge before each fit."""
+    """Caller admission, separate from scientific policy; charge before each fit.
+
+    An attempt is spent when its fit published its sidecar or ended with its own refusal. One cut
+    before either (its process ended, its worker never started, its Task was stopped) is not: the
+    operation is still missing, and counting it twice would end an interrupted study for good.
+    """
 
     maximum_fit_attempts: int
     attempts: int = 0
     store: AlphaCurrentArtifactStore | None = None
     admission_hash: str | None = None
+    training_bindings: frozenset[str] = frozenset()
     calls: int = 0
     numerical_calls: int = 0
+    _read: bool = field(default=False, init=False, repr=False)
+
+    def _folder(self) -> Path:
+        assert self.store is not None
+        if self.admission_hash is None or not is_blake3(self.admission_hash):
+            raise AlphaLifecycleError("alpha_research.refit_budget_admission_invalid")
+        return (
+            self.store.root
+            / "current/lifecycle-fit-attempts"
+            / blake3_filename(self.admission_hash)
+        )
+
+    def _record(self, operation: str) -> Path:
+        return self._folder() / f"{blake3_filename(operation)}.json"
+
+    def _spent(self) -> int:
+        """The attempts spent, read from their results once, then kept with this run's charges."""
+        if self.store is None or self._read:
+            return self.attempts
+        named: set[str] = set()
+        refused = unnamed = 0
+        for path in self._folder().glob("*.json"):
+            try:
+                record = json.loads(path.read_text(encoding="utf-8"))
+                if isinstance(record, int):  # 0.2.15 and earlier: a number, naming no fit
+                    unnamed += 1
+                    continue
+                named.add(record["operation"])
+                refused += len(record["refusals"])
+            except (ValueError, KeyError, TypeError) as error:
+                raise AlphaLifecycleError(
+                    "alpha_research.refit_budget_admission_invalid"
+                ) from error
+        published = sum(self.store.has_model_fit_sidecar(operation) for operation in named)
+        if unnamed:
+            unnamed = min(unnamed, len(self._published_operations() - named))
+        self.attempts = refused + published + unnamed
+        self._read = True
+        return self.attempts
+
+    def _published_operations(self) -> set[str]:
+        """Every published fit of the admission's training inputs, whatever built it."""
+        assert self.store is not None
+        found = set()
+        for path in (self.store.root / "current/model-fit-sidecar-by-operation").glob("*.json"):
+            sidecar = AlphaModelFitSidecar.model_validate_json(path.read_bytes())
+            receipt = self.store._read_lifecycle_json(
+                AlphaFitProvenanceReceipt,
+                "model-fit-provenance",
+                sidecar.fit_provenance_hash,
+                "provenance_hash",
+            ).value
+            if receipt.training_binding_hash in self.training_bindings:
+                found.add(sidecar.operation_binding_hash)
+        return found
 
     def require(self, count: int) -> None:
         """Check requested fit count against the remaining admitted attempt budget.
-
-        When durable store/admission authority is present, spent attempts are counted from retained
-        attempt records instead of trusting the in-memory counter.
 
         Args:
             count: Number of additional fits required before proceeding.
@@ -880,48 +939,46 @@ class AlphaRefitBudget:
         Raises:
             AlphaLifecycleError: Requested fits exceed remaining admitted attempts.
         """
-        spent = self.attempts
-        if self.store is not None and self.admission_hash is not None:
-            spent = len(
-                tuple(
-                    (
-                        self.store.root
-                        / "current/lifecycle-fit-attempts"
-                        / blake3_filename(self.admission_hash)
-                    ).glob("*.json")
-                )
-            )
-        if count > self.maximum_fit_attempts - spent:
+        if count and count > self.maximum_fit_attempts - self._spent():
             raise AlphaLifecycleError("alpha_research.refit_budget_insufficient")
 
-    def charge(self) -> None:
-        """Charge one attempt before fitting and retain its durable attempt record when configured.
+    def charge(self, operation: str) -> None:
+        """Charge one attempt before fitting and retain which operation it is for.
 
-        A durable budget requires an exact admission identity. Attempts and call count increment
-        before the record write; this method does not execute the numerical fit.
+        A durable budget requires an exact admission identity. This method does not execute the
+        numerical fit.
+
+        Args:
+            operation: The fit's operation, whose sidecar or refusal says the attempt was spent.
 
         Raises:
             AlphaLifecycleError: Durable admission identity is absent/invalid or the admitted budget
                 is exhausted.
         """
-        if self.store is not None:
-            if self.admission_hash is None or not is_blake3(self.admission_hash):
-                raise AlphaLifecycleError("alpha_research.refit_budget_admission_invalid")
-            root = (
-                self.store.root
-                / "current/lifecycle-fit-attempts"
-                / blake3_filename(self.admission_hash)
-            )
-            self.attempts = len(tuple(root.glob("*.json")))
-        if self.maximum_fit_attempts < 0 or self.attempts >= self.maximum_fit_attempts:
+        if self.maximum_fit_attempts < 0 or self._spent() >= self.maximum_fit_attempts:
             raise AlphaLifecycleError("alpha_research.refit_budget_exhausted")
         self.attempts += 1
         self.calls += 1
+        if self.store is not None and not self._record(operation).is_file():
+            self._write(operation, [])
+
+    def refuse(self, operation: str, reason: str) -> None:
+        """Keep the refusal a charged fit ended with: its attempt stays spent.
+
+        Args:
+            operation: The charged operation.
+            reason: The fit's own refusal.
+        """
         if self.store is not None:
-            self.store._atomic_write(
-                root / f"{self.attempts}.json",
-                (str(self.attempts) + "\n").encode("ascii"),
-            )
+            record = json.loads(self._record(operation).read_text(encoding="utf-8"))
+            self._write(operation, [*record["refusals"], reason])
+
+    def _write(self, operation: str, refusals: list[str]) -> None:
+        assert self.store is not None
+        self.store._atomic_write(
+            self._record(operation),
+            (json.dumps({"operation": operation, "refusals": refusals}) + "\n").encode(),
+        )
 
 
 def verified_prepared_values(
@@ -1125,9 +1182,15 @@ def _fit_alpha_refit_model(
 def _publish_refit_model(
     store: AlphaCurrentArtifactStore,
     operation: str,
-    fitted: AlphaModelFitExecutionResult,
+    answer: Callable[[], AlphaModelFitExecutionResult],
     budget: AlphaRefitBudget,
 ) -> None:
+    """Take one charged fit's answer and publish it, or keep the refusal it ended with."""
+    try:
+        fitted = answer()
+    except ValueError as refusal:  # a stop or a lost worker is no refusal: the fit was cut
+        budget.refuse(operation, str(refusal)[:200])
+        raise
     budget.numerical_calls += (
         fitted.provenance.fit_call_count + fitted.provenance.predict_call_count
     )
@@ -1151,15 +1214,20 @@ def fit_alpha_refit_child(
     values = verified_prepared_values(store, prepared)
     recipe, operation = _refit_binding(prepared, component, seed)
     if not store.has_model_fit_sidecar(operation):
-        budget.charge()
-        fitted = _fit_alpha_refit_model(
-            prepared=prepared,
-            recipe=recipe,
-            operation=operation,
-            features=values["features"],
-            targets=values["targets"],
+        budget.charge(operation)
+        _publish_refit_model(
+            store,
+            operation,
+            partial(
+                _fit_alpha_refit_model,
+                prepared=prepared,
+                recipe=recipe,
+                operation=operation,
+                features=values["features"],
+                targets=values["targets"],
+            ),
+            budget,
         )
-        _publish_refit_model(store, operation, fitted, budget)
     _, estimator, provenance = store.load_model_fit_sidecar(operation, copy_estimator=False)
     if (
         provenance.recipe_hash != recipe.recipe_hash
@@ -1314,13 +1382,13 @@ def _fit_missing_models(
     ) as calls:
         for prepared, seed in jobs:
             if len(pending) == workers:
-                _publish_refit_model(store, pending.popleft(), calls.answer(), budget)
+                _publish_refit_model(store, pending.popleft(), calls.answer, budget)
             recipe, operation = _refit_binding(prepared, component, seed)
             values = verified_prepared_values(store, prepared)
             checkpoint()
             if cancelled is not None and cancelled():
                 raise ExecutionStopped(CANCELLED)
-            budget.charge()
+            budget.charge(operation)
             calls.make(
                 {
                     "prepared": prepared,
@@ -1332,7 +1400,7 @@ def _fit_missing_models(
             )
             pending.append(operation)
         for operation in pending:
-            _publish_refit_model(store, operation, calls.answer(), budget)
+            _publish_refit_model(store, operation, calls.answer, budget)
 
 
 def reuse_refit_child(
@@ -1634,6 +1702,7 @@ class AlphaModelLifecycleAdmission(_LifecycleContract):
         formations: tuple[date, ...],
         *,
         allow_preparation: bool = False,
+        budget: AlphaRefitBudget | None = None,
     ) -> tuple[tuple[str, int], ...]:
         """Plan missing admitted vintage/seed fits after exact existing-sidecar readback.
 
@@ -1645,6 +1714,7 @@ class AlphaModelLifecycleAdmission(_LifecycleContract):
             store: Current artifact owner providing retained fit sidecars and attempt records.
             formations: Formation dates whose union of live vintages is planned.
             allow_preparation: Permit declared fit vintages without an existing prepared record.
+            budget: The caller's open budget, whose attempts are read once; opened when absent.
 
         Returns:
             Ordered missing (vintage, seed) operations admitted by the remaining budget.
@@ -1687,13 +1757,16 @@ class AlphaModelLifecycleAdmission(_LifecycleContract):
                     if vintage not in self.fit_vintages:
                         raise AlphaLifecycleError("alpha_research.refit_period_not_admitted")
                     missing.append((vintage, seed))
-        self.refit_budget(store).require(len(missing))
+        (budget or self.refit_budget(store)).require(len(missing))
         return tuple(missing)
 
     def refit_budget(self, store: AlphaCurrentArtifactStore) -> AlphaRefitBudget:
         """Open this admission's durable budget for missing numerical work."""
         return AlphaRefitBudget(
-            self.maximum_fit_attempts, store=store, admission_hash=self.budget_binding
+            self.maximum_fit_attempts,
+            store=store,
+            admission_hash=self.budget_binding,
+            training_bindings=frozenset(p.training_binding_hash for p in self.prepared),
         )
 
     def _spread_refits(
@@ -1745,8 +1818,7 @@ class AlphaModelLifecycleAdmission(_LifecycleContract):
         """
         if not self.supports(formation):
             raise AlphaLifecycleError("alpha_research.model_epoch_unavailable")
-        missing = self.planned_refits(store, (formation,))
-        budget.require(len(missing))
+        missing = self.planned_refits(store, (formation,), budget=budget)
         if len(missing) > 1 and (admission := execution_port().kept_worker_admission()) is not None:
             self._spread_refits(store, (formation,), missing, budget, admission)
         children: list[AlphaImportedChild | AlphaRenewedChild] = []
@@ -1994,7 +2066,7 @@ class AdmittedRenewingInference:
             admit(minimum=1) if authority.component.component_id == "G2_R0_TREND" else admit()
         )
         if admission is not None:
-            missing = authority.planned_refits(self.store, formations)
+            missing = authority.planned_refits(self.store, formations, budget=budget)
             authority._spread_refits(
                 self.store, formations, missing, budget, admission, cancelled=cancelled
             )

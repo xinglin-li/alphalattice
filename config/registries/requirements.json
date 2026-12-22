@@ -52,6 +52,12 @@
       "layer": "unit",
       "seconds": 1
     },
+    "alpha_research.an_interrupted_fit_is_not_spent": {
+      "description": "A model fit an interruption cut is not one of the admitted fits, so its study can finish; a published or a refused fit is, so an admission publishes no more than it admits.",
+      "owner": "alphalattice.investment.alpha_research",
+      "layer": "unit",
+      "seconds": 1
+    },
     "alpha_research.canonical_target_reports_the_first_unavailability": {
       "description": "A canonical target names the first applicable unavailability reason and withholds unavailable target values.",
       "owner": "alphalattice.investment.alpha_research",

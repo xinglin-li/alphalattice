@@ -1,0 +1,69 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "alpha_research.model_lifecycle_replay",
+   "predecessor": "blake3:5a12966b3fdf67967bdced3a7521a5d37e8dfd8024e8745e420dac7d47039dd0",
+   "successor": "blake3:317d601ac138c09e85d4cc5dc048dbbe2769bad15cf5234740321f2f7d03c982",
+   "change": "An interrupted model fit no longer uses up one of the study's admitted fits",
+   "reason": "Counting admitted fits from their results changes implementation fingerprints only. Fitted models, scores and the development replay are equal."
+  },
+  {
+   "role": "product_host.conditional_decision_advancement",
+   "predecessor": "blake3:b25a133d3cdf2efdafbf3b9ff1f04b6451cf381aed0942ebc610b10ea8c5adff",
+   "successor": "blake3:66155e9aab169d2b1e4435a2e368f0ee8a2c004dcb6218ee75547653876da379",
+   "change": "An interrupted model fit no longer uses up one of the study's admitted fits",
+   "reason": "Counting admitted fits from their results changes implementation fingerprints only. Fitted models, scores and the development replay are equal."
+  },
+  {
+   "role": "product_host.research_component_training_input",
+   "predecessor": "blake3:9453bf6ad18c11332b28be3169c47cd4c957640d49a9bf5c845d3eb7de32fcf5",
+   "successor": "blake3:1a9de6634aac2261508d8140cccf6d2bafa96a4e3e820bb51dc769604d07a0fc",
+   "change": "An interrupted model fit no longer uses up one of the study's admitted fits",
+   "reason": "Counting admitted fits from their results changes implementation fingerprints only. Fitted models, scores and the development replay are equal."
+  },
+  {
+   "role": "product_host.research_feature_materialization.prepared",
+   "predecessor": "blake3:333b251c26f2dacdb60b3ac40961e5529a5359749cb6e899c8d3883aeec0150a",
+   "successor": "blake3:fedb78ef212aa44a3d00de3535a0beef6cd7d0b17ff5fdf1eac1d401c4bd7fdd",
+   "change": "An interrupted model fit no longer uses up one of the study's admitted fits",
+   "reason": "Counting admitted fits from their results changes implementation fingerprints only. Fitted models, scores and the development replay are equal."
+  },
+  {
+   "role": "product_host.research_strategy_preparation",
+   "predecessor": "blake3:f0ab67f554b8d7096b6607c3f8c3f69b94782616bac1477e2234762c34805435",
+   "successor": "blake3:9339bb3d9b6d2fd67928856a876a8e10ea9ed5fe471c0acf30139b4648b450bb",
+   "change": "An interrupted model fit no longer uses up one of the study's admitted fits",
+   "reason": "Counting admitted fits from their results changes implementation fingerprints only. Fitted models, scores and the development replay are equal."
+  },
+  {
+   "role": "product_host.strategy_calibration",
+   "predecessor": "blake3:8e79b3d6d1c207de0cc41f05037364e1618d7eb08af4234953ae041e17e4130a",
+   "successor": "blake3:3c4d24f9144793dffca3e4a403a5597763f9262ed27d81159b7b4b60eac9a133",
+   "change": "An interrupted model fit no longer uses up one of the study's admitted fits",
+   "reason": "Counting admitted fits from their results changes implementation fingerprints only. Fitted models, scores and the development replay are equal."
+  },
+  {
+   "role": "product_host.strategy_scoring",
+   "predecessor": "blake3:d5d7fba440ce89307a0d7c9cd5714161cc122b3692202b1a7fd055401c3f4ddd",
+   "successor": "blake3:0b119c4fd3596753b25ee8127644480af8eca81834feff90855f7cf6beed9a40",
+   "change": "An interrupted model fit no longer uses up one of the study's admitted fits",
+   "reason": "Counting admitted fits from their results changes implementation fingerprints only. Fitted models, scores and the development replay are equal."
+  },
+  {
+   "role": "research_experiment.alpha.model-development.implementation",
+   "predecessor": "blake3:e6f4aad72831d81a97194b8944da3dffa465975cf53192decbe6c1b13aad75b3",
+   "successor": "blake3:bb646d0c91cc5a9eb613e0be07067d54b3cefe05da99323a6464e97c2cebe7e6",
+   "change": "An interrupted model fit no longer uses up one of the study's admitted fits",
+   "reason": "Counting admitted fits from their results changes implementation fingerprints only. Fitted models, scores and the development replay are equal."
+  },
+  {
+   "role": "research_experiment.alpha.model-development.lifecycle.implementation",
+   "predecessor": "blake3:e6f4aad72831d81a97194b8944da3dffa465975cf53192decbe6c1b13aad75b3",
+   "successor": "blake3:bb646d0c91cc5a9eb613e0be07067d54b3cefe05da99323a6464e97c2cebe7e6",
+   "change": "An interrupted model fit no longer uses up one of the study's admitted fits",
+   "reason": "Counting admitted fits from their results changes implementation fingerprints only. Fitted models, scores and the development replay are equal."
+  }
+ ]
+}
