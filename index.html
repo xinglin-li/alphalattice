@@ -12,6 +12,10 @@
   <meta property="og:type" content="website">
   <meta property="og:title" content="AlphaLattice — Build a Strategy with Claude Code or Codex">
   <meta property="og:description" content="Ask for a strategy. See the work behind it. Follow the data, studies, portfolio and review in one local workspace.">
+  <meta property="og:image" content="https://xinglin-li.github.io/alphalattice/assets/share.png">
+  <meta property="og:image:width" content="1280">
+  <meta property="og:image:height" content="640">
+  <meta property="og:image:alt" content="AlphaLattice. Ask for a strategy. See the work behind it.">
   <meta property="og:url" content="https://xinglin-li.github.io/alphalattice/">
   <meta name="twitter:card" content="summary">
   <link rel="preload" href="assets/dm-sans.woff2" as="font" type="font/woff2" crossorigin>
@@ -36,18 +40,10 @@
     <section id="workbench" class="workspace-section wrap" aria-labelledby="workbench-title">
       <h2 id="workbench-title" class="sr-only">Explore the Workbench</h2>
       <div class="workbench-record">
-        <nav class="view-tabs" aria-label="Workbench screenshots"><a id="tab-positions" href="#view-positions">Workspace</a><a id="tab-portfolio" href="#view-portfolio">Portfolio replay</a><a id="tab-holdings" href="#view-holdings">Positions</a><a id="tab-study" href="#view-study">Risk study</a><a id="tab-evidence" href="#view-evidence">Evidence</a></nav>
+        <nav class="view-tabs" aria-label="Workbench screenshots"><a id="tab-positions" href="#view-positions">Workspace</a><a id="tab-study" href="#view-study">Risk study</a><a id="tab-evidence" href="#view-evidence">Evidence</a></nav>
         <section id="view-positions" class="view-panel" aria-labelledby="tab-positions">
           <a class="zoom-link" href="assets/positions.webp" data-zoom aria-label="View the full workspace screenshot"><img src="assets/positions.webp" width="1280" height="820" alt="Full synthetic-data AlphaLattice workspace, showing positions, review links and saved studies."></a>
           <div class="image-caption"><p>Example workspace using synthetic data.</p><a class="source-link" href="assets/positions.webp" data-zoom>View full image <span aria-hidden="true">↗</span></a></div>
-        </section>
-        <section id="view-portfolio" class="view-panel" aria-labelledby="tab-portfolio">
-          <a class="zoom-link" href="assets/portfolio-replay.webp" data-zoom aria-label="View the full portfolio replay screenshot"><img src="assets/portfolio-replay.webp" width="2560" height="1794" alt="Full Trend Rebound Book historical replay chart from the README, including its dates and recorded diagnostics."></a>
-          <div class="image-caption"><p>Historical replay of Trend Rebound Book.</p><a class="source-link" href="assets/portfolio-replay.webp" data-zoom>View full image <span aria-hidden="true">↗</span></a></div>
-        </section>
-        <section id="view-holdings" class="view-panel" aria-labelledby="tab-holdings">
-          <a class="zoom-link" href="assets/portfolio-positions.webp" data-zoom aria-label="View the full historical positions screenshot"><img src="assets/portfolio-positions.webp" width="2560" height="1804" alt="Full historical strategy-replay view showing sector exposure, holdings and replay weights from the README."></a>
-          <div class="image-caption"><p>Historical sector exposure and replay weights.</p><a class="source-link" href="assets/portfolio-positions.webp" data-zoom>View full image <span aria-hidden="true">↗</span></a></div>
         </section>
         <section id="view-study" class="view-panel" aria-labelledby="tab-study">
           <a class="zoom-link" href="assets/risk-study.webp" data-zoom aria-label="View the full risk study screenshot"><img src="assets/risk-study.webp" width="1280" height="820" alt="Full synthetic-data risk study, showing the input window and model diagnostics."></a>
@@ -87,13 +83,13 @@
     </section>
 
     <section id="now" class="review-section wrap" aria-labelledby="now-title">
-      <div class="section-intro"><h2 id="now-title">New in <span class="num">0.2.15.1</span>: first use and the Daily finish on their own, and your answers count as you give them.</h2><p>Measured on 0.2.15: with Claude Code and Claude Haiku, a new user&rsquo;s first use reached the committee&rsquo;s report on the full universe in <span class="num">28.6</span> minutes for <span class="num">$1.62</span> of agent usage, against <span class="num">32.7</span> minutes and <span class="num">$1.92</span> on 0.2.14, and the next-day Daily completed its own reviewed goal in <span class="num">12.3</span> minutes for <span class="num">$0.50</span>. Codex with GPT-6 Luna, on the same trade date, took <span class="num">40.9</span> minutes for <span class="num">$0.34</span>, and its Daily <span class="num">12.6</span> minutes for <span class="num">$0.07</span>. 0.2.13&rsquo;s committee reports for one day remain to read: <a href="examples/0.2.13/claude-code-haiku.html">Claude Code with Haiku</a> and <a href="examples/0.2.13/codex-luna.html">Codex with GPT-6 Luna</a>.</p></div>
+      <div class="section-intro"><h2 id="now-title">New in <span class="num">0.2.15.1</span>: one sentence, a reviewed portfolio in about half an hour.</h2><p>With Claude Code and Claude Haiku, the first run took <span class="num">28.6</span> minutes and <span class="num">$1.62</span> of agent usage, from an empty folder to the committee&rsquo;s report. The next day&rsquo;s update took <span class="num">12.3</span> minutes and <span class="num">$0.50</span>. One run each on one Windows desktop, measured on 0.2.15.</p></div>
       <div class="review-panels">
-        <article><h3>Two agents, one book</h3><p>For the trade date 2026-12-18, Claude Code with Haiku and Codex with GPT-6 Luna each started from an empty folder. Each held <span class="num">120</span> names, <span class="num">116</span> of them shared, led by the same two holdings at the same weights, and both committees proceeded with notes and changed no weight. Haiku&rsquo;s review read deeper; Luna&rsquo;s cost about a fifth as much.</p></article>
-        <article><h3>Reviews you can trust</h3><p>An update&rsquo;s review publishes only through its review road, so a Daily can no longer publish a review that read nothing. Reviews can read SEC EDGAR filings as a guarded Evidence source, and each finding names whether it is adverse, mixed or mitigating, with the filing it cites.</p></article>
-        <article><h3>Your answers, as you gave them</h3><p>A setting changes only on your words that answer its question; when you change your mind, the agent asks again and both answers stay recorded. From 0.2.15.1, your yes to the daily question covers both things it asks for, the network and the SEC filing budget, so the next Daily does not ask again, and your answer about who reads the filings counts in whatever language the agent asked you.</p></article>
-        <article><h3>Within its memory budget</h3><p>First use now stays within the Host&rsquo;s memory budget; its sampled peak in the measured run was <span class="num">7.44</span> GB. Specialists start through the host&rsquo;s own subagent tool on both hosts, so a Codex Daily no longer stops at the Analyst step. 0.2.15.1 opens a 0.2.15, 0.2.14 or 0.2.13 data root and workspace in place.</p></article>
-        <article class="report-panel"><h3>What comes next</h3><div><p><strong>0.2.16:</strong> the last 0.2 version completes the evaluation flywheel. Each real use lists every stumble an agent met, recorded steps replay on both Codex and Claude Code, and a fix to the agent&rsquo;s words is proved by replay before it ships.</p><p><strong>0.3:</strong> AlphaLattice becomes a plugin you install in Claude Code and Codex, with daily supervision of the agent&rsquo;s research.</p><a class="source-link" href="https://github.com/xinglin-li/alphalattice/blob/main/docs/public-source/release-notes.md#0215">Read the 0.2.15 release notes <span aria-hidden="true">↗</span></a></div></article>
+        <article><h3>Two agents, nearly the same portfolio</h3><p>Codex with GPT-6 Luna did the same date in <span class="num">40.9</span> minutes for <span class="num">$0.34</span>. <span class="num">116</span> of the <span class="num">120</span> names matched. The program computes the positions; the agents judge them.</p></article>
+        <article><h3>Every review has read something</h3><p>A review can no longer be published without reading its evidence. Each finding says whether it helps or hurts, and names the SEC filing it came from.</p></article>
+        <article><h3>It asks once</h3><p>Your yes to daily updates covers the market data and the SEC filings. You can answer in any language, and change your mind later.</p></article>
+        <article><h3>Install from PyPI</h3><p>One command installs the tested version and its locked dependencies. A workspace from 0.2.13 or later opens as it is.</p></article>
+        <article class="report-panel"><h3>What comes next</h3><div><p><strong>0.2.16:</strong> steadier day after day, on both agents.</p><p><strong>0.3:</strong> a plugin for Claude Code and Codex, a redesigned Workbench, and daily supervision that tells you only what matters.</p><a class="source-link" href="https://github.com/xinglin-li/alphalattice/blob/main/docs/public-source/release-notes.md#02151">Read the release notes <span aria-hidden="true">↗</span></a></div></article>
       </div>
     </section>
 
