@@ -10611,7 +10611,7 @@
     "name": "intents",
     "kind": "array",
     "required": true,
-    "meaning": "First, `RUN_FORWARD`: with no strategy installed its `detail` names the shortest way to a book that runs forward (the research strategy's controls and required studies, no Factor study), and an installed strategy with no book yet offers its book controls; then each research input's standard flows, what each needs and asks next, with the requests ready to send; and each installed research strategy's `RUN_FORWARD`, its `activation` as the book's controls offer it and, while it runs forward, its daily update's plan in `next_requests.update`; with no strategy installed, one `RUN_FORWARD` whose `strategy_controls` names each missing component's first step. Its activation carries review_standing from the exact book Task's published Evidence/CRO review owner."
+    "meaning": "First, `RUN_FORWARD`: with no strategy installed its `detail` names the shortest way to a book that runs forward (the research strategy's controls and required studies, no Factor study), and an installed strategy with no book yet offers its book controls; then each research input's standard flows, what each needs and asks next, with the requests ready to send; and each installed research strategy's `RUN_FORWARD`, its `status` `BOOK_NOT_ACTIVATED` while its finished book was never activated, its `activation` as the book's controls offer it and, while it runs forward, its daily update's plan in `next_requests.update`; with no strategy installed, one `RUN_FORWARD` whose `strategy_controls` names each missing component's first step. Its activation carries review_standing from the exact book Task's published Evidence/CRO review owner."
    },
    {
     "name": "committee_daily",

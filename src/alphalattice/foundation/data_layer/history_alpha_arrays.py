@@ -315,9 +315,8 @@ def _link(
     link = _alpha_part_link(log.read, content_hash, layout)
     if link is None:
         return None
-    body = root / "blobs" / str(link[1])
     with arrays._writing:
-        if body not in arrays._unplaced and not body.is_file():
+        if not arrays.in_place(root, log.read, str(link[1]), str(link[2])):
             raise DataError("the Alpha part is missing", code="data_layer.part_missing")
         arrays._hold(log, str(link[1]), workspace)
     arrays._hold(log, str(link[0]), workspace)
@@ -376,10 +375,12 @@ def read_alpha_part_table(
 
 def hold_alpha_part(content_hash: str, layout: str) -> bool:
     """Hold an already-linked Alpha body for the publishing workspace without encoding it."""
-    with _once, _held_log() as found:
-        if found is None:
+    with _once:
+        with _held_log() as found:  # released before a held body is waited for
+            current = found
+        if current is None:
             return False
-        log, workspace, root = found
+        log, workspace, root = current
         return _link(log, root, workspace, content_hash, layout, durable=True) is not None
 
 
@@ -409,6 +410,8 @@ def alpha_part_body_digest(content_hash: str, layout: str) -> str | None:
 
 def alpha_part_body_path(content_hash: str, layout: str) -> Path:
     """The linked array's source path for the existing sealed-source verifier."""
+    import alphalattice.foundation.data_layer.arrays as arrays  # lazy: numpy, BLAKE3 and Parquet
+
     staged = _collected_alpha_part(content_hash, layout)
     if staged is not None:
         return staged[1]
@@ -416,6 +419,7 @@ def alpha_part_body_path(content_hash: str, layout: str) -> Path:
         link = _alpha_part_link(read, content_hash, layout)
         if link is None:
             raise DataError("the Alpha part is missing", code="data_layer.part_missing")
+        arrays.in_place(root, read, str(link[1]), str(link[2]))
         return root / "blobs" / str(link[1])
 
 

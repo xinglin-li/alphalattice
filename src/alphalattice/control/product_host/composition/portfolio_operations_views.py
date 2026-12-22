@@ -435,10 +435,19 @@ class PortfolioOperationsViews(_PortfolioOperationsCore):
                     }
                 )
                 continue
+            offered = offer.get("next_requests")
+            waits = (
+                offer["status"] == "INACTIVE"
+                and isinstance(offered, dict)
+                and "activate" in offered
+                and not self.activations.activated_before(package_id)
+            )
             intents.append(
                 {
                     "flow": "RUN_FORWARD",
                     "strategy_package_id": package_id,
+                    # Its finished book was never activated: a first use goes on from it.
+                    **({"status": "BOOK_NOT_ACTIVATED"} if waits else {}),
                     "activation": offer,
                     "next_requests": {
                         "update": {

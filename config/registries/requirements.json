@@ -1220,6 +1220,12 @@
       "seconds": 1,
       "retired": "2026-11-17: no digest remains for the source time to stay out of; a source time never decides newness, proved by data_layer.a_correction_is_known_from_its_admission's rewrite row"
     },
+    "data_layer.a_staged_body_is_placed_or_refused_by_its_cause": {
+      "description": "A read places a committed body still staged; its bytes proved once, a file held is waited for within ten seconds and named, one with nothing staged stays missing, and bytes its record does not name are never placed.",
+      "owner": "alphalattice.foundation.data_layer",
+      "layer": "unit",
+      "seconds": 1
+    },
     "data_layer.a_stuck_log_reader_is_ended": {
       "description": "A reading views process that does not answer within its bound is ended, reaped and refused by name, so the history it serves is never held.",
       "owner": "alphalattice.foundation.data_layer",
@@ -1297,6 +1303,13 @@
       "owner": "alphalattice.foundation.data_layer",
       "layer": "integration",
       "seconds": 30
+    },
+    "data_layer.an_alpha_part_held_at_its_commit_is_placed_by_its_next_use": {
+      "description": "An array whose file another program held at its commit is placed, without a restart, by whichever path, hold or keep of it comes next.",
+      "lower_layer": "The commit is a real log's and the refused rename a real file move.",
+      "owner": "alphalattice.foundation.data_layer",
+      "layer": "integration",
+      "seconds": 3
     },
     "data_layer.an_ended_trial_awaits_its_review": {
       "description": "If an ended trial with no note read as reviewed or as running, an agent would skip its review or wait on work already done.",
@@ -5191,6 +5204,13 @@
       "layer": "integration",
       "lower_layer": "The unit layer may not import product_host.research_authoring (testing.layer_contract), and file_digests is that module's own binding helper.",
       "seconds": 1
+    },
+    "product_host.a_stop_stands_past_an_unwritten_activation_receipt": {
+      "description": "A person's stop of a strategy stands when a held file refused its activation's receipt: the finished book is never read as one still to activate.",
+      "lower_layer": "The bind, the refused receipt and the stop are a real activation Task's on a real workspace.",
+      "owner": "alphalattice.control.product_host",
+      "layer": "integration",
+      "seconds": 20
     },
     "product_host.a_trusted_call_requires_the_verified_entry": {
       "description": "The built-in pool refuses an unregistered callable, a missing registration or changed closure by name before starting a worker.",

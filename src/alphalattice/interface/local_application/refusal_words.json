@@ -480,7 +480,7 @@
   "next_action": "READ_WITHOUT_THE_FILTERS"
  },
  "catalog.replace_blocked": {
-  "detail": "A file this work writes stayed open in another program (a virus scanner, a backup or a sync client) through every retry, so it was not replaced, and what was written before it stands; once that program lets the workspace's files go, continue the same work from its readback, which offers its resume (for a stopped preparation, the preparation command's confirm action with the readback file in --from).",
+  "detail": "Another program (a virus scanner, a backup or a sync client) kept a file this work writes open through every retry, so that file was not replaced; what was written before it stands. Once that program lets the workspace's files go, continue the same work from its readback, which offers its resume (for a stopped preparation, the preparation command's confirm action with the readback file in --from). If a finished file is still held back, run `alphalattice host stop`, then the same command.",
   "next_action": "RESUME_ONCE_THE_FILE_IS_RELEASED"
  },
  "chief_risk_officer.answer_problems": {

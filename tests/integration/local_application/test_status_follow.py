@@ -3060,6 +3060,7 @@ def test_one_first_use_call_carries_the_road_to_the_reviews_preparation(
 
 
 _PAST_ITS_BOOK = {"flow": "RUN_FORWARD", "strategy_package_id": "pkg", "status": "ACTIVE"}
+_AT_ITS_BOOK = {**_PAST_ITS_BOOK, "status": "BOOK_NOT_ACTIVATED"}
 _NO_BOOK = {"flow": "RUN_FORWARD", "status": "NO_BOOK_YET"}
 _JUDGED = ("status", "JUDGEMENT")
 _ROAD_CASES: dict[str, tuple[Any, ...]] = {
@@ -3082,6 +3083,14 @@ _ROAD_CASES: dict[str, tuple[Any, ...]] = {
         ("next_action", "READ_THE_STRATEGY_BOOK_CONTROLS"),
         None,
     ),
+    "at-its-book": ([_AT_ITS_BOOK], False, None, _JUDGED, None),
+    "at-its-book-after-preparation": (  # no first use was opened: nothing here activates it
+        [_AT_ITS_BOOK],
+        True,
+        None,
+        ("next_action", "READ_THE_STRATEGY_BOOK_CONTROLS"),
+        [],
+    ),
     "past-its-book-after-an-unbooked-one": (  # the intent it takes decides, not the first listed
         [{**_NO_BOOK, "strategy_package_id": "pkg-2"}, _PAST_ITS_BOOK],
         False,
@@ -3100,9 +3109,10 @@ _ROAD_CASES: dict[str, tuple[Any, ...]] = {
     "answered-in-session": ([], False, ("IN_SESSION", 512), _JUDGED, []),
 }
 """With data prepared under the first use's own goal and one intent forward, the call goes on
-through the review in its own folder; the after-preparation note, several intents and a book
-already run keep their answers. The opening asks who reads the review's Analyst bundles beside
-its network question. A legacy subagent choice with only a bundle count needs a bounded ask."""
+through the review in its own folder, from a finished book never activated too; the
+after-preparation note, several intents and a book once activated keep their answers. The
+opening asks who reads the review's Analyst bundles beside its network question. A legacy
+subagent choice with only a bundle count needs a bounded ask."""
 
 
 def _take_the_road(
@@ -3134,9 +3144,11 @@ def _take_the_road(
         assert activated["bundle_directory"] == str(own.resolve()), case
         # Its answer names its package and the Tasks its road admitted, for a reader to go on.
         took = {e["step"]: e.get("task_id") for e in answer["first_use"]["steps"]}
-        assert (took["book"], took["dated_update"]) == ("t-book", "u"), (case, took)
         assert answer["first_use"]["strategy_package_id"] == "pkg", case
-        assert answer["first_use"]["strategy_package_ids"] == ["pkg"], case
+        assert took["dated_update"] == "u", (case, took)
+        assert took.get("book") == (None if forwards else "t-book"), (case, took)
+        if not forwards:
+            assert answer["first_use"]["strategy_package_ids"] == ["pkg"], case
     codes = [q["code"] for q in answer["first_use"].get("person_questions", [])]
     if asked is not None:  # a first use after preparation opens no goal: nothing is asked
         assert codes == (

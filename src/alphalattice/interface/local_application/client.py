@@ -4551,13 +4551,15 @@ def _first_use_steps(client: LocalResearchClient, args: argparse.Namespace) -> d
         if package is None and len(chosen) > 1:  # a rerun's road: the one package past its book
             chosen = [i for i in chosen if i.get("status") != "NO_BOOK_YET"]
         # The goal delegates the road: it goes on to the review the Host starts on the date's
-        # update, its bundles in the folder named, else the first use's own; past its book, the
-        # one intent it would take stops at that book's controls.
+        # update, its bundles in the folder named, else the first use's own, from a finished book
+        # never activated too; once that book was activated, the one intent it would take stops
+        # at the book's controls.
         road_on = note is None and len(chosen) == 1
         forward: dict[str, Any] = chosen[0] if road_on else (forwards or [{}])[0]
         package = forward.get("strategy_package_id")
         booked = bool(package) and forward.get("status") != "NO_BOOK_YET"
-        if root is None and road_on and not booked:
+        activated = booked and forward.get("status") != "BOOK_NOT_ACTIVATED"
+        if root is None and road_on and not activated:
             root = client.workspace / FIRST_USE_REVIEW
             args = argparse.Namespace(**{**vars(args), "bundle_root": root})
             if chain.wake is not None:  # a Codex wake's rerun names that folder too

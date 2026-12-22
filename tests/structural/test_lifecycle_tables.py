@@ -253,6 +253,11 @@ REGISTER: dict[tuple[str, str, str], str] = {
     ): FINISHED,
     (
         "control/product_host/data_preparation/application.py",
+        "WorkspacePreparationApplication.deferred_task",
+        "BLOCKED,DEFERRED",
+    ): "the two stops a preparation resumes from by the same plan",
+    (
+        "control/product_host/data_preparation/application.py",
         "WorkspacePreparationApplication._predecessor",
         "BLOCKED,CANCELLED",
     ): "a predecessor the next preparation may continue from",

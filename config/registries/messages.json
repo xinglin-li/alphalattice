@@ -2741,8 +2741,8 @@
       "kind": "MESSAGE",
       "arguments": [],
       "words": {
-        "en": "A file this work writes stayed open in another program (a virus scanner, a backup or a sync client) through every retry, so it was not replaced, and what was written before it stands; once that program lets the workspace's files go, continue the same work from its readback, which offers its resume (for a stopped preparation, the preparation command's confirm action with the readback file in --from).",
-        "zh-CN": "这项工作写入的某个文件在每次重试期间都被另一个程序（病毒扫描程序、备份或同步客户端）占用，因此没有被替换，之前写入的内容保持不变；待该程序释放工作区的文件后，请从其读回继续同一项工作，读回会提供其继续操作（对于已停止的准备，使用 `preparation confirm`，用 --from 指定回读文件）。"
+        "en": "Another program (a virus scanner, a backup or a sync client) kept a file this work writes open through every retry, so that file was not replaced; what was written before it stands. Once that program lets the workspace's files go, continue the same work from its readback, which offers its resume (for a stopped preparation, the preparation command's confirm action with the readback file in --from). If a finished file is still held back, run `alphalattice host stop`, then the same command.",
+        "zh-CN": "另一个程序（病毒扫描程序、备份或同步客户端）在每次重试期间都占用着这项工作要写入的文件，因此该文件没有被替换；之前写入的内容保持不变。待该程序释放工作区的文件后，请从其读回继续同一项工作，读回会提供其继续操作（对于已停止的准备，使用 `preparation confirm`，用 --from 指定回读文件）。如果已完成的文件仍被占用，请运行 `alphalattice host stop`，再运行同一命令。"
       }
     },
     "evidence_review.consent_in_force": {

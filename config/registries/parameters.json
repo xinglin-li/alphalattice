@@ -12942,6 +12942,46 @@
 "count": 1,
 "description": "Cap retained decoded Arrow buffers at one thirty-second of the Host memory budget, leaving the rest available to Tasks."
 },
+"src/alphalattice/foundation/data_layer/arrays.py::HELD_BODY_DELAYS::0.1": {
+"class": "EXECUTION",
+"count": 1,
+"description": "The first wait, 0.1 seconds, before a committed array body another program holds is placed again."
+},
+"src/alphalattice/foundation/data_layer/arrays.py::HELD_BODY_DELAYS::0.2": {
+"class": "EXECUTION",
+"count": 1,
+"description": "The second wait, 0.2 seconds, before a committed array body another program holds is placed again."
+},
+"src/alphalattice/foundation/data_layer/arrays.py::HELD_BODY_DELAYS::0.4": {
+"class": "EXECUTION",
+"count": 1,
+"description": "The third wait, 0.4 seconds, before a committed array body another program holds is placed again."
+},
+"src/alphalattice/foundation/data_layer/arrays.py::HELD_BODY_DELAYS::0.8": {
+"class": "EXECUTION",
+"count": 1,
+"description": "The fourth wait, 0.8 seconds, before a committed array body another program holds is placed again."
+},
+"src/alphalattice/foundation/data_layer/arrays.py::HELD_BODY_DELAYS::1.5": {
+"class": "EXECUTION",
+"count": 1,
+"description": "The fifth wait, 1.5 seconds, before a committed array body another program holds is placed again."
+},
+"src/alphalattice/foundation/data_layer/arrays.py::HELD_BODY_DELAYS::2.0": {
+"class": "EXECUTION",
+"count": 1,
+"description": "The sixth wait, 2.0 seconds, before a committed array body another program holds is placed again."
+},
+"src/alphalattice/foundation/data_layer/arrays.py::HELD_BODY_DELAYS::3.0": {
+"class": "EXECUTION",
+"count": 1,
+"description": "The last wait, 3.0 seconds, before a committed array body another program holds is placed again."
+},
+"src/alphalattice/foundation/data_layer/arrays.py::HELD_BODY_SECONDS::10.0": {
+"class": "EXECUTION",
+"count": 1,
+"description": "The longest wait, 10 seconds from the first refusal, to place a committed array body another program holds."
+},
 "src/alphalattice/foundation/data_layer/arrays.py::THREADED::17": {
 "class": "EXECUTION",
 "count": 1,

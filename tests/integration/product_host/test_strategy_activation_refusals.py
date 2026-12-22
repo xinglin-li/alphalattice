@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+from unittest.mock import Mock
 
 import pytest
 
@@ -127,6 +128,28 @@ def test_strategy_with_a_missing_training_date_says_what_is_unknown(
         assert data["forward_book_first_decided_session"] == "2026-07-01"
         assert data["first_actionable_session"] == "2026-10-05"
         assert data["replayed_in_sample_forward_sessions"]["count"] is None
+
+
+@pytest.mark.proves("product_host.a_stop_stands_past_an_unwritten_activation_receipt")
+def test_a_stop_stands_when_the_activation_could_not_write_its_receipt(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A book bound, its receipt refused by a held file, then stopped was activated before."""
+    from alphalattice.capabilities.domain_contracts.persistence import ReplaceBlockedConflict
+    from alphalattice.control.workspace_runtime.content_store import ContentAddressedStore
+    from tests.portfolio_strategy_lab.activation_review_support import activation_review_host
+
+    held = Mock(side_effect=ReplaceBlockedConflict("held", code="catalog.replace_blocked"))
+    with activation_review_host(tmp_path / "workspace") as book:
+        activations = book.live.operations.activations
+        assert not activations.activated_before(PACKAGE)
+        with monkeypatch.context() as refused:
+            refused.setattr(ContentAddressedStore, "publish_document", held)
+            response = _activation_result(book.live, str(book.task_id))
+        assert response["failure_code"] == "catalog.replace_blocked"
+        assert activations.running() == (PACKAGE,)
+        activations.deactivate(PACKAGE)
+        assert activations.activated_before(PACKAGE) and not activations.activated_before("other")
 
 
 def test_activation_over_the_real_storage_cap_is_a_worded_http_refusal(
