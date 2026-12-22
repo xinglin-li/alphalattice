@@ -16,7 +16,7 @@ from collections.abc import Callable, Mapping, Sequence
 from contextlib import ExitStack, suppress
 from contextvars import ContextVar
 from dataclasses import dataclass, field
-from datetime import date
+from datetime import date, datetime
 from functools import partial
 from itertools import count
 from pathlib import Path
@@ -128,6 +128,7 @@ from alphalattice.interface.local_application.thin_cli import (
 )
 from alphalattice.interface.local_application.wire import _json_value as _json_value
 from alphalattice.interface.local_application.wire import request_body as request_body
+from alphalattice.kernel.clock import utc_now
 from alphalattice.kernel.identity import BLAKE3_TAG, is_blake3
 
 REFERENCE_LEDGER_NAME = "reference-ledger.txt"
@@ -3400,17 +3401,14 @@ class _Chain:
         return bundles
 
 
-def _codex_queue_thread(client: LocalResearchClient, deadline: float) -> str:
+def _codex_queue_thread(chain: _Chain) -> str:
     """This Codex session's thread, once the Host can queue a line to it; refused otherwise."""
     from alphalattice.interface.local_application.native_bridge import (  # lazy: Codex wakes only
         codex_command,
         codex_queue_readiness,
     )
 
-    activity = {"operation": "ACTIVITY_LIST"}
-    observer = client.request(activity, timeout=_flow_allowance(deadline, activity)).get(
-        "observer", {}
-    )
+    observer = chain.send("notify", {"operation": "ACTIVITY_LIST"}).get("observer", {})
     path = codex_command()[0]
     ready = codex_queue_readiness(path) if path else observer.get("codex_queue", {})
     if not ready.get("present"):
@@ -3420,15 +3418,12 @@ def _codex_queue_thread(client: LocalResearchClient, deadline: float) -> str:
 
 def _chain(client: LocalResearchClient, args: argparse.Namespace, name: str) -> _Chain:
     deadline = _deadline(args.max_wait)
-    wake = None
-    if getattr(args, "notify", None) == "codex-queue":
-        wake = (
-            _codex_queue_thread(client, deadline),
-            _rerun(_entry_of(client), args),
-        )
-    return _Chain(
-        client, name, deadline, wake=wake, receipt=getattr(args, "_follow_receipt", _follow_receipt)
+    chain = _Chain(
+        client, name, deadline, receipt=getattr(args, "_follow_receipt", _follow_receipt)
     )
+    if (thread := _wake_thread(chain, args)) is not None:
+        chain.wake = thread, _rerun(_entry_of(client), args)
+    return chain
 
 
 def _rerun(
@@ -3448,8 +3443,8 @@ def _rerun(
             continue
         for each in value if isinstance(value, list) else [] if value is None else [value]:
             line += [flag, str(Path(each).resolve() if isinstance(each, Path) else each)]
-    if args.output:
-        line += ["--output", str(_next_output(args.output))]
+    if output := getattr(args, "output", None):
+        line += ["--output", str(_next_output(output))]
     elif save_answer:
         line += ["--output", str(cli_invocation.unused_answer())]
     return join([*prefix, *line], shell(), native=args.command == "first-use")
@@ -3470,14 +3465,12 @@ _EVIDENCE_ROAD: Final = "evidence-review"
 """The Host's registered review road, which `strategy-book review` and `review continue` run."""
 
 
-def _wake_thread(
-    client: LocalResearchClient, args: argparse.Namespace, deadline: float
-) -> str | None:
+def _wake_thread(chain: _Chain, args: argparse.Namespace) -> str | None:
     """With `--notify codex-queue`, this Codex thread once the Host can queue to it; refused
     before any work otherwise."""
     if getattr(args, "notify", None) != "codex-queue":
         return None
-    return _codex_queue_thread(client, deadline)
+    return _codex_queue_thread(chain)
 
 
 def road_run(
@@ -3607,7 +3600,7 @@ def _review_steps(client: LocalResearchClient, args: argparse.Namespace) -> dict
         document = {"operation": "ROAD_RUN", "road_id": str(located["road_id"])}
         if given["cro_directory"] is not None:
             document["road_inputs"] = {"cro_directory": given["cro_directory"]}
-    thread = _wake_thread(client, args, deadline)
+    thread = _wake_thread(_Chain(client, "book_review", deadline), args)
     answer = road_run(client, document, deadline, wake_thread=thread)
     checkpoint = answer.get("checkpoint")
     if answer.get("status") != "REFUSED" or not isinstance(checkpoint, dict):
@@ -4707,17 +4700,40 @@ def _prepared(
         if confirm is None and outcome_of(plan) != "PENDING":
             return chain.stop("plan", plan), note
         started = plan if confirm is None else chain.send("confirm", confirm)
-    if (ended := chain.followed("preparation", started)) is not None:
+    retried_at = None
+    while (ended := chain.followed("preparation", started)) is not None:
         if "data.truth_review_required" in {
             ended.get("failure_code"),
             ended.get("latest_failure_code"),
         }:
             return chain.stop("issues", chain.send("issues", {"operation": "DATA_ISSUES"})), note
-        return ended, note
+        retry = ended.get("retry_after_at")
+        offered = chain.offered(ended, "resume")
+        if (
+            ended.get("next_action") != "WAIT_FOR_PROVIDER_THEN_RESUME_PREPARATION"
+            or not isinstance(retry, str)
+            or retry == retried_at
+            or offered is None
+            or offered.get("operation") != "WORKSPACE_PREPARE_CONFIRM"
+            or not _wait_for_preparation_retry(chain, datetime.fromisoformat(retry))
+        ):
+            return ended, note
+        retried_at = retry
+        started = chain.send("confirm", offered)
     prepared = chain.send("prepared", {"operation": "WORKSPACE_PREPARE_PLAN"})
     if prepared.get("status") != "ALREADY_PREPARED":
         return chain.stop("prepared", prepared), note
     return prepared, note
+
+
+def _wait_for_preparation_retry(chain: _Chain, retry: datetime) -> bool:
+    """Wait once for the time the provider's deferral names, if the road can reach it."""
+    delay = (retry - utc_now()).total_seconds()
+    if delay >= chain.deadline - time.monotonic():
+        return False
+    if delay > 0:
+        _sleep_before_read(delay, chain.deadline)
+    return time.monotonic() < chain.deadline
 
 
 def _forward(
@@ -5523,6 +5539,11 @@ def run(
             display=viewed or ({} if compact else None),
             next_commands=commands,
             next_templates=templates,
+            **(
+                {"retry_after_at": body.get("retry_after_at")}
+                if body.get("next_action") == "WAIT_FOR_PROVIDER_THEN_RESUME_PREPARATION"
+                else {}
+            ),
             **({"next_command": next_command} if next_command is not None else {}),
             context=_context(client.workspace, client.goal, body),
             **output_fields(saved_output[0], replaced=replaced_output),
@@ -5687,7 +5708,7 @@ def run(
             directory = _bundle_directory(document)
             if document.get("operation") == "ROAD_RUN":
                 deadline = _deadline(getattr(args, "max_wait", None))
-                thread = _wake_thread(client, args, deadline)
+                thread = _wake_thread(_Chain(client, "road", deadline), args)
                 body, raw_body = road_run(client, document, deadline, wake_thread=thread), None
             else:
                 body, raw_body = (
@@ -5797,11 +5818,22 @@ def run(
                     ),
                 },
             )
-        next_commands = (
-            _next_commands(transport, client.workspace, options=_kept_options(client, display_view))
-            if code == ROAD_WAIT_EXPIRED
-            else error.next_commands
-        )
+        if code == ROAD_WAIT_EXPIRED:
+            prefix = _entry_of(client)
+            continuation = (
+                _rerun(prefix, args, save_answer=args.command == "first-use")
+                if args.command in AGENT_STEPS
+                else command(document, prefix=prefix)
+            )
+            body = {
+                "status": "MAX_WAIT_REACHED",
+                "failure_code": code,
+                "detail": refusal.detail,
+                "next_action": refusal.next_action,
+                "next_command": continuation,
+                **transport,
+            }
+            return answered(client, refusal.outcome, wait_status=body["wait_status"])
         print(
             answer_json(
                 envelope(
@@ -5810,12 +5842,12 @@ def run(
                     outcome=refusal.outcome,
                     body=None,
                     elapsed_seconds=time.perf_counter() - started,
-                    status="MAX_WAIT_REACHED" if code == ROAD_WAIT_EXPIRED else "REFUSED",
+                    status="REFUSED",
                     failure_code=code,
                     detail=refusal.detail,
                     next_action=refusal.next_action,
                     next_requests=transport.pop("next_requests", None),
-                    next_commands=next_commands,
+                    next_commands=error.next_commands,
                     context=_context(args.workspace, getattr(args, "goal", None)),
                     **client_recovery_fields(error),
                     **transport,

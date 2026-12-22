@@ -15,6 +15,7 @@ from alphalattice.capabilities.domain_contracts.source_identity import (
 )
 from alphalattice.control.product_host.composition.plain_refusals import (
     deferral,
+    preparation_deferral,
     refused,
     task_record_refusal,
 )
@@ -345,17 +346,12 @@ class PortfolioOperationsPlans(_PortfolioOperationsCore):
         prepared = self.preparation.readback(task_id)
         if prepared.get("status") != "DEFERRED":
             return self.goals.preparation_recovery(prepared, REQUEST_PROVENANCE.get())
-        return deferral(
-            prepared,
-            failure_code=prepared.get("failure_code"),
-            retry_after_at=(prepared.get("progress") or {}).get("retry_after_at"),
-            resume={
-                "operation": "WORKSPACE_PREPARE_CONFIRM",
-                "preparation_plan_hash": str(prepared["plan_hash"]),
-            }
-            if prepared.get("plan_hash")
-            else None,
-            held=bool(prepared.get("inputs")),
+        return self._preparation_deferral(prepared)
+
+    def _preparation_deferral(self, prepared: dict[str, Any]) -> dict[str, Any]:
+        """The preparation read and plan project the same retained progress."""
+        return preparation_deferral(
+            {**prepared, "retry_after_at": (prepared.get("progress") or {}).get("retry_after_at")}
         )
 
     def _data_update_readback(self, task_id: UUID | None) -> dict[str, Any]:
@@ -603,6 +599,11 @@ class PortfolioOperationsPlans(_PortfolioOperationsCore):
         resume = (owned.get("next_requests") or {}).get("resume")
         return {
             "detail": owned.get("detail"),
+            **(
+                {"next_action": owned.get("next_action")}
+                if task_kind == PREPARATION_TASK_KIND
+                else {}
+            ),
             "retry_after_at": owned.get("retry_after_at"),
             "next_requests": {**({"resume": resume} if resume else {}), "read": read},
         }

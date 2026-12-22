@@ -1322,6 +1322,36 @@ _PLAN_FIELD_REFUSALS = {
 the code's colon is the field or the rule, and `expected` beside the code what may be written."""
 
 
+def preparation_deferral(
+    answer: dict[str, Any], *, grant_hash: str | None = None
+) -> dict[str, Any]:
+    """Give a deferred preparation its exact read and resumption after the owner's time."""
+    retry = answer.get("retry_after_at")
+    task = answer.get("task_id")
+    plan = answer.get("plan_hash")
+    offered = dict(answer.get("next_requests") or {})
+    offered.pop("confirm", None)
+    if task:
+        offered["read"] = {"operation": "WORKSPACE_PREPARE_READBACK", "task_id": str(task)}
+    if plan:
+        offered["resume"] = {
+            "operation": "WORKSPACE_PREPARE_CONFIRM",
+            "preparation_plan_hash": str(plan),
+            **({"data_issue_grant_hash": grant_hash} if grant_hash else {}),
+        }
+    message = (
+        "workspace_preparation.resume_at" if retry else "workspace_preparation.resume_when_ready"
+    )
+    detail = str(worded(message)).replace("{subject}", str(retry))
+    return {
+        **answer,
+        "detail": detail,
+        "retry_after_at": retry,
+        "next_action": "WAIT_FOR_PROVIDER_THEN_RESUME_PREPARATION",
+        "next_requests": offered,
+    }
+
+
 def deferral(
     answer: dict[str, Any],
     *,

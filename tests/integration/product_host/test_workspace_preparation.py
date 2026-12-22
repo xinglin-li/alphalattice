@@ -2338,44 +2338,155 @@ def test_a_cancelled_successor_without_a_verified_stage_gives_its_source_back() 
     # One rule: the plan and the data issues' readback both read it, and neither keeps its own.
 
 
-def test_a_deferred_preparation_confirmed_again_goes_to_its_owner(tmp_path, monkeypatch) -> None:
-    """A deferred preparation confirmed again goes to its owner."""
+def test_a_deferred_preparation_confirmed_again_goes_to_its_owner(tmp_path, monkeypatch, capsys):
+    """A provider deferral offers one exact continuation, before and after its stored time."""
+    from shlex import split
 
-    from alphalattice.control.product_host.data_preparation.application import (
-        WorkspacePreparationCommand,
+    from alphalattice.control.product_host.composition.plain_refusals import preparation_deferral
+    from alphalattice.control.product_host.data_preparation import application as preparation_owner
+    from alphalattice.interface.local_application import client
+    from alphalattice.interface.local_application.cli import request_of
+    from alphalattice.interface.local_application.cli_contract import ANSWER_LANGUAGE, command
+    from tests.researcher_methodology_surface.real_workspace import SYMBOLS
+    from tests.workspace_maintenance.local_data_provider import recording_provider
+
+    now = OBSERVED_AT
+    provider = recording_provider(now=now)
+    provider.unavailable, provider.unavailable_code = True, "data.rate_limited"
+    live = LocalPortfolioWebSession.from_workspace(tmp_path, clock=lambda: now)
+    live.data_provider = provider
+    live.data_source_loader = _source_loader_for(SYMBOLS)
+    publish_research_workspace_manifest(
+        tmp_path, ResearchWorkspaceManifest.research_only("deferred")
     )
-    from alphalattice.interface.local_application.dispatcher import CommandSubmission
-
-    sent: list[object] = []
-
-    def submit(command: WorkspacePreparationCommand) -> CommandSubmission:
-        """The owner refuses the plan before its retry time."""
-        sent.append(command)
-        return CommandSubmission(
-            command_kind=command.command_kind,
-            disposition="REFUSED_INVALID_COMMAND",
-            submitted_at=OBSERVED_AT,
-            refusal_detail="workspace_preparation.retry_not_due",
-        )
-
-    with LocalPortfolioWebSession.from_workspace(tmp_path, clock=lambda: OBSERVED_AT) as live:
+    with live:
+        app, operations = live.operations.preparation, live.operations
+        manifest = app.plan()
+        plan = manifest["plan_hash"]
+        task = app.confirm(plan, caller="HUMAN").task_id
+        app.execute(task)
+        deferred = live.session.task_control_registry.task(task)
+        assert deferred.lifecycle is TaskLifecycle.DEFERRED, deferred
+        retry = datetime.fromisoformat(app.readback(task)["progress"]["retry_after_at"])
+        fetches = len(provider.calls)
+        assert fetches and retry > now
+        verified = []
+        # Exercise the real preparation stages on the small offline universe. The Factor
+        # workload's population floor belongs to its own larger test.
         monkeypatch.setattr(
-            live.operations.preparation, "require_confirmation_caller", lambda *_a, **_k: None
+            preparation_owner,
+            "factor_workflow",
+            lambda **bind: verified.append(bind["binding_hash"]),
         )
-        monkeypatch.setattr(live.dispatcher, "submit", submit)
-        answer = live.operations._workspace_operation(
-            PortfolioResearchOperationRequest(
-                operation="WORKSPACE_PREPARE_CONFIRM",
-                preparation_plan_hash=fixture_digest("preparation plan"),
-            ),
-            caller="HUMAN",
+
+        def request(document, *, timeout=None):
+            operation = document["operation"]
+            if operation == "GOAL_OPEN":
+                return {"status": "OPEN", "goal_id": "fixture"}
+            if operation == "DATA_ISSUES":
+                return {"status": "OK"}
+            if operation == "STATUS":
+                live.dispatcher.drain_for_tests()
+                return operations.status(task)
+            request = PortfolioResearchAgentRequest.model_validate(document).to_operation_request()
+            return operations._workspace_operation(request, caller="HUMAN")
+
+        def wait(seconds):
+            nonlocal now
+            now += timedelta(seconds=seconds)
+            provider.unavailable = False
+
+        def tick():
+            return (now - OBSERVED_AT).total_seconds()
+
+        def spacing(began, deadline):
+            left = min(began + 1, deadline) - tick()
+            if left > 0:
+                wait(left)
+
+        clock = SimpleNamespace(monotonic=tick, perf_counter=tick)
+        host = SimpleNamespace(request=request, workspace=tmp_path, goal=None)
+        resume = {"operation": "WORKSPACE_PREPARE_CONFIRM", "preparation_plan_hash": plan}
+        read = {"operation": "WORKSPACE_PREPARE_READBACK", "task_id": str(task)}
+        planned = {"operation": "WORKSPACE_PREPARE_PLAN"}
+
+        def road(cap):
+            with monkeypatch.context() as road_clock:
+                road_clock.setattr(client, "time", clock)
+                road_clock.setattr(client, "utc_now", lambda: now)
+                road_clock.setattr(client, "pause", wait)
+                road_clock.setattr(client, "spaced", spacing)
+                chain = client._Chain(host, "first_use", clock.monotonic() + cap)
+                date = str(now.date())
+                answer, _ = client._prepared(
+                    chain,
+                    "Read the preparation",
+                    {"entry_session": date, "named_date": date},
+                    SimpleNamespace(),
+                    lambda _opening: None,
+                )
+                return answer
+
+        remaining = (retry - now).total_seconds()
+        before = {
+            "readback": request(read),
+            "confirm-before": request(resume),
+            "plan-before": request(planned),
+            "road-too-short": road(remaining / 2),
+        }
+        chinese = ANSWER_LANGUAGE.set("zh")
+        try:
+            before["readback-zh"] = request(read)
+        finally:
+            ANSWER_LANGUAGE.reset(chinese)
+        for name, answer in before.items():
+            assert answer["retry_after_at"] == retry.isoformat(), (name, answer)
+            assert answer["next_action"] == "WAIT_FOR_PROVIDER_THEN_RESUME_PREPARATION"
+            assert answer["next_requests"]["resume"] == resume
+            assert answer["next_requests"]["read"] == read
+            assert retry.isoformat() in answer["detail"]
+        assert "\u8bf7\u7b49\u5230" in before["readback-zh"]["detail"]
+        untimed = preparation_deferral({**before["readback"], "retry_after_at": None})
+        assert untimed["retry_after_at"] is None and retry.isoformat() not in untimed["detail"]
+        assert untimed["next_requests"]["resume"] == resume
+        assert before["confirm-before"]["failure_code"] == "workspace_preparation.retry_not_due"
+        assert len(provider.calls) == fetches
+        assert live.session.task_control_registry.task(task).record_hash == deferred.record_hash
+
+        after = road(remaining + 60)
+        assert now >= retry and len(provider.calls) > fetches, after
+        assert after["status"] == "ALREADY_PREPARED", app.readback(task)
+        assert verified and verified[-1] == app.readback(task)["published_binding_hash"]
+        printed = command(
+            before["confirm-before"]["next_requests"]["resume"], prefix=(), quoting="posix"
         )
-    (command,) = sent
-    assert isinstance(command, WorkspacePreparationCommand)
-    assert command.plan_hash == fixture_digest("preparation plan")
-    assert answer is not None and answer["status"] == "REFUSED_INVALID_COMMAND", answer
-    assert answer["failure_code"] == "workspace_preparation.retry_not_due"
-    assert "`retry_after_at`" in str(answer["detail"])
+        assert printed and request_of(split(printed)) == resume
+        again = request(request_of(split(printed)))
+        assert again["status"] == "REUSED_EXACT" and again["publication_task_id"] == str(task)
+        with capsys.disabled():
+            for name, answer in {
+                **before,
+                "no-provider-time": untimed,
+                "road-through": after,
+                "confirm-after": again,
+            }.items():
+                print(
+                    "PREPARATION_REPLAY",
+                    name,
+                    json.dumps(
+                        {
+                            "status": answer["status"],
+                            "detail": answer.get("detail"),
+                            "retry_after_at": answer.get("retry_after_at"),
+                            "next_action": answer.get("next_action"),
+                            "commands": {
+                                key: command(value)
+                                for key, value in answer.get("next_requests", {}).items()
+                                if key in {"read", "resume"}
+                            },
+                        }
+                    ),
+                )
 
 
 def test_a_plan_estimate_refuses_its_confirm_before_admission_when_memory_is_short(

@@ -2,6 +2,24 @@
   "schema": "alphalattice.message-catalog",
   "version": 1,
   "entries": {
+    "workspace_preparation.resume_at": {
+      "owner": "alphalattice.control.product_host.composition",
+      "kind": "MESSAGE",
+      "arguments": ["subject"],
+      "words": {
+        "en": "The market data provider deferred preparation. Wait until {subject}, then run the offered resume command to continue from the data already fetched.",
+        "zh-CN": "市场数据提供方推迟了准备工作。请等到 {subject}，再运行给出的继续命令，从已获取的数据接着准备。"
+      }
+    },
+    "workspace_preparation.resume_when_ready": {
+      "owner": "alphalattice.control.product_host.composition",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "The market data provider deferred preparation. Run the offered resume command once the provider responds. Data already fetched is kept.",
+        "zh-CN": "市场数据提供方推迟了准备工作。请在提供方恢复响应后运行给出的继续命令。已获取的数据会保留。"
+      }
+    },
     "goal.goal_id_required.detail": {
       "owner": "alphalattice.control.product_host",
       "kind": "MESSAGE",

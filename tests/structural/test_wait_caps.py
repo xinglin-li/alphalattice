@@ -53,8 +53,6 @@ def test_every_capped_client_waiter_has_its_cap_rule_reviewed() -> None:
         "_review_steps",
         "_continue_steps",
         "_authorize_bundle_answer",
-        "_wake_thread",
-        "_codex_queue_thread",
         "run",
     }, capped
     assert sleeps == {"_sleep_before_read"}, sleeps
@@ -69,8 +67,6 @@ def test_every_capped_client_waiter_has_its_cap_rule_reviewed() -> None:
         "_review_steps",
         "_continue_steps",
         "_authorize_bundle_answer",
-        "_wake_thread",
-        "_codex_queue_thread",
     }
     # Standalone authorization spends its existing cap on one folder proposal.
     assert {"_flow_allowance", "_review_folder_request"} <= calls["_authorize_bundle_answer"]
@@ -127,8 +123,6 @@ def test_every_host_deadline_owner_has_its_wait_or_nonwait_reviewed() -> None:
             # Review continue passes the chain's deadline through to its run and sends.
             # Standalone authorization spends its remainder on one folder proposal.
             "_authorize_bundle_answer",
-            "_wake_thread",
-            "_codex_queue_thread",
             # The transport spends one deadline on connect, request and reply.
             "_exchange",
             # Gives its cap to _follow and spends only the remainder on a storage read.

@@ -3812,11 +3812,13 @@ def _build(host: _BuildHost, studies: list[str] | None = None) -> dict[str, Any]
 
 _ROAD_DELIVERY_CASES = (
     ("read", "WORKSPACE_SHOW", 123, 300, "OK", [120, 120], 0),
+    ("notify", "ACTIVITY_LIST", 123, 300, "OK", [120, 120], 0),
     ("plan", "EXPERIMENT_PLAN", 123, 300, "PLANNED", [120, 120], 0),
     ("prep", "WORKSPACE_PREPARE_PLAN", 123, 300, "OK", [120, 120], 0),
     ("book", "PLAN", 123, 300, "OK", [120, 120], 0),
     ("run", "EXPERIMENT_RUN", 123, 300, "OK", [120], 4),
     ("bound", "EXPERIMENT_PLAN", 150, 130, "OK", [120, 8], 3),
+    ("first-use-cap", "WORKSPACE_SHOW", 150, 130, "OK", [120, 8], 3),
     ("pause", "EXPERIMENT_PLAN", 150, 121, "OK", [120], 3),
     ("refused", "EXPERIMENT_PLAN", 123, 300, "REFUSED", [120, 120], 2),
     ("gone", "EXPERIMENT_PLAN", 123, 300, "spawn.host_aborted", [120, 120], 4),
@@ -3848,7 +3850,11 @@ def _check_road_delivery(case, tmp_path, monkeypatch, capsys):
             ) from TimeoutError()
         if reply == "spawn.host_aborted":
             raise client_module.LocalResearchClientError(reply)
-        return {"status": reply, "detail": "the Host answered"}
+        return {
+            "status": reply,
+            "detail": "the Host answered",
+            "observer": {"codex_queue": {"present": True}},
+        }
 
     host = SimpleNamespace(workspace=tmp_path, timeout=waits[0], goal=None, request=ask)
     clock = SimpleNamespace(monotonic=lambda: now, perf_counter=lambda: now)
@@ -3857,13 +3863,21 @@ def _check_road_delivery(case, tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(client_module, "attached", lambda *_, **__: host)
 
     def step(h, args):
-        return client_module._chain(h, args, "strategy_build").send("step", document)
+        chain = client_module._chain(h, args, args.command.replace("-", "_"))
+        if operation == "ACTIVITY_LIST":
+            assert chain.wake and chain.wake[0] == "test-thread"
+            return {"status": "OK"}
+        return chain.send("step", document)
 
-    monkeypatch.setitem(client_module.AGENT_STEPS, "strategy-build", step)
-    args = SimpleNamespace(
-        command="strategy-build", workspace=tmp_path, request_timeout=host.timeout
-    )
+    if operation == "ACTIVITY_LIST":
+        monkeypatch.setattr(native_bridge, "codex_command", lambda: (None, None))
+        monkeypatch.setenv("CODEX_THREAD_ID", "test-thread")
+    verb = "first-use" if operation == "WORKSPACE_SHOW" and exit_code == 3 else "strategy-build"
+    monkeypatch.setitem(client_module.AGENT_STEPS, verb, step)
+    args = SimpleNamespace(command=verb, workspace=tmp_path, request_timeout=host.timeout)
+    args.objective, args.target_date = "Prepare the workspace", "2026-10-02"
     args.format, args.view, args.max_wait = "json", "full", cap
+    args.notify = "codex-queue" if operation == "ACTIVITY_LIST" else None
     assert client_module.run(args) == exit_code
     stdout, stderr = capsys.readouterr()
     answer = json.loads(stdout)
@@ -3875,6 +3889,13 @@ def _check_road_delivery(case, tmp_path, monkeypatch, capsys):
         assert now == cap and answer["outcome"] == "PENDING"
         assert answer["wait_status"] == "MAX_WAIT_REACHED" and "operation_outcome" not in answer
         assert answer["next_requests"] == {"retry": document} and answer["next_commands"]["retry"]
+        assert f"--max-wait {cap}" in answer["next_command"]
+        if verb == "first-use":
+            assert "first-use prepare" in answer["next_command"]
+            assert "Prepare the workspace" in answer["next_command"]
+            assert "2026-10-02" in answer["next_command"]
+        else:
+            assert "strategy build" in answer["next_command"]
     if reply == "spawn.host_aborted":
         assert answer["transport_state"] == "CONFIRMED_HOST_LOSS"
     elif exit_code == 4:
