@@ -2442,6 +2442,18 @@
       "layer": "unit",
       "seconds": 1
     },
+    "evaluation.a_candidate_walks_the_whole_fault_table_once": {
+      "description": "Of the two hosts' native legs, only one walks the whole fault table for a release's candidate, beside the Host stop both legs walk.",
+      "owner": "devtools.evaluation",
+      "layer": "unit",
+      "seconds": 1
+    },
+    "evaluation.a_fault_case_holds_only_when_its_road_ends_in_positions": {
+      "description": "A fault table's case holds only when its fault acted, no printed command was refused after it, and the walk published positions leaving no Task blocked.",
+      "owner": "devtools.evaluation",
+      "layer": "unit",
+      "seconds": 1
+    },
     "evaluation.a_fault_walk_grades_a_stop_by_its_bound_and_its_resume": {
       "description": "The fault walk passes a Host stop only inside a running stage, ended by its own stop within the bound, with the Task resumed by a second execution.",
       "owner": "devtools.evaluation",
@@ -2524,6 +2536,12 @@
     },
     "evaluation.a_real_use_runs_confined_from_a_named_wheel": {
       "description": "A real use starts from a named wheel, confines product roots to its person folder, images the person's folders before and after, and names repeated road launches.",
+      "owner": "devtools.evaluation",
+      "layer": "unit",
+      "seconds": 1
+    },
+    "evaluation.a_refusal_the_fault_table_still_owes_fails_once_repaired": {
+      "description": "A refusal the fault table records as still owed holds its lane while it is met, and fails the lane once the product no longer gives it.",
       "owner": "devtools.evaluation",
       "layer": "unit",
       "seconds": 1
@@ -2632,6 +2650,21 @@
       "owner": "devtools.evaluation",
       "layer": "unit",
       "seconds": 1
+    },
+    "evaluation.each_fault_on_a_first_use_and_a_daily_ends_in_positions": {
+      "description": "Each fault of a newcomer's machine, at each stage of a first use and a Daily on a served offline Host, ends in published positions by the printed commands.",
+      "owner": "devtools.evaluation",
+      "layer": "integration",
+      "seconds": 1800,
+      "lower_layer": "Only a served Host's own processes, Tasks and printed answers show whether the road goes on after a fault.",
+      "exception": {
+        "kinds": [
+          "large",
+          "over_budget"
+        ],
+        "why": "Each of five lanes walks one workspace from an empty folder through its Dailies on served Hosts, a fault at each stage: measured at 590 s for the late exits and 980 to 1,340 s for the other four.",
+        "decided": "2026-12-22: the whole table runs in the nightly, and once on a release's candidate."
+      }
     },
     "evaluation.first_failed_native_phase_ends_the_run": {
       "description": "A controller run ends at its first native phase with a nonzero exit, NATIVE_FAILED, and a run whose phases all exit zero ends STOPPED_BY_HARNESS, with its owner and Host stopped either way.",
@@ -2915,6 +2948,18 @@
     },
     "evaluation.text_loop_stops_at_its_cost_cap": {
       "description": "The loop starts no fork past its cost cap, 18 Codex forks, a started fork without a cost or a batch its command stopped, naming the arms it cut incomplete and one fork's overshoot.",
+      "owner": "devtools.evaluation",
+      "layer": "unit",
+      "seconds": 1
+    },
+    "evaluation.the_fault_table_names_every_pair_once": {
+      "description": "The fault table is refused by name when a pair of a fault and a stage is neither walked nor left out, is both, or is unknown.",
+      "owner": "devtools.evaluation",
+      "layer": "unit",
+      "seconds": 1
+    },
+    "evaluation.the_fault_walks_reader_goes_on_by_the_printed_command": {
+      "description": "The fault walk's reader sends an answer's own next command, else a way on it prints, and never one that ends the work, so a walk goes only where the product sends a person.",
       "owner": "devtools.evaluation",
       "layer": "unit",
       "seconds": 1
