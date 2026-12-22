@@ -710,7 +710,7 @@ def test_a_delegated_data_decision_carries_its_preparation_past_a_storage_stop(
             {"operation": "WORKSPACE_PREPARE_READBACK", "task_id": str(stopped.task_id)}
         )
         assert held["failure_code"] == "catalog.replace_blocked", held
-        assert "another program" in held["detail"], held
+        assert held["detail"] == refusal_words(held["failure_code"])["detail"], held
         assert held["next_requests"]["confirm"]["operation"] == "WORKSPACE_PREPARE_CONFIRM", held
         readback = tmp_path / "stopped.json"
         readback.write_text(json.dumps(held), encoding="utf-8")

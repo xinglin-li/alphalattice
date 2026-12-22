@@ -16,6 +16,7 @@ import shutil
 import sys
 import threading
 import zlib
+from collections.abc import Callable
 from concurrent.futures import Future, ThreadPoolExecutor
 from contextlib import contextmanager
 from contextvars import ContextVar, copy_context
@@ -1656,6 +1657,27 @@ class _Clock:
         self.now = max(self.now, max(file_stamp(target)[-2:]) + 10**10)
 
 
+def _earlier_first_write(monkeypatch) -> Callable[[Path], None]:
+    """Show a file's change time a second early until the rewrite returned here, which puts the
+    modification time back: only the change time differs, however fast the rewrite follows."""
+    native = digests.handle_stamp
+    early = 10**9
+
+    def observed(handle):
+        *held, changed = native(handle)
+        return (*held, changed - early)
+
+    def rewrite(target: Path) -> None:
+        nonlocal early
+        before = target.stat()
+        target.write_bytes(b"two")
+        os.utime(target, ns=(before.st_atime_ns, before.st_mtime_ns))
+        early = 0
+
+    monkeypatch.setattr(digests, "handle_stamp", observed)
+    return rewrite
+
+
 def _counted_hashes(monkeypatch) -> list[bool]:
     calls: list[bool] = []
     digest = digests.integrity_blake3_stream
@@ -1674,6 +1696,7 @@ _TWO = "blake3:" + blake3(b"two").hexdigest()
 
 def _request_file_observations(facts, target, clock, tmp_path, monkeypatch, *, form):
     """Keep a stamp in one request and check each boundary that ends reuse."""
+    rewrite = _earlier_first_write(monkeypatch) if form == "rewrite" else None
     facts.record_sealed_file(target, Sealed(_ONE, file_stamp(target)))
     clock.settle(target)
     native = digests.handle_stamp
@@ -1708,11 +1731,9 @@ def _request_file_observations(facts, target, clock, tmp_path, monkeypatch, *, f
 
     with facts.verified_file_scope():
         assert read() == _ONE
-        if form == "rewrite":
+        if rewrite is not None:
             before = file_stamp(target)
-            stat = target.stat()
-            target.write_bytes(b"two")
-            os.utime(target, ns=(stat.st_atime_ns, stat.st_mtime_ns))
+            rewrite(target)
             after = file_stamp(target)
             assert before[:4] == after[:4] and before[4] != after[4]
             return read()
@@ -1793,6 +1814,7 @@ def _check_panel_manifest_request_proof(tmp_path, monkeypatch) -> None:
 def _stage_sealed_fact(facts, target, clock, tmp_path, monkeypatch) -> str:
     from alphalattice.capabilities.domain_contracts.bounded_memo import stage_digests
 
+    rewrite = _earlier_first_write(monkeypatch)
     facts.record_sealed_file(target, Sealed(_ONE, file_stamp(target)))
     facts.record_file_fact(target, "frozen-selection", "selection", written=True, _content=_ONE)
     clock.settle(target)
@@ -1811,9 +1833,7 @@ def _stage_sealed_fact(facts, target, clock, tmp_path, monkeypatch) -> str:
         assert facts.stage_sealed_file_fact(target, "frozen-selection") == "selection"
         assert facts.stage_sealed_file_fact(target, "frozen-selection") == "selection"
         assert observed == [target]
-    original = target.stat()
-    target.write_bytes(b"two")
-    os.utime(target, ns=(original.st_atime_ns, original.st_mtime_ns))
+    rewrite(target)
     with stage_digests():
         observed.clear()
         assert facts.stage_sealed_file_fact(target, "frozen-selection") is None
@@ -1852,10 +1872,16 @@ def _file_scrub(facts, workspace):
     )
 
 
-def _scrubbed_rewrite(facts, target, clock, tmp_path, monkeypatch) -> str:
+def _scrubbed_rewrite(facts, target, clock, tmp_path, monkeypatch, *, one_tick=False) -> str:
     workspace = target.parent.parent
-    facts.record_sealed_file(target, Sealed(_ONE, file_stamp(target)))
+    stamp = file_stamp(target)
+    facts.record_sealed_file(target, Sealed(_ONE, stamp))
     target.write_bytes(b"two")
+    if one_tick:
+        monkeypatch.setattr(digests, "handle_stamp", lambda _handle: stamp)
+    else:
+        stat = target.stat()
+        os.utime(target, ns=(stat.st_atime_ns, stat.st_mtime_ns + 1_000_000))
     clock.settle(target)
     assert _file_scrub(facts, workspace).run(lambda: True)
     receipt = json.loads((workspace / facts.FILE_TRUST_SCRUB).read_bytes())
@@ -2455,6 +2481,8 @@ _TRUST_TABLE = {
     "edited in place before its writer's record": (_edited_before_its_record, 1, _TWO),
     "backup": (_backup, 3, _TWO),
     "scrub detects a settled changed stamp": (_scrubbed_rewrite, 2, _TWO),
+    # Under the first write's stamp, the scrub's own hash becomes the record and answers the read.
+    "scrub detects a rewrite inside one tick": (partial(_scrubbed_rewrite, one_tick=True), 1, _TWO),
     "scrub interruption leaves no stale journal on restart": (_scrub_interrupted_append, 3, _TWO),
     "scrub yields between files and keeps its period": (_scrub_yields_between_files, 5, _ONE),
     "entries for removed files are compacted at idle": (_removed_file_compacted, 0, _ONE),
