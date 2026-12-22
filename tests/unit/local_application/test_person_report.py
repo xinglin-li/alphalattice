@@ -7,7 +7,13 @@ from html import unescape
 
 import pytest
 
-from alphalattice.interface.local_application.person_report import Question, Reading, person_page
+from alphalattice.interface.local_application.message_catalog import catalog_words
+from alphalattice.interface.local_application.person_report import (
+    Question,
+    Reading,
+    page_language,
+    person_page,
+)
 from tests._support.person_report import disputes_shown
 
 TEST_SOURCE = "src/alphalattice/interface/local_application/person_report.py"
@@ -200,9 +206,9 @@ def test_without_a_committee_the_headline_is_the_reviews_route(route, headline):
 
 @pytest.mark.proves("local_application.a_dated_report_answers_on_its_first_screen")
 def test_the_labels_speak_chinese_and_an_authors_words_stay_as_written():
-    page = person_page(_snapshot(), RECORD, Reading(language="zh", companies=NAMES))
+    page = person_page(_snapshot(), RECORD, replace(READING, language="zh"))
     text = _text(page)
-    assert '<html lang="zh-CN">' in page and "2 只有异议" in text and "方案未改" in text
+    assert '<html lang="zh-CN">' in page and "2 只持仓有异议" in text and "方案未改" in text
     assert "建议减" in text and "purchases outrun cash." in text.lower()
     assert "To watch" not in text and "Plan unchanged" not in text
 
@@ -266,9 +272,10 @@ def test_a_narrow_window_reads_the_tables_and_the_coverage_first_in_a_line_each(
     assert bare.partition('<ul class="brief">')[2].partition("</ul>")[0].count("<li>") == 2
     style = person_page(_snapshot(), RECORD, READING).partition("</style>")[0]
     wide, narrow = style.split("@media screen and (max-width:960px)")
-    hidden = ".brief,#rest,#rest~label{display:none}"
+    hidden = ".brief,.answers input,.answers label{display:none}"
     assert hidden in wide.replace("\n", "") and ".brief{display:block" in narrow
     assert ".fold{display:none}" in narrow and ".fold{" not in wide
+    assert ".over{display:none}" in wide.partition("@media screen{")[2]  # so print shows them all
 
 
 @pytest.mark.proves("local_application.a_dated_report_answers_on_its_first_screen")
@@ -347,6 +354,14 @@ def test_a_ruling_is_said_of_the_message_it_answers_alone(ruling, said):
 
 
 @pytest.mark.proves("local_application.a_disputed_holding_says_how_it_was_ruled")
+def test_a_ruling_is_said_in_the_pages_language():
+    """A Chinese page names the member and the ruling in Chinese, as an English one in English."""
+    assert _ruled(rulings={"M-CRO": "REJECT"}, language="zh")["Everpure"] == {
+        "风险官": catalog_words()["report.ruling.reject"]["zh-CN"]
+    }
+
+
+@pytest.mark.proves("local_application.a_disputed_holding_says_how_it_was_ruled")
 @pytest.mark.parametrize(
     ("ruling", "said"),
     [
@@ -379,9 +394,10 @@ def test_a_challenge_with_no_suggestion_is_a_dispute_that_asks_for_no_cut():
 
 
 @pytest.mark.proves("local_application.a_dated_report_answers_on_its_first_screen")
-@pytest.mark.parametrize(("disputed", "rest"), [(3, 0), (8, 5)])
-def test_a_narrow_window_shows_three_disputes_whole_and_counts_the_rest(disputed, rest):
-    """The largest three stand; the rest are in the page behind a count the person presses."""
+@pytest.mark.parametrize(("disputed", "narrow", "wide"), [(3, 0, 0), (6, 3, 0), (7, 4, 1)])
+def test_the_largest_disputes_stand_and_the_rest_wait_behind_a_count(disputed, narrow, wide):
+    """Six stand on a wide window and three on a narrow one; each counts its rest, which the
+    person opens in place, and the title counts them all."""
     snapshot, tickers = _snapshot(), [f"AB{letter}" for letter in "ABCDEFGH"[:disputed]]
     rows = [_row(ticker, f"{9 - at}.00%", "+0.00") for at, ticker in enumerate(tickers)]
     snapshot["sections"]["positions"]["value"]["position_rows"] = rows
@@ -392,11 +408,33 @@ def test_a_narrow_window_shows_three_disputes_whole_and_counts_the_rest(disputed
     page = person_page(snapshot, RECORD, READING)
     assert list(disputes_shown(page)) == tickers
     column = page[page.index("<h2>Disputed</h2>") :].partition("</section>")[0]
-    assert column.count('<li class="fold">') == rest == page.count('class="fold"')
-    assert re.findall(r'<label for="rest">(.*?)</label>', column) == (
-        [f"{rest} more"] if rest else []
-    )
-    assert ('<input type="checkbox" id="rest">' in column) is bool(rest)
+    marks = re.findall(r"<li(?: class=\"([a-z ]+)\")?><details>", column)
+    assert [sum("fold" in mark for mark in marks), marks.count("fold over")] == [narrow, wide]
+    assert marks == sorted(marks, key=len)  # the smallest wait
+    assert re.findall(r'<label for="rest"( class="over")?>(.*?)</label>', column) == [
+        (window, f"{rest} more") for window, rest in (("", narrow), (' class="over"', wide)) if rest
+    ]
+    assert column.count('<input type="checkbox" id="rest"') == bool(narrow)
+    assert f"Passed, {disputed} disputed" in page
+
+
+@pytest.mark.proves("local_application.a_dated_report_answers_on_its_first_screen")
+@pytest.mark.parametrize(("severe", "rest"), [(6, 0), (7, 1)])
+def test_the_largest_to_watch_stand_and_the_rest_wait_behind_a_count(severe, rest):
+    """Six stand on every window, a narrow one included, and one count opens the rest."""
+    snapshot, tickers = _snapshot(), [f"AB{letter}" for letter in "ABCDEFGH"[:severe]]
+    rows = [_row(ticker, f"{9 - at}.00%", "+0.00") for at, ticker in enumerate(tickers)]
+    snapshot["sections"]["positions"]["value"]["position_rows"] = rows
+    review = snapshot["sections"]["evidence_cro"]["value"]["review"]
+    issues = [_risk(f"ISSUE-{t}", t, "HIGH", f"{t} is sued.") for t in reversed(tickers)]
+    review["receipt"]["submission"]["material_issues"] = issues
+    page = person_page(snapshot, RECORD, READING)
+    column = page[page.index("<h2>To watch</h2>") :].partition("</section>")[0]
+    shown = re.findall(r'<li( class="over")?><details><summary>.*?<b class="co">(.*?)</b>', column)
+    assert [ticker for _, ticker in shown] == tickers
+    assert [bool(mark) for mark, _ in shown] == [False] * 6 + [True] * rest
+    counts = re.findall(r'<label for="rest-watch" class="over">(.*?)</label>', column)
+    assert counts == [f"{rest} more"] * rest and column.count("<label") == rest
 
 
 @pytest.mark.proves("local_application.a_disputed_holding_opens_its_members_words_on_it")
@@ -409,6 +447,199 @@ def test_an_authors_short_line_stands_before_their_first_sentence():
     lines = _text(person_page(snapshot, RECORD, READING)).split("\n")
     assert lines[lines.index("合同被取消") - 1] == "0.53%"  # beside its holding's share
     assert lines[lines.index("已过卖出线") - 1] == "says reduce"
+
+
+TWO = "H1 (ORCL, 0.53%), H2 (P, 1.48%)"
+POINT = catalog_words()["report.point.kept_by_rule"]
+LARGE, LARGE_IN_CHINESE = POINT["en"], POINT["zh-CN"]
+
+
+def _why(text, *, language="en", **questions):
+    """What the page shows beside Everpure (H2) of an analyst's objection to it, and what opens."""
+    snapshot = _snapshot()
+    snapshot["commentary"] = [
+        _objection(
+            "ALPHA",
+            TWO,
+            text,
+        )
+    ]
+    asked = {alias: Question(kind, on) for alias, (kind, on) in questions.items()}
+    page = person_page(
+        snapshot, RECORD, Reading(language=language, companies=NAMES, questions=asked)
+    )
+    row = re.search(r"<li><details>(?:(?!</li>).)*?<small>P</small>.*?</li>", page, re.S)[0]
+    shown = re.search(r'<span class="why one"><em>.*?</em> <i>.*?</i> (.*?)</span>', row)[1]
+    return unescape(shown), unescape(re.search(r"<p><b>.*?</b> (.*?)</p>", row)[1])
+
+
+BOTH = ("ORCL", "P")
+
+
+@pytest.mark.proves("local_application.a_disputed_holding_opens_its_members_words_on_it")
+@pytest.mark.parametrize(
+    ("text", "questions", "shown"),
+    [
+        pytest.param(
+            "T7: OBJECT. H1 (ORCL, 0.53%) is held by an old tranche.",
+            {"T7": ("KEPT_BY_RULE", BOTH)},
+            LARGE,
+            id="a stance on a question tells its point, never another holding's reason",
+        ),
+        pytest.param(
+            "OBJECT on H2 (P, 1.48%). T7: these sit past the exit line.",
+            {"T7": ("KEPT_BY_RULE", BOTH)},
+            "These sit past the exit line.",
+            id="a later sentence that gives the reason stands before the point",
+        ),
+        pytest.param(
+            "T7: OBJECT. Both sit past the exit line.",
+            {"T7": ("KEPT_BY_RULE", BOTH)},
+            "Both sit past the exit line.",
+            id="a sentence that names nothing is the reason of the stance before it",
+        ),
+        pytest.param(
+            "T7: OBJECT. T8: RESERVE. The data may be wrong.",
+            {"T7": ("KEPT_BY_RULE", BOTH), "T8": ("TOP_RISK_CONTRIBUTORS", BOTH)},
+            LARGE,
+            id="another stance's reason is not the objection's",
+        ),
+        pytest.param(
+            "T7: OBJECT. T8: OBJECT. Its cash is short.",
+            {"T7": ("KEPT_BY_RULE", BOTH), "T8": ("HELD_WITH_ADVERSE_EVIDENCE", ("ORCL",))},
+            LARGE,
+            id="the reason of a stance on another holding is not this one's",
+        ),
+        pytest.param(
+            "Suggest avoiding or reducing H2 (P, 1.48%).",
+            {"T7": ("HELD_WITH_ADVERSE_EVIDENCE", ("P",))},
+            "The review names a major negative",
+            id="a suggestion alone tells the only question on the holding",
+        ),
+        pytest.param(
+            "I OBJECT on H2 (P, 1.48%).",
+            {"T7": ("KEPT_BY_RULE", BOTH), "T8": ("TOP_RISK_CONTRIBUTORS", BOTH)},
+            "",
+            id="with two questions and none named there is no point to tell",
+        ),
+        pytest.param("OBJECT.", {}, "", id="a stance alone on no question has no words"),
+    ],
+)
+def test_an_objection_that_gives_no_reason_tells_the_point_it_stands_on(text, questions, shown):
+    """What a member says is shown only when it says more than the stance and the holding."""
+    assert _why(text, **questions)[0] == shown
+
+
+@pytest.mark.proves("local_application.a_disputed_holding_opens_its_members_words_on_it")
+def test_an_objection_without_words_opens_what_its_member_asks():
+    """A point opens as it is shown, and with neither a reason nor a point the ask stands."""
+    point = {"T7": ("KEPT_BY_RULE", BOTH)}
+    assert _why("T7: OBJECT.", **point)[1] == LARGE
+    assert _why("T7 反对。", language="zh", **point) == (LARGE_IN_CHINESE,) * 2
+    assert _why("OBJECT.") == ("", "says reduce")
+
+
+@pytest.mark.proves("local_application.a_disputed_holding_opens_its_members_words_on_it")
+@pytest.mark.parametrize(
+    "text",
+    [
+        pytest.param("H1 (ORCL, 0.53%) is held by an old tranche.", id="another holding by name"),
+        pytest.param("H1 (ORCL, 0.53%) is weak. Its cash is short.", id="and what follows it"),
+        pytest.param("T7: H1 (ORCL, 0.53%) is weak.", id="another holding on a shared question"),
+        pytest.param(
+            "T7: OBJECT on H1 (ORCL, 0.53%). Its cash is short.",
+            id="a stance on another holding and its reason",
+        ),
+    ],
+)
+def test_a_row_never_shows_or_opens_what_is_said_of_another_holding(text):
+    """A member who spoke of another holding alone is shown with what they ask, or the point."""
+    assert _why(text) == ("", "says reduce")
+    assert _why(text, T7=("KEPT_BY_RULE", BOTH)) == (LARGE, LARGE)
+
+
+@pytest.mark.proves("local_application.a_disputed_holding_opens_its_members_words_on_it")
+def test_a_stance_on_a_shared_question_tells_that_question_of_the_two():
+    """The question the member named is the point, though the sentence speaks of another holding."""
+    questions = {"T7": ("KEPT_BY_RULE", BOTH), "T8": ("TOP_RISK_CONTRIBUTORS", BOTH)}
+    assert _why("T7: OBJECT, H1 (ORCL, 0.53%) is weak.", **questions) == (LARGE, LARGE)
+
+
+@pytest.mark.proves("local_application.a_disputed_holding_opens_its_members_words_on_it")
+@pytest.mark.parametrize("language", ["en", "zh"])
+@pytest.mark.parametrize(
+    "kind",
+    [
+        "HELD_WITH_ADVERSE_EVIDENCE",
+        "KEPT_BY_RULE",
+        "LARGEST_POSITION",
+        "LIQUIDITY_ABOVE_PARTICIPATION",
+        "TOP_RISK_CONTRIBUTORS",
+        "TURNOVER_ABOVE_MEDIAN",
+    ],
+)
+def test_every_question_on_a_holding_has_its_point_in_words(kind, language):
+    """Each kind of question that names holdings is told in the page's language."""
+    said = _why("T7: OBJECT.", language=language, T7=(kind, BOTH))[0]
+    assert said and bool(re.search("[\u4e00-\u9fff]", said)) is (language == "zh")
+
+
+CHINESE, ENGLISH = "长期采购承诺可能加大现金压力", "Purchases may strain its cash"
+
+
+@pytest.mark.proves("local_application.a_dated_report_speaks_the_language_its_lines_are_written_in")
+@pytest.mark.parametrize(
+    ("review", "stance", "objection", "asked", "spoken"),
+    [
+        pytest.param([CHINESE], [CHINESE, ENGLISH], [], "en", "zh", id="most lines are Chinese"),
+        pytest.param([ENGLISH], [CHINESE, ENGLISH], [], "zh", "en", id="most lines are English"),
+        pytest.param([CHINESE], [ENGLISH], [], "en", "en", id="a tie keeps the English sentence"),
+        pytest.param([CHINESE], [ENGLISH], [], "zh", "zh", id="a tie keeps the Chinese sentence"),
+        pytest.param([], [], [], "zh", "zh", id="no line keeps the sentence"),
+        pytest.param([], [], [CHINESE], "en", "zh", id="an objection no suggestion words counts"),
+    ],
+)
+def test_the_page_speaks_as_its_short_lines_do(review, stance, objection, asked, spoken):
+    """The review's, the stances' and the other objections' lines are counted together."""
+    snapshot = _snapshot()
+    lines = {f"ISSUE-{at}": line for at, line in enumerate(review)}
+    snapshot["sections"]["evidence_cro"]["value"]["review"]["lines"] = lines
+    snapshot["commentary"][0]["lines"] = {f"H{at}": line for at, line in enumerate(stance)}
+    other = _objection("RISK", TWO, "Thin.", lines={f"H{at}": t for at, t in enumerate(objection)})
+    assert page_language(snapshot, [other], asked) == spoken
+
+
+@pytest.mark.proves("local_application.a_dated_report_speaks_the_language_its_lines_are_written_in")
+def test_a_chinese_persons_first_screen_is_chinese_whole():
+    """The first real report's shape: Chinese lines under an English goal, twelve disputes and
+    two stances without a reason. Outside company names and filings no English word is left."""
+    snapshot, tickers = _snapshot(), [f"AB{letter}" for letter in "ABCDEFGHIJKL"]
+    rows = [_row(ticker, f"{2.4 - at / 10:.2f}%", "+0.00") for at, ticker in enumerate(tickers)]
+    snapshot["sections"]["positions"]["value"] |= {"position_rows": rows, "exit_rows": []}
+    on = {ticker: f"H{at} ({ticker}, 2.00%)" for at, ticker in enumerate(tickers, 1)}
+    kept, reasons = tickers[:5], {"H1": CHINESE, "H3": CHINESE, "H4": CHINESE}
+    text = f"T7: OBJECT. {on['ABA']} and {on['ABC']} are held by old tranches."
+    snapshot["commentary"] = [
+        _objection("ALPHA", ", ".join(on[t] for t in kept), text, lines=reasons),
+        _objection(
+            "RISK",
+            ", ".join(on[t] for t in tickers[5:]),
+            "Each carries a risk share above its weight.",
+            lines={f"H{at}": CHINESE for at in range(6, 13)},
+        ),
+    ]
+    review = snapshot["sections"]["evidence_cro"]["value"]["review"]
+    review["lines"] = {"ISSUE-002": CHINESE}
+    questions = {"T7": Question("KEPT_BY_RULE", tuple(kept))}
+    spoken = page_language(snapshot, (), "en")
+    page = person_page(snapshot, RECORD, Reading(language=spoken, questions=questions))
+    summaries = re.findall(r"<summary>(.*?)</summary>", page.partition('<ul class="brief">')[0])
+    said = [re.sub(r"<[^>]+>", " ", re.sub(r"<(b|small)\b.*?</\1>", "", one)) for one in summaries]
+    assert len(said) == 13 and not re.search("[A-Za-z]", " ".join(said))
+    whys = re.findall(r'<span class="why one">.*?</i> (.*?)</span>', page)
+    point = LARGE_IN_CHINESE
+    assert whys == [CHINESE, point, CHINESE, CHINESE, point, *[CHINESE] * 7]
+    assert "12 只持仓有异议</h1>" in page and ">还有 6 只</label>" in page
 
 
 @pytest.mark.proves("local_application.a_dated_report_keeps_codes_to_its_full_record")

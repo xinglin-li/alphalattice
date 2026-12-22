@@ -110,7 +110,7 @@ from alphalattice.protocols.research_authoring.contracts import AuthoringError
 from devtools.evaluation.committee import fact_findings, thread_findings
 from tests._support.committee_fixtures import committee_readback
 from tests._support.identity_fixtures import fixture_digest
-from tests._support.person_report import disputes_shown
+from tests._support.person_report import disputes_shown, label
 from tests.portfolio_strategy_lab.local_web_support import _manifest, _resolved, _Resolver
 from tests.portfolio_strategy_lab.node_runner import run_node
 
@@ -1659,7 +1659,7 @@ def test_the_report_shows_each_objection_with_the_ruling_on_its_own_message(
 ) -> None:
     """A ruling is shown on the challenge it answers. A stance on the same holding stands when
     the challenge is rejected, and says what became of its point when it is settled, in its
-    author's own short line."""
+    author's own short line, whose language the page speaks."""
     store, now = _floor(tmp_path, readback)
     stances = {"ALPHA": ("H2", "H3"), "RISK": ("H1",)}
     for role in committee.ROLES:
@@ -1698,22 +1698,26 @@ def test_the_report_shows_each_objection_with_the_ruling_on_its_own_message(
         named = {row["name"]: row["alias"] for row in floor.opened["holdings"]}
         return {named[name]: said for name, said in disputes_shown(str(delivered["html"])).items()}
 
-    open_ = "Not answered, still open"
-    told = {
-        "H1": {"Risk officer": "Adopted, plan unchanged", "Risk analyst": "Its point was adopted"},
-        "H2": {"Risk officer": "Not adopted, still open", "Stock analyst": open_},
-        "H3": {
-            "Risk analyst": "Waits for you to decide",
-            "Stock analyst": "Its point waits for you",
-        },
-        "H4": {"Risk analyst": open_},
+    def told(**holdings: dict[str, str]) -> dict[str, dict[str, str]]:
+        """Each member's ruling as the Chinese page words it, the language of its short line."""
+        said = partial(label, '<html lang="zh-CN">')
+        return {
+            holding: {said(f"member.{m}"): said(f"ruling.{r}") for m, r in rulings.items()}
+            for holding, rulings in holdings.items()
+        }
+
+    settling = {
+        "H1": {"cro": "adopt", "risk": "point_adopt"},
+        "H2": {"cro": "reject", "alpha": "none"},
+        "H3": {"risk": "for_the_person", "alpha": "point_for_the_person"},
+        "H4": {"risk": "none"},
     }
-    assert shown() == told
+    assert shown() == told(**settling)
     settled = committee.other_objections(committee.floor_of(store, TASK))
     assert [item["lines"] for item in settled if "lines" in item] == [{"H1": "只有一份文件"}]
     _say(store, now, "PM", "PERSON_ANSWER", reply_to=asked, text="Keep it.")
-    answered = {"Risk analyst": "You have answered", "Stock analyst": "You answered its point"}
-    assert shown() == told | {"H3": answered}
+    answered = {"risk": "answered", "alpha": "point_answered"}
+    assert shown() == told(**settling | {"H3": answered})
 
 
 @pytest.mark.parametrize("outcome", ["PROCEED_WITH_NOTES", "DECLINE"])
@@ -3085,6 +3089,14 @@ def test_a_dates_delivery_carries_the_closed_floor_as_its_commentary(
     finally:
         REQUEST_LANGUAGE.reset(token)
     assert '<html lang="zh' in chinese["html"]
+    # The short lines the page shows are nearer the person than the command: it speaks as they do.
+    lined = export_update_delivery(
+        request=request,
+        readback={**readback, **facts, "committee_context": context},
+        review=None,
+        committee=[{**said[0], "lines": {"H1": "旧仓位排名靠后"}}, *said[1:]],
+    )
+    assert '<html lang="zh' in lined["html"]
     assert decided["kept"] == (
         ("L1", "r", 5e-7, (("2026-07-27", "2026-07-29", 0.99),), (tuple(split),)),
     )

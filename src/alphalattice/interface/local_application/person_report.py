@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import html
 import re
-from collections.abc import Iterable, Iterator, Mapping, Sequence
+from collections.abc import Iterable, Iterator, Mapping, Sequence, Set
 from dataclasses import dataclass, field
 from typing import Any, Final, Literal
 
@@ -20,8 +20,10 @@ Language = Literal["en", "zh"]
 
 LARGEST: Final = 10
 """How many of the largest holdings, and of the largest changes, the first screen lists."""
+SHOWN: Final = 6
+"""The disputed holdings, and those to watch, a window shows; it counts the rest, one press away."""
 FIRST: Final = 3
-"""The disputes a narrow window shows whole; it counts the rest, one press away."""
+"""The disputes a narrow window shows whole before its count."""
 
 CHANGED: Final = 10.0
 """A change under this many basis points of the book is no change a person reads."""
@@ -112,6 +114,16 @@ _ROUTES: Final = {
 }
 """The review's routes that do not pass, by their headline and its tone."""
 
+_STANCE_ONLY: Final = re.compile(
+    r"\b[HTM]\d+\b(?: \((?:[^()]|\([^()]*\))*\))?|\b(?:ALPHA|RISK|CRO|PM)\b|(?i:\b(?:(?:support|"
+    r"object|reserv|challeng|suggest|consider|recommend|avoid|reduc|trim|stance|position|view|final"
+    r"|blind|holding|point|question|name|record)\w*|stands?|still|here|see|per|from|both|all|i|we|my|"
+    r"our|its?|on|to|and|or|for|of|the|an?|this|that|these|those|at|in|is|are|as|with)\b)|反对|支持|"
+    r"保留|异议|意见|立场|观点|建议|考虑|减持|减仓|降低|仓位|回避|避开|持仓|持有|问题|[对于和与及或我们的该此这在上"
+    r"是为持点个只均都也]|[\d_]|[^\w]"
+)
+"""What a sentence says when it only takes a stance on a holding: nothing is left without it."""
+
 _DIRECTIONS: Final = {"ADVERSE": "hurts", "MITIGATING": "helps", "MIXED": "mixed"}
 _SEVERITIES: Final = ("HIGH", "MODERATE", "LOW")
 _HOLDING: Final = re.compile(r"\b(H\d+) \(([A-Z][A-Z0-9.\-]*), [\d.]+%\)")
@@ -124,8 +136,9 @@ _STANCES: Final = re.compile(
 @dataclass(frozen=True)
 class _Objection:
     """Who objects to a holding and what they ask (`reduce`, or `objects` for a challenge alone),
-    why in their own short line or their first sentence on it, all their sentences on it, and the
-    ruling that answers it, or what became of its point."""
+    why in their own short line or their first sentence that gives a reason, else the point they
+    object on, else nothing; all their sentences on it, and the ruling that answers it, or what
+    became of its point."""
 
     member: str
     asks: str
@@ -146,6 +159,25 @@ def person_page(snapshot: Mapping[str, Any], record: str, reading: Reading) -> s
         One self-contained HTML document.
     """
     return _Page(snapshot, reading).document(record)
+
+
+def page_language(
+    snapshot: Mapping[str, Any], objections: Sequence[Mapping[str, Any]], otherwise: Language
+) -> Language:
+    """The language most of a delivery's short lines are written in, so its labels match them.
+
+    Args:
+        snapshot: The delivery, with its review's lines and its commentary's.
+        objections: The objections the commentary suggests nothing for, whose lines are shown too.
+        otherwise: The language with no line, or as many lines in each.
+    """
+    review = (snapshot["sections"]["evidence_cro"].get("value") or {}).get("review") or {}
+    said = (review, *(snapshot.get("commentary") or ()), *objections)
+    written = [language_of(line) for one in said for line in (one.get("lines") or {}).values()]
+    chinese = written.count("zh")
+    if 2 * chinese == len(written):
+        return otherwise
+    return "zh" if 2 * chinese > len(written) else "en"
 
 
 class _Page:
@@ -250,8 +282,8 @@ class _Page:
             if "point_ruling" in item:
                 ruling = f"point_{item['point_ruling']}"
             for alias, ticker in _HOLDING.findall(words["holdings"]):
-                about = self._about(alias, ticker, str(item["text"]))
-                why = str(lines.get(alias) or _LEAD_IN.sub("", about[0]))
+                why, about = self._reason(alias, ticker, str(item["text"]))
+                why = str(lines.get(alias) or why)
                 member, others = words["member"].lower(), found.setdefault(ticker, [])
                 if (member, ruling) not in {(one.member, one.ruling) for one in others}:
                     others.append(_Objection(member, asks, why, about, ruling))
@@ -369,13 +401,13 @@ class _Page:
             return f'<span class="filing">{words}</span>'
         return f'<a class="filing" href="{html.escape(address, quote=True)}">{words}</a>'
 
-    def _risk(self, issue: Mapping[str, Any]) -> str:
+    def _risk(self, issue: Mapping[str, Any], fold: str) -> str:
         tickers, spans = issue["affected_entities"], self._cited(issue["cited_finding_handles"])
         lines = (self.review or {}).get("lines") or {}  # as the reviewer wrote each issue's
         short = lines.get(issue["issue_handle"]) or _first(str(issue["causal_channel"]))
         filings = list(dict.fromkeys(self._filing(span) for span in spans))
         return (
-            "<li><details><summary>"
+            f"<li{fold}><details><summary>"
             f'<span class="who">{", ".join(self.name(t) for t in tickers)}</span>'
             f"{self._share(tickers[0]) if tickers else ''}"
             f'<span class="why">{self.plain(str(short))}</span></summary>'
@@ -387,7 +419,7 @@ class _Page:
     def _dispute(self, ticker: str, said: Sequence[_Objection], fold: str) -> str:
         """A disputed holding: its share, and who objects to it, why and how that was ruled: said
         once where every objection ended alike, else on each member's own line. `fold` marks one a
-        narrow window keeps behind its count."""
+        window keeps behind its count."""
         row = self.by_ticker.get(ticker)
         held = "" if row is None else self._shares(row)[1]
         ruled = [
@@ -406,46 +438,93 @@ class _Page:
             + "</summary>"
             + "".join(
                 f"<p><b>{self.word(f'member.{one.member}')}</b> {'' if alike else ruling + ' '}"
-                f"{' '.join(map(self.plain, one.about))}</p>"
+                f"{' '.join(map(self.plain, one.about)) or self.word(one.asks)}</p>"
                 for one, ruling in zip(said, ruled, strict=True)
             )
             + "</details></li>"
         )
 
-    def _about(self, alias: str, ticker: str, text: str) -> list[str]:
-        """A member's sentences on a holding: those naming it or the question on it alone, else
-        those naming a question it is among, else all."""
+    def _reason(self, alias: str, ticker: str, text: str) -> tuple[str, list[str]]:
+        """Why a member objects to a holding, and their sentences on it: those naming it or the
+        question on it alone, else those naming a question it is among and no other holding, else
+        all when they name nothing at all.
+
+        The reason is the first of them that says more than the stance and the holding. Without
+        one it is the point objected on, in the page's words: the one a stance names, else the
+        only one on the holding. Without either there is none, and the sentences open only
+        when they say more than a stance."""
         asked = [q for q, on in self.reading.questions.items() if ticker in on.holdings]
         alone = [q for q in asked if len(self.reading.questions[q].holdings) == 1]
         sentences = _sentences(_without_facts(text))
-        for names in ({alias, *alone}, set(asked)):
-            if own := [s for s in sentences if names & set(re.findall(r"\b[HT]\d+\b", s))]:
-                return own
-        return sentences
+        near = self._naming({alias, *alone}, ticker, sentences)
+        far = self._naming(set(asked), ticker, sentences, shared=True)
+        about = near or far or ([] if any(map(_aliases, sentences)) else sentences)
+        for sentence in (*near, *far) or about:
+            if _objects(sentence) and self._gives_a_reason(sentence, ticker):
+                return _LEAD_IN.sub("", sentence), about
+        objected = {a for s in sentences if _objects(s) for a in _aliases(s)}
+        points = [q for q in asked if q in objected] or (asked if len(asked) == 1 else [])
+        why = " · ".join(self._point(self.reading.questions[q].kind) for q in points)
+        if why or not any(self._gives_a_reason(s, ticker) for s in about):
+            about = [why] if why else []
+        return why, about
+
+    def _naming(
+        self, names: Set[str], ticker: str, sentences: Iterable[str], *, shared: bool = False
+    ) -> list[str]:
+        """The sentences naming one of `names`, and of `shared` questions no holding; an objection
+        alone takes with it the sentences after it that name nothing, which are its reason."""
+        said, bare = list[str](), False
+        for sentence in sentences:
+            named = _aliases(sentence)
+            ours = bool(named & names) and not (shared and any(n[0] == "H" for n in named))
+            if named:
+                bare = _objects(sentence) and not self._gives_a_reason(sentence, ticker)
+                bare = bare and ours
+            if bare or ours:
+                said.append(sentence)
+        return said
+
+    def _gives_a_reason(self, sentence: str, ticker: str) -> bool:
+        """Whether a sentence says more than a stance and the holding it is on."""
+        for name in (self._called(ticker), ticker):
+            sentence = re.sub(rf"(?<!\w){re.escape(name)}(?!\w)", " ", sentence)
+        return bool(_STANCE_ONLY.sub("", sentence))
+
+    def _point(self, kind: str) -> str:
+        return self._words(f"point.{kind.lower()}", self.chinese)
 
     def _answers(self) -> str:
-        watch = "".join(self._risk(issue) for issue in self._watched())
-        disputes = "".join(
-            self._dispute(*one, ' class="fold"' if at >= FIRST else "")
-            for at, one in enumerate(self.disputes)
-        )
-        none = f'<li class="none">{self.word("nothing")}</li>'
-        shown = (
-            f"<section><h2>{self.word('watch')}</h2><ul>{watch or none}</ul></section>"
-            if self.review is not None
-            else ""
-        )
+        shown = ""
+        if self.review is not None:
+            watch = [
+                self._risk(issue, ' class="over"' if at >= SHOWN else "")
+                for at, issue in enumerate(self._watched())
+            ]
+            shown += self._column("watch", watch, len(watch))
         if self.outcome:  # an open committee has not said whether anyone disputes
-            rest = len(self.disputes) - FIRST
-            box, more = "", ""
-            if rest > 0:  # a checkbox opens the rest, since the page runs no script
-                box = '<input type="checkbox" id="rest">'
-                more = f'<label for="rest">{self.word("more", count=rest)}</label>'
-            shown += (
-                f"<section><h2>{self.word('disputes')}</h2>{box}<ul>{disputes or none}</ul>{more}"
-                "</section>"
-            )
+            disputes = [
+                self._dispute(
+                    *one,
+                    ' class="fold over"' if at >= SHOWN else ' class="fold"' if at >= FIRST else "",
+                )
+                for at, one in enumerate(self.disputes)
+            ]
+            shown += self._column("disputes", disputes, FIRST)
         return f'<div class="two answers">{shown}</div>' if shown else ""
+
+    def _column(self, key: str, rows: Sequence[str], first: int) -> str:
+        """A headed list of holdings and the count that opens the rest in place, by a checkbox
+        since the page runs no script: past `SHOWN` on any window, past `first` on a narrow one."""
+        box, more = "", ""
+        name = "rest" if key == "disputes" else "rest-watch"
+        for shown, mark in ((first, ""), (SHOWN, ' class="over"')):
+            if len(rows) > shown:
+                box = f'<input type="checkbox" id="{name}"{mark}>'
+                count = self.word("more", count=len(rows) - shown)
+                more += f'<label for="{name}"{mark}>{count}</label>'
+        listed = "".join(rows) or f'<li class="none">{self.word("nothing")}</li>'
+        return f"<section><h2>{self.word(key)}</h2>{box}<ul>{listed}</ul>{more}</section>"
 
     def _table(self, rows: Sequence[_Row], label: str) -> str:
         """Holdings by row: the company, its share as a bar, its share before and now."""
@@ -648,6 +727,17 @@ def _sentences(text: str) -> list[str]:
     return [part for part in parts if part] or [text]
 
 
+def _aliases(sentence: str) -> set[str]:
+    """The holdings and questions a sentence names."""
+    return set(re.findall(r"\b[HT]\d+\b", sentence))
+
+
+def _objects(sentence: str) -> bool:
+    """Whether a sentence can be an objection's: it holds that stance, or none."""
+    stances = re.findall(r"\b(?:SUPPORT|OBJECT|RESERVE)\b", sentence)
+    return not stances or "OBJECT" in stances
+
+
 def _first(text: str) -> str:
     return _sentences(text)[0]
 
@@ -701,7 +791,10 @@ padding:6px 0}.answers h2{display:flex;gap:10px;align-items:center}summary{curso
 list-style:none}summary::-webkit-details-marker{display:none}summary:focus-visible,a:focus-visible{
 outline:2px solid var(--fill);outline-offset:2px;border-radius:4px}.answers summary{display:flex;
 flex-wrap:wrap;gap:0 10px}.who{min-width:0}.ruled{flex:1;min-width:0;color:var(--muted);
-font-size:13px}.share{margin-left:auto}.brief,#rest,#rest~label{display:none}.share{
+font-size:13px}.share{margin-left:auto}.brief,.answers input,.answers label{display:none}
+.answers input{position:absolute;opacity:0}.answers label{padding:3px 0;color:var(--accent);
+border-top:1px solid var(--rule);font-size:13px;cursor:pointer}
+.answers input:focus-visible~label{outline:2px solid var(--fill)}.share{
 color:var(--muted);white-space:nowrap}.share b{color:var(--ink)}.why{flex-basis:100%;
 color:var(--body);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;
 overflow:hidden}.answers .why i{font-style:normal;color:var(--amber)}.answers em{font-style:normal;
@@ -726,11 +819,11 @@ border-radius:8px;white-space:pre-line;overflow-wrap:anywhere;font-size:13px}.re
 margin-top:12px;color:var(--body)}footer{margin-top:36px;color:var(--muted)}.record{
 max-width:1120px;margin:0 auto;padding:16px 28px 60px;border-top:1px solid var(--line);
 overflow-wrap:anywhere}.record table{display:block;overflow-x:auto}.record pre{
-white-space:pre-wrap}@media screen and (max-width:960px){.fold{display:none}#rest{display:block;
-position:absolute;opacity:0}#rest~label{display:block;padding:3px 0;
-border-top:1px solid var(--rule);color:var(--accent);font-size:13px;cursor:pointer}
-#rest:focus-visible~label{outline:2px solid var(--fill)}#rest:checked~ul .fold{display:list-item}
-#rest:checked~label{display:none}.brief{display:block;margin-top:8px;font-size:13px;
+white-space:pre-wrap}@media screen{.answers .over{display:block}.answers li.over{display:none}
+.answers input:checked~ul .over{display:list-item}.answers input:checked~label{display:none}}
+@media screen and (max-width:960px){.fold{display:none}#rest,#rest~label{display:block}
+#rest~label.over,#rest:checked~label{display:none}#rest:checked~ul .fold{display:list-item}
+.brief{display:block;margin-top:8px;font-size:13px;
 color:var(--muted)}.brief li{display:flex;gap:10px;justify-content:space-between}.brief b{
 color:var(--ink)}}@media screen and (max-width:760px){body{line-height:1.45}main{
 padding:10px 16px 32px}.two,.cards{grid-template-columns:minmax(0,1fr)}header{gap:4px 10px}h1{

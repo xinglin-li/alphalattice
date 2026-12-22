@@ -3354,7 +3354,7 @@
       "arguments": ["count"],
       "words": {
         "en": "Passed, {count} disputed",
-        "zh-CN": "通过，{count} 只有异议"
+        "zh-CN": "通过，{count} 只持仓有异议"
       }
     },
     "report.declined": {
@@ -3372,7 +3372,7 @@
       "arguments": ["count"],
       "words": {
         "en": "Not passed, {count} disputed",
-        "zh-CN": "没有通过，{count} 只有异议"
+        "zh-CN": "没有通过，{count} 只持仓有异议"
       }
     },
     "report.yours": {
@@ -3390,7 +3390,7 @@
       "arguments": ["count"],
       "words": {
         "en": "Yours to decide, {count} disputed",
-        "zh-CN": "等你决定，{count} 只有异议"
+        "zh-CN": "等你决定，{count} 只持仓有异议"
       }
     },
     "report.review_passed": {
@@ -3904,6 +3904,60 @@
       "words": {
         "en": "the holdings slow to sell",
         "zh-CN": "一天卖不完的持仓"
+      }
+    },
+    "report.point.held_with_adverse_evidence": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "The review names a major negative",
+        "zh-CN": "复核指出它有重大不利"
+      }
+    },
+    "report.point.kept_by_rule": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "A top-five weight, kept by rule past the top ranks",
+        "zh-CN": "仓位排前五，排名已不在前列，按规则留着"
+      }
+    },
+    "report.point.largest_position": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "Among the five largest holdings",
+        "zh-CN": "仓位排在前五"
+      }
+    },
+    "report.point.liquidity_above_participation": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "At the reviewed volume share, over a day to sell",
+        "zh-CN": "按审核用的成交占比，一天卖不完"
+      }
+    },
+    "report.point.top_risk_contributors": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "Among the five largest in predicted risk",
+        "zh-CN": "预测风险贡献排前五"
+      }
+    },
+    "report.point.turnover_above_median": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "Turnover above its median, a top-five change",
+        "zh-CN": "换手高于中位数，它的变动排前五"
       }
     },
     "report.member.cro": {

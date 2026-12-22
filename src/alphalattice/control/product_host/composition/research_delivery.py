@@ -26,7 +26,11 @@ from alphalattice.interface.local_application.evidence_cro import ending_weight_
 from alphalattice.interface.local_application.experiment_report import render_research_delivery
 from alphalattice.interface.local_application.failure_codes import located_failure
 from alphalattice.interface.local_application.message_catalog import catalog_words, language_of
-from alphalattice.interface.local_application.person_report import Question, Reading
+from alphalattice.interface.local_application.person_report import (
+    Question,
+    Reading,
+    page_language,
+)
 from alphalattice.interface.local_application.portfolio_research import (
     PortfolioResearchOperationRequest,
 )
@@ -415,15 +419,13 @@ def _reading(
     floor: Floor | None,
     companies: Mapping[str, str],
     before: Mapping[str, str],
-    sentence: str | None,
 ) -> Reading:
-    """What a date's page is read with: the person's language, the recorded company names, the
+    """What a date's page is read with, beside its language: the recorded company names, the
     shares before, the committee's questions and rulings, each cited filing's address, and
     whether its entry or its evidence is past."""
     opened = datetime.fromisoformat(readback["schedule"]["entry_open_at"])
     late = position_basis("CONDITIONAL_ESTIMATE", opened, opened)  # its words once the entry opens
     reading = Reading(
-        language=language_of(sentence) if sentence else REQUEST_LANGUAGE.get(),
         companies=companies,
         before=before,
         open_passed=any(row["basis"] == late for row in readback.get("position_rows") or ()),
@@ -453,8 +455,9 @@ def export_update_delivery(
 
     Its publication, the exact review it names and, once the committee closed, its floor as the
     commentary, which the Host accepted; beside them, the data issues the Host's rule decided.
-    Its page speaks the language of the goal's own sentence, else the command's, and names each
-    holding by its recorded name (`companies`) beside its share before (`before`).
+    Its page speaks the language most of its short lines are written in, else the goal's own
+    sentence's, else the command's, and names each holding by its recorded name (`companies`)
+    beside its share before (`before`).
     """
     goal_id: object = (readback.get("committee_context") or {}).get("goal_id")
     if read_data_decisions is not None:
@@ -558,8 +561,10 @@ def export_update_delivery(
     sentence = _sentence(goal_store, goal_id)
     closed = floor if committee is not None else None  # an open floor disputes nothing yet
     reading = _reading(
-        readback, review, review_export, analyses, closed, companies or {}, before or {}, sentence
+        readback, review, review_export, analyses, closed, companies or {}, before or {}
     )
+    asked = language_of(sentence) if sentence else REQUEST_LANGUAGE.get()
+    reading = replace(reading, language=page_language(snapshot, reading.objections, asked))
     rendered = render_research_delivery(snapshot, reading)
     body = {**snapshot, "html": rendered}
     return {**body, "export_hash": str(canonical_hash(body))}

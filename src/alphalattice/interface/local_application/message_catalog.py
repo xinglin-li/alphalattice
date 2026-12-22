@@ -2,9 +2,13 @@
 
 from collections.abc import Mapping
 from functools import cache
-from typing import Any, Literal
+from typing import Any, Final, Literal
 
 from alphalattice.capabilities.domain_contracts.project_layout import runtime_json
+
+_READ_BY_ID: Final = ("report.",)
+"""The families read by id alone: a page's short labels ("Next", "Checked") are no other reader's
+words, so their English is no alias and never rewords the same English elsewhere."""
 
 
 def english_message_ids(entries: Mapping[str, Any]) -> dict[str, str]:
@@ -12,6 +16,8 @@ def english_message_ids(entries: Mapping[str, Any]) -> dict[str, str]:
     aliases: dict[str, str] = {}
     for code, row in entries.items():
         if not isinstance(row, Mapping) or row.get("kind") != "MESSAGE":
+            continue
+        if code.startswith(_READ_BY_ID):
             continue
         forms = row.get("words")
         english = forms.get("en") if isinstance(forms, Mapping) else None

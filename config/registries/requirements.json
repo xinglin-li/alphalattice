@@ -3300,6 +3300,12 @@
       "layer": "unit",
       "seconds": 1
     },
+    "local_application.a_dated_report_speaks_the_language_its_lines_are_written_in": {
+      "description": "A dated delivery's page speaks the language most of its short lines are written in; with none, or as many in each, it speaks the language its caller read from the goal or the command.",
+      "owner": "alphalattice.interface.local_application",
+      "layer": "unit",
+      "seconds": 1
+    },
     "local_application.a_disconnected_waiter_reports_the_task_continues": {
       "description": "An interrupted saved wait preserves the original admission document, the full Task identifier, and a recovery read in its JSON output.",
       "owner": "alphalattice.interface.local_application",
@@ -3308,7 +3314,7 @@
       "lower_layer": "The real local client imports process and Host facilities that the unit layer cannot load."
     },
     "local_application.a_disputed_holding_opens_its_members_words_on_it": {
-      "description": "Each reason beside a disputed holding opens that member's own words on that holding, shown first by the author's short line or their first sentence on it.",
+      "description": "Each reason beside a disputed holding opens that member's own words on it, and is their short line, else their first sentence that gives a reason, else the point they object on.",
       "owner": "alphalattice.interface.local_application",
       "layer": "unit",
       "seconds": 1
