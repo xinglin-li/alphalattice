@@ -971,6 +971,13 @@ def _named(question: dict[str, Any]) -> tuple[str, ...]:
         ("id_settled", "person_confirmation.analyst_offer_changed"),
         ("id_none_open", "person_confirmation.question_not_issued"),
         ("after_its_report", None),
+        ("relay_id_after_report", None),
+        ("relay_code_after_report", "person_confirmation.question_id_required"),
+        ("relay_both_after_report", None),
+        ("relay_wrong_code", "person_confirmation.question_mismatch"),
+        ("relay_other_session", "person_confirmation.question_not_issued"),
+        ("relay_network_id", None),
+        ("relay_typo_without_code", "person_confirmation.question_not_issued"),
         ("first_daily_answer", None),
         ("change_daily_answer", None),
         ("old_daily_question_id", "person_confirmation.question_answered"),
@@ -1064,26 +1071,78 @@ def test_a_coded_answer_is_admitted_only_against_the_hosts_open_question(
     offered = {item["kind"]: item for item in answer["first_use"]["ask_now"]}
 
     def relay(
-        kind: str, option: int, words: str, *more: str, goal: bool = True, session: str = SESSION
+        kind: str,
+        option: int,
+        words: str,
+        *more: str,
+        goal: bool = True,
+        session: str = SESSION,
+        omit: tuple[str, ...] = (),
+        envelope: bool = False,
     ) -> tuple[int, dict[str, Any]]:
         line = [
             words if arg == "<their words>" else arg for arg in offered[kind]["relay"][option][0]
         ][1:]
-        if not goal and "--goal" in line:
-            named = line.index("--goal")
-            line = line[:named] + line[named + 2 :]
-        return _cli(live, *line, *more, session=session)
+        for flag in omit if goal else (*omit, "--goal"):
+            if flag in line:
+                start = line.index(flag)
+                line = line[:start] + line[start + 2 :]
+        return _cli(live, *line, *more, session=session, envelope=envelope)
 
     asked = {q["code"]: q for q in answer["first_use"]["person_questions"]}
     if case.startswith("id_"):
         _assert_question_id_recovery(live, case, refusal, asked, offered)
+        return
+    if case in {"relay_network_id", "relay_typo_without_code"}:
+        question = asked["network.daily_updates"]
+        words = "Yes, let the daily use the network."
+        if case == "relay_typo_without_code":
+            qid = question["question_id"]
+            typo = qid[:-1] + ("0" if qid[-1] != "0" else "1")
+            exit_code, refused = relay(
+                "network.daily_updates",
+                0,
+                words,
+                "--question-id",
+                typo,
+                "--asked",
+                question["words_zh"],
+                omit=("--question-code", "--asked"),
+                envelope=True,
+            )
+            assert (exit_code, _code(refused["data"])) == (2, refusal), refused
+            assert not _network(live)
+            command = shlex.split(refused["next_commands"]["relay"])
+            assert "--question-code" not in command
+            assert command[command.index("--question-id") + 1] == qid
+            assert _cli(live, *command[command.index("network") :])[0] == 0
+        else:
+            exit_code, accepted = relay(
+                "network.daily_updates", 0, words, omit=("--question-code", "--asked")
+            )
+            assert (exit_code, _code(accepted)) == (0, None), accepted
+        assert _network(live)
+        goal = live.operations.goals.first_use()
+        assert any(
+            entry.get("relayed", {}).get("question") == question["words"]
+            and entry["relayed"]["words"] == words
+            for entry in live.operations.goals.store.attributed(goal.goal_id)
+        )
         return
     if case == "open":
         exit_code, repeated = _cli(live, "committee", "ask-daily")
         assert exit_code == 0, repeated
         (repeated_question,) = repeated["person_questions"]
         assert repeated_question["question_id"] == asked["committee.daily"]["question_id"]
+    named_daily = {
+        "relay_id_after_report": ("--question-code", "--asked"),
+        "relay_code_after_report": ("--question-id", "--asked"),
+        "relay_both_after_report": ("--asked",),
+        "relay_wrong_code": ("--question-code", "--asked"),
+        "relay_other_session": ("--question-code", "--asked"),
+    }
     late = {
+        *named_daily,
         "after_its_report",
         "wrong_question_id",
         "abandoned",
@@ -1121,6 +1180,61 @@ def test_a_coded_answer_is_admitted_only_against_the_hosts_open_question(
             assert (code, _code(kept)) == (2, refusal), kept
             assert not _network(live)
             return
+        if case in named_daily:
+            session = OTHER_SESSION if case == "relay_other_session" else SESSION
+            before = goals.store.goal_ids()
+            words = "No, please keep it off."
+            if case in {"relay_wrong_code", "relay_other_session"}:
+                operation = {"operation": "COMMITTEE_DAILY_SET", "committee_daily_enabled": False}
+                question = asked["committee.daily"]
+                confirmation = {
+                    "question": None,
+                    "words": words,
+                    "question_id": question["question_id"],
+                    "decision_hash": decision_hash(operation),
+                }
+                if case == "relay_wrong_code":
+                    open_goal = live.operations._open_session_goal(
+                        "EXPERIENCE_RECALL",
+                        RequestProvenance(vendor="claude-code", session=session),
+                    )
+                    assert open_goal is not None
+                    before = goals.store.goal_ids()
+                    confirmation |= {
+                        "question": question["words"],
+                        "question_code": "network.daily_updates",
+                    }
+                else:
+                    # The resolver itself may not read another session's answer as this one's.
+                    from alphalattice.interface.local_application.questions import (
+                        PersonConfirmation,
+                    )
+
+                    request = Request(
+                        operation="COMMITTEE_DAILY_SET",
+                        committee_daily_enabled=False,
+                        person_confirmation=PersonConfirmation.model_validate(confirmation),
+                    )
+                    with pytest.raises(ValueError, match=str(refusal)):
+                        goals.identify_relay(
+                            request,
+                            "EXTERNAL_AUTOMATION",
+                            RequestProvenance(vendor="claude-code", session=session),
+                            live.operations.roads.asks,
+                        )
+                path = tmp_path / "named-relay.json"
+                path.write_text(json.dumps({**operation, "person_confirmation": confirmation}))
+                exit_code, result = _cli(live, "request", "--file", str(path), session=session)
+            else:
+                exit_code, result = relay(
+                    "committee.daily", 1, words, goal=False, session=session, omit=named_daily[case]
+                )
+            assert (exit_code, _code(result)) == ((0, None) if refusal is None else (2, refusal)), (
+                result
+            )
+            assert committee_daily(live.workspace) is (False if refusal is None else None)
+            assert goals.store.goal_ids() == before
+            return
         question_override: tuple[str, ...] = ()
         if case == "wrong_question_id":
             question_override = _named(asked["network.daily_updates"])
@@ -1147,6 +1261,7 @@ def test_a_coded_answer_is_admitted_only_against_the_hosts_open_question(
             before = goals.store.attributed(other_goal.goal_id)
             code, wrong_goal = relay("committee.daily", 1, "?", "--goal", str(other_goal.goal_id))
             assert (code, _code(wrong_goal)) == (2, "person_confirmation.session_required")
+            assert "open goal" in wrong_goal["detail"]
             assert goals.store.attributed(other_goal.goal_id) == before
             assert goals.store.bound(owner) == open_goal
             assert committee_daily(live.workspace) is None
@@ -1342,6 +1457,7 @@ def test_a_relayed_yes_is_held_once_and_only_from_an_agents_own_session(
     path.write_text(json.dumps({**request, "person_confirmation": yes}))
     code, alone = _cli(live, "request", "--file", str(path), session="")
     assert code == 2 and _code(alone) == "person_confirmation.session_required", alone
+    assert "has no agent session" in alone["detail"]
     with ThreadPoolExecutor(2) as pool:
         codes = sorted(pool.map(lambda _: _cli(live, "request", "--file", str(path))[0], (1, 2)))
     assert codes == [0, 2]

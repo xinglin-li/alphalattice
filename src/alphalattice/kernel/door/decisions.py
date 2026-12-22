@@ -457,16 +457,16 @@ class Decisions:
         return found
 
     def open_questions_for_unknown_id(
-        self, question_id: str, key: str, operation: str, *, scoped: bool
+        self, question_id: str, keys: tuple[str, ...], operation: str, *, scoped_key: str | None
     ) -> list[tuple[str, dict[str, Any]]] | None:
-        """Read the open questions under this key, including its scoped offers when requested.
+        """Read the open questions under the supplied keys, including the scoped offers.
         Return None for any issued ID, even a settled one or one from another scope.
         """
         from sqlite3 import Error, connect  # lazy: only an unadmitted relay looks up corrections
 
         if not self._has_database(operation):
             return []
-        prefix = key[:-1] + ","
+        prefix = scoped_key[:-1] + "," if scoped_key is not None else ""
         try:
             with closing(
                 connect(self.path.resolve().as_uri() + "?mode=ro", uri=True)
@@ -475,9 +475,9 @@ class Decisions:
                 rows = connection.execute(
                     "SELECT id, request FROM decision WHERE kind = 'question' AND (id = ? OR "
                     "(answer IS NULL AND consumed = 0 "
-                    "AND (external_key = ? OR (? AND substr(external_key, 1, ?) = ?)))) "
-                    "ORDER BY rowid",
-                    (question_id, key, scoped, len(prefix), prefix),
+                    "AND (external_key IN (SELECT value FROM json_each(?)) "
+                    "OR (? AND substr(external_key, 1, ?) = ?)))) ORDER BY rowid",
+                    (question_id, json.dumps(keys), bool(prefix), len(prefix), prefix),
                 )
                 pending = []
                 for issued_id, request in rows:
@@ -511,9 +511,8 @@ class Decisions:
             raise DoorRefusal("door.decisions_unavailable", operation) from error
         return None if row is None else (row[0], json.loads(row[1]))
 
-    def issued_key(self, question_id: str) -> str | None:
-        """The key a catalog question was issued under, in any state; None for a question this
-        workspace never issued."""
+    def issued_question(self, question_id: str) -> tuple[str, dict[str, Any]] | None:
+        """Read a catalog question and its issued key in any state."""
         from sqlite3 import Error, connect  # lazy: most workspaces never read a question
 
         if not self.path.is_file():
@@ -523,13 +522,13 @@ class Decisions:
                 connect(self.path.resolve().as_uri() + "?mode=ro", uri=True)
             ) as connection:
                 row = connection.execute(
-                    "SELECT COALESCE(external_key, json_extract(request, '$.issued_key')) "
+                    "SELECT COALESCE(external_key, json_extract(request, '$.issued_key')), request "
                     "FROM decision WHERE id = ? AND kind = 'question'",
                     (question_id,),
                 ).fetchone()
         except (Error, OSError) as error:
             raise DoorRefusal("door.decisions_unavailable", "question") from error
-        return None if row is None or row[0] is None else str(row[0])
+        return None if row is None or row[0] is None else (str(row[0]), json.loads(row[1]))
 
     def settle_question(
         self,

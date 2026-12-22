@@ -119,6 +119,8 @@ from alphalattice.interface.local_application.questions import (
     PersonConfirmation,
     analyst_question_scope,
     person_question,
+    question_codes_for,
+    relayed_question,
 )
 from alphalattice.kernel.door import AnsweredQuestion, question_key
 from alphalattice.kernel.execution import EVENTS, EventDeadline
@@ -447,8 +449,8 @@ def superseded_in_goal(tasks: list[GoalTaskFact], work: dict[UUID, str]) -> list
     return marked
 
 
-class QuestionIdRefusal(ValueError):
-    """An unissued question ID, with the read-only recovery for this goal and session."""
+class RelayRefusal(ValueError):
+    """A person's relay refusal with wording or recovery from the Goal owner."""
 
     def __init__(
         self,
@@ -459,6 +461,18 @@ class QuestionIdRefusal(ValueError):
         """Keep the original refusal code with its optional recovery fields."""
         super().__init__(code)
         self.recovery = recovery or {}
+
+
+def _relay_session_required(*, missing_goal: bool = False) -> RelayRefusal:
+    """Keep the session refusal code and identify the missing prerequisite."""
+    message = (
+        "person_confirmation.relay_goal_missing"
+        if missing_goal
+        else "person_confirmation.relay_session_missing"
+    )
+    return RelayRefusal(
+        "person_confirmation.session_required", recovery={"detail": worded(message)}
+    )
 
 
 class AnalystOfferChanged(ValueError):
@@ -614,6 +628,7 @@ class GoalApplication:
         provenance: RequestProvenance | Goal | None,
         *,
         request: PortfolioResearchOperationRequest | None = None,
+        issued_key: str | None = None,
     ) -> Goal | None:
         """Read the attributed Goal, or the completed first use for its Daily question.
 
@@ -644,7 +659,9 @@ class GoalApplication:
         if session is None:
             return None
         if daily and confirmation is not None:
-            completed = self._completed_daily_goal(confirmation.question_id, session.session_id)
+            completed = self._completed_daily_goal(
+                confirmation.question_id, session.session_id, issued_key=issued_key
+            )
             if completed is not None:
                 return completed
         return self.store.bound(session)
@@ -1127,6 +1144,70 @@ class GoalApplication:
                 opened = entry.get("network_enabled") is True
         return opened
 
+    def identify_relay(
+        self,
+        request: PortfolioResearchOperationRequest,
+        caller: str,
+        provenance: RequestProvenance | None,
+        asks: Callable[[str, str], bool],
+    ) -> tuple[PortfolioResearchOperationRequest, str | None]:
+        """Fill an omitted code from the question issued to the calling session."""
+        confirmation = request.person_confirmation
+        if (
+            caller == "HUMAN"
+            or confirmation is None
+            or confirmation.question_id is None
+            or confirmation.question_code is not None
+        ):
+            return request, None
+        session = self._session(provenance)
+        if session is None:
+            raise _relay_session_required()
+        issued = self.store.decisions.issued_question(confirmation.question_id)
+        if issued is not None:
+            key, question = issued
+            try:
+                kind, code, _, asked_session, *_ = json.loads(key)
+            except (TypeError, ValueError):
+                kind, code, asked_session = None, None, None
+            if kind == "question" and isinstance(code, str) and asked_session == session.session_id:
+                typed = confirmation.shown or confirmation.question
+                words, _ = relayed_question(request.operation, code, typed or question["words"])
+                named = confirmation.model_copy(
+                    update={"question_code": code, "question": words, "shown": typed}
+                )
+                return replace(request, person_confirmation=named), key
+
+        codes = question_codes_for(request.operation)
+        failure = (
+            AnalystOfferChanged.code
+            if request.operation == "ANALYST_READS_SET"
+            else "person_confirmation.question_not_issued"
+        )
+        if not codes:
+            raise RelayRefusal(failure)
+        attributed = request
+        if request.operation == "COMMITTEE_DAILY_SET":
+            attributed = replace(
+                request,
+                person_confirmation=confirmation.model_copy(update={"question_code": codes[0]}),
+            )
+        goal = self.attributed_goal(provenance, request=attributed, issued_key="")
+        if request.operation != "COMMITTEE_DAILY_SET":
+            bound = self.store.bound(session)
+            if goal is None or bound is None or bound.goal_id != goal.goal_id:
+                raise _relay_session_required(missing_goal=True)
+        scope = str(goal.goal_id) if goal is not None else ""
+        document = {field.name: getattr(request, field.name) for field in fields(request)}
+        recovery = self._question_id_refusal(
+            document,
+            confirmation,
+            tuple(question_key(code, scope, session.session_id) for code in codes),
+            failure,
+            asks,
+        )
+        raise recovery if recovery is not None else RelayRefusal(failure)
+
     def relayed(
         self,
         request: PortfolioResearchOperationRequest,
@@ -1147,7 +1228,7 @@ class GoalApplication:
             return None
         session = self._session(provenance)
         if session is None:
-            raise ValueError("person_confirmation.session_required")
+            raise _relay_session_required()
         workspace_daily = (
             request.operation == "COMMITTEE_DAILY_SET"
             and confirmation.question_code == CODED_ONLY["COMMITTEE_DAILY_SET"]
@@ -1158,7 +1239,7 @@ class GoalApplication:
         if not workspace_daily:
             held = self.store.bound(session)
             if goal is None or held is None or held.goal_id != goal.goal_id:
-                raise ValueError("person_confirmation.session_required")
+                raise _relay_session_required(missing_goal=True)
         document = {field.name: getattr(request, field.name) for field in fields(request)}
         decision = relayed_decision(document, confirmation)
         road_binding: dict[str, object] = {}
@@ -1216,7 +1297,11 @@ class GoalApplication:
                 )
                 if selected is None:
                     recovery = self._question_id_refusal(
-                        document, confirmation, question_key(*parts), AnalystOfferChanged.code, asks
+                        document,
+                        confirmation,
+                        (question_key(*parts),),
+                        AnalystOfferChanged.code,
+                        asks,
                     )
                     raise recovery if recovery is not None else AnalystOfferChanged()
                 queued_key, question = selected
@@ -1289,7 +1374,7 @@ class GoalApplication:
                 recovery = self._question_id_refusal(
                     document,
                     confirmation,
-                    question_key(str(confirmation.question_code), scope, session.session_id),
+                    (question_key(str(confirmation.question_code), scope, session.session_id),),
                     str(error),
                 )
                 if recovery is not None:
@@ -1303,19 +1388,21 @@ class GoalApplication:
         self,
         document: Mapping[str, Any],
         confirmation: PersonConfirmation,
-        key: str,
+        keys: tuple[str, ...],
         code: str,
         asks: Callable[[str, str], bool] | None = None,
-    ) -> QuestionIdRefusal | None:
+    ) -> RelayRefusal | None:
         """Offer the same relay only when its displayed words identify one open question."""
         assert confirmation.question_id is not None
-        analyst = confirmation.question_code == ANALYST_READS_QUESTION
+        analyst_key = next(
+            (key for key in keys if json.loads(key)[1] == ANALYST_READS_QUESTION), None
+        )
         pending = self.store.decisions.open_questions_for_unknown_id(
-            confirmation.question_id, key, document["operation"], scoped=analyst
+            confirmation.question_id, keys, document["operation"], scoped_key=analyst_key
         )
         if pending is None:
             return None
-        if analyst:
+        if analyst_key is not None:
             pending = [
                 (qid, question)
                 for qid, question in pending
@@ -1323,7 +1410,7 @@ class GoalApplication:
                 or (asks is not None and asks(str(road), qid))
             ]
         if not pending:
-            return QuestionIdRefusal(
+            return RelayRefusal(
                 code,
                 recovery={"detail": worded("person_confirmation.no_open_questions")},
             )
@@ -1331,7 +1418,9 @@ class GoalApplication:
         request = validate_request_document(
             {name: value for name, value in document.items() if value is not None}
         ).model_dump(mode="json", exclude_none=True)
-        asked = confirmation.question if analyst else confirmation.shown
+        asked = confirmation.shown
+        if confirmation.question_code in (None, ANALYST_READS_QUESTION):
+            asked = asked or confirmation.question
         matching = [
             qid
             for qid, question in pending
@@ -1342,7 +1431,7 @@ class GoalApplication:
             retry = {**request["person_confirmation"], "question_id": qid}
             wording = worded("person_confirmation.retry_question_id")
             assert wording is not None
-            return QuestionIdRefusal(
+            return RelayRefusal(
                 code,
                 recovery={
                     "detail": wording.format(question_id=qid),
@@ -1352,7 +1441,7 @@ class GoalApplication:
 
         relays: dict[str, Any] = {}
         for qid, question in pending:
-            if analyst:
+            if question["code"] == ANALYST_READS_QUESTION:
                 relay = AnalystOfferChanged(question, qid).relay
                 if relay is not None:
                     relays[qid] = {**request, **relay}
@@ -1361,12 +1450,12 @@ class GoalApplication:
                     **request,
                     "person_confirmation": {
                         "question": question["words"],
-                        "question_code": confirmation.question_code,
+                        "question_code": question["code"],
                         "question_id": qid,
                         "words": None,
                     },
                 }
-        return QuestionIdRefusal(
+        return RelayRefusal(
             code,
             recovery={
                 "detail": worded("person_confirmation.choose_open_question"),
@@ -1390,7 +1479,9 @@ class GoalApplication:
         )
         return str(asked.id)
 
-    def _completed_daily_goal(self, question_id: str | None, session: str) -> Goal | None:
+    def _completed_daily_goal(
+        self, question_id: str | None, session: str, *, issued_key: str | None = None
+    ) -> Goal | None:
         """The Goal that issued this session's Daily committee question,
         once that first use has completed: the person's answer, given after its report, sets
         the workspace's own setting, never the closed goal, once. No other question outlives
@@ -1398,9 +1489,11 @@ class GoalApplication:
         workspace's is not this relay's."""
         if question_id is None:
             return None
-        issued = self.store.decisions.issued_key(question_id)
+        if issued_key is None:
+            issued = self.store.decisions.issued_question(question_id)
+            issued_key = issued[0] if issued is not None else None
         try:
-            kind, asked_code, goal_id, asked_session = json.loads(issued or "[]")
+            kind, asked_code, goal_id, asked_session = json.loads(issued_key or "[]")
             head = self.store.head(UUID(goal_id))
         except (TypeError, ValueError):  # unissued, or issued outside a goal or on a road
             return None

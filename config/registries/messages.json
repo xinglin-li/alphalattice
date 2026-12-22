@@ -1836,6 +1836,24 @@
         "zh-CN": "本地主机正在处理的请求数已达上限。此次请求未执行。请等正在处理的请求结束一个后再重试。"
       }
     },
+    "person_confirmation.relay_session_missing": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "This request has no agent session. Relay the person's answer from the session that received the question.",
+        "zh-CN": "????????????????????????????"
+      }
+    },
+    "person_confirmation.relay_goal_missing": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "This session needs the open goal that issued the question. Resume that goal before relaying the person's answer.",
+        "zh-CN": "?????????????????????????????????"
+      }
+    },
     "person_confirmation.question_missing": {
       "owner": "alphalattice.interface.local_application",
       "kind": "MESSAGE",

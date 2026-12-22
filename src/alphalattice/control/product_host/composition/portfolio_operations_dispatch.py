@@ -253,6 +253,21 @@ class PortfolioOperationsDispatch(_PortfolioOperationsCore):
             ],
         }
 
+    def _relay_refusal(self, error: ValueError) -> dict[str, object]:
+        """Word a relay refusal, including the Goal owner's offered continuation."""
+        code = public_failure(error, "person_confirmation.refused")
+        relay = getattr(error, "relay", None)
+        return worded_refusal(
+            {
+                "status": "REFUSED",
+                "failure_code": code,
+                "refused": code,
+                **({"next_requests": {"relay": relay}} if relay else {}),
+                **getattr(error, "recovery", {}),
+            },
+            **self._network(),
+        )
+
     def _execute_request(
         self,
         request: PortfolioResearchOperationRequest,
@@ -267,6 +282,12 @@ class PortfolioOperationsDispatch(_PortfolioOperationsCore):
         name the goal. Reads and the goal's own operations are never attributed.
         """
         provenance = REQUEST_PROVENANCE.get()
+        try:
+            request, issued_key = self.goals.identify_relay(
+                request, caller, provenance, self.roads.asks
+            )
+        except ValueError as error:
+            return self._relay_refusal(error)
         confirmation = request.person_confirmation
         daily = request.operation in {"COMMITTEE_DAILY_ASK", "COMMITTEE_DAILY_SET"}
         completed = None
@@ -278,7 +299,9 @@ class PortfolioOperationsDispatch(_PortfolioOperationsCore):
             ):
                 goal = None
             elif daily and caller != "HUMAN":
-                goal = self.goals.attributed_goal(provenance, request=request)
+                goal = self.goals.attributed_goal(
+                    provenance, request=request, issued_key=issued_key
+                )
             else:
                 goal = self.goals.attributed_goal(provenance)
             if goal is not None and goal.state == "COMPLETE":
@@ -339,18 +362,7 @@ class PortfolioOperationsDispatch(_PortfolioOperationsCore):
                 request, caller, completed or goal, provenance, self.roads.asks
             )
         except ValueError as error:
-            code = public_failure(error, "person_confirmation.refused")
-            relay = getattr(error, "relay", None)  # the pending question's own, when known
-            return worded_refusal(
-                {
-                    "status": "REFUSED",
-                    "failure_code": code,
-                    "refused": code,
-                    **({"next_requests": {"relay": relay}} if relay else {}),
-                    **getattr(error, "recovery", {}),
-                },
-                **self._network(),
-            )
+            return self._relay_refusal(error)
         if daily and goal is not None and (caller == "HUMAN" or relayed is not None):
             # A Daily reply can name a Session's Goal only after its authority is checked.
             self._autobind(provenance, goal)

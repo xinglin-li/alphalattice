@@ -2868,7 +2868,8 @@ def _line_document(parser: _Parser, args: argparse.Namespace) -> Callable[[], di
     if question_id is not None and said is None:
         parser.error("--question-id requires --person-said")
     typed = asked  # beside a registered code, the words the agent says it showed the person
-    asked = _relayed_asked(parser, operation, said, asked, question_code, repeat)
+    if question_id is None or question_code is not None:
+        asked = _relayed_asked(parser, operation, said, asked, question_code, repeat)
     shown = typed if question_code is not None and (typed != asked or question_id) else None
 
     def document() -> dict[str, Any]:
