@@ -14,7 +14,7 @@ import tomllib
 from collections.abc import Callable
 from concurrent.futures import Future, ProcessPoolExecutor, ThreadPoolExecutor
 from concurrent.futures.process import BrokenProcessPool
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from datetime import UTC, date, datetime
 from importlib import metadata
 from pathlib import Path
@@ -1778,6 +1778,101 @@ def _check_late_spare(monkeypatch, caplog, case: str) -> None:
         child.retire_idle_workers()
 
 
+def _check_own_late_workers(monkeypatch, caplog, case: str) -> None:
+    """A Task stops its own workers at once and waits for them together: one that outlives a
+    stop's allowance is stopped again and logged once, and delays the Task without failing it or
+    taking another's time. One past the bound, or past the deadline of the Task's or the Host's
+    stop, is refused by its process, stays the Task's, and the next stop ends it."""
+    fails = {"one-late": (1, 0, 0), "all-late": (1, 1, 1), "healthy": (0, 0, 0)}
+    ends, stops, joined, launched = threading.Event(), [], [], []
+
+    class Pool:
+        def __init__(self, pid, late):  # how many stops it outlives; None: each until `ends`
+            self.pid, self.late, self._processes = pid, late, {pid: self}
+
+        def shutdown(self, *, wait, cancel_futures):
+            joined.append(self.pid)
+
+    def stop_pool(pool, *, deadline=None):
+        stops.append(pool.pid)
+        if not ends.is_set() if pool.late is None else stops.count(pool.pid) <= pool.late:
+            raise child_process.TreeNotStopped(f"spawn.tree_not_stopped: worker {pool.pid} runs")
+
+    start = threading.Thread.start
+
+    def begin(thread):  # a stop's thread is slow to begin, as on a busy machine
+        if thread.name == "spare-stop":
+            launched.append(thread)
+            thread = threading.Timer(0.1, start, (thread,))
+        start(thread)
+
+    monkeypatch.setattr(child.spawn, "stop_pool", stop_pool)
+    # The next try comes after a single stop's whole allowance, which a late exit outlives.
+    monkeypatch.setattr(child, "CALL_CLOSE_SECONDS", 5.0 if case.endswith("exits") else 0.2)
+    monkeypatch.setattr(child, "RETIRING_RETRY_SECONDS", 0.5)
+    if case in {"healthy", "host-stop"}:  # no second try of one stop; a later stop has its own
+        monkeypatch.setattr(child, "RETIRING_RETRY_SECONDS", 30.0)
+    if case == "healthy":
+        monkeypatch.setattr(child, "POLL_SECONDS", 0.01)
+        monkeypatch.setattr(threading.Thread, "start", begin)
+    if case == "never":
+        monkeypatch.setattr(child, "RETIRING_WAIT_SECONDS", 1.0)
+    pools = [Pool(4321 + index, late) for index, late in enumerate(fails.get(case, (None, 0, 0)))]
+    execution, stopping = UUID(int=7), threading.Event()
+    lease = ResourceLease(execution, ResourceAmounts(cpu=4, workers=3))
+    stop = {"cancel": lambda: cancel_execution(execution), "host-stop": stopping.set}.get(
+        case.removesuffix("-then-exits")
+    )
+
+    def stopped(_):  # a later stop; past a cancel's deadline it refuses again, and yet ends it
+        with suppress(child_process.TreeNotStopped):
+            child.stop_task_workers()
+        return not owned.pools
+
+    def act():
+        if stop is not None:
+            stop()
+        if case.endswith("exits"):
+            ends.set()
+
+    with (
+        caplog.at_level("WARNING", logger=child.__name__),
+        use_resource_lease(lease),
+        execution_cancellation(execution),
+        host_stop_scope(stopping.is_set),
+        child.warm_child_workers(0, modules=()),
+    ):
+        owned = child._TASK_WORKERS[lease]
+        owned.pools.update(enumerate(pools, 1))
+        threading.Timer(0.3, act).start()
+        began = time.monotonic()
+        try:
+            if case in {"never", "cancel", "host-stop"}:
+                with pytest.raises(child_process.TreeNotStopped, match=r"\[4321\] worker 4321"):
+                    child.stop_task_workers()
+                # The bound; a cancel's own second or the Host stop's allowance, each from 0.3 s.
+                least = {"never": 1.0, "cancel": 1.2, "host-stop": 0.4}[case]
+                assert least <= time.monotonic() - began < 30
+                assert owned.pools == {1: pools[0]} and sorted(joined) == [4322, 4323]
+                ends.set()
+                wait_until(stopped, timeout=10, what="the late worker's exit at a later stop")
+            else:
+                child.stop_task_workers()
+        finally:
+            ends.set()
+        assert not owned.pools and not owned.retiring and sorted(joined) == [4321, 4322, 4323]
+    assert sorted(stops[:3]) == [4321, 4322, 4323]  # each is signalled before any is tried again
+    if case == "one-late":
+        assert joined[-1] == 4321
+    if case == "healthy":  # one thread for each worker, however slow it is to begin
+        assert len(launched) == len(stops) == 3
+    logged = [r.getMessage() for r in caplog.records if r.name == child.__name__]
+    late = [pool.pid for pool in pools if pool.late != 0]
+    assert sorted(line.split(" has not exited ")[0] for line in logged) == [
+        f"Worker ({pid},)" for pid in late
+    ]
+
+
 def _check_idle_worker_retirement(monkeypatch) -> None:
     """Kept workers are capped however many cores, and one idle past its wait ends; the next
     call starts it again with the same answer."""
@@ -1918,6 +2013,14 @@ def _check_bounded_host_calls(case: str) -> None:
         "late-host-stop",
         "late-finish",
         "late-kept",
+        "own-one-late",
+        "own-all-late",
+        "own-never",
+        "own-cancel",
+        "own-cancel-then-exits",
+        "own-host-stop",
+        "own-host-stop-then-exits",
+        "own-healthy",
     ],
 )
 def test_an_idle_kept_worker_retires_and_the_next_call_starts_it_again(
@@ -1930,6 +2033,9 @@ def test_an_idle_kept_worker_retires_and_the_next_call_starts_it_again(
         return
     if case.startswith("late-"):
         _check_late_spare(monkeypatch, caplog, case.removeprefix("late-"))
+        return
+    if case.startswith("own-"):
+        _check_own_late_workers(monkeypatch, caplog, case.removeprefix("own-"))
         return
     if case.startswith("spare-"):
         _check_spare_workers(monkeypatch, case.removeprefix("spare-"))
