@@ -309,6 +309,9 @@ class RoadSpec:
     """Inputs that name a folder of the road's: recorded relative to the workspace it reviews
     (`recorded_folder`) and read at the workspace's current place (`workspace_folder`), so a
     copied or moved workspace's road writes only inside it."""
+    names_folder: str | None = None
+    """The folder input the Host names when a start leaves it out, as every offer of the road
+    does, so an offered start runs as it is printed."""
     shared_selector: str | None = None
     """A subject held by one open road across Sessions, regardless of the offered folder."""
 
@@ -1072,7 +1075,7 @@ class Roads:
                 ownership["bound_folder"] = folder
         if folder is None:
             try:
-                inputs = self._recorded(spec, bound_inputs(spec, given))
+                inputs = self._start(spec, given)
             except ValueError as error:
                 if not str(error).startswith(FOLDER_OUTSIDE):
                     raise
@@ -1166,7 +1169,7 @@ class Roads:
                     return refused("road.road_required")
                 spec = self.specs[road]
                 try:
-                    inputs = self._recorded(spec, bound_inputs(spec, given))
+                    inputs = self._start(spec, given)
                 except ValueError as error:
                     if not str(error).startswith(FOLDER_OUTSIDE):
                         raise
@@ -1329,6 +1332,18 @@ class Roads:
 
     def _workspace(self) -> Path:
         return Path(self.operations.workspace_session.workspace)
+
+    def _start(self, spec: RoadSpec, given: Mapping[str, Any] | None) -> dict[str, Any]:
+        """A start's inputs, bound and recorded; the folder it leaves out for the Host to name
+        (`names_folder`) is the first free one of its subject's under `output/reviews`."""
+        given, folder = dict(given or {}), spec.names_folder
+        if folder is not None and given.get(folder) is None:
+            subject = given.get("update_task_id") or given.get("book_task_id") or "book"
+            base, count = f"output/reviews/{str(subject)[:8]}", 1
+            given[folder] = base
+            while (self._workspace() / given[folder]).exists():
+                given[folder] = f"{base}-{(count := count + 1)}"
+        return self._recorded(spec, bound_inputs(spec, given))
 
     def _recorded(self, spec: RoadSpec, inputs: Mapping[str, Any]) -> dict[str, Any]:
         """These inputs with each folder recorded relative to the workspace (`recorded_folder`)."""

@@ -30,6 +30,7 @@ import pytest
 from alphalattice.control.product_host.composition.goals import AnalystOfferChanged
 from alphalattice.control.product_host.composition.research_experiment_plan import (
     review_requests,
+    review_road_start,
 )
 from alphalattice.control.product_host.composition.roads import FILING, Roads, folder_answer
 from alphalattice.control.task_control.contracts import TaskLifecycle
@@ -3369,15 +3370,34 @@ def test_a_dates_question_is_read_with_its_positions_never_kept_in_its_checkpoin
         "the-workspace-itself",
         "linked-outside",
         "held-at-its-old-place",
+        "left-out-by-its-offer",
     ],
 )
 def test_a_road_records_its_folders_inside_its_workspace_and_reads_them_where_it_is_now(
     scripted: Any, tmp_path: Path, given: str
 ) -> None:
     """A road keeps its folders in its workspace, reading an old-place one here, refusing others."""
-    host, roads = scripted({"u01", "u02", "u03"}, set())
+    changed = _ONE_CHANGED if given == "left-out-by-its-offer" else set()
+    host, roads = scripted({"u01", "u02", "u03"}, changed)
     old, elsewhere = tmp_path / "old-place" / "ws" / "review", tmp_path / "elsewhere"
     spec = roads.specs["evidence-review"]
+    if given == "left-out-by-its-offer":  # the offered start, sent as it is printed
+        host.states[host.update] = "SUCCEEDED"
+        start = review_road_start(host.update, "BAL")
+        host.review.unfiled_briefs = lambda subject: frozenset()
+        (tmp_path / "ws" / "output" / "reviews" / host.update[:8]).mkdir(parents=True)
+        sent = [
+            roads.run(
+                road=start["road"], given=start["road_inputs"], road_id=None, decision=None,
+                checkpoint=None, wake=None, wait_seconds=20, caller="EXTERNAL_AUTOMATION",
+            )
+            for _ in range(2)
+        ]  # fmt: skip
+        assert sent[0].get("failure_code") is None and sent[0]["status"] == "JUDGEMENT", sent[0]
+        assert sent[1]["road_id"] == sent[0]["road_id"]
+        inputs = roads.ledger.read(sent[0]["road_id"]).inputs
+        assert inputs["bundle_directory"] == f"output/reviews/{host.update[:8]}-2"
+        return
     if given in {"outside", "the-workspace-itself"}:
         named = elsewhere / "review" if given == "outside" else tmp_path / "ws"
         refused = _approve(roads, named, host.book, wait_seconds=1)

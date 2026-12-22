@@ -60,8 +60,8 @@ STAGES = ("execute_sealed_experiment", "verify_experiment_evidence")
 
 def review_road_start(update_task_id: str, strategy_package_id: str) -> dict[str, object]:
     """The review road's start on an update's positions (`strategy-book review --update <task>
-    --package <package> --dir <dir>`): the new folder it writes its bundles to is the agent's
-    one input, left out as every offer leaves out the folder it chooses."""
+    --package <package> --dir <dir>`), run as it is printed: it leaves out the new folder its
+    bundles go to, which the Host names (`RoadSpec.names_folder`) unless the agent gives one."""
     return {
         "operation": "ROAD_RUN",
         "road": "evidence-review",
