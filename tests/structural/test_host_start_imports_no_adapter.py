@@ -38,3 +38,13 @@ def test_the_hosts_start_imports_no_declared_adapter_module() -> None:
     loaded = set(json.loads(started.stdout))
     assert not adapters & loaded, sorted(adapters & loaded)
     assert "alphalattice.control.observation_runtime.question_digest" not in loaded
+
+
+@pytest.mark.proves("local_application.the_mcp_servers_start_loads_no_store")
+def test_the_mcp_servers_start_loads_no_store() -> None:
+    """The agent's host waits on the tool list, which reads no store: DuckDB loads at first use."""
+    server = "alphalattice.interface.local_application.mcp_stdio"
+    started = spawn.run(
+        [sys.executable, "-c", PROBE, server], capture_output=True, text=True, check=True
+    )
+    assert server in (loaded := json.loads(started.stdout)) and "duckdb" not in loaded

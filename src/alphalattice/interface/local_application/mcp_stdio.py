@@ -32,7 +32,6 @@ from alphalattice.capabilities.domain_contracts.project_layout import (
     recorded_research_workspace,
     workspace_in_project,
 )
-from alphalattice.control.workspace_runtime.verified_facts import write_sealed_file
 from alphalattice.kernel.execution import ThreadWork, execution_port
 
 from .cli import _workspace, workspace_data_root_refusal
@@ -403,6 +402,10 @@ class _Resources:
 
     def save(self, reply: _OwnerReply) -> str:
         """Issue an opaque URI for the exact bytes the CLI would save."""
+        from alphalattice.control.workspace_runtime.verified_facts import (  # lazy: DuckDB
+            write_sealed_file,
+        )
+
         assert reply.raw is not None and reply.workspace_key is not None
         key = str(uuid4())
         uri = f"alphalattice://answers/{key}"

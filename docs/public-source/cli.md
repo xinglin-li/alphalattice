@@ -136,10 +136,11 @@ declaration names the sha256 of its wheel and two runtime files: the server star
 the session, before any install, only from verified copies of those files, and its first
 start downloads their locked set. A changed or missing file refuses the start.
 First use from a release folder checks the release's own launcher. If the check fails,
-the reply names the launcher and the reason. If Codex
-lists no
-`serve_workspace`, it has not loaded the server, which it does only in a trusted
-project: tell the person so, and stop.
+the reply names the launcher and the reason. The project's Codex settings make the first
+turn wait for the server. If Codex still lists no `serve_workspace`, the server may be
+starting: ask the person to send any message, then look again. If it is still absent,
+Codex has not loaded the server, which it does only in a trusted project: tell the
+person so, and stop.
 
 To run Portfolio research through ordinary MCP tools:
 

@@ -1,3 +1,9 @@
+# Codex builds its first tool list after one second unless it is told to wait for our server, and a
+# message sent before then finds no serve_workspace. A first start builds the server's environment:
+# 27 s on a quiet machine, 55 s with every processor busy (12-21). The wait ends at the server's
+# start or failure, and here for one that does neither: the session then answers without it.
+mcp_optional_startup_grace_ms = 180000
+
 # Bundle specialists use ExecCommand for exact listed reads, the keyed submit, and
 # the exact caller binding recovery the refusal offers. ApplyPatch is limited to
 # the nominated answer file. Other CLI calls, shell writes and paths are outside the assignment.

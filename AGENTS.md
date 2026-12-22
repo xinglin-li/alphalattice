@@ -126,26 +126,26 @@ request, repair the fields, and replan with the same research choices.
 
 ## Open the workspace
 
-In a downloaded release folder, run inside it, naming the wheel and both `.txt` files by
+In a release folder, run inside it, naming the wheel and both `.txt` files by
 relative path (uv splits an absolute `--overrides` path at spaces); write nothing outside it.
 On Codex, say in your first reply that the server launched at session start.
 Skip `uv tool install`, `uv tool dir` and doctor there. On Windows with Codex, call `serve_workspace` with the workspace.
 Take the prefix before `--workspace` from `STARTED`'s printed `host stop` or `ALREADY_SERVING`'s
 `workbench link` in `next_commands`. Replace only `alphalattice` in your command.
-Discover the launcher and the MCP tools once, at startup; read neither again.
+Do not rediscover a launcher or MCP tool you have.
 Elsewhere, run doctor at first use or on a dependency refusal. After checkout sync
 (`uv sync --locked --all-extras`), run
 `uv run python -m alphalattice.interface.local_application.native_setup doctor`.
 For a persistent wheel, use its Python under `uv tool dir`.
 
-For a pinned Claude Code launch outside a downloaded release folder, keep its data root and `uvx` options.
-Replace `alphalattice` through `--no-browser` as follows.
+For a pinned Claude Code launch outside a release folder, keep its data root and `uvx` options.
+Replace `alphalattice` through `--no-browser`:
 
 ```text
 python -m alphalattice.interface.local_application.native_setup --project . doctor --host claude-code
 ```
 
-Outside downloaded release folders, fill doctor's `host_readiness` by `who_decides`. Disclose locked installs
+Outside release folders, fill doctor's `host_readiness` by `who_decides`. Disclose locked installs
 and repairs. Use `--offline` only if asked. Ask once before installing outside the lock.
 For a locked DuckLake or SQLite scanner refusal, use `uv sync --locked --extra data` in a checkout,
 `--reinstall` after `uvx` in its launch, or `uv tool install --reinstall` for a manual wheel.
@@ -166,7 +166,9 @@ On Claude Code desktop, use `run_in_terminal`; after a refused detach, follow
 `terminal_routes`. Only without a Terminal panel route, offer the command for the person's terminal.
 In other Windows Codex folders, use a serve refusal's
 `mcp_tool` arguments with `serve_workspace` and retry.
-If the tool is absent, tell the person and stop.
+If `serve_workspace` is absent, its server may still be starting: say so and end your turn
+with one line asking the person to send any message. Then look again and do their first
+request; if it is still absent, say so and stop.
 
 Use a new workspace for new research. Read or restore a store this release refuses in its
 original release.
@@ -192,8 +194,7 @@ When the ready lines end with OPEN_THE_WORKBENCH, or a Session's first answer
 carries `workbench`, open its launch link visibly once in the coding app's built-in
 browser (Claude Code desktop: `preview_start`; Codex: its own), never a system browser,
 and tell the person in one line; `workbench link` gives another; keep `--no-browser` on
-each serve. Do this
-every session ([operating](.agents/skills/alphalattice-research/references/operating.md)).
+each serve. Do this every session.
 Without that browser, give the person the launch link once the Host serves, and it alone: the
 `/launch?key=` link on serve's `Portfolio Research workspace:` line or `workbench.launch_url`.
 Other Workbench links, a page's too, open only after it.
@@ -243,10 +244,9 @@ On Codex, add `--notify codex-queue` if no goal is active. With a goal, use the 
 alphalattice --workspace "workspaces/my-research" first-use prepare --sentence "Positions for 2026-10-09, reviewed." --date 2026-10-09 --output "<workspace>/output/<session>/first-use.json"
 ```
 
-First use opens after it checks the specialist launcher and the retrieval environment.
-In a release folder it checks the release's own launcher. Elsewhere it checks
-the command available to specialists in fresh shells. Codex can
-start and bind in an untrusted project. Check its live tool for each required role
+First use opens after it checks the retrieval environment and the specialist launcher:
+in a release folder the release's own, elsewhere the command specialists get in fresh
+shells. Codex can start and bind in an untrusted project. Check its live tool for each required role
 when that role's work is offered. Never edit the person's Codex settings.
 
 Read `local_client.first_use_setup_missing` for this installation. In a release

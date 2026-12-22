@@ -1232,7 +1232,7 @@ def _install_declarations(host: str) -> None:
 
 
 def _merge_installed_declaration(source: bytes, existing: bytes, profile: HostProfile) -> bytes:
-    """Admit product roles and MCP without replacing unrelated configuration."""
+    """Admit product roles, MCP and the file's own settings without replacing any the person set."""
     if profile.host_id == HOST_CLAUDE_CODE:
         if not isinstance(json.loads(existing), dict):
             raise NativeBridgeError("native_bridge.configuration_path_invalid")
@@ -1258,15 +1258,21 @@ def _merge_installed_declaration(source: bytes, existing: bytes, profile: HostPr
             continue
         (roles if family == rules.roles_key else servers).append(section)
     updated = existing + b"\n" + "".join(roles).encode() if roles else existing
-    if not servers:
-        return updated
-    with_server = updated + b"\n" + "".join(servers).encode()
-    try:
-        tomllib.loads(with_server.decode())
-    except tomllib.TOMLDecodeError:
-        # An inline TOML table cannot acquire a child table outside its own declaration.
-        return updated
-    return with_server
+    if servers:
+        updated, without = updated + b"\n" + "".join(servers).encode(), updated
+        try:
+            tomllib.loads(updated.decode())
+        except tomllib.TOMLDecodeError:
+            # An inline TOML table cannot acquire a child table outside its own declaration.
+            return without
+    # Codex's own settings that serve the declared server, such as its start wait, stand before
+    # the first table; one the person set stays.
+    settings = [
+        line + "\n"
+        for line in shipped.partition("\n[")[0].splitlines()
+        if line and not line.startswith("#") and line.split("=")[0].strip() not in existing_config
+    ]
+    return "".join(settings).encode() + updated
 
 
 def strip_product_hooks(project: Path, host: str) -> int:

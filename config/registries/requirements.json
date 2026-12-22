@@ -3758,6 +3758,13 @@
       "layer": "unit",
       "seconds": 1
     },
+    "local_application.the_mcp_servers_start_loads_no_store": {
+      "description": "A fresh interpreter importing the MCP server holds no DuckDB, which its tool list never reads.",
+      "owner": "alphalattice.interface.local_application",
+      "layer": "integration",
+      "seconds": 5,
+      "lower_layer": "Only a fresh interpreter shows what the server's start imports, since a unit test's process has already loaded DuckDB."
+    },
     "local_application.workbench_host_timers_are_bounded": {
       "description": "A repeating Workbench timer that reads Host state needs a named allowance with its reason, and a one-off interaction can still schedule a read.",
       "owner": "alphalattice.interface.local_application",

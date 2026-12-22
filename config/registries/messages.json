@@ -2010,10 +2010,10 @@
       "kind": "MESSAGE",
       "arguments": [],
       "words": {
-        "en": "On Windows Codex no command a turn runs starts the Host: it would hold the turn's sandbox token, which is denied the data root's writes. Call the alphalattice MCP tool serve_workspace with mcp_tool's arguments; it starts the Host with the person's own token and answers with its launch line. Then retry the operation that needed the Host. If Codex lists no serve_workspace tool, tell the person in one line that Codex loads the alphalattice MCP server only in a trusted project, and stop.",
-        "zh-CN": "在 Windows Codex 中，回合运行的命令都不会启动 Host：它会带着该回合的沙箱令牌，而该令牌无权写入数据根目录。请用 mcp_tool 中的参数调用 alphalattice MCP 工具 serve_workspace；它以本人自己的令牌启动 Host，并返回启动行。然后重试需要 Host 的操作。若 Codex 未列出 serve_workspace 工具，请用一句话告诉本人：Codex 只在受信任的项目中加载 alphalattice MCP 服务器，然后停止。"
+        "en": "On Windows Codex no command a turn runs starts the Host: it would hold the turn's sandbox token, which is denied the data root's writes. Call the alphalattice MCP tool serve_workspace with mcp_tool's arguments; it starts the Host with the person's own token and answers with its launch line. Then retry the operation that needed the Host. If Codex lists no serve_workspace tool, its server may still be starting: end your turn with one line asking the person to send any message, then look again and do their first request. If it is still absent, tell the person in one line that Codex loads the alphalattice MCP server only in a trusted project, and stop.",
+        "zh-CN": "在 Windows Codex 中，回合运行的命令都不会启动 Host：它会带着该回合的沙箱令牌，而该令牌无权写入数据根目录。请用 mcp_tool 中的参数调用 alphalattice MCP 工具 serve_workspace；它以本人自己的令牌启动 Host，并返回启动行。然后重试需要 Host 的操作。若 Codex 未列出 serve_workspace 工具，其服务器可能仍在启动：请用一句话请本人随便发一条消息，然后结束本回合；收到后再查看一次，并完成本人最初的请求。若仍未列出，请用一句话告诉本人：Codex 只在受信任的项目中加载 alphalattice MCP 服务器，然后停止。"
       },
-      "description": "Names the MCP start that replaces a Windows Codex turn's own serve, and the stop when that tool is absent."
+      "description": "Names the MCP start that replaces a Windows Codex turn's own serve, the one retry when that tool is absent, and the stop after it."
     },
     "host.start.breakaway_denied.panel": {
       "owner": "alphalattice.control.product_host.composition",

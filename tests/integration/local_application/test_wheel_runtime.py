@@ -56,6 +56,8 @@ pytestmark = pytest.mark.usefixtures("native_host_services")
 
 ROOT = Path(__file__).resolve().parents[3]
 MANIFEST = ROOT / "config/release/runtime-resources.json"
+CODEX_START_WAIT_MS = 180_000
+"""How long the shipped Codex settings hold a session's first turn for the server."""
 REACHED_BY = (entry,)
 """The console entry the repo-link case runs in a child, imported so a change to it reaches here."""
 CHECKOUT_ONLY = {
@@ -1191,6 +1193,10 @@ def test_both_guides_start_with_the_editable_leg_and_name_the_installed_leg(
     assert {"--no-project", "--no-config", "--isolated", "--managed-python"} <= set(prefix)
     assert launch[boot_at + 1 :: 2] == [file.as_uri() for file in files]
     assert server["startup_timeout_sec"] >= 300
+    # Codex builds its first tool list after one second unless told to wait for the server, and
+    # waits no longer than this for one that never starts, whose session then answers without it.
+    assert pinned["mcp_optional_startup_grace_ms"] == CODEX_START_WAIT_MS
+    assert server["startup_timeout_sec"] * 1000 > CODEX_START_WAIT_MS
     hashes = [hashlib.sha256(file.read_bytes()).hexdigest() for file in files]
     assert launch[boot_at + 2 :: 2] == hashes
     # The boot runs no uv or interpreter of the folder: a planted uv.exe and .venv stay idle,
@@ -1243,6 +1249,11 @@ def test_both_guides_start_with_the_editable_leg_and_name_the_installed_leg(
         assert "under the first use's delegation" in words and "not an offline install" in words
     words = " ".join((ROOT / "AGENTS.md").read_text(encoding="utf-8").split())
     assert all(fact in words for fact in ("`--offline` only if", "first reply", "session start"))
+    # A tool still starting costs the person one message, never their first request, and the rule
+    # to look for tools once covers only a tool already found.
+    retry = ("may still be starting", "send any message", "Then look again", "is still absent")
+    assert all(fact in owner for fact in retry for owner in (words, " ".join(guide.split())))
+    assert "Do not rediscover" in words and "once `serve_workspace` is listed" in guide
     assert "absolute prefix" in guide and "no shell update" in guide
     assert all(value in guide for value in ("uv tool dir", "fresh shell", "continue_here"))
     assert "Activate.ps1" not in guide and "$ws" not in guide
@@ -1575,6 +1586,7 @@ def test_installed_configure_copies_guidance_unchanged_and_refuses_an_overwrite(
         config = tomllib.loads((project / ".codex/config.toml").read_text(encoding="utf-8"))
         hooks = config.get("hooks", {})
         assert config["mcp_servers"]["alphalattice"]["tool_timeout_sec"] == 540
+        assert config["mcp_optional_startup_grace_ms"] == CODEX_START_WAIT_MS
         if off_path is False:
             assert config["mcp_servers"]["other"] == {"command": "other-mcp"}
     else:
@@ -1592,10 +1604,16 @@ def test_installed_configure_copies_guidance_unchanged_and_refuses_an_overwrite(
     native_setup.sys.argv[-1] = "claude-code" if host == "codex" else "codex"
     assert native_setup.main() == 0
     capsys.readouterr()
+    declaration = project / (".codex/config.toml" if host == "codex" else ".claude/settings.json")
+    if host == "codex" and off_path is False:  # a wait the person set stands
+        ours = declaration.read_bytes()
+        theirs = ours.replace(b"grace_ms = %d" % CODEX_START_WAIT_MS, b"grace_ms = 5000")
+        declaration.write_bytes(theirs)
     native_setup.sys.argv[-1] = host
     assert native_setup.main() == 0
     capsys.readouterr()
-    declaration = project / (".codex/config.toml" if host == "codex" else ".claude/settings.json")
+    if host == "codex" and off_path is False:
+        assert ours != theirs == declaration.read_bytes()
     foreign = {"matcher": "Explore", "hooks": [{"type": "command", "command": "foreign-hook"}]}
     if host == "claude-code":
         declaration.write_text(
@@ -1625,7 +1643,10 @@ def test_installed_configure_copies_guidance_unchanged_and_refuses_an_overwrite(
             assert native_setup.main() == 0, capsys.readouterr().out
             capsys.readouterr()
             configured = declaration.read_bytes()
-            assert configured.startswith(existing)
+            # The wait holds a turn for every server, so it comes only with ours, above the tables.
+            ours = b"[mcp_servers.alphalattice]" in existing
+            wait = b"mcp_optional_startup_grace_ms = %d\n" % CODEX_START_WAIT_MS if ours else b""
+            assert configured.startswith(wait + existing)
             assert (
                 tomllib.loads(configured.decode())["mcp_servers"]
                 == tomllib.loads(existing.decode())["mcp_servers"]
