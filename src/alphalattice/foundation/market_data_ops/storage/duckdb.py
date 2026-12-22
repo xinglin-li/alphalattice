@@ -5455,7 +5455,7 @@ class MarketDataRepository(WorkspaceRepository):
         (``_apply_validated_batches``, ``complete_action_audit``); a refusal refuses the call
         and leaves every stage."""
         listings = [item.listing_id for item in observations]
-        with market_snapshots.transaction(self.database) as connection:
+        with market_snapshots.transaction(self.database, listings) as connection:
             actions: dict[str, list[CorporateActionEvent]] = {}
             with (
                 closing(
@@ -6678,12 +6678,16 @@ class MarketDataRepository(WorkspaceRepository):
         *,
         through: date,
         cutoff_us: int = world_reads.LATEST,
+        _connection: duckdb.DuckDBPyConnection | None = None,
     ) -> dict[str, np.ndarray]:
         """The sorted distinct sessions of those same closes, without fetching their values."""
         scope = list(starts)
         sessions: dict[str, np.ndarray] = {}
         with (
-            self.market_reads(cutoff_us=cutoff_us, listings=scope) as (connection, tables),
+            self.market_reads(_connection, cutoff_us=cutoff_us, listings=scope) as (
+                connection,
+                tables,
+            ),
             closing(
                 connection.sql(
                     _adjusted_close_scope(tables)

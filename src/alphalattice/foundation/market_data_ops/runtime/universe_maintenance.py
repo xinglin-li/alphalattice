@@ -39,7 +39,6 @@ from alphalattice.foundation.market_data_ops.runtime.refresh import (
 )
 from alphalattice.foundation.market_data_ops.sources.contracts import (
     FailureEvidence,
-    ProviderAdjustedClosePoint,
 )
 from alphalattice.foundation.market_data_ops.sources.manifest import (
     ManifestListing,
@@ -215,7 +214,8 @@ def carried_admitted(held: int) -> bool:
 
 
 class _Before(NamedTuple):
-    """A listing's reads before its writes: its actions and adjusted closes from `audit_start`."""
+    """A listing's reads before its writes: its actions and its last adjusted session from
+    `audit_start` on."""
 
     listing_id: str
     audit_start: date
@@ -238,7 +238,12 @@ class _Written(NamedTuple):
     start: date
 
 
-class _ApprovalOwed(Exception):
+class _Refused(Exception):
+    """The listings, by id, that cannot finish in their transaction: it rolls back whole, and
+    the rest of its batch is applied again without them."""
+
+
+class _ApprovalOwed(_Refused):
     """A listing whose refresh corrected a stored bar and still needs full-history approval
     after its audit: its transaction rolls back whole, so nothing it wrote stands before it."""
 
@@ -254,7 +259,7 @@ class _Finished(NamedTuple):
     """A listing's reads after its audit."""
 
     revision: ProviderAdjustedSeriesRevision | None
-    adjusted: tuple[ProviderAdjustedClosePoint, ...]
+    adjusted_sessions: pa.Array
     actions: tuple[object, ...]
     rebases: tuple[RawBarRebase, ...]
 
@@ -268,10 +273,10 @@ class _Updated(NamedTuple):
 
 
 _Steps = Generator[_Before | _Write | _Written | _Audit | _Updated, Any, str]
-"""A listing's hydration: it asks for its reads (`_Before`), receiving actions and adjusted
-closes, for its bar write when it has bars to write (`_Write`), receiving its counts, for its
-bars after the write (`_Written`), receiving them, then for its audit (`_Audit`), receiving
-receipt, counts and its reads after it, then to be marked updated (`_Updated`)."""
+"""A listing's hydration: it asks for its reads (`_Before`), receiving its actions and last
+adjusted session, for its bar write when it has bars to write (`_Write`), receiving its counts,
+for its bars after the write (`_Written`), receiving them, then for its audit (`_Audit`),
+receiving receipt, counts and its reads after it, then to be marked updated (`_Updated`)."""
 
 
 @dataclass
@@ -659,8 +664,8 @@ class CurrentUniverseMaintenance:
         """Count the chunk's attempts in one commit before its fetch, reading every history
         there in one statement: an attempt's record moves no bar."""
         jobs: list[_Job] = []
-        with market_snapshots.transaction(self.store.database) as connection:
-            listing_ids = tuple(dict.fromkeys(item.listing_id for item in chunk))
+        listing_ids = tuple(dict.fromkeys(item.listing_id for item in chunk))
+        with market_snapshots.transaction(self.store.database, listing_ids) as connection:
             with span("read", "listing_raw_history"):
                 histories = self.store.raw_bar_tables(
                     dict.fromkeys(listing_ids), through=self.as_of_session, _connection=connection
@@ -824,7 +829,9 @@ class CurrentUniverseMaintenance:
         """
         apply = partial(self._apply_hydration, job, observed_at=observed_at)
         try:
-            with market_snapshots.transaction(self.store.database) as connection:
+            with market_snapshots.transaction(
+                self.store.database, [job[0].listing_id]
+            ) as connection:
                 return self._driven(
                     [apply(connection=connection)], connection, observed_at=observed_at
                 )[0]
@@ -855,17 +862,29 @@ class CurrentUniverseMaintenance:
         """Apply fetched listings in one transaction, their audits as one call.
 
         Each listing gets what it gets alone (`_apply_listing`): an exception anywhere rolls
-        the whole batch back, and every listing is then applied on its own.
+        the whole batch back. One that names its listings (`_Refused`) takes them out, and the
+        rest is applied again as one; after any other, every listing is applied on its own.
         """
+        refused: tuple[str, ...] = ()
         if len(ready) > 1:
             apply = partial(self._apply_hydration, observed_at=observed_at)
             try:
-                with market_snapshots.transaction(self.store.database) as connection:
+                with market_snapshots.transaction(
+                    self.store.database, [job[0].listing_id for job in ready]
+                ) as connection:
                     steps = [apply(job, connection=connection) for job in ready]
                     return self._driven(steps, connection, observed_at=observed_at)
+            except _Refused as error:
+                refused = error.args
             except Exception:
                 pass  # rolled back whole: each listing applies alone below
-        return [self._apply_listing(job, observed_at=observed_at) for job in ready]
+        rest = [job for job in ready if refused and job[0].listing_id not in refused]
+        together = self._apply_listings(rest, observed_at=observed_at) if rest else []
+        done = {job[0].listing_id: state for job, state in zip(rest, together, strict=True)}
+        return [
+            done.get(job[0].listing_id) or self._apply_listing(job, observed_at=observed_at)
+            for job in ready
+        ]
 
     def _driven(
         self, steps: list[_Steps], connection: DuckDBPyConnection | None, *, observed_at: datetime
@@ -963,9 +982,17 @@ class CurrentUniverseMaintenance:
             },
             connection,
         )
+        refused: list[str] = []
         for index, (receipt, counts) in receipts.items():
             answer = (receipt, counts, finished[receipt.listing_id])
-            audited_once(index, advance(index, answer))
+            try:
+                audited_once(index, advance(index, answer))
+            except _Refused:
+                if len(steps) == 1:
+                    raise
+                refused.append(receipt.listing_id)
+        if refused:
+            raise _Refused(*refused)
         if updates:
             self._mutate(
                 self.store._complete_maintenance_listings,
@@ -980,36 +1007,34 @@ class CurrentUniverseMaintenance:
 
     def _before_reads(
         self, requests: Iterable[_Before], connection: DuckDBPyConnection | None
-    ) -> dict[str, tuple[tuple[object, ...], tuple[ProviderAdjustedClosePoint, ...]]]:
-        """Each listing's actions and adjusted closes before its writes, one read each: the
-        closes from its audit start, or whole when the series ends before it."""
-        starts: dict[str, date | None] = {
-            request.listing_id: request.audit_start for request in requests
-        }
+    ) -> dict[str, tuple[tuple[object, ...], date | None]]:
+        """Each listing's actions and its last adjusted session before its writes, one read each:
+        the sessions from its audit start, since its audit changes none before it."""
+        starts = {request.listing_id: request.audit_start for request in requests}
         if not starts:
             return {}
         actions = self.store.actions_by_listing(list(starts), _connection=connection)
-        adjusted = self.store._adjusted_closes_by_listing(
+        sessions = self.store._adjusted_sessions_by_listing(
             starts, through=self.as_of_session, _connection=connection
         )
-        if whole := dict.fromkeys(listing for listing, points in adjusted.items() if not points):
-            adjusted |= self.store._adjusted_closes_by_listing(
-                whole, through=self.as_of_session, _connection=connection
-            )
-        return {listing: (actions[listing], adjusted[listing]) for listing in starts}
+        return {
+            listing: (actions[listing], days[-1].item() if len(days := sessions[listing]) else None)
+            for listing in starts
+        }
 
     def _finished_reads(
         self, requests: Mapping[str, tuple[date, str]], connection: DuckDBPyConnection | None
     ) -> dict[str, _Finished]:
         """Each audited listing's reads after its audit, one read each: its receipt's series
-        revision, its adjusted closes from `start`, its actions and this cycle's rebases."""
+        revision, the sessions of its adjusted closes from `start`, its actions and this cycle's
+        rebases."""
         if not requests:
             return {}
         listings = list(requests)
         revisions = self.store._adjusted_revisions(
             [receipt_hash for _start, receipt_hash in requests.values()], _connection=connection
         )
-        adjusted = self.store._adjusted_closes_by_listing(
+        sessions = self.store._adjusted_sessions_by_listing(
             {listing: start for listing, (start, _hash) in requests.items()},
             through=self.as_of_session,
             _connection=connection,
@@ -1019,7 +1044,7 @@ class CurrentUniverseMaintenance:
         return {
             listing: _Finished(
                 revision=revisions[receipt_hash],
-                adjusted=adjusted[listing],
+                adjusted_sessions=pa.array(sessions[listing], pa.date32()),
                 actions=actions[listing],
                 rebases=tuple(each for each in rebases if each.listing_id == listing),
             )
@@ -1076,10 +1101,7 @@ class CurrentUniverseMaintenance:
             )
             return "FAILED"
         before_bars = last_bar_per_session(existing)
-        # Only the latest adjusted session is wanted: the window from the audit start holds it
-        # whenever the series reaches that far; a series that ends before is read whole.
-        before_actions, before_adjusted = yield _Before(item.listing_id, audit_start)
-        before_adjusted_through = max((p.session_date for p in before_adjusted), default=None)
+        before_actions, before_adjusted_through = yield _Before(item.listing_id, audit_start)
         batch = self._standing(batch, before_bars, before_actions)  # a re-rounded rescale stands
         # Pure pre-admission observation: how the candidate batch disagrees with
         # already-qualified history, by content identity, before qualification
@@ -1356,7 +1378,7 @@ class CurrentUniverseMaintenance:
             return "FAILED"
         if needs_full and connection is not None:
             # Its full-history audit fetches: the listing applies again on separate commits.
-            raise RuntimeError(item.listing_id)
+            raise _Refused(item.listing_id)
         if needs_full:
             try:
                 pool = execution_port().held_threads("universe-write", workers=1)
@@ -1439,9 +1461,7 @@ class CurrentUniverseMaintenance:
                 )
                 return "FAILED"
         raw_sessions = bars["session_date"]
-        adjusted_sessions = pc.unique(
-            pa.array([point.session_date for point in finished.adjusted], type=raw_sessions.type)
-        )
+        adjusted_sessions = finished.adjusted_sessions
         if (
             len(adjusted_sessions) != len(raw_sessions)
             or not pc.all(pc.is_in(adjusted_sessions, value_set=raw_sessions), min_count=0).as_py()

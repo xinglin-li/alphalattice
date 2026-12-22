@@ -65,11 +65,44 @@ from alphalattice.kernel.execution import interruptible
 from alphalattice.kernel.resources import TaskResource, register_task_resource, task_resource_owner
 
 if TYPE_CHECKING:
+    import numpy as np
     import pyarrow as pa
 
 
 class MarketProjection(dict[str, "pa.Table"]):
     """A selection's Arrow bodies, held by its reader and indexed weakly by the instance."""
+
+    def __init__(self, bodies: Mapping[str, pa.Table]) -> None:
+        super().__init__(bodies)
+        self._runs: dict[str, tuple[pa.ChunkedArray, np.ndarray]] = {}
+
+    def of_listings(self, body: str, listings: Iterable[str]) -> pa.Table:
+        """The rows of `body` of these listings, as slices of it: its rows are in listing order,
+        so each listing's stand together, and where each run of them ends is found once."""
+        import numpy as np  # lazy: loads with the first projection read by listing
+        import pyarrow as pa  # lazy: the optional data extra, as DuckDB's Arrow output
+        import pyarrow.compute as pc  # lazy: the data extra is optional
+
+        table = self[body]
+        if (held := self._runs.get(body)) is None:
+            chunks = pc.run_end_encode(table.column("listing_id")).chunks  # a run ends at a chunk's
+            before = np.cumsum([0, *map(len, chunks)])
+            ends = [
+                run.run_ends.to_numpy() + first for run, first in zip(chunks, before, strict=False)
+            ]
+            runs = pa.chunked_array([run.values for run in chunks], pa.string())
+            held = self._runs[body] = runs, np.concatenate([before[:1], *ends])
+        runs, bounds = held
+        wanted = pc.is_in(runs, value_set=pa.array(listings, pa.string())).to_numpy()
+        return pa.concat_tables(
+            [
+                table.slice(0, 0),
+                *(
+                    table.slice(first, end - first)
+                    for first, end in zip(bounds[:-1][wanted], bounds[1:][wanted], strict=True)
+                ),
+            ]
+        )
 
 
 WORKSPACE_MARKET_DATA_DATABASE_FILENAME = "market-data.duckdb"

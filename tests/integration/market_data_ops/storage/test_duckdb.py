@@ -5,6 +5,7 @@ from contextlib import closing, contextmanager
 from dataclasses import asdict, replace
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
+from typing import Any
 
 import pyarrow as pa
 import pytest
@@ -23,6 +24,7 @@ from alphalattice.foundation.market_data_ops.sources.sanitization import (
     sanitize_columns,
     sanitize_payload,
 )
+from alphalattice.foundation.market_data_ops.storage import market_snapshots
 from alphalattice.foundation.market_data_ops.storage.action_audit import ActionAuditObservation
 from alphalattice.foundation.market_data_ops.storage.duckdb import (
     CurrentUniverseQualityAdmission,
@@ -459,9 +461,11 @@ def test_a_reapplying_batch_journals_at_the_seqs_separate_inserts_gave(tmp_path:
 
 
 @pytest.mark.proves("market_data_ops.market_writes_take_one_statement_per_table")
-def test_an_onboarding_audit_writes_every_listing_at_its_own_time_at_once(tmp_path: Path) -> None:
+def test_an_onboarding_audit_writes_every_listing_at_its_own_time_at_once(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """Two listings staged at different times publish in one write, each attempt dated by
-    its own stage's time."""
+    its own stage's time, in a transaction that names the two it reads."""
     manifest, market, _, _ = _maintenance_workspace(tmp_path, eligible_listing_ids=HELD)
     market.admit_current_universe_onboarding(
         manifest,
@@ -479,8 +483,17 @@ def test_an_onboarding_audit_writes_every_listing_at_its_own_time_at_once(tmp_pa
         market.stage_onboarding_batch(
             manifest, [(staged, symbol)], onboarding_id="staged", observed_at=at
         )
+    named: list[list[str]] = []
+    transaction = market_snapshots.transaction
+
+    def naming(database: Any, listings: Any = ()) -> Any:
+        named.append(sorted(listings))
+        return transaction(database, listings)
+
+    monkeypatch.setattr(market_snapshots, "transaction", naming)
     with _statements(market) as logged:
         market.complete_onboarding_audit(manifest, _observed(3), onboarding_id="staged")
+    assert named == [sorted(HELD)]
     assert sum(s.startswith("MERGE") and "raw_daily_bar_current" in s for s in logged) == 1
     with closing(market._connect(read_only=True)) as connection:
         attempts = "SELECT listing_id, observed_at FROM provider_attempt ORDER BY listing_id"
