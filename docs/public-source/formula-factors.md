@@ -1,5 +1,5 @@
 # Author a formula factor
-Last checked: 2026-12-18 against 0.2.15 at develop `007a37d7667012826b00e497e6bd9dce196876f1`
+Last checked: 2026-12-21 against 0.2.15.1 at develop `a87c1227d5565e76d0a89f95cb0340e4be121b2b`
 
 Ask for a declared expression on a qualified research input, with explicit preprocessing. The kernel parses and computes it; a plan, build, trial and review show what it means and supports. Activation on **Features** is a separate decision under the [research-agent guide](../../AGENTS.md#what-only-a-person-decides). This page describes the numerical contract.
 

@@ -1148,13 +1148,19 @@ class GoalApplication:
             {field.name: getattr(request, field.name) for field in fields(request)}, confirmation
         )
         road_binding: dict[str, object] = {}
+        issued: Mapping[str, Any] | None = None
         if confirmation.question_code == ANALYST_READS_QUESTION:
             assert goal is not None
             parts = (ANALYST_READS_QUESTION, str(goal.goal_id), session.session_id)
 
             def fits(question: Mapping[str, Any]) -> bool:
+                # Its id names the question, whatever language the agent asked it in; without
+                # one, only its own words do.
                 return (
-                    confirmation.question in (question["words"], question["words_zh"])
+                    (
+                        confirmation.question_id is not None
+                        or confirmation.question in (question["words"], question["words_zh"])
+                    )
                     and request.analyst_reads_bundles == question.get("analyst_reads_bundles")
                     and request.analyst_reads_mode in question["choices"]
                 )
@@ -1208,6 +1214,7 @@ class GoalApplication:
                 raise AnalystOfferChanged()
             if not fits(question):
                 raise AnalystOfferChanged(question, question_id)
+            issued = question
             if question.get("first_use_analyst_question"):
                 question = {**question, "analyst_review": f"first-use:{goal.goal_id}"}
             if question.get("analyst_review"):
@@ -1237,12 +1244,13 @@ class GoalApplication:
         key = canonical_hash(binding)
         words, shown = confirmation.question, confirmation.shown
         if claim is not None:
+            issued = person_question(str(confirmation.question_code))
+        if issued is not None and (claim is not None or confirmation.question_id is not None):
             # A coded question's record holds its registered words, and beside them the words
             # the relay says were shown, however it was sent.
-            registered = person_question(str(confirmation.question_code))
-            if words not in (registered["words"], registered["words_zh"]):
+            if words not in (issued["words"], issued["words_zh"]):
                 shown = shown or words
-            words = registered["words"]
+            words = str(issued["words"])
         record: dict[str, object] = {
             "question": words,
             **({"shown": shown} if shown else {}),

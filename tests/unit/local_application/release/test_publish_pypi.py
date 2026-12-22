@@ -23,9 +23,25 @@ VERSION = "0.2.16"
         ("event", {"action": "created"}, "release_not_published"),
         ("release", {"prerelease": True}, "release_not_final"),
         ("release", {"tag_name": "v0.2.16rc1"}, "release_not_final"),
+        ("release", {"tag_name": "v0.2.15.01"}, "release_not_final"),
+        ("release", {"tag_name": "v0.2.15.1.2"}, "release_not_final"),
+        ("release", {"tag_name": "v0.2.15."}, "release_not_final"),
         ("release", {}, None),
+        ("release", {"tag_name": "v0.2.15.1"}, None),
     ],
-    ids=["foreign", "private", "draft", "created", "prerelease", "suffix", "final"],
+    ids=[
+        "foreign",
+        "private",
+        "draft",
+        "created",
+        "prerelease",
+        "suffix",
+        "padded-fourth",
+        "fifth",
+        "empty-fourth",
+        "final",
+        "final-fourth",
+    ],
 )
 def test_the_release_event_names_one_final_public_release(where, change, refusal):
     event = {
@@ -36,7 +52,7 @@ def test_the_release_event_names_one_final_public_release(where, change, refusal
     target = event if where == "event" else event[where]
     target.update(change)
     if refusal is None:
-        assert publish.release_version(event) == VERSION
+        assert publish.release_version(event) == event["release"]["tag_name"][1:]
     else:
         with pytest.raises(publish.PublishRefusal, match=f"pypi.{refusal}"):
             publish.release_version(event)

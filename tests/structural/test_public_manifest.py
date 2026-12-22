@@ -1196,6 +1196,79 @@ def test_pypi_publish_permissions_follow_the_release_jobs():
     assert "publish-pypi" not in supply and "sbom" not in source
 
 
+# The index options and settings uv reads: `--index-rehearsal` is install_smoke's own flag, and
+# `uv publish --check-url` reads back an upload outside the lock.
+_UV_INDEX = re.compile(
+    r"(?:--(?:default-index|index-url|extra-index-url|index)[ =]"
+    r"|\bUV_(?:DEFAULT_INDEX|INDEX_URL|EXTRA_INDEX_URL|INDEX)\s*[:=]\s*)['\"]?([^\s'\"]+)"
+)
+
+
+def _workflow_indexes(workflows, lock):
+    """Each uv index the workflows name, and each one that is not the lock's one registry."""
+    registries = set(re.findall(r'registry = "([^"]+)"', lock))
+    assert len(registries) == 1, registries
+    (registry,) = registries
+    named = [
+        (f"{name}:{number}", url)
+        for name, text in workflows.items()
+        for number, line in enumerate(text.splitlines(), 1)
+        for url in _UV_INDEX.findall(line)
+    ]
+    return named, [f"{where} {url} is not {registry}" for where, url in named if url != registry]
+
+
+LOCK = 'source = { registry = "https://pypi.org/simple" }\n'
+
+
+@pytest.mark.proves("local_application.workflow_uv_indexes_match_the_lock")
+@pytest.mark.parametrize(
+    ("line", "refused"),
+    [
+        ("uv run --locked --default-index https://pypi.org/simple python -m x", False),
+        ("uv run --locked --default-index https://pypi.org/simple/ python -m x", True),
+        ("uv run --default-index=https://pypi.org/simple/ python", True),
+        ("uv sync --index-url https://test.pypi.org/simple python", True),
+        ("uv sync --extra-index-url https://pypi.org/simple/", True),
+        ("uv sync --index pypi=https://pypi.org/simple", True),
+        ("  UV_DEFAULT_INDEX: https://pypi.org/simple/", True),
+        ("  UV_INDEX_URL: 'https://pypi.org/simple'", False),
+        ("python -m scripts.release.install_smoke --index-rehearsal --wheel w", None),
+        ("uv publish --check-url https://pypi.org/simple/ w", None),
+    ],
+    ids=[
+        "lock-form",
+        "slash",
+        "joined-slash",
+        "other-host",
+        "extra-slash",
+        "named-index",
+        "env-slash",
+        "env-lock-form",
+        "rehearsal-flag",
+        "publish-readback",
+    ],
+)
+def test_a_workflow_index_is_the_locks_registry_string(line, refused):
+    named, mismatched = _workflow_indexes({"w.yml": line}, LOCK)
+    assert (bool(named), bool(mismatched)) == (refused is not None, bool(refused))
+    if refused:
+        assert mismatched == [f"w.yml:1 {named[0][1]} is not https://pypi.org/simple"]
+
+
+@pytest.mark.proves("local_application.workflow_uv_indexes_match_the_lock")
+def test_every_workflow_uv_index_is_the_locks_registry_string():
+    """`uv run --locked` with an index spelled otherwise than the lock refuses the lock."""
+    root = Path(__file__).resolve().parents[2]
+    workflows = {
+        path.relative_to(root).as_posix(): path.read_text(encoding="utf-8")
+        for path in sorted((root / ".github/workflows").glob("*.yml"))
+    }
+    named, mismatched = _workflow_indexes(workflows, (root / "uv.lock").read_text("utf-8"))
+    assert named  # the publish workflow names one, so an empty read is a broken reader
+    assert not mismatched, mismatched
+
+
 def test_every_test_path_the_public_ci_runs_exists_and_is_public(tmp_path):
     """A renamed or split test file cannot leave the public CI running a path that is gone, and
     the nightly full run is split by durations that name no private test."""

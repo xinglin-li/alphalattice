@@ -981,9 +981,12 @@ def test_only_a_person_turns_usage_reading_off_and_then_nothing_is_read(
     assert decisions("confirmation") == []
     assert client.request({"operation": "ANALYST_READS"})["analyst_reads"] == "UNANSWERED"
 
-    code, accepted = relay("SUBAGENTS", question["words"])
+    # The agent asked in the person's own language: the id names the question (Luna, 12-21).
+    said_as = "最多三个分析师子代理并行阅读"
+    code, accepted = relay("SUBAGENTS", said_as)
     assert code == 0, accepted
     ((record, words),) = decisions("confirmation")
+    assert record["shown"] == said_as
     assert (record["question"], words) == (question["words"], "Yes, use subagents.")
     question_rows = decisions("question")
     assert (question, words) in question_rows
