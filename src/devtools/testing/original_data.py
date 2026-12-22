@@ -15,6 +15,9 @@ pattern). A test that keeps original data runs only in the
 nightly (nightly_only) and names in `original_data` the one reason that keeps it: an upgrade or
 restore replay of a 0.2.7 workspace on its QA copy. A test its area still decides (`deciding`) may
 be release_only and name no reason until it is decided.
+
+What a file states alone (its functions, imports and module-level names) is a fact of its bytes
+that a caller's store may keep (`Keep`); what joins files is computed from those facts each time.
 """
 
 import ast
@@ -22,6 +25,7 @@ import json
 import re
 from collections.abc import Callable, Iterable
 from fnmatch import fnmatchcase
+from functools import partial
 from pathlib import Path
 from typing import Any
 
@@ -135,10 +139,17 @@ def _module(name: str) -> str:
     return name.replace(".", "/") + ".py"
 
 
-def _calls(relative: str, tree: ast.Module, function: Function) -> set[tuple[str, str]]:
-    """The functions `function` calls, by their module file and name: one defined in its own
-    module, imported from a module by name, or reached through an imported module's alias."""
-    local = {name for name, *_ in _functions(tree) if "::" not in name}
+type Scope = tuple[set[str], dict[str, tuple[str, str]], dict[str, str]]
+type Read = dict[str, tuple[bytes, dict[str, Any]]]
+"""Each test file's bytes and what it states alone (`_states`), by its path under the root."""
+type Keep = Callable[[str, bytes, Callable[[bytes], Any], Callable[[Any], bool]], Any]
+"""A store of facts by a file's bytes, versioned by this module's code: `structural.kept_fact`
+bound to it, inside its `kept_facts`, which this layer cannot import."""
+
+
+def _scope(tree: ast.Module) -> Scope:
+    """What a call in this module can name: its own functions, the names it imports from a module
+    (alias -> module file, name) and its aliases of modules (alias -> module file)."""
     imported: dict[str, tuple[str, str]] = {}
     aliases: dict[str, str] = {}
     for node in tree.body:
@@ -149,13 +160,19 @@ def _calls(relative: str, tree: ast.Module, function: Function) -> set[tuple[str
         elif isinstance(node, ast.Import):
             for alias in node.names:
                 aliases[alias.asname or alias.name] = _module(alias.name)
+    return {name for name, *_ in _functions(tree) if "::" not in name}, imported, aliases
+
+
+def _callees(scope: Scope, calls: Iterable[ast.Call]) -> list[tuple[str, str]]:
+    """The functions `calls` name, by their module file and name: one defined in the calls' own
+    module (whose file is written ""), imported from a module by name, or reached through an
+    imported module's alias."""
+    local, imported, aliases = scope
     called: set[tuple[str, str]] = set()
-    for child in ast.walk(function):
-        if not isinstance(child, ast.Call):
-            continue
-        callee = child.func
+    for call in calls:
+        callee = call.func
         if isinstance(callee, ast.Name) and callee.id in local:
-            called.add((relative, callee.id))
+            called.add(("", callee.id))
         elif isinstance(callee, ast.Name) and callee.id in imported:
             called.add(imported[callee.id])
         elif (
@@ -164,54 +181,123 @@ def _calls(relative: str, tree: ast.Module, function: Function) -> set[tuple[str
             and callee.value.id in aliases
         ):
             called.add((aliases[callee.value.id], callee.attr))
-    return called
+    return sorted(called)
 
 
-def parsed(root: Path, paths: Iterable[Path]) -> dict[str, ast.Module]:
-    """Each test file's syntax tree, by its path under `root`: read and parsed once for every
-    guard that walks the tree."""
-    return {
-        path.relative_to(root).as_posix(): ast.parse(
-            path.read_text(encoding="utf-8"), filename=str(path)
+def _states(tree: ast.Module, marks: frozenset[str]) -> dict[str, Any]:
+    """What one test file states alone: whether its `pytestmark` or a function reads a marker,
+    its imports by name, the names its module-level values select with, whether it names a larger
+    set, and each function's fixtures, calls and lookups."""
+    scope = _scope(tree)
+    assigned = [node for node in tree.body if isinstance(node, ast.Assign)]
+    targets = [[t.id for t in node.targets if isinstance(t, ast.Name)] for node in assigned]
+    bound = {  # module-level names whose value reaches a declared root
+        name
+        for node, names in zip(assigned, targets, strict=True)
+        if names and _names(node.value) & marks
+        for name in names
+    }
+    pytestmark = [
+        node.value for node, names in zip(assigned, targets, strict=True) if "pytestmark" in names
+    ]
+    functions = []
+    for name, function, owner in _functions(tree):
+        own = [*function.decorator_list, *owner]
+        calls = [node for node in ast.walk(function) if isinstance(node, ast.Call)]
+        lookups = [
+            call.args[0]
+            for call in calls
+            if call.args and ast.unparse(call.func).endswith("getfixturevalue")
+        ]
+        functions.append(
+            {
+                "name": name,
+                "fixture": _fixture(function),
+                "direct": bool(_names(function) & (marks | bound)),
+                "arguments": sorted({arg.arg for arg in function.args.args}),
+                "uses": sorted(_uses(own)),
+                "calls": _callees(scope, calls),
+                "shadow": sorted(_parametrized(own)),
+                "lookups": sorted(
+                    {
+                        looked.value
+                        for looked in lookups
+                        if isinstance(looked, ast.Constant) and isinstance(looked.value, str)
+                    }
+                ),
+                "nonliteral": any(not isinstance(n, ast.Constant) for n in lookups),
+                "passed": [  # each true constant it passes by keyword, as its walk meets them
+                    (ast.unparse(call.func).rpartition(".")[2], keyword.arg, call.lineno)
+                    for call in calls
+                    for keyword in call.keywords
+                    if isinstance(keyword.value, ast.Constant) and keyword.value.value
+                ],
+            }
         )
-        for path in paths
+    return {
+        "marked": any(_names(mark) & (marks | bound) for mark in pytestmark),
+        "uses": sorted(_uses(pytestmark)),
+        "imported": scope[1],
+        "assigned": [
+            (sorted(_selecting(node.value)), names)
+            for node, names in zip(assigned, targets, strict=True)
+            if names
+        ],
+        "larger": any(
+            getattr(node, "id", getattr(node, "attr", None)) in LARGER for node in ast.walk(tree)
+        ),
+        "functions": functions,
     }
 
 
-def readers(
-    root: Path, paths: Iterable[Path], *, trees: dict[str, ast.Module] | None = None
-) -> set[str]:
+def _now(_part: str, data: bytes, compute: Callable[[bytes], Any], _valid: object) -> Any:
+    """A fact computed now, as JSON gives it back: the store of a caller that keeps nothing."""
+    return json.loads(json.dumps(compute(data)))
+
+
+def _fact(keep: Keep, path: str, part: str, data: bytes, state: Callable[[ast.Module], Any]) -> Any:
+    """`state` of the file's syntax tree, kept by its bytes under `part`, which names every input
+    of `state` that is not the file; an unparsed file is refused by its path every time."""
+    return keep(
+        part,
+        data,
+        lambda bytes_: state(ast.parse(bytes_, filename=path)),
+        lambda value: isinstance(value, dict),
+    )
+
+
+def read(root: Path, paths: Iterable[Path], marks: frozenset[str], *, keep: Keep = _now) -> Read:
+    """Each test file read once for every guard, with what it states alone given the markers that
+    reach a declared root (`markers`; none for the set census, which reads no root)."""
+    part, state = "states " + json.dumps(sorted(marks)), partial(_states, marks=marks)
+    found: Read = {}
+    for path in paths:
+        data = path.read_bytes()
+        found[path.relative_to(root).as_posix()] = data, _fact(keep, str(path), part, data, state)
+    return found
+
+
+def _called(relative: str, function: dict[str, Any]) -> set[tuple[str, str]]:
+    return {(module or relative, name) for module, name in function["calls"]}
+
+
+def readers(root: Path, paths: Iterable[Path], *, files: Read | None = None) -> set[str]:
     """The node ids (one per test function) of the tests in `paths` that reach original data:
     directly, through a module-level name, a fixture it requests (pytest resolves fixtures by
     name) or a helper it calls (resolved by its import), followed to a fixpoint."""
-    marks = markers(root)
     nodes: dict[tuple[str, str], tuple[set[str], set[str], set[tuple[str, str]], bool]] = {}
     marked: set[str] = set()
-    for relative, tree in (parsed(root, paths) if trees is None else trees).items():
-        bound = {  # module-level names whose value reaches a declared root
-            target.id
-            for node in tree.body
-            if isinstance(node, ast.Assign) and _names(node.value) & marks
-            for target in node.targets
-            if isinstance(target, ast.Name)
-        }
-        pytestmark = [
-            node.value
-            for node in tree.body
-            if isinstance(node, ast.Assign)
-            and any(isinstance(t, ast.Name) and t.id == "pytestmark" for t in node.targets)
-        ]
-        if any(_names(mark) & (marks | bound) for mark in pytestmark):
+    for relative, (_, stated) in (
+        read(root, paths, markers(root)) if files is None else files
+    ).items():
+        if stated["marked"]:
             marked.add(relative)
-        for name, function, owner in _functions(tree):
-            direct = bool(_names(function) & (marks | bound))
-            requested = {arg.arg for arg in function.args.args}
-            requested |= _uses([*function.decorator_list, *owner, *pytestmark])
-            nodes[(relative, name)] = (
-                requested,
-                {name} if _fixture(function) else set(),
-                _calls(relative, tree, function),
-                direct,
+        for function in stated["functions"]:
+            nodes[(relative, function["name"])] = (
+                {*function["arguments"], *function["uses"], *stated["uses"]},
+                {function["name"]} if function["fixture"] else set(),
+                _called(relative, function),
+                function["direct"],
             )
     reaching = {key for key, (*_, direct) in nodes.items() if direct}
     size = -1
@@ -337,44 +423,31 @@ def _selecting(expr: ast.AST, chosen: frozenset[int] = frozenset()) -> set[str]:
     return found
 
 
-def _imported(tree: ast.Module) -> dict[str, tuple[str, str]]:
-    """Each name a module imports from another by name: its alias -> (module file, name)."""
-    return {
-        alias.asname or alias.name: (_module(node.module), alias.name)
-        for node in tree.body
-        if isinstance(node, ast.ImportFrom) and node.module and not node.level
-        for alias in node.names
-    }
-
-
-def _bound(trees: dict[str, ast.Module]) -> dict[str, set[str]]:
+def _bound(files: Read) -> dict[str, set[str]]:
     """Each module's module-level names bound to a larger set, followed through imports by name,
     to a fixpoint (golden_variants.FACTOR_SCALE is the sufficient set's standard)."""
-    bound: dict[str, set[str]] = {relative: set() for relative in trees}
+    bound: dict[str, set[str]] = {relative: set() for relative in files}
     grew = True
     while grew:  # adds at least one name a pass, so ends within the modules' names
         grew = False
-        for relative, tree in trees.items():
-            have = (
-                LARGER
-                | bound[relative]
-                | {
-                    alias
-                    for alias, key in _imported(tree).items()
-                    if key[1] in bound.get(key[0], ())
-                }
-            )
-            reexported = have - LARGER - bound[relative]  # imported by name: its importers see it
-            if reexported:
-                bound[relative] |= reexported
-                grew = True
-            for node in tree.body:
-                if isinstance(node, ast.Assign) and _selecting(node.value) & have:
-                    for target in node.targets:
-                        if isinstance(target, ast.Name) and target.id not in bound[relative]:
-                            bound[relative].add(target.id)
-                            grew = True
+        for relative, (_, stated) in files.items():
+            before = len(bound[relative])
+            bound[relative] |= {  # imported by name: its importers see it too
+                alias
+                for alias, (module, name) in stated["imported"].items()
+                if name in bound.get(module, ())
+            } - LARGER
+            for selecting, targets in stated["assigned"]:
+                if not (LARGER | bound[relative]).isdisjoint(selecting):
+                    bound[relative].update(targets)
+            grew = grew or len(bound[relative]) > before
     return bound
+
+
+def _build_sites(tree: ast.Module, have: frozenset[str]) -> dict[str, tuple[int | None, list[str]]]:
+    """Each function's `_build_site` that finds a build or a flag, by its node-id suffix."""
+    sites = {name: _build_site(function, have) for name, function, _ in _functions(tree)}
+    return {name: (line, sorted(flags)) for name, (line, flags) in sites.items() if line or flags}
 
 
 def _build_site(function: Function, have: frozenset[str] | set[str]) -> tuple[int | None, set[str]]:
@@ -408,19 +481,12 @@ def _build_site(function: Function, have: frozenset[str] | set[str]) -> tuple[in
     return None, flags
 
 
-def _flag_site(function: Function, flagged: dict[str, set[str]]) -> int | None:
+def _flag_site(function: dict[str, Any], flagged: dict[str, set[str]]) -> int | None:
     """The line of `function`'s first call passing a true constant to a parameter whose true
     value selects a larger set in the called function, named as `function`'s module sees it."""
-    for node in ast.walk(function):
-        if isinstance(node, ast.Call):
-            callee = ast.unparse(node.func).rpartition(".")[2]
-            for keyword in node.keywords:
-                value = keyword.value
-                if keyword.arg in flagged.get(callee, ()) and (
-                    isinstance(value, ast.Constant) and value.value
-                ):
-                    return node.lineno
-    return None
+    return next(
+        (line for callee, name, line in function["passed"] if name in flagged.get(callee, ())), None
+    )
 
 
 def _parametrized(marks: Iterable[ast.expr]) -> set[str]:
@@ -455,7 +521,7 @@ def _parametrized(marks: Iterable[ast.expr]) -> set[str]:
 
 
 def larger(
-    root: Path, paths: Iterable[Path], *, trees: dict[str, ast.Module] | None = None
+    root: Path, paths: Iterable[Path], *, files: Read | None = None, keep: Keep = _now
 ) -> tuple[dict[str, str], dict[str, str]]:
     """Each test in `paths` that builds a set larger than the optimal development set, with the
     site that selects it, and each one that reaches a fixture by a non-literal name, which reads
@@ -464,8 +530,8 @@ def larger(
     module, then each conftest above it, by definition or import; a fixture's requests resolve
     in that test's scope, and a name the test parametrizes is never the fixture. A helper is
     followed by its import; its parameters are its caller's arguments, never a request."""
-    trees = parsed(root, paths) if trees is None else trees
-    bound = _bound(trees)
+    files = read(root, paths, frozenset()) if files is None else files
+    bound = _bound(files)
     nodes: dict[
         tuple[str, str],
         tuple[set[str], bool, set[tuple[str, str]], str | None, bool, set[str]],
@@ -474,57 +540,41 @@ def larger(
     lookups: dict[tuple[str, str], set[str]] = {}
     flags: dict[tuple[str, str], set[str]] = {}
     sites: dict[tuple[str, str], int | None] = {}
-    for relative, tree in trees.items():
-        have = (
-            LARGER
-            | bound[relative]
-            | {alias for alias, key in _imported(tree).items() if key[1] in bound.get(key[0], ())}
-        )
-        for name, function, _ in _functions(tree):
-            sites[(relative, name)], found = _build_site(function, have)
+    for relative, (data, stated) in files.items():
+        have = LARGER | bound[relative]
+        if not (stated["larger"] or bound[relative]):
+            continue  # it names no larger set, so none of its calls selects one
+        part, state = "sites " + json.dumps(sorted(have)), partial(_build_sites, have=have)
+        for name, (line, found) in _fact(keep, relative, part, data, state).items():
+            sites[(relative, name)] = line
             if found:
-                flags[(relative, name)] = found
-    for relative, tree in trees.items():
-        seen_as = {name: (relative, name) for name, *_ in _functions(tree) if "::" not in name}
-        seen_as |= _imported(tree)
+                flags[(relative, name)] = set(found)
+    for relative, (_, stated) in files.items():
+        functions = stated["functions"]
+        imported = {alias: tuple(key) for alias, key in stated["imported"].items()}
+        seen_as = {f["name"]: (relative, f["name"]) for f in functions if "::" not in f["name"]}
+        seen_as |= imported
         flagged = {alias: flags[key] for alias, key in seen_as.items() if key in flags}
-        for name, function, owner in _functions(tree):
-            marks = [*function.decorator_list, *owner]
-            fixture, test = _fixture(function), name.rpartition("::")[2].startswith("test")
-            shadow = _parametrized(marks)
-            requested = {arg.arg for arg in function.args.args} if fixture or test else set()
-            line = sites[(relative, name)] or _flag_site(function, flagged)
-            looked_up = {
-                call.args[0].value
-                for call in ast.walk(function)
-                if isinstance(call, ast.Call)
-                and ast.unparse(call.func).endswith("getfixturevalue")
-                and call.args
-                and isinstance(call.args[0], ast.Constant)
-                and isinstance(call.args[0].value, str)
-            }
-            lookups[(relative, name)] = looked_up
+        for function in functions:
+            name, fixture = function["name"], function["fixture"]
+            test = name.rpartition("::")[2].startswith("test")
+            requested = function["arguments"] if fixture or test else ()
+            line = sites.get((relative, name)) or _flag_site(function, flagged)
+            shadow = set(function["shadow"])
+            lookups[(relative, name)] = set(function["lookups"])
             nodes[(relative, name)] = (
-                (requested | _uses(marks) | looked_up) - shadow,
+                {*requested, *function["uses"], *function["lookups"]} - shadow,
                 fixture,
-                _calls(relative, tree, function),
+                _called(relative, function),
                 None if line is None else f"{relative}:{line}",
-                any(
-                    isinstance(call, ast.Call)
-                    and ast.unparse(call.func).endswith("getfixturevalue")
-                    and bool(call.args)
-                    and not isinstance(call.args[0], ast.Constant)
-                    for call in ast.walk(function)
-                ),
+                function["nonliteral"],
                 shadow,
             )
-        exported[relative] = {
-            name: (relative, name) for name, function, _ in _functions(tree) if _fixture(function)
-        }
-    for relative, tree in trees.items():  # a fixture imported by name is visible there too
-        for alias, key in _imported(tree).items():
-            if key in nodes and nodes[key][1]:
-                exported[relative].setdefault(alias, key)
+        exported[relative] = {f["name"]: (relative, f["name"]) for f in functions if f["fixture"]}
+    for relative, (_, stated) in files.items():  # a fixture imported by name is visible there too
+        for alias, (module, name) in stated["imported"].items():
+            if (module, name) in nodes and nodes[(module, name)][1]:
+                exported[relative].setdefault(alias, (module, name))
 
     def resolve(relative: str, name: str) -> tuple[str, str] | None:
         parts = relative.split("/")[:-1]
@@ -589,7 +639,7 @@ __all__ = [
     "large",
     "larger",
     "markers",
-    "parsed",
+    "read",
     "readers",
     "uncontracted",
     "unentered",
