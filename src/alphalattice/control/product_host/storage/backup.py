@@ -27,7 +27,7 @@ import json
 import shutil
 import sqlite3
 import tempfile
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 from contextlib import ExitStack, closing, nullcontext
 from datetime import UTC, datetime
 from itertools import chain, pairwise
@@ -642,10 +642,21 @@ class WorkspaceBackups:
         market_store_format = None
         carried: dict[str, tuple[str, int]] = {}
 
-        def place(target: Path, key: object, write: Callable[[], None]) -> None:
-            """Read each carried file as soon as it is staged, so a stop waits for one."""
+        def ask() -> None:
+            """Before each file is staged or read, so a stop waits for one."""
             if stop():
                 raise _Stopped
+
+        def between(files: Iterable[Path]) -> Iterator[Path]:
+            """Ask before each file, which a loop over staged ones stages as it is taken."""
+            ask()
+            for path in files:
+                yield path
+                ask()
+
+        def place(target: Path, key: object, write: Callable[[], None]) -> None:
+            """Read each carried file as soon as it is staged."""
+            ask()
             name = target.relative_to(staging).as_posix()
             found = stored.get((name, key))
             if found is None or not self.objects.path(found[0]).is_file():
@@ -685,8 +696,7 @@ class WorkspaceBackups:
                                         database, reader
                                     )
                     for table in tables:
-                        if stop():
-                            raise _Stopped
+                        ask()
                         if table not in present:
                             absent.append(f"{store}/{table}")
                             continue
@@ -708,8 +718,7 @@ class WorkspaceBackups:
                                 _export_table(rows, exported)
                                 digest, size = read_file(exported, True)
                             else:
-                                if stop():
-                                    raise _Stopped
+                                ask()
                                 assert read_part is not None and column is not None
                                 digest, size = read_part(exported, _encode_month(rows, column))
                                 monthly_tables[table_path] = arrow.num_rows
@@ -726,36 +735,27 @@ class WorkspaceBackups:
             # The lanes the machine holds for the workspace go as a copy carries them: a restore
             # writes them back there, and the Host that opens it moves them onto its log.
             history.carry_arrays(self.workspace, staging, place=place)
-            indexes = staging / arrays.CARRIED  # the arrays' own files are stored by now
-            for path in indexes.iterdir() if indexes.is_dir() else ():
-                if stop():
-                    raise _Stopped
-                carried[(arrays.CARRIED / path.name).as_posix()] = read_file(path, True)
             list_carried()
             # Carry the results and Evidence the machine alone keeps.
             history.carry_results(self.workspace, staging, place=place)
             list_carried()
-            for path in chain(
-                history.carry_knowledge_snapshots(self.workspace, staging),
-                carry_originals(self.workspace, staging),
-            ):
-                if stop():
-                    raise _Stopped
+            ask()
+            snapshots = history.carry_knowledge_snapshots(self.workspace, staging)
+            for path in chain(snapshots, carry_originals(self.workspace, staging, ask=ask)):
                 digest, size = read_file(path, True)
                 relative = path.relative_to(staging).as_posix()
                 entries.append(BackupEntry(kind="FILE", path=relative, digest=digest, size=size))
-            for path in carry_risk_covariance(
-                self.workspace / "research-experiments", staging / "research-experiments"
+            for path in between(
+                carry_risk_covariance(
+                    self.workspace / "research-experiments", staging / "research-experiments"
+                )
             ):
-                if stop():
-                    raise _Stopped
                 digest, size = read_file(path, True)
                 relative = path.relative_to(staging).as_posix()
                 entries.append(BackupEntry(kind="FILE", path=relative, digest=digest, size=size))
         decisions = self.workspace / DECISIONS_DATABASE
         if decisions.exists():
-            if stop():
-                raise _Stopped
+            ask()
             # In rollback journal mode, the SQLite read transaction keeps the main file
             # stable through hashing and copying. A pending writer cannot commit over it.
             try:
@@ -777,15 +777,12 @@ class WorkspaceBackups:
                 )
             )
         for relative in COPIED:
-            if stop():
-                raise _Stopped
+            ask()
             source = self.workspace / relative
             if not source.exists():
                 absent.append(relative)
                 continue
-            for path in _files(source):
-                if stop():
-                    raise _Stopped
+            for path in between(_files(source)):
                 digest, size = read_file(path, False)
                 entries.append(
                     BackupEntry(
@@ -800,10 +797,7 @@ class WorkspaceBackups:
             if not source.exists():
                 absent.append(relative)
                 continue
-            for entry in self._listed(source):
-                if stop():
-                    raise _Stopped
-                entries.append(entry)
+            entries.extend(self._listed(source, between))
         return entries, absent, monthly_tables, market_store_format
 
     def _writable_root(self) -> None:
@@ -822,20 +816,25 @@ class WorkspaceBackups:
         except OSError as error:
             raise WorkspaceBackupError("workspace_backup.root_unwritable") from error
 
-    def _listed(self, source: Path) -> Iterator[BackupEntry]:
-        """A listed directory's entries by digest: a content-addressed child by its name."""
+    def _listed(
+        self, source: Path, between: Callable[[Iterable[Path]], Iterator[Path]]
+    ) -> Iterator[BackupEntry]:
+        """A listed directory's entries by digest: a content-addressed child by its name. Its
+        files are taken through `between`, which asks for a stop before each."""
         for child in sorted(source.iterdir()):
-            size = sum(path.stat().st_size for path in _files(child))
-            relative = child.relative_to(self.workspace).as_posix()
-            name_digest = blake3_from_filename(child.name)
-            if child.is_dir() and name_digest is not None:
-                yield BackupEntry(kind="LISTED", path=relative, digest=name_digest, size=size)
-                continue
-            digest = integrity_blake3()
-            for path in _files(child):
-                digest.update(path.relative_to(child).as_posix().encode("utf-8") + b"\0")
-                digest.update(_digest_file(path).encode("ascii"))
-            yield BackupEntry(kind="LISTED", path=relative, digest=tagged_blake3(digest), size=size)
+            named = blake3_from_filename(child.name) if child.is_dir() else None
+            size, digest = 0, integrity_blake3()
+            for path in between(_files(child)):
+                size += path.stat().st_size
+                if named is None:
+                    digest.update(path.relative_to(child).as_posix().encode("utf-8") + b"\0")
+                    digest.update(_digest_file(path).encode("ascii"))
+            yield BackupEntry(
+                kind="LISTED",
+                path=child.relative_to(self.workspace).as_posix(),
+                digest=named or tagged_blake3(digest),
+                size=size,
+            )
 
     def generations(self) -> tuple[BackupGeneration, ...]:
         """This workspace directory's kept generations, the newest first.

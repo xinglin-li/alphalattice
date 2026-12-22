@@ -36,6 +36,7 @@ import threading
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from contextlib import ExitStack, contextmanager, nullcontext
 from datetime import UTC, datetime, timedelta
+from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final
 from urllib.parse import urlsplit
@@ -1064,15 +1065,21 @@ def _carry(
                     "an Alpha part relation cannot be carried", code="data_layer.part_invalid"
                 )
             keys.add((row[0], row[1]))
-        make_body_directory(target.parent)
         payload = json.dumps([list(row[:3]) for row in rows], separators=(",", ":")).encode()
-        staged = target.with_name(f".{target.name}.{os.getpid()}.tmp")
-        publish_body(staged, target, sealed=seal_bytes(staged, payload))
-    _carry_kept_files(read, workspace_id, copy / arrays.CARRIED)
+        place(target, payload, partial(_write_index, target, payload))
+    _carry_kept_files(read, workspace_id, copy / arrays.CARRIED, place)
     return count
 
 
-def _carry_kept_files(read: Callable[..., Any], workspace_id: str, carried: Path) -> None:
+def _write_index(target: Path, payload: bytes) -> None:
+    make_body_directory(target.parent)
+    staged = target.with_name(f".{target.name}.{os.getpid()}.tmp")
+    publish_body(staged, target, sealed=seal_bytes(staged, payload))
+
+
+def _carry_kept_files(
+    read: Callable[..., Any], workspace_id: str, carried: Path, place: PlaceCarried
+) -> None:
     """The workspace's kept files' index into its copy's carried arrays, whose bodies `arrays.carry`
     wrote beside it, in the order of their newest writes; the copy's Host names them under its own
     id at admission."""
@@ -1082,10 +1089,8 @@ def _carry_kept_files(read: Callable[..., Any], workspace_id: str, carried: Path
     target = carried / kept_files.CARRIED
     if not files and not target.exists():
         return
-    make_body_directory(carried)
-    staged = target.with_name(f".{target.name}.{os.getpid()}.tmp")
     payload = json.dumps([[n, d] for n, d in files.items()], separators=(",", ":")).encode()
-    publish_body(staged, target, sealed=seal_bytes(staged, payload))
+    place(target, payload, partial(_write_index, target, payload))
 
 
 def _import_kept_files(log: HostLog, folder: Path, workspace: str) -> None:

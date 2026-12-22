@@ -1325,7 +1325,7 @@
         "alpha_research.publication.AlphaCurrentArtifactStore"
       ],
       "writers": [
-        "data_layer.history_runtime:_carry"
+        "data_layer.history_runtime:_write_index"
       ],
       "readers": [
         "alpha_research.candidates.committer",
@@ -1457,7 +1457,7 @@
         "feature_engine.PanelClosurePublisher"
       ],
       "writers": [
-        "data_layer.history_runtime:_carry_kept_files",
+        "data_layer.history_runtime:_write_index",
         "feature_engine.panels.closure:PanelClosurePublisher"
       ],
       "readers": [
