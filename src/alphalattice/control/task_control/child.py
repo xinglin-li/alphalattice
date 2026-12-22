@@ -124,6 +124,9 @@ RETIRING_WAIT_SECONDS = 60.0
 before it refuses by name."""
 RETIRING_RETRY_SECONDS = 1.0
 """How long after a failed stop of a retiring worker its waiter begins another."""
+SETTLE_SECONDS = 1.0
+"""The least a Task waits for the workers it has just signalled, when its stop's deadline had
+passed before the wait began, so it does not leave them ending behind it."""
 
 WEDGED_SECONDS = 120.0
 """How long the worker owing a call may use no CPU at all before it is taken as wedged: a process
@@ -1061,7 +1064,8 @@ def _await_retiring(
     the next start tries again.
 
     With `own`, wait so for the workers that Task is stopping. A stop accepted before or during
-    the wait then bounds it by that stop's own deadline, as it bounds the Task's other teardown.
+    the wait then bounds it by that stop's own deadline, as it bounds the Task's other teardown,
+    and one whose deadline has passed by `SETTLE_SECONDS`.
     """
     held = _RETIRING if own is None else own.retiring
     by = time.monotonic() + RETIRING_WAIT_SECONDS
@@ -1086,7 +1090,8 @@ def _await_retiring(
                     _check_cancelled(None)
                     checkpoint()
                 elif not settling and (stop_requested() or stop_reason() is not None):
-                    settling, by = True, min(by, _new_close_deadline())
+                    settled = time.monotonic() + SETTLE_SECONDS
+                    settling, by = True, min(by, max(settled, _new_close_deadline()))
                 if now >= by:
                     raise child_process.TreeNotStopped(
                         SPARE_REMAINS if own is None else _remaining(held[p] for p in waiting)

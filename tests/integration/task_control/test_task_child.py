@@ -1783,7 +1783,8 @@ def _check_own_late_workers(monkeypatch, caplog, case: str) -> None:
     stop's allowance is stopped again and logged once, and delays the Task without failing it or
     taking another's time. One past the bound, or past the deadline of the Task's or the Host's
     stop, is refused by its process, stays the Task's, and the next stop ends it."""
-    fails = {"one-late": (1, 0, 0), "all-late": (1, 1, 1), "healthy": (0, 0, 0)}
+    fails = {"one-late": (1, 0, 0), "all-late": (1, 1, 1)}
+    fails |= dict.fromkeys(("healthy", "past-cancel"), (0, 0, 0))
     ends, stops, joined, launched = threading.Event(), [], [], []
 
     class Pool:
@@ -1845,6 +1846,10 @@ def _check_own_late_workers(monkeypatch, caplog, case: str) -> None:
         owned = child._TASK_WORKERS[lease]
         owned.pools.update(enumerate(pools, 1))
         threading.Timer(0.3, act).start()
+        if case == "past-cancel":  # its stage saw the cancel only after the cancel's deadline
+            cancel_execution(execution)
+            passed = lambda _: time.monotonic() > (child.stop_deadline() or 0.0)
+            wait_until(passed, timeout=10, what="the cancel's deadline")
         began = time.monotonic()
         try:
             if case in {"never", "cancel", "host-stop"}:
@@ -2020,6 +2025,7 @@ def _check_bounded_host_calls(case: str) -> None:
         "own-cancel-then-exits",
         "own-host-stop",
         "own-host-stop-then-exits",
+        "own-past-cancel",
         "own-healthy",
     ],
 )
