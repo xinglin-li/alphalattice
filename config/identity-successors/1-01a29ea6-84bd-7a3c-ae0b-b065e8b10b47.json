@@ -1,0 +1,20 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "research_experiment.alpha.model-development.implementation",
+   "predecessor": "blake3:bb646d0c91cc5a9eb613e0be07067d54b3cefe05da99323a6464e97c2cebe7e6",
+   "successor": "blake3:89b92e79b15ae7b3d17e1faed303c5bf4f924f8feb5178d1d38136f6da53baa2",
+   "change": "A panel's seal depends only on its rows, never on how they were read",
+   "reason": "The Alpha development rules read a panel body through its stored seal digest; no computed value changes, as the offline development replay reads equal"
+  },
+  {
+   "role": "research_experiment.alpha.model-development.lifecycle.implementation",
+   "predecessor": "blake3:bb646d0c91cc5a9eb613e0be07067d54b3cefe05da99323a6464e97c2cebe7e6",
+   "successor": "blake3:89b92e79b15ae7b3d17e1faed303c5bf4f924f8feb5178d1d38136f6da53baa2",
+   "change": "A panel's seal depends only on its rows, never on how they were read",
+   "reason": "The Alpha development rules read a panel body through its stored seal digest; no computed value changes, as the offline development replay reads equal"
+  }
+ ]
+}

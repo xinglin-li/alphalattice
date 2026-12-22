@@ -5,7 +5,7 @@ from __future__ import annotations
 import io
 import json
 import weakref
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from contextlib import nullcontext
 from dataclasses import dataclass, field, replace
 from datetime import date
@@ -92,6 +92,9 @@ _HASH_BATCH_ROWS = 4096
 _SEAL_READ_ROWS = 16 * _HASH_BATCH_ROWS
 """Rows a seal reads at once: it cuts them into canonical batches itself, so the read size never
 moves a digest, and each fixed-width column's nulls are zeroed once per read, not per batch."""
+_SEAL_PAD = 64
+"""The alignment an Arrow stream pads a value buffer to: a variable-width column's batch carries
+up to this many bytes of the values that follow it, as written from one chunk of the rows."""
 _SEAL_SINK_BYTES = 1 << 22
 """Bytes the encoded stream gathers in C before one hash update, so the hash takes few large,
 threaded updates instead of one call per buffer."""
@@ -275,8 +278,41 @@ def _array_seal(rows: pa.Table) -> tuple[str, int]:
     return digest, size
 
 
-def _stream_seal(schema: pa.Schema, batches: Iterable[pa.RecordBatch]) -> tuple[str, int, int]:
-    """Apply the admission encoding to an ordered, bounded Arrow stream."""
+def _array_seal_as(
+    rows: pa.Table, stored: str, canonical: tuple[str, int] | None = None
+) -> tuple[str, int]:
+    """The seal of `rows` that a stored digest names: the canonical one, or, where that differs,
+    the seal the same rows took before a feed's cut stopped moving it (`_feed_cut_seal`) in a
+    layout an earlier writer fed: this table's own, one chunk, or a batch of its own buffers at
+    every canonical batch (`_own_cuts`), when that is `stored`. Any other mismatch stays the
+    canonical seal, so each reader refuses it with its own code. `canonical` is that seal when
+    already taken."""
+    canonical = _array_seal(rows) if canonical is None else canonical
+    if canonical[0] == stored:
+        return canonical
+    digest, size, _ = _feed_cut_seal(rows.schema, rows.to_batches(max_chunksize=_SEAL_READ_ROWS))
+    if digest != stored:
+        whole = rows.combine_chunks().to_batches(max_chunksize=_SEAL_READ_ROWS)
+        digest, size, _ = _feed_cut_seal(rows.schema, whole)
+    for cut in (_HASH_BATCH_ROWS, _SEAL_READ_ROWS):
+        if digest != stored:
+            own = _own_cuts(rows.to_batches(max_chunksize=_SEAL_READ_ROWS), cut)
+            digest, size, _ = _feed_cut_seal(rows.schema, own)
+    return (digest, size) if digest == stored else canonical
+
+
+def _stream_seal(
+    schema: pa.Schema,
+    batches: Iterable[pa.RecordBatch],
+    *,
+    follow: bool = True,
+    carry: bool = False,
+) -> tuple[str, int, int]:
+    """Apply the admission encoding to an ordered, bounded Arrow stream; without `follow`, the
+    encoding before it, which only `_feed_cut_seal` asks for. With `carry`, each batch's
+    following bytes are read from every row after it, as an earlier writer that sealed one
+    buffer wrote them: the rows are carried until those bytes arrive, which only the
+    compatibility read of such a digest asks for (`_verify_panel_seal`)."""
     import pyarrow as pa  # lazy: only Panel admission or read needs Arrow
 
     sink = _DigestSink(threaded=True)
@@ -292,13 +328,63 @@ def _stream_seal(schema: pa.Schema, batches: Iterable[pa.RecordBatch]) -> tuple[
             count += table.num_rows
             if tail is not None:
                 table = pa.concat_tables([tail, table])
-            while table.num_rows >= _HASH_BATCH_ROWS:
-                _write_seal_batch(writer, table.slice(0, _HASH_BATCH_ROWS))
+            # A full batch is written once the next canonical batch's rows have arrived: what
+            # follows it is read from those rows alone, so at most two batches are carried.
+            while table.num_rows >= (_HASH_BATCH_ROWS << follow) and (
+                not carry or _owed_arrived(table)
+            ):
+                following = table.slice(_HASH_BATCH_ROWS, None if carry else _HASH_BATCH_ROWS)
+                _write_seal_batch(writer, table.slice(0, _HASH_BATCH_ROWS), following, follow)
                 table = table.slice(_HASH_BATCH_ROWS)
-            tail = table.combine_chunks() if table.num_rows else None
-        if tail is not None:
-            _write_seal_batch(writer, tail)
+            # The carried rows stay the slices they are; the encoding before kept its own copy.
+            tail = (table if follow else table.combine_chunks()) if table.num_rows else None
+        while tail is not None:  # the rows ended: what follows each batch is what is left
+            following = tail.slice(_HASH_BATCH_ROWS, None if carry else _HASH_BATCH_ROWS)
+            _write_seal_batch(writer, tail.slice(0, _HASH_BATCH_ROWS), following, follow)
+            rest = tail.slice(_HASH_BATCH_ROWS)
+            tail = rest if rest.num_rows else None
     return tagged_blake3(sink.digest), sink.size, count
+
+
+def _owed_arrived(table: pa.Table) -> bool:
+    """Whether the rows after the first canonical batch hold every following byte its null-free
+    variable-width columns owe (`_owed`)."""
+    head, rest = table.slice(0, _HASH_BATCH_ROWS), table.slice(_HASH_BATCH_ROWS)
+    for index, column in enumerate(head.columns):
+        if _elementwise(column.type) or column.null_count or not (owed := _owed(column)):
+            continue
+        if len(_following_bytes(rest.column(index), owed)) < owed:
+            return False
+    return True
+
+
+def _feed_cut_seal(schema: pa.Schema, batches: Iterable[pa.RecordBatch]) -> tuple[str, int, int]:
+    """The seal as it was written before this build: a null-free text batch cut by its feed wrote
+    no following values. Only the compatibility reads use it, for a digest stored then; no write
+    does. It stays while such digests can exist."""
+    return _stream_seal(schema, batches, follow=False)
+
+
+def _own_cuts(
+    batches: Iterable[pa.RecordBatch], size: int = _HASH_BATCH_ROWS
+) -> Iterator[pa.RecordBatch]:
+    """The same rows cut every `size` rows into batches that hold their own buffers, as an
+    earlier writer fed from reads of that size wrote them; each row is copied once, a cut at a
+    time, so the stream stays bounded."""
+    import numpy as np  # lazy: the row order a copy takes
+    import pyarrow as pa  # lazy: only Panel admission or read needs Arrow
+
+    held = None
+    for batch in batches:
+        table = pa.Table.from_batches([batch])
+        table = table if held is None else pa.concat_tables([held, table])
+        while table.num_rows >= size:
+            cut = table.slice(0, size)
+            yield cut.take(pa.array(np.arange(cut.num_rows))).combine_chunks().to_batches()[0]
+            table = table.slice(size)
+        held = table if table.num_rows else None
+    if held is not None:
+        yield held.take(pa.array(np.arange(held.num_rows))).combine_chunks().to_batches()[0]
 
 
 def _masked_take(column: pa.Array) -> pa.Array:
@@ -368,23 +454,96 @@ def _zeroed_under_nulls(column: pa.Array) -> pa.Array:
     )
 
 
-def _write_seal_batch(writer: Any, rows: pa.Table) -> None:
-    """Write one canonical batch, its variable-width columns' bytes under nulls zeroed here and
-    its fixed-width columns' already (`_zero_fixed_width_nulls`)."""
+def _write_seal_batch(writer: Any, rows: pa.Table, following: pa.Table, follow: bool) -> None:
+    """Write one canonical batch as its rows write from one chunk: its variable-width columns'
+    bytes under nulls zeroed here, its fixed-width columns' already (`_zero_fixed_width_nulls`),
+    and each null-free variable-width column followed by the values of the rows after it, up to
+    the stream's padding (`_followed_values`); without `follow`, as a feed cut it before."""
     import pyarrow as pa  # lazy: only Panel admission or read needs Arrow
 
     batch = rows.combine_chunks()
-    if any(column.null_count and not _elementwise(column.type) for column in batch.columns):
-        batch = pa.Table.from_arrays(
-            [
-                _masked_take(column.chunk(0))
-                if column.null_count and not _elementwise(column.type)
-                else column
-                for column in batch.columns
-            ],
-            schema=batch.schema,
-        )
+    arrays = [column.chunk(0) for column in batch.columns]
+    written = [
+        array
+        if _elementwise(array.type) or not (array.null_count or follow)
+        else _masked_take(array)
+        if array.null_count
+        else _followed_values(array, following.column(index))
+        for index, array in enumerate(arrays)
+    ]
+    if any(new is not old for new, old in zip(written, arrays, strict=True)):
+        batch = pa.Table.from_arrays(written, schema=batch.schema)
     writer.write_table(batch)
+
+
+def _value_bytes(column: pa.Array) -> tuple[int, int]:
+    """Where a variable-width column's values sit in its data buffer: first and end byte."""
+    offsets = _offsets(column)
+    return int(offsets[0].as_py()), int(offsets[len(offsets) - 1].as_py())
+
+
+def _offsets(column: pa.Array) -> pa.Array:
+    """A variable-width column's value offsets, one more than its rows, as an Arrow array."""
+    import pyarrow as pa  # lazy: only Panel admission or read needs Arrow
+
+    kind = pa.int64() if pa.types.is_large_string(column.type) else pa.int32()
+    return pa.Array.from_buffers(
+        kind, len(column) + 1, [None, column.buffers()[1]], offset=column.offset
+    )
+
+
+def _owed(column: pa.ChunkedArray | pa.Array) -> int:
+    """Bytes of the following values a null-free variable-width batch carries written from one
+    chunk: an Arrow stream writes a view's values on to the next padding boundary."""
+    chunks = column.chunks if hasattr(column, "chunks") else [column]
+    spans = [_value_bytes(chunk) for chunk in chunks]
+    return -sum(end - first for first, end in spans) % _SEAL_PAD
+
+
+def _following_bytes(column: pa.ChunkedArray, limit: int) -> bytes:
+    """The first `limit` value bytes of the rows in `column`, in order across its chunks, each
+    null row's span read as empty, as `_write_seal_batch` writes it. Only the leading rows read
+    are masked, in a slice that doubles until it holds the bytes owed; nothing when none are."""
+
+    def leading(chunk: pa.Array, rows: int) -> tuple[pa.Array, int, int]:
+        head = chunk.slice(0, rows)
+        head = _masked_take(head) if head.null_count else head
+        return (head, *_value_bytes(head))
+
+    found = b""
+    for chunk in column.chunks if limit > 0 else ():
+        rows = max(1, limit - len(found))
+        head, first, end = leading(chunk, rows)
+        while end - first < limit - len(found) and rows < len(chunk):
+            rows += rows  # the slice doubles until it holds the bytes owed or the whole chunk
+            head, first, end = leading(chunk, rows)
+        if end > first:
+            found += head.buffers()[2][first : min(end, first + limit - len(found))].to_pybytes()
+        if len(found) >= limit:
+            break
+    return found
+
+
+def _followed_values(column: pa.Array, following: pa.ChunkedArray) -> pa.Array:
+    """A null-free variable-width batch whose written values end as one chunk of the rows ends
+    them: its own values, then the following rows' first bytes up to the padding boundary (none
+    after the last row). A view that already writes those same bytes is kept as it is."""
+    import pyarrow as pa  # lazy: only Panel admission or read needs Arrow
+    import pyarrow.compute as pc  # lazy: rebase the batch's offsets when its values are copied
+
+    first, end = _value_bytes(column)
+    data = column.buffers()[2]
+    owed = _following_bytes(following, _owed(column))
+    size = 0 if data is None else data.size
+    written = min(end + _owed(column), size) - end  # what the stream writes past the values now
+    if written == len(owed) and (not owed or data[end : end + written].to_pybytes() == owed):
+        return column
+    offsets = _offsets(column)
+    rebased = pc.subtract(offsets, pa.scalar(first, offsets.type))
+    values = (b"" if data is None else data[first:end].to_pybytes()) + owed
+    return pa.Array.from_buffers(
+        column.type, len(column), [None, rebased.buffers()[1], pa.py_buffer(values)]
+    )
 
 
 def _column(name: str) -> str:
@@ -603,7 +762,7 @@ def _kept_panel_body_bytes(port: _PanelPort, artifact_id: str, rows: pa.Table, d
     query, parameters, schema = panel_part_projection(artifact_id, rows.schema)
     kept = port.lake.sql(query, params=parameters).to_arrow_table()
     kept = kept.rename_columns(schema.names).cast(schema)
-    kept_digest, kept_bytes = _array_seal(kept)
+    kept_digest, kept_bytes = _array_seal_as(kept, digest)
     receipt = "materialization_receipt_hash"
     if (
         kept_digest != digest
@@ -670,8 +829,11 @@ def publish_panel_part(
     if not is_blake3(content_hash) or rows.num_rows == 0:
         raise DataError("Invalid sealed Panel part", code="data_layer.panel_part_invalid")
     schema = rows.schema.serialize().to_pybytes()
-    digest, body_bytes = _array_seal(rows)
-    if carried_digest is not None and carried_digest != digest:
+    digest, body_bytes = _array_seal(rows)  # every admission records the canonical seal
+    if (
+        carried_digest is not None
+        and carried_digest != _array_seal_as(rows, carried_digest, (digest, body_bytes))[0]
+    ):
         raise DataError(
             f"Panel part commitment conflict: {content_hash}",
             code="data_layer.panel_commitment_conflict",
@@ -687,7 +849,8 @@ def publish_panel_part(
         if held is not None:
             artifact_id, sealed_schema, sealed_digest, sealed_rows, storage_form = held
             if (sealed_schema, sealed_rows, storage_form) != (schema, rows.num_rows, "arrow") or (
-                carried_digest is not None and sealed_digest != digest
+                carried_digest is not None
+                and sealed_digest != _array_seal_as(rows, sealed_digest, (digest, body_bytes))[0]
             ):
                 raise DataError(
                     f"Panel part commitment conflict: {content_hash}",
@@ -1078,6 +1241,7 @@ def _verify_panel_seal(
 ) -> _PanelFiles | None:
     files = _panel_files(reader, artifact_id, row_count) if inventory is None else inventory()
     query, parameters, _ = panel_part_projection(artifact_id, schema)
+
     with (
         span("verify", "panel_body_seal"),
         reader.sql(query, params=parameters).to_arrow_reader(_SEAL_READ_ROWS) as rows,
@@ -1085,10 +1249,38 @@ def _verify_panel_seal(
         actual, _, count = _stream_seal(
             schema, (batch.rename_columns(schema.names).cast(schema) for batch in rows)
         )
+    if actual != digest and count == row_count:  # a digest stored before the canonical seal
+        actual, _, count = _earlier_seal(reader, query, parameters, schema, None)
+    if actual != digest and count == row_count:  # or written from canonical-size reads
+        actual, _, count = _earlier_seal(reader, query, parameters, schema, _own_cuts)
+    if actual != digest and count == row_count:  # or sealed from one buffer
+        actual, _, count = _earlier_seal(reader, query, parameters, schema, None, carry=True)
     if (actual, count) != (digest, row_count):
         raise _body_conflict(artifact_id)
     require_panel_files(artifact_id, files)
     return files
+
+
+def _earlier_seal(
+    reader: Any,
+    query: str,
+    parameters: Any,
+    schema: pa.Schema,
+    recut: Callable[[Iterator[pa.RecordBatch]], Iterable[pa.RecordBatch]] | None,
+    *,
+    carry: bool = False,
+) -> tuple[str, int, int]:
+    """One more read of a stored body, sealed as before a feed's cut stopped moving the seal,
+    cut where the reader cuts its reads or, with `recut`, where an earlier writer cut them;
+    with `carry`, as an earlier writer sealed it from one buffer (`_stream_seal`)."""
+    with (
+        span("verify", "panel_body_seal"),
+        reader.sql(query, params=parameters).to_arrow_reader(_SEAL_READ_ROWS) as rows,
+    ):
+        read = (batch.rename_columns(schema.names).cast(schema) for batch in rows)
+        if carry:
+            return _stream_seal(schema, read, carry=True)
+        return _feed_cut_seal(schema, read if recut is None else recut(read))
 
 
 def read_panel_part(

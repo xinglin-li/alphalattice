@@ -56,7 +56,7 @@ from alphalattice.foundation.data_layer.panel_catalog import (
     RETENTION_KIND,
     PanelFileSeal,
     PanelStorageBinding,
-    _array_seal,
+    _array_seal_as,
     _DigestSink,
     admit_panel_files,
     panel_part_projection,
@@ -310,11 +310,13 @@ def _require_chunk_identity(metadata: Mapping[bytes, bytes], content_hash: str) 
         raise ValueError("feature panel chunk hash does not match requested URI")
 
 
-def replayed_panel_body(rows: pa.Table, *, storage: Mapping[str, object] | None) -> tuple[str, int]:
-    """Measure a rebuilt part on the encoding named by its original seal."""
+def replayed_panel_body(
+    rows: pa.Table, *, storage: Mapping[str, object] | None, stored: str
+) -> tuple[str, int]:
+    """Measure a rebuilt part on the encoding named by its original seal, `stored`."""
     if storage is not None:
         PanelStorageBinding.from_payload(storage)
-        return _array_seal(rows)
+        return _array_seal_as(rows, stored)
     sink = _DigestSink()
     with pa.PythonFile(sink, mode="w") as output:
         pq.write_table(rows, output, compression="zstd")
@@ -1603,7 +1605,8 @@ class PanelArtifactResolver(ArtifactResolver):
             old_rows = table.replace_schema_metadata(sealed_metadata)
             if (
                 not old.schema.equals(old_rows.schema, check_metadata=True)
-                or replayed_panel_body(old_rows, storage=None)[0] != old.raw_digest
+                or replayed_panel_body(old_rows, storage=None, stored=old.raw_digest)[0]
+                != old.raw_digest
             ):
                 raise ValueError(f"feature_panel.chunk_commitment_conflict: {content_hash}")
             return PublishedPanelChunk(

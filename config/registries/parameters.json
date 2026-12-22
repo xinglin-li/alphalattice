@@ -13877,6 +13877,11 @@
 "count": 1,
 "description": "Pause at most 0.2 s, plus the owner's jitter of at most 0.05 s, between checks of a wait a person or a Task start sits behind."
 },
+"src/alphalattice/foundation/data_layer/panel_catalog.py::_SEAL_PAD::64": {
+"class": "LIMIT",
+"count": 1,
+"description": "An Arrow stream pads a value buffer to 64 bytes, so a text batch written from one chunk carries up to 63 following bytes."
+},
 "src/alphalattice/foundation/data_layer/panel_catalog.py::_SEAL_READ_ROWS::16": {
 "class": "EXECUTION",
 "count": 1,

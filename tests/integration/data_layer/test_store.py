@@ -1653,6 +1653,101 @@ def _a_later_member_changed_in_place_is_never_carried(root: Path) -> None:
         assert verified_facts.files_fact(observed(), "a-proof") == "sealed"
 
 
+@pytest.mark.parametrize(
+    ("empty", "earlier"),
+    [
+        pytest.param(
+            (61_440, 69_632),
+            "blake3:93015e907675b4c9654b9a18aff29bb41bd32ab4d050400bb0bad1f74c99a794",
+            id="across-the-readers-cut",
+        ),
+        pytest.param(
+            (8_192, 20_480),
+            "blake3:240a174134ad883c004d45ca45543c88632d166fc9017a64795ecb82f0f2b0a9",
+            id="within-one-read",
+        ),
+    ],
+)
+@pytest.mark.proves("data_layer.a_panel_digest_stored_before_its_canonical_form_still_reads")
+def test_a_one_buffer_digest_reads_back_past_an_empty_stretch(root, empty, earlier):
+    """requirement: a digest sealed from one buffer reads back past an empty stretch."""
+    count, (first, end) = 70_001, empty
+    text = ["" if first <= i < end else f"L{i % 997:04d}-{'x' * (i % 5)}" for i in range(count)]
+    rows = pa.table(
+        {
+            "session_date": pa.array([date(2024, 1, 2)] * count, type=pa.date32()),
+            "listing_id": text,
+            "value": pa.array([float(i % 97) for i in range(count)]),
+        }
+    )
+    # `earlier` is what develop's own panel_catalog.py sealed for these rows fed as one chunk:
+    # the batch before the empty rows took its padding from the text after them.
+    assert panel_catalog._array_seal(rows)[0] != earlier
+    with HostLog.open(root) as log, closing(open_store_fixture(root, log)) as port:
+        log.record("workspace.created", ("workspace", "w1"), {"name": "w1"})
+        part = port.publish_panel_part(rows, content_hash="blake3:" + "c" * 64, workspace="w1")
+        panel_catalog.verify_panel_body(port.lake, part.artifact_id, rows.schema, earlier, count)
+
+
+@pytest.mark.proves("data_layer.a_panel_digest_stored_before_its_canonical_form_still_reads")
+def test_a_digest_stored_from_a_readers_cuts_reads_back_and_a_changed_body_never_does(root):
+    """requirement: a digest stored from a reader's cuts reads back; a changed body never does."""
+    count = 70_001
+    rows = pa.table(
+        {
+            "session_date": pa.array([date(2024, 1, 2)] * count, type=pa.date32()),
+            "listing_id": [f"L{i % 997:04d}-{'x' * (i % 5)}" for i in range(count)],
+            "value": pa.array([float(i % 97) for i in range(count)]),
+        }
+    )
+    content = "blake3:" + "b" * 64
+    with HostLog.open(root) as log, closing(open_store_fixture(root, log)) as port:
+        log.record("workspace.created", ("workspace", "w1"), {"name": "w1"})
+        part = port.publish_panel_part(rows, content_hash=content, workspace="w1")
+        query, parameters, _ = panel_catalog.panel_part_projection(part.artifact_id, rows.schema)
+
+        def read() -> object:
+            with port.lake.sql(query, params=parameters).to_arrow_reader(
+                panel_catalog._SEAL_READ_ROWS
+            ) as batches:
+                cast_rows = (b.rename_columns(rows.schema.names).cast(rows.schema) for b in batches)
+                return panel_catalog._feed_cut_seal(rows.schema, cast_rows)[0]
+
+        stored = read()  # as the seal stored it before: cut where the reader cut its reads
+        canonical = panel_catalog._array_seal(rows)[0]
+        assert stored != canonical, "the reader's cuts must have moved the earlier seal"
+
+        def seal_reads(digest: str) -> int:
+            with collect() as ledger:
+                panel_catalog.verify_panel_body(
+                    port.lake, part.artifact_id, rows.schema, digest, count
+                )
+            return sum(
+                row["count"]
+                for row in readout(ledger)["spans"]
+                if (row["category"], row["detail"]) == ("verify", "panel_body_seal")
+            )
+
+        assert seal_reads(canonical) == 1, "a canonical digest never reaches the compatibility read"
+        assert seal_reads(stored) == 2
+        # What the writer before stored for these rows fed in reads of 4,096 with buffers of
+        # their own, as develop's own panel_catalog.py computed it; the store reads it back cut
+        # where its reader cuts.
+        earlier = "blake3:891ff67f596e3768ba63d34a01e538844be15567fb11f588cd13a16aca85b8d3"
+        assert seal_reads(earlier) == 3
+        listing = "value_" + b"listing_id".hex()
+        port.lake.execute(
+            f"UPDATE {panel_catalog.PART_ROWS} SET {listing} = ? WHERE artifact_id = ?"
+            " AND row_no = ?",
+            ("L0000-changed", part.artifact_id, count - 1),
+        ).complete()
+        for digest in (stored, canonical, earlier):
+            with pytest.raises(DataError, match="Panel part commitment conflict"):
+                panel_catalog.verify_panel_body(
+                    port.lake, part.artifact_id, rows.schema, digest, count
+                )
+
+
 @pytest.mark.proves("data_layer.one_block_of_admissions_is_one_snapshot")
 @pytest.mark.parametrize(
     "scenario",

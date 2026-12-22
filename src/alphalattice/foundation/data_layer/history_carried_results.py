@@ -43,7 +43,7 @@ from alphalattice.foundation.data_layer.history_surfaces import (
 from alphalattice.foundation.data_layer.panel_catalog import (
     PART_KIND,
     PanelStorageBinding,
-    _array_seal,
+    _array_seal_as,
     panel_carried_locators,
     publish_panel_part,
     record_panel_reconciliation,
@@ -204,7 +204,7 @@ def _carry_panel_part(
             if (
                 tuple(sources) != locators
                 or seal != body_digest
-                or _array_seal(table)[0] != body_digest
+                or _array_seal_as(table, body_digest)[0] != body_digest
             ):
                 raise DataError(
                     f"Invalid carried Panel part {target.name}",
