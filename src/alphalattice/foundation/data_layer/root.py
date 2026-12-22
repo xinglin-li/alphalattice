@@ -30,7 +30,7 @@ from dataclasses import dataclass
 from importlib import resources
 from pathlib import Path, PurePath, PurePosixPath, PureWindowsPath
 from stat import S_IMODE, S_ISREG, S_IWUSR
-from typing import Any, BinaryIO, Final, Literal, cast
+from typing import Any, BinaryIO, Final, Literal, Protocol, cast
 from uuid import uuid4
 
 from alphalattice.capabilities.data.errors import DataError
@@ -245,6 +245,18 @@ def sync_body(body: Path) -> None:
     with body.open("r+b", buffering=0) as handle:
         os.fsync(handle.fileno())
     fsync_directory(body.parent)
+
+
+class PlaceCarried(Protocol):
+    """How a copy's loops place each file they carry; a backup is asked here before every one."""
+
+    def __call__(self, target: Path, key: object, write: Callable[[], None], /) -> None:
+        """Place `target` by `write`; its bytes follow from `key`."""
+
+
+def write_carried(target: Path, key: object, write: Callable[[], None]) -> None:
+    """Place every carried file, as a workspace copy does (`PlaceCarried`)."""
+    write()
 
 
 def publish_body(

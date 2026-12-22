@@ -885,6 +885,11 @@ def _check_carried_panel(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, scenar
                 assert [tuple(row) for row in pairs] == [
                     (first.storage.artifact_id, existing.storage.artifact_id)
                 ]
+                keys: list[Any] = []  # a part's file names its locators, so its key does too
+                history.carry_results(
+                    copy, tmp_path / "again", place=lambda target, key, write: keys.append(key)
+                )
+                assert [key[2:] for key in keys] == [(existing.storage, first.storage)]
         admissions = history.held().read(
             "SELECT count(*) FROM artifact a JOIN definition_name d ON d.definition_id = a.type_id"
             " WHERE d.name = 'feature_panel_part' AND a.content_digest = ?",

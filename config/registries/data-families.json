@@ -3489,7 +3489,6 @@
         "product_host.storage.backup:WorkspaceBackups",
         "product_host.storage.backup:_Objects",
         "product_host.storage.backup:_copy_file",
-        "product_host.storage.backup:_export_rows",
         "product_host.storage.backup:_export_table",
         "product_host.storage.backup:_record_attempt"
       ],

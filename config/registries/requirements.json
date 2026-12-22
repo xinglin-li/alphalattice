@@ -5604,6 +5604,13 @@
       "seconds": 30,
       "lower_layer": "The proof copies and restores real workspace files, a market database and a Task store."
     },
+    "product_host.workspace_backup_reuses_closed_months": {
+      "description": "A workspace backup reuses unchanged monthly objects and restores each verified table in its original order.",
+      "owner": "alphalattice.control.product_host",
+      "layer": "integration",
+      "seconds": 15,
+      "lower_layer": "The proof reads real pieces of a DuckDB table through the generation store and Parquet restore."
+    },
     "research_authoring.schema_notes_end_on_a_ref_cycle": {
       "description": "If a schema's $ref chain were followed with no memory, a self-referencing definition would hang the client.",
       "owner": "alphalattice.protocols.research_authoring",

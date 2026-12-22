@@ -2,10 +2,11 @@
 
 The held set is what the storage map says nothing else rebuilds. The market store's revision
 journals, universe history, provider attempts, audit receipts and admission table, and the
-workspace's Tasks, are exported table by table as Parquet: the market tables through the owner's
-shared database instance, the Tasks from the machine's log in the shape a 0.2.7 Task Control store
-held them, which a restore writes back as such a store for the workspace's first open to move onto
-the log it holds; the Evidence and CRO records, the research programs and evidence, the Host's cases
+workspace's Tasks, are exported table by table as Parquet. Larger market tables with dates
+are held in monthly objects, each named by the generation. The export reads market tables
+through the owner's shared database instance and reads Tasks from the machine's log in the
+0.2.7 Task Control format. Restore writes that format for the workspace's first open to move
+onto its log. The Evidence and CRO records, the research programs and evidence, the Host's cases
 and records and the manifest are copied as they are; the research inputs and the installed
 authority packages are listed by digest only, the first being the size of the store and the
 second rebuilt by its installation. Everything else (the Feature values, the Panels, the
@@ -29,12 +30,14 @@ import tempfile
 from collections.abc import Callable, Iterator
 from contextlib import ExitStack, closing, nullcontext
 from datetime import UTC, datetime
-from itertools import chain
+from itertools import chain, pairwise
 from pathlib import Path
 from typing import Any, BinaryIO, Final, Literal, Self, cast
 
 import duckdb
+import numpy as np
 import pyarrow as pa
+import pyarrow.compute as pc
 import pyarrow.parquet as pq
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
@@ -98,10 +101,12 @@ from alphalattice.kernel.door import DECISIONS_DATABASE
 from alphalattice.kernel.identity import (
     BLAKE3_PATTERN,
     BLAKE3_TAG,
+    blake3_digest,
     blake3_filename,
     blake3_from_filename,
     blake3_hex,
     integrity_blake3,
+    record_sealed,
     tagged_blake3,
 )
 
@@ -134,6 +139,29 @@ MARKET_TABLES: Final[tuple[str, ...]] = (
     "current_universe_quality_admission",
 )
 """The market store's held tables, as the storage registry names them."""
+MARKET_TIME_COLUMNS: Final = {
+    "bar_revision": "session_date",
+    "corporate_action_revision": "effective_date",
+    "provider_adjusted_series_revision": "scope_end",
+    "raw_bar_rebase": "ex_date",
+    "universe_manifest": "as_of_date",
+    "universe_bootstrap": "t0_session",
+    "universe_membership_event": "effective_session",
+    "universe_source_observation": "observed_at",
+    "provider_attempt": "observed_at",
+    "current_universe_hydration_deferred": "created_at",
+    "action_audit_receipt": "requested_as_of",
+    "remediation_execution": "executed_at",
+    "action_audit_chain_receipt": "covered_through_session",
+    "data_remediation_failure_receipt": "observed_at",
+    "workspace_data_update_receipt": "published_at",
+    "workspace_maintenance_cycle": "created_at",
+    "workspace_maintenance_event": "recorded_at",
+    "current_universe_quality_admission": "evaluated_at",
+}
+"""Partition market rows by their own calendar date. Manifest listings have no date."""
+WHOLE_TABLE_ROWS: Final = 512
+"""Keep small tables in one object, avoiding a file per month for small journals."""
 TASK_CONTROL_TABLES: Final[tuple[str, ...]] = (
     "workspace_task",
     "workspace_task_command",
@@ -202,14 +230,17 @@ class WorkspaceBackupError(ValueError):
 
 
 class BackupEntry(BaseModel):  # type: ignore[misc]
-    """One held item of a generation: a copied file, an exported table, or a listed entry."""
+    """One held file, table, calendar-month part, or listed item."""
 
     model_config = ConfigDict(extra="forbid", frozen=True)
-    kind: Literal["FILE", "TABLE", "LISTED"]
+    kind: Literal["FILE", "TABLE", "TABLE_PART", "LISTED"]
     path: str = Field(description="The workspace-relative path; for a table, `<store>/<table>`.")
     digest: str = Field(pattern=BLAKE3_PATTERN, description="Tagged BLAKE3 of the stored bytes.")
     size: int = Field(ge=0, description="The stored bytes; a listed entry's bytes on disk.")
     rows: int | None = Field(default=None, ge=0, description="A table's rows.")
+    month: str | None = Field(
+        default=None, pattern=r"^[0-9]{4}-(0[1-9]|1[0-2])$", exclude_if=lambda value: value is None
+    )
 
 
 class BackupGeneration(BaseModel):  # type: ignore[misc]
@@ -233,6 +264,11 @@ class BackupGeneration(BaseModel):  # type: ignore[misc]
         default=None,
         description="The market store's format mark when backed up; none in a generation "
         "written before the mark was kept, and absent from its sealed body.",
+    )
+    monthly_tables: dict[str, int] | None = Field(
+        default=None,
+        exclude_if=lambda value: value is None,
+        description="Total rows of each table represented by its monthly entries.",
     )
     generation_hash: str = Field(pattern=BLAKE3_PATTERN)
 
@@ -267,7 +303,29 @@ class BackupGeneration(BaseModel):  # type: ignore[misc]
             != expected
         ):
             raise WorkspaceBackupError("workspace_backup.generation_invalid")
+        self._check_monthly_tables()
         return self
+
+    def _check_monthly_tables(self) -> None:
+        expected = self.monthly_tables or {}
+        whole = set(self.absent)
+        observed: dict[str, int] = {}
+        months: set[tuple[str, str]] = set()
+        for entry in self.entries:
+            if entry.kind != "TABLE_PART":
+                if entry.month is not None:
+                    raise WorkspaceBackupError("workspace_backup.generation_invalid")
+                if entry.kind == "TABLE":
+                    whole.add(entry.path)
+                continue
+            if entry.month is None or not entry.rows or (entry.path, entry.month) in months:
+                raise WorkspaceBackupError("workspace_backup.generation_invalid")
+            if not entry.path.startswith("market/") or entry.path[7:] not in MARKET_TIME_COLUMNS:
+                raise WorkspaceBackupError("workspace_backup.generation_invalid")
+            months.add((entry.path, entry.month))
+            observed[entry.path] = observed.get(entry.path, 0) + entry.rows
+        if observed != expected or whole.intersection(observed):
+            raise WorkspaceBackupError("workspace_backup.generation_invalid")
 
 
 def default_backup_root(workspace_id: str) -> Path:
@@ -283,6 +341,10 @@ def default_backup_root(workspace_id: str) -> Path:
         raise WorkspaceBackupError("workspace_backup.workspace_id_invalid")
     return backup_root() / workspace_id
 
+
+type Stored = dict[tuple[str, object], tuple[str, int]]
+"""Each carried file a waiting backup has stored, by its path and the key its bytes follow from
+(`PlaceCarried`): its object. A backup that yields to a writer goes on from these."""
 
 type _ReadKind = Literal["source", "object"]
 
@@ -384,18 +446,16 @@ class _Objects:
             replace_with_retry(staged, target)
         return digest, target.stat().st_size
 
-
-def _market_format(database: Path) -> str | None:
-    """The market store's format mark, read under its hold; None with no store."""
-    if not database.is_file():
-        return None
-    with hold_workspace_database(database):
-        connection = open_workspace_database(database, read_only=True)
-        try:
-            found: str | None = market_format(connection)
-        finally:
-            connection.close()
-    return found
+    def put_part(self, staging: Path, body: memoryview) -> tuple[str, int]:
+        """Write only a part whose encoded bytes the object store does not hold."""
+        digest, size = _part_identity(staging, body)
+        target = self.path(digest)
+        if not target.is_file():
+            target.parent.mkdir(parents=True, exist_ok=True)
+            staging.write_bytes(body)
+            replace_with_retry(staging, target)
+            record_sealed(target, digest)
+        return digest, size
 
 
 def _restore_market_store(target: Path) -> None:
@@ -415,38 +475,67 @@ def _restore_market_store(target: Path) -> None:
     DuckDbWorkspaceMaintenanceRegistry(target / MARKET_DATABASE, gate=WorkspaceMutationGate())
 
 
-def _existing_tables(database: Path) -> set[str]:
-    connection = open_workspace_database(database, read_only=True)
-    try:
-        rows = connection.execute(
-            "SELECT table_name FROM information_schema.tables WHERE table_type = 'BASE TABLE'"
-        ).fetchall()
-    finally:
-        connection.close()
-    return {str(row[0]) for row in rows}
+def _existing_tables(database: Path, connection: duckdb.DuckDBPyConnection) -> set[str]:
+    """Read table names on the held connection, with its database path for the work census."""
+    names = connection.sql(
+        "SELECT table_name FROM information_schema.tables WHERE table_type = 'BASE TABLE'"
+    ).to_arrow_table()["table_name"]
+    return {str(name) for name in names.to_numpy(zero_copy_only=False)}
+
+
+def _read_table(database: Path, table: str) -> pa.Table:
+    """Read the held table once, in the stable order used by whole exports."""
+    with closing(open_workspace_database(database, read_only=True)) as connection:
+        # The name comes from the held set's own list, never from a request.
+        try:
+            return connection.sql(f'SELECT * FROM "{table}" ORDER BY ALL').to_arrow_table()
+        except duckdb.Error:
+            return connection.sql(f'SELECT * FROM "{table}"').to_arrow_table()
+
+
+def _month_parts(arrow: pa.Table, column: str | None) -> Iterator[tuple[str | None, pa.Table]]:
+    """Group the stable table by month without revisiting its database."""
+    if column is None or arrow.num_rows <= WHOLE_TABLE_ROWS or column not in arrow.column_names:
+        yield None, arrow
+        return
+    dates = arrow[column]
+    if dates.null_count or not (pa.types.is_date(dates.type) or pa.types.is_timestamp(dates.type)):
+        yield None, arrow
+        return
+    months = pc.add(pc.multiply(pc.year(dates), 100), pc.month(dates)).to_numpy(
+        zero_copy_only=False
+    )
+    ordered = bool(np.all(months[1:] >= months[:-1]))
+    order = None if ordered else np.argsort(months, kind="stable")
+    arranged = months if order is None else months[order]
+    cuts: list[int] = (np.flatnonzero(arranged[1:] != arranged[:-1]) + 1).tolist()
+    for start, end in pairwise([0, *cuts, arrow.num_rows]):
+        year, month = divmod(int(arranged[start]), 100)
+        rows = arrow.slice(start, end - start) if order is None else arrow.take(order[start:end])
+        yield f"{year:04d}-{month:02d}", rows
 
 
 def _export_table(
-    database: Path, table: str, staging: Path, arrow: pa.Table | None = None
-) -> tuple[Path, int]:
-    """One table as Parquet, its rows in a stable order so an unchanged table dedups."""
-    if arrow is None:
-        with closing(open_workspace_database(database, read_only=True)) as connection:
-            # The name comes from the held set's own list, never from a request.
-            try:
-                arrow = connection.sql(f'SELECT * FROM "{table}" ORDER BY ALL').to_arrow_table()
-            except duckdb.Error:
-                arrow = connection.sql(f'SELECT * FROM "{table}"').to_arrow_table()
-    target = staging / f"{table}.parquet"
-    pq.write_table(arrow, target, compression="zstd", write_statistics=False)
-    return target, arrow.num_rows
+    arrow: pa.Table, target: Path | pa.BufferOutputStream, *, month_column: str | None = None
+) -> None:
+    pq.write_table(
+        arrow,
+        target,
+        compression="zstd" if month_column is None else "snappy",
+        use_dictionary=True if month_column is None else [month_column],
+        write_statistics=False,
+    )
 
 
-def _export_rows(rows: list[dict[str, object]], table: str, staging: Path) -> tuple[Path, int]:
-    """Rows already read in a stable order, as Parquet."""
-    target = staging / f"{table}.parquet"
-    pq.write_table(pa.Table.from_pylist(rows), target, compression="zstd", write_statistics=False)
-    return target, len(rows)
+def _encode_month(arrow: pa.Table, column: str) -> memoryview:
+    """Encode a month without creating a file on a content-addressed hit."""
+    sink = pa.BufferOutputStream()
+    _export_table(arrow, sink, month_column=column)
+    return memoryview(sink.getvalue())
+
+
+def _part_identity(_staging: Path, body: memoryview) -> tuple[str, int]:
+    return blake3_digest(body), body.nbytes
 
 
 class WorkspaceBackups:
@@ -485,13 +574,15 @@ class WorkspaceBackups:
         reason: Literal["DATA_UPDATE", "REQUEST"],
         generations_kept: int = GENERATIONS_KEPT,
         stop: Callable[[], bool] = lambda: False,
+        stored: Stored | None = None,
     ) -> BackupGeneration:
         """Back up the held set as one generation, then keep the newest `generations_kept`.
 
         Args:
             reason: What asked for it: a data update, or a request.
             generations_kept: How many generations to keep, at least one.
-            stop: Asked between tables and folders; True leaves without a generation.
+            stop: Asked between tables and before each file; True leaves without a generation.
+            stored: The carried files an earlier try of this backup stored, and this one adds to.
 
         Returns:
             The new generation.
@@ -503,11 +594,15 @@ class WorkspaceBackups:
         if generations_kept < 1:
             raise WorkspaceBackupError("workspace_backup.generations_kept_invalid")
         self._writable_root()
-        entries, absent = self._capture(
+        stored = {} if stored is None else stored
+        entries, absent, monthly_tables, market_store_format = self._capture(
             lambda path, exported: (
                 self.objects.held(path) or self.objects.put_file(path, exported=exported)
             ),
             stop,
+            stored,
+            read_part=self.objects.put_part,
+            read_market_format=True,
         )
         generation = BackupGeneration.seal(
             workspace_id=self.workspace_id,
@@ -516,7 +611,8 @@ class WorkspaceBackups:
             reason=reason,
             entries=tuple(entries),
             absent=tuple(absent),
-            market_format=_market_format(self.workspace / MARKET_DATABASE),
+            monthly_tables=monthly_tables or None,
+            market_format=market_store_format,
         )
         generations = self.root / "generations"
         generations.mkdir(parents=True, exist_ok=True)
@@ -532,11 +628,38 @@ class WorkspaceBackups:
         self,
         read_file: Callable[[Path, bool], tuple[str, int]],
         stop: Callable[[], bool],
-    ) -> tuple[list[BackupEntry], list[str]]:
+        stored: Stored,
+        *,
+        read_part: Callable[[Path, memoryview], tuple[str, int]] | None,
+        read_market_format: bool = False,
+    ) -> tuple[list[BackupEntry], list[str], dict[str, int], str | None]:
         """Enumerate the same held set for publication and first-upgrade verification;
-        `read_file` is told whether a file is one this capture exported into its staging."""
+        `read_file` is told whether a file is one this capture exported into its staging.
+        `stored` holds the carried files already read, which are not carried again."""
         entries: list[BackupEntry] = []
         absent: list[str] = []
+        monthly_tables: dict[str, int] = {}
+        market_store_format = None
+        carried: dict[str, tuple[str, int]] = {}
+
+        def place(target: Path, key: object, write: Callable[[], None]) -> None:
+            """Read each carried file as soon as it is staged, so a stop waits for one."""
+            if stop():
+                raise _Stopped
+            name = target.relative_to(staging).as_posix()
+            found = stored.get((name, key))
+            if found is None or not self.objects.path(found[0]).is_file():
+                write()
+                found = stored[name, key] = read_file(target, True)
+                target.unlink(missing_ok=True)
+            carried[name] = found
+
+        def list_carried() -> None:
+            for name in sorted(carried):
+                digest, size = carried[name]
+                entries.append(BackupEntry(kind="FILE", path=name, digest=digest, size=size))
+            carried.clear()
+
         with staging_directory(self.root, ".export-") as staging_name:
             staging = Path(staging_name)
             # A 0.2.7 store not yet moved onto the log is still its Tasks' authority: it is
@@ -549,53 +672,70 @@ class WorkspaceBackups:
                 ("task-control", unmoved, TASK_CONTROL_TABLES),
             ):
                 with hold_workspace_database(database) if database is not None else nullcontext():
-                    if database is None:
-                        present = set(tables)
-                    else:
-                        present = _existing_tables(database) if database.is_file() else set()
+                    present = set(tables) if database is None else set()
                     universe_tables = {}
-                    if (
-                        store == "market"
-                        and database is not None
-                        and (present.issuperset(market_world.UNIVERSE_STAGE_TABLES))
-                    ):
+                    if database is not None and database.is_file():
                         with closing(open_workspace_database(database, read_only=True)) as reader:
-                            universe_tables = market_world.universe_archive_tables(database, reader)
+                            present = _existing_tables(database, reader)
+                            if store == "market":
+                                if read_market_format:
+                                    market_store_format = market_format(reader)
+                                if present.issuperset(market_world.UNIVERSE_STAGE_TABLES):
+                                    universe_tables = market_world.universe_archive_tables(
+                                        database, reader
+                                    )
                     for table in tables:
                         if stop():
                             raise _Stopped
                         if table not in present:
                             absent.append(f"{store}/{table}")
                             continue
-                        exported, rows = (
-                            _export_rows(tasks[table], table, staging)
-                            if database is None
-                            else _export_table(database, table, staging, universe_tables.get(table))
+                        if database is None:
+                            arrow = pa.Table.from_pylist(tasks[table])
+                        elif table in universe_tables:
+                            arrow = universe_tables.pop(table)
+                        else:
+                            arrow = _read_table(database, table)
+                        column = (
+                            MARKET_TIME_COLUMNS.get(table)
+                            if read_part is not None and store == "market"
+                            else None
                         )
-                        digest, size = read_file(exported, True)
-                        entries.append(
-                            BackupEntry(
-                                kind="TABLE",
-                                path=f"{store}/{table}",
-                                digest=digest,
-                                size=size,
-                                rows=rows,
+                        table_path = f"{store}/{table}"
+                        for month, rows in _month_parts(arrow, column):
+                            exported = staging / f"{table}.parquet"
+                            if month is None:
+                                _export_table(rows, exported)
+                                digest, size = read_file(exported, True)
+                            else:
+                                if stop():
+                                    raise _Stopped
+                                assert read_part is not None and column is not None
+                                digest, size = read_part(exported, _encode_month(rows, column))
+                                monthly_tables[table_path] = arrow.num_rows
+                            entries.append(
+                                BackupEntry(
+                                    kind="TABLE" if month is None else "TABLE_PART",
+                                    path=table_path,
+                                    digest=digest,
+                                    size=size,
+                                    rows=rows.num_rows,
+                                    month=month,
+                                )
                             )
-                        )
             # The lanes the machine holds for the workspace go as a copy carries them: a restore
             # writes them back there, and the Host that opens it moves them onto its log.
-            history.carry_arrays(self.workspace, staging)
-            carried = staging / arrays.CARRIED
-            for path in sorted(carried.iterdir()) if carried.is_dir() else ():
+            history.carry_arrays(self.workspace, staging, place=place)
+            indexes = staging / arrays.CARRIED  # the arrays' own files are stored by now
+            for path in indexes.iterdir() if indexes.is_dir() else ():
                 if stop():
                     raise _Stopped
-                digest, size = read_file(path, True)
-                relative = (arrays.CARRIED / path.name).as_posix()
-                entries.append(BackupEntry(kind="FILE", path=relative, digest=digest, size=size))
+                carried[(arrays.CARRIED / path.name).as_posix()] = read_file(path, True)
+            list_carried()
             # Carry the results and Evidence the machine alone keeps.
-            history.carry_results(self.workspace, staging)
+            history.carry_results(self.workspace, staging, place=place)
+            list_carried()
             for path in chain(
-                history.carried_result_files(staging),
                 history.carry_knowledge_snapshots(self.workspace, staging),
                 carry_originals(self.workspace, staging),
             ):
@@ -644,6 +784,8 @@ class WorkspaceBackups:
                 absent.append(relative)
                 continue
             for path in _files(source):
+                if stop():
+                    raise _Stopped
                 digest, size = read_file(path, False)
                 entries.append(
                     BackupEntry(
@@ -658,8 +800,11 @@ class WorkspaceBackups:
             if not source.exists():
                 absent.append(relative)
                 continue
-            entries.extend(self._listed(source))
-        return entries, absent
+            for entry in self._listed(source):
+                if stop():
+                    raise _Stopped
+                entries.append(entry)
+        return entries, absent, monthly_tables, market_store_format
 
     def _writable_root(self) -> None:
         """Make the root and show it takes a file before anything is exported into it.
@@ -902,10 +1047,17 @@ class WorkspaceBackups:
             if entry.kind != "LISTED":
                 self._verified_object(entry)
         if current:
-            entries, absent = self._capture(
-                lambda path, _exported: (_digest_file(path), path.stat().st_size), lambda: False
+            entries, absent, monthly_tables, _ = self._capture(
+                lambda path, _exported: (_digest_file(path), path.stat().st_size),
+                lambda: False,
+                {},
+                read_part=_part_identity if chosen.monthly_tables is not None else None,
             )
-            if chosen.entries != tuple(entries) or chosen.absent != tuple(absent):
+            if (
+                chosen.entries != tuple(entries)
+                or chosen.absent != tuple(absent)
+                or (chosen.monthly_tables or {}) != monthly_tables
+            ):
                 raise WorkspaceBackupError("workspace_backup.generation_invalid")
         return chosen
 
@@ -943,12 +1095,70 @@ class WorkspaceBackups:
         # A whole hash selects a generation from any folder, so it must still be this workspace's.
         if chosen.workspace_id != self.workspace_id:
             raise WorkspaceBackupError("workspace_backup.generation_invalid")
-        target.mkdir(parents=True, exist_ok=True)
-        files = tables = 0
-        task_control: list[BackupEntry] = []
-        held_tables: set[str] = set()
+        if chosen.monthly_tables:
+            # An existing target can be writable and mounted separately from its parent.
+            parent = next(
+                (path for path in (target, *target.parents) if path.is_dir()), target.parent
+            )
+            with staging_directory(parent, ".restore-") as scratch:
+                monthly = self._stage_monthly_tables(chosen, scratch)
+                return self._restore_generation(target, chosen, monthly)
+        return self._restore_generation(target, chosen, {})
+
+    def _stage_monthly_tables(self, chosen: BackupGeneration, staging: Path) -> dict[str, Path]:
+        groups: dict[str, list[BackupEntry]] = {}
         for entry in chosen.entries:
-            if entry.kind == "LISTED":
+            if entry.kind == "TABLE_PART":
+                groups.setdefault(entry.path, []).append(entry)
+        written = {}
+        for path, entries in groups.items():
+            table = path.removeprefix("market/")
+            column = MARKET_TIME_COLUMNS[table]
+            try:
+                parts = [self._read_month_part(entry, column) for entry in entries]
+                combined = pa.concat_tables(parts)
+                if combined.num_rows != (chosen.monthly_tables or {})[path]:
+                    raise WorkspaceBackupError("workspace_backup.generation_invalid")
+                if len(parts) > 1:
+                    combined = combined.sort_by(
+                        [(name, "ascending") for name in combined.column_names]
+                    )
+            except (pa.ArrowException, KeyError) as error:
+                raise WorkspaceBackupError("workspace_backup.object_invalid") from error
+            destination = staging / f"{table}.parquet"
+            _export_table(combined, destination)
+            written[path] = destination
+        return written
+
+    def _read_month_part(self, entry: BackupEntry, column: str) -> pa.Table:
+        body = bytearray()
+        self._verified_object(entry, retained=body)
+        table = arrays.parquet_table(memoryview(body))
+        dates = table[column]
+        if len(body) != entry.size or table.num_rows != entry.rows or dates.null_count:
+            raise WorkspaceBackupError("workspace_backup.object_invalid")
+        ends = pc.min_max(dates).as_py()
+        if any(
+            not hasattr(value, "year") or f"{value.year:04d}-{value.month:02d}" != entry.month
+            for value in ends.values()
+        ):
+            raise WorkspaceBackupError("workspace_backup.object_invalid")
+        return table
+
+    def _restore_generation(
+        self, target: Path, chosen: BackupGeneration, monthly: dict[str, Path]
+    ) -> dict[str, object]:
+        target.mkdir(parents=True, exist_ok=True)
+        files, tables = 0, len(monthly)
+        task_control: list[BackupEntry] = []
+        held_tables = set(monthly)
+        if monthly:
+            market = target / "held-state" / "market"
+            market.mkdir(parents=True, exist_ok=True)
+            for source in monthly.values():
+                replace_with_retry(source, market / source.name)
+        for entry in chosen.entries:
+            if entry.kind in {"LISTED", "TABLE_PART"}:
                 continue
             if entry.kind == "FILE":
                 self._restore_file(entry, target / entry.path)
@@ -1237,6 +1447,7 @@ def take_automatic_backup(
     gate: WorkspaceMutationGate,
     tasks_waiting: Callable[[], bool],
     stop: Callable[[], bool],
+    stored: Stored | None = None,
 ) -> bool:
     """Take a waiting automatic backup in the Host's idle time, at below-normal priority, after
     the collection of removed workspaces' backups (`collect_removed_backups`).
@@ -1251,6 +1462,8 @@ def take_automatic_backup(
         gate: The workspace's mutation gate.
         tasks_waiting: Whether a Task runs or may start now; its end is the next take.
         stop: Whether the Host is stopping.
+        stored: The carried files this backup stored before it yielded, kept by the Host until
+            the backup finishes, fails or is stopped.
 
     Returns:
         Whether the backup still waits only for another writer that held or awaited the gate:
@@ -1260,24 +1473,32 @@ def take_automatic_backup(
     def should_stop() -> bool:
         return gate.has_waiters() or stop()
 
-    if stop() or tasks_waiting():
-        return False
-    if gate.has_waiters():
-        return True
-    with below_normal_thread(), gate_subject("WORKSPACE_BACKUP"):
-        collect_removed_backups()
-        if (last_automatic_attempt(workspace) or {}).get("status") != "PENDING":
+    def pending() -> bool:
+        return (last_automatic_attempt(workspace) or {}).get("status") == "PENDING"
+
+    try:
+        if stop() or tasks_waiting():
             return False
-        outcome = _take(
-            workspace,
-            clock=clock,
-            gate=gate,
-            stop=should_stop,
-            wait_seconds=1.0,
-            tasks_waiting=tasks_waiting,
-            due=frozenset({"PENDING"}),
-        )
-    return outcome is _YIELDED and not stop()
+        if gate.has_waiters():
+            return True
+        with below_normal_thread(), gate_subject("WORKSPACE_BACKUP"):
+            collect_removed_backups()
+            if not pending():
+                return False
+            outcome = _take(
+                workspace,
+                clock=clock,
+                gate=gate,
+                stop=should_stop,
+                wait_seconds=1.0,
+                tasks_waiting=tasks_waiting,
+                due=frozenset({"PENDING"}),
+                stored=stored,
+            )
+        return outcome is _YIELDED and not stop()
+    finally:
+        if stored and (stop() or not pending()):
+            stored.clear()
 
 
 def settle_automatic_backup(
@@ -1330,6 +1551,7 @@ def _take(
     wait_seconds: float,
     due: frozenset[str],
     tasks_waiting: Callable[[], bool] | None = None,
+    stored: Stored | None = None,
 ) -> str | None:
     """Copy under the gate, once the attempt read again under it is still `due`, and record its
     outcome under the same hold: an idle take and an update's settle never both copy, and neither
@@ -1350,7 +1572,7 @@ def _take(
                         workspace,
                         workspace_id=read_research_workspace_manifest(workspace).workspace_id,
                         clock=clock,
-                    ).create(reason="DATA_UPDATE", stop=stop)
+                    ).create(reason="DATA_UPDATE", stop=stop, stored=stored)
             except (_Stopped, TimeoutError):
                 raise
             except Exception as error:
@@ -1414,7 +1636,9 @@ def backup_answer(backups: WorkspaceBackups, generation: BackupGeneration | None
                 "created_at": value.created_at.isoformat(),
                 "reason": value.reason,
                 "files": sum(entry.kind == "FILE" for entry in value.entries),
-                "tables": sum(entry.kind == "TABLE" for entry in value.entries),
+                "tables": len(
+                    {entry.path for entry in value.entries if entry.kind in {"TABLE", "TABLE_PART"}}
+                ),
                 "listed": sum(entry.kind == "LISTED" for entry in value.entries),
                 "absent": list(value.absent),
             }

@@ -68,11 +68,13 @@ from alphalattice.foundation.data_layer.reading import (
 )
 from alphalattice.foundation.data_layer.root import (
     DATA_ROOT_ENV,
+    PlaceCarried,
     create_data_root,
     data_root,
     make_body_directory,
     publish_body,
     require_catalog_attachment,
+    write_carried,
 )
 from alphalattice.kernel import storage
 from alphalattice.kernel.clock import wall_time_ns
@@ -992,10 +994,12 @@ def _kept_file_log() -> HostLog:
     return log if log is not None else held()
 
 
-def carry_arrays(workspace: Path, copy: Path, *, root: Path | None = None) -> int:
+def carry_arrays(
+    workspace: Path, copy: Path, *, root: Path | None = None, place: PlaceCarried = write_carried
+) -> int:
     """Write the arrays the log (`root`'s when named) holds for `workspace` into its copy `copy`,
     in the old lane form; the Host that admits the copy (`move_carried`) moves them onto the log
-    its process holds.
+    its process holds. `place` is asked for each array's file.
     Returns the arrays carried.
 
     contract: carried lanes retire when a copy carries its own segment of the log, as carried
@@ -1005,14 +1009,21 @@ def carry_arrays(workspace: Path, copy: Path, *, root: Path | None = None) -> in
     where = data_root() if root is None else root
     log = holding()
     if log is not None and Path(_open["root"]) == Path(where):
-        return _carry(arrays, log.read, where, workspace, copy)
+        return _carry(arrays, log.read, where, workspace, copy, place)
     if not (where / "machine" / "log.sqlite").is_file():
         return 0
     with read_committed_log(where) as con:
-        return _carry(arrays, _query(con), where, workspace, copy)
+        return _carry(arrays, _query(con), where, workspace, copy, place)
 
 
-def _carry(arrays: Any, read: Callable[..., Any], root: Path, workspace: Path, copy: Path) -> int:
+def _carry(
+    arrays: Any,
+    read: Callable[..., Any],
+    root: Path,
+    workspace: Path,
+    copy: Path,
+    place: PlaceCarried,
+) -> int:
     known = read(
         "SELECT workspace_id FROM workspace WHERE folder = ? AND status = 'active'",
         (str(workspace.resolve()),),
@@ -1020,7 +1031,7 @@ def _carry(arrays: Any, read: Callable[..., Any], root: Path, workspace: Path, c
     if not known:
         return 0
     workspace_id = str(known[0][0])
-    count = int(arrays.carry(read, root, workspace_id, copy))
+    count = int(arrays.carry(read, root, workspace_id, copy, place=place))
     rows = read(
         "SELECT a.content_digest, json_extract(a.shape, '$.layout'), b.content_digest,"
         " b.body_state, b.type_id = (SELECT definition_id FROM definition_name"

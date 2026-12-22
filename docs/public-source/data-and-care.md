@@ -33,6 +33,8 @@ alphalattice backup restore --dir workspaces/restored-research
 
 Backups hold market revisions and history, audits, Tasks, research programs and evidence, Evidence and CRO records, manifest and Host records outside the workspace. Rebuildable projections are not full duplicates; listed inputs and authority packages carry digests for recapture or reinstall.
 
+Larger dated market tables are stored by calendar month. Each generation names every month it needs, and unchanged months use the same stored object. Use a release that supports monthly parts when restoring one of these generations.
+
 On Windows, the default root is `%LOCALAPPDATA%/AlphaLattice/backups/<workspace-id>`; `ALPHALATTICE_BACKUP_ROOT` changes it. Seven generations are retained by default; `backup run --keep <count>` selects another count. Protect this root alongside the workspace. `backup list` and the Workbench's Backups panel show the bytes it holds.
 
 An upgrade first backs up the data root itself into `<backup base>/machine` (on Windows, `%LOCALAPPDATA%/AlphaLattice/backups/machine`). Its newest seven generations are kept: each new one, and each `backup run`, removes the older ones, then every pooled file no kept generation names. A folder or file in the repository that links elsewhere, or a kept generation whose manifest cannot be read, stops that clean-up by name before anything is removed; one Host writes or cleans the repository at a time. `backup list` shows them under `machine_backups`, with their root and bytes.

@@ -420,6 +420,10 @@ class _PortfolioOperationsCore:
     observer_failures: int = field(default=0, init=False)
     last_observer_failure: str | None = field(default=None, init=False)
     _backup_lock: threading.RLock = field(default_factory=threading.RLock, init=False, repr=False)
+    _backup_stored: dict[tuple[str, object], tuple[str, int]] = field(
+        default_factory=dict, init=False, repr=False
+    )
+    """What a backup that yielded to a writer has stored, until it is taken (`_take_backup`)."""
     _trial_lock: threading.RLock = field(default_factory=threading.RLock, init=False, repr=False)
     _manifest_stamp: tuple[int, int] | None = field(default=None, init=False)
     """The manifest file's stamp when it last read as the held manifest (W10)."""
