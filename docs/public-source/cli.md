@@ -163,6 +163,11 @@ as the sole Task selector. The Host verifies the grant and reuses the decision
 receipt on exact retries. Approving a tool in the MCP client grants permission
 to call the tool. The person's data decision goes through AlphaLattice.
 
+If `wait_task` or `resolve_data_issue` reports `local_client.workspace_absent`
+and offers `next_requests.retry.mcp_tool`, call that tool with all the
+arguments it gives. The retry keeps the original deadline or Task selector
+and adds the workspace the server found in this project.
+
 Large tool replies have a summary of up to 8 KiB and a `resource_uri`. Read the
 URI with `resources/read` in the workspace that received it. The resource is
 the original saved JSON answer, including its UTF-8 bytes. The stdio session

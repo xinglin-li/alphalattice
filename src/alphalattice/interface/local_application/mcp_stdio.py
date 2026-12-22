@@ -58,6 +58,7 @@ from .client import (
     whole_references,
 )
 from .failure_codes import LocalResearchClientError, client_recovery_fields, host_contact_error
+from .host_lookup import workspace_absence_recovery
 from .operations import tool_name
 from .portfolio_research import request_document_schema
 from .thin_cli import (
@@ -161,6 +162,14 @@ _ISSUE_SCHEMA["properties"]["task_id"]["description"] = (
 _ISSUE_SCHEMA["properties"]["data_issue_grant_hash"]["description"] = (
     "The person's grant for this choice, which carries its own Task scope."
 )
+for _tool_schema in (_WAIT_SCHEMA, _ISSUE_SCHEMA):
+    _tool_schema["properties"]["workspace"] = {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 4096,
+        "description": "The exact workspace named by the server's corrected retry, if given.",
+    }
+_COMPOSED_RETRIES = frozenset({"wait_task", "resolve_data_issue"})
 _SUMMARY_BYTES = 8 * 1024
 _RESOURCE_SLOTS = 8
 _RESOURCE_NOT_FOUND = -32002
@@ -227,7 +236,10 @@ _VALIDATORS = {
 
 
 def _local_refusal(
-    error: LocalResearchClientError, document: dict[str, Any], workspace: Path | None
+    error: LocalResearchClientError,
+    document: dict[str, Any],
+    workspace: Path | None,
+    tool: tuple[str, dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     code = str(error)
     timeout = error.transport_timeout
@@ -239,13 +251,31 @@ def _local_refusal(
         False,
         workspace,
     )
+    detail = worded(refusal.detail)
+    commands = error.next_commands
+    if error.workspace_absence is not None:
+        detail, intended = workspace_absence_recovery(error.workspace_absence, str(detail))
+        if intended is not None:
+            if tool is not None and tool[0] in _COMPOSED_RETRIES:
+                name, arguments = tool
+                facts["next_requests"] = {
+                    "retry": {
+                        "mcp_tool": {
+                            "server": "alphalattice",
+                            "name": name,
+                            "arguments": {**arguments, "workspace": str(intended)},
+                        }
+                    }
+                }
+            elif retry := command(document, prefix=entry(intended, full=True)):
+                commands = [retry]
     return {
         "status": "REFUSED",
         "failure_code": code,
-        "detail": worded(refusal.detail),
+        "detail": detail,
         "next_action": refusal.next_action,
         **client_recovery_fields(error),
-        **({"next_commands": error.next_commands} if error.next_commands is not None else {}),
+        **({"next_commands": commands} if commands is not None else {}),
         **facts,
         **({"binding_context": error.binding_context} if error.binding_context else {}),
     }
@@ -325,6 +355,7 @@ def _request(
     progress: Callable[[int, int], None] | None = None,
     approval_task_id: str | None = None,
     served: Path | None = None,
+    tool: tuple[str, dict[str, Any]] | None = None,
 ) -> _OwnerReply:
     """Open this invocation's Host contact and send its operation or bounded status reads.
 
@@ -333,16 +364,28 @@ def _request(
     Session from binding, and the 12-14 Luna lead's `wait_task` was refused unbound on both days
     and polled a CLI wait instead. Every other selection is the workspace owner's own."""
     workspace: Path | None = None
+    retry = tool[1].get("workspace") if tool is not None and tool[0] in _COMPOSED_RETRIES else None
     with one_command():
         try:
             # A specialist's submit is routed by its bundle, as the CLI routes it: the bundle's
             # workspace when no binding names one, and a binding that names another is refused.
+            directory = _bundle_directory(document)
             try:
-                workspace, _, _ = _workspace(named, _bundle_directory(document))
+                workspace, _, _ = _workspace(named, directory)
             except LocalResearchClientError as error:
-                if served is None or deadline is None or str(error) != _UNBOUND:
+                if retry is not None and error.workspace_absence is not None:
+                    _, offered = workspace_absence_recovery(
+                        error.workspace_absence, str(worded(str(error)))
+                    )
+                    if offered is None or str(offered) != retry:
+                        raise
+                    workspace, _, _ = _workspace(offered, directory)
+                elif served is not None and deadline is not None and str(error) == _UNBOUND:
+                    workspace = served
+                else:
                     raise
-                workspace = served
+            if retry is not None and str(workspace.resolve()) != retry:
+                raise LocalResearchClientError("local_client.workspace_mismatch")
             raw: bytes | None
             with bind(workspace):
                 if deadline is not None:
@@ -375,7 +418,7 @@ def _request(
         except WorkspaceDataRootRefusal as error:
             return _OwnerReply(workspace_data_root_refusal(error))
         except LocalResearchClientError as error:
-            return _OwnerReply(_local_refusal(error, document, workspace))
+            return _OwnerReply(_local_refusal(error, document, workspace, tool))
 
 
 class _SavedResource(NamedTuple):
@@ -626,6 +669,8 @@ def tool_request(name: str, arguments: dict[str, Any]) -> dict[str, Any]:
         document.pop("deadline_seconds")
     if name == "resolve_data_issue":
         document.pop("task_id", None)
+    if name in _COMPOSED_RETRIES:
+        document.pop("workspace", None)
     return document
 
 
@@ -801,6 +846,7 @@ def _server(
                             arguments.get("task_id") if name == "resolve_data_issue" else None
                         ),
                         served=served,
+                        tool=(name, arguments),
                     )
                 finally:
                     active = False

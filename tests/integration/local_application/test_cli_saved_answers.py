@@ -590,7 +590,8 @@ def test_schema_show_writes_its_output_file(tmp_path: Path, capsys: Any) -> None
         "model_extension.not_found:no_such_model"
     )
 
-    workspace = ["--workspace", str(tmp_path / "workspace")]
+    workspace_dir = tmp_path / "workspace"
+    workspace = ["--workspace", str(workspace_dir)]
     restored = {"status": "RESTORED", "workspace": str(tmp_path / "restored")}
     done = tmp_path / "restore.json"
     arguments = [*workspace, "backup", "restore", "--dir", str(tmp_path / "restored")]
@@ -602,6 +603,7 @@ def test_schema_show_writes_its_output_file(tmp_path: Path, capsys: Any) -> None
     assert cli.main([*arguments, "--output", str(refused)], serve=lambda _: 99) != 0
     assert json.loads(refused.read_text(encoding="utf-8"))["status"] == "REFUSED"
     capsys.readouterr()
+    workspace_dir.mkdir()
     answer_file = tmp_path / "scaffold.json"
     declaration = tmp_path / "model.yaml"
     model = [*workspace, "model", "scaffold", "--save-declaration", str(declaration)]

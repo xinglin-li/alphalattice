@@ -20,7 +20,7 @@ from collections.abc import Iterator
 from io import BytesIO, TextIOWrapper
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Any, Final
+from typing import Any, Final, Literal
 from urllib.parse import parse_qs, urlparse
 from uuid import uuid4
 
@@ -486,6 +486,84 @@ def test_serve_forwards_its_own_options_to_the_launcher(tmp_path: Path) -> None:
             "en",
         ]
     ]
+
+
+def _assert_workspace_absence_boundary(
+    tmp_path: Path,
+    capsys: Any,
+    monkeypatch: pytest.MonkeyPatch,
+    case: str,
+    line: tuple[str, ...],
+    failure: str | None,
+) -> None:
+    """Read-only commands stop before Host discovery and the workspace creators keep their input."""
+    from contextlib import nullcontext
+
+    from alphalattice.interface.local_application import host_lookup, mcp_stdio, thin_cli
+
+    workspace = tmp_path / "new workspace"
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(
+        host_lookup,
+        "serving_workspaces",
+        lambda _project, **_options: {"status": "CHECKED", "workspaces": []},
+    )
+    selected: list[Path] = []
+
+    def dispatch(args: Any, **_options: Any) -> int:
+        selected.append(args.workspace)
+        if failure is not None:
+            raise client.LocalResearchClientError(failure)
+        return 0
+
+    def launch(arguments: list[str]) -> int:
+        selected.append(Path(arguments[arguments.index("--workspace") + 1]))
+        return 0
+
+    if case == "fast":
+
+        def no_host(*_args: Any, **_options: Any) -> Any:
+            pytest.fail("The thin client looked up a Host for an absent workspace.")
+
+        monkeypatch.setattr(thin_cli, "connect_current_host", no_host)
+        command_line = ["--workspace", str(workspace), *line]
+        assert thin_cli.invoke(command_line) is None
+        assert not workspace.exists()
+        return
+    if case == "mcp-serve":
+        assert mcp_stdio.serve_target({"workspace": str(workspace)}, cwd=tmp_path)[0] == workspace
+        assert not workspace.exists()
+        return
+    if case == "mcp":
+        document = mcp_stdio.tool_request(
+            "wait_task", {"task_id": str(uuid4()), "deadline_seconds": 30}
+        )
+        reply = mcp_stdio._request(workspace, lambda _workspace: nullcontext(), document)
+        assert reply.answer["failure_code"] == failure
+        assert str(workspace) in reply.answer["detail"] and not workspace.exists()
+        return
+    if case == "existing":
+        workspace.mkdir()
+    if case == "unreadable":
+        stat = Path.stat
+
+        def unreadable(path: Path, *args: Any, **kwargs: Any) -> Any:
+            if path == workspace:
+                raise PermissionError("workspace is unreadable")
+            return stat(path, *args, **kwargs)
+
+        monkeypatch.setattr(Path, "stat", unreadable)
+    monkeypatch.setattr(client, "run", dispatch)
+    code = cli.main(["--workspace", str(workspace), *line], serve=launch)
+    if failure is None:
+        assert code == 0 and selected == [workspace] and not workspace.exists()
+        return
+    answer = json.loads(capsys.readouterr().out)
+    assert answer["failure_code"] == failure, answer
+    if failure == "local_client.workspace_absent":
+        assert selected == [] and not workspace.exists()
+    else:
+        assert selected == [workspace]
 
 
 def test_storage_cap_is_one_operator_setting_through_the_real_cli(
@@ -1489,12 +1567,74 @@ def _assert_bundle_diagnosis_leaves_hosts_stopped(
         "unbound-bundle",
         "unbound-choices",
         "unbound-review",
+        pytest.param(("recover", "bound", "powershell"), id="recorded-line-with-bound-workspace"),
+        pytest.param(("recover", "piped", "powershell"), id="piped-request-keeps-its-input"),
+        pytest.param(("recover", "piped", "posix"), id="piped-posix-request-keeps-its-input"),
+        pytest.param(("recover", "bound", "posix"), id="claude-bound-workspace"),
+        pytest.param(
+            ("recover", "recorded", "posix"), id="outside-binding-yields-to-project-record"
+        ),
+        pytest.param(("recover", "serving", "posix"), id="authenticated-project-host"),
+        pytest.param(("recover", "folders", "posix"), id="lists-available-folders"),
+        pytest.param(("boundary", "fast", ("input", "list"), None), id="absent-fast-read"),
+        pytest.param(
+            ("boundary", "existing", ("input", "list"), "local_client.service_not_running"),
+            id="existing-folder",
+        ),
+        pytest.param(
+            ("boundary", "unreadable", ("input", "list"), "local_client.connection_unreadable"),
+            id="unreadable-folder",
+        ),
+        pytest.param(
+            (
+                "boundary",
+                "cli",
+                ("answer", "show", "--file", "answer.json"),
+                "local_client.workspace_absent",
+            ),
+            id="absent-saved-read",
+        ),
+        pytest.param(
+            ("boundary", "cli", ("session", "unbind"), "local_client.workspace_absent"),
+            id="absent-unbind",
+        ),
+        pytest.param(
+            ("boundary", "cli", ("backup", "list"), "local_client.workspace_absent"),
+            id="absent-live-backup-read",
+        ),
+        pytest.param(
+            (
+                "boundary",
+                "cli",
+                ("first-use", "prepare", "--sentence", "Find positions", "--date", "2026-12-04"),
+                None,
+            ),
+            id="first-use-opening",
+        ),
+        pytest.param(("boundary", "cli", ("serve",), None), id="serve-absent-folder"),
+        pytest.param(("boundary", "mcp-serve", (), None), id="serve-workspace-absent-folder"),
+        pytest.param(
+            ("boundary", "mcp", (), "local_client.workspace_absent"), id="absent-mcp-read"
+        ),
     ],
 )
 def test_a_next_command_keeps_the_context_its_answer_came_in(
-    tmp_path: Path, capsys: Any, fake_host: Any, monkeypatch: pytest.MonkeyPatch, action: str
+    tmp_path: Path,
+    capsys: Any,
+    fake_host: Any,
+    monkeypatch: pytest.MonkeyPatch,
+    action: str
+    | tuple[Literal["recover"], str, str]
+    | tuple[Literal["boundary"], str, tuple[str, ...], str | None],
 ) -> None:
     """Next commands parse as printed, keep caller context and admit only bound folders."""
+    if isinstance(action, tuple):
+        if action[0] == "recover":
+            _assert_absent_workspace_recovery(tmp_path, capsys, monkeypatch, *action[1:])
+        else:
+            _assert_workspace_absence_boundary(tmp_path, capsys, monkeypatch, *action[1:])
+        assert not fake_host.sent
+        return
     if action == "registry-powershell":
         _assert_registered_commands_parse_in_powershell(monkeypatch)
         return
@@ -1520,6 +1660,7 @@ def test_a_next_command_keeps_the_context_its_answer_came_in(
     assert shown.endswith(f" study show {task}") and "--view" not in shown, shown
 
     workspace = tmp_path / "workspace"
+    workspace.mkdir()
     prefix = entry(workspace, ("--lang", "zh", "--goal", "goal-g"))
     body = {"status": "AGENT_BUNDLE_READY", "files": [{"name": "README.md", "text": "Read.\n"}]}
     folder = tmp_path / "bundle"
@@ -1642,6 +1783,144 @@ def _assert_unproved_review_folder_refused(
     failure = "agent_bundle.not_prepared" if unbound else "local_client.workspace_context_mismatch"
     assert json.loads(capsys.readouterr().out)["failure_code"] == failure
     assert [request["operation"] for request in fake_host.sent] == ["ROAD_PROPOSE"]
+
+
+def _assert_absent_workspace_recovery(
+    tmp_path: Path, capsys: Any, monkeypatch: pytest.MonkeyPatch, source: str, quoting: str
+) -> None:
+    """A named workspace typo stops before dispatch and keeps the person's answer in the retry."""
+    from alphalattice.capabilities.domain_contracts.project_layout import record_research_workspace
+    from alphalattice.control.product_host.plugins.registry import BUILTIN_NATIVE_HOSTS
+    from alphalattice.interface.local_application import host_lookup, thin_cli
+    from alphalattice.interface.local_application.native_bridge import (
+        PROJECT_DECLARATION_NAME,
+        NativeResearchBinding,
+    )
+    from alphalattice.interface.local_application.native_usage import native_host_scope
+
+    project = tmp_path / "journey-9e39bcb4-leg" / "alphalattice-release"
+    target = project / "workspaces" / "positions-2026-12-04"
+    target.mkdir(parents=True)
+    (target / "research-workspace.json").write_text("{}", encoding="utf-8")
+    typo = tmp_path / "journey-9e39b4-leg" / "alphalattice-release" / target.relative_to(project)
+    alternative = project / "workspaces" / "another workspace"
+    alternative.mkdir()
+    outside = tmp_path / "other project" / "workspace"
+    outside.mkdir(parents=True)
+    (outside / "research-workspace.json").write_text("{}", encoding="utf-8")
+    nested = project / "workspaces" / "nested checkout"
+    if source in {"serving", "folders"}:
+        (nested / ".claude").mkdir(parents=True)
+        (nested / ".claude" / PROJECT_DECLARATION_NAME).write_text("{}", encoding="utf-8")
+        (nested / "research-workspace.json").write_text("{}", encoding="utf-8")
+    if source in {"bound", "piped", "recorded"}:
+        record_research_workspace(project, target if source == "recorded" else alternative)
+    if source in {"bound", "piped"}:
+        (alternative / "research-workspace.json").write_text("{}", encoding="utf-8")
+    lead = str(uuid4())
+    host = "codex" if quoting == "powershell" else "claude-code"
+    bound = target if source in {"bound", "piped"} else outside
+    if source in {"bound", "piped", "recorded"}:
+        monkeypatch.setattr(
+            NativeResearchBinding,
+            "find",
+            classmethod(lambda cls, start, *, session: (project, cls(lead, bound, (), host=host))),
+        )
+    attempted = []
+
+    def contact(workspace: Path, *_args: Any, **_options: Any) -> thin_cli.HostContact:
+        attempted.append(workspace)
+        return thin_cli.HostContact("SERVING" if source == "serving" else "ABSENT")
+
+    def dispatch(_args: Any, **_options: Any) -> int:
+        attempted.append(typo)
+        raise cli.LocalResearchClientError("local_client.service_not_running")
+
+    monkeypatch.chdir(project)
+    monkeypatch.setenv("ALPHALATTICE_SHELL", quoting)
+    monkeypatch.setattr(host_lookup, "connect_current_host", contact)
+    monkeypatch.setattr(client, "run", dispatch)
+    request = [
+        "--goal",
+        str(uuid4()),
+        "network",
+        "set",
+        "--enabled",
+        "true",
+        "--person-said",
+        "yes",
+        "--asked",
+        "May AlphaLattice keep this workspace's network on for your daily updates, to fetch new "
+        "market data and SEC filings within the default budget (3 per issuer, 600 documents and "
+        "3 GB overall), until you tell me to stop? Each use is recorded in the activity log "
+        "and shown in the Workbench.",
+        "--question-code",
+        "network.daily_updates",
+        "--question-id",
+        str(uuid4()),
+    ]
+    monkeypatch.delenv("CODEX_THREAD_ID", raising=False)
+    monkeypatch.delenv("CLAUDE_CODE_SESSION_ID", raising=False)
+    monkeypatch.setenv("CODEX_THREAD_ID" if host == "codex" else "CLAUDE_CODE_SESSION_ID", lead)
+    if source == "piped":
+        document = {
+            "operation": "NETWORK_ACCESS_SET",
+            "enabled": True,
+            "person_confirmation": {
+                "words": request[7],
+                "question": request[9] + ' O\'Brien wrote "daily" (资料).',
+                "question_code": request[11],
+                "question_id": request[13],
+            },
+        }
+        monkeypatch.setattr(sys, "stdin", TextIOWrapper(BytesIO(json.dumps(document).encode())))
+        request = [
+            "--goal",
+            request[1],
+            "--view",
+            "full",
+            "--request-timeout",
+            "27",
+            "request",
+            "--file",
+            "-",
+            "--output",
+            str(tmp_path / "out.json"),
+        ]
+    if source == "recorded":
+        argv = [*request, f"--workspace={typo}"]
+        corrected = [*request, f"--workspace={target}"]
+    else:
+        argv = ["--workspace", str(typo), *request]
+        corrected = ["--workspace", str(target), *request]
+    with native_host_scope(BUILTIN_NATIVE_HOSTS):
+        code = cli.main(argv, serve=lambda _: 99)
+    answer = json.loads(capsys.readouterr().out)
+    assert (code, answer["failure_code"]) == (2, "local_client.workspace_absent"), answer
+    assert str(typo) in answer["detail"] and not typo.exists()
+    assert "terminal_command" not in answer and "serve" not in (answer.get("next_requests") or {})
+    assert str(outside) not in answer["detail"] and str(nested) not in answer["detail"]
+    assert attempted == ([target] if source in {"serving", "folders"} else [])
+    if source == "folders":
+        assert str(target) in answer["detail"] and str(alternative) in answer["detail"]
+        assert not answer.get("next_commands")
+    else:
+        expected = [*command_prefix(), *corrected]
+        (offered,) = answer["next_commands"]
+        selected = join(expected, quoting, native=True)
+        if source == "piped":
+            input_text, _, sent = offered.rpartition(" | ")
+            if quoting == "powershell":
+                encoded = input_text.split("($false); ", 1)[1]
+                assert json.loads(encoded[1:-1].replace("''", "'")) == document
+                assert sent == f"{selected}; }}"
+            else:
+                program, format_string, encoded = shlex.split(input_text)
+                assert (program, format_string) == ("printf", "%s")
+                assert json.loads(encoded) == document and sent == selected
+            assert not (tmp_path / "out.json").exists()
+        else:
+            assert offered == selected
 
 
 def test_each_wait_takes_the_reread_its_compact_answer_offers() -> None:

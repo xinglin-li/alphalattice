@@ -1394,6 +1394,17 @@ def _refused_before_dispatch(status: int, response: dict[str, object]) -> bool:
     )
 
 
+def workspace_absent(workspace: Path) -> bool:
+    """Only a missing path is absent. Existing or inaccessible paths keep their owner's checks."""
+    try:
+        workspace.stat()
+    except (FileNotFoundError, NotADirectoryError):
+        return True
+    except OSError:
+        return False
+    return False
+
+
 def invoke(argv: list[str], *, bind_data_root: Callable[[Path], None] | None = None) -> int | None:
     """Print the Host's bytes and return its exit code, or select the full CLI. A uv-launched
     command is sent too: the Host names its command from the settings it carries
@@ -1403,6 +1414,12 @@ def invoke(argv: list[str], *, bind_data_root: Callable[[Path], None] | None = N
         selected = select(argv, cwd)
         if selected is None or (selected.workspace is None and not _agent()):
             return None  # only an agent session's binding names a workspace left out
+        if (
+            selected.starts
+            and (workspace := selected.workspace) is not None
+            and workspace_absent(workspace)
+        ):
+            return None  # the full CLI names the missing folder and offers the same request
         if bind_data_root is not None:
             if selected.workspace is None:
                 return None  # the full CLI resolves and validates an agent's workspace binding

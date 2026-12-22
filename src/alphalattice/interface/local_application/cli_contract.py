@@ -1528,6 +1528,10 @@ _CLIENT_REFUSALS: Final[tuple[tuple[str, ClientRefusal], ...]] = (
             "The command line does not parse; `--help` after the verb shows its arguments.",
         ),
     ),
+    (
+        "local_client.workspace_absent",
+        ClientRefusal("REFUSED", "USE_THE_INTENDED_WORKSPACE", "local_client.workspace_absent"),
+    ),
     # A workspace left out is the session's binding's, or refused in words.
     (
         "local_client.workspace_unbound",
@@ -2725,12 +2729,19 @@ def command(
         # A summary of piped input saves its full answer, as the parser asks (`--output`).
         summary = ("--view", "summary") in pairwise(prefix)
         saved = ["--output", str(cli_invocation.unused_answer())] if summary else []
-        sent = join([*prefix, "request", "--file", "-", *saved], chosen)
+        return with_stdin([*prefix, "request", "--file", "-", *saved], piped, chosen)
+    return join(parts, chosen)
+
+
+def with_stdin(argv: list[str], text: str, quoting: str) -> str:
+    """Offer a native command with its input attached and its argument boundaries intact."""
+    sent = join(argv, quoting, native=True)
+    if quoting == "powershell":
         return (
             "& { $OutputEncoding = [System.Text.UTF8Encoding]::new($false); "
-            f"{_powershell(piped)} | {sent}; }}"
+            f"{_powershell(text)} | {sent}; }}"
         )
-    return join(parts, chosen)
+    return f"{join(['printf', '%s', text], quoting)} | {sent}"
 
 
 def _relayed(confirmation: object) -> list[str]:

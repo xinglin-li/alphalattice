@@ -19,7 +19,8 @@ import subprocess
 import sys
 from collections.abc import Mapping
 from copy import deepcopy
-from typing import TYPE_CHECKING, Any, Final, TypedDict
+from pathlib import Path
+from typing import TYPE_CHECKING, Any, Final, NamedTuple, TypedDict
 from uuid import UUID
 
 from alphalattice.capabilities.domain_contracts.project_layout import command_prefix
@@ -46,6 +47,14 @@ class OccupiedHost(TypedDict, total=False):
     workspace: str
 
 
+class WorkspaceAbsence(NamedTuple):
+    """The missing workspace path and the Session context for its refusal."""
+
+    named: Path
+    bound: Path | None
+    binding_project: Path | None
+
+
 class LocalResearchClientError(ValueError):
     """A bounded client failure, never an exception containing connection secrets."""
 
@@ -57,6 +66,7 @@ class LocalResearchClientError(ValueError):
     sections: list[str] | None = None
     """The available sibling paths when a saved answer lacks the requested section."""
     binding_context: dict[str, Any] | None = None
+    workspace_absence: WorkspaceAbsence | None = None
     occupied_host: OccupiedHost | None = None
     next_commands: list[str] | None = None
     transport_request: dict[str, Any] | None = None

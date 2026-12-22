@@ -9976,6 +9976,10 @@
 "category": "FAILED_PRECONDITION",
 "classification_note": "The project's research workspace record is not one the product wrote, or names a folder outside the project."
 },
+"local_client.workspace_absent": {
+"owner": "local_client",
+"category": "NOT_FOUND"
+},
 "local_client.workspace_unbound": {
 "owner": "local_client",
 "category": "FAILED_PRECONDITION"

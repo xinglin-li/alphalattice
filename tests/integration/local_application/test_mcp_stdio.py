@@ -24,6 +24,7 @@ from mcp.types import CONNECTION_CLOSED
 
 from alphalattice.capabilities.domain_contracts.project_layout import (
     RESEARCH_WORKSPACE_MANIFEST_NAME,
+    record_research_workspace,
 )
 from alphalattice.capabilities.domain_contracts.telemetry_names import EVENT_ARTIFACT_VERIFIED
 from alphalattice.control.product_host.composition import committee, mcp_entry
@@ -1256,6 +1257,8 @@ def test_a_full_connection_grant_still_runs_a_cancel_and_frees_a_waiting_exchang
     for name in ("CODEX_THREAD_ID", "CLAUDE_CODE_SESSION_ID", "CLAUDECODE"):
         monkeypatch.delenv(name, raising=False)
     served, named, reached = tmp_path / "served", tmp_path / "named", []
+    served.mkdir()
+    named.mkdir()
 
     class Reached(Exception):
         """The workspace an exchange opened its Host contact in; no Host serves here."""
@@ -1271,3 +1274,33 @@ def test_a_full_connection_grant_still_runs_a_cancel_and_frees_a_waiting_exchang
         with pytest.raises(Reached):
             mcp_stdio._request(chosen, bind, wait, deadline=monotonic() + 5, served=served)
     assert reached == [served, named]
+
+    monkeypatch.chdir(tmp_path)
+    record_research_workspace(tmp_path, named)
+    (named / RESEARCH_WORKSPACE_MANIFEST_NAME).write_text("{}", encoding="utf-8")
+    missing = tmp_path / "missing"
+    cases = {
+        "wait_task": {"task_id": str(uuid4()), "deadline_seconds": 17.25},
+        "resolve_data_issue": {
+            "task_id": str(uuid4()),
+            "data_issue_case_token": fixture_digest("a"),
+            "data_issue_evidence_hash": fixture_digest("b"),
+            "data_issue_option_id": "retain_isolated_raw_move_with_caveat",
+            "data_issue_option_hash": fixture_digest("c"),
+        },
+    }
+    for name, arguments in cases.items():
+        document = tool_request(name, arguments)
+        refused = mcp_stdio._request(missing, bind, document, tool=(name, arguments)).answer
+        assert refused["failure_code"] == "local_client.workspace_absent"
+        offered = refused["next_requests"]["retry"]["mcp_tool"]
+        expected = {**arguments, "workspace": str(named.resolve())}
+        assert offered == {"server": "alphalattice", "name": name, "arguments": expected}
+        assert "workspace" not in tool_request(name, offered["arguments"])
+        wrong = {**arguments, "workspace": str(tmp_path.parent / "outside")}
+        denied = mcp_stdio._request(missing, bind, document, tool=(name, wrong)).answer
+        assert denied["failure_code"] == "local_client.workspace_absent"
+        assert denied["next_requests"]["retry"]["mcp_tool"] == offered
+        with pytest.raises(Reached):
+            mcp_stdio._request(missing, bind, document, tool=(name, offered["arguments"]))
+    assert reached == [served, named, named, named]

@@ -590,11 +590,24 @@ def lead_readings(
     ]
 
 
+def _retained_stdin() -> bytes | None:
+    """Find the input held for the current invocation's stream."""
+    return next((payload for seen, payload in _STDIN_READ if seen is sys.stdin), None)
+
+
+def consumed_stdin() -> str | None:
+    """Return the caller's already read UTF-8 input without touching the stream again."""
+    payload = _retained_stdin()
+    if payload is not None and len(payload) < _STDIN_BYTES:
+        with suppress(UnicodeError):
+            return payload.decode("utf-8")
+    return None
+
+
 def _stdin() -> bytes:
+    if (payload := _retained_stdin()) is not None:
+        return payload
     stream = sys.stdin
-    for seen, payload in _STDIN_READ:
-        if seen is stream:
-            return payload
     payload = stream.buffer.read(_STDIN_BYTES)
     _STDIN_READ.append((stream, payload))
     return payload

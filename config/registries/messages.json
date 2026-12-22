@@ -3051,6 +3051,42 @@
         "zh-CN": "命令行上没有指定工作区，而从这个文件夹向上最近的绑定指向另一个智能体会话，其工作区不能由本会话沿用，因此没有发送任何内容。请在命令行上指定它，例如 运行命令时用 --workspace 指定目录。"
       }
     },
+    "local_client.workspace_absent": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": ["workspace"],
+      "words": {
+        "en": "The workspace folder {workspace} does not exist. Nothing was sent.",
+        "zh-CN": "工作区文件夹 {workspace} 不存在。未发送任何请求。"
+      }
+    },
+    "local_client.workspace_absent_retry": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": ["workspace"],
+      "words": {
+        "en": "Retry the same request in {workspace}.",
+        "zh-CN": "请在 {workspace} 重试同一请求。"
+      }
+    },
+    "local_client.workspace_absent_choices": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": ["workspaces"],
+      "words": {
+        "en": "Choose the intended folder under this project's workspaces/: {workspaces}.",
+        "zh-CN": "请从此项目的 workspaces/ 下选择目标文件夹：{workspaces}。"
+      }
+    },
+    "local_client.workspace_absent_no_choices": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "No folders were found under this project's workspaces/. Check the workspace path and retry.",
+        "zh-CN": "在此项目的 workspaces/ 下未找到文件夹。请检查工作区路径并重试。"
+      }
+    },
     "local_client.workspace_unbound": {
       "owner": "alphalattice.interface.local_application",
       "kind": "MESSAGE",
