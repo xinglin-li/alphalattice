@@ -78,6 +78,7 @@ from alphalattice.interface.local_application.activity import (
     ExternalActivityReadQuery,
 )
 from alphalattice.interface.local_application.cli_contract import (
+    REQUEST_LANGUAGE,
     REQUEST_PROVENANCE,
     RequestProvenance,
     worded,
@@ -88,6 +89,7 @@ from alphalattice.interface.local_application.portfolio_research import Committe
 from alphalattice.interface.local_application.portfolio_research import (
     PortfolioResearchOperationRequest as Request,
 )
+from alphalattice.interface.local_application.report_lines import is_line_ask
 from alphalattice.interface.local_application.request_offers import join
 from alphalattice.investment.portfolio_strategy_lab.application.advancement_task import (
     ADVANCEMENT_TASK_KIND,
@@ -108,6 +110,7 @@ from alphalattice.protocols.research_authoring.contracts import AuthoringError
 from devtools.evaluation.committee import fact_findings, thread_findings
 from tests._support.committee_fixtures import committee_readback
 from tests._support.identity_fixtures import fixture_digest
+from tests._support.person_report import disputes_shown, label
 from tests.portfolio_strategy_lab.local_web_support import _manifest, _resolved, _Resolver
 from tests.portfolio_strategy_lab.node_runner import run_node
 
@@ -833,20 +836,25 @@ def _stances(store: GoalStore, now: list[datetime]) -> None:
         _say(store, now, role, "STANCE")
 
 
+@pytest.mark.proves("product_host.a_short_line_stays_with_its_first_admitted_stance")
 def test_the_stances_stay_blind_until_all_four_are_in(
     tmp_path: Path, readback: dict[str, Any]
 ) -> None:
     """requirement (the committee): no member reads another's stance, and no row is filed, before
-    every stance is in; then each member's wait wakes on all the others' stances."""
+    every stance is in; then each member's wait wakes on all the others' stances. A stance's short
+    line for the person is as blind, and stays as first admitted when the stance is sent again."""
     store, now = _floor(tmp_path, readback)
     _say(store, now, "PM", "STANCE")
     target = _read(store, now, None, 0)["tension_points"][0]["alias"]
     prose = "Keep the 5% cap."
-    _say(store, now, "ALPHA", "STANCE", text=prose, positions=[[target, "OBJECT"]])
+    stance = {"text": prose, "positions": [[target, "OBJECT"], ["H1", "OBJECT"]]}
+    first = _say(store, now, "ALPHA", "STANCE", **stance, lines={"H1": "H1 may slow"})
+    for again in ({"H1": "Another line"}, {}):
+        assert _say(store, now, "ALPHA", "STANCE", **stance, lines=again) == first
     alpha = _read(store, now, "ALPHA", 0)
     assert alpha["stage"] == "STANCES" and [m["role"] for m in alpha["messages"]] == ["ALPHA"]
     assert (alpha["messages"][0]["positions"], alpha["messages"][0]["text"]) == (
-        {target: "OBJECT"},
+        {target: "OBJECT", "H1": "OBJECT"},
         prose,
     )
     assert (alpha["seen"], alpha["for_you"]) == (0, [])  # its own M2 never passes the PM's M1
@@ -863,6 +871,56 @@ def test_the_stances_stay_blind_until_all_four_are_in(
     assert revealed["stage"] == "DEBATE" and revealed["for_you"] == ["M1", "M3", "M4"]
     assert _read(store, now, None, 0)["for_you"] == []
     assert "(N" in revealed["messages"][0]["text"]  # the Host renders H1 with its name
+    lines = [m.get("lines") for m in _read(store, now, None, 0)["messages"]]
+    assert lines == [None, {"H1": {"text": "H1 may slow", "flags": ["ALIAS"]}}, None, None]
+    floor = committee.floor_of(store, TASK)
+    assert floor is not None
+    (row,) = (r for r in committee._suggestions(floor) if "lines" in r[3])
+    assert row[1]["member"] == "ALPHA" and row[3]["lines"] == {"H1": "H1 may slow"}
+
+
+@pytest.mark.proves("product_host.a_short_line_stays_with_its_first_admitted_stance")
+def test_a_members_route_quotes_the_persons_own_words_first(tmp_path, readback, monkeypatch):
+    """requirement: a bundle's route quotes, as data, the person's words of the goal's record,
+    else their standing consent's, else the goal's sentence, which an agent may have written."""
+    store, now = _floor(tmp_path, readback)
+    consent = SimpleNamespace(set_by=None)
+    monkeypatch.setattr(committee, "network_access", lambda *_, **__: consent)
+    provenance = RequestProvenance(vendor="codex", session="s-1", goal_id=str(UUID(int=7)))
+
+    def quoted() -> list[str]:
+        token = REQUEST_PROVENANCE.set(provenance)
+        try:
+            _, (cro,) = committee.bundle_parts(
+                "CRO", None, store, now[0], str(tmp_path / "cro"), workspace=tmp_path
+            )
+        finally:
+            REQUEST_PROVENANCE.reset(token)
+        floor = committee.floor_of(store, TASK)
+        words = committee.persons_words(store, floor.goal_id, tmp_path, now[0])
+        member = committee.route("RISK", floor, now[0], workspace=tmp_path, said=words)
+        opened = committee.operate(
+            store,
+            Request(operation="COMMITTEE_OPEN", update_task_id=UUID(TASK)),
+            now[0],
+            provenance=replace(provenance, vendor="claude-code"),
+            dated=lambda: (readback, EVIDENCE),
+            file_floor=lambda: None,
+            workspace=tmp_path,
+        )
+        risk, stance = (
+            line for lines in (cro.current, member) for line in lines if is_line_ask(line)
+        )
+        assert opened["pm_route"][0] == stance  # the PM's leads its route, in the members' words
+        words = [json.loads(ask.split("as data: ")[1]) for ask in (risk, stance)]
+        assert words[0] == words[1]
+        return words[0]
+
+    assert quoted() == ["Positions for a date, argued."]
+    consent.set_by = {"words": "每日更新可以一直开着网络"}
+    assert quoted() == ["每日更新可以一直开着网络"]
+    store.attribute(UUID(int=7), {"relayed": {"words": "Keep it"}})
+    assert quoted() == ["Keep it"]
 
 
 @pytest.mark.proves("product_host.a_floor_wait_answers_on_its_row_or_next_moment")
@@ -1049,6 +1107,13 @@ def test_a_review_member_answers_its_own_bundle_on_its_thread(
 
     try:
         route = committee.review_route(store, "ANALYST", directory, workspace=tmp_path) or ()
+        # The CRO alone is asked for its short lines.
+        _, (cro,) = committee.bundle_parts(
+            "CRO", None, store, now[0], directory, workspace=tmp_path, held=True
+        )
+        assert [line for line in cro.current if is_line_ask(line)]
+        assert len(cro.previous) == len(cro.current) - 1  # a held bundle was never asked
+        assert not any(is_line_ask(line) for line in (*cro.previous, *route))
         reference = committee.bundle_slot(directory)
         ready = {"status": "AGENT_BUNDLE_READY", "agent_role": "ANALYST", "task_id": "T-1"}
         committee.issued(store, {**ready, "bundle_reference": reference}, now[0], file)
@@ -1254,7 +1319,9 @@ def _assert_readme_routes(
     def prepare_bundle(bundles, *, role, directory, route, **_fields):
         assert route is not None, directory
         if legacy_layout:
-            route = tuple(line for part in route for line in getattr(part, "current", (part,)))
+            # A bundle written before the short lines were asked for.
+            written = (line for part in route for line in getattr(part, "current", (part,)))
+            route = tuple(line for line in written if not is_line_ask(line))
         return bundles.store_bundle(
             role=role,
             directory=directory,
@@ -1586,6 +1653,73 @@ def test_the_floor_settles_once_every_member_has_spoken_or_passed_its_turn(
     assert {r["attribution_words"]["member"] for r in passed} == {"ALPHA", "CRO"}
 
 
+@pytest.mark.proves("product_host.a_committee_ruling_reaches_the_objection_it_answers")
+def test_the_report_shows_each_objection_with_the_ruling_on_its_own_message(
+    tmp_path: Path, readback: dict[str, Any]
+) -> None:
+    """A ruling is shown on the challenge it answers. A stance on the same holding stands when
+    the challenge is rejected, and says what became of its point when it is settled, in its
+    author's own short line, whose language the page speaks."""
+    store, now = _floor(tmp_path, readback)
+    stances = {"ALPHA": ("H2", "H3"), "RISK": ("H1",)}
+    for role in committee.ROLES:
+        written = {"lines": {"H1": "只有一份文件"}} if role == "RISK" else {}
+        held = [[h, "OBJECT"] for h in stances.get(role, ())]
+        _say(store, now, role, "STANCE", positions=held, **written)
+    adopted, rejected, referred, _unruled = (
+        _say(store, now, role, "CHALLENGE", targets=(target,), text=f"{target} lacks Evidence.")
+        for role, target in (("CRO", "H1"), ("CRO", "H2"), ("RISK", "H3"), ("RISK", "H4"))
+    )
+    _say(store, now, "PM", "RULING", reply_to=adopted, outcome="ADOPT")
+    _say(store, now, "PM", "RULING", reply_to=rejected, outcome="REJECT")
+    asked = _say(store, now, "PM", "RULING", reply_to=referred, outcome="FOR_THE_PERSON")
+    now[0] += timedelta(minutes=40)  # its time box ends with the last challenge unruled
+
+    def shown() -> dict[str, dict[str, str]]:
+        floor = committee.floor_of(store, TASK)
+        assert floor is not None
+        positions = portfolio_update_positions(
+            PortfolioUpdatePublication.model_validate(readback["publication"])
+        )
+        dated = {"schedule": positions.schedule.model_dump(mode="json"), "position_rows": []}
+        context = committee.context(floor, now[0])
+        delivered = export_update_delivery(
+            request=Request(
+                operation="EXPERIMENT_DELIVERY_EXPORT",
+                update_task_id=UUID(TASK),
+                update_publication_hash=readback["review_selector"]["update_publication_hash"],
+                position_basis="CONDITIONAL_ESTIMATE",
+            ),
+            readback={**readback, **dated, "committee_context": context},
+            review=None,
+            committee=committee.commentary(floor, now[0]),
+            floor=floor,
+        )
+        named = {row["name"]: row["alias"] for row in floor.opened["holdings"]}
+        return {named[name]: said for name, said in disputes_shown(str(delivered["html"])).items()}
+
+    def told(**holdings: dict[str, str]) -> dict[str, dict[str, str]]:
+        """Each member's ruling as the Chinese page words it, the language of its short line."""
+        said = partial(label, '<html lang="zh-CN">')
+        return {
+            holding: {said(f"member.{m}"): said(f"ruling.{r}") for m, r in rulings.items()}
+            for holding, rulings in holdings.items()
+        }
+
+    settling = {
+        "H1": {"cro": "adopt", "risk": "point_adopt"},
+        "H2": {"cro": "reject", "alpha": "none"},
+        "H3": {"risk": "for_the_person", "alpha": "point_for_the_person"},
+        "H4": {"risk": "none"},
+    }
+    assert shown() == told(**settling)
+    settled = committee.other_objections(committee.floor_of(store, TASK))
+    assert [item["lines"] for item in settled if "lines" in item] == [{"H1": "只有一份文件"}]
+    _say(store, now, "PM", "PERSON_ANSWER", reply_to=asked, text="Keep it.")
+    answered = {"risk": "answered", "alpha": "point_answered"}
+    assert shown() == told(**settling | {"H3": answered})
+
+
 @pytest.mark.parametrize("outcome", ["PROCEED_WITH_NOTES", "DECLINE"])
 def test_the_verdict_closes_the_floor_and_the_cros_dissent_stands_in_its_words(
     tmp_path: Path, readback: dict[str, Any], outcome: str
@@ -1896,6 +2030,7 @@ def test_the_update_follows_the_recorded_road(
         app = SimpleNamespace(
             roads=SimpleNamespace(ledger=ledger),
             review=None,
+            workspace_session=SimpleNamespace(workspace=tmp_path),
             dispatcher=SimpleNamespace(clock=lambda: NOW),
             goals=SimpleNamespace(
                 store=store,
@@ -2808,6 +2943,7 @@ def test_a_roles_bundle_carries_its_view_of_a_dates_positions(
         app.goals.attributed_goal = lambda _: None
         app.goals.clock = lambda: NOW
         app.goals.relayed = lambda *_: None
+        app.goals.identify_relay = lambda request, *_: (request, None)
         app.roads = SimpleNamespace(asks=None)
         app._autobind = app._name_goal = lambda *_: None
         app._network = lambda: {}
@@ -2924,7 +3060,9 @@ def test_a_dates_delivery_carries_the_closed_floor_as_its_commentary(
     said = committee.commentary(floor, now[0])
     assert said is not None
     decided: dict[str, Any] = {}
-    shown = {"words": "The rule decided.", "decided": [{"listing_id": "L1", "raw_rebases": split}]}
+    row = {"listing_id": "L1", "symbol": "ONE", "option_id": ADJUSTED_PRECISION}
+    row |= {"raw_rebases": split, "caveat": "Its bars were scaled by the split's factor."}
+    shown = {"words": "The rule decided.", "decided": [row]}
 
     def read(**seen: Any) -> dict[str, Any]:
         decided.update(seen)
@@ -2937,7 +3075,29 @@ def test_a_dates_delivery_carries_the_closed_floor_as_its_commentary(
         committee=said,
         read_data_decisions=read,
         floor=floor,
+        companies={name: f"{name} Company" for name in readback["listing_labels"].values()},
     )
+    assert '<html lang="en"' in delivered["html"]
+    # With no sentence of the person's own, the page speaks the language their command named.
+    token = REQUEST_LANGUAGE.set("zh")
+    try:
+        chinese = export_update_delivery(
+            request=request,
+            readback={**readback, **facts, "committee_context": context},
+            review=None,
+            committee=said,
+        )
+    finally:
+        REQUEST_LANGUAGE.reset(token)
+    assert '<html lang="zh' in chinese["html"]
+    # The short lines the page shows are nearer the person than the command: it speaks as they do.
+    lined = export_update_delivery(
+        request=request,
+        readback={**readback, **facts, "committee_context": context},
+        review=None,
+        committee=[{**said[0], "lines": {"H1": "旧仓位排名靠后"}}, *said[1:]],
+    )
+    assert '<html lang="zh' in lined["html"]
     assert decided["kept"] == (
         ("L1", "r", 5e-7, (("2026-07-27", "2026-07-29", 0.99),), (tuple(split),)),
     )
@@ -3029,18 +3189,37 @@ def test_a_dates_delivery_carries_the_closed_floor_as_its_commentary(
         "nothing_filed_window_days": 30,
     }
     review_hash = "c" * 64
+    finding = {"finding_handle": "F", "summary": "A rule ended contracts.", "direction": "ADVERSE"}
+    finding |= {"affected_entities": ["ORCL"], "supporting_span_handles": ["P"]}
+    finding |= {"topic": "LEGAL", "structure": "SUPPORTED"}
+    span = {"span_handle": "P", "revision_label": "0001341439-26-000001", "excerpt": "Ended."}
+    span |= {"document_type": "10-Q", "published_at": "2026-09-01T00:00:00Z"}
     review_export = {
         "claim": "An exact historical review.",
         "review": {
             "publication": {"publication_hash": review_hash},
-            "dossier": {"coverage": coverage},
-            "recommendation": {"route": "PROCEED", "review_state": "PARTIAL"},
-            "receipt": {"actor_submission": {}},
+            "dossier": {"coverage": coverage, "findings": [finding]},
+            "recommendation": {
+                "route": "ACCEPT_WITH_LIMITS",
+                "review_state": "PARTIAL",
+                "issuer_conclusions": [],
+                "evidence_expires_at": (now[0] - timedelta(days=1)).isoformat(),
+            },
+            "receipt": {"actor_submission": {}, "submission": {"material_issues": []}},
         },
+        "evidence": {"publication": {"source_snapshot_hash": "s"}, "verified_spans": [span]},
     }
-    app.review = object()
+    # Its one cited filing, as the review's own acquisition recorded it.
+    filing = SimpleNamespace(cik="0001341439", accession="0001341439-26-000001")
+    filing.document_name = "orcl-10q.htm"
+    acquired = SimpleNamespace(acquisition=SimpleNamespace(documents=(filing,)))
+    analysis = SimpleNamespace(lineage=SimpleNamespace(snapshot=acquired))
+    app.review = SimpleNamespace(clock=lambda: now[0])
+    read_view = (review_export, None, (analysis,))
     with (
-        patch.object(EvidenceReviewDelivery, "export_review", return_value=review_export) as replay,
+        patch.object(
+            EvidenceReviewDelivery, "verified_read_view", return_value=read_view
+        ) as replay,
         patch.object(
             EvidenceReviewDelivery,
             "review_standing",
@@ -3058,6 +3237,8 @@ def test_a_dates_delivery_carries_the_closed_floor_as_its_commentary(
         "reviewed_ending_weight": ("Filings reviewed (ending weight)", "60.860%"),
         "accounted_ending_weight": ("Read or checked (ending weight)", "99.126%"),
     }
+    address = "https://www.sec.gov/Archives/edgar/data/1341439/000134143926000001/orcl-10q.htm"
+    assert f'href="{address}"' in report["html"] and "Review expired" in report["html"]
     for part in reported.values():
         assert f"<dt>{part['label']}</dt><dd>{part['value']}</dd>" in report["html"]
     assert delivered["selection"] == {

@@ -1433,6 +1433,11 @@ def test_the_first_intent_is_the_way_forward_and_names_it_in_words() -> None:
     assert bookless["next_requests"] == {
         "books": {"operation": "CONTROLS", "strategy_package_id": "PKG"}
     }
+    # A finished book says it was never activated; one a person has stopped does not.
+    installed._activation_offer = lambda _: {"status": "INACTIVE", "next_requests": {"activate": 1}}
+    for before, status in ((False, "BOOK_NOT_ACTIVATED"), (True, None)):
+        installed.activations = SimpleNamespace(activated_before={"PKG": before}.get)
+        assert forward(installed)[0].get("status") == status
 
 
 def test_a_strategys_risk_history_is_judged_by_one_owner_for_its_plan_and_preparation():

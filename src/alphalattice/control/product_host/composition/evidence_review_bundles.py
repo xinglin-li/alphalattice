@@ -60,6 +60,7 @@ from alphalattice.kernel.identity import BLAKE3_TAG, is_blake3
 from alphalattice.oversight.chief_risk_officer.decision.book_evidence import (
     BookSelector,
     PortfolioEvidenceReviewError,
+    SealedBook,
 )
 from alphalattice.oversight.chief_risk_officer.decision.views import (
     EarlierReview,
@@ -537,7 +538,8 @@ class EvidenceReviewBundles:
             # The dossier as read now, and that time sealed with the bundle: its answer
             # meets this dossier, never one read on a later clock.
             read_at = self._read_at(directory, chosen)
-            dossier = self.app._resolve_review_dossier(chosen, read_at=read_at)
+            resolved = self.app.resolve_book(chosen)
+            dossier = self.app._resolve_review_dossier(chosen, read_at=read_at, resolved=resolved)
             if isinstance(dossier, ReviewOutcome):
                 return dossier
             carried = (
@@ -575,9 +577,12 @@ class EvidenceReviewBundles:
             bundle = render_review_bundle(
                 dossier,
                 task_procedure=procedure,
-                last_review=self._last_review(chosen),
+                last_review=self._last_review(resolved.book),
                 strategy_title=installed.title if installed else None,
                 instructions=route or (),
+                carried_issues=self.app.carried_issue_reads(
+                    dossier, book=resolved.book, scope=resolved.scope
+                ),
             )
             submission = self.app._review_submission(dossier, read_at=read_at)
         return self.store_bundle(
@@ -772,13 +777,13 @@ class EvidenceReviewBundles:
             },
         }
 
-    def _last_review(self, chosen: BookSelector) -> EarlierReview | None:
+    def _last_review(self, book: SealedBook) -> EarlierReview | None:
         """The book's last review, as it reads back and under which CRO policy (OP10):
         the reviewer weighs an earlier policy's review as that policy's. Only the newest day
         holding a review of the book is read, so a day's reads do not grow with the days the
         workspace holds (Z2); older reviews stay readable by their exports."""
 
-        view = self.app.published_review_for_book(self.app.resolve_book(chosen).book)
+        view = self.app.published_review_for_book(book)
         if view is None:
             return None
         return EarlierReview(

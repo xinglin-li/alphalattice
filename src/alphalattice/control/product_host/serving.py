@@ -37,6 +37,7 @@ import time
 import webbrowser
 from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager, suppress
+from functools import partial
 from pathlib import Path
 from threading import Lock
 from typing import Any, BinaryIO
@@ -47,9 +48,11 @@ from alphalattice.capabilities.domain_contracts.project_layout import (
     RESEARCH_WORKSPACE_MANIFEST_NAME,
     WorkspaceDataRootRefusal,
     command_prefix,
+    held_serve_data_root,
     recorded_data_root,
     resolve_playpen_root,
     runtime_json,
+    workspace_in_project,
 )
 from alphalattice.capabilities.domain_contracts.waits import pause
 from alphalattice.interface.local_application.cli_contract import (
@@ -70,6 +73,7 @@ from alphalattice.interface.local_application.cli_contract import (
 from alphalattice.interface.local_application.failure_codes import OccupiedHost, host_contact_error
 from alphalattice.interface.local_application.thin_cli import (
     DETACHED_BREAKAWAY_DENIED,
+    FIRST_USE_NOTICE,
     HOST_HELD_VARIABLE,
     HOST_IN_AGENT_SANDBOX,
     HOST_RESIDENT_INVALID,
@@ -88,7 +92,7 @@ from alphalattice.interface.local_application.web import (
     DEFAULT_IDLE_TIMEOUT_SECONDS,
     LAUNCH_KEY_VARIABLE,
 )
-from alphalattice.kernel.config import DATA_ROOT_ENV, consume_secret, data_root
+from alphalattice.kernel.config import DATA_ROOT_ENV, Change, consume_secret, data_root, declare
 from alphalattice.kernel.config import current as process_config
 from alphalattice.kernel.resources import (
     bound_native_threads,
@@ -894,6 +898,48 @@ def serve_profile(
     note_loaded(main.__module__)
     if configured_residency() is None:
         return refuse_residency_setting()
+    # A held start runs in the folder its MCP server, and so its agent, opened.
+    held = process_config().secret(HOST_HELD_VARIABLE) is not None
+    opened = Path.cwd().resolve() if held else None
+
+    again = partial(
+        serve_profile,
+        require_log_schema=require_log_schema,
+        install_storage_driver=install_storage_driver,
+    )
+
+    def refused_root(workspace: Path, notice: dict[str, Any] | None) -> int | None:
+        """Bind the recorded data root of the workspace served instead, and say so (`notice`):
+        a missing root is refused by name, never moved."""
+        try:
+            root = held_serve_data_root(workspace, opened or workspace)
+            if root is not None:
+                declare(Change("workspace-data-root", {DATA_ROOT_ENV: str(root)}), native=True)
+        except WorkspaceDataRootRefusal as error:
+            named = {"workspace": str(workspace)}
+            return _refusal(
+                error.failure_code, error.detail, error.next_action, launch_binding=named
+            )
+        if notice is not None:
+            print(json.dumps({FIRST_USE_NOTICE: notice}), flush=True)
+        return None
+
+    if opened is not None and selected.workspace.resolve() == opened:
+        # It named no workspace and the project has no record: the project's own first use.
+        prepare_native_threads(opened)
+        install_storage_driver()
+        from .composition.first_use_road import project_first_use  # lazy: a start naming none
+
+        first = project_first_use(opened, opened)
+        if first is None or not workspace_in_project(first.workspace, opened):
+            code = "local_client.research_workspace_unrecorded"
+            words = refusal_words(code)
+            return _refusal(code, words["detail"].format(project=opened), words["next_action"])
+        complete = {"status": "COMPLETE", "workspace": str(first.workspace)}
+        said = None if first.package is None else complete
+        if (refusal := refused_root(first.workspace, said)) is not None:
+            return refusal
+        return again([*arguments, "--workspace", str(first.workspace)])
     if (
         selected.detach
         and (refusal := detached_refusal(selected.workspace, stop_on_stdin=selected.stop_on_stdin))
@@ -944,13 +990,18 @@ def serve_profile(
     note_loaded(interpreter_path.__module__, serve_road.__module__)
 
     # Before anything starts: the project's completed first use in another workspace is its
-    # daily road, unless the person said yes to separate new research.
-    # A held start runs in the folder its MCP server, and so its agent, opened.
-    held = process_config().secret(HOST_HELD_VARIABLE) is not None
-    opened = Path.cwd().resolve() if held else None
+    # daily road, and one still open is where a new workspace's serve goes on instead, unless
+    # the person said yes to separate new research.
     if not selected.new_research and (road := serve_road(selected.workspace, opened=opened)):
-        print(json.dumps(road))
-        return 2
+        if "failure_code" in road:
+            print(json.dumps(road))
+            return 2
+        resumed = Path(road["workspace"])
+        if resumed != selected.workspace.resolve():  # a held start of it says so itself
+            if (refusal := refused_root(resumed, road if opened is None else None)) is not None:
+                return refusal
+            return again([*arguments, "--workspace", str(resumed)])
+        print(json.dumps({FIRST_USE_NOTICE: road}), flush=True)
     arguments = [a for a in arguments if a != "--new-research"]
     interpreter = interpreter_path()
     root = resolve_playpen_root(Path(__file__))

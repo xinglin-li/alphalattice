@@ -1,11 +1,13 @@
 """The text loop finds a run's friction steps and reads each changed text's forks, offline."""
 
 import json
+from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
 
-from devtools.evaluation import step_fork, text_loop
+from alphalattice.kernel.identity import change_xxh3_128_hex
+from devtools.evaluation import codex_step, step_fork, text_loop
 from devtools.evaluation.step_fork import Key
 
 TEST_SOURCE = "src/devtools/evaluation/text_loop.py"
@@ -432,10 +434,13 @@ class _Forks:
         return fork | {"fork_session": None, "result": {"total_cost_usd": cost}}
 
 
-def _loop(tmp_path, transcript, runner, changes, *, requests=None, name="loop", **extra):
+def _loop(
+    tmp_path, transcript, runner, changes, *, requests=None, answers=None, name="loop", **extra
+):
     run = tmp_path / RUN if (tmp_path / RUN).exists() else _workshop(tmp_path)
     plan = {"transcripts": [str(transcript)], "changes": changes}
     plan |= {"requests": requests} if requests is not None else {}
+    plan |= {"answers": answers} if answers is not None else {}
     return text_loop.run(
         plan,
         run / name,
@@ -599,3 +604,490 @@ def test_the_loop_stops_at_its_cost_cap_and_names_the_cut_arms_incomplete(
     assert report["own_cost_usd"] == pytest.approx(spent)
     assert report["overshoot_usd"] == pytest.approx(max(0.0, spent - text_loop.LOOP_DOLLARS))
     assert [shown(step["outcome"]) for step in report["steps"]] == outcomes
+
+
+THREAD = "recorded-thread"
+ROLLOUT = f"rollout-{THREAD}-evidence.jsonl"
+SHELL = ["C:\\WINDOWS\\powershell.exe", "-NoProfile", "-Command"]
+CONSENT = "evidence-consent set --per-issuer 3"
+SAID = f"{CONSENT} --person-said yes"
+PERSON = [{"type": "text", "text": "Update my positions."}]
+
+
+def _response(kind, **payload):
+    return "response_item", {"type": kind, **payload}
+
+
+def _event(kind, **payload):
+    return "event_msg", {"type": kind, **payload}
+
+
+def _cell(n, verb, text, *, code=0, ran=1, envelope=False, more=(), late=False):
+    """One model response's code-mode cell: its call, its usage, the commands it ran and its
+    output, which a ``late`` command ends after."""
+    shown = json.dumps({"exit_code": code, "output": text}, separators=(",", ":"))
+    command = {"type": "CommandExecution", "command": [*SHELL, f"{CLI} {verb}"]}
+    command |= {"aggregated_output": text, "exit_code": code}
+    output = [
+        {"type": "input_text", "text": "Script completed\nOutput:\n"},
+        {"type": "input_text", "text": shown if envelope else text},
+    ]
+    ended = [_event("item_completed", item=command) for _ in range(ran)]
+    answered = [_response("custom_tool_call_output", call_id=f"c{n}", output=output)]
+    return [
+        _response("custom_tool_call", call_id=f"c{n}", name="exec", input="await tools.x(`y`)"),
+        *more,
+        ("token_usage_record", {}),
+        *([*answered, *ended] if late else [*ended, *answered]),
+    ]
+
+
+def _turn(name, *rows):
+    said = _response("message", role="user", content=[{"type": "input_text", "text": name}])
+    context = {"turn_id": name, "model": "luna", "effort": "high"}
+    return [
+        _event("task_started", turn_id=name),
+        ("turn_context", context),
+        said,
+        _event("item_completed", item={"type": "UserMessage", "content": PERSON}),
+        *(row for call in rows for row in call),
+        _event("task_complete", turn_id=name),
+    ]
+
+
+def _rollout(tmp_path, *turns, source="vscode"):
+    leg = tmp_path / "fresh" / "leg"
+    rows = [("session_meta", {"id": THREAD, "cwd": str(leg), "source": source})]
+    rows += [row for turn in turns for row in turn]
+    lines = []
+    for second, (kind, payload) in enumerate(rows):
+        at = 1_797_872_424 + second
+        stamp = datetime.fromtimestamp(at, UTC).isoformat()
+        if payload.get("type") == "item_completed":
+            payload = payload | {"started_at_ms": at * 1000}
+        lines.append(json.dumps({"timestamp": stamp, "type": kind, "payload": payload}))
+    path = tmp_path / ROLLOUT
+    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    return path
+
+
+REFUSED = _refusal("consent.human_only").removeprefix("Exit code 2\n")
+
+
+def _refused_consent(tmp_path, *, before=(), envelope=False, more=()):
+    """A recorded refusal in a thread's second turn, recovered from after one other call."""
+    return _rollout(
+        tmp_path,
+        _turn("first", _cell(1, "goal show", OK)),
+        _turn(
+            "second",
+            *before,
+            _cell(2, CONSENT, REFUSED, code=1, envelope=envelope, more=more),
+            _cell(3, f"{CONSENT} --person-said yes", OK),
+            _cell(4, "road run --road-id r2", OK),
+        ),
+    )
+
+
+def _used(batch, thread, tokens):
+    """A held fork's own rollout: its turn's usage, another turn's, and the row its stop cut."""
+    rows = [
+        {"type": "token_usage_record", "payload": {"turn_id": turn, "turn_token_usage": used}}
+        for turn, used in (("asked", {"total_tokens": tokens}), ("before", {"total_tokens": 0}))
+    ]
+    path = batch / "codex-home" / "sessions" / "2026" / f"rollout-{thread}.jsonl"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    cut = '{"type": "token_usage_record", "pay'
+    path.write_text("".join(json.dumps(row) + "\n" for row in rows) + cut, encoding="utf-8")
+
+
+UNHELD = "step_fork.unadmitted: 04-step-1-changed: ran unheld"
+ESCAPED = "step_fork.escaped: 06-step-1-changed changed what is outside its run"
+LATE = "step_fork.fork_timeout: the fork command ran over 7000 s"
+
+
+class _Command:
+    """A stand-in fork command: it reads STEPS and PLAN, writes each planned fork's record and
+    rollout and ends as told, as the harness's driver does: a held fork's record has no usage,
+    and the fork it stops at is written before it is judged. An arm's answer is one verb, or one
+    for each repeat."""
+
+    def __init__(self, answers, *, lost=(), stops_at=None, why=UNHELD):
+        self.answers, self.lost, self.stops_at, self.why = answers, lost, stops_at, why
+        self.steps, self.plan = {}, []
+
+    def __call__(self, run, steps, plan):
+        self.steps = json.loads(steps.read_text(encoding="utf-8"))
+        self.plan = json.loads(plan.read_text(encoding="utf-8"))
+        for number, (step, arm) in enumerate(self.plan, 1):
+            if number in self.lost:
+                continue
+            fork = run / "step-forks-1" / "forks" / f"{number:02d}-{step}-{arm}"
+            fork.mkdir(parents=True)
+            verb = self.answers[arm]
+            verb = verb[(number - 1) // 2] if isinstance(verb, tuple) else verb
+            held = {"tool_name": "Bash", "tool_input": {"command": f"{CLI} {verb}"}}
+            record = {"cwd": str(run / "copy"), "stopped": "held" if verb else "turn_completed"}
+            record |= {"first_request": held if verb else None, "error": None, "seconds": 1.0}
+            record |= {"token_usage": None, "fork_thread": f"fork-{number}", "fork_turn": "asked"}
+            _used(run / "step-forks-1", f"fork-{number}", number)
+            if number == self.stops_at and self.why == UNHELD:
+                record |= {"stopped": "unadmitted", "first_request": None, "error": "ran unheld"}
+            (fork / "record.json").write_text(json.dumps(record), encoding="utf-8")
+            if number == self.stops_at:
+                return 1, self.why
+        return 0, ""
+
+
+CHANGE = {"c2": ["unused path", "new path"]}
+
+
+def _codex(tmp_path, transcript, command, changes=None, **plan):
+    run = _workshop(tmp_path)
+    plan = {"transcripts": [str(transcript)], "changes": changes or CHANGE} | plan
+    return text_loop.run(
+        plan,
+        run / "loop",
+        runner=_Forks({}),
+        fresh_root=tmp_path / "fresh",
+        product_root=tmp_path / "product",
+        codex_fork=command,
+    )
+
+
+@pytest.mark.proves("evaluation.text_loop_finds_friction_steps")
+def test_a_codex_command_that_failed_and_recovered_is_a_friction_step(tmp_path):
+    """The host is read from the recording's form, and a cell is read by the command it ran."""
+    found, skipped = text_loop.frictions([_refused_consent(tmp_path)])
+
+    assert [(f.host, f.at, f.action, f.code, f.key, f.key_arg, f.key_request) for f in found] == [
+        (
+            "codex",
+            "c2",
+            "PowerShell:alphalattice evidence-consent set",
+            "consent.human_only",
+            "PowerShell:alphalattice evidence-consent set",
+            "--person-said=yes",
+            "c3",
+        )
+    ]
+    assert skipped == []
+
+
+def _parallel(first, second):
+    """Two cells of one response, the second one's command ending first."""
+    asked, usage, *ran = first
+    other, _, *ended = second
+    return [asked, other, usage, ended[0], ran[0], ran[1], ended[1]]
+
+
+@pytest.mark.proves("evaluation.text_loop_finds_friction_steps")
+@pytest.mark.parametrize(
+    "unproven,requests,skipped",
+    [
+        pytest.param(_cell(2, SAID, OK, late=True), None, [], id="still-running-at-its-output"),
+        pytest.param(
+            _parallel(_cell(2, CONSENT, REFUSED, code=1), _cell(3, SAID, OK)),
+            None,
+            [("c2", "not_one_tool_request")],
+            id="parallel-commands-that-end-in-reverse",
+        ),
+        pytest.param(
+            _parallel(_cell(2, CONSENT, REFUSED, code=1, envelope=True), _cell(3, SAID, OK)),
+            ["c1", "c2"],
+            [("c2", "not_one_tool_request")],
+            id="a-requested-parallel-refusal-in-an-envelope",
+        ),
+        pytest.param(
+            _cell(2, CONSENT, REFUSED, code=1, ran=2),
+            ["c1", "c2"],
+            [("c2", "unresolved")],
+            id="a-requested-cell-that-ran-two-commands",
+        ),
+    ],
+)
+def test_a_codex_command_its_cell_does_not_prove_recovers_nothing(
+    tmp_path, unproven, requests, skipped
+):
+    """The recovery is the next call whose own command had ended by its cell's output; a refusal
+    printed by one of several calls in a response is still named, and so is every requested call
+    that no one command can be read for."""
+    calls = [_cell(1, CONSENT, REFUSED, code=1), unproven, _cell(4, SAID, OK)]
+    transcript = _rollout(tmp_path, _turn("first", *calls))
+    found, left = text_loop.frictions([transcript], requests=requests)
+
+    assert [(f.at, f.key_request) for f in found] == [("c1", "c4")]
+    assert [(step["request"], step["skipped"]) for step in left] == skipped
+
+
+STARTED = _event(
+    "item_completed",
+    item={"type": "SubAgentActivity", "kind": "started", "agent_thread_id": "agent-1"},
+)
+ENDED = _event(
+    "item_completed",
+    item={"type": "SubAgentActivity", "kind": "completed", "agent_thread_id": "agent-1"},
+)
+WAIT = _response("function_call", call_id="w", name="wait", arguments="{}")
+
+
+@pytest.mark.proves("evaluation.text_loop_finds_friction_steps")
+@pytest.mark.parametrize(
+    "before,more,hazard",
+    [
+        pytest.param([[("compacted", {})]], (), ["compaction_in_turn"], id="compaction"),
+        pytest.param((), [WAIT], ["not_one_tool_request"], id="two-calls-in-one-response"),
+        pytest.param([[STARTED]], (), ["agents_in_flight"], id="a-subagent-still-running"),
+        pytest.param([[STARTED, ENDED]], (), [], id="a-subagent-that-ended"),
+    ],
+)
+def test_a_codex_step_no_fork_reproduces_is_skipped_and_named(tmp_path, before, more, hazard):
+    """A compacted turn, a response with two calls and a running subagent each name the step."""
+    transcript = _refused_consent(tmp_path, before=before, more=more)
+    found, skipped = text_loop.frictions([transcript])
+
+    assert ([s["skipped"] for s in skipped], len(found)) == (hazard, 0 if hazard else 1)
+
+
+@pytest.mark.proves("evaluation.text_loop_finds_friction_steps")
+def test_a_codex_subagents_own_rollout_is_refused(tmp_path):
+    """A subagent's thread is never forked, on either host."""
+    transcript = _rollout(tmp_path, source={"subagent": {"thread_spawn": {}}})
+    with pytest.raises(step_fork.StepRefused, match=r"step_fork\.subagent_transcript"):
+        text_loop.frictions([transcript])
+
+
+@pytest.mark.proves("evaluation.text_loop_reads_each_arm_against_its_key")
+@pytest.mark.parametrize("ran", [0, 2])
+def test_a_codex_cell_that_ran_no_one_command_is_unresolved_and_matches_nothing(tmp_path, ran):
+    """A cell is no action unless it ran one command; unresolved requests never match."""
+    transcript = _rollout(tmp_path, _turn("first", _cell(1, "goal show", OK, ran=ran)))
+    (call,) = codex_step.rollout(transcript).calls
+
+    assert (step_fork.action(call.ask), call.block) == ("unresolved", None)
+    assert not step_fork.matches(Key("unresolved", None), call.ask)
+
+
+@pytest.mark.proves("evaluation.text_loop_forks_one_changed_text")
+@pytest.mark.parametrize("envelope", [False, True])
+def test_a_codex_step_is_written_from_its_rollout_with_one_text_changed(tmp_path, envelope):
+    """STEPS holds the last whole turn, the partial turn up to the call and each arm's output,
+    the changed one alike but for the text."""
+    transcript = _refused_consent(tmp_path, envelope=envelope)
+    command = _Command({"recorded": CONSENT, "changed": SAID})
+    _codex(tmp_path, transcript, command)
+    step = command.steps["step-1"]
+    recorded = json.dumps(step["recorded"])
+
+    assert (step["thread"], step["last_turn"], step["rollout"]) == (
+        THREAD,
+        "first",
+        str(transcript),
+    )
+    assert (step["model"], step["effort"]) == ("luna", "high")
+    assert [item["type"] for item in step["items"]] == ["message", "custom_tool_call"]
+    assert step["recorded_next"] == {"name": "exec", "input": "await tools.x(`y`)"}
+    assert json.loads(recorded.replace("unused path", "new path")) == step["changed"]
+    assert step["changed"] != step["recorded"]
+
+
+@pytest.mark.proves("evaluation.text_loop_forks_one_changed_text")
+def test_a_step_in_the_first_turn_forks_a_run_owned_copy_of_the_opening(tmp_path):
+    """The copy ends before the person's first message, closed as a turn; the recording is
+    unchanged and the report names the step."""
+    calls = [_cell(1, CONSENT, REFUSED, code=1), _cell(2, SAID, OK)]
+    transcript = _rollout(tmp_path, _turn("first", *calls))
+    before = transcript.read_bytes()
+    command = _Command({"recorded": CONSENT, "changed": SAID})
+    report = _codex(tmp_path, transcript, command, {"c1": CHANGE["c2"]})
+    step = command.steps["step-1"]
+    copy = Path(step["rollout"])
+    rows = [json.loads(line) for line in copy.read_text(encoding="utf-8").splitlines()]
+
+    assert transcript.read_bytes() == before
+    assert (copy.name, copy.is_relative_to(tmp_path / RUN)) == (transcript.name, True)
+    assert [row["payload"].get("type") for row in rows] == [
+        None,
+        "task_started",
+        None,
+        "task_complete",
+    ]
+    assert [item["type"] for item in step["items"]] == ["message", "custom_tool_call"]
+    assert (step["last_turn"], report["steps"][0]["first_turn"]) == ("first", True)
+
+
+@pytest.mark.proves("evaluation.text_loop_reads_each_arm_against_its_key")
+@pytest.mark.parametrize(
+    "changed,ends,stopped,rates,outcome",
+    [
+        pytest.param(SAID, {}, None, ("0/3", "3/3"), "gain", id="gain"),
+        pytest.param(CONSENT, {}, None, ("0/3", "0/3"), "no gain", id="no-gain"),
+        pytest.param(None, {}, None, ("0/3", "0/3"), "no gain", id="a-text-ending-misses"),
+        pytest.param(SAID, {"lost": (2,)}, None, ("0/3", "2/2"), "gain", id="a-lost-fork"),
+        pytest.param(
+            SAID,
+            {"stops_at": 4},
+            UNHELD,
+            ("0/2", "1/1"),
+            f"incomplete: {UNHELD}",
+            id="a-stopped-batch",
+        ),
+        pytest.param(
+            (SAID, CONSENT, SAID),
+            {"stops_at": 6, "why": ESCAPED},
+            ESCAPED,
+            ("0/3", "1/2"),
+            "no gain",
+            id="a-held-fork-the-command-rejected",
+        ),
+        pytest.param(
+            (SAID, CONSENT, SAID),
+            {"stops_at": 6, "why": LATE},
+            LATE,
+            ("0/3", "2/3"),
+            "gain",
+            id="a-deadline-after-a-whole-step",
+        ),
+    ],
+)
+def test_codex_forks_are_judged_as_claude_codes_are(
+    tmp_path, changed, ends, stopped, rates, outcome
+):
+    """The one judge reads a Codex step: a lost fork, or the one the command names as it stops its
+    batch, whatever its record says, leaves the denominator, and its arm keeps the reason. A stop
+    that names no fork, as at the deadline, ends the loop and leaves every reading."""
+    command = _Command({"recorded": CONSENT, "changed": changed}, **ends)
+    report = _codex(tmp_path, _refused_consent(tmp_path), command)
+    step = report["steps"][0]
+
+    assert (tuple(step["arms"][arm]["match_rate"] for arm in step_fork.ARMS), step["outcome"]) == (
+        rates,
+        outcome,
+    )
+    lost, ran = ends.get("lost", ()), ends.get("stops_at", 6)
+    assert report["stopped"] == stopped
+    named = [stopped] if stopped in (UNHELD, ESCAPED) else []
+    assert step["arms"]["changed"]["refused"] == ["no record"] * len(lost) + named
+    tokens = [None if n in lost else {"total_tokens": n} for n in range(1, ran + 1)]
+    assert [fork["tokens"] for fork in report["codex"]["forks"]] == tokens
+
+
+@pytest.mark.proves("evaluation.text_loop_stops_at_its_cost_cap")
+def test_a_codex_run_starts_at_most_eighteen_forks(tmp_path, monkeypatch):
+    """A fourth step a plan names would pass the cap: it is named incomplete and never forked. One
+    read of the rollout gives every step's key, injected items and comparison."""
+    read, reads = codex_step.rollout, []
+    monkeypatch.setattr(codex_step, "rollout", lambda path: reads.append(path) or read(path))
+    retries = [_cell(n, f"{CONSENT} --a {n}", REFUSED, code=1) for n in range(1, 5)]
+    transcript = _rollout(tmp_path, _turn("first", *retries, _cell(5, SAID, OK)))
+    names = ["c1", "c2", "c3", "c4"]
+    command = _Command({"recorded": CONSENT, "changed": SAID})
+    changes = dict.fromkeys(names, CHANGE["c2"])
+    report = _codex(tmp_path, transcript, command, changes, requests=names)
+
+    assert (len(command.plan), report["codex"]["cap"], reads) == (18, 18, [transcript])
+    assert [step["outcome"] for step in report["steps"]] == [
+        "gain",
+        "gain",
+        "gain",
+        "incomplete: the run's cap of 18 Codex forks was reached",
+    ]
+
+
+@pytest.mark.proves("evaluation.text_loop_forks_one_changed_text")
+def test_a_codex_plan_with_no_fork_command_is_refused_before_any_output(tmp_path):
+    """The product names no command of its own."""
+    with pytest.raises(step_fork.StepRefused, match=r"step_fork\.codex_fork_unnamed"):
+        _codex(tmp_path, _refused_consent(tmp_path), None)
+    assert not (tmp_path / RUN / "loop").exists()
+
+
+ROAD_KEY = ("PowerShell:alphalattice road run", "--road-id=r2", "c4", "c3")
+
+
+@pytest.mark.proves("evaluation.text_loop_reads_each_arm_against_its_key")
+@pytest.mark.parametrize(
+    "named,refused",
+    [
+        pytest.param("c4", None, id="a-later-request"),
+        pytest.param("c1", "key_request_not_later", id="an-earlier-request"),
+        pytest.param("c9", "key_request_not_later", id="no-such-request"),
+        pytest.param("c5", "key_request_unresolved", id="an-unresolved-request"),
+    ],
+)
+def test_a_plan_names_one_later_request_as_the_key(tmp_path, named, refused):
+    """The named request's invocation is the key of both arms, and the one it replaced is named."""
+    transcript = _rollout(
+        tmp_path,
+        _turn(
+            "first",
+            _cell(1, "goal show", OK),
+            _cell(2, CONSENT, REFUSED, code=1),
+            _cell(3, SAID, OK),
+            _cell(4, "road run --road-id r2", OK),
+            _cell(5, "goal show", OK, ran=2),
+        ),
+    )
+    if refused:
+        with pytest.raises(step_fork.StepRefused, match=rf"step_fork\.{refused}"):
+            text_loop.frictions([transcript], keys={"c2": named})
+        return
+    found, _ = text_loop.frictions([transcript], keys={"c2": named})
+    assert (found[0].key, found[0].key_arg, found[0].key_request, found[0].key_replaced) == ROAD_KEY
+
+
+IN_FORCE = json.dumps({"status": "DONE", "detail": "Consent at a new path is in force."})
+
+
+@pytest.mark.proves("evaluation.text_loop_forks_one_changed_text")
+@pytest.mark.parametrize("host", ["codex", "codex-envelope", "claude-code"])
+def test_a_plan_gives_the_changed_arm_a_whole_product_answer(tmp_path, host):
+    """The changed arm reads the answer the changed build wrote, no longer an error; the report
+    carries the file's digest and its build."""
+    answer = tmp_path / "answer.json"
+    answer.write_text(IN_FORCE, encoding="utf-8")
+    given = {"file": str(answer), "build": "a87c1227d"}
+    if host != "claude-code":
+        command = _Command({"recorded": CONSENT, "changed": SAID})
+        transcript = _refused_consent(tmp_path, envelope=host == "codex-envelope")
+        report = _codex(tmp_path, transcript, command, answers={"c2": given})
+        text = command.steps["step-1"]["changed"]["output"][1]["text"]
+        printed = {"exit_code": 0, "output": IN_FORCE}
+        assert (json.loads(text) == printed) if host == "codex-envelope" else (text == IN_FORCE)
+    else:
+        seen = []
+
+        def runner(request, record):
+            seen.append((record.stem, request["text"], request["is_error"]))
+            return _Forks({"recorded": DETOUR, "changed": RETRY})(request, record)
+
+        changes = {"row1": CHANGE["c2"]}
+        report = _loop(tmp_path, _recovered(tmp_path), runner, changes, answers={"row1": given})
+        assert seen[:2] == [
+            ("recorded-1", _refusal("a.one"), True),
+            ("changed-1", IN_FORCE, False),
+        ]
+    assert report["steps"][0]["change"]["answer"] == given | {
+        "xxh3_128": change_xxh3_128_hex(answer.read_bytes())
+    }
+
+
+@pytest.mark.proves("evaluation.text_loop_forks_one_changed_text")
+@pytest.mark.parametrize(
+    "written,named",
+    [
+        pytest.param(OK, "step_fork.answer_lacks_the_change", id="without-the-new-text"),
+        pytest.param(None, "step_fork.answer_unreadable", id="no-file"),
+    ],
+)
+def test_an_answer_that_does_not_hold_the_change_is_never_forked(tmp_path, written, named):
+    """An answer is the changed build's own file, holding the new text."""
+    answer = tmp_path / "answer.json"
+    if written is not None:
+        answer.write_text(written, encoding="utf-8")
+    command = _Command({})
+    given = {"c2": {"file": str(answer), "build": "b"}}
+    report = _codex(tmp_path, _refused_consent(tmp_path), command, answers=given)
+
+    assert report["steps"][0]["outcome"].startswith(f"refused: {named}")
+    assert command.plan == []

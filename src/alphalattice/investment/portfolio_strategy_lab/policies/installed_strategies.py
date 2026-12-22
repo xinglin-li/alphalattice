@@ -30,6 +30,9 @@ import numpy as np
 import numpy.typing as npt
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from alphalattice.capabilities.alpha_modeling.adapters.lightgbm_chronological import (
+    chronological_lightgbm_booster_cache,
+)
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
 from alphalattice.capabilities.domain_contracts.recipe_identity import (
     recipe_identity,
@@ -1570,6 +1573,7 @@ class HeterogeneousCurrentScoreSource:
                 surfaces[(component, session)] = supplied
         return momentum, surfaces
 
+    @chronological_lightgbm_booster_cache()
     def resolve_components(
         self, *, shared: SharedPortfolioInputs, spec: PortfolioResearchSpec
     ) -> StrategyComponentResolution:

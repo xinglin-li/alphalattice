@@ -1005,6 +1005,9 @@ def test_a_fixed_fit_measures_its_training_error_unless_the_plan_reads_none(
 
     import lightgbm
 
+    from alphalattice.capabilities.alpha_modeling.adapters.lightgbm_chronological import (
+        chronological_lightgbm_booster_cache,
+    )
     from alphalattice.capabilities.alpha_modeling.adapters.lightgbm_dynamic_panel import (
         DYNAMIC_PANEL_FIXED_ITERATIONS,
         DynamicPanelLightGBMAdapter,
@@ -1060,7 +1063,7 @@ def test_a_fixed_fit_measures_its_training_error_unless_the_plan_reads_none(
                 ),
             )
 
-    with chronological_lightgbm_dataset_cache():
+    with chronological_lightgbm_dataset_cache(), chronological_lightgbm_booster_cache():
         measured = fit()
         assert predictions == [inputs.features.shape] and measured.predict_call_count == 1
         assert isinstance(measured.measured_training_mse(), float)
@@ -1080,6 +1083,16 @@ def test_a_fixed_fit_measures_its_training_error_unless_the_plan_reads_none(
             f"COUNT STOP op=fit_dataset observed={len(constructed)} budget=2 "
             "fixture=two-binning-keys wayon=reduce-work"
         )
+        source = unread.estimator_content
+        restored = type(source).model_validate_json(source.model_dump_json())
+        scoring = BoundAlphaPredictionInput(
+            training_binding_hash=inputs.training_binding_hash,
+            ordered_feature_ids=feature_ids,
+            features=inputs.features,
+        )
+        fresh_result = adapter.predict(estimator=source, inputs=scoring)
+        restored_result = adapter.predict(estimator=restored, inputs=scoring)
+        assert fresh_result.predictions.tobytes() == restored_result.predictions.tobytes()
     assert unread.estimator_content == measured.estimator_content
     assert unread.state_projection == measured.state_projection
     assert unread.selection_diagnostic == measured.selection_diagnostic

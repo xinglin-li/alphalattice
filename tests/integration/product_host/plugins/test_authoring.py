@@ -221,12 +221,19 @@ def test_verify_names_each_fault_with_what_to_change(
     ],
 )
 def test_new_refuses_a_taken_invalid_or_linked_name(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str], form: str, name: str, code: str | None
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+    form: str,
+    name: str,
+    code: str | None,
 ) -> None:
     """Only a research workspace admits authoring, and its plugin names and files stay confined."""
     workspace, outside = tmp_path / "workspace here", tmp_path / "outside"
     if form != "manifest":
-        if form != "absent":
+        if form == "absent":
+            monkeypatch.chdir(tmp_path)
+        else:
             workspace.mkdir()
         if form == "foreign":
             (workspace / "notes.txt").write_text("keep this", encoding="utf-8")
@@ -243,6 +250,15 @@ def test_new_refuses_a_taken_invalid_or_linked_name(
             exit_code = cli.main(line, serve=lambda _: 99, plugin=plugin)
             replies[verb] = exit_code, json.loads(capsys.readouterr().out)
         for verb, (exit_code, reply) in replies.items():
+            if form == "absent":
+                assert (exit_code, reply["failure_code"], reply["next_action"]) == (
+                    2,
+                    "local_client.workspace_absent",
+                    "USE_THE_INTENDED_WORKSPACE",
+                )
+                assert str(workspace) in reply["detail"]
+                assert "terminal_command" not in reply and not reply.get("next_requests")
+                continue
             if form == "legacy":
                 assert (exit_code, reply.get("failure_code"), reply.get("next_action")) == (
                     2,

@@ -70,6 +70,7 @@ def retry_held(
     target: Path,
     *,
     delays: Sequence[float] = QUICK_REPLACE_DELAYS,
+    within: float | None = None,
     held: Callable[[Exception], bool] = lambda error: isinstance(error, PermissionError),
     settled: Callable[[], bool] | None = None,
 ) -> None:
@@ -77,10 +78,12 @@ def retry_held(
 
     ``held`` says which failure is that refusal. The act is run again after each delay in
     ``delays``, and a refusal that outlasts them is raised as `ReplaceBlocked`, the OS error its
-    cause. ``settled``, asked after each refusal, says another writer already put the same
-    target in place, which ends the retry with nothing left to do. Any other failure is raised
-    as it is.
+    cause. ``within`` bounds the wait in seconds from its first refusal, the acts' own time
+    included: no act begins past it. ``settled``, asked after each refusal, says another writer
+    already put the same target in place, which ends the retry with nothing left to do. Any other
+    failure is raised as it is.
     """
+    until: float | None = None
     for attempt, delay in enumerate((*delays, 0.0)):
         try:
             act()
@@ -90,7 +93,10 @@ def retry_held(
                 raise
             if settled is not None and settled():
                 return
-            if attempt == len(delays):
+            if within is not None and until is None:
+                until = time.monotonic() + within
+            late = until is not None and time.monotonic() + delay > until
+            if attempt == len(delays) or late:
                 raise ReplaceBlocked(target) from exc
             pause(delay)
 

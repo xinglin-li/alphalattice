@@ -167,6 +167,7 @@ from alphalattice.interface.local_application.evidence_cro import (
     largest_holdings,
 )
 from alphalattice.interface.local_application.failure_codes import public_failure
+from alphalattice.interface.local_application.report_lines import short_line
 from alphalattice.investment.portfolio_strategy_lab.application.finalization import (
     ValidatedPortfolioHandoff,
 )
@@ -207,6 +208,8 @@ from alphalattice.oversight.chief_risk_officer.decision.portfolio_review import 
     PortfolioReviewDossier,
     PortfolioReviewPublication,
     PortfolioReviewReceipt,
+    finding_aliases,
+    open_issue_aliases,
     review_basis,
 )
 from alphalattice.oversight.chief_risk_officer.decision.submissions import (
@@ -215,6 +218,10 @@ from alphalattice.oversight.chief_risk_officer.decision.submissions import (
     build_portfolio_review_policy_binding,
     screen_review_answer,
     seal_portfolio_review,
+)
+from alphalattice.oversight.chief_risk_officer.decision.views import (
+    CarriedIssueRead,
+    dossier_book_date,
 )
 from alphalattice.oversight.chief_risk_officer.portfolio_evidence.contracts import (
     AdmittedEvidenceSelection,
@@ -258,6 +265,7 @@ from alphalattice.protocols.actor_execution.answers import (
     answer_verdict,
     answer_view,
     screen_specialist_answer,
+    take_risk_lines,
 )
 from alphalattice.protocols.actor_execution.bundles import BUNDLE_CATEGORY as BUNDLE_CATEGORY
 from alphalattice.protocols.actor_execution.bundles import AgentBundleRecord
@@ -654,6 +662,21 @@ def agent_answer_result(
             body.get("detail") or "The Host admitted nothing for this answer; tell your lead."
         ),
         "next_action": answer_refusal_action(body),
+    }
+
+
+def _bundle_key(binding: dict[str, object] | str) -> str:
+    """The key a bundle's answers are filed under."""
+    return binding if isinstance(binding, str) else str(canonical_hash(binding))
+
+
+def _review_binding(dossier_hash: str, policy_hash: str, schema_hash: str) -> dict[str, object]:
+    """What a reviewer's answer answers, as its records are keyed."""
+    return {
+        "role": "chief_risk_officer.reviewer",
+        "dossier_hash": dossier_hash,
+        "policy_hash": policy_hash,
+        "schema_hash": schema_hash,
     }
 
 
@@ -3746,13 +3769,9 @@ class EvidenceReviewApplication:
         if isinstance(bound, ReviewOutcome):
             return bound
         dossier, policy = bound
-        screened = screen_review_answer(answer, dossier=dossier)
-        binding: dict[str, object] = {
-            "role": "chief_risk_officer.reviewer",
-            "dossier_hash": dossier_hash,
-            "policy_hash": policy_hash,
-            "schema_hash": schema_hash,
-        }
+        judged, lines = take_risk_lines(answer)
+        screened = screen_review_answer(judged, dossier=dossier)
+        binding = _review_binding(dossier_hash, policy_hash, schema_hash)
         with self._answer_turn(binding):
             # Under the answer's turn, before its first write: outside the update's road, none.
             if (outside := self.road_refusal(dossier)) is not None:
@@ -3779,7 +3798,7 @@ class EvidenceReviewApplication:
             )
             # Reuse the actual sealer for the before-admission checks. Its value is
             # not filed here; the existing Task seals/publishes after its own checks.
-            seal_portfolio_review(
+            receipt, _ = seal_portfolio_review(
                 dossier=dossier,
                 answer=accepted,
                 evidence_is_current=True,
@@ -3789,6 +3808,16 @@ class EvidenceReviewApplication:
                 actor_id=actor.actor_id,
                 dropped=actor.dropped,
             )
+            # An accepted risk becomes the issue of its place among the accepted ones.
+            said = {
+                f"ISSUE-{place:03d}": lines[number]
+                for place, (number, _) in enumerate(screened.items, start=1)
+                if number in lines
+            }
+            # An answer already filed keeps the lines it was first admitted with.
+            if said and not self.artifacts.exists(ANSWER_CATEGORY, record.record_hash):
+                written = {"risk_lines": said, "risk_lines_of": receipt.receipt_hash}
+                record = record.model_copy(update=written)
             outcome = self._submit_review(
                 dossier, actor, dispatcher, expected_policy_hash=policy_hash
             )
@@ -3816,6 +3845,40 @@ class EvidenceReviewApplication:
                     record, delivery, record_filed=outcome.disposition == "ADMITTED"
                 ),
             )
+
+    def risk_lines(self, view: PortfolioReviewView) -> dict[str, dict[str, object]]:
+        """The short lines the reviewer wrote with this review's answer, as the person reads them,
+        by issue; none for a review whose answer wrote none. A review carried forward reads those
+        of the one review its Task names as carried. The lines are optional, so one that cannot be
+        read is left out and the review reads without it."""
+        receipt, dossier, key = view.receipt, view.dossier, view.publication.review_key
+        try:
+            if receipt.carried_forward:
+                tasks = self.session.task_control_registry.tasks()
+                task = next((task for task in tasks if task.input.input_hash == key), None)
+                actor = None if task is None else self.recover_review_actor(task)
+                if not isinstance(actor, CarriedPortfolioReviewActor):
+                    return {}
+                receipt, dossier = actor.receipt, actor.dossier
+            bundle = _bundle_key(
+                _review_binding(
+                    receipt.dossier_hash,
+                    receipt.decision_policy_hash,
+                    assessment_schema_hash(dossier),
+                )
+            )
+            number = 1
+            while self.artifacts.exists(ANSWER_CATEGORY, answer_slot(bundle, number)):
+                record = self.artifacts.load(
+                    ANSWER_CATEGORY, answer_slot(bundle, number), AgentAnswerRecord
+                )
+                if record.risk_lines_of == receipt.receipt_hash:
+                    named = {*finding_aliases(dossier), *open_issue_aliases(dossier)}
+                    return {k: short_line(line, named) for k, line in record.risk_lines.items()}
+                number += 1
+        except (OSError, ValueError):
+            return {}
+        return {}
 
     def submit_specialist_answer(
         self,
@@ -4286,7 +4349,7 @@ class EvidenceReviewApplication:
         its own record, whose receipt the exact reuse returns. An accepted
         answer closes nothing: another is a review of its own."""
 
-        bundle_key = binding if isinstance(binding, str) else str(canonical_hash(binding))
+        bundle_key = _bundle_key(binding)
         digest = answer_digest(raw)
         number, corrections = 1, 0
         while self.artifacts.exists(ANSWER_CATEGORY, answer_slot(bundle_key, number)):
@@ -4318,7 +4381,7 @@ class EvidenceReviewApplication:
     def _answer_turn(self, binding: dict[str, object]) -> Iterator[None]:
         """Hold one binding's turn: its next answer is counted, admitted and filed before another
         is counted, so two answers sent at once are numbered one and two, each kept."""
-        key = str(canonical_hash(binding))
+        key = _bundle_key(binding)
         with self._answer_turns_lock:
             turn = self._answer_turns.setdefault(key, threading.Lock())
         with turn:
@@ -4958,6 +5021,40 @@ class EvidenceReviewApplication:
             raise PortfolioEvidenceReviewError(
                 "product_host.evidence_review_experiment_subject_mismatch"
             )
+
+    def carried_issue_reads(
+        self,
+        dossier: PortfolioReviewDossier,
+        *,
+        book: SealedBook,
+        scope: PortfolioIssuerScope | None,
+    ) -> tuple[CarriedIssueRead, ...]:
+        """Read issue context beside a book its caller already opened."""
+        current_day = dossier_book_date(dossier)
+        if current_day is None and book.report is not None:
+            current_day = book.report.window_end_book.formation_session.isoformat()
+        report_dates: dict[str, str] = (
+            {book.report_hash: current_day}
+            if book.report_hash is not None and current_day is not None
+            else {}
+        )
+
+        def report_book_date(value: PortfolioReviewDossier) -> str | None:
+            digest = value.report_hash
+            if digest is None:
+                return None
+            if digest not in report_dates:
+                book = self._open_book(self.inputs(), self._selector_for_dossier(value))
+                if book.report is None or book.report_hash != digest:
+                    raise PortfolioEvidenceReviewError(
+                        "product_host.evidence_review_report_mismatch"
+                    )
+                report_dates[digest] = book.report.window_end_book.formation_session.isoformat()
+            return report_dates[digest]
+
+        return self.review_publications.carried_issue_reads(
+            dossier, scope=scope, current_book_date=current_day, report_book_date=report_book_date
+        )
 
     @staticmethod
     def _selector_for_dossier(dossier: PortfolioReviewDossier) -> BookSelector:

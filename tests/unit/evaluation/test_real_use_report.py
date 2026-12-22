@@ -10,7 +10,15 @@ import pytest
 
 from devtools.evaluation.critical_path import Response, claude_lead, path, verb
 from devtools.evaluation.journey_calls import Action, Frame, _detour
-from devtools.evaluation.real_use_report import _price, observe_run, readme, report, split
+from devtools.evaluation.real_use_report import (
+    _person,
+    _price,
+    observe_run,
+    readme,
+    report,
+    split,
+)
+from devtools.evaluation.stumbles import claude_steps, codex_steps, judge, relayed, stumbles
 
 TEST_SOURCE = "src/devtools/evaluation/real_use_report.py"
 pytestmark = pytest.mark.proves("evaluation.a_real_use_report_reads_its_kept_run")
@@ -80,8 +88,8 @@ def write(path, records):
 
 def test_each_second_lands_in_one_stage_and_the_host_share_is_its_quadrants():
     """requirement: each second of a real use lands in one stage by the split's precedence; the
-    Host's share and each side's idle time come from the same seconds; a product refusal and a
-    wait of 15 s or more are named with their times."""
+    Host's share and each side's idle time come from the same seconds; a wait of 15 s or more is
+    named with its time."""
     stages = split(day(), [(ts(20), ts(40), "build")], ts(110))
 
     assert stages["buckets_s"] == {
@@ -99,7 +107,6 @@ def test_each_second_lands_in_one_stage_and_the_host_share_is_its_quadrants():
         "neither": 40,
     }
     assert stages["stalls"] == [["17:01:10", 30]]
-    assert stages["refusals"] == [["17:01:10", "product", "committee show", "x"]]
     assert stages["model_calls"] == 4
 
 
@@ -296,6 +303,10 @@ def test_the_report_reads_its_turn_its_cost_by_role_and_unscripted_words(tmp_pat
     assert observed == observe_run(transcript, tasks=tasks)
     assert observed["surface"]["product_calls"] == 2
     assert observed["surface"]["refusals"] == {"x": 1}
+    assert [list(row.values())[:4] for row in result["defects"]["refusals"]] == [
+        ["17:01:10", "product", "committee show", "x"]
+    ]
+    assert "refusals" not in result["split"]  # one list, in one place
     unplaced = observed["calls_by_cause"]["unplaced"]
     assert unplaced["observed_calls"] == 4
     assert unplaced["estimated_removals"] is None
@@ -522,7 +533,7 @@ def test_a_codex_rollout_reads_as_the_same_report(tmp_path, command):
         "subagents": 6,
         "wait": 2,
     }
-    assert result["defects"]["refusals"] == [
+    assert [list(row.values())[:4] for row in result["defects"]["refusals"]] == [
         ["17:00:30", "product", "strategy-book review", "review.not_ready"]
     ]
     assert result["cost"]["subagents_spawned"] == 1
@@ -854,43 +865,501 @@ def test_surface_counts_only_the_lead_and_labels_whole_journey_api_time(tmp_path
     assert result["calls_by_cause"]["unplaced"]["observed_calls"] == 1
 
 
-def test_recovery_requires_a_changed_repeat_of_the_refused_request(tmp_path):
-    command = "alphalattice committee daily --goal a-goal --question-id q-1"
-    transcript = write(
-        tmp_path / "lead.jsonl",
-        [
-            person(0, "Answer the committee question"),
-            assistant(1, tool_use("invalid", command)),
-            tool_result(
-                2, "invalid", '{"status":"REFUSED","failure_code":"local_client.usage_invalid"}'
-            ),
-            assistant(3, tool_use("bootstrap", command + " --question-code committee")),
-            tool_result(
-                4, "bootstrap", '{"status":"REFUSED","failure_code":"host_start_in_agent_sandbox"}'
-            ),
-            assistant(5, tool_use("unrelated", command.replace("q-1", "q-2"))),
-            tool_result(6, "unrelated", '{"outcome":"OK"}'),
-            assistant(7, tool_use("same", command + " --question-code committee")),
-            tool_result(
-                8, "same", '{"status":"REFUSED","failure_code":"host_start_in_agent_sandbox"}'
-            ),
-            assistant(
-                9, tool_use("fixed", command + " --question-code committee --output new.json")
-            ),
-            tool_result(10, "fixed", '{"outcome":"OK"}'),
-        ],
+def answer(outcome="OK", **fields):
+    """The CLI's own printed answer: its step first, its data last (`display_answer`)."""
+    data = fields.pop("data", {})
+    return json.dumps({"outcome": outcome, **fields, "surface_version": 1, "data": data})
+
+
+def one_call(use, result, error=False):
+    return [
+        person(0, "Research a book"),
+        assistant(5, use) | {"uuid": "row-1"},
+        tool_result(9, use["id"], result, error),
+        assistant(10, stop="end_turn"),
+    ]
+
+
+def read(records):
+    """One lead session's stumbles and relayed answers, judged in memory."""
+    judged, people = judge(claude_steps(records, "lead", SESSION)), _person(records)
+    return stumbles(judged, people), relayed(judged, people)
+
+
+REFUSED = answer("REFUSED", status="REFUSED", failure_code="book.not_ready")
+RAN = "alphalattice strategy-book review --package p"
+OLD = {"status": "REFUSED", "failure_code": "an.old_one"}
+SAVED = answer("REFUSED", **OLD)
+PARSER = "At line:1 char:9\n+ ... it's\n    + FullyQualifiedErrorId : UnexpectedToken"
+
+
+@pytest.mark.parametrize(
+    ("use", "result", "error", "expected"),
+    [
+        pytest.param(RAN, REFUSED, True, ("product", "book.not_ready"), id="refused"),
+        pytest.param(
+            RAN,
+            answer("REFUSED", failure_code="book.not_ready", detail='close "it": with }}'),
+            True,
+            ("product", "book.not_ready"),
+            id="refused-with-a-brace-in-its-words",
+        ),
+        pytest.param(
+            RAN,
+            answer("INVALID_INPUT", status="REFUSED", failure_code="usage_invalid"),
+            True,
+            ("product", "usage_invalid"),
+            id="invalid-input",
+        ),
+        pytest.param(
+            RAN,
+            answer("REFUSED", status="EVIDENCE_MISSING", failure_code="consent_required"),
+            True,
+            ("product", "consent_required"),
+            id="refused-outcome-under-another-status",
+        ),
+        pytest.param(
+            RAN,
+            answer(data={"attachment_preflight": OLD}),
+            False,
+            ("product", "an.old_one"),
+            id="its-attachment-refused",
+        ),
+        pytest.param(
+            RAN,
+            answer(data={"native_observation": {"status": "REFUSED", "reason": "bad"}}),
+            False,
+            ("product", "bad"),
+            id="its-usage-reading-refused",
+        ),
+        pytest.param(
+            RAN, answer(data={"rows": [OLD], "last": OLD}), False, None, id="a-record-it-lists"
+        ),
+        pytest.param(
+            f"{RAN} --output a.json; Get-Content a.json",
+            answer() + "\n" + SAVED,
+            False,
+            None,
+            id="a-saved-answer-read-back-after-it",
+        ),
+        pytest.param(
+            f"for f in *.json; do cat $f; done; {RAN} 2>&1 | head -c 900",
+            SAVED + "\n" + REFUSED,
+            True,
+            ("product", "book.not_ready"),
+            id="a-saved-answer-read-back-before-it",
+        ),
+        pytest.param(
+            f"grep REFUSED a.json; {RAN} | head -c 60",
+            SAVED + "\n" + REFUSED[:60],
+            False,
+            ("unreadable", ""),
+            id="its-end-cut-after-a-saved-answer",
+        ),
+        pytest.param(
+            f"{RAN} > a.json 2>&1; head -c 900 a.json",
+            REFUSED,
+            False,
+            ("product", "book.not_ready"),
+            id="its-own-answer-read-back-from-its-file",
+        ),
+        pytest.param(
+            f"{RAN} | jq .data.id; cat a.json",
+            '"b1"\n' + SAVED,
+            False,
+            ("unreadable", ""),
+            id="a-saved-answer-beside-one-not-shown",
+        ),
+        pytest.param(
+            f"{RAN} | cat a.json",
+            SAVED,
+            False,
+            ("unreadable", ""),
+            id="a-saved-answer-piped-over-it",
+        ),
+        pytest.param(
+            f"cat a.json; {RAN}",
+            SAVED + "\nbash: alphalattice: command not found",
+            True,
+            ("host", "bash: alphalattice: command not found"),
+            id="a-saved-answer-beside-a-command-not-found",
+        ),
+        pytest.param("cat first-use.json", REFUSED, False, None, id="a-saved-answer-read-back"),
+        pytest.param(
+            f"{RAN} >/dev/null; cat a.json", json.dumps(OLD), False, None, id="only-a-file-shown"
+        ),
+        pytest.param(
+            f"{RAN} | head -c 60", REFUSED[:60], False, ("unreadable", ""), id="its-end-cut"
+        ),
+        pytest.param(
+            f"{RAN} | tail -c 70", REFUSED[-70:], False, ("unreadable", ""), id="its-start-cut"
+        ),
+        pytest.param(
+            f"{RAN} | tail -c 900",
+            'ed": 1}, ' + answer("REFUSED", data=OLD)[1:],
+            False,
+            ("product", "an.old_one"),
+            id="its-start-cut-its-outcome-kept",
+        ),
+        pytest.param(
+            f"{RAN} | tail -c 900; {RAN} | tail -c 900",
+            'ed": 1}, ' + REFUSED[1:] + '\ned": 1}, ' + answer()[1:],
+            False,
+            ("product", "book.not_ready"),
+            id="the-first-of-two-cut-answers-refused",
+        ),
+        pytest.param(
+            f"{RAN} | tail -c 900; {RAN} | tail -c 70",
+            'ed": 1}, ' + answer()[1:] + "\n" + REFUSED[-70:],
+            False,
+            ("unreadable", ""),
+            id="the-second-of-two-cut-answers-lost",
+        ),
+        pytest.param(
+            f"{RAN} | jq .data",
+            '{\n  "timing": {},\n  "rows": []\n}',
+            False,
+            None,
+            id="a-part-shown",
+        ),
+        pytest.param(
+            RAN, "Exit code 3\n" + answer("PENDING"), True, None, id="an-admission-pending"
+        ),
+        pytest.param(
+            RAN, "Exit code 3\n" + answer()[:30], True, None, id="an-admission-pending-cut"
+        ),
+        pytest.param(
+            RAN,
+            "Exit code 1\n" + PARSER,
+            True,
+            ("host", "    + FullyQualifiedErrorId : UnexpectedToken"),
+            id="the-shell-refused-the-command",
+        ),
+        pytest.param(
+            RAN,
+            "bash: alphalattice: command not found",
+            False,
+            ("host", "bash: alphalattice: command not found"),
+            id="the-shell-found-no-command-and-reported-none",
+        ),
+        pytest.param(
+            RAN,
+            "Exit code 1\nusage: alphalattice strategy-book\nbad option",
+            True,
+            ("command", "bad option"),
+            id="the-command-failed-in-its-own-words",
+        ),
+        pytest.param(RAN + " --help", "usage: alphalattice", False, None, id="help"),
+    ],
+)
+def test_a_stumble_is_the_calls_own_answer(use, result, error, expected):
+    """requirement: a refusal is the product call's own answer, never a record it lists or a file
+    read back; a cut answer is unreadable; a pending admission is no stumble; a tool error with
+    no product text is the host's."""
+    rows, _ = read(one_call(tool_use("u1", use), result, error))
+
+    assert [(row["kind"], row["code"]) for row in rows] == ([expected] if expected else [])
+    assert all(row["verb"] == "strategy-book review" for row in rows)
+
+
+@pytest.mark.parametrize(
+    ("use", "result", "expected"),
+    [
+        pytest.param(
+            {"name": "mcp__alphalattice__serve_workspace", "input": {"workspace": "w"}},
+            json.dumps(OLD),
+            ("product", "mcp serve_workspace", "an.old_one"),
+            id="a-product-tool",
+        ),
+        pytest.param(
+            {"name": "mcp__plugin_alphalattice_alphalattice__workspace_show", "input": {}},
+            json.dumps(OLD),
+            ("product", "mcp workspace_show", "an.old_one"),
+            id="a-product-tool-of-the-plugin",
+        ),
+        pytest.param(
+            {"name": "Bash", "input": {"command": "timeout 9 bash /tmp/al.sh task show --id t"}},
+            REFUSED,
+            ("product", "task show", "book.not_ready"),
+            id="a-script-around-the-command",
+        ),
+        pytest.param(
+            {"name": "Read", "input": {"file_path": "card.md"}},
+            "File does not exist.",
+            ("host", "Read", "File does not exist."),
+            id="the-hosts-own-tool",
+        ),
+    ],
+)
+def test_a_stumble_names_the_tool_that_stumbled(use, result, expected):
+    """requirement: a product tool, a script that runs the command and a tool of the host are each
+    named by what was called."""
+    call = {"type": "tool_use", "id": "u1", **use}
+    (row,), _ = read(one_call(call, result, True))
+
+    assert (row["kind"], row["verb"], row["code"]) == expected
+
+
+def test_a_model_refusal_is_a_stumble():
+    """requirement: the model's own refusal is a row of the one list."""
+    records = [person(0, "hello"), assistant(5, stop="refusal"), assistant(9, stop="end_turn")]
+    (row,), _ = read(records)
+
+    assert list(row.values())[:3] == ["17:00:05", "model", "refusal"]
+
+
+def test_each_claude_code_stumble_names_its_step_and_its_specialist(tmp_path):
+    """requirement: each row, a specialist's included, names its step, the later call of the same
+    command that succeeded, never one still pending, and whether the step fork can start there."""
+    lead = [
+        person(0, "Review the book"),
+        assistant(5, tool_use("u1", RAN)) | {"uuid": "row-1"},
+        tool_result(9, "u1", REFUSED),
+        person(60, "go on"),
+        assistant(65, tool_use("u2", RAN)) | {"uuid": "row-2"},
+        tool_result(70, "u2", REFUSED),
+        assistant(71, tool_use("u4", RAN)) | {"uuid": "row-4"},
+        tool_result(74, "u4", "Exit code 3\n" + answer("PENDING"), True),
+        assistant(75, tool_use("u3", RAN + " --allow")) | {"uuid": "row-3"},
+        tool_result(82, "u3", answer()),
+        assistant(90, stop="end_turn"),
+    ]
+    lead = [row | {"cwd": "w"} for row in lead]
+    child = [
+        assistant(66, tool_use("c1", "alphalattice committee submit")) | {"uuid": "row-c"},
+        tool_result(67, "c1", REFUSED),
+        assistant(68, stop="end_turn"),
+    ]
+    kept = tmp_path / SESSION / "subagents"
+    write(kept / "agent-a1.jsonl", [row | {"isSidechain": True} for row in child])
+    (kept / "agent-a1.meta.json").write_text('{"agentType": "alphalattice:alphalattice_cro"}')
+
+    result = report(
+        transcript=write(tmp_path / f"{SESSION}.jsonl", lead), tasks=None, report_turn=1
     )
-    surface = observe_run(transcript)["surface"]
-    assert surface["recovery_calls"] == 2
-    assert surface["recovery_after"] == {
-        "local_client.usage_invalid": 1,
-        "host_start_in_agent_sandbox": 1,
-    }
-    assert surface["recovered_calls"] == 1
-    assert surface["refusals"] == {
-        "local_client.usage_invalid": 1,
-        "host_start_in_agent_sandbox": 2,
-    }
+
+    rows = result["defects"]["refusals"]
+    named = ("at", "role", "session", "turn", "call", "row", "recovered")
+    assert [tuple(row[key] for key in named) for row in rows] == [
+        ("17:00:09", "lead", SESSION, 1, "u1", "row-1", {"call": "u3", "seconds": 73.0}),
+        ("17:01:07", "alphalattice:alphalattice_cro", "agent-a1", 2, "c1", "row-c", None),
+        ("17:01:10", "lead", SESSION, 2, "u2", "row-2", {"call": "u3", "seconds": 12.0}),
+    ]
+    not_a_lead = {"refused": "step_fork.not_a_session_transcript"}
+    assert [row["fork"] for row in rows] == [{"at": "row-1"}, not_a_lead, {"at": "row-2"}]
+    surface = result["agent_observations"]["surface"]
+    assert surface["refusals"] == {"book.not_ready": 2}
+    assert surface["specialist_refusals"] == {"book.not_ready": 1}
+    assert surface["recovered_calls"] == 2
+
+
+def called(second, call_id, name, arguments):
+    payload = {"type": "function_call", "name": name, "call_id": call_id, "arguments": arguments}
+    return {"timestamp": at(second), "type": "response_item", "payload": payload}
+
+
+def returned(second, call_id, output):
+    payload = {"type": "function_call_output", "call_id": call_id, "output": output}
+    return {"timestamp": at(second), "type": "response_item", "payload": payload}
+
+
+RISK = "alphalattice_risk"
+
+
+def ran(second, start, item_id, command, output, code=1):
+    body = {"type": "CommandExecution", "id": item_id, "command": command, "exit_code": code}
+    return item(second, start, body | {"aggregated_output": output})
+
+
+def test_each_codex_stumble_names_its_step_and_its_specialist(tmp_path):
+    """requirement: a Codex row names the call that ran the command, a waited cell's own call
+    included, and the item inside it; the Host's queue starts no turn of the person's; the
+    specialist's rollout and the host's own tool errors are read into the same list."""
+    said = [{"type": "text", "text": "hello"}]
+    woken = {"turn_attribution": {"turn_trigger": "queue"}}
+    mcp = {"type": "McpToolCall", "id": "exec-4", "server": "alphalattice"}
+    mcp |= {"tool": "serve_workspace", "arguments": {"workspace": "w"}, "status": "failed"}
+    mcp["result"] = {"content": [{"type": "text", "text": json.dumps(OLD)}]}
+    lead = [
+        {"timestamp": at(0), "type": "session_meta", "payload": {"id": THREAD}},
+        event(0, "task_started", turn_attribution={"turn_trigger": "exec"}),
+        item(0, 0, {"type": "UserMessage", "id": "m1", "content": said}),
+        called(1, "call_1", "exec", RAN),
+        returned(3, "call_1", "Script running with cell ID 7"),
+        called(4, "call_2", "wait", '{"cell_id": "7"}'),
+        ran(6, 5, "exec-1", RAN, REFUSED),
+        returned(7, "call_2", "Script completed"),
+        called(8, "call_3", "wait", "{}"),
+        returned(9, "call_3", "failed to parse function arguments: missing field `cell_id`"),
+        item(10, 10, {"type": "SubAgentActivity", "id": "s1", "agent_thread_id": CHILD}),
+        event(20, "task_complete", last_agent_message="Done."),
+        event(30, "task_started", **woken),
+        item(30, 30, {"type": "UserMessage", "id": "m2", "content": said}),
+        called(31, "call_4", "exec", "serve"),
+        item(33, 32, mcp),
+        returned(34, "call_4", "Script completed"),
+        event(40, "task_complete", last_agent_message="Noted."),
+    ]
+    spawn = {"source": {"subagent": {"thread_spawn": {"agent_role": RISK}}}}
+    child = [
+        {"timestamp": at(10), "type": "session_meta", "payload": {"id": CHILD, **spawn}},
+        called(11, "call_c", "exec", "submit"),
+        ran(13, 12, "exec-c", "alphalattice committee submit", REFUSED),
+        returned(14, "call_c", "Script completed"),
+    ]
+    write(tmp_path / f"rollout-2026-12-08T17-00-10-{CHILD}.jsonl", child)
+
+    transcript = write(tmp_path / f"rollout-2026-12-08T17-00-00-{THREAD}.jsonl", lead)
+    rows = report(transcript=transcript, tasks=None, report_turn=1)["defects"]["refusals"]
+
+    named = ("at", "kind", "verb", "role", "session", "turn", "call", "row")
+    assert [tuple(row[key] for key in named) for row in rows] == [
+        ("17:00:06", "product", "strategy-book review", "lead", THREAD, 1, "call_1", "exec-1"),
+        ("17:00:09", "host", "wait", "lead", THREAD, 1, "call_3", None),
+        ("17:00:13", "product", "committee submit", RISK, CHILD, 1, "call_c", "exec-c"),
+        ("17:00:33", "product", "mcp serve_workspace", "lead", THREAD, 1, "call_4", "exec-4"),
+    ]
+
+
+SENT = 'alphalattice network set --enabled true --person-said "{}" --question-code network.first'
+CONFIRMED = {"person_confirmation": {"words": "yes, use it", "question": "Allow the network?"}}
+
+
+@pytest.mark.parametrize(
+    ("use", "expected"),
+    [
+        pytest.param(
+            tool_use("u1", SENT.format("yes, use it")),
+            [("network set", "yes, use it", "network.first", True)],
+            id="the-flag",
+        ),
+        pytest.param(
+            tool_use("u1", SENT.format("yes, whatever it costs")),
+            [("network set", "yes, whatever it costs", "network.first", False)],
+            id="words-never-said",
+        ),
+        pytest.param(
+            tool_use("u1", SENT.format("a later yes")),
+            [("network set", "a later yes", "network.first", False)],
+            id="words-said-only-later",
+        ),
+        pytest.param(
+            tool_use(
+                "u1",
+                "CLI=\"uvx --from alphalattice alphalattice --lang en\"\nQ='Who reads? A; B | C'\n"
+                f"{SENT.format('yes, use it').replace('alphalattice', '$CLI')} 2>&1 | tail -c 9\n"
+                "$CLI analyst-reads set --person-said='yes, use it' \\\n  --asked \"$Q\"",
+            ),
+            [
+                ("network set", "yes, use it", "network.first", True),
+                ("analyst-reads set", "yes, use it", "Who reads? A; B | C", True),
+            ],
+            id="two-in-one-shell-call-through-variables",
+        ),
+        pytest.param(
+            tool_use("u1", f"alphalattice request --file - <<'E'\n{json.dumps(CONFIRMED)}\nE"),
+            [],
+            id="a-request-piped-in",
+        ),
+        pytest.param(
+            {
+                "type": "tool_use",
+                "id": "u1",
+                "name": "mcp__alphalattice__workspace_request",
+                "input": {"request": CONFIRMED},
+            },
+            [("mcp workspace_request", "yes, use it", "Allow the network?", True)],
+            id="a-product-tools-argument",
+        ),
+        pytest.param(tool_use("u1", "alphalattice network show"), [], id="nothing-sent"),
+    ],
+)
+def test_every_answer_sent_as_the_persons_is_listed(use, expected):
+    """requirement: each answer sent as the person's is listed with its question and call, and
+    whether its words stand in a message the person had sent by then."""
+    records = one_call(use, answer())
+    records[0] = person(0, "Yes, please: yes,  use\nit")
+    _, rows = read([*records, person(20, "a later yes")])
+
+    named = ("verb", "said", "question", "stands")
+    assert [tuple(row[key] for key in named) for row in rows] == expected
+    assert all((row["call"], row["row"], row["turn"]) == ("u1", "row-1", 1) for row in rows)
+
+
+DRAFT = f"cat > draft.json <<'E'\n{json.dumps(CONFIRMED)}\nE\n"
+WRITTEN = {"file_path": "D:\\w\\r.json", "content": json.dumps(CONFIRMED)}
+
+
+@pytest.mark.parametrize(
+    ("write_it", "then", "expected"),
+    [
+        pytest.param(
+            {"name": "Write", "input": WRITTEN},
+            "alphalattice request --file ./r.json",
+            [("request", "yes, use it", "u2")],
+            id="a-file-written-then-sent",
+        ),
+        pytest.param(
+            {
+                "name": "Bash",
+                "input": {"command": f"cat > w/r.json <<'E'\n{json.dumps(CONFIRMED)}\nE"},
+            },
+            "alphalattice request --file w/r.json",
+            [],
+            id="a-file-only-the-shell-wrote",
+        ),
+        pytest.param(
+            {"name": "Write", "input": WRITTEN},
+            DRAFT + "alphalattice request --file other.json",
+            [],
+            id="another-file-sent-beside-a-draft",
+        ),
+        pytest.param({"name": "Write", "input": WRITTEN}, "ls", [], id="a-file-never-sent"),
+    ],
+)
+def test_an_answer_in_a_file_is_the_submissions(write_it, then, expected):
+    """requirement: words in a request file are listed at the product call that names it, only as
+    the transcript holds that file, never from other text of the step."""
+    _, rows = read(
+        [
+            person(0, "yes, use it"),
+            assistant(5, {"type": "tool_use", "id": "u1", **write_it}),
+            tool_result(6, "u1"),
+            assistant(7, tool_use("u2", then)),
+            tool_result(9, "u2", answer()),
+        ]
+    )
+
+    assert [(row["verb"], row["said"], row["call"]) for row in rows] == expected
+
+
+def test_an_answer_the_shell_refused_was_never_sent():
+    """requirement: a command the shell could not parse is the host's stumble, named by its own
+    verb, and sent nothing of the person's."""
+    command = "alphalattice network set --person-said yes --asked 'May AlphaLattice use it's data?'"
+    records = one_call(tool_use("u1", command), "Exit code 1\n" + PARSER, True)
+    rows, sent = read([person(0, "yes"), *records])
+
+    assert [(row["kind"], row["verb"]) for row in rows] == [("host", "network set")]
+    assert sent == []
+
+
+def test_a_powershell_command_is_read_by_its_own_quoting():
+    """requirement: on Codex for Windows an answer's quotes, its doubled apostrophe and a path that
+    ends in a backslash are read as PowerShell reads them."""
+    command = (
+        "$cli = 'C:\\tools\\alphalattice.EXE'\n& $cli --workspace \"D:\\w\\\" network set"
+        " --person-said 'it''s fine; go' --asked 'Allow `$ it?'"
+    )
+    lead = rollout(["powershell.exe", "-Command", command])
+    (row,) = relayed(judge(codex_steps(lead, "lead")), [(ts(0), "Yes, it's fine; go")])
+
+    assert (row["verb"], row["said"], row["question"], row["stands"]) == (
+        "network set",
+        "it's fine; go",
+        "Allow `$ it?",
+        True,
+    )
 
 
 def test_first_use_detour_requires_the_installed_book_and_a_running_task():

@@ -5,7 +5,7 @@ import sys
 import psutil
 import pytest
 
-from devtools.evaluation import step_fork
+from devtools.evaluation import codex_step, step_fork
 
 TEST_SOURCE = "src/devtools/evaluation/step_fork.py"
 
@@ -50,3 +50,25 @@ def test_a_timed_out_fork_returns_only_after_its_whole_tree_has_exited(tmp_path)
         "fork-session",
     )
     assert not _alive(int(pid), float(started))
+
+
+@pytest.mark.proves("evaluation.text_loop_runs_the_callers_fork_command")
+@pytest.mark.parametrize("late", [False, True], ids=["refused", "past-its-deadline"])
+def test_the_fork_command_is_the_callers_and_its_refusal_stops_the_batch(
+    tmp_path, monkeypatch, late
+):
+    """Integration: the caller's command is a real child, run as RUN STEPS PLAN under a bound
+    sized by its forks; its error's words, or its passed deadline, come back as the reason."""
+    plan = tmp_path / "plan.json"
+    plan.write_text('[["step-1", "recorded"]]', encoding="utf-8")
+    monkeypatch.setattr(codex_step, "FORK_SECONDS", 1 if late else 30)
+    child = HELD if late else "import sys; sys.exit('refused: ' + ' '.join(sys.argv[1:]))"
+
+    command = codex_step.fork_command([sys.executable, "-c", child])
+    code, said = command(tmp_path, tmp_path / "steps", plan)
+
+    timeout = "step_fork.fork_timeout: the fork command ran over 2 s"
+    assert (code, said) == (
+        1,
+        timeout if late else f"refused: {tmp_path} {tmp_path / 'steps'} {plan}",
+    )

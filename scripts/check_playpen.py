@@ -1367,15 +1367,71 @@ def _check_counts(*, staged: bool, base_ref: str = "develop") -> bool:
     return result.returncode == 0
 
 
-def _develop_conflicts(*, staged: bool, target: str = "develop") -> list[str]:
-    """The files where the change would conflict with `target`: the staged index for the hook, the
-    committed head for the stage. None when this checkout has no such branch, or a merge commit,
-    which resolves its own conflicts, is being staged."""
+def _landing_attributes(
+    paths: list[str],
+    target: str,
+    objects: str,
+    git: Callable[..., subprocess.CompletedProcess[str]],
+) -> dict[str, str]:
+    """Read the target's attributes using its objects and an empty Git directory."""
+    try:
+        with tempfile.TemporaryDirectory() as folder:
+            env = {
+                name: value
+                for name, value in os.environ.items()
+                if name
+                not in {
+                    "GIT_DIR",
+                    "GIT_COMMON_DIR",
+                    "GIT_OBJECT_DIRECTORY",
+                    "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+                }
+            }
+            directory = f"--git-dir={folder}"
+            if git(directory, "init", "--bare", "--quiet", "--template=", env=env).returncode:
+                return {}
+            env.update(GIT_OBJECT_DIRECTORY=objects, GIT_ATTR_NOSYSTEM="1")
+            if "GIT_ALTERNATE_OBJECT_DIRECTORIES" in os.environ:
+                env["GIT_ALTERNATE_OBJECT_DIRECTORIES"] = os.environ[
+                    "GIT_ALTERNATE_OBJECT_DIRECTORIES"
+                ]
+            listed = git(
+                directory,
+                "-c",
+                f"core.attributesFile={Path(folder) / 'none'}",
+                "check-attr",
+                "-z",
+                "--stdin",
+                f"--source={target}",
+                "landing",
+                env=env,
+                input="\0".join(paths) + "\0",
+            )
+    except (OSError, subprocess.SubprocessError):
+        return {}
+    if listed.returncode or not listed.stdout.endswith("\0"):
+        return {}
+    fields = listed.stdout[:-1].split("\0")
+    if len(fields) != 3 * len(paths):
+        return {}
+    return {
+        path: value
+        for path, attribute, value in zip(fields[::3], fields[1::3], fields[2::3], strict=True)
+        if attribute == "landing"
+    }
 
-    def git(*args: str) -> subprocess.CompletedProcess[str]:
+
+def _develop_conflicts(*, staged: bool, target: str = "develop") -> list[str]:
+    """Name conflicts the landing settles and return those that need a person."""
+
+    def git(
+        *args: str, env: dict[str, str] | None = None, input: str | None = None
+    ) -> subprocess.CompletedProcess[str]:
         return _quiet_run(
             ("git", *args),
             cwd=ROOT,
+            env=env,
+            input=input,
             capture_output=True,
             text=True,
             encoding="utf-8",
@@ -1383,8 +1439,13 @@ def _develop_conflicts(*, staged: bool, target: str = "develop") -> list[str]:
             timeout=60,
         )
 
-    if git("rev-parse", "-q", "--verify", target).returncode:
+    resolved = git(
+        "rev-parse", "--path-format=absolute", "--git-path", "objects", "-q", "--verify", target
+    )
+    if resolved.returncode:
         return []
+    target_inputs = resolved.stdout.splitlines()
+    target_commit = target_inputs[-1]
     change = "HEAD"
     if staged:
         if git("rev-parse", "-q", "--verify", "MERGE_HEAD").returncode == 0:
@@ -1394,11 +1455,27 @@ def _develop_conflicts(*, staged: bool, target: str = "develop") -> list[str]:
         named = ("-c", "user.name=fast-guard", "-c", "user.email=fast-guard@example.invalid")
         written = git(*named, "commit-tree", tree, *(["-p", head] if head else []), "-m", "staged")
         change = written.stdout.strip()
-    done = git("merge-tree", "--write-tree", "--name-only", "--no-messages", change, target)
+    done = git(
+        "merge-tree", "--write-tree", "--name-only", "--no-messages", "-z", change, target_commit
+    )
     if done.returncode == 0:
         return []
     if done.returncode == 1:
-        return [line for line in done.stdout.splitlines()[1:] if line.strip()]
+        files = [path for path in done.stdout.split("\0")[1:] if path]
+        rules = _landing_attributes(files, target_commit, target_inputs[0], git) if files else {}
+        manual = []
+        for path in files:
+            rule = rules.get(path, "")
+            label = path if path.isprintable() else repr(path)
+            fields = (part.partition(".") for part in rule.removeprefix("rows:").split("+"))
+            if (rule == "regenerate" and path == CENSUS_BASELINE) or (
+                rule.startswith("rows:")
+                and all(field.strip() and (not dot or key.strip()) for field, dot, key in fields)
+            ):
+                print(f"develop-conflict: {label} will be settled at landing: {rule}")
+            else:
+                manual.append(label)
+        return manual
     raise RuntimeError(f"git merge-tree exited {done.returncode}: {done.stderr.strip()[:200]}")
 
 
@@ -1557,7 +1634,7 @@ def _check_source_ratchets() -> bool:
 
 
 def _check_develop_conflict(*, staged: bool, base_ref: str = "develop") -> bool:
-    """Refuse a change that would conflict with develop, as the harness's commit does with main."""
+    """Refuse conflicts that need a person at the hook and the stage."""
     started = perf_counter()
     try:
         files = _develop_conflicts(staged=staged, target=base_ref)

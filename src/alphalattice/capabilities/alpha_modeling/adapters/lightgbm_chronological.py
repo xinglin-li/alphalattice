@@ -6,6 +6,7 @@ from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
+from os import getpid
 from typing import Any, Final, cast
 
 import numpy as np
@@ -32,7 +33,14 @@ from ..contracts import (
 )
 from ..runtime.lightgbm_threads import lightgbm_fit_threads, model_trees, sequential_l2
 from ..runtime.numerical_environment import SINGLE_THREAD_RUNTIME_CAPABILITY
-from .lightgbm import _load_lightgbm
+from .lightgbm import (
+    _BOOSTERS,
+    BoosterMemo,
+    _current_boosters,
+    _load_lightgbm,
+    load_lightgbm_model,
+    remember_fitted_lightgbm_model,
+)
 
 CHRONOLOGICAL_LIGHTGBM_ADAPTER_ID = "lightgbm_chronological_multi_seed"
 CHRONOLOGICAL_LIGHTGBM_RECIPE_SCHEMA_ID = "alpha-model.lightgbm-chronological-multi-seed"
@@ -62,42 +70,27 @@ Dataset fresh, which is exactly what it did before this existed.
 """
 
 
-_BOOSTER_CACHE: ContextVar[BoundedMemo[str, Any] | None] = ContextVar(
-    "chronological_lightgbm_booster_cache", default=None
-)
-"""Boosters by their exact model text, for one scoring loop; absent unless a scope opens it."""
-
-
-def chronological_lightgbm_booster_memo(workers: int = 1) -> BoundedMemo[str, Any]:
+def chronological_lightgbm_booster_memo(workers: int = 1) -> BoosterMemo:
     """The kept call set holds its share of the Booster limit until the roster closes."""
     return BoundedMemo(capacity=_BOOSTERS_HELD // workers, owner_lifetime=True)
 
 
 @contextmanager
 def chronological_lightgbm_booster_cache(
-    *, held: BoundedMemo[str, Any] | None = None
+    *, held: BoosterMemo | None = None, use_current: bool = False
 ) -> Iterator[None]:
-    """Reuse each model's Booster across the formations of one scoring loop, then release.
-
-    Rebuilding a Booster parses its whole model text (about 2.3 ms for 300 trees), and a
-    lifecycle study predicts with the same few dozen models at every formation. Boosters are
-    kept by their exact model text, so only identical text answers, and prediction leaves a
-    Booster unchanged. The scope is the loop and nothing survives it: one study's Boosters
-    take about 0.75 MiB each, and at most _BOOSTERS_HELD are held: a further model evicts the
-    least recently used, which is parsed again from the same text when next asked for.
-    """
-    token = (
-        _BOOSTER_CACHE.set(BoundedMemo(capacity=_BOOSTERS_HELD))
-        if held is None
-        else _BOOSTER_CACHE.set(held)
-    )
+    """Reuse local fit receipts and loaded Boosters across one scoring loop."""
+    if use_current and held is None and _current_boosters() is not None:
+        yield
+        return
+    memo = BoundedMemo(capacity=_BOOSTERS_HELD) if held is None else held
+    token = _BOOSTERS.set((getpid(), memo))
     try:
         yield
     finally:
-        cache = _BOOSTER_CACHE.get()
-        if cache is not None and held is None:
-            cache.clear()
-        _BOOSTER_CACHE.reset(token)
+        _BOOSTERS.reset(token)
+        if held is None:
+            memo.clear()
 
 
 def load_lightgbm_runtime() -> Any:
@@ -715,6 +708,7 @@ class ChronologicalLightGBMAdapter:
                 "feature_gain_hex": tuple(float(value).hex() for value in gains),
             },
         )
+        remember_fitted_lightgbm_model(content, model_text)
         projection = AlphaModelStateProjection.create(
             adapter_id=self.adapter_id,
             model_family_id="lightgbm",
@@ -766,14 +760,8 @@ class ChronologicalLightGBMAdapter:
             or estimator.ordered_feature_ids != inputs.ordered_feature_ids
         ):
             raise ValueError("ALPHA_CHRONOLOGICAL_LIGHTGBM_ESTIMATOR_BINDING_INVALID")
-        model_text = str(estimator.payload["model_text"])
         best_iteration = int(estimator.payload["best_iteration"])
-        boosters = _BOOSTER_CACHE.get()
-        booster = None if boosters is None else boosters.get(model_text)
-        if booster is None:
-            booster = _load_lightgbm().Booster(model_str=model_text)
-            if boosters is not None:
-                boosters[model_text] = booster
+        booster = load_lightgbm_model(estimator)
         predictions = np.asarray(
             booster.predict(
                 inputs.features, num_iteration=best_iteration, num_threads=lightgbm_fit_threads()

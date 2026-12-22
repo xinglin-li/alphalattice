@@ -213,28 +213,36 @@ def test_a_worker_that_makes_no_progress_is_ended_and_its_call_interrupted(
 
 @pytest.mark.proves("task_control.a_failed_worker_stop_keeps_its_owner")
 def test_a_failed_task_worker_stop_leaves_only_that_pool_owned(monkeypatch):
-    """The other pool is joined and the failed pool stays with the Task's worker owner."""
+    """The other pool is joined; the failed pool is stopped again until the bound, then refused
+    with its cause, and stays with the Task's worker owner."""
     stopped = []
     failure = OSError("worker_stop_unconfirmed")
-    first = object()
-    second = SimpleNamespace(shutdown=lambda **options: stopped.append(options))
-    lease = object()
+
+    class Pool:
+        def shutdown(self, **options):
+            stopped.append(options)
+
+    first, second, lease = object(), Pool(), object()
     monkeypatch.setattr(child, "task_resource_owner", lambda: lease)
+    monkeypatch.setattr(child, "RETIRING_WAIT_SECONDS", 0.5)
+    monkeypatch.setattr(child, "RETIRING_RETRY_SECONDS", 0.05)
+    tried = []
 
     def stop(pool, *, deadline):
         assert deadline > 0
         if pool is first:
+            tried.append(pool)
             raise failure
         stopped.append(pool)
 
     monkeypatch.setattr(child.spawn, "stop_pool", stop)
     try:
         with (
-            pytest.raises(OSError, match="worker_stop_unconfirmed") as raised,
+            pytest.raises(child_process.TreeNotStopped, match="worker_stop_unconfirmed"),
             child.warm_child_workers(0, modules=()),
         ):
             child._TASK_WORKERS[lease].pools.update({1: first, 2: second})
-        assert raised.value is failure
+        assert len(tried) > 1
         assert stopped == [second, {"wait": True, "cancel_futures": True}]
         assert child._TASK_WORKERS[lease].pools == {1: first}
     finally:

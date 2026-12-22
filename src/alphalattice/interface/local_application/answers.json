@@ -1174,7 +1174,7 @@
     "name": "commentary",
     "kind": "array",
     "required": true,
-    "meaning": "The caller's commentary entries, as submitted; a committee's leads with each member's suggestions on holdings (`position`, `holding_aliases`), then its verdict, and ends with the line that the person decides."
+    "meaning": "The caller's commentary entries, as submitted; a committee's leads with each member's suggestions on holdings (`position`, `holding_aliases` and, where written, the member's short `lines` by alias), then its verdict, and ends with the line that the person decides."
    },
    {
     "name": "commentary_provenance",
@@ -7333,7 +7333,13 @@
     "name": "issue_cards",
     "kind": "array",
     "required": false,
-    "meaning": "The review's material risks, each with its source text, the CRO's inference, severity if true, exposure band and recommendation; empty before a review is published."
+    "meaning": "The review's material risks, each with its source text, the CRO's inference, severity if true, exposure band, recommendation and the reviewer's short `line` where it wrote one; empty before a review is published."
+   },
+   {
+    "name": "carried_issues",
+    "kind": "array",
+    "required": false,
+    "meaning": "Open issues beside the sealed review. Each names the book dates and review days when raised and last assessed, the affected issuers' last and current weights, and whether the issue has no holdings in this book."
    },
    {
     "name": "coverage_progress",
@@ -7505,7 +7511,7 @@
     "name": "review",
     "kind": "object|null",
     "required": false,
-    "meaning": "The published review: its `publication`, `dossier`, `recommendation` and `receipt`; none when no review is named."
+    "meaning": "The published review: its `publication`, `dossier`, `recommendation` and `receipt`, with the reviewer's short `lines` by issue where it wrote any; none when no review is named."
    },
    {
     "name": "evidence",
@@ -8396,6 +8402,18 @@
     "kind": "object",
     "required": true,
     "meaning": "The sealed dossier the CRO reads: the book's findings, citations, issuers and coverage; a part holds some findings, with a `dossier_partial` note."
+   },
+   {
+    "name": "carried_issues",
+    "kind": "array",
+    "required": false,
+    "meaning": "This part's open issues shown beside the dossier with assessed and current weights, book dates, review days, and whether the issue's holdings have all left the book."
+   },
+   {
+    "name": "open_issue_aliases",
+    "kind": "object",
+    "required": false,
+    "meaning": "Aliases offered for reassessment across the whole dossier, by open issue handle. Every part gives the same map and omits issues whose holdings all left the book."
    },
    {
     "name": "decision_policy_hash",
@@ -10593,7 +10611,7 @@
     "name": "intents",
     "kind": "array",
     "required": true,
-    "meaning": "First, `RUN_FORWARD`: with no strategy installed its `detail` names the shortest way to a book that runs forward (the research strategy's controls and required studies, no Factor study), and an installed strategy with no book yet offers its book controls; then each research input's standard flows, what each needs and asks next, with the requests ready to send; and each installed research strategy's `RUN_FORWARD`, its `activation` as the book's controls offer it and, while it runs forward, its daily update's plan in `next_requests.update`; with no strategy installed, one `RUN_FORWARD` whose `strategy_controls` names each missing component's first step. Its activation carries review_standing from the exact book Task's published Evidence/CRO review owner."
+    "meaning": "First, `RUN_FORWARD`: with no strategy installed its `detail` names the shortest way to a book that runs forward (the research strategy's controls and required studies, no Factor study), and an installed strategy with no book yet offers its book controls; then each research input's standard flows, what each needs and asks next, with the requests ready to send; and each installed research strategy's `RUN_FORWARD`, its `status` `BOOK_NOT_ACTIVATED` while its finished book was never activated, its `activation` as the book's controls offer it and, while it runs forward, its daily update's plan in `next_requests.update`; with no strategy installed, one `RUN_FORWARD` whose `strategy_controls` names each missing component's first step. Its activation carries review_standing from the exact book Task's published Evidence/CRO review owner."
    },
    {
     "name": "committee_daily",
@@ -11057,7 +11075,7 @@
     "name": "messages",
     "kind": "array",
     "required": true,
-    "meaning": "The floor messages this reader may read (a stance is withheld from the others until the reveal), each with its id, member, kind, targets, reply and the Host-rendered words."
+    "meaning": "The floor messages this reader may read (a stance is withheld from the others until the reveal), each with its id, member, kind, targets, reply and the Host-rendered words, with a stance's short `lines` by holding where written."
    },
    {
     "name": "for_you",

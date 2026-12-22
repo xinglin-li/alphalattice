@@ -16,7 +16,7 @@ from collections.abc import Callable, Mapping, Sequence
 from contextlib import ExitStack, suppress
 from contextvars import ContextVar
 from dataclasses import dataclass, field
-from datetime import date
+from datetime import date, datetime
 from functools import partial
 from itertools import count
 from pathlib import Path
@@ -41,9 +41,11 @@ from alphalattice.interface.local_application.cli_contract import (
     CLIENT_HEADER,
     EXIT_CODES,
     INSTANCE_HEADER,
+    LANGUAGE_HEADER,
     MAXIMUM_REQUEST_BODY_BYTES,
     READ_OPERATIONS,
     READ_VIEW,
+    ROAD_WAIT_EXPIRED,
     SECTOR_DEVELOPMENT_PUBLISH_PATH,
     STEP_FIELDS,
     WAIT_EXITS,
@@ -106,9 +108,7 @@ from alphalattice.interface.local_application.thin_cli import (
     DEFAULT_HTTP_WAIT_SECONDS as DEFAULT_HTTP_WAIT_SECONDS,
 )
 from alphalattice.interface.local_application.thin_cli import (
-    ENDPOINT_FOLDER as ENDPOINT_FOLDER,
-)
-from alphalattice.interface.local_application.thin_cli import (
+    DELIVERY_LOST,
     HOST_READY_SECONDS,
     OPERATIONS_PATH,
     HostContact,
@@ -121,10 +121,14 @@ from alphalattice.interface.local_application.thin_cli import (
     loopback_connection,
 )
 from alphalattice.interface.local_application.thin_cli import (
+    ENDPOINT_FOLDER as ENDPOINT_FOLDER,
+)
+from alphalattice.interface.local_application.thin_cli import (
     workspace_connection_key as workspace_connection_key,
 )
 from alphalattice.interface.local_application.wire import _json_value as _json_value
 from alphalattice.interface.local_application.wire import request_body as request_body
+from alphalattice.kernel.clock import utc_now
 from alphalattice.kernel.identity import BLAKE3_TAG, is_blake3
 
 REFERENCE_LEDGER_NAME = "reference-ledger.txt"
@@ -430,6 +434,7 @@ class LocalResearchClient:
             INSTANCE_HEADER: connection.instance,
             # The agent session this command runs in and the goal it names (OP13).
             **agent_provenance_headers(cli_invocation.environment(), self.goal),
+            LANGUAGE_HEADER: ANSWER_LANGUAGE.get(),
         }
         if (
             READ_VIEW.get()[0] == "summary"
@@ -446,8 +451,9 @@ class LocalResearchClient:
         named = document or {}
         operation = str(named.get("operation", ""))
         progress = None
-        if operation in {"PLAN", "RUN", "EXPERIMENT_PROMOTE"} or operation.endswith(
-            ("_PLAN", "_RUN", "_CONFIRM")
+        if not _ROAD_REQUEST.get() and (
+            operation in {"PLAN", "RUN", "EXPERIMENT_PROMOTE"}
+            or operation.endswith(("_PLAN", "_RUN", "_CONFIRM"))
         ):
             try:
                 started = time.perf_counter()
@@ -588,11 +594,24 @@ def lead_readings(
     ]
 
 
+def _retained_stdin() -> bytes | None:
+    """Find the input held for the current invocation's stream."""
+    return next((payload for seen, payload in _STDIN_READ if seen is sys.stdin), None)
+
+
+def consumed_stdin() -> str | None:
+    """Return the caller's already read UTF-8 input without touching the stream again."""
+    payload = _retained_stdin()
+    if payload is not None and len(payload) < _STDIN_BYTES:
+        with suppress(UnicodeError):
+            return payload.decode("utf-8")
+    return None
+
+
 def _stdin() -> bytes:
+    if (payload := _retained_stdin()) is not None:
+        return payload
     stream = sys.stdin
-    for seen, payload in _STDIN_READ:
-        if seen is stream:
-            return payload
     payload = stream.buffer.read(_STDIN_BYTES)
     _STDIN_READ.append((stream, payload))
     return payload
@@ -3122,13 +3141,21 @@ def _codex_thread() -> str:
 _UNIT_NAME = re.compile(r"[^A-Za-z0-9_-]+")
 
 
-def _flow_allowance(deadline: float, document: dict[str, Any]) -> float:
+def _flow_allowance(deadline: float, document: dict[str, Any], *, repeated: bool = False) -> float:
     remaining = deadline - time.monotonic()
     if remaining <= 0:
-        expired = LocalResearchClientError("local_client.flow_deadline")
+        expired = LocalResearchClientError(
+            "local_client.road_wait_expired" if repeated else "local_client.flow_deadline"
+        )
         expired.transport_request = document
         raise expired
     return remaining
+
+
+_ROAD_REQUEST: ContextVar[bool] = ContextVar("road_request", default=False)
+_ROAD_REPEAT: Final = READ_OPERATIONS | {"EXPERIMENT_PLAN", "PLAN", "WORKSPACE_PREPARE_PLAN"}
+_ROAD_RETRY_PAUSE: Final = 2.0
+_ROAD_RETRY_PAUSE_CAP: Final = 30.0
 
 
 _PROGRESS_REFERENCE: Final = re.compile(r"[A-Za-z0-9_:-]{1,64}")
@@ -3172,8 +3199,35 @@ class _Chain:
         _flow_allowance(self.deadline, document)
         if document.get("task_id"):
             self.receipt(self.client, None, {"operation": "STATUS", "task_id": document["task_id"]})
-        self.progress(step, document["operation"], document.get("task_id"))
-        body = self.client.request(document, timeout=_flow_allowance(self.deadline, document))
+        operation = document["operation"]
+        request_wait = getattr(self.client, "timeout", DEFAULT_HTTP_WAIT_SECONDS)
+        delay = _ROAD_RETRY_PAUSE
+        repeated = False
+        while time.monotonic() < self.deadline:
+            self.progress(step, operation, document.get("task_id"))
+            bounded = _ROAD_REQUEST.set(True)
+            try:
+                timeout = min(
+                    request_wait,
+                    _flow_allowance(self.deadline, document, repeated=repeated),
+                )
+                body = self.client.request(document, timeout=timeout)
+            except LocalResearchClientError as error:
+                if str(error) != DELIVERY_LOST or operation not in _ROAD_REPEAT:
+                    raise
+                repeated = True
+                _sleep_before_read(delay, self.deadline)
+                delay = min(delay * 2, _ROAD_RETRY_PAUSE_CAP)
+            else:
+                break
+            finally:
+                _ROAD_REQUEST.reset(bounded)
+        else:
+            expired = LocalResearchClientError(
+                "local_client.road_wait_expired" if repeated else "local_client.flow_deadline"
+            )
+            expired.transport_request = document
+            raise expired
         sent = {"step": step, "sent": document.get("operation"), "outcome": outcome_of(body)}
         self.steps.append(sent | ({"task_id": body["task_id"]} if body.get("task_id") else {}))
         return body
@@ -3347,17 +3401,14 @@ class _Chain:
         return bundles
 
 
-def _codex_queue_thread(client: LocalResearchClient, deadline: float) -> str:
+def _codex_queue_thread(chain: _Chain) -> str:
     """This Codex session's thread, once the Host can queue a line to it; refused otherwise."""
     from alphalattice.interface.local_application.native_bridge import (  # lazy: Codex wakes only
         codex_command,
         codex_queue_readiness,
     )
 
-    activity = {"operation": "ACTIVITY_LIST"}
-    observer = client.request(activity, timeout=_flow_allowance(deadline, activity)).get(
-        "observer", {}
-    )
+    observer = chain.send("notify", {"operation": "ACTIVITY_LIST"}).get("observer", {})
     path = codex_command()[0]
     ready = codex_queue_readiness(path) if path else observer.get("codex_queue", {})
     if not ready.get("present"):
@@ -3367,15 +3418,12 @@ def _codex_queue_thread(client: LocalResearchClient, deadline: float) -> str:
 
 def _chain(client: LocalResearchClient, args: argparse.Namespace, name: str) -> _Chain:
     deadline = _deadline(args.max_wait)
-    wake = None
-    if getattr(args, "notify", None) == "codex-queue":
-        wake = (
-            _codex_queue_thread(client, deadline),
-            _rerun(_entry_of(client), args),
-        )
-    return _Chain(
-        client, name, deadline, wake=wake, receipt=getattr(args, "_follow_receipt", _follow_receipt)
+    chain = _Chain(
+        client, name, deadline, receipt=getattr(args, "_follow_receipt", _follow_receipt)
     )
+    if (thread := _wake_thread(chain, args)) is not None:
+        chain.wake = thread, _rerun(_entry_of(client), args)
+    return chain
 
 
 def _rerun(
@@ -3395,8 +3443,8 @@ def _rerun(
             continue
         for each in value if isinstance(value, list) else [] if value is None else [value]:
             line += [flag, str(Path(each).resolve() if isinstance(each, Path) else each)]
-    if args.output:
-        line += ["--output", str(_next_output(args.output))]
+    if output := getattr(args, "output", None):
+        line += ["--output", str(_next_output(output))]
     elif save_answer:
         line += ["--output", str(cli_invocation.unused_answer())]
     return join([*prefix, *line], shell(), native=args.command == "first-use")
@@ -3417,14 +3465,12 @@ _EVIDENCE_ROAD: Final = "evidence-review"
 """The Host's registered review road, which `strategy-book review` and `review continue` run."""
 
 
-def _wake_thread(
-    client: LocalResearchClient, args: argparse.Namespace, deadline: float
-) -> str | None:
+def _wake_thread(chain: _Chain, args: argparse.Namespace) -> str | None:
     """With `--notify codex-queue`, this Codex thread once the Host can queue to it; refused
     before any work otherwise."""
     if getattr(args, "notify", None) != "codex-queue":
         return None
-    return _codex_queue_thread(client, deadline)
+    return _codex_queue_thread(chain)
 
 
 def road_run(
@@ -3535,7 +3581,8 @@ def _review_steps(client: LocalResearchClient, args: argparse.Namespace) -> dict
         # Only an open review road bound to this folder for this same review is continued
         # there: each selector given (package, update, Evidence cutoff, preparation binding)
         # is the road's own. Any other binding keeps the new-folder recovery.
-        located = _propose_review_folder(client, root, deadline)
+        chain = _Chain(client, "book_review", deadline)
+        located = chain.send("locate_review", _review_folder_request(root))
         bound = located.get("road_inputs") or {}
         selectors = (
             "strategy_package_id",
@@ -3553,7 +3600,7 @@ def _review_steps(client: LocalResearchClient, args: argparse.Namespace) -> dict
         document = {"operation": "ROAD_RUN", "road_id": str(located["road_id"])}
         if given["cro_directory"] is not None:
             document["road_inputs"] = {"cro_directory": given["cro_directory"]}
-    thread = _wake_thread(client, args, deadline)
+    thread = _wake_thread(_Chain(client, "book_review", deadline), args)
     answer = road_run(client, document, deadline, wake_thread=thread)
     checkpoint = answer.get("checkpoint")
     if answer.get("status") != "REFUSED" or not isinstance(checkpoint, dict):
@@ -3943,11 +3990,8 @@ def _free_or_folder(path: Path) -> bool:
     return path.is_dir() or not os.path.lexists(path)
 
 
-def _propose_review_folder(
-    client: LocalResearchClient, folder: Path, deadline: float
-) -> dict[str, Any]:
-    locate = {"operation": "ROAD_PROPOSE", "road": _EVIDENCE_ROAD, "bundle_directory": str(folder)}
-    return client.request(locate, timeout=_flow_allowance(deadline, locate))
+def _review_folder_request(folder: Path) -> dict[str, Any]:
+    return {"operation": "ROAD_PROPOSE", "road": _EVIDENCE_ROAD, "bundle_directory": str(folder)}
 
 
 def _review_folder_needs_proof(workspace: Path, directory: Path) -> bool:
@@ -3978,7 +4022,8 @@ def _authorize_bundle_answer(
     if not needs_workspace_proof and _bundle_binding(client.workspace, folder) is not None:
         return
     if located is None:
-        located = _propose_review_folder(client, folder, deadline)
+        locate = _review_folder_request(folder)
+        located = client.request(locate, timeout=_flow_allowance(deadline, locate))
     if located.get("failure_code") == "agent_bundle.answer_settled":
         raise LocalResearchClientError("agent_bundle.answer_settled")
     if located.get("bound_folder") == str(folder) and is_blake3(located.get("bundle_reference")):
@@ -3996,19 +4041,19 @@ def _continue_steps(client: LocalResearchClient, args: argparse.Namespace) -> di
     ended gives its terminal answer and, when it published a review, that review's exact read.
     A collection outside a road uses the review's own continuation."""
     root = Path(args.bundle_root).resolve()
-    deadline = _deadline(args.max_wait)
-    thread = _wake_thread(client, args, deadline)
+    chain = _chain(client, args, "review_continue")
+    deadline, thread = chain.deadline, _thread(chain)
     cro = getattr(args, "cro_root", None)
     package = args.strategy_package_id
     requires_proof = _review_folder_needs_proof(client.workspace, root)
-    located = _propose_review_folder(client, root, deadline)
+    located = chain.send("locate_review", _review_folder_request(root))
     if requires_proof and located.get("bound_folder") != str(root):
         raise LocalResearchClientError("local_client.workspace_context_mismatch")
     if outcome_of(located) != "OK":
         return located
     if not located.get("road_id"):
         return review_continue(
-            _chain(client, args, "review_continue"),
+            chain,
             root,
             package=package,
             cro_root=None if cro is None else Path(cro).resolve(),
@@ -4056,7 +4101,6 @@ def _continue_steps(client: LocalResearchClient, args: argparse.Namespace) -> di
     # The review the road published, read by the subject and review hash it recorded and
     # answered as the review's own continue answers it: its Evidence, its committee and, given
     # --package, its activation.
-    chain = _chain(client, args, "review_continue")
     read = {"operation": "EVIDENCE_CRO", **subject, "review_publication_hash": reviewed}
     evidence = chain.send("evidence", read)
     published = _review_published(chain, package, evidence, list(final.get("receipts") or []))
@@ -4127,9 +4171,10 @@ def review_continue(
         else:
             for folder in folders:
                 if _review_folder_needs_proof(chain.client.workspace, folder):
-                    _authorize_bundle_answer(chain.client, folder, chain.deadline)
+                    held = chain.send("locate_review", _review_folder_request(folder))
+                    _authorize_bundle_answer(chain.client, folder, chain.deadline, located=held)
             for folder in _review_update_folders(chain.client.workspace, folders):
-                held = _propose_review_folder(chain.client, folder, chain.deadline)
+                held = chain.send("locate_review", _review_folder_request(folder))
                 if outcome_of(held) != "OK":
                     return held
     filed = file_answers(chain, folders, answers)
@@ -4388,6 +4433,16 @@ _INPUT_SUPPORT_STOPS: Final = frozenset(
 widens: a first use whose build stops on one stands at its prepared data."""
 
 
+_FIRST_USE_ELSEWHERE: Final = frozenset(
+    {
+        "goal.first_use_already_opened",
+        "local_client.first_use_completed",
+        "local_client.first_use_unfinished",
+    }
+)
+"""Goal openings answered with the project's own first use: that answer is the whole way on."""
+
+
 def _first_use_steps(client: LocalResearchClient, args: argparse.Namespace) -> dict[str, Any]:
     """Run first use."""
     from alphalattice.interface.local_application.goals import (  # lazy: first-use orchestration
@@ -4472,7 +4527,7 @@ def _first_use_steps(client: LocalResearchClient, args: argparse.Namespace) -> d
         return answer
 
     answer, note = _prepared(chain, str(args.objective), named, args, read_opening)
-    if answer.get("failure_code") == "local_client.first_use_completed":
+    if answer.get("failure_code") in _FIRST_USE_ELSEWHERE:
         return answer
     prefix = _entry_of(client)
     if not asks:
@@ -4496,13 +4551,15 @@ def _first_use_steps(client: LocalResearchClient, args: argparse.Namespace) -> d
         if package is None and len(chosen) > 1:  # a rerun's road: the one package past its book
             chosen = [i for i in chosen if i.get("status") != "NO_BOOK_YET"]
         # The goal delegates the road: it goes on to the review the Host starts on the date's
-        # update, its bundles in the folder named, else the first use's own; past its book, the
-        # one intent it would take stops at that book's controls.
+        # update, its bundles in the folder named, else the first use's own, from a finished book
+        # never activated too; once that book was activated, the one intent it would take stops
+        # at the book's controls.
         road_on = note is None and len(chosen) == 1
         forward: dict[str, Any] = chosen[0] if road_on else (forwards or [{}])[0]
         package = forward.get("strategy_package_id")
         booked = bool(package) and forward.get("status") != "NO_BOOK_YET"
-        if root is None and road_on and not booked:
+        activated = booked and forward.get("status") != "BOOK_NOT_ACTIVATED"
+        if root is None and road_on and not activated:
             root = client.workspace / FIRST_USE_REVIEW
             args = argparse.Namespace(**{**vars(args), "bundle_root": root})
             if chain.wake is not None:  # a Codex wake's rerun names that folder too
@@ -4597,6 +4654,9 @@ def _prepared(
     if goal_id:
         chain.client.goal = str(goal_id)
     read_opening(opened)
+    if review := opened.get("first_use_review"):  # resumed past its activation: join its review
+        args.bundle_root = getattr(args, "bundle_root", None) or review["bundle_directory"]
+        args.strategy_package_id = review["strategy_package_id"]
     note = None
     if not goal_id:
         if opened.get("failure_code") != "goal.first_use_after_preparation":
@@ -4642,17 +4702,40 @@ def _prepared(
         if confirm is None and outcome_of(plan) != "PENDING":
             return chain.stop("plan", plan), note
         started = plan if confirm is None else chain.send("confirm", confirm)
-    if (ended := chain.followed("preparation", started)) is not None:
+    retried_at = None
+    while (ended := chain.followed("preparation", started)) is not None:
         if "data.truth_review_required" in {
             ended.get("failure_code"),
             ended.get("latest_failure_code"),
         }:
             return chain.stop("issues", chain.send("issues", {"operation": "DATA_ISSUES"})), note
-        return ended, note
+        retry = ended.get("retry_after_at")
+        offered = chain.offered(ended, "resume")
+        if (
+            ended.get("next_action") != "WAIT_FOR_PROVIDER_THEN_RESUME_PREPARATION"
+            or not isinstance(retry, str)
+            or retry == retried_at
+            or offered is None
+            or offered.get("operation") != "WORKSPACE_PREPARE_CONFIRM"
+            or not _wait_for_preparation_retry(chain, datetime.fromisoformat(retry))
+        ):
+            return ended, note
+        retried_at = retry
+        started = chain.send("confirm", offered)
     prepared = chain.send("prepared", {"operation": "WORKSPACE_PREPARE_PLAN"})
     if prepared.get("status") != "ALREADY_PREPARED":
         return chain.stop("prepared", prepared), note
     return prepared, note
+
+
+def _wait_for_preparation_retry(chain: _Chain, retry: datetime) -> bool:
+    """Wait once for the time the provider's deferral names, if the road can reach it."""
+    delay = (retry - utc_now()).total_seconds()
+    if delay >= chain.deadline - time.monotonic():
+        return False
+    if delay > 0:
+        _sleep_before_read(delay, chain.deadline)
+    return time.monotonic() < chain.deadline
 
 
 def _forward(
@@ -4710,7 +4793,7 @@ def _activated_review(
         return None
     review = first_use_review(package, str(root), book=str(book))
     locate = {**review, "operation": "ROAD_PROPOSE"}  # a read: it approves nothing
-    located = chain.client.request(locate, timeout=_flow_allowance(chain.deadline, locate))
+    located = chain.send("locate_review", locate)
     if outcome_of(located) != "OK" or not located.get("road_id"):
         return None
     joined = {"operation": "ROAD_RUN", "road_id": str(located["road_id"])}
@@ -4741,7 +4824,7 @@ def _booked(
             "road": _EVIDENCE_ROAD,
             "bundle_directory": str(root),
         }
-        located = chain.client.request(locate, timeout=_flow_allowance(chain.deadline, locate))
+        located = chain.send("locate_review", locate)
         named = (located.get("road_inputs") or {}).get("update_task_id")
         if outcome_of(located) == "OK" and located.get("road_id") and named == update:
             joined = {"operation": "ROAD_RUN", "road_id": str(located["road_id"])}
@@ -5458,6 +5541,11 @@ def run(
             display=viewed or ({} if compact else None),
             next_commands=commands,
             next_templates=templates,
+            **(
+                {"retry_after_at": body.get("retry_after_at")}
+                if body.get("next_action") == "WAIT_FOR_PROVIDER_THEN_RESUME_PREPARATION"
+                else {}
+            ),
             **({"next_command": next_command} if next_command is not None else {}),
             context=_context(client.workspace, client.goal, body),
             **output_fields(saved_output[0], replaced=replaced_output),
@@ -5622,7 +5710,7 @@ def run(
             directory = _bundle_directory(document)
             if document.get("operation") == "ROAD_RUN":
                 deadline = _deadline(getattr(args, "max_wait", None))
-                thread = _wake_thread(client, args, deadline)
+                thread = _wake_thread(_Chain(client, "road", deadline), args)
                 body, raw_body = road_run(client, document, deadline, wake_thread=thread), None
             else:
                 body, raw_body = (
@@ -5732,6 +5820,22 @@ def run(
                     ),
                 },
             )
+        if code == ROAD_WAIT_EXPIRED:
+            prefix = _entry_of(client)
+            continuation = (
+                _rerun(prefix, args, save_answer=args.command == "first-use")
+                if args.command in AGENT_STEPS
+                else command(document, prefix=prefix)
+            )
+            body = {
+                "status": "MAX_WAIT_REACHED",
+                "failure_code": code,
+                "detail": refusal.detail,
+                "next_action": refusal.next_action,
+                "next_command": continuation,
+                **transport,
+            }
+            return answered(client, refusal.outcome, wait_status=body["wait_status"])
         print(
             answer_json(
                 envelope(

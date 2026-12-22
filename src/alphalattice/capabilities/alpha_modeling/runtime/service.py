@@ -5,6 +5,9 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Protocol, cast
 
+from alphalattice.capabilities.alpha_modeling.adapters.lightgbm_chronological import (
+    chronological_lightgbm_booster_cache,
+)
 from alphalattice.capabilities.alpha_modeling.catalog import AlphaModelCatalog
 from alphalattice.capabilities.alpha_modeling.contracts import (
     NESTED_FIT_RUNTIME_CAPABILITY,
@@ -334,19 +337,20 @@ class AlphaModelRuntimeService:
             or training_input.ordered_feature_ids != prediction_input.ordered_feature_ids
         ):
             raise AlphaModelRuntimeAuthorityError("ALPHA_MODEL_RUNTIME_INPUT_BINDING_INVALID")
-        fitted = self.fit(
-            recipe=recipe,
-            domain=domain,
-            fit_plan=fit_plan,
-            training_input=training_input,
-            package_identity_hash=package_identity_hash,
-        )
-        predicted = self.predict(
-            recipe=recipe,
-            domain=domain,
-            estimator=fitted.fit.estimator_content,
-            prediction_input=prediction_input,
-        )
+        with chronological_lightgbm_booster_cache(use_current=True):
+            fitted = self.fit(
+                recipe=recipe,
+                domain=domain,
+                fit_plan=fit_plan,
+                training_input=training_input,
+                package_identity_hash=package_identity_hash,
+            )
+            predicted = self.predict(
+                recipe=recipe,
+                domain=domain,
+                estimator=fitted.fit.estimator_content,
+                prediction_input=prediction_input,
+            )
         if (
             predicted.numerical_environment.environment_hash
             != fitted.numerical_environment.environment_hash

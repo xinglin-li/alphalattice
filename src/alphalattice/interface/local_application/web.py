@@ -55,7 +55,7 @@ from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from select import select
-from typing import TYPE_CHECKING, Any, Final, Protocol, cast
+from typing import TYPE_CHECKING, Any, Final, Literal, Protocol, cast
 from urllib.parse import parse_qs, urlencode, urlsplit
 
 from alphalattice.capabilities.domain_contracts import telemetry_names as telemetry
@@ -77,7 +77,9 @@ from alphalattice.interface.local_application.cli_contract import (
     CLIENT_HEADER,
     CONTROL_OPERATIONS,
     INSTANCE_HEADER,
+    LANGUAGE_HEADER,
     MAXIMUM_REQUEST_BODY_BYTES,
+    REQUEST_LANGUAGE,
     REQUEST_PROVENANCE,
     WORKBENCH_LINK_PATH,
     WORKSPACE_HEADER,
@@ -270,6 +272,7 @@ class AdmittedRequest:
     otlp_type: str = "application/json"
     otlp_encoding: str = "identity"
     """The W3C `traceparent` and `baggage` headers the client sent, for its step's span."""
+    language: Literal["en", "zh"] = "en"
     call: CallSpan | None = None
     """The CLI invocation an external request comes from, whose span its step is under."""
 
@@ -590,6 +593,7 @@ class LocalWebApplication:
             # The session cookie is issued at the launch URL alone (`_launch`).
             issues_session=False,
             provenance=provenance,
+            language="zh" if external and headers.get(LANGUAGE_HEADER) == "zh" else "en",
             call=call,
             trace=tuple(  # header names are case-insensitive; a client may send `Traceparent`
                 (name.lower(), value)
@@ -766,6 +770,7 @@ class LocalWebApplication:
         self, admitted: AdmittedRequest, route: Route, payload: dict[str, Any], operation: Any
     ) -> LocalWebResponse:
         scope = REQUEST_PROVENANCE.set(admitted.provenance)
+        language = REQUEST_LANGUAGE.set(admitted.language)
         called = REQUEST_CALL.set(admitted.call)
         route_commands = RELEASE_ROUTE_COMMANDS.set(
             ResponseCommands(
@@ -857,6 +862,7 @@ class LocalWebApplication:
             )
         finally:
             REQUEST_PROVENANCE.reset(scope)
+            REQUEST_LANGUAGE.reset(language)
             REQUEST_CALL.reset(called)
             RELEASE_ROUTE_COMMANDS.reset(route_commands)
             BINDING_NOTICE.reset(notice)

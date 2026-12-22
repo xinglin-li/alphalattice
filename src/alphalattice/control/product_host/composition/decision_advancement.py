@@ -438,6 +438,17 @@ _OWN_MOVES = CommittedKind(
 )
 
 
+def _record_key(plan: DecisionAdvancementPlan, part: str | int) -> str:
+    """Where one record of a plan is kept: its stage's by name, its later own moves' by place."""
+    key: str = canonical_hash([plan.content_hash, part])
+    return key
+
+
+def _move_key(plan: DecisionAdvancementPlan, place: int) -> str:
+    """Where a plan's own move is kept: the first under the plan, as earlier builds wrote it."""
+    return _record_key(plan, place) if place else plan.content_hash
+
+
 _VerifiedFeatures = tuple[
     dict[tuple[str, str, tuple[str, ...]], StrategyScorePlan],
     dict[str, FrozenFeaturePreparation],
@@ -569,7 +580,7 @@ class DecisionAdvancementApplication:
         )
 
     def _step(self, plan: DecisionAdvancementPlan, step: str) -> DecisionAdvancementStep | None:
-        value = self.index.open(_DECISION_STAGES, canonical_hash([plan.content_hash, step]))
+        value = self.index.open(_DECISION_STAGES, _record_key(plan, step))
         if value is not None and (value.plan_hash != plan.content_hash or value.step != step):
             raise ValueError("research_update.stage_binding_invalid")
         return value
@@ -586,7 +597,7 @@ class DecisionAdvancementApplication:
         value = DecisionAdvancementStep.create(
             plan_hash=plan.content_hash, step=step, products=products, source_hash=source
         )
-        self.index.commit(_DECISION_STAGES, canonical_hash([plan.content_hash, step]), value)
+        self.index.commit(_DECISION_STAGES, _record_key(plan, step), value)
         return value
 
     def prepare(self, identity: str) -> DecisionAdvancementPlan:
@@ -707,6 +718,8 @@ class DecisionAdvancementApplication:
         ]
         # An undated request between sessions looks for work still due.
         for task in tasks if reuse_completed else ():
+            if task.lifecycle is not TaskLifecycle.SUCCEEDED:
+                continue  # only a finished update has a result; `_in_flight` reads a stopped one
             prior = self._plan_of(task, current=False)
             if prior.package_id == package_id and prior.target == target:
                 if (
@@ -1054,7 +1067,7 @@ class DecisionAdvancementApplication:
             return CommandAdmission(
                 active.task_id,
                 active.lifecycle.value,
-                joined=duplicate.duplicate_active,
+                joined=duplicate.duplicate_active and not resumes,
                 expected_task_hash=active.record_hash if resumes else None,
             )
         retained = (
@@ -1107,11 +1120,10 @@ class DecisionAdvancementApplication:
         stopped = self._stopped(task_contract(plan)[0])
         if stopped is None:
             return plan
-        moved = self.index.open(_OWN_MOVES, plan.content_hash)
-        if moved is not None:
+        if moved := self._moves(plan):
             # Each stopped resume revalidates the recorded move: no writer bound after its own.
             last = self.data._registry().working_binds()[-1]
-            if (last.cycle_id, last.owner_task) != (moved.cycle_id, moved.owner_task):
+            if (last.cycle_id, last.owner_task) != (moved[-1].cycle_id, moved[-1].owner_task):
                 raise ValueError("research_update.binding_changed")
         if (record := self._own_move(plan, stopped)) is None:
             return plan
@@ -1119,14 +1131,25 @@ class DecisionAdvancementApplication:
         if stopped.lifecycle is TaskLifecycle.DEFERRED and retry and retry > self.clock():
             self._waiting[plan.content_hash] = (stopped.task_id, stopped.record_hash, retry)
         else:
-            self.index.commit(_OWN_MOVES, plan.content_hash, record)
+            self._record_move(plan, record)
             self._confirmed[plan.content_hash] = (stopped.task_id, stopped.record_hash)
         return plan
 
     def _input(self, plan: DecisionAdvancementPlan) -> str:
-        """The checkpoint the plan's stages read: its own, or its own move's named successor."""
-        moved = self.index.open(_OWN_MOVES, plan.content_hash)
-        return plan.checkpoint_hash if moved is None else moved.to_checkpoint_hash
+        """The checkpoint the plan's stages read: its own, or its last own move's successor."""
+        moved = self._moves(plan)
+        return moved[-1].to_checkpoint_hash if moved else plan.checkpoint_hash
+
+    def _moves(self, plan: DecisionAdvancementPlan) -> list[OwnMoveSuccessor]:
+        """The plan's recorded own moves in order. A resumed data stage binds again, and each
+        entry names one fact once, so a later move takes the plan's next place."""
+        moves: list[OwnMoveSuccessor] = []
+        while (move := self.index.open(_OWN_MOVES, _move_key(plan, len(moves)))) is not None:
+            moves.append(move)
+        return moves
+
+    def _record_move(self, plan: DecisionAdvancementPlan, move: OwnMoveSuccessor) -> None:
+        self.index.commit(_OWN_MOVES, _move_key(plan, len(self._moves(plan))), move)
 
     def _waits(self, plan: DecisionAdvancementPlan) -> bool:
         """Whether a run before the retry time meets its deferral (`admit`), its Task unchanged."""
@@ -1182,18 +1205,22 @@ class DecisionAdvancementApplication:
         *,
         completed: WorkspaceDataUpdateReceipt | None = None,
     ) -> OwnMoveSuccessor | None:
-        """One direct successor made by this Task's latest bind, with all other bindings held."""
-        # A plan whose checkpoint is captured, or already moved, reads what it holds.
-        if self._step(plan, STAGES[2]) or self._input(plan) != plan.checkpoint_hash:
+        """The checkpoint this Task's latest bind moved to, with all other bindings held: a direct
+        successor, or the plan's own again once its data stage excluded every name it added."""
+        # A plan whose checkpoint is captured, or already moved here, reads what it holds.
+        if self._step(plan, STAGES[2]):
             return None
         current = self.updates._checkpoint(plan.package_id)
-        if current.previous_checkpoint_hash != plan.checkpoint_hash:
+        returned = current.content_hash == plan.checkpoint_hash
+        if current.content_hash == self._input(plan) or not (
+            returned or current.previous_checkpoint_hash == plan.checkpoint_hash
+        ):
             return None
         binds, cycle = self.data._registry().working_binds(), self.data._cycle_id(plan.data_plan)
         if (
             not binds
             or (binds[-1].cycle_id, binds[-1].owner_task) != (cycle, str(task.task_id))
-            or current.source_hashes[-1] != binds[-1].manifest_revision
+            or not (returned or current.source_hashes[-1] == binds[-1].manifest_revision)
         ):
             return None
         if binds[-1].authority == "feature_input_gateway":
@@ -1206,7 +1233,7 @@ class DecisionAdvancementApplication:
                 or receipt.after.manifest_revision != binds[-1].manifest_revision
             ):
                 return None
-        elif binds[-1].authority != "candidate_preparation":
+        elif binds[-1].authority not in {"candidate_preparation", "sector_partial_exclusion"}:
             return None
         self._require(plan, current.content_hash)
         before = self.updates.store.load_decision_checkpoint(plan.checkpoint_hash)
@@ -1226,11 +1253,12 @@ class DecisionAdvancementApplication:
         task = self.session.task_control_registry.task(task_id)
         if task.input.input_schema_id != SCHEMA:
             return {}
-        moved = self.index.open(_OWN_MOVES, self._plan_of(task, current=False).content_hash)
-        if moved is None or moved.reason != RESUMED_OWN_MOVE:
+        moves = self._moves(self._plan_of(task, current=False))
+        if not moves or moves[-1].reason != RESUMED_OWN_MOVE:
             return {}
-        words = runtime_json("config/registries/messages.json")["entries"][moved.reason]["words"]
-        return {"resumed_on_own_move": {**moved.model_dump(mode="json"), "words": words}}
+        last = moves[-1]
+        words = runtime_json("config/registries/messages.json")["entries"][last.reason]["words"]
+        return {"resumed_on_own_move": {**last.model_dump(mode="json"), "words": words}}
 
     def execute(self, task_id: UUID, *, expected_task_hash: str | None = None) -> None:
         """Execute one admitted advancement through retained session task ownership.
@@ -1242,7 +1270,10 @@ class DecisionAdvancementApplication:
         task = self.session.task_control_registry.task(task_id)
         # A queued Task's binding is checked at its start (`compatibility`), which ends it on a
         # moved binding; checked here, the refusal would leave it queued with nothing to run.
-        self._plan_of(task, current=task.lifecycle is not TaskLifecycle.QUEUED)
+        # A stopped one a recovery starts takes up its own move first, as its run does.
+        plan = self._plan_of(task, current=False)
+        if task.lifecycle is not TaskLifecycle.QUEUED:
+            self._require(self.resuming(plan.content_hash))
         # Its stages take the market snapshot it sealed once verified, and run as one request:
         # each frozen observation block it decoded, proved or wrote is held in the request's
         # verified values, which its source checks share, within that holder's bound, until
@@ -1389,10 +1420,9 @@ class DecisionAdvancementApplication:
             completed = self.data._receipt(plan.data_plan.content_hash)
             if (
                 completed is not None
-                and completed.before.manifest_revision != completed.after.manifest_revision
                 and (move := self._own_move(plan, task, completed=completed)) is not None
             ):
-                self.index.commit(_OWN_MOVES, plan.content_hash, move)
+                self._record_move(plan, move)
             return self._commit(
                 plan,
                 stage,

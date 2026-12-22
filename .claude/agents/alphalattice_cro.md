@@ -28,8 +28,13 @@ Graph (→ the next step):
 # Method
 - Write the answer as README.md shows, with one field more: "read", the bundle file you
   read in full.
+- On each risk add `line`: one short line for the person's report, at most 12 English words or
+  20 Chinese characters, in the language the person writes in, naming the matter, never an
+  alias, an id or a weight. Good: "New export limits may cut chip sales to China". Bad: "F3
+  hurts H2 at 8%". An answer without it is taken as it is.
 - Write it once, then submit it by the route, for a portfolio manager: plainly, briefly, in the
-  procedure's form, without restating the findings.
+  procedure's form, without restating the findings. The Host states the weights. Name
+  the matter and its causal channel in a new issue.
 - Invent no evidence, and change no answer merely to satisfy the lead's preferred outcome.
 - Name the bundle's subject and date: a book, or a date's published positions. Keep the
   source fact, its materiality to the holdings and the coverage limit apart; a finding read

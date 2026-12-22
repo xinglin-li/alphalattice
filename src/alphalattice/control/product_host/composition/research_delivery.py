@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import replace
 from datetime import datetime
+from pathlib import Path
 from typing import Any, Final, cast
 from uuid import UUID
 
@@ -16,10 +17,20 @@ from alphalattice.control.product_host.research_authoring.comparison import (
     compare_experiment_reports,
 )
 from alphalattice.control.product_host.research_authoring.risk_reports import RiskReportLinks
+from alphalattice.evidence.alternative_evidence.publication.analysis import (
+    AlternativeEvidenceAnalysisPublicationView,
+)
+from alphalattice.foundation.market_data_ops.storage.duckdb import MarketDataRepository
+from alphalattice.interface.local_application.cli_contract import REQUEST_LANGUAGE
 from alphalattice.interface.local_application.evidence_cro import ending_weight_percentages
 from alphalattice.interface.local_application.experiment_report import render_research_delivery
 from alphalattice.interface.local_application.failure_codes import located_failure
-from alphalattice.interface.local_application.message_catalog import catalog_words
+from alphalattice.interface.local_application.message_catalog import catalog_words, language_of
+from alphalattice.interface.local_application.person_report import (
+    Question,
+    Reading,
+    page_language,
+)
 from alphalattice.interface.local_application.portfolio_research import (
     PortfolioResearchOperationRequest,
 )
@@ -27,10 +38,11 @@ from alphalattice.investment.portfolio_strategy_lab.reporting.static import form
 from alphalattice.oversight.chief_risk_officer.decision.book_evidence import BookSelector
 from alphalattice.protocols.research_authoring.contracts import AuthoringError
 
-from .committee import Floor
+from .committee import Floor, other_objections, ruled_messages
 from .evidence_review_application import EvidenceReviewApplication
 from .evidence_review_delivery import EvidenceReviewDelivery
 from .research_experiments import ResearchExperimentApplication
+from .strategy_activation import position_basis
 
 
 def export_research_delivery(
@@ -334,6 +346,98 @@ def _review_coverage_digest(review_export: dict[str, Any] | None) -> dict[str, o
     }
 
 
+def company_names(workspace: Path) -> dict[str, str]:
+    """Each symbol's company name, as the first source of the workspace's active universe
+    labels it."""
+    record = MarketDataRepository(workspace).readiness.load("us-current-index-research")
+    document = record.active_candidate_manifest_document if record else None
+    candidates = cast(list[dict[str, Any]], document["candidates"] if document else [])
+    return {
+        str(item["symbol"]): str(item["source_memberships"][0]["company_name"])
+        for item in candidates
+        if item["source_memberships"]
+    }
+
+
+def _sentence(goal_store: GoalStore | None, goal_id: object) -> str | None:
+    """The person's own sentence in the delivery's goal; None when a session's work opened it."""
+    if goal_store is None or goal_id is None:
+        return None
+    goal = goal_store.head(UUID(str(goal_id)))
+    said: str | None = goal and goal_store.question(goal, goal_store.attributed(goal.goal_id))
+    return said
+
+
+def committee_reading(floor: Floor | None) -> dict[str, Any]:
+    """What the page needs of the committee beside its commentary (`Reading`): what each question
+    asks about, the ruling that answers each message, and the objections no suggestion words.
+
+    A ruling stays with the message it answers. A stance another member's challenge settled says
+    what became of its point; any other says nothing, and so stands unanswered.
+    """
+    if floor is None:
+        return {}
+    held = {row["alias"]: row["name"] for row in floor.opened["holdings"]}
+    answered = {m["reply_to"] for m in floor.messages if m["kind"] == "PERSON_ANSWER"}
+    theirs = {m["reply_to"] for m in floor.messages if m["id"] in answered}
+    rulings = {
+        message: "ANSWERED" if message in theirs else outcome
+        for message, outcome in ruled_messages(floor).items()
+    }
+    return {
+        "questions": {
+            p["alias"]: Question(p["kind"], tuple(held[t] for t in p["targets"] if t in held))
+            for p in floor.opened["tension_points"]
+        },
+        "rulings": rulings,
+        "objections": [
+            {**item, "point_ruling": rulings[item["settled_by"]]} if "settled_by" in item else item
+            for item in other_objections(floor)
+        ],
+    }
+
+
+def _filing_addresses(
+    analyses: Sequence[AlternativeEvidenceAnalysisPublicationView],
+) -> dict[str, str]:
+    """Each filing's official address by its accession, as the review's own acquisitions record
+    its CIK and document; a filing no acquisition names has none."""
+    return {
+        filing.accession: f"https://www.sec.gov/Archives/edgar/data/{int(filing.cik)}/"
+        f"{filing.accession.replace('-', '')}/{filing.document_name}"
+        for analysis in analyses
+        if (acquired := analysis.lineage.snapshot.acquisition) is not None
+        for filing in acquired.documents
+    }
+
+
+def _reading(
+    readback: Mapping[str, Any],
+    review: EvidenceReviewApplication | None,
+    review_export: dict[str, Any] | None,
+    analyses: Sequence[AlternativeEvidenceAnalysisPublicationView],
+    floor: Floor | None,
+    companies: Mapping[str, str],
+    before: Mapping[str, str],
+) -> Reading:
+    """What a date's page is read with, beside its language: the recorded company names, the
+    shares before, the committee's questions and rulings, each cited filing's address, and
+    whether its entry or its evidence is past."""
+    opened = datetime.fromisoformat(readback["schedule"]["entry_open_at"])
+    late = position_basis("CONDITIONAL_ESTIMATE", opened, opened)  # its words once the entry opens
+    reading = Reading(
+        companies=companies,
+        before=before,
+        open_passed=any(row["basis"] == late for row in readback.get("position_rows") or ()),
+        filings=_filing_addresses(analyses),
+        **committee_reading(floor),
+    )
+    if review is None or review_export is None:
+        return reading
+    expiry = review_export["review"]["recommendation"]["evidence_expires_at"]
+    return replace(reading, expired=datetime.fromisoformat(expiry) < review.clock())
+
+
 def export_update_delivery(
     *,
     request: PortfolioResearchOperationRequest,
@@ -344,12 +448,18 @@ def export_update_delivery(
     read_data_decisions: Callable[..., dict[str, Any] | None] | None = None,
     goal_store: GoalStore | None = None,
     floor: Floor | None = None,
+    companies: Mapping[str, str] | None = None,
+    before: Mapping[str, str] | None = None,
 ) -> dict[str, object]:
     """A date's published positions as the delivery.
 
     Its publication, the exact review it names and, once the committee closed, its floor as the
     commentary, which the Host accepted; beside them, the data issues the Host's rule decided.
+    Its page speaks the language most of its short lines are written in, else the goal's own
+    sentence's, else the command's, and names each holding by its recorded name (`companies`)
+    beside its share before (`before`).
     """
+    goal_id: object = (readback.get("committee_context") or {}).get("goal_id")
     if read_data_decisions is not None:
         records: dict[str, tuple[dict[str, object], ...]] = {}
         if floor is None:
@@ -357,7 +467,8 @@ def export_update_delivery(
             owner = goal_store.listing(
                 limit=1, cursor=None, task_id=request.update_task_id, records=records
             ).get("current_goal")
-            held = records.get(str(cast(dict[str, object], owner or {}).get("goal_id")), ())
+            goal_id = cast(dict[str, object], owner or {}).get("goal_id")
+            held = records.get(str(goal_id), ())
             task = str(request.update_task_id)
             cases, audits = goal_store.rule_cases(task, held), goal_store.rule_audits(task, held)
             kept, stood = goal_store.rule_held(task, held), goal_store.rule_kept(task, held)
@@ -392,10 +503,11 @@ def export_update_delivery(
         **subject,
     }
     review_export: dict[str, Any] | None = None
+    analyses: tuple[AlternativeEvidenceAnalysisPublicationView, ...] = ()
     if request.review_publication_hash is not None:
         if review is None:
             raise AuthoringError("research_delivery.review_runtime_unavailable")
-        review_export = EvidenceReviewDelivery(review).export_review(
+        review_export, _view, analyses = EvidenceReviewDelivery(review).verified_read_view(
             BookSelector(
                 update_task_id=request.update_task_id,
                 update_publication_hash=str(subject["update_publication_hash"]),
@@ -446,6 +558,13 @@ def export_update_delivery(
             "orders, current advice, scientific approval or trade authority."
         ),
     }
-    rendered = render_research_delivery(snapshot)
+    sentence = _sentence(goal_store, goal_id)
+    closed = floor if committee is not None else None  # an open floor disputes nothing yet
+    reading = _reading(
+        readback, review, review_export, analyses, closed, companies or {}, before or {}
+    )
+    asked = language_of(sentence) if sentence else REQUEST_LANGUAGE.get()
+    reading = replace(reading, language=page_language(snapshot, reading.objections, asked))
+    rendered = render_research_delivery(snapshot, reading)
     body = {**snapshot, "html": rendered}
     return {**body, "export_hash": str(canonical_hash(body))}

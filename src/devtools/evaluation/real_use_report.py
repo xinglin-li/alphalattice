@@ -24,7 +24,9 @@ Writes report.json and README.md:
   Pass --workspace instead of --tasks when the original workspace holds the Task ledger.
 - model calls, and tokens and cost by role and model at the named list prices (`PRICES`). A
   spawned subagent with no reading is counted as not kept, never estimated;
-- defects: refusals, stalls with their spans, interventions and observed Host exits and restarts;
+- defects: every stumble of the lead and its specialists with its step and whether that step can
+  be forked (`stumbles`), each answer sent as the person's, stalls with their spans,
+  interventions and observed Host exits and restarts;
 - the machine's load, the Host tree's and processes' memory peaks, and the release comparison;
 - the storage after the day, when given (agreement 1201-L-6): each pinned root's bytes and every
   file or relation held in two places, declared or undeclared, as the day's storage audit
@@ -49,6 +51,7 @@ from alphalattice.kernel.files import DURABLE_REPLACE_DELAYS, replace_with_retry
 from devtools.evaluation.critical_path import (
     WAITERS,
     Lead,
+    _hms,
     _rollouts,
     _shell_text,
     _t,
@@ -60,9 +63,11 @@ from devtools.evaluation.critical_path import (
 )
 from devtools.evaluation.critical_path import lines as path_lines
 from devtools.evaluation.critical_path import path as lead_path
+from devtools.evaluation.fork_points import StepRefused, fork_point
 from devtools.evaluation.host_resource import host_tree_members
 from devtools.evaluation.journey_calls import journey_calls
 from devtools.evaluation.journey_calls import lines as journey_call_lines
+from devtools.evaluation.stumbles import Step, claude_steps, codex_steps, judge, relayed, stumbles
 
 PRICES: dict[str, dict[str, float]] = {
     "claude-haiku-5-5": {
@@ -125,21 +130,27 @@ def _iso(seconds: float) -> str:
     return datetime.fromtimestamp(seconds, UTC).replace(tzinfo=None).isoformat() + "Z"
 
 
-def _hms(seconds: float) -> str:
-    return datetime.fromtimestamp(seconds, UTC).strftime("%H:%M:%S")
-
-
-def _read(transcript: Path) -> tuple[list[dict[str, Any]], Lead]:
+def _read(
+    transcript: Path,
+) -> tuple[list[dict[str, Any]], Lead, dict[str, list[dict[str, Any]]]]:
     """The transcript read once for its report, with a Codex rollout's kept children: the
-    split's rows and the lead's own thread, both from the same records; nothing else builds the
-    thread."""
+    split's rows, the lead's own thread and the run's stumbles and relayed answers, a kept
+    specialist's from its own records; nothing else builds the thread."""
     records = kept_records(transcript)
     if records[0].get("type") == "session_meta":  # a Codex rollout
         children = kept_children(transcript.parent, _threads(records))
         spans = {thread: (child.first, child.last) for thread, child in children.items()}
         rows = _ordered(codex_rows(records, spans))
-        return rows, codex_lead(records, children)
+        steps = [*codex_steps(records, "lead")]
+        for child in children.values():
+            steps += codex_steps(child.records, child.role)
+        return rows, codex_lead(records, children), _calls(steps, rows, {})
     rows = _ordered(records)
+    session = next((str(r["sessionId"]) for r in records if r.get("sessionId")), transcript.stem)
+    steps, sessions = [*claude_steps(rows, "lead", session)], {session: records}
+    for path, role in _claude_specialists(transcript.parent / session / "subagents"):
+        sessions[path.stem] = kept_records(path)
+        steps += claude_steps(_ordered(sessions[path.stem]), role, path.stem)
     durations = [
         record["duration_api_ms"]
         for record in records
@@ -155,11 +166,46 @@ def _read(transcript: Path) -> tuple[list[dict[str, Any]], Lead]:
         and isinstance(record.get("written_at"), str)
         and isinstance(record.get("result_index"), int)
     ]
-    return rows, claude_lead(
+    lead = claude_lead(
         _ordered([*rows, *boundaries]),
         api_seconds=durations[-1] / 1000 if durations else None,
         stream=bool(boundaries),
     )
+    return rows, lead, _calls(steps, rows, sessions)
+
+
+def _calls(
+    steps: Iterable[Step],
+    rows: list[dict[str, Any]],
+    sessions: Mapping[str, list[dict[str, Any]]],
+) -> dict[str, list[dict[str, Any]]]:
+    """The run's one stumble list and its relayed answers. `call` and `row` say where a stumble
+    is recorded; `fork` is the row Claude Code's step fork can start from, or its own refusal: it
+    takes a lead session's steps only. A Codex step is forked by its `call` (`codex_step`), whose
+    own rules this field does not read."""
+    judged, people = judge(steps), _person(rows)
+    found = stumbles(judged, people)
+    for row in found:
+        try:
+            fork_point(sessions.get(row["session"], []), row["session"], row["row"])
+            row["fork"] = {"at": row["row"]}
+        except StepRefused as error:
+            row["fork"] = {"refused": str(error).partition(":")[0]}
+    return {"refusals": found, "relayed": relayed(judged, people)}
+
+
+def _claude_specialists(folder: Path) -> list[tuple[Path, str]]:
+    """The subagent transcripts Claude Code keeps beside its lead's, each with its type."""
+    try:
+        kept = sorted(folder.iterdir())
+    except FileNotFoundError:  # the lead started none
+        return []
+    found = []
+    for path in (p for p in kept if p.match("agent-*.jsonl")):
+        about = path.with_suffix(".meta.json")
+        kind = kept_records(about)[0].get("agentType") if about.is_file() else None
+        found.append((path, str(kind or "subagent")))
+    return found
 
 
 def _ordered(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -291,7 +337,6 @@ def split(
     bg_ids: dict[str, tuple[float, str, bool]] = {}
     req_start = None
     turn_ends: list[float] = []
-    refusals: list[list[Any]] = []
     spawned = 0
     for r in rows:
         ts = _t(r["timestamp"])
@@ -312,8 +357,6 @@ def split(
                 model[-1] = (model[-1][0], ts)
             if msg.get("stop_reason") == "end_turn":
                 turn_ends.append(ts)
-            if msg.get("stop_reason") == "refusal":
-                refusals.append([_hms(ts), "model", "refusal"])
             for part in content:
                 if part.get("type") == "tool_use":
                     inp = part.get("input") or {}
@@ -334,14 +377,6 @@ def split(
                     )
                     label = verb(cmd) if name in ("Bash", "PowerShell", "Shell") else None
                     prod = bool(label) and label not in WAITERS
-                    code = re.search(r'"failure_code":\s*"([^"]+)"', text or "")
-                    if label and re.search(r'"status":\s*"REFUSED"', text or ""):
-                        refusals.append([_hms(ts), "product", label, code[1] if code else ""])
-                    elif prod and part.get("is_error"):
-                        said = (text or "").strip().splitlines()
-                        refusals.append(
-                            [_hms(ts), "command", label, said[-1][:160] if said else ""]
-                        )
                     label = label or name
                     m = re.search(r"(?:background with ID|agentId): (\w+)", text or "")
                     if bg or (name in ("Agent", "Task") and "async" in (text or "").lower()):
@@ -425,7 +460,6 @@ def split(
         "foreground_product_s": round(sum(min(b, end) - a for a, b, _ in fg_product if a < end)),
         "background_unmatched": len(bg_ids),
         "stalls": [[_hms(a), round(b - a + 1)] for a, b in stalls if b - a + 1 >= 15],
-        "refusals": refusals,
         "subagents_spawned": spawned,
     }
 
@@ -945,20 +979,20 @@ def observe_run(
     """Project the retained transcript and Task ledger without writing into the run."""
     if transcript is None:
         return {"unmeasured": f"{host or 'Host'} has no kept transcript."}
-    rows, lead = _read(transcript)
+    rows, lead, calls = _read(transcript)
     if host is not None and host != lead.host:
         raise ValueError(
             f"real_use_report.host_mismatch: {transcript} is {lead.host}, expected {host}"
         )
     if workspace is None:
-        return journey_calls(lead, _task_rows(tasks))
+        return journey_calls(lead, _task_rows(tasks), calls["refusals"])
     try:
         if not rows:
             raise ValueError("the transcript has no timestamped rows")
         spans = _task_lines(task_lines((workspace,), rows[0]["timestamp"], rows[-1]["timestamp"]))
     except (OSError, ValueError) as error:
         raise ValueError(f"real_use_report.ledger_unreadable: {workspace}: {error}") from error
-    return journey_calls(lead, spans)
+    return journey_calls(lead, spans, calls["refusals"])
 
 
 def report(
@@ -992,7 +1026,7 @@ def report(
             "cost": cost((), _t(seeded.started_at), stop)
             | {"usd_total": None, "subagents_spawned": None, "incomplete_usage_records": 1},
         }
-    rows, lead = _read(transcript)
+    rows, lead, calls = _read(transcript)
     task_rows = _task_rows(tasks)
     ended = [
         r
@@ -1083,14 +1117,14 @@ def report(
         },
         "stage_minutes": {k: round(v / 60, 2) for k, v in stages["buckets_s"].items()},
         "model_calls": stages["model_calls"],
-        "agent_observations": journey_calls(lead, task_rows),
+        "agent_observations": journey_calls(lead, task_rows, calls["refusals"]),
         "final_report": said[-1] if said else None,
         "cost": {
             **cost(readings, cost_start, stop),
             "subagents_spawned": stages["subagents_spawned"],
         },
         "defects": {
-            "refusals": stages["refusals"],
+            **calls,
             "stalls": stages["stalls"],
             "interventions": interventions,
             "host_changes": host_changes(sample_rows, start, stop),
@@ -1230,7 +1264,7 @@ def readme(result: dict[str, Any]) -> str:
         f" at {cost_row['price_source']} ({kept} subagent transcripts kept"
         + (f"; unpriced: {', '.join(unpriced)}" if unpriced else "")
         + ").",
-        f"- Defects: {len(defects['refusals'])} refused or failed product commands,"
+        f"- Defects: {len(defects['refusals'])} refused, failed or unread calls,"
         f" {len(defects['stalls'])} stalls"
         + ("" if interventions is None else f", {len(interventions)} interventions")
         + ".",

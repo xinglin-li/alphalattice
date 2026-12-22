@@ -1194,6 +1194,7 @@ class _PortfolioOperationsCore:
             caller: str | None = None,
             *,
             committee_context: dict[str, Any] | None = None,
+            before: dict[str, str] | None = None,
         ) -> dict[str, object]: ...
 
         def pending_decisions(self, *, caller: OperationCaller = "HUMAN") -> dict[str, object]: ...

@@ -476,6 +476,11 @@ def test_updated_book_uses_exact_source_not_the_default_result(updated, monkeypa
     assert positions["value"]["exit_rows"] == readback["exit_rows"]
     review = delivery["sections"]["evidence_cro"]["value"]
     assert review["portfolio"]["publication"] == exported["portfolio"]["publication"]
+    # The person's page is the delivery's own: what it is composed from keeps its sealed bytes.
+    assert review["html"] == exported["html"] and positions["value"]["html"] == readback["html"]
+    assert delivery["html"].index("All holdings") < delivery["html"].index("Full record")
+    shares = [row["weight"] for row in readback["position_rows"]]
+    assert all(f"<b>{share}</b>" in delivery["html"] for share in shares)
     code, body = service.request(
         "/api/research/delivery",
         method="POST",

@@ -26,6 +26,8 @@ from alphalattice.oversight.chief_risk_officer.decision.portfolio_review import 
     review_dispositions,
 )
 from alphalattice.oversight.chief_risk_officer.decision.views import (
+    CarriedIssueRead,
+    carried_issue_body,
     coverage_words,
     held_issuer_count,
     review_cutoff_words,
@@ -199,6 +201,9 @@ class EvidenceCroIssueCard:
     issuers' register; with `carried_on` when the reviewer left it as last
     assessed."""
     carried_on: str | None = None
+    open_issue_handle: str | None = None
+    line: Mapping[str, object] | None = None
+    """The reviewer's short line for the person: its `text`, cut to its bound, and `flags`."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -386,6 +391,7 @@ class EvidenceCroProjection:
     eligible_versions: tuple[EvidenceCroEvidenceVersion, ...] = ()
     issuer_rows: tuple[EvidenceCroIssuerRow, ...] = ()
     issue_cards: tuple[EvidenceCroIssueCard, ...] = ()
+    carried_issues: tuple[CarriedIssueRead, ...] = ()
     citations: tuple[EvidenceCroCitation, ...] = ()
     published_reading: dict[str, object] | None = None
     """A requested read-only view of the published review's exact delivered evidence;
@@ -877,6 +883,7 @@ def project_published_review(
     selection: EvidenceSelectionLabel | None = None,
     scope: object | None = None,
     exposure: object | None = None,
+    lines: Mapping[str, Mapping[str, object]] | None = None,
 ) -> EvidenceCroProjection:
     """Project one published review. Every figure arrives already written."""
     evaluations = {value.issue_handle: value for value in receipt.outcome.issue_evaluations}
@@ -966,11 +973,13 @@ def project_published_review(
                     default=None,
                 ),
                 open_since=raised.get(str(getattr(issue, "open_issue_handle", None))),
+                open_issue_handle=getattr(issue, "open_issue_handle", None),
                 carried_on=(
                     None
                     if (carried_day := getattr(issue, "carried_on", None)) is None
                     else carried_day.isoformat()
                 ),
+                line=(lines or {}).get(issue.issue_handle),
             )
         )
     weight_of = {issuer.entity_id: issuer.ending_weight for issuer in dossier.issuers}
@@ -2356,6 +2365,11 @@ def evidence_cro_body(projection: EvidenceCroProjection) -> dict[str, object]:
     return {
         "state": projection.state,
         "explanation": projection.explanation,
+        **(
+            {"carried_issues": [carried_issue_body(issue) for issue in projection.carried_issues]}
+            if projection.carried_issues
+            else {}
+        ),
         "review_attribution": list(projection.review_attribution),
         "book": (
             None
@@ -2490,7 +2504,9 @@ def evidence_cro_body(projection: EvidenceCroProjection) -> dict[str, object]:
                 "recommendation": card.recommendation,
                 "found_on": card.found_on,
                 "open_since": card.open_since,
+                **({"open_issue_handle": card.open_issue_handle} if card.open_issue_handle else {}),
                 "carried_on": card.carried_on,
+                "line": card.line,
             }
             for card in projection.issue_cards
         ],

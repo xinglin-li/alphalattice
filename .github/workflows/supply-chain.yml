@@ -39,7 +39,9 @@ jobs:
       - name: Audit every locked package an install takes
         run: |
           uv export --locked --all-extras --no-emit-project --format requirements-txt --output-file "$RUNNER_TEMP/requirements.txt"
-          uv run --no-sync pip-audit --disable-pip --strict --progress-spinner off --requirement "$RUNNER_TEMP/requirements.txt"
+          # LightGBM has no fixed release for this advisory. AlphaLattice checks stored model
+          # text structure before loading it. Remove this exception when the lock has a fixed release.
+          uv run --no-sync pip-audit --disable-pip --strict --progress-spinner off --requirement "$RUNNER_TEMP/requirements.txt" --ignore-vuln GHSA-fhjh-xqqj-cjf5
           uv export --locked --project third_party/semgrep --no-emit-project --format requirements-txt --output-file "$RUNNER_TEMP/semgrep-requirements.txt"
           uv run --no-sync pip-audit --disable-pip --strict --progress-spinner off --requirement "$RUNNER_TEMP/semgrep-requirements.txt"
 

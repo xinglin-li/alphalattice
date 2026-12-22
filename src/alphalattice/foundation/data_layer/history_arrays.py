@@ -70,6 +70,7 @@ def array_body_path(content_digest: str) -> Path:
         known = arrays.profile(read, content_digest)
         if known is None or known["body_state"] != "present":
             raise DataError(f"no array is named {content_digest}", code="data_layer.array_missing")
+        arrays.in_place(root, read, known["artifact_id"], content_digest)
         return root / "blobs" / known["artifact_id"]
 
 

@@ -685,6 +685,14 @@ def test_a_stage_the_memory_check_blocked_is_offered_and_takes_its_recovery(
         "task_id": task_id,
         "expected_task_hash": view["task_record_hash"],
     }
+    # A study an earlier version stopped after an interruption cut its fits is offered the same.
+    cut = SimpleNamespace(
+        task_kind="research_experiment",
+        lifecycle=TaskLifecycle.BLOCKED,
+        failure_code="alpha_research.refit_budget_insufficient",
+    )
+    operations: Any = live.operations
+    assert cut.failure_code in operations.experiments.blocked_retry_reason(cut)
     short[0] = False
     resumed = _json(live, "/api/recover", method="POST", payload=view["next_requests"]["recover"])
     assert resumed["resumed_task_ids"] == [task_id]

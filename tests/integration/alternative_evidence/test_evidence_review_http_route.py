@@ -758,8 +758,10 @@ def test_a_third_answer_with_problems_is_done_and_its_valid_part_admitted(servic
     client = LocalResearchClient(service.session.workspace)
     exported = client.request({"operation": "CRO_REVIEW_DOSSIER"})
     submission = controlled_answer(exported["dossier"], *risks).model_dump(mode="json")
-    stray = {**submission["risks"][0], "findings": ["F999"]}
-    answer = {**submission, "risks": [*submission["risks"], stray]}
+    stray = {**submission["risks"][0], "findings": ["F999"], "line": "Never admitted"}
+    said = "F1: one two three four five six seven eight nine ten eleven twelve"
+    risks = [{**submission["risks"][0], "line": said}, *submission["risks"][1:]]
+    answer = {**submission, "risks": [*risks, stray]}
     document = {**exported["submission_template"], "review_answer": answer}
     problem = {"item": len(answer["risks"]), "text": "F999 is not a finding of this bundle."}
     count = len(service.registry.tasks())
@@ -814,13 +816,29 @@ def test_a_third_answer_with_problems_is_done_and_its_valid_part_admitted(servic
         **done["answer"],
         "accepted_delivery": {**delivery, "first_submission": False},
     }, again
+    # Another short line, or none, is no other answer: the settled one and its line stay.
+    for line in ({"line": "Another line"}, {}):
+        resent = {**answer, "risks": [{**submission["risks"][0], **line}, *answer["risks"][1:]]}
+        assert client.request({**document, "review_answer": resent}) == again
     clean = client.request({**exported["submission_template"], "review_answer": submission})
     assert "agent_bundle.answer_settled" in json.dumps(clean), clean
     assert len(service.registry.tasks()) == count + 1
     view = service.review.review_publications.find_for_review_key(
         service.registry.task(UUID(done["task_id"])).input.input_hash
     )
+    # The reviewer's short line is kept beside its answer, never in what is sealed.
     assert view.receipt.answer.model_dump(mode="json") == submission
+    assert record.risk_lines == {"ISSUE-001": said}
+    cut = "F1: one two three four five six seven eight nine ten eleven…"
+    cards = service.evidence_cro(service.result_hash())["issue_cards"]
+    lines = {card["issue_handle"]: card["line"] for card in cards}
+    assert lines.pop("ISSUE-001") == {"text": cut, "flags": ["CUT", "ALIAS"]}
+    assert set(lines.values()) <= {None}
+    exported = service.get(
+        f"/api/evidence-cro/export?result_hash={service.result_hash()}"
+        f"&review_publication_hash={view.publication.publication_hash}"
+    )
+    assert exported["review"]["lines"] == {"ISSUE-001": cut}
     assert [value.model_dump(mode="json") for value in view.receipt.dropped] == [problem]
     # What was dropped is never silent: the review is partial and says so,
     # and the page reads the same line.

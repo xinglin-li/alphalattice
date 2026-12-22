@@ -69,16 +69,19 @@ from alphalattice.oversight.chief_risk_officer.decision.book_evidence import (
     PortfolioEvidenceReviewError,
     assessment_schema,
     assessment_schema_hash,
+    compile_portfolio_scope,
     holding_weights,
     qualify_span_handle,
 )
 from alphalattice.oversight.chief_risk_officer.decision.portfolio_review import (
     PortfolioReviewDossier,
     finding_aliases,
+    open_issue_aliases,
     review_dispositions,
 )
 from alphalattice.oversight.chief_risk_officer.decision.views import (
     REVIEW_STATE_WORDS,
+    carried_issue_body,
     coverage_words,
     review_cutoff_words,
 )
@@ -87,6 +90,8 @@ from alphalattice.oversight.chief_risk_officer.publication.portfolio_review impo
 )
 
 from .evidence_review_application import _CHECKS_ITEM, ReviewOutcome
+
+_ISSUE_ITEM = "carried-issue:"
 
 SEALED_EXPORT_REUSE_SECONDS = 600
 """How long the export the Host last sealed answers its next pages before one is sealed again: a
@@ -769,7 +774,10 @@ class EvidenceReviewDelivery:
         chosen = self.app._review_selector(selector)
         if isinstance(chosen, ReviewOutcome):
             return chosen
-        dossier, read_at, awaiting = self.app._review_dossier_read(chosen, read_at=review_read_at)
+        resolved = self.app.resolve_book(chosen)
+        dossier, read_at, awaiting = self.app._review_dossier_read(
+            chosen, read_at=review_read_at, resolved=resolved
+        )
         if isinstance(dossier, ReviewOutcome):
             return dossier
         # Bind the continuation to the cutoff the owner actually resolved from
@@ -817,12 +825,22 @@ class EvidenceReviewDelivery:
                 }
             },
         }
+        issues = self.app.carried_issue_reads(dossier, book=resolved.book, scope=resolved.scope)
+        carried = {
+            _ISSUE_ITEM + issue["open_issue_handle"]: carried_issue_body(issue) for issue in issues
+        }
+        departed = {issue["open_issue_handle"] for issue in issues if issue["no_longer_held"]}
+        issue_aliases = {
+            alias: handle
+            for alias, handle in open_issue_aliases(dossier).items()
+            if handle not in departed
+        }
         full = dossier.model_dump(mode="json")
         handles = tuple(value.finding_handle for value in dossier.findings)
         finding_handles = frozenset(handles)
         # An issuer's checks are an item of the delivery after the findings
         # (a finding handle never starts with the prefix).
-        items = (*handles, *(_CHECKS_ITEM + entity for entity in issuer_checks))
+        items = (*carried, *handles, *(_CHECKS_ITEM + entity for entity in issuer_checks))
         cited_by: dict[str, str] = {}
         for finding in dossier.findings:
             for span in (*finding.supporting_span_handles, *finding.contradicting_span_handles):
@@ -836,9 +854,11 @@ class EvidenceReviewDelivery:
                 for entity in (
                     item.removeprefix(_CHECKS_ITEM)
                     for item in part_items
-                    if item not in finding_handles
+                    if item.startswith(_CHECKS_ITEM)
                 )
             }
+            part_issues = [carried[item] for item in part_items if item in carried]
+            issue_handles = {issue["open_issue_handle"] for issue in part_issues}
             remaining_findings = [item for item in remaining if item in finding_handles]
             delivered = set(part_handles)
             if whole:
@@ -855,6 +875,17 @@ class EvidenceReviewDelivery:
                         if cited_by.get(value["span_handle"]) in delivered
                         or (part == 1 and value["span_handle"] not in cited_by)
                     ],
+                    **(
+                        {
+                            "open_issues": [
+                                issue
+                                for issue in full["open_issues"]
+                                if issue["open_issue_handle"] in issue_handles
+                            ]
+                        }
+                        if "open_issues" in full
+                        else {}
+                    ),
                     "unresolved_questions": full.get("unresolved_questions", [])
                     if part == 1
                     else [],
@@ -874,6 +905,8 @@ class EvidenceReviewDelivery:
                 "status": "CRO_DOSSIER_READY" if whole else "CRO_DOSSIER_PART",
                 "dossier": dossier_body,
                 **constant,
+                **({"carried_issues": part_issues} if part_issues else {}),
+                "open_issue_aliases": issue_aliases,
                 "issuer_checks": part_checks,
                 "delivery": delivery_facts(
                     budget_bytes=budget_bytes,
@@ -884,7 +917,9 @@ class EvidenceReviewDelivery:
                     delivered_finding_handles=list(part_handles),
                     remaining_finding_count=len(remaining_findings),
                     remaining_finding_handles=remaining_findings,
-                    remaining_issuer_check_count=len(remaining) - len(remaining_findings),
+                    remaining_issuer_check_count=sum(
+                        item.startswith(_CHECKS_ITEM) for item in remaining
+                    ),
                     next_request=next_part_request(
                         part,
                         part_count,
@@ -1451,6 +1486,16 @@ class EvidenceReviewDelivery:
             )
         if read_context is not None:
             read_context["committee_context"] = book.committee_context
+            read_context["book"] = book
+            if (
+                view is not None
+                and inputs.listing_authority is not None
+                and inputs.registry is not None
+                and inputs.registry.registry_hash == view.dossier.registry_hash
+            ):
+                _, position_scope = compile_portfolio_scope(inputs, book)
+                if position_scope.scope_hash == view.dossier.issuer_scope_hash:
+                    read_context["position_scope"] = position_scope
             # the book this export was matched to, its holdings at their exact weights
             authority = inputs.listing_authority
             read_context["largest_holdings"] = largest_holdings(
@@ -1549,6 +1594,8 @@ class EvidenceReviewDelivery:
                 "recommendation": view.recommendation.model_dump(mode="json"),
                 "receipt": view.receipt.model_dump(mode="json"),
             }
+            if lines := self.app.risk_lines(view):
+                review["lines"] = {issue: line["text"] for issue, line in lines.items()}
         changes = (
             None
             if publication_hash is None or prior_publication_hash is None

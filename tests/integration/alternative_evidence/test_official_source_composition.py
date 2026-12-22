@@ -1386,8 +1386,12 @@ def test_an_open_issue_on_a_reading_of_an_earlier_method_is_read_and_stays_open(
 
 
 def test_a_holding_with_nothing_to_cite_carries_the_review(tmp_path: Path) -> None:
-    """A holding with nothing to cite carries the review."""
+    """A holding with nothing to cite carries the review, and the carried review shows the short
+    lines of the one its Task names, never those of a later review with the same accepted text."""
 
+    from alphalattice.oversight.chief_risk_officer.decision.book_evidence import (
+        assessment_schema_hash,
+    )
     from alphalattice.oversight.chief_risk_officer.decision.portfolio_review import review_basis
     from alphalattice.oversight.chief_risk_officer.portfolio_evidence.contracts import ExposureBand
     from alphalattice.protocols.actor_execution import ActorKind
@@ -1426,15 +1430,38 @@ def test_a_holding_with_nothing_to_cite_carries_the_review(tmp_path: Path) -> No
     try:
         review = service.review
         dispatcher = service.session.dispatcher
-        book = review.resolve_book(review.default_selector(None)).book
+        selector = review.default_selector(None)
+        book = review.resolve_book(selector).book
+
+        def answered(line: str, read_at: datetime) -> Any:
+            """The reviewer's answer, sent with one short line, as its review is published."""
+            dossier = review._resolve_review_dossier(selector, read_at=read_at)
+            answer = authority.review_actor(dossier=dossier, deadline_seconds=60).answer
+            written = answer.model_dump(mode="json")
+            written["risks"][0]["line"] = line
+            sent = review.submit_assessment(
+                dispatcher=dispatcher,
+                selector=selector,
+                dossier_hash=dossier.dossier_hash,
+                policy_hash=review._decision_policy().binding_hash,
+                schema_hash=assessment_schema_hash(dossier),
+                answer=written,
+                caller="EXTERNAL_AUTOMATION",
+                read_at=read_at,
+            )
+            service.drain()
+            key = service.registry.task(sent.task_id).input.input_hash
+            return review.review_publications.find_for_review_key(key)
+
         assert review.refresh_evidence(dispatcher=dispatcher, evidence_as_of=_NOW).disposition == (
             "ADMITTED"
         )
         service.drain()
-        assert review.review(dispatcher=dispatcher).disposition == "ADMITTED"
-        service.drain()
-        first = review.published_review_for_book(book)
-        assert first is not None and first.dossier.issuer(quiet).review_state == "NOTHING_FILED"
+        first = answered("苹果供应可能中断", now[0])
+        assert first.publication == review.published_review_for_book(book).publication
+        (written,) = review.risk_lines(first).values()
+        assert written == {"text": "苹果供应可能中断", "flags": []}
+        assert first.dossier.issuer(quiet).review_state == "NOTHING_FILED"
         calls = len(authority.review_actor.observed_deadlines)
 
         # The next day the quiet holding files a current report, read and
@@ -1461,6 +1488,13 @@ def test_a_holding_with_nothing_to_cite_carries_the_review(tmp_path: Path) -> No
         assert len(authority.review_actor.observed_deadlines) == calls, "no model call"
         assert carried.receipt.actor_submission.actor_kind is ActorKind.HOST_FALLBACK
         assert carried.recommendation.route == first.recommendation.route
+        assert review.risk_lines(carried) == review.risk_lines(first)
+        now[0] += timedelta(minutes=1)
+        later = answered("Apple supply may stop", carried.dossier.evidence_as_of)
+        assert later.receipt.review_basis == carried.receipt.review_basis
+        assert later.receipt.answer == carried.receipt.answer
+        assert [v["text"] for v in review.risk_lines(later).values()] == ["Apple supply may stop"]
+        assert review.risk_lines(carried) == review.risk_lines(first)
 
         dossier = carried.dossier
         policy = review._decision_policy().binding_hash

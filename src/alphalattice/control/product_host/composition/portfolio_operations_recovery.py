@@ -15,6 +15,7 @@ from pydantic import ValidationError
 from alphalattice.control.data_platform.maintenance.contracts import WorkspaceDataUpdatePlan
 from alphalattice.control.product_host.composition.plain_refusals import (
     explain,
+    preparation_deferral,
     refused,
     task_record_refusal,
 )
@@ -523,7 +524,12 @@ class PortfolioOperationsRecovery(_PortfolioOperationsCore):
         return body
 
     def _run_answer(
-        self, sent: CommandSubmission, data_plan: WorkspaceDataUpdatePlan | None = None
+        self,
+        sent: CommandSubmission,
+        data_plan: WorkspaceDataUpdatePlan | None = None,
+        *,
+        preparation_plan_hash: str | None = None,
+        preparation_grant_hash: str | None = None,
     ) -> dict[str, Any]:
         """A run's answer by its Task as its status reads it, not the state it was admitted
         in: a stopped one with its stop's code, words and way on, an update resumed on its
@@ -539,6 +545,21 @@ class PortfolioOperationsRecovery(_PortfolioOperationsCore):
             ):
                 retry = self.data_update.retry_after(data_plan)
                 refused["retry_after_at"] = None if retry is None else retry.isoformat()
+            if (
+                sent.refusal_detail == "workspace_preparation.retry_not_due"
+                and preparation_plan_hash
+            ):
+                task = self.preparation.deferred_task(preparation_plan_hash)
+                retry = None if task is None else self.preparation.retry_after(task)
+                return preparation_deferral(
+                    {
+                        **refused,
+                        "task_id": str(task.task_id) if task else None,
+                        "plan_hash": preparation_plan_hash,
+                        "retry_after_at": retry.isoformat() if retry else None,
+                    },
+                    grant_hash=preparation_grant_hash,
+                )
             return refused
         projection = self.dispatcher.status(sent.task_id)
         return {

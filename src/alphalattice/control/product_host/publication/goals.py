@@ -9,7 +9,7 @@ from contextlib import nullcontext
 from pathlib import Path
 from secrets import token_hex
 from threading import RLock
-from typing import cast
+from typing import Final, cast
 from uuid import UUID
 
 from alphalattice.control.data_platform.data_decision_rule import (
@@ -148,6 +148,10 @@ def _metadata(value: Goal) -> dict[str, object]:
         if value.completion is None
         else {"checked_at": value.completion.checked_at.isoformat()},
     }
+
+
+RESUMES: Final = "resumes_first_use"
+"""The entry of a first-use goal that names the ended one it resumes."""
 
 
 def first_use_review_road(entries: tuple[dict[str, object], ...]) -> str | None:
@@ -540,6 +544,40 @@ class GoalStore:
             if heads.is_dir()
             else ()
         )
+
+    def first_use(self) -> Goal | None:
+        """The workspace's first-use goal; past an abandoned one, the goal that resumed it."""
+        found = None
+        for goal_id in self.goal_ids():
+            head = self.head(goal_id)
+            if head is not None and head.declaration.kind == "FIRST_USE":
+                found = head
+                if head.state != "ABANDONED":
+                    break
+        return found
+
+    def first_use_attributed(self, goal_id: UUID) -> tuple[dict[str, object], ...]:
+        """A first use's whole record: what the goals it resumed recorded, then its own."""
+        resumed = self._resumed(goal_id)
+        earlier = () if resumed is None else self.first_use_attributed(resumed)
+        return (*earlier, *self.attributed(goal_id))
+
+    def _resumed(self, goal_id: UUID) -> UUID | None:
+        named = (e[RESUMES] for e in self.attributed(goal_id) if RESUMES in e)
+        return next((UUID(str(value)) for value in named), None)
+
+    def resume(self, goal_id: UUID, ended: UUID) -> None:
+        """Record once the ended first use this goal resumes: the entry's one writer. A goal that
+        names itself, or one already behind it, is refused, so the record read back always ends."""
+        with self.lock:
+            if self._resumed(goal_id) == ended:
+                return  # a crash's retry
+            earlier: UUID | None = ended
+            while earlier is not None:
+                if earlier == goal_id:
+                    raise ValueError("goal.attribution_invalid")
+                earlier = self._resumed(earlier)
+            self.attribute(goal_id, {RESUMES: str(ended)})
 
     def attributed(self, goal_id: UUID) -> tuple[dict[str, object], ...]:
         """Every request and event recorded under a goal, oldest first."""

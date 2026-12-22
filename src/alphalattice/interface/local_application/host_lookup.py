@@ -3,12 +3,16 @@
 from __future__ import annotations
 
 import os
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from contextlib import suppress
 from pathlib import Path
 from typing import Any, Final
 
-from alphalattice.capabilities.domain_contracts.project_layout import WorkspaceDataRootRefusal
+from alphalattice.capabilities.domain_contracts.project_layout import (
+    WorkspaceDataRootRefusal,
+    recorded_research_workspace,
+    workspace_in_project,
+)
 from alphalattice.interface.local_application import cli_invocation
 from alphalattice.interface.local_application.cli_contract import (
     ClientRefusal,
@@ -16,13 +20,82 @@ from alphalattice.interface.local_application.cli_contract import (
     client_failure,
     worded,
 )
+from alphalattice.interface.local_application.failure_codes import WorkspaceAbsence
 from alphalattice.interface.local_application.thin_cli import connect_current_host
 
 WORKSPACE_SCAN_LIMIT: Final = 64
 """Maximum project workspaces checked; overflow is reported as partial."""
 
 
-def serving_workspaces(project: Path) -> dict[str, Any]:
+def workspace_absence_recovery(absence: WorkspaceAbsence, detail: str) -> tuple[str, Path | None]:
+    """Name the missing folder and choose a workspace inside the calling project."""
+    from alphalattice.interface.local_application.native_bridge import (  # lazy: recovery
+        NativeBridgeError,
+        session_project,
+    )
+
+    cwd = cli_invocation.cwd().resolve()
+    detail = detail.format(workspace=absence.named)
+    no_choices = detail + " " + str(worded("local_client.workspace_absent_no_choices"))
+    try:
+        project = session_project(cwd, None)
+    except NativeBridgeError as error:
+        if str(error) != "native_bridge.project_declaration_missing":
+            return no_choices, None
+        project = absence.binding_project or cwd
+    except OSError:
+        return no_choices, None
+    project = project.resolve()
+
+    def own(workspace: Path) -> bool:
+        if not workspace_in_project(workspace, project):
+            return False
+        try:
+            return session_project(workspace, None) == project
+        except NativeBridgeError as error:
+            return str(error) == "native_bridge.project_declaration_missing"
+        except OSError:
+            return False
+
+    def available(workspace: Path | None) -> Path | None:
+        if workspace is not None:
+            with suppress(OSError, RuntimeError):
+                folder = workspace.resolve()
+                if own(folder) and (folder / "research-workspace.json").is_file():
+                    return folder
+        return None
+
+    choice = available(absence.bound)
+    if choice is None:
+        with suppress(ValueError, OSError, RuntimeError):
+            choice = available(recorded_research_workspace(project))
+    if choice is None:
+        serving = map(Path, serving_workspaces(project, admissible=own)["workspaces"])
+        choice = next((folder for folder in serving if own(folder)), None)
+    if choice is not None:
+        return detail + " " + str(worded("local_client.workspace_absent_retry")).format(
+            workspace=choice
+        ), choice
+    root = project / "workspaces"
+    with suppress(OSError, RuntimeError):
+        if root.resolve() == root:
+            folders = sorted(
+                str(folder)
+                for folder in root.iterdir()
+                if not folder.is_symlink()
+                and not folder.is_junction()
+                and folder.is_dir()
+                and own(folder)
+            )
+            if folders:
+                listed = str(worded("local_client.workspace_absent_choices"))
+                return detail + " " + listed.format(workspaces=", ".join(folders)), None
+    return no_choices, None
+
+
+def serving_workspaces(
+    project: Path, *, admissible: Callable[[Path], bool] | None = None
+) -> dict[str, Any]:
     """Find authenticated Hosts in this project's workspaces, without switching: each direct
     folder of the project (the documented launch's `./alphalattice-workspace`) and of its
     `workspaces/` folder."""
@@ -31,6 +104,8 @@ def serving_workspaces(project: Path) -> dict[str, Any]:
     absent = unverified = 0
     for folder in (root, root / "workspaces"):
         try:
+            if folder.is_symlink() or folder.is_junction():
+                continue  # a linked workspaces directory can name another project
             with os.scandir(folder) as entries:
                 for entry in entries:
                     if len(workspaces) > WORKSPACE_SCAN_LIMIT:
@@ -41,6 +116,7 @@ def serving_workspaces(project: Path) -> dict[str, Any]:
                             entry.is_dir(follow_symlinks=False)
                             and not path.is_junction()
                             and (path / "research-workspace.json").is_file()
+                            and (admissible is None or admissible(path))
                         ):
                             workspaces.append(path)
                     except OSError:

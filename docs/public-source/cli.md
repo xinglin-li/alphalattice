@@ -1,5 +1,5 @@
 # Use the CLI
-Last checked: 2026-12-21 against 0.2.15.1 at develop `a87c1227d5565e76d0a89f95cb0340e4be121b2b`
+Last checked: 2026-12-22 against 0.2.15.2 at develop `a694bb399a472e9a47a148291780dd2413a8bd55`
 
 Use `alphalattice <noun> <verb>`. Global `--workspace`, `--view`,
 `--goal` and `--lang` options work before the noun or after the action. Most
@@ -130,16 +130,20 @@ launch line. Codex runs its MCP servers outside a turn's sandbox and each comman
 a turn runs inside it, so a Codex session's own `serve` is refused before launch
 and names this tool and its arguments. The server chooses the data root as the
 CLI does, and a Host it starts ends with the Codex session. Once the project's first use
-has completed, the tool named with no workspace serves the one that first use recorded,
-and a start naming another is refused with the recorded workspace's start. A release folder's
+has opened, the tool named with no workspace serves the one that first use recorded. While
+that first use is unfinished, starting a new workspace, here or with `serve`, starts the
+recorded one instead; the answer's `first_use` gives its date and the commands that resume
+it. Once it has completed, a start naming another is refused with the recorded workspace's
+start. `serve --new-research` starts separate research either way. A release folder's
 declaration names the sha256 of its wheel and two runtime files: the server starts with
 the session, before any install, only from verified copies of those files, and its first
 start downloads their locked set. A changed or missing file refuses the start.
 First use from a release folder checks the release's own launcher. If the check fails,
-the reply names the launcher and the reason. If Codex
-lists no
-`serve_workspace`, it has not loaded the server, which it does only in a trusted
-project: tell the person so, and stop.
+the reply names the launcher and the reason. The project's Codex settings make the first
+turn wait for the server. If Codex still lists no `serve_workspace`, the server may be
+starting: ask the person to send any message, then look again. If it is still absent,
+Codex has not loaded the server, which it does only in a trusted project: tell the
+person so, and stop.
 
 To run Portfolio research through ordinary MCP tools:
 
@@ -161,6 +165,11 @@ grants it, repeat the same choice with the returned `data_issue_grant_hash`
 as the sole Task selector. The Host verifies the grant and reuses the decision
 receipt on exact retries. Approving a tool in the MCP client grants permission
 to call the tool. The person's data decision goes through AlphaLattice.
+
+If `wait_task` or `resolve_data_issue` reports `local_client.workspace_absent`
+and offers `next_requests.retry.mcp_tool`, call that tool with all the
+arguments it gives. The retry keeps the original deadline or Task selector
+and adds the workspace the server found in this project.
 
 Large tool replies have a summary of up to 8 KiB and a `resource_uri`. Read the
 URI with `resources/read` in the workspace that received it. The resource is

@@ -304,17 +304,22 @@ def test_each_memory_boundary_is_kept_and_read_back_in_order(monkeypatch, tmp_pa
 
 
 _ROOT = os.getpid()
-# Each form: the Host's children in the snapshot, as {pid: (start, private bytes, live)} (None for
-# a fact that cannot be read), and what each idle record keeps: (unlabelled, unread).
+# Each form: the Host's children as {pid: (start, private bytes, live, psutil's start)} (None: not
+# read; the Host started at 1), and what each idle record keeps: (unlabelled, unread).
 _FORMS = {
     "unreadable-live-descendant": (
-        {11: (5, None, True), 12: (None, 40, True)},
+        {11: (5, None, True, 5), 12: (None, 40, True, 5)},
         ([], [(11, "p11", None), (12, "p12", None)]),
     ),
-    "exited-descendant": ({13: (5, None, False)}, ([], [])),
-    "reused-pid": ({14: (0, 70, True)}, ([], [])),
+    "unreadable-start-equal-or-unknown": (
+        {11: (None, None, True, 1), 12: (None, None, True, None)},
+        ([], [(11, "p11", None), (12, "p12", None)]),
+    ),
+    "exited-descendant": ({13: (5, None, False, 5)}, ([], [])),
+    "reused-pid": ({14: (0, 70, True, 0)}, ([], [])),
+    "reused-pid-unreadable": ({14: (None, None, True, 0)}, ([], [])),
     "read-failure-in-transition": (None, None),
-    "light-then-deep": ({16: (5, 50, True)}, ([(16, "p16", 50)], [])),
+    "light-then-deep": ({16: (5, 50, True, 5)}, ([(16, "p16", 50)], [])),
 }
 
 
@@ -325,6 +330,11 @@ def test_each_idle_transition_keeps_its_own_reading(monkeypatch, tmp_path, caplo
     member and omitting a gone one, a reused pid or a failed reading."""
     children, kept = _FORMS[form]
     transition, locked = Lock(), []
+
+    def created(pid: int) -> float:
+        if (start := 1 if pid == _ROOT else (children or {})[pid][3]) is None:
+            raise psutil.AccessDenied(pid)
+        return start
 
     class Processes:
         Error = psutil.Error
@@ -338,7 +348,7 @@ def test_each_idle_transition_keeps_its_own_reading(monkeypatch, tmp_path, caplo
 
         @staticmethod
         def Process(pid: int) -> SimpleNamespace:
-            return SimpleNamespace(name=lambda: f"p{pid}")
+            return SimpleNamespace(name=lambda: f"p{pid}", create_time=lambda: created(pid))
 
         @staticmethod
         def pid_exists(pid: int) -> bool:

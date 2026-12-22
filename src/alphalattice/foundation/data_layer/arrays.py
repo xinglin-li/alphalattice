@@ -55,7 +55,7 @@ from dataclasses import dataclass
 from io import BytesIO
 from pathlib import Path
 from types import CodeType
-from typing import Any, Final, cast
+from typing import Any, BinaryIO, Final, cast
 
 import numpy as np
 import numpy.typing as npt
@@ -66,6 +66,10 @@ from alphalattice.capabilities.data.errors import DataError
 from alphalattice.capabilities.domain_contracts import spawn
 from alphalattice.capabilities.domain_contracts.bounded_memo import BoundedMemo, stage_blake3_digest
 from alphalattice.capabilities.domain_contracts.environment import recorded_environment
+from alphalattice.capabilities.domain_contracts.persistence import (
+    ReplaceBlockedConflict,
+    retry_held,
+)
 from alphalattice.capabilities.domain_contracts.spans import span
 from alphalattice.control.workspace_runtime.verified_facts import (
     file_fact,
@@ -140,6 +144,12 @@ _writing = threading.Lock()
 _unplaced: dict[Path, Path] = {}
 """This process's bodies whose profiles wait in the log's open batch, by their place: each is
 staged until its profile commits."""
+
+HELD_BODY_DELAYS: Final = (0.1, 0.2, 0.4, 0.8, 1.5, 2.0, 3.0)
+"""The pauses between placements of a committed body another program holds."""
+
+HELD_BODY_SECONDS: Final = 10.0
+"""The longest that wait, from its first refusal, each placement's own work included."""
 
 _placing = threading.Lock()
 """Orders a staged body's read before or after its placement (`_current_body`, `_settled`):
@@ -389,6 +399,8 @@ def verify(
         raise _tampered(content_digest)
     _require_present(known, content_digest)
     target = root / "blobs" / artifact_id
+    if body is None:
+        in_place(root, read, artifact_id, content_digest)
     opened = _current_body(target) if body is None else mapped_body(body)
     _verify_saved_body(known, content_digest, opened)
 
@@ -559,6 +571,7 @@ def carry(read: Read, root: Path, workspace: str, copy: Path) -> int:
             make_body_directory(folder)
             _place(target, read_packed(root, read, content_digest))
         else:
+            in_place(root, read, artifact, content_digest)
             _copy_parquet(root, artifact, target)
     return len(rows)
 
@@ -624,7 +637,7 @@ def _keep(
             if known["body_state"] == "collected":
                 _restore(log, target, known, array, workspace, capacity)
             elif known["body_state"] == "present":
-                if target not in _unplaced and not target.is_file():
+                if not in_place(root, log.read, artifact, content_digest):
                     staged, _size, sealed = _write_staged(target, array, capacity)
                     publish_body(staged, target, sealed=sealed, whole_file=False, synced=True)
                 _hold(log, artifact, workspace)
@@ -815,6 +828,41 @@ def _settled(
                     record_sealed(target, seal)
         finally:
             del _unplaced[target]
+
+
+def in_place(root: Path, read: Read, artifact: str, content_digest: str) -> bool:
+    """Whether the body a committed record names is there to read, placed first when its rename
+    was refused at its commit: this process's staged file, proved once against the record, goes
+    into place as a start's `settle` puts it. A file another program still holds, at the open its
+    proof reads or at its rename, is tried again after each of `HELD_BODY_DELAYS` within
+    `HELD_BODY_SECONDS`, then refused as the blocked replacement it is. False with nothing staged:
+    the body is missing, for its reader to name."""
+    target = root / "blobs" / artifact
+    if target in _unplaced or target.is_file():
+        return True
+    staged = _staged(target)
+    known = profile(read, content_digest) if staged.is_file() else None
+    if known is None or known["artifact_id"] != artifact:
+        return target.is_file()  # another thread may have placed it since
+    _require_present(known, content_digest)
+
+    proved: Stamp | None = None
+
+    def place() -> None:
+        nonlocal proved
+        with _placing:
+            if target.is_file():
+                return
+            if proved is None:
+                sync_body(staged)
+            with staged.open("rb") as body:  # refused, the file is held: never a failed proof
+                if (stamp := file_read_stamp(body)) != proved:
+                    _verify_saved_body(known, content_digest, mapped_body(body))
+                    proved = stamp
+            publish_body(staged, target, synced=True)
+
+    retry_held(place, target, delays=HELD_BODY_DELAYS, within=HELD_BODY_SECONDS)
+    return True
 
 
 def array_sealed(path: Path, observed: Stamp) -> bool:
@@ -1213,7 +1261,7 @@ def _body(
             if target in _unplaced:
                 table = _staged_table(root, artifact, packed, content_digest)
             else:
-                source = reading.enter_context(target.open("rb"))
+                source = reading.enter_context(_opened_body(root, read, artifact, content_digest))
                 held, opened, racy = seal_read(target, seal, source)
                 if (opened is not None or (packed and racy)) and (
                     memo := decoded_array_bodies(root, DecodedArrayBodies)
@@ -1249,6 +1297,8 @@ def _body(
                             )
                 if cached is not None:
                     table = cached[1]
+        except ReplaceBlockedConflict:
+            raise
         except (OSError, pa.ArrowException) as error:
             if isinstance(error, FileNotFoundError):
                 raise _missing_body(content_digest) from error
@@ -1286,6 +1336,16 @@ def _body(
                     memo.remember(artifact, wire, table)
 
         yield known, table, prove
+
+
+def _opened_body(root: Path, read: Read, artifact: str, content_digest: str) -> BinaryIO:
+    """The body opened where it stands, placed first when only its staged file is there."""
+    target = root / "blobs" / artifact
+    try:
+        return target.open("rb")
+    except FileNotFoundError:
+        in_place(root, read, artifact, content_digest)
+        return target.open("rb")
 
 
 def _require_present(known: dict[str, Any], content_digest: str) -> None:

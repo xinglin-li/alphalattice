@@ -26,6 +26,11 @@ def _catalog() -> dict[str, Any]:
     }
 
 
+def question_codes_for(operation: str) -> tuple[str, ...]:
+    """Catalog questions whose answers can admit this operation."""
+    return tuple(code for code, entry in _catalog().items() if operation in entry["operations"])
+
+
 def person_question(code: str, *, operation: str | None = None) -> dict[str, Any]:
     """Read an explicit catalog code; a reply code cannot cover another operation."""
     entry = _catalog().get(code)
@@ -332,8 +337,8 @@ class PersonConfirmation(BaseModel):  # type: ignore[misc]
     """
 
     model_config = ConfigDict(extra="forbid", frozen=True)
-    question: str = Field(min_length=1, max_length=600)
-    """The one-line question the agent asked, as it asked it."""
+    question: str | None = Field(min_length=1, max_length=600)
+    """The one-line question the agent asked. A relay naming only an issued ID may omit it."""
     words: str = Field(min_length=1, max_length=600)
     """The person's answer, verbatim, never paraphrased."""
     decision_hash: str = Field(pattern=BLAKE3_PATTERN)
@@ -341,7 +346,7 @@ class PersonConfirmation(BaseModel):  # type: ignore[misc]
     nonce: str | None = Field(default=None, pattern=r"^[0-9a-f]{32}$")
     """For the person's next yes to a decision already made: the nonce its refusal named."""
     question_code: str | None = None
-    """The offered catalog code; None explicitly retains an uncoded legacy reply."""
+    """The offered catalog code. Without an ID, None retains an uncoded legacy reply."""
     question_id: str | None = Field(
         default=None, pattern=r"^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$"
     )
@@ -349,3 +354,8 @@ class PersonConfirmation(BaseModel):  # type: ignore[misc]
     shown: str | None = Field(default=None, min_length=1, max_length=600)
     """Beside a registered code, the words the agent says it showed the person, as it gave
     them; `question` then holds the registered words."""
+
+    def model_post_init(self, context: object, /) -> None:
+        """Require the question's words unless an ID supplies the whole issued question."""
+        if self.question is None and (self.question_id is None or self.question_code is not None):
+            raise ValueError("person_confirmation.question_missing")

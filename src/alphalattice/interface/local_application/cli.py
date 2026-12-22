@@ -89,6 +89,7 @@ from alphalattice.interface.local_application.cli_contract import (
     refusal_words,
     shell,
     terminal_serve_command,
+    with_stdin,
     worded,
 )
 from alphalattice.interface.local_application.cli_invocation import cli_print as print
@@ -105,17 +106,23 @@ from alphalattice.interface.local_application.cli_profile import (
 from alphalattice.interface.local_application.failure_codes import (
     LocalResearchClientError,
     OccupiedHost,
+    WorkspaceAbsence,
     host_contact_error,
     owner_failure_code,
     public_failure,
     safe_failure_code,
 )
-from alphalattice.interface.local_application.host_lookup import failure_with_hosts
+from alphalattice.interface.local_application.host_lookup import (
+    failure_with_hosts,
+    workspace_absence_recovery,
+)
 from alphalattice.interface.local_application.read_views import summary_display
 from alphalattice.interface.local_application.thin_cli import (
     DEFAULT_HTTP_WAIT_SECONDS,
+    WORKSPACE_OPTION,
     DeliveryLost,
     HostContact,
+    workspace_absent,
 )
 
 if TYPE_CHECKING:
@@ -1707,6 +1714,7 @@ def main(
     sandbox: Callable[..., dict[str, Any]] | None = None,
     plugin: Callable[..., dict[str, Any]] | None = None,
     bind_data_root: Callable[[Path], None] | None = None,
+    original_line: Sequence[str] | None = None,
 ) -> int:
     """Run one command line and print its envelope; the invocation is one span, ended at the
     Host its requests reached with its exit code (`_command_line` runs the line)."""
@@ -1722,6 +1730,7 @@ def main(
                 sandbox=sandbox,
                 plugin=plugin,
                 bind_data_root=bind_data_root,
+                original_line=original_line,
             )
         return code
     except SystemExit as stopped:  # a refusal raised as the process's exit carries its code
@@ -1741,6 +1750,7 @@ def _command_line(
     sandbox: Callable[..., dict[str, Any]] | None,
     plugin: Callable[..., dict[str, Any]] | None,
     bind_data_root: Callable[[Path], None] | None,
+    original_line: Sequence[str] | None,
 ) -> int:
     """Run one command line and print its envelope.
 
@@ -1753,12 +1763,14 @@ def _command_line(
             point composes it.
         plugin: Writes or verifies a workspace plugin for ``plugin new`` and ``plugin
             verify``, with no Host; the entry point composes it.
+        original_line: The invocation before the entry applied and removed its data-root option.
 
     Returns:
         The exit code of the answer's outcome.
     """
     started = time.perf_counter()
     arguments = sys.argv[1:] if argv is None else argv
+    replay = arguments if original_line is None else original_line
     # Counted before the arguments are read, so a help launch counts too.
     launches = SESSION_LAUNCHES.set(count_launch())
     # Read before the line parses, so the parser's own refusal reads in it too.
@@ -1790,7 +1802,15 @@ def _command_line(
         SURFACE_USE.set((f"command:{form}", *tags))
         if args.noun != "serve":  # the Host itself is no call of its own
             call_span.begin(cli_invocation.environment(), form)
-        if getattr(args, "client_command", None) == ("answer", "show"):
+        selected = getattr(args, "client_command", None)
+        recovering_backup = selected == ("backup", "restore")
+        named = cli_invocation.workspace(getattr(args, "workspace", None))
+        if named is not None and (selected == ("answer", "show") or selected in WORKSPACE_FREE):
+            try:
+                _workspace(named)
+            except LocalResearchClientError as error:
+                return _refused(error, started, line=replay)
+        if selected == ("answer", "show"):
             return _saved_answer(args, started)
         local: LocalCommand | None = getattr(args, "local_registration", None)
         if (
@@ -1808,7 +1828,7 @@ def _command_line(
                 )
             except LocalResearchClientError as error:
                 return _refused(error, started, line=arguments)
-        if getattr(args, "client_command", None) in WORKSPACE_FREE:
+        if selected in WORKSPACE_FREE:
             return _unbind(args, started)
         # Read anywhere on the line; left out, it is the session's binding's.
         try:
@@ -1821,18 +1841,29 @@ def _command_line(
             )
             args.answer_bundle = directory if "AGENT_ANSWER_SUBMIT" in operations else None
             args.workspace, bound, chosen_by = _workspace(
-                cli_invocation.workspace(getattr(args, "workspace", None)),
+                named,
                 directory,
                 args.request_timeout,
-                defer_bundle_check=getattr(args, "client_command", None) == ("review", "continue")
+                creates_workspace=(
+                    recovering_backup
+                    or args.noun == "serve"
+                    or selected == ("first-use", "prepare")
+                ),
+                defer_bundle_check=selected == ("review", "continue")
                 or "AGENT_ANSWER_SUBMIT" in operations,
                 review_bundle="AGENT_BUNDLE_PREPARE" in operations,
             )
         except LocalResearchClientError as error:
+            if error.workspace_absence is not None:
+                stdin = None
+                if reads_stdin(args):
+                    from alphalattice.interface.local_application import client  # lazy: read input
+
+                    stdin = client.consumed_stdin()
+                return _refused(error, started, line=replay, stdin=stdin)
             return _refused(error, started, line=arguments)
         if args.workspace is not None:
             # The offline restore owner reads its own backup root and can recover a lost manifest.
-            recovering_backup = getattr(args, "client_command", None) == ("backup", "restore")
             if bind_data_root is not None and not recovering_backup:
                 bind_data_root(Path(args.workspace))
             call_span.at(Path(args.workspace))  # where the call's span ends
@@ -1941,6 +1972,7 @@ def _workspace(
     directory: Path | None = None,
     timeout: float = DEFAULT_HTTP_WAIT_SECONDS,
     *,
+    creates_workspace: bool = False,
     defer_bundle_check: bool = False,
     review_bundle: bool = False,
 ) -> tuple[Path, Path | None, Literal["OPTION", "BINDING", "BUNDLE"]]:
@@ -1981,6 +2013,11 @@ def _workspace(
             found = NativeResearchBinding.find(cli_invocation.cwd(), session=session)
         if found is not None and found[1].serves(session):
             bound = found[1].workspace.resolve()
+    if named is not None and not creates_workspace and workspace_absent(named):
+        project = found[0] if found is not None and bound is not None else None
+        error = LocalResearchClientError("local_client.workspace_absent")
+        error.workspace_absence = WorkspaceAbsence(named, bound, project)
+        raise error
     intended = bundle_workspace(directory)
     selected = named if named is not None else bound
     if intended is not None and selected is not None and intended.resolve() != selected.resolve():
@@ -2076,7 +2113,7 @@ def _binding_mismatch(
 
 
 def _saved_answer(args: argparse.Namespace, started: float) -> int:
-    """Read a historical file before resolving any workspace, binding or Host.
+    """Read a historical file without selecting a workspace or contacting a Host.
 
     The existing answer-part owner selects the display; the full snapshot is saved
     through the same format and refusal-retry owner as a live answer.
@@ -2142,11 +2179,32 @@ def _saved_answer(args: argparse.Namespace, started: float) -> int:
     return exit_code
 
 
+def _retry_workspace(line: Sequence[str], workspace: Path, stdin: str | None) -> str:
+    """Change the workspace option and retain every other argument of the caller's line."""
+    corrected = list(line)
+    for index, argument in enumerate(line):
+        option, equal, _ = argument.partition("=")
+        if option == "--":
+            break
+        if option.startswith("--") and WORKSPACE_OPTION.startswith(option):
+            if equal:
+                corrected[index] = f"{option}={workspace}"
+            else:
+                corrected[index + 1] = str(workspace)
+    argv = [*command_prefix(), *corrected]
+    quoting = shell()
+    if stdin is not None:
+        return with_stdin(argv, stdin, quoting)
+    return join(argv, quoting, native=True)
+
+
 def _refused(
     error: str | LocalResearchClientError,
     started: float,
     line: Sequence[str] = (),
     workspace: Path | None = None,
+    *,
+    stdin: str | None = None,
 ) -> int:
     """A refusal the client raised before sending anything, in the one envelope.
 
@@ -2161,7 +2219,12 @@ def _refused(
     )
     detail = str(worded(refusal.detail))
     recovery: dict[str, Any] = {}
-    if workspace is not None and code == "local_client.service_not_running":
+    commands = getattr(error, "next_commands", None)
+    if isinstance(error, LocalResearchClientError) and error.workspace_absence is not None:
+        detail, intended = workspace_absence_recovery(error.workspace_absence, detail)
+        if intended is not None:
+            commands = [_retry_workspace(line, intended, stdin)]
+    elif workspace is not None and code == "local_client.service_not_running":
         refusal, recovery = failure_with_hosts(code, {}, None, 0, False, workspace)
         detail = refusal.detail
     elif workspace is not None and refusal.outcome == "NO_HOST":
@@ -2189,7 +2252,7 @@ def _refused(
                 failure_code=code,
                 detail=detail,
                 next_action=refusal.next_action,
-                next_commands=getattr(error, "next_commands", None),
+                next_commands=commands,
                 **recovery,
                 **holder,
                 **(
@@ -2805,8 +2868,9 @@ def _line_document(parser: _Parser, args: argparse.Namespace) -> Callable[[], di
     if question_id is not None and said is None:
         parser.error("--question-id requires --person-said")
     typed = asked  # beside a registered code, the words the agent says it showed the person
-    asked = _relayed_asked(parser, operation, said, asked, question_code, repeat)
-    shown = typed if question_code is not None and typed != asked else None
+    if question_id is None or question_code is not None:
+        asked = _relayed_asked(parser, operation, said, asked, question_code, repeat)
+    shown = typed if question_code is not None and (typed != asked or question_id) else None
 
     def document() -> dict[str, Any]:
         if (

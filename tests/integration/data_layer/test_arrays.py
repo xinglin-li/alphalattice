@@ -8,6 +8,7 @@ from contextlib import closing
 from datetime import timedelta
 from pathlib import Path
 from typing import Any
+from unittest.mock import Mock
 
 import numpy as np
 import pytest
@@ -18,7 +19,7 @@ from alphalattice.control.workspace_runtime.verified_facts import (
     full_content_proof,
     verified_file_scope,
 )
-from alphalattice.foundation.data_layer import arrays, history
+from alphalattice.foundation.data_layer import arrays, history, history_alpha_arrays
 from alphalattice.kernel.identity import FileDigestTrust, blake3_filename
 from alphalattice.kernel.resources import ResourceAmounts, ResourceLease, use_resource_lease
 from tests._support.history_fixtures import open_store_fixture
@@ -394,3 +395,31 @@ def test_a_staged_body_left_in_this_process_is_settled_at_its_next_start(
         assert (
             history.read_array(arrays.digest(lanes[i]), packed=True) == lanes[i]["value"].tobytes()
         )
+
+
+@pytest.mark.proves("data_layer.an_alpha_part_held_at_its_commit_is_placed_by_its_next_use")
+def test_an_alpha_part_held_at_its_commit_is_placed_by_its_next_use(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """No restart: whichever door meets the committed part next finds its body in its place."""
+    keep, layout = history_alpha_arrays.keep_packed_alpha_part, "layout/1"
+    doors = (
+        lambda digest, _: history.array_body_path(digest),
+        lambda digest, _: history.alpha_part_body_path(digest, layout),
+        lambda digest, _: history_alpha_arrays.hold_alpha_part(digest, layout),
+        lambda _, part: keep(layout, part),
+        lambda _, part: history.keep_array(packed=part),
+    )
+    log, replace = history.held(), os.replace
+    for n, door in enumerate(doors):
+        part = b"part %d" % n
+        kept = arrays.describe_packed(part)
+        monkeypatch.setattr(os, "replace", Mock(side_effect=PermissionError("held")))
+        with pytest.raises(PermissionError):
+            keep(layout, part)
+        monkeypatch.setattr(os, "replace", replace)
+        body = history.data_root() / "blobs" / kept.artifact_id
+        assert log.read("SELECT 1 FROM artifact WHERE artifact_id = ?", (body.name,))
+        assert not body.exists()
+        door(kept.content_digest, part)
+        assert body.is_file(), n

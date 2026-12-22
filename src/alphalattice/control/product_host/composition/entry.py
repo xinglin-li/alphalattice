@@ -227,6 +227,7 @@ def _run(argv: list[str] | None) -> int:
                     sandbox=sandbox,
                     plugin=plugin,
                     bind_data_root=bind_data_root,
+                    original_line=line,
                 )
             )
         sys.stdout.flush()  # noqa: TID251  # detect a closed CLI output pipe
@@ -293,7 +294,7 @@ def _run(argv: list[str] | None) -> int:
                             "install",
                             "--python",
                             sys.executable,
-                            "alphalattice[data,data-live,live-evidence,quant,semantic]==0.2.15.1",
+                            "alphalattice[data,data-live,live-evidence,quant,semantic]==0.2.15.2",
                         ]
                     ),
                     "interpreter": sys.executable

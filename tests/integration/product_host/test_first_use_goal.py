@@ -2,15 +2,17 @@
 
 from __future__ import annotations
 
+import argparse
 import json
 import os
 import re
 import shlex
+import shutil
 import sqlite3
 import sys
 import time
 from argparse import Namespace
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, wait
 from contextlib import closing, contextmanager
 from dataclasses import fields as dataclass_fields
 from dataclasses import replace
@@ -19,14 +21,17 @@ from pathlib import Path
 from threading import Event
 from types import SimpleNamespace
 from typing import Any, cast
+from unittest.mock import Mock
 from uuid import UUID
 from zoneinfo import ZoneInfo
 
 import pytest
 
 import alphalattice.interface.local_application.portfolio_research as research_requests
-from alphalattice.capabilities.domain_contracts import spawn
+from alphalattice.capabilities.domain_contracts import project_layout, spawn
+from alphalattice.capabilities.domain_contracts.project_layout import recorded_research_workspace
 from alphalattice.control.product_host.composition import evidence_review_bundles
+from alphalattice.control.product_host.composition.entry import serve
 from alphalattice.control.product_host.composition.evidence_review_bundles import (
     set_analyst_reads,
 )
@@ -37,33 +42,44 @@ from alphalattice.control.product_host.composition.evidence_source_ways import (
 from alphalattice.control.product_host.composition.goals import GoalApplication
 from alphalattice.control.product_host.composition.research_update_automation import (
     first_update,
+    resume_first_use_review,
 )
 from alphalattice.control.product_host.composition.research_workspace import (
     ResearchWorkspaceManifest,
+    initialize_research_workspace,
     publish_research_workspace_manifest,
+    read_research_workspace_manifest,
 )
 from alphalattice.control.product_host.data_preparation.application import (
     WorkspacePreparationApplication,
 )
-from alphalattice.control.product_host.publication.goals import GoalStore
+from alphalattice.control.product_host.publication.goals import (
+    RESUMES,
+    GoalStore,
+    first_use_review_road,
+)
 from alphalattice.control.workspace_runtime.network_access import NetworkAccess, network_access
 from alphalattice.evidence.alternative_evidence.sources.admission import CONSENT
 from alphalattice.foundation.data_layer import history
+from alphalattice.interface.local_application import mcp_stdio
 from alphalattice.interface.local_application.cli_contract import (
     REQUEST_PROVENANCE,
     RequestProvenance,
     command,
+    refusal_problem,
     worded,
 )
 from alphalattice.interface.local_application.goals import (
     DAILY_NETWORK_ASK,
     FIRST_USE_HOURS,
+    NEW_RESEARCH_SCOPE,
     Goal,
     GoalCompletion,
     GoalSession,
     GoalSubmission,
     target_sessions,
 )
+from alphalattice.kernel.config import data_root
 from alphalattice.kernel.door.decisions import question_key
 from tests._support.history_fixtures import native_first_use
 from tests._support.identity_fixtures import fixture_digest
@@ -528,9 +544,13 @@ def test_sec_source_consent_is_the_persons_outside_a_first_use(
     assert answer["status"] in {"ADMITTED", "REFUSED"}, answer
 
 
-def test_a_first_use_gives_the_default_sec_budget_until_its_end(live: Any, tmp_path: Path) -> None:
+@pytest.mark.parametrize("end", ["abandoned", "resumed-past-its-hours"])
+def test_a_first_use_gives_the_default_sec_budget_until_its_end(
+    live: Any, tmp_path: Path, monkeypatch, end: str
+) -> None:
     """requirement: under the goal the agent gives the default budget, recorded as the goal's
-    delegation, more is refused by name, and the goal's end takes the consent back."""
+    delegation, more is refused by name, and the goal's end takes the consent back, also where
+    a new session resumes the first use under a goal of its own."""
     declaration = tmp_path / "first-use.json"
     declaration.write_text(json.dumps(FIRST_USE), encoding="utf-8")
     code, opened = _cli(live, "goal", "open", "--file", str(declaration))
@@ -544,7 +564,15 @@ def test_a_first_use_gives_the_default_sec_budget_until_its_end(live: Any, tmp_p
             live, "evidence", "install", INSTALL.replace(" --network", f" {beyond} --network")
         )
         assert code == 2 and wider["failure_code"] == "evidence_review.consent_beyond_delegation"
-    code, _ended = _cli(live, "goal", "abandon", opened["goal_id"], "--reason", "Stopped")
+    if end == "abandoned":
+        code, _ended = _cli(live, "goal", "abandon", opened["goal_id"], "--reason", "Stopped")
+    else:
+        later = live.clock() + timedelta(hours=FIRST_USE_HOURS)
+        monkeypatch.setattr(live.operations.goals, "clock", lambda: later)
+        code, resumed = _cli(
+            live, "goal", "open", "--file", str(declaration), session=OTHER_SESSION
+        )
+        assert resumed["goal_id"] != opened["goal_id"], resumed
     assert code == 0
     code, shown = _cli(live, "evidence-consent", "show")
     assert code == 0 and shown["consent"]["actor"] == "DEFAULT"
@@ -813,6 +841,104 @@ def test_the_daily_yes_relayed_as_offered_outlives_the_first_use(
         assert _cli(live, "evidence-consent", "show")[1]["consent"]["actor"] == "HUMAN"
 
 
+def _assert_question_id_recovery(
+    live: Any,
+    case: str,
+    refusal: str | None,
+    asked: dict[str, Any],
+    offered: dict[str, Any],
+) -> None:
+    """A refused relay reads only the open questions of its goal and session."""
+    from alphalattice.interface.local_application.goals import first_use_analyst_question
+
+    analyst = case in {"id_typo_analyst", "id_same_words_twice", "id_another_goal", "id_settled"}
+    code = "review.analyst_reads" if analyst else "network.daily_updates"
+    question = asked[code]
+    qid = question["question_id"]
+    typo = qid[:-1] + ("0" if qid[-1] != "0" else "1")
+    words = "Yes, that's what I want."
+    original = [
+        words if value == "<their words>" else value for value in offered[code]["relay"][0][0][1:]
+    ]
+    if "--question-id" not in original:
+        original.extend(_named(question))
+    shown = question["words_zh"] if case == "id_typo_network_zh" else question["words"]
+    if case == "id_other_words":
+        shown = "May I fetch something else?"
+    if "--asked" in original:
+        at = original.index("--asked")
+        original = original[:at] + original[at + 2 :]
+    if case != "id_no_asked":
+        original.extend(("--asked", shown))
+
+    goals = live.operations.goals
+    goal_id = str(goals.first_use().goal_id)
+    if case in {"id_none_open", "id_another_goal", "id_settled"}:
+        assert _cli(live, *original)[0] == 0
+    pending = [qid]
+    if case in {"id_same_words_twice", "id_another_goal", "id_settled"}:
+        if case == "id_another_goal":
+            another = live.operations._open_session_goal(
+                "EXPERIENCE_RECALL", RequestProvenance(vendor="claude-code", session=OTHER_SESSION)
+            )
+            assert another is not None
+            goal_id = str(another.goal_id)
+        alternate = {
+            **first_use_analyst_question(),
+            "first_use_analyst_question": False,
+            "analyst_review": "other-review",
+        }
+        other = goals.store.decisions.ask(
+            "question",
+            "ANALYST_READS",
+            alternate,
+            attended=True,
+            key=question_key(code, goal_id, SESSION, road="other-review"),
+        )
+        pending.append(str(other.id))
+    active_goal = goals.first_use().goal_id
+    before = goals.store.attributed(active_goal)
+    wrong = original.copy()
+    if case != "id_settled":
+        wrong[wrong.index("--question-id") + 1] = typo
+    exit_code, envelope = _cli(live, *wrong, envelope=True)
+    data = envelope["data"]
+    assert (exit_code, _code(data)) == (2, refusal), data
+    assert goals.store.attributed(active_goal) == before
+
+    if case.startswith("id_typo_"):
+        retry = shlex.split(envelope["next_commands"]["relay"])
+        operation = original[0]
+        retried = retry[retry.index(operation) :]
+        assert retried[retried.index("--question-id") + 1] == qid
+        assert retried[retried.index("--person-said") + 1] == words
+        assert retried[retried.index("--asked") + 1] == shown
+        assert qid in data["detail"]
+        result = spawn.run(
+            retry,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            timeout=60,
+            env={
+                **os.environ,
+                "CLAUDE_CODE_SESSION_ID": SESSION,
+                "PATH": str(Path(sys.executable).parent) + os.pathsep + os.environ["PATH"],
+            },
+        )
+        assert result.returncode == 0, (result.stdout, result.stderr)
+    elif case in {"id_same_words_twice", "id_other_words", "id_no_asked"}:
+        assert envelope["next_commands"] is None
+        assert set(envelope["next_templates"]) == set(pending)
+        for candidate, template in envelope["next_templates"].items():
+            assert candidate in template["command"]
+            assert words not in template["command"]
+    else:
+        assert envelope["next_commands"] is None
+        assert envelope["next_templates"] is None
+        assert ("No question of this code is open" in data["detail"]) == (case != "id_settled")
+
+
 COMMITTEE_SHOWN = "你希望每日更新也召集委员会吗\uff1f"  # its fullwidth question mark
 """The committee question in an agent's own words, as a 0.2.13 Daily asked it."""
 COMMITTEE_YES = ("committee", "daily", "--enabled", "true", "--person-said", "yes")
@@ -835,7 +961,23 @@ def _named(question: dict[str, Any]) -> tuple[str, ...]:
         ("another_answers_request", "person_confirmation.question_answered"),
         ("held", "person_confirmation.question_answered"),
         ("analyst_reads", None),
+        ("id_typo_network_en", "person_confirmation.question_not_issued"),
+        ("id_typo_network_zh", "person_confirmation.question_not_issued"),
+        ("id_typo_analyst", "person_confirmation.analyst_offer_changed"),
+        ("id_same_words_twice", "person_confirmation.analyst_offer_changed"),
+        ("id_other_words", "person_confirmation.question_not_issued"),
+        ("id_no_asked", "person_confirmation.question_not_issued"),
+        ("id_another_goal", "person_confirmation.analyst_offer_changed"),
+        ("id_settled", "person_confirmation.analyst_offer_changed"),
+        ("id_none_open", "person_confirmation.question_not_issued"),
         ("after_its_report", None),
+        ("relay_id_after_report", None),
+        ("relay_code_after_report", "person_confirmation.question_id_required"),
+        ("relay_both_after_report", None),
+        ("relay_wrong_code", "person_confirmation.question_mismatch"),
+        ("relay_other_session", "person_confirmation.question_not_issued"),
+        ("relay_network_id", None),
+        ("relay_typo_without_code", "person_confirmation.question_not_issued"),
         ("first_daily_answer", None),
         ("change_daily_answer", None),
         ("old_daily_question_id", "person_confirmation.question_answered"),
@@ -929,23 +1071,78 @@ def test_a_coded_answer_is_admitted_only_against_the_hosts_open_question(
     offered = {item["kind"]: item for item in answer["first_use"]["ask_now"]}
 
     def relay(
-        kind: str, option: int, words: str, *more: str, goal: bool = True, session: str = SESSION
+        kind: str,
+        option: int,
+        words: str,
+        *more: str,
+        goal: bool = True,
+        session: str = SESSION,
+        omit: tuple[str, ...] = (),
+        envelope: bool = False,
     ) -> tuple[int, dict[str, Any]]:
         line = [
             words if arg == "<their words>" else arg for arg in offered[kind]["relay"][option][0]
         ][1:]
-        if not goal and "--goal" in line:
-            named = line.index("--goal")
-            line = line[:named] + line[named + 2 :]
-        return _cli(live, *line, *more, session=session)
+        for flag in omit if goal else (*omit, "--goal"):
+            if flag in line:
+                start = line.index(flag)
+                line = line[:start] + line[start + 2 :]
+        return _cli(live, *line, *more, session=session, envelope=envelope)
 
     asked = {q["code"]: q for q in answer["first_use"]["person_questions"]}
+    if case.startswith("id_"):
+        _assert_question_id_recovery(live, case, refusal, asked, offered)
+        return
+    if case in {"relay_network_id", "relay_typo_without_code"}:
+        question = asked["network.daily_updates"]
+        words = "Yes, let the daily use the network."
+        if case == "relay_typo_without_code":
+            qid = question["question_id"]
+            typo = qid[:-1] + ("0" if qid[-1] != "0" else "1")
+            exit_code, refused = relay(
+                "network.daily_updates",
+                0,
+                words,
+                "--question-id",
+                typo,
+                "--asked",
+                question["words_zh"],
+                omit=("--question-code", "--asked"),
+                envelope=True,
+            )
+            assert (exit_code, _code(refused["data"])) == (2, refusal), refused
+            assert not _network(live)
+            command = shlex.split(refused["next_commands"]["relay"])
+            assert "--question-code" not in command
+            assert command[command.index("--question-id") + 1] == qid
+            assert _cli(live, *command[command.index("network") :])[0] == 0
+        else:
+            exit_code, accepted = relay(
+                "network.daily_updates", 0, words, omit=("--question-code", "--asked")
+            )
+            assert (exit_code, _code(accepted)) == (0, None), accepted
+        assert _network(live)
+        goal = live.operations.goals.first_use()
+        assert any(
+            entry.get("relayed", {}).get("question") == question["words"]
+            and entry["relayed"]["words"] == words
+            for entry in live.operations.goals.store.attributed(goal.goal_id)
+        )
+        return
     if case == "open":
         exit_code, repeated = _cli(live, "committee", "ask-daily")
         assert exit_code == 0, repeated
         (repeated_question,) = repeated["person_questions"]
         assert repeated_question["question_id"] == asked["committee.daily"]["question_id"]
+    named_daily = {
+        "relay_id_after_report": ("--question-code", "--asked"),
+        "relay_code_after_report": ("--question-id", "--asked"),
+        "relay_both_after_report": ("--asked",),
+        "relay_wrong_code": ("--question-code", "--asked"),
+        "relay_other_session": ("--question-code", "--asked"),
+    }
     late = {
+        *named_daily,
         "after_its_report",
         "wrong_question_id",
         "abandoned",
@@ -983,6 +1180,61 @@ def test_a_coded_answer_is_admitted_only_against_the_hosts_open_question(
             assert (code, _code(kept)) == (2, refusal), kept
             assert not _network(live)
             return
+        if case in named_daily:
+            session = OTHER_SESSION if case == "relay_other_session" else SESSION
+            before = goals.store.goal_ids()
+            words = "No, please keep it off."
+            if case in {"relay_wrong_code", "relay_other_session"}:
+                operation = {"operation": "COMMITTEE_DAILY_SET", "committee_daily_enabled": False}
+                question = asked["committee.daily"]
+                confirmation = {
+                    "question": None,
+                    "words": words,
+                    "question_id": question["question_id"],
+                    "decision_hash": decision_hash(operation),
+                }
+                if case == "relay_wrong_code":
+                    open_goal = live.operations._open_session_goal(
+                        "EXPERIENCE_RECALL",
+                        RequestProvenance(vendor="claude-code", session=session),
+                    )
+                    assert open_goal is not None
+                    before = goals.store.goal_ids()
+                    confirmation |= {
+                        "question": question["words"],
+                        "question_code": "network.daily_updates",
+                    }
+                else:
+                    # The resolver itself may not read another session's answer as this one's.
+                    from alphalattice.interface.local_application.questions import (
+                        PersonConfirmation,
+                    )
+
+                    request = Request(
+                        operation="COMMITTEE_DAILY_SET",
+                        committee_daily_enabled=False,
+                        person_confirmation=PersonConfirmation.model_validate(confirmation),
+                    )
+                    with pytest.raises(ValueError, match=str(refusal)):
+                        goals.identify_relay(
+                            request,
+                            "EXTERNAL_AUTOMATION",
+                            RequestProvenance(vendor="claude-code", session=session),
+                            live.operations.roads.asks,
+                        )
+                path = tmp_path / "named-relay.json"
+                path.write_text(json.dumps({**operation, "person_confirmation": confirmation}))
+                exit_code, result = _cli(live, "request", "--file", str(path), session=session)
+            else:
+                exit_code, result = relay(
+                    "committee.daily", 1, words, goal=False, session=session, omit=named_daily[case]
+                )
+            assert (exit_code, _code(result)) == ((0, None) if refusal is None else (2, refusal)), (
+                result
+            )
+            assert committee_daily(live.workspace) is (False if refusal is None else None)
+            assert goals.store.goal_ids() == before
+            return
         question_override: tuple[str, ...] = ()
         if case == "wrong_question_id":
             question_override = _named(asked["network.daily_updates"])
@@ -1009,6 +1261,7 @@ def test_a_coded_answer_is_admitted_only_against_the_hosts_open_question(
             before = goals.store.attributed(other_goal.goal_id)
             code, wrong_goal = relay("committee.daily", 1, "?", "--goal", str(other_goal.goal_id))
             assert (code, _code(wrong_goal)) == (2, "person_confirmation.session_required")
+            assert "open goal" in wrong_goal["detail"]
             assert goals.store.attributed(other_goal.goal_id) == before
             assert goals.store.bound(owner) == open_goal
             assert committee_daily(live.workspace) is None
@@ -1204,6 +1457,7 @@ def test_a_relayed_yes_is_held_once_and_only_from_an_agents_own_session(
     path.write_text(json.dumps({**request, "person_confirmation": yes}))
     code, alone = _cli(live, "request", "--file", str(path), session="")
     assert code == 2 and _code(alone) == "person_confirmation.session_required", alone
+    assert "has no agent session" in alone["detail"]
     with ThreadPoolExecutor(2) as pool:
         codes = sorted(pool.map(lambda _: _cli(live, "request", "--file", str(path))[0], (1, 2)))
     assert codes == [0, 2]
@@ -1586,6 +1840,7 @@ class _LiveFirstDay:
             ),
             store=SimpleNamespace(
                 attributed=lambda _goal: list(self.entries),
+                first_use_attributed=lambda _goal: list(self.entries),
                 attribute=lambda _goal, entry: self.entries.append(entry),
             ),
         )
@@ -2502,3 +2757,364 @@ def test_workspace_rule_requires_its_open_owned_dated_task_and_enabled_policy(tm
     )
     assert app.data_rule(task) is None
     assert decide.audit(("L6",), 1000, admit) is None  # its Goal's authority has ended
+
+
+SENTENCES = {"first": ("The first sentence.", "2026-10-01"), "second": ("Another.", "2026-10-02")}
+
+
+def _project_goals(release: Path, name: str, now: list[datetime], prepared: bool = False) -> Any:
+    """The goals of a real, empty research workspace in a release folder's `workspaces/`."""
+    workspace = release / "workspaces" / name
+    initialize_research_workspace(workspace)
+    manifest = read_research_workspace_manifest(workspace)
+    store = GoalStore(workspace / "artifacts", manifest.workspace_id)
+    return GoalApplication(
+        store,
+        lambda: now[0],
+        lambda *_: {},
+        lambda _: now[0],
+        lambda _: None,
+        workspace=workspace,
+        preparation_completed=lambda: prepared,
+    )
+
+
+def _ask(
+    goals: Any, sentence: str, session: str, goal_id: UUID | None = None, **changes: Any
+) -> dict[str, Any]:
+    objective, named = SENTENCES[sentence]
+    declaration = {**FIRST_USE, "objective": objective, "target_date": named, **changes}
+    opened: dict[str, Any] = goals.operate(
+        Request(operation="GOAL_OPEN", goal_id=goal_id, goal_declaration=declaration),
+        "codex:lead",
+        RequestProvenance(vendor="codex", session=session),
+    )
+    return opened
+
+
+def _completed_outside(
+    release: Path, monkeypatch: pytest.MonkeyPatch, *, bound: bool
+) -> list[Path]:
+    """Link into the project a workspace outside it whose first use is complete, `bound` when a
+    session of the project is bound to it; the workspaces whose first use is then read."""
+    from alphalattice.control.product_host.composition import first_use_road
+    from alphalattice.interface.local_application.native_setup import bind_session
+
+    outside = (release.parent / "outside").resolve()
+    outside.mkdir()
+    (release / "workspaces" / "a-link").symlink_to(outside, True)
+    if bound:
+        roles = ("alphalattice_cro",)
+        bind_session(release, host="codex", session_id="bound", workspace=outside, roles=roles)
+    read: list[Path] = []
+    done = SimpleNamespace(workspace_id=None, decision_updates=[Mock(strategy_package_id="run")])
+
+    def manifest(workspace: Path) -> Any:
+        read.append(workspace)
+        return done if workspace == outside else read_research_workspace_manifest(workspace)
+
+    def store(artifacts: Path, workspace_id: Any) -> Any:
+        complete = SimpleNamespace(first_use=lambda: SimpleNamespace(state="COMPLETE"))
+        return complete if workspace_id is None else GoalStore(artifacts, workspace_id)
+
+    monkeypatch.setattr(first_use_road, "read_research_workspace_manifest", manifest)
+    monkeypatch.setattr(first_use_road, "GoalStore", store)
+    return read
+
+
+@pytest.mark.proves("product_host.an_unfinished_first_use_is_found_again")
+@pytest.mark.parametrize("held", [True, False], ids=["held-start", "cli-serve"])
+@pytest.mark.parametrize(
+    ("case", "goes_on"),
+    [
+        ("recorded", "first"),
+        ("ended", "first"),
+        ("unrecorded-several", "second"),
+        ("root-elsewhere", "first"),
+        ("completed-linked", "first"),
+        ("completed-bound", "first"),
+        ("abandoned", None),
+        ("deleted", None),
+        ("new-research", None),
+        ("existing-named", None),
+        ("outside-the-project", None),
+        ("root-missing", None),
+        ("none", None),
+    ],
+)
+def test_a_new_workspaces_serve_goes_on_in_the_unfinished_first_use(
+    tmp_path, monkeypatch, capsys, case, goes_on, held
+):
+    """Each start of a new workspace serves the project's open first use on its own data root and
+    says so in one line; an abandoned, deleted or separate one leaves the named workspace."""
+    from alphalattice.control.product_host import serving
+    from alphalattice.interface.local_application import retrieval_environment
+
+    now, release = [datetime(2026, 10, 2, 15, tzinfo=UTC)], tmp_path / "release"
+    named, root = release / "workspaces" / "new", tmp_path / "root"
+    root.mkdir()
+    monkeypatch.setenv("ALPHALATTICE_DATA_ROOT", str(root))
+    record = release / ".alphalattice" / "research-workspace.json"
+    if case != "none":
+        first = _project_goals(release, "first", now)
+        opened = _ask(first, "first", "one")
+        assert recorded_research_workspace(release) == first.workspace.resolve()  # as it opens
+    if case == "unrecorded-several":  # 0.2.15 and earlier recorded nothing until completion
+        record.unlink()
+        now[0] += timedelta(hours=1)
+        _ask(_project_goals(release, "second", now), "second", "two", scope=NEW_RESEARCH_SCOPE)
+        record.unlink()
+    elif case == "ended":
+        now[0] += timedelta(hours=FIRST_USE_HOURS)
+    elif case == "abandoned":
+        gone = Request(operation="GOAL_ABANDON", goal_id=opened["goal_id"], change_reason="No.")
+        first.operate(replace(gone, goal_id=UUID(str(opened["goal_id"]))), "HUMAN")
+    elif case == "deleted":
+        shutil.rmtree(release / "workspaces" / "first")
+    elif case in {"completed-linked", "completed-bound"}:
+        record.unlink()
+        read = _completed_outside(release, monkeypatch, bound=case == "completed-bound")
+    elif case == "existing-named":
+        initialize_research_workspace(named)
+    elif case in {"root-elsewhere", "root-missing"}:
+        monkeypatch.setenv("ALPHALATTICE_DATA_ROOT", str(tmp_path / "another"))
+    elif case == "outside-the-project":  # reached by a link the project's folder holds
+        record.unlink()
+        (release / "workspaces" / "first").rename(tmp_path / "outside")
+        (release / "workspaces" / "first").symlink_to(tmp_path / "outside", True)
+    monkeypatch.chdir(release if release.is_dir() else tmp_path)
+    if held:
+        monkeypatch.setenv(serving.HOST_HELD_VARIABLE, "1")
+    launched: list[tuple[Path, str]] = []
+    bindings, recorded = [], project_layout.recorded_data_root
+
+    def binding_of(workspace: Path) -> str | None:
+        bindings.append(workspace)
+        return recorded(workspace)
+
+    for owner in (project_layout, serving):
+        monkeypatch.setattr(owner, "recorded_data_root", binding_of)
+
+    def launch(arguments: list[str], **_: Any) -> int:
+        entry = argparse.ArgumentParser()
+        entry.add_argument("--workspace", type=Path)
+        launched.append((entry.parse_known_args(arguments)[0].workspace, str(data_root())))
+        return 0
+
+    monkeypatch.setattr(serving, "main", launch)
+    monkeypatch.setattr(serving, "resolve_playpen_root", lambda _: tmp_path)
+    monkeypatch.setattr(retrieval_environment, "load", lambda: True)
+    options = ["--new-research"] if case == "new-research" else []
+    if case == "root-missing":  # refused by name, its binding never moved
+        root.rmdir()
+        binding = first.workspace / "research-workspace.json"
+        before = binding.read_bytes()
+        assert serve(["--workspace", str(named), "--detach"]) == 2 and launched == []
+        refused = json.loads(capsys.readouterr().out)
+        assert refused["failure_code"] == "research_workspace.data_root_missing"
+        assert refused["workspace"] == str(first.workspace.resolve())
+        assert binding.read_bytes() == before
+        return
+    assert serve(["--workspace", str(named), "--detach", *options]) == 0
+    ((served, on_root),) = launched
+    printed = capsys.readouterr().out.splitlines()
+    if goes_on is None:
+        assert served == named and printed == []
+        return
+    assert served == (release / "workspaces" / goes_on).resolve() and on_root == str(root)
+    assert bindings.count(served) == 1  # its manifest answers once for its data root
+    assert "completed" not in case or (tmp_path / "outside").resolve() not in read
+    notice = json.loads(printed[0])["first_use"]
+    objective, date_named = SENTENCES[goes_on]
+    assert (notice["status"], notice["first_use_date"]) == ("UNFINISHED", date_named)
+    assert "failure_code" not in notice  # the serve goes on: this is no refusal
+    assert date_named in notice["detail"] and str(served) in notice["detail"]
+    (resume,) = notice["next_commands"]
+    assert "first-use prepare --sentence" in resume and f"--date {date_named}" in resume
+    assert objective in resume and ("--new-research" in resume) == (goes_on == "second")
+    # The held start's own answer names the workspace it went on to, beside that notice.
+    lines = "\n".join([*printed, "STARTED: it serves.", "Portfolio Research workspace: x"])
+    answer = mcp_stdio.served_answer(named, 0, lines)
+    assert (answer["status"], answer["workspace"]) == ("STARTED", str(served))
+    assert answer["first_use"] == notice and len(answer["lines"]) == 2
+
+
+@pytest.mark.proves("product_host.an_unfinished_first_use_is_found_again")
+@pytest.mark.parametrize(
+    "held", ["open", "completed-bound", "none", "the-folder-itself", "only-linked", "only-bound"]
+)
+def test_a_held_start_naming_no_workspace_takes_the_projects_own_first_use(
+    tmp_path, monkeypatch, capsys, held
+):
+    """A start naming no workspace serves only the open first use inside its project, or is refused
+    by name; a completed one outside is found only through a session's binding."""
+    from alphalattice.control.product_host import serving
+    from alphalattice.control.product_host.composition.first_use_road import completed_first_use
+    from alphalattice.interface.local_application import retrieval_environment
+
+    release, root = (tmp_path / "release").resolve(), tmp_path / "root"
+    root.mkdir()
+    release.mkdir()
+    monkeypatch.setenv("ALPHALATTICE_DATA_ROOT", str(root))
+    served = held in {"open", "completed-bound"}
+    if held not in {"none", "only-linked", "only-bound"}:
+        now = [datetime(2026, 10, 2, 15, tzinfo=UTC)]
+        first = _project_goals(release, "first" if served else str(release), now)
+        _ask(first, "first", "one")
+        (release / ".alphalattice" / "research-workspace.json").unlink(missing_ok=not served)
+    if held == "completed-bound":
+        read = _completed_outside(release, monkeypatch, bound=True)
+    elif held.startswith("only"):
+        (release / "workspaces").mkdir()
+        _completed_outside(release, monkeypatch, bound=held == "only-bound")
+        found = ((tmp_path / "outside").resolve(), "run") if held == "only-bound" else None
+        assert completed_first_use(release / "workspaces" / "new") == found
+    assert mcp_stdio.serve_target({}, cwd=release) == (release, None)
+    monkeypatch.chdir(release)
+    monkeypatch.setenv(serving.HOST_HELD_VARIABLE, "1")
+    launched: list[list[str]] = []
+    monkeypatch.setattr(serving, "main", lambda arguments, **_: launched.append(arguments) or 0)
+    monkeypatch.setattr(serving, "resolve_playpen_root", lambda _: tmp_path)
+    monkeypatch.setattr(retrieval_environment, "load", lambda: True)
+    status = serve(["--workspace", str(release), "--detach"])
+    answer = mcp_stdio.served_answer(release, status, capsys.readouterr().out)
+    if served:
+        assert launched[0][-2:] == ["--workspace", str(first.workspace)]
+        assert answer["workspace"] == str(first.workspace)
+        assert answer["first_use"]["first_use_date"] == "2026-10-01"
+        assert held == "open" or (tmp_path / "outside").resolve() not in read
+    else:
+        assert launched == [] and status == 2
+        assert answer["failure_code"] == "local_client.research_workspace_unrecorded"
+        assert str(release) in answer["detail"]
+
+
+@pytest.mark.proves("product_host.an_unfinished_first_use_is_found_again")
+def test_a_resumed_first_use_goes_on_with_the_review_its_ended_delegation_stopped(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Past the activation, the new goal's opening starts the stopped review again on the same
+    book, folder and update, under its own delegated network, after the step it was in."""
+    with _first_day(tmp_path, monkeypatch) as (world, activated):
+        stopped = activated["next_requests"]["review"]["road_id"]
+        given = world.roads.ledger.read(stopped).inputs
+        ended, goals = list(world.entries), world.goals
+        resumed = SimpleNamespace(goal_id=UUID(int=8), state="OPEN")
+        resumed.declaration = goals.first_use().declaration
+        own: list[Any] = [{"resumes_first_use": str(UUID(int=7))}]
+        goals.first_use = lambda: resumed
+        goals.store.attributed = lambda _goal: list(own)
+        goals.store.first_use_attributed = lambda _goal: [*ended, *own]
+        goals.store.attribute = lambda _goal, entry: own.append(entry)
+        # Its walk is mid-step as the opening asks: the step finishes, then the road ends.
+        walking = world.roads._road_lock(stopped)
+        walking.acquire()
+        world.roads.cancel_when_free(stopped)
+        assert world.roads.ledger.read(stopped).ended is None
+        with ThreadPoolExecutor(1) as opening:
+            answer = opening.submit(resume_first_use_review, world)
+            assert not wait([answer], 0.2).done
+            walking.release()
+            review = answer.result(60)
+        assert world.roads.ledger.read(stopped).ended == "CANCELLED"
+        (started,) = world.roads.ledger.unended()
+        assert own[-1] == {"review_road": started} and started != stopped
+        again = world.roads.ledger.read(started)
+        assert dict(again.inputs) == dict(given)  # the date's update already admitted with it
+        assert again.requester["goal_id"] == str(UUID(int=8))
+        assert "NETWORK_ACCESS_SET" in world.timeline
+        assert world.timeline.count("RESEARCH_UPDATE_RUN") == 1
+        folder = str(tmp_path / "ws" / "named-review")
+        assert review == {"strategy_package_id": "BAL", "bundle_directory": folder}
+        assert resume_first_use_review(world) == review  # the next opening joins it
+        assert len(world.roads.ledger.unended()) == 1
+
+
+@pytest.mark.proves("product_host.an_unfinished_first_use_is_found_again")
+@pytest.mark.parametrize("by", ["its-id", "its-opener", "a-new-session", "a-crash-then-another"])
+def test_an_ended_first_use_has_one_successor_and_every_history_opens(tmp_path, monkeypatch, by):
+    """The ended goal named by its id stays that goal. Without an id its opener or a new session
+    opens one goal after it, found again by a repeat and by whoever comes after a crash."""
+    now = [datetime(2026, 10, 1, 15, tzinfo=UTC)]
+    goals = _project_goals(tmp_path / "release", "first", now)
+    ended = UUID(str(_ask(goals, "first", "one")["goal_id"]))
+    now[0] += timedelta(hours=FIRST_USE_HOURS)
+    session = "one" if by == "its-opener" else "two"
+    if by == "its-opener":  # its session is bound to no goal now
+        shutil.rmtree(goals.store.content.root / "sessions")
+    if by == "a-crash-then-another":
+        with monkeypatch.context() as crash:
+            crash.setattr(goals.store, "attribute", Mock(side_effect=KeyboardInterrupt))
+            with pytest.raises(KeyboardInterrupt):
+                _ask(goals, "first", "three")
+    named = ended if by == "its-id" else None
+    (opened,) = {_ask(goals, "first", session, named)["goal_id"] for _ in range(3)}
+    held = goals.store.goal_ids()
+    assert (UUID(str(opened)) == ended, len(held)) == ((True, 1) if named else (False, 2))
+    assert goals.store.head(ended).state == ("OPEN" if named else "ABANDONED")
+    after = UUID(str(_ask(goals, "first", "four")["goal_id"]))  # a named one is resumed after all
+    assert named or str(after) == str(opened)
+    assert goals.first_use().goal_id == after != ended and len(goals.store.goal_ids()) == 2
+    for goal_id in goals.store.goal_ids():
+        shown = goals.operate(Request(operation="GOAL_SHOW", goal_id=goal_id), "HUMAN")
+        assert "failure_code" not in shown, shown
+    assert [e for e in goals.store.first_use_attributed(after) if RESUMES in e] == [
+        {RESUMES: str(ended)}
+    ]
+    for goal_id, earlier in ((ended, ended), (ended, after)):  # never behind itself
+        with pytest.raises(ValueError, match=r"goal\.attribution_invalid"):
+            goals.store.resume(goal_id, earlier)
+
+
+@pytest.mark.proves("product_host.an_unfinished_first_use_is_found_again")
+def test_an_open_first_use_is_resumed_before_a_later_date_and_past_its_hours(tmp_path):
+    """A second first use is refused in order: the open one's own command, then the later date.
+    Past its hours a new session resumes it under a new goal, over its finished preparation; the
+    session that worked under the ended delegation never renews it."""
+    now, release = [datetime(2026, 10, 2, 15, tzinfo=UTC)], tmp_path / "release"
+    first = _project_goals(release, "first", now, prepared=False)
+    opened = _ask(first, "first", "one")
+    beside = _project_goals(release, "beside", now)
+    for goals, code in (
+        (first, "goal.first_use_already_opened"),
+        (beside, "local_client.first_use_unfinished"),
+    ):
+        refused = _ask(goals, "second", "two")
+        assert (refused["failure_code"], refused["workspace"]) == (
+            code,
+            str(first.workspace.resolve() if goals is beside else first.workspace),
+        )
+        assert refusal_problem(refused) is None, refused
+        resume, later = refused["next_commands"]
+        assert refused["next_command"] == resume and "--date 2026-10-01" in resume
+        assert "--sentence Another. --date 2026-10-02" in later
+        assert str(first.workspace) in resume and str(first.workspace) in later
+    assert beside.first_use() is None
+    assert _ask(first, "first", "two")["goal_id"] == opened["goal_id"]  # within its hours
+
+    # Its book was activated: the review road and the update are on the ended goal's record.
+    held = UUID(str(opened["goal_id"]))
+    update = {"operation": "RESEARCH_UPDATE_RUN", "task_id": str(UUID(int=5, version=4))}
+    for entry in (update, {"review_road": "road-one"}):
+        first.store.attribute(held, entry)
+    now[0] += timedelta(hours=FIRST_USE_HOURS)
+    first.preparation_completed = lambda: True
+    for worked in ("one", "two"):  # each is bound to the goal whose hours ended
+        same = _ask(first, "first", worked)
+        assert (same["status"], same["goal_id"]) == ("REUSED_EXACT", opened["goal_id"])
+    resumed = _ask(first, "first", "three")
+    assert resumed["status"] == "GOAL_SAVED", resumed
+    ended = first.store.head(UUID(str(opened["goal_id"])))
+    current = first.first_use()
+    assert ended.state == "ABANDONED" and "new session resumed it" in ended.change_reason
+    assert str(current.goal_id) == str(resumed["goal_id"]) != str(opened["goal_id"])
+    assert first.first_use_open(current) and current.declaration == ended.declaration
+    assert _ask(first, "first", "three")["goal_id"] == resumed["goal_id"]
+    entries = first.store.first_use_attributed(current.goal_id)  # one record, the new goal's own
+    assert any(update.items() <= entry.items() for entry in entries)
+    assert first_use_review_road(entries) == "road-one"
+    assert first_use_review_road(first.store.attributed(current.goal_id)) is None
+    # Separate research the person asked for opens beside it, and the record follows it.
+    assert recorded_research_workspace(release) == first.workspace.resolve()
+    assert _ask(beside, "second", "four", scope=NEW_RESEARCH_SCOPE)["status"] == "GOAL_SAVED"
+    assert recorded_research_workspace(release) == beside.workspace.resolve()

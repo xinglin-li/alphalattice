@@ -3060,6 +3060,7 @@ def test_one_first_use_call_carries_the_road_to_the_reviews_preparation(
 
 
 _PAST_ITS_BOOK = {"flow": "RUN_FORWARD", "strategy_package_id": "pkg", "status": "ACTIVE"}
+_AT_ITS_BOOK = {**_PAST_ITS_BOOK, "status": "BOOK_NOT_ACTIVATED"}
 _NO_BOOK = {"flow": "RUN_FORWARD", "status": "NO_BOOK_YET"}
 _JUDGED = ("status", "JUDGEMENT")
 _ROAD_CASES: dict[str, tuple[Any, ...]] = {
@@ -3082,6 +3083,14 @@ _ROAD_CASES: dict[str, tuple[Any, ...]] = {
         ("next_action", "READ_THE_STRATEGY_BOOK_CONTROLS"),
         None,
     ),
+    "at-its-book": ([_AT_ITS_BOOK], False, None, _JUDGED, None),
+    "at-its-book-after-preparation": (  # no first use was opened: nothing here activates it
+        [_AT_ITS_BOOK],
+        True,
+        None,
+        ("next_action", "READ_THE_STRATEGY_BOOK_CONTROLS"),
+        [],
+    ),
     "past-its-book-after-an-unbooked-one": (  # the intent it takes decides, not the first listed
         [{**_NO_BOOK, "strategy_package_id": "pkg-2"}, _PAST_ITS_BOOK],
         False,
@@ -3100,9 +3109,10 @@ _ROAD_CASES: dict[str, tuple[Any, ...]] = {
     "answered-in-session": ([], False, ("IN_SESSION", 512), _JUDGED, []),
 }
 """With data prepared under the first use's own goal and one intent forward, the call goes on
-through the review in its own folder; the after-preparation note, several intents and a book
-already run keep their answers. The opening asks who reads the review's Analyst bundles beside
-its network question. A legacy subagent choice with only a bundle count needs a bounded ask."""
+through the review in its own folder, from a finished book never activated too; the
+after-preparation note, several intents and a book once activated keep their answers. The
+opening asks who reads the review's Analyst bundles beside its network question. A legacy
+subagent choice with only a bundle count needs a bounded ask."""
 
 
 def _take_the_road(
@@ -3134,9 +3144,11 @@ def _take_the_road(
         assert activated["bundle_directory"] == str(own.resolve()), case
         # Its answer names its package and the Tasks its road admitted, for a reader to go on.
         took = {e["step"]: e.get("task_id") for e in answer["first_use"]["steps"]}
-        assert (took["book"], took["dated_update"]) == ("t-book", "u"), (case, took)
         assert answer["first_use"]["strategy_package_id"] == "pkg", case
-        assert answer["first_use"]["strategy_package_ids"] == ["pkg"], case
+        assert took["dated_update"] == "u", (case, took)
+        assert took.get("book") == (None if forwards else "t-book"), (case, took)
+        if not forwards:
+            assert answer["first_use"]["strategy_package_ids"] == ["pkg"], case
     codes = [q["code"] for q in answer["first_use"].get("person_questions", [])]
     if asked is not None:  # a first use after preparation opens no goal: nothing is asked
         assert codes == (
@@ -3810,6 +3822,102 @@ def _build(host: _BuildHost, studies: list[str] | None = None) -> dict[str, Any]
     return client_module._build_steps(host, args)  # type: ignore[arg-type]
 
 
+_ROAD_DELIVERY_CASES = (
+    ("read", "WORKSPACE_SHOW", 123, 300, "OK", [120, 120], 0),
+    ("notify", "ACTIVITY_LIST", 123, 300, "OK", [120, 120], 0),
+    ("plan", "EXPERIMENT_PLAN", 123, 300, "PLANNED", [120, 120], 0),
+    ("prep", "WORKSPACE_PREPARE_PLAN", 123, 300, "OK", [120, 120], 0),
+    ("book", "PLAN", 123, 300, "OK", [120, 120], 0),
+    ("run", "EXPERIMENT_RUN", 123, 300, "OK", [120], 4),
+    ("bound", "EXPERIMENT_PLAN", 150, 130, "OK", [120, 8], 3),
+    ("first-use-cap", "WORKSPACE_SHOW", 150, 130, "OK", [120, 8], 3),
+    ("pause", "EXPERIMENT_PLAN", 150, 121, "OK", [120], 3),
+    ("refused", "EXPERIMENT_PLAN", 123, 300, "REFUSED", [120, 120], 2),
+    ("gone", "EXPERIMENT_PLAN", 123, 300, "spawn.host_aborted", [120, 120], 4),
+    ("backoff", "WORKSPACE_SHOW", 128, 600, "OK", [1] * 8, 0),
+)
+
+
+def _check_road_delivery(case, tmp_path, monkeypatch, capsys):
+    operation, ready, cap, reply, waits, exit_code = case
+    now, sent, pauses = 0.0, [], []
+    document = {"operation": operation}
+    if operation == "EXPERIMENT_PLAN":
+        document["experiment_document"] = {"kind": "fixture"}
+
+    def pause(delay):
+        nonlocal now
+        now += delay
+        pauses.append(delay)
+
+    def ask(request, *, timeout):
+        nonlocal now
+        assert now < cap and request == document
+        timeout = min(timeout, host.timeout)
+        sent.append(timeout)
+        if now + timeout < ready:
+            now += timeout
+            raise client_module.LocalResearchClientError(
+                cli_contract.DELIVERY_LOST
+            ) from TimeoutError()
+        if reply == "spawn.host_aborted":
+            raise client_module.LocalResearchClientError(reply)
+        return {
+            "status": reply,
+            "detail": "the Host answered",
+            "observer": {"codex_queue": {"present": True}},
+        }
+
+    host = SimpleNamespace(workspace=tmp_path, timeout=waits[0], goal=None, request=ask)
+    clock = SimpleNamespace(monotonic=lambda: now, perf_counter=lambda: now)
+    monkeypatch.setattr(client_module, "time", clock)
+    monkeypatch.setattr(client_module, "pause", pause)
+    monkeypatch.setattr(client_module, "attached", lambda *_, **__: host)
+
+    def step(h, args):
+        chain = client_module._chain(h, args, args.command.replace("-", "_"))
+        if operation == "ACTIVITY_LIST":
+            assert chain.wake and chain.wake[0] == "test-thread"
+            return {"status": "OK"}
+        return chain.send("step", document)
+
+    if operation == "ACTIVITY_LIST":
+        monkeypatch.setattr(native_bridge, "codex_command", lambda: (None, None))
+        monkeypatch.setenv("CODEX_THREAD_ID", "test-thread")
+    verb = "first-use" if operation == "WORKSPACE_SHOW" and exit_code == 3 else "strategy-build"
+    monkeypatch.setitem(client_module.AGENT_STEPS, verb, step)
+    args = SimpleNamespace(command=verb, workspace=tmp_path, request_timeout=host.timeout)
+    args.objective, args.target_date = "Prepare the workspace", "2026-10-02"
+    args.format, args.view, args.max_wait = "json", "full", cap
+    args.notify = "codex-queue" if operation == "ACTIVITY_LIST" else None
+    assert client_module.run(args) == exit_code
+    stdout, stderr = capsys.readouterr()
+    answer = json.loads(stdout)
+    assert sent == waits
+    assert [json.loads(line)["operation"] for line in stderr.splitlines()] == [operation] * len(
+        waits
+    )
+    if exit_code == 3:
+        assert now == cap and answer["outcome"] == "PENDING"
+        assert answer["wait_status"] == "MAX_WAIT_REACHED" and "operation_outcome" not in answer
+        assert answer["next_requests"] == {"retry": document} and answer["next_commands"]["retry"]
+        assert f"--max-wait {cap}" in answer["next_command"]
+        if verb == "first-use":
+            assert "first-use prepare" in answer["next_command"]
+            assert "Prepare the workspace" in answer["next_command"]
+            assert "2026-10-02" in answer["next_command"]
+        else:
+            assert "strategy build" in answer["next_command"]
+    if reply == "spawn.host_aborted":
+        assert answer["transport_state"] == "CONFIRMED_HOST_LOSS"
+    elif exit_code == 4:
+        assert answer["operation_outcome"] == "UNKNOWN"
+    if reply == "REFUSED":
+        assert answer["detail"] == "the Host answered"
+    if host.timeout == 1:
+        assert pauses == [2, 4, 8, 16, 30, 30, 30]
+
+
 @pytest.mark.proves("local_application.strategy_build_bounds_flow_requests")
 @pytest.mark.parametrize(
     "case",
@@ -3826,16 +3934,22 @@ def _build(host: _BuildHost, studies: list[str] | None = None) -> dict[str, Any]
         "terminal-deadline",
         "all-carried",
         "wake-unreachable",
+        *_ROAD_DELIVERY_CASES,
     ],
+    ids=lambda case: case if isinstance(case, str) else case[0],
 )
 def test_a_strategy_build_takes_each_offered_step_as_its_owner_admits_it_and_installs(
     tmp_path: Path,
     monkeypatch,
+    capsys,
     case,
 ) -> None:
     """requirement (fewer agent steps): one call trains, runs the Alpha studies and the Risk study
     (beside the next Alpha study once a calibrated one names its window), then plans, prepares and
     installs, naming the book review next."""
+    if isinstance(case, tuple):
+        _check_road_delivery(case[1:], tmp_path, monkeypatch, capsys)
+        return
     # The Strategy preparation starts beside the Risk study once its returns are sealed, even
     # when they are sealed after one read answers and before the next read's wait begins.
     if case in ("returns-beside", "returns-last", "returns-between"):

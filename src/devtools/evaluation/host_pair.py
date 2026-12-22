@@ -111,7 +111,7 @@ def readings(report: dict[str, Any] | None) -> dict[str, str]:
     rows["Subagent transcripts kept"] = kept
     rows["Unpriced models"] = len(cost["unpriced_models"])
     refused = defects["refusals"]
-    rows["Refused or failed product commands"] = None if refused is None else len(refused)
+    rows["Refused, failed or unread calls"] = None if refused is None else len(refused)
     for name, key in (("Stalls", "stalls"), ("Interventions", "interventions")):
         rows[name] = None if defects[key] is None else len(defects[key])
     stages: dict[str, float] = {}

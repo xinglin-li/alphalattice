@@ -48,8 +48,9 @@ if __name__ == "__main__":
 import numpy as np  # noqa: E402
 
 import broad_ensemble_research_closure as closure  # noqa: E402
+from alphalattice.capabilities.alpha_modeling.adapters.lightgbm import load_lightgbm_model  # noqa: E402
 from alphalattice.capabilities.alpha_modeling.adapters.lightgbm_chronological import (  # noqa: E402
-    load_lightgbm_runtime,
+    chronological_lightgbm_booster_cache,
 )
 from alphalattice.capabilities.alpha_modeling.adapters.lightgbm_dynamic_panel import (  # noqa: E402
     build_dynamic_panel_lightgbm_search_domain,
@@ -233,7 +234,6 @@ def _run(args: argparse.Namespace) -> dict[str, Any]:
     recipes = {seed: closure.broad_ensemble_recipe(seed) for seed in SEEDS}
     runtime = AlphaModelRuntimeService(build_panel_model_catalog())
     domain = build_dynamic_panel_lightgbm_search_domain()
-    lightgbm = load_lightgbm_runtime()
     models: list[dict[str, Any]] = []
     args.output_root.mkdir(parents=True, exist_ok=True)
     for spec in specs:
@@ -289,25 +289,23 @@ def _run(args: argparse.Namespace) -> dict[str, Any]:
                 spec=spec,
                 source_resolution_hash=resolved.resolution.resolution_hash,
             )
-            scores, fit_receipt, estimator = closure.monthly_runner._fit_month_with_estimator(
-                runtime=runtime,
-                recipe=recipes[seed],
-                domain=domain,
-                profile=profile,
-                policy_hash=identity["identity_hash"],
-                vintage_index=int(spec["ordinal"]),
-                month=f"{spec['month']}-iw184-1260-seed-{seed}",
-                projection=candidate_projection,
-            )
-            with open_npz(expected_artifact_path) as saved:
-                expected_scores = np.asarray(saved["scores"], dtype=np.float64)
+            with chronological_lightgbm_booster_cache():
+                scores, fit_receipt, estimator = closure.monthly_runner._fit_month_with_estimator(
+                    runtime=runtime,
+                    recipe=recipes[seed],
+                    domain=domain,
+                    profile=profile,
+                    policy_hash=identity["identity_hash"],
+                    vintage_index=int(spec["ordinal"]),
+                    month=f"{spec['month']}-iw184-1260-seed-{seed}",
+                    projection=candidate_projection,
+                )
+                with open_npz(expected_artifact_path) as saved:
+                    expected_scores = np.asarray(saved["scores"], dtype=np.float64)
+                reopened = np.asarray(
+                    load_lightgbm_model(estimator).predict(transformed), dtype=np.float64
+                )
             max_gap = float(np.max(np.abs(scores - expected_scores)))
-            model_text = estimator.payload.get("model_text")
-            if not isinstance(model_text, str):
-                raise ValueError("alpha_research.gate_l_estimator_payload_invalid")
-            reopened = np.asarray(
-                lightgbm.Booster(model_str=model_text).predict(transformed), dtype=np.float64
-            )
             reopen_gap = float(np.max(np.abs(scores - reopened)))
             if (
                 identity["identity_hash"] != expected_receipt.get("identity_hash")

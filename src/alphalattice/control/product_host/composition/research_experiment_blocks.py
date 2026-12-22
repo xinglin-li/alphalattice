@@ -1,4 +1,4 @@
-"""Repaired artifact and capacity blocks."""
+"""Repaired artifact, capacity and interrupted-fit blocks."""
 
 RETRYABLE_ARTIFACT_BLOCKS: frozenset[str] = frozenset(
     {
@@ -13,8 +13,8 @@ RETRYABLE_ARTIFACT_BLOCKS: frozenset[str] = frozenset(
 """Stage refusals that name a required artifact that was missing or did not read.
 
 Once it is back, the same execution contract can continue from its verified prefix
-and checkpoint, so a person may ask for that. A scientific or permission refusal,
-an exhausted budget or an unrepaired source is not in this set and stays a stop.
+and checkpoint, so a person may ask for that. A scientific or permission refusal
+or an unrepaired source is not in this set and stays a stop.
 """
 
 
@@ -26,9 +26,18 @@ CAPACITY_BLOCKS = {
 """Capacity stops and their way on; the same declaration goes on once restored."""
 
 
+INTERRUPTED_FIT_BLOCKS = {
+    "alpha_research.refit_budget_insufficient": "0.2.15 and earlier counted a model fit that an "
+    "interruption cut as one of the admitted fits",
+}
+"""Budget stops an interruption caused. The fits are counted again from their results, so one that
+was refused stays spent and the Task stops again by name."""
+
+
 def retryable_block(failure_code: str | None) -> str | None:
-    """The repaired-artifact or operator-capacity stop this owner permits retrying."""
+    """The repaired-artifact, operator-capacity or interrupted-fit stop this owner retries."""
     if not failure_code:
         return None
     code = failure_code.split(":", 1)[0]
-    return code if code in RETRYABLE_ARTIFACT_BLOCKS or code in CAPACITY_BLOCKS else None
+    retryable = RETRYABLE_ARTIFACT_BLOCKS | CAPACITY_BLOCKS.keys() | INTERRUPTED_FIT_BLOCKS.keys()
+    return code if code in retryable else None

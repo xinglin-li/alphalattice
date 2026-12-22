@@ -29,7 +29,11 @@ from alphalattice.control.product_host.maintenance.signals import (
     MaintenanceBackgroundHost,
     MaintenanceWakeController,
 )
-from alphalattice.control.product_host.publication.goals import first_use_review_road, sessions_of
+from alphalattice.control.product_host.publication.goals import (
+    RESUMES,
+    first_use_review_road,
+    sessions_of,
+)
 from alphalattice.control.workspace_runtime.content_store import CommittedIndex, CommittedKind
 from alphalattice.foundation.causal_outcomes.execution.readers import planned_local_qa_schedule
 from alphalattice.interface.local_application.cli_contract import (
@@ -603,7 +607,9 @@ class _Host(Protocol):
     @property
     def roads(self) -> Roads: ...
 
-    def execute(self, request: PortfolioResearchOperationRequest) -> dict[str, object]: ...
+    def execute(
+        self, request: PortfolioResearchOperationRequest, *, caller: Any = ...
+    ) -> dict[str, object]: ...
 
 
 def dated_plan(
@@ -852,6 +858,57 @@ def _held_until(
     return {**plan, "held_until": at.isoformat(), "reading": dated.get("reading")}
 
 
+def resume_first_use_review(host: _Host) -> dict[str, str] | None:
+    """The review a resumed first use goes on with, by its package and folder: the one its ended
+    delegation stopped, started again on the activated book in the same folder, under the new
+    goal's own delegated network. It is handed the date's update already admitted; with none,
+    that date is planned as at the activation (`first_update`). A step the stopped road is in
+    the middle of finishes first, so the two never walk together.
+
+    None where the first use was not activated, its review is published or the person stopped
+    the network.
+    """
+    goals = host.goals
+    goal = goals.first_use()
+    if goal is None or not goals.first_use_delegation(goal)["active"]:
+        return None
+    earlier = first_use_review_road(goals.store.first_use_attributed(goal.goal_id))
+    own = first_use_review_road(goals.store.attributed(goal.goal_id))
+    state = None if earlier is None else host.roads.ledger.read(earlier)
+    if state is None or not any(RESUMES in e for e in goals.store.attributed(goal.goal_id)):
+        return None
+    activated = {key: state.inputs[key] for key in _ACTIVATED if key in state.inputs}
+    if own is None and state.ended is None:
+        host.roads.cancel(state.road_id)
+        state = host.roads.ledger.read(state.road_id) or state
+    if own is None and state.ended == "CANCELLED":
+        requester = REQUEST_PROVENANCE.get() or RequestProvenance()
+        token = REQUEST_PROVENANCE.set(replace(requester, goal_id=str(goal.goal_id)))
+        try:
+            host.execute(
+                PortfolioResearchOperationRequest(
+                    operation="NETWORK_ACCESS_SET", network_enabled=True
+                ),
+                caller="EXTERNAL_AUTOMATION",
+            )
+            if (update := state.inputs.get("update_task_id")) is None:
+                first_update(host, dict(activated), REQUEST_PROVENANCE.get())
+            elif (road := _review_road(host, dict(activated), goal.goal_id)) is not None:
+                host.roads.given(road, {"update_task_id": str(update)})
+        finally:
+            REQUEST_PROVENANCE.reset(token)
+        own = first_use_review_road(goals.store.attributed(goal.goal_id))
+    if own is None or own not in host.roads.ledger.unended():
+        return None
+    folder = host.workspace_session.workspace / str(activated["bundle_directory"])
+    package = str(activated["strategy_package_id"])
+    return {"strategy_package_id": package, "bundle_directory": str(folder)}
+
+
+_ACTIVATED: Final = ("strategy_package_id", "book_task_id", "bundle_directory")
+"""What a first use's review road was given at the activation."""
+
+
 def _review_road(host: _Host, activated: dict[str, object], goal_id: UUID) -> str | None:
     """The first use's review road on the activated book, approved by the Host at the activation,
     before its update is admitted or while it is held, as the goal's requester and under its
@@ -882,7 +939,7 @@ def _review_road(host: _Host, activated: dict[str, object], goal_id: UUID) -> st
     if not book:
         return None
     document = first_use_review(package, None if folder is None else str(folder), book=str(book))
-    install = evidence_install_of(host.goals.store.attributed(goal_id))
+    install = evidence_install_of(host.goals.store.first_use_attributed(goal_id))
     # The road is the goal's session's (a held update's own request names none): its person
     # questions and bundles are that session's, as the agent's own approval would make them.
     sender = REQUEST_PROVENANCE.get() or RequestProvenance(goal_id=str(goal_id))

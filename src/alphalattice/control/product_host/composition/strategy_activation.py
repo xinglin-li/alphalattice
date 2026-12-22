@@ -121,7 +121,7 @@ from alphalattice.investment.portfolio_strategy_lab.publication.portfolio_ledger
     PortfolioLedgerStore,
 )
 from alphalattice.investment.portfolio_strategy_lab.reporting.static import format_book_weight
-from alphalattice.kernel.identity import blake3_filename
+from alphalattice.kernel.identity import blake3_filename, blake3_from_filename
 
 FORWARD_HORIZON: Final = timedelta(days=330)
 """How far past the latest completed session an activation runs its strategy: the installed
@@ -1645,6 +1645,20 @@ class StrategyActivation:
             if task is None or self.read_review is None
             else self.read_review(UUID(str(task))),
         }
+
+    def activated_before(self, package_id: str) -> bool:
+        """Whether an activation of one of the package's books reached its bind, stopped since or
+        not. Its checkpoint is published just before the bind, so one that could not write its
+        receipt is found too, and one refused at the bind itself counts as well: it goes on from
+        the book's controls, never past a person's stop."""
+        folder = self.ledger.root / "decision-checkpoints"
+        for path in folder.iterdir() if folder.is_dir() else ():
+            if path.suffix != ".json":
+                continue  # a write still staged
+            made = self.ledger.load_decision_checkpoint(str(blake3_from_filename(path.stem)))
+            if made.package.strategy_id == package_id:
+                return True
+        return False
 
     def offer(self, package_id: str) -> dict[str, object]:
         """A package's state and the request a person can take on it.

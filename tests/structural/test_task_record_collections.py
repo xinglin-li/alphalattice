@@ -22,7 +22,7 @@ STRICT_READERS = {
     COMPOSITION + "evidence_review_application.py": (
         "EvidenceReviewApplication",
         "_run_tasks _active_refresh_task offered_installs _completed_task "
-        "_accepted_answer_delivery recovery_commands",
+        "_accepted_answer_delivery recovery_commands risk_lines",
     ),
     # Continuation chooses a retained preparation only from complete canonical authority.
     COMPOSITION + "evidence_review_resume.py": ("", "resumable_preparation"),
@@ -63,7 +63,10 @@ STRICT_READERS = {
         "_prerequisites intents _qualification _risk_studies "
         "_task_for_plan_hash _matching_task admit",
     ),
-    COMPOSITION + "strategy_activation.py": ("StrategyActivation", "standing offer"),
+    COMPOSITION + "strategy_activation.py": (
+        "StrategyActivation",
+        "standing offer",
+    ),
     COMPOSITION + "strategy_calibration.py": (
         "StrategyCalibrationApplication",
         "prepare published_input reusable admit readback",
@@ -79,8 +82,8 @@ STRICT_READERS = {
     ),
     PREPARATION + "application.py": (
         "WorkspacePreparationApplication",
-        "tasks readback preview plan delegated_resume_allowed require_confirmation_caller "
-        "_require_requested_date confirm confirm confirm owns_published_manifest",
+        "tasks readback preview plan deferred_task delegated_resume_allowed confirm confirm "
+        "confirm require_confirmation_caller _require_requested_date owns_published_manifest",
     ),
     PREPARATION + "feature_research.py": (
         "ResearchFeatureBuildApplication",

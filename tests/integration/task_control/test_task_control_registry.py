@@ -1321,9 +1321,10 @@ def test_runner_applies_adapter_cancellation_at_internal_safe_checkpoint(
         monkeypatch.setattr(adapter, "execute_stage", missed_child_deadline)
     settled = False
 
-    def join(**_options):
-        nonlocal settled
-        settled = True
+    class Kept:  # hashable, as the executor it stands for
+        def shutdown(self, **_options):
+            nonlocal settled
+            settled = True
 
     @contextmanager
     def resources(task):
@@ -1331,7 +1332,7 @@ def test_runner_applies_adapter_cancellation_at_internal_safe_checkpoint(
             use_resource_lease(ResourceLease(task.task_id, ResourceAmounts(cpu=1, workers=1))),
             child.warm_child_workers(0, modules=()),
         ):
-            child._kept_workers()[0] = SimpleNamespace(shutdown=join, _processes={})
+            child._kept_workers()[0] = Kept()
             yield
 
     apply_cancel = registry.apply_cancel

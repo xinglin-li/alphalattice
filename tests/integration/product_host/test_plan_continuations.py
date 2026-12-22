@@ -475,15 +475,9 @@ def test_a_stopped_research_update_retains_the_selected_package_and_target(tmp_p
     )
 
 
-@pytest.mark.proves("product_host.a_research_update_plan_binds_only_the_fields_it_reads")
-def test_a_planned_research_update_holds_across_an_evidence_binding_until_a_field_it_reads_moves(
-    tmp_path, monkeypatch
-):
-    """regression (OW10): an Evidence install binding the workspace between a research update's
-    seal and its start leaves the update startable; a field the update reads still refuses it."""
-    from alphalattice.control.data_platform.data_decision_rule import DataDecisionRule
+def _planned_update(tmp_path, monkeypatch):
+    """A research update sealed by its own plan on a fresh workspace, with its owners' doubles."""
     from alphalattice.control.product_host.composition.research_workspace import (
-        ResearchWorkspaceEvidenceReview,
         initialize_research_workspace,
         read_research_workspace_manifest,
     )
@@ -544,6 +538,22 @@ def test_a_planned_research_update_holds_across_an_evidence_binding_until_a_fiel
     planned = app.plan(template.package_id, target)  # sealed by the update's own plan
     assert planned["status"] == "PLANNED"
     plan = app.prepare(str(planned["update_plan_hash"]))
+    return app, plan, updates, data, checkpoint
+
+
+@pytest.mark.proves("product_host.a_research_update_plan_binds_only_the_fields_it_reads")
+def test_a_planned_research_update_holds_across_an_evidence_binding_until_a_field_it_reads_moves(
+    tmp_path, monkeypatch
+):
+    """regression (OW10): an Evidence install binding the workspace between a research update's
+    seal and its start leaves the update startable; a field the update reads still refuses it."""
+    from alphalattice.control.data_platform.data_decision_rule import DataDecisionRule
+    from alphalattice.control.product_host.composition.research_workspace import (
+        ResearchWorkspaceEvidenceReview,
+    )
+
+    app, plan, updates, _data, _checkpoint = _planned_update(tmp_path, monkeypatch)
+    manifest = updates.manifest
     app._require(plan)
     evidence = ResearchWorkspaceEvidenceReview(
         relative_path="evidence/authority.json", file_digest=fixture_digest("evidence review")
@@ -604,6 +614,110 @@ def test_a_queued_update_whose_binding_moved_is_refused_at_its_start_for_good(
     if lifecycle == "QUEUED":  # handed to the start, whose compatibility checks the binding
         app.execute(task.task_id)
         assert started == [task.task_id]
+
+
+@pytest.mark.proves("product_host.a_resumed_update_follows_every_bind_of_its_own_data_stage")
+@pytest.mark.parametrize(
+    ("authority", "moved", "followed"),
+    [
+        ("feature_input_gateway", {}, True),
+        ("sector_partial_exclusion", {}, True),
+        ("candidate_preparation", {}, True),
+        ("sector_partial_exclusion", {"returned": True}, True),
+        ("feature_input_gateway", {"recovered": True}, True),
+        ("sector_partial_exclusion", {"returned": True, "owner_task": "another-task"}, False),
+        ("feature_input_gateway", {"owner_task": "another-task"}, False),
+        ("feature_input_gateway", {"cycle_id": "another-cycle"}, False),
+        ("workspace_readiness", {}, False),
+        ("feature_input_gateway", {"receipt": None}, False),
+    ],
+    ids=[
+        "completed",
+        "excluded",
+        "again",
+        "returned",
+        "recovered",
+        "returned-by-another",
+        "another-task",
+        "another-cycle",
+        "other",
+        "unsealed",
+    ],
+)
+def test_a_resumed_update_follows_every_bind_of_its_own_data_stage(
+    tmp_path, monkeypatch, authority, moved, followed
+):
+    """A stopped update whose first own move is recorded, as an earlier build left it, plans and
+    resumes on its data stage's last bind; any other last bind leaves its binding changed."""
+    app, plan, updates, data, planned_on = _planned_update(tmp_path, monkeypatch)
+    task = _stopped_task(decision_advancement.task_contract(plan), TaskLifecycle.RECOVERY_REQUIRED)
+    updates.session.task_control_registry = SimpleNamespace(
+        tasks=lambda: [task],
+        task=lambda _id: task,
+        duplicate_admission=lambda **_scope: SimpleNamespace(record=task, duplicate_active=True),
+    )
+    planned_on.ordered_listing_ids = ("held",)
+    updates.store.load_decision_checkpoint = lambda _hash: planned_on
+    binds: list[SimpleNamespace] = []
+    data._registry = lambda: SimpleNamespace(working_binds=lambda: tuple(binds))
+    data._cycle_id, data.retry_after = lambda _plan: "cycle", lambda _plan: None
+
+    def bind(revision: str, by: str, **changed: object) -> str:
+        """The data stage's cycle binds one universe: the checkpoint an update now reads."""
+        receipt = SimpleNamespace(
+            plan_hash=plan.data_plan.content_hash,
+            cycle_id="cycle",
+            before=plan.data_plan.before,
+            after=SimpleNamespace(manifest_revision=revision),
+        )
+        bound = {"cycle_id": "cycle", "owner_task": str(task.task_id), "receipt": receipt} | changed
+        data._receipt = lambda _hash: bound["receipt"]
+        binds.append(SimpleNamespace(authority=by, manifest_revision=revision, **bound))
+        if changed.get("returned"):  # it excluded the name it had added: the planned universe
+            updates._checkpoint = lambda _package, current=True: planned_on
+            return str(planned_on.content_hash)
+        now = SimpleNamespace(**vars(planned_on))
+        now.content_hash, now.previous_checkpoint_hash = (
+            fixture_digest(revision),
+            plan.checkpoint_hash,
+        )
+        now.source_hashes, now.ordered_listing_ids = (
+            (plan.checkpoint_hash, revision),
+            ("held", "new"),
+        )
+        updates._checkpoint = lambda _package, current=True: now if current else planned_on
+        return str(now.content_hash)
+
+    def resumed_on() -> object:
+        app._require(app.resuming(plan.content_hash))
+        return app.resumed(task.task_id)["resumed_on_own_move"]["to_checkpoint_hash"]
+
+    first = bind("first", "candidate_preparation")
+    assert resumed_on() == first
+    last = bind("last", authority, **moved)
+    if not followed:
+        with pytest.raises(ValueError, match=_MOVED):
+            app.plan(plan.package_id, plan.target)
+        with pytest.raises(ValueError, match=_MOVED):
+            resumed_on()
+        return
+    # The replan its stopped answer offers is that update, and its run goes on from the last bind.
+    offered = app.plan(plan.package_id, plan.target)
+    assert (offered["update_plan_hash"], offered["in_flight"]["task_id"]) == (
+        plan.content_hash,
+        str(task.task_id),
+    )
+    if moved.get("recovered"):  # the recovery its answer offers beside the replan
+        started: list[object] = []
+        updates.session.execute_admitted = lambda admitted, *_: started.append(admitted.task_id)
+        monkeypatch.setattr(app.ledger, "task_observation_reads", nullcontext)
+        updates.store.task_observation_reads = lambda **_: nullcontext()
+        app.execute(task.task_id, expected_task_hash=task.record_hash)
+        assert started == [task.task_id]
+    else:  # its run starts that Task's own recovery, joining no other command
+        admitted = app.admit(app.resuming(plan.content_hash))
+        assert (admitted.joined, admitted.expected_task_hash) == (False, task.record_hash)
+    assert [resumed_on(), resumed_on()] == [last, last]  # a repeated resume moves nothing further
 
 
 @pytest.mark.parametrize("preprocess", [False, True])

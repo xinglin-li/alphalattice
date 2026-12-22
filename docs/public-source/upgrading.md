@@ -1,7 +1,32 @@
 # Upgrading AlphaLattice
-Last checked: 2026-12-21 against 0.2.15.1 at develop `a87c1227d5565e76d0a89f95cb0340e4be121b2b`
+Last checked: 2026-12-22 against 0.2.15.2 at develop `a694bb399a472e9a47a148291780dd2413a8bd55`
+
+## Upgrade from 0.2.15.1
+
+0.2.15.2 opens a 0.2.15.1, 0.2.15, 0.2.14 or 0.2.13 data root and research workspace in place.
+Use these steps for any of them.
+
+1. Back up your agent project's `.alphalattice/user/` folder and record the
+   absolute paths of your data root and workspace.
+2. Run `host stop` through the existing release's launcher with those paths.
+   For an isolated wheel, keep the old `uvx` prefix and replace `serve` and its
+   options with `host stop`. Wait for the Host to release the workspace.
+3. For a wheel, copy the 0.2.15.2 command for your shell from
+   [Install and start](install.md#start-alphalattice-02152). Keep the wheel,
+   requirements and overrides from that command. In PowerShell, replace
+   `Join-Path $PWD.Path 'alphalattice-data'` with the quoted absolute path of
+   your data root. In Bash, replace `"$PWD/alphalattice-data"` with the quoted
+   data-root path. In either shell, replace `./alphalattice-workspace` with the
+   quoted absolute path of your workspace. Run the whole line with those
+   substitutions and keep its launcher prefix for later commands.
+
+   For a source checkout, follow [Source checkout](#source-checkout) to update
+   to 0.2.15.2. Start it with the updated checkout's launcher on the same data
+   root and workspace.
 
 ## Upgrade from 0.2.15
+
+**Historical: 0.2.15, 0.2.14 or 0.2.13 to 0.2.15.1.**
 
 0.2.15.1 opens a 0.2.15, 0.2.14 or 0.2.13 data root and research workspace in place.
 Use these steps for any of them.
@@ -12,7 +37,7 @@ Use these steps for any of them.
    For an isolated wheel, keep the old `uvx` prefix and replace `serve` and its
    options with `host stop`. Wait for the Host to release the workspace.
 3. For a wheel, copy the 0.2.15.1 command for your shell from
-   [Install and start](install.md#start-alphalattice-02151). Keep the wheel,
+   [Install and start](https://github.com/xinglin-li/alphalattice/blob/v0.2.15.1/docs/public-source/install.md#start-alphalattice-02151). Keep the wheel,
    requirements and overrides from that command. In PowerShell, replace
    `Join-Path $PWD.Path 'alphalattice-data'` with the quoted absolute path of
    your data root. In Bash, replace `"$PWD/alphalattice-data"` with the quoted
@@ -142,7 +167,7 @@ the next section describes.
 ## Start with fresh data on 0.2.10
 
 Starting with 0.2.10, AlphaLattice opens only data in its BLAKE3 format. To use
-0.2.15.1 from a pre-0.2.10 release, keep the earlier data root, workspace and
+0.2.15.2 from a pre-0.2.10 release, keep the earlier data root, workspace and
 backups together with the original release for reads and restores.
 
 1. Back up your project's `.alphalattice/user/` and record the earlier workspace
@@ -150,7 +175,7 @@ backups together with the original release for reads and restores.
    launcher and those paths to run `host stop`. Wait for the Host to release
    its workspace.
 2. Choose a fresh data root and a new workspace. For a wheel, take your shell's
-   pinned 0.2.15.1 launcher from [Install and start](install.md#start-alphalattice-02151).
+   pinned 0.2.15.2 launcher from [Install and start](install.md#start-alphalattice-02152).
    If its default pair is fresh, run it as shown. Otherwise substitute both
    fresh absolute paths in that same invocation, using the shell-specific
    substitutions above. Run the resulting command once and keep its prefix for

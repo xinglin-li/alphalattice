@@ -1,0 +1,13 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "product_host.workspace_preparation",
+   "predecessor": "blake3:c07ff05faa25a016d3d036f923abd28f741b268d676acb142411802483768773",
+   "successor": "blake3:2e9ed4773cf08bc85862a04e2bb8e02f7e71a2d2c3f3e69f0b9c4ee361f45a29",
+   "change": "A preparation the data provider deferred names the time it can resume",
+   "reason": "Only the answer given before the provider's retry time changed. The prepared data, features and inputs are computed as before."
+  }
+ ]
+}

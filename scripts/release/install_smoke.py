@@ -277,12 +277,13 @@ def check_packaging(wheel: Path, folder: Path) -> dict[str, object]:
         folder.mkdir(parents=True)
     except FileExistsError as error:
         raise ValueError(f"install_smoke.install_not_fresh: {folder}") from error
-    tools = folder / "tools"
     env = {
         key: value
         for key, value in os.environ.items()
         if not key.upper().startswith(("UV_", "PIP_"))
     }
+    # The installed tool is this check's output: the release workflow runs folder/bin next.
+    tools = folder / "u"
     env.update(UV_TOOL_DIR=str(tools), UV_TOOL_BIN_DIR=str(folder / "bin"))
     run(
         [
@@ -901,7 +902,49 @@ def absent_uv(block: str, shell: str, folder: Path) -> None:
     assert result.returncode and UV_INSTALL in result.stderr, result
 
 
-def verify(wheel: Path, output: Path, claude: str) -> dict[str, object]:
+def read_doctor(stdout: str, returncode: int, tools: Path) -> dict[str, object]:
+    """Read the pinned launcher doctor result and establish its interpreter owner."""
+    diagnostic = f"install_smoke.doctor_report_invalid: exit {returncode}\n{stdout}"
+    try:
+        report = json.loads(stdout)
+    except json.JSONDecodeError as error:
+        raise ValueError(diagnostic) from error
+    if not isinstance(report, dict):
+        raise ValueError(diagnostic)
+    failure = report.get("failure_code")
+    if (
+        failure != "native_bridge.project_declaration_missing"
+        or returncode != 2
+        or not report.get("research_nonblocking")
+    ):
+        raise ValueError(diagnostic)
+    try:
+        readiness = {item["key"]: item for item in report["host_readiness"]}
+        installed_leg = readiness["installed_leg"]["facts"]
+        owner = installed_leg["path_owner"]
+        version = installed_leg["version"]
+        interpreter = Path(readiness["python"]["facts"]["interpreter"])
+    except (KeyError, TypeError) as error:
+        raise ValueError(diagnostic) from error
+    if owner != "ACTIVE_ENVIRONMENT" or interpreter.is_relative_to(tools):
+        raise ValueError(diagnostic)
+    return {
+        "exit": returncode,
+        "attachment": failure,
+        "installed_leg": owner,
+        "version": version,
+    }
+
+
+def owned_root() -> tempfile.TemporaryDirectory[str]:
+    """The legacy and plugin smoke's one short root, removed on return: under the system temp
+    folder as its real path. macOS's temp folder is under /var, a link to /private/var, and a
+    workspace records its data root resolved while a catalog binds the root as spelled, so a Host
+    beside the older one would open the other spelling and refuse it (data_layer.root_moved)."""
+    return tempfile.TemporaryDirectory(prefix="al-", dir=os.path.realpath(tempfile.gettempdir()))
+
+
+def verify(wheel: Path, claude: str) -> dict[str, object]:
     """Exercise both install paths against fresh workspaces, with no paid agent run."""
     command, blocks = documented_launcher(wheel=wheel)
     shell = "powershell" if os.name == "nt" else "bash"
@@ -909,7 +952,7 @@ def verify(wheel: Path, output: Path, claude: str) -> dict[str, object]:
     launcher = blocks[shell].replace(shlex.join(command), "{launcher}")
     doctor_launcher = doctor_blocks[shell].replace(shlex.join(doctor), "{launcher}")
     assert "{launcher}" in launcher and "{launcher}" in doctor_launcher
-    with tempfile.TemporaryDirectory(dir=output.parent, prefix="AlphaLattice install ") as tmp:
+    with owned_root() as tmp:
         folder = Path(tmp)
         assets = folder / "release"
         assets.mkdir()
@@ -928,7 +971,7 @@ def verify(wheel: Path, output: Path, claude: str) -> dict[str, object]:
                 prefix = wheel_launcher(command, wheel, *locations)[:-4]
                 doctor_command = wheel_launcher(doctor, wheel, *locations)
 
-                def read_doctor(project: Path, install: dict[str, str]) -> dict[str, object]:
+                def pinned_doctor(project: Path, install: dict[str, str]) -> dict[str, object]:
                     doctor_env = (
                         os.environ
                         | install
@@ -950,27 +993,16 @@ def verify(wheel: Path, output: Path, claude: str) -> dict[str, object]:
                         env=doctor_env,
                         check=False,
                     )
-                    report = json.loads(doctor.stdout)
-                    assert doctor.returncode == 2 and report["research_nonblocking"]
-                    assert report["failure_code"] == "native_bridge.project_declaration_missing"
-                    readiness = {item["key"]: item for item in report["host_readiness"]}
-                    installed_leg = readiness["installed_leg"]["facts"]
-                    assert installed_leg["path_owner"] == "ACTIVE_ENVIRONMENT"
-                    interpreter = Path(readiness["python"]["facts"]["interpreter"])
-                    assert not interpreter.is_relative_to(Path(install["UV_TOOL_DIR"]))
-                    return {
-                        "exit": doctor.returncode,
-                        "attachment": report["failure_code"],
-                        "installed_leg": installed_leg["path_owner"],
-                        "version": installed_leg["version"],
-                    }
+                    return read_doctor(
+                        doctor.stdout, doctor.returncode, Path(install["UV_TOOL_DIR"])
+                    )
 
                 fresh = folder / "New workspace with spaces"
                 fresh.mkdir()
                 absent_uv(blocks[shell], shell, fresh)
                 fresh_env = {
-                    "UV_TOOL_DIR": str(folder / "empty tools"),
-                    "UV_TOOL_BIN_DIR": str(folder / "empty bin"),
+                    "UV_TOOL_DIR": str(folder / "eu"),
+                    "UV_TOOL_BIN_DIR": str(folder / "eb"),
                 }
                 launched = wheel_smoke.smoke(
                     prefix,
@@ -985,12 +1017,12 @@ def verify(wheel: Path, output: Path, claude: str) -> dict[str, object]:
                 )
                 empty_project = folder / "Empty agent project"
                 empty_project.mkdir()
-                launched["pinned_doctor"] = read_doctor(empty_project, fresh_env)
-                previous = folder / "Workspace with older install"
+                launched["pinned_doctor"] = pinned_doctor(empty_project, fresh_env)
+                previous = folder / "Old workspace"
                 previous.mkdir()
-                bins = previous / "bin"
+                bins = folder / "b"
                 prior_env = {
-                    "UV_TOOL_DIR": str(previous / "tools"),
+                    "UV_TOOL_DIR": str(folder / "u"),
                     "UV_TOOL_BIN_DIR": str(bins),
                     "ALPHALATTICE_DATA_ROOT": str(folder / "older-machine-data"),
                     "PATH": os.pathsep.join((str(bins), os.environ["PATH"])),
@@ -1030,7 +1062,7 @@ def verify(wheel: Path, output: Path, claude: str) -> dict[str, object]:
                         )
                     )
                     assert (previous / "alphalattice-data").is_dir()
-                    with_older["pinned_doctor"] = read_doctor(previous, prior_env)
+                    with_older["pinned_doctor"] = pinned_doctor(previous, prior_env)
                     older = run(
                         [str(old_cli), "--workspace", "./older-workspace", "workspace", "show"],
                         previous,
@@ -1051,7 +1083,7 @@ def verify(wheel: Path, output: Path, claude: str) -> dict[str, object]:
                 thread.join(timeout=5)
         repo_link = folder / "Repo link workspace"
         repo_link.mkdir()
-        plugin_folder = folder / "Plugin workspace"
+        plugin_folder = folder / "p"
         plugin_folder.mkdir()
         installed = plugin(plugin_folder, claude, assets / wheel.name)
         checkout = wheel_smoke.smoke(
@@ -1113,7 +1145,7 @@ def main() -> None:
         elif not args.claude:
             parser.error("--claude is required for the install check")
         else:
-            result = verify(args.wheel.resolve(), args.out.resolve(), args.claude)
+            result = verify(args.wheel.resolve(), args.claude)
     except subprocess.CalledProcessError as error:
         raise SystemExit(
             f"install_smoke.command_failed: {error.cmd} exited {error.returncode}\n"

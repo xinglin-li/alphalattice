@@ -253,6 +253,21 @@ class PortfolioOperationsDispatch(_PortfolioOperationsCore):
             ],
         }
 
+    def _relay_refusal(self, error: ValueError) -> dict[str, object]:
+        """Word a relay refusal, including the Goal owner's offered continuation."""
+        code = public_failure(error, "person_confirmation.refused")
+        relay = getattr(error, "relay", None)
+        return worded_refusal(
+            {
+                "status": "REFUSED",
+                "failure_code": code,
+                "refused": code,
+                **({"next_requests": {"relay": relay}} if relay else {}),
+                **getattr(error, "recovery", {}),
+            },
+            **self._network(),
+        )
+
     def _execute_request(
         self,
         request: PortfolioResearchOperationRequest,
@@ -267,6 +282,12 @@ class PortfolioOperationsDispatch(_PortfolioOperationsCore):
         name the goal. Reads and the goal's own operations are never attributed.
         """
         provenance = REQUEST_PROVENANCE.get()
+        try:
+            request, issued_key = self.goals.identify_relay(
+                request, caller, provenance, self.roads.asks
+            )
+        except ValueError as error:
+            return self._relay_refusal(error)
         confirmation = request.person_confirmation
         daily = request.operation in {"COMMITTEE_DAILY_ASK", "COMMITTEE_DAILY_SET"}
         completed = None
@@ -278,7 +299,9 @@ class PortfolioOperationsDispatch(_PortfolioOperationsCore):
             ):
                 goal = None
             elif daily and caller != "HUMAN":
-                goal = self.goals.attributed_goal(provenance, request=request)
+                goal = self.goals.attributed_goal(
+                    provenance, request=request, issued_key=issued_key
+                )
             else:
                 goal = self.goals.attributed_goal(provenance)
             if goal is not None and goal.state == "COMPLETE":
@@ -339,17 +362,7 @@ class PortfolioOperationsDispatch(_PortfolioOperationsCore):
                 request, caller, completed or goal, provenance, self.roads.asks
             )
         except ValueError as error:
-            code = public_failure(error, "person_confirmation.refused")
-            relay = getattr(error, "relay", None)  # the pending question's own, when known
-            return worded_refusal(
-                {
-                    "status": "REFUSED",
-                    "failure_code": code,
-                    "refused": code,
-                    **({"next_requests": {"relay": relay}} if relay else {}),
-                },
-                **self._network(),
-            )
+            return self._relay_refusal(error)
         if daily and goal is not None and (caller == "HUMAN" or relayed is not None):
             # A Daily reply can name a Session's Goal only after its authority is checked.
             self._autobind(provenance, goal)
@@ -670,6 +683,7 @@ class PortfolioOperationsDispatch(_PortfolioOperationsCore):
         """Export dated sealed disclosures."""
         from . import committee  # lazy: this operation reads the committee
         from .research_delivery import (  # lazy: numpy, for an export only
+            company_names,
             export_research_delivery,
             export_update_delivery,
         )
@@ -682,14 +696,17 @@ class PortfolioOperationsDispatch(_PortfolioOperationsCore):
             )
             context = cast(dict[str, Any] | None, readback.get("committee_context"))
             floor = committee.floor_of(self.goals.store, task) if context else None
+            before: dict[str, str] = {}
             exported = export_update_delivery(
                 request=request,
-                readback=self._positions(readback, committee_context=context),
+                readback=self._positions(readback, committee_context=context, before=before),
                 review=self.review,
                 committee=None if floor is None else committee.commentary(floor, now),
                 read_data_decisions=self.data_issues.rule_decisions,
                 goal_store=self.goals.store,
                 floor=floor,
+                companies=company_names(self.workspace_session.workspace),
+                before=before,
             )
             return committee.delivery_completed(self.goals, task, exported, caller)
         return export_research_delivery(
@@ -704,7 +721,20 @@ class PortfolioOperationsDispatch(_PortfolioOperationsCore):
     ) -> dict[str, object]:
         """Route goal operations and preserve their named refusals."""
         try:
+            opens = (request.goal_declaration or {}).get("kind") == "FIRST_USE"
+            opens = opens and request.operation == "GOAL_OPEN"
+            first = self.goals.first_use() if opens else None
+            if first is not None and first.state == "OPEN":
+                # Past its hours, what its delegation opened closes before a new goal resumes it.
+                self._settle_first_use(first)
             answer = self.goals.operate(request, caller, REQUEST_PROVENANCE.get())
+            if first is not None and answer.get("goal_id"):
+                from .research_update_automation import (  # lazy: a first use opened again
+                    resume_first_use_review,
+                )
+
+                review = resume_first_use_review(self)
+                answer = {**answer, **({"first_use_review": review} if review else {})}
             if request.operation in {"GOAL_SUBMIT", "GOAL_ABANDON"}:
                 self._settle_first_use(self.goals.first_use())
             return answer

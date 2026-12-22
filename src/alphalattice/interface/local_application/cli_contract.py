@@ -251,6 +251,10 @@ and a goal holds what was done for it."""
 
 ANALYST_DISPATCH_HEADER: Final = "X-Alphalattice-Analyst-Dispatch"
 
+LANGUAGE_HEADER: Final = "X-Alphalattice-Language"
+"""The language a command words its answer in (`--lang`), for what the Host itself writes for the
+person; codes, statuses and stored text stay as they are."""
+
 TRACE_VARIABLES: Final = {"TRACEPARENT": "traceparent", "BAGGAGE": "baggage"}  # W3C, as text
 
 AGENT_HOST_WAITS: Final = {
@@ -392,6 +396,12 @@ ANSWER_LANGUAGE: ContextVar[Literal["en", "zh"]] = ContextVar(
 """The language one command words its answer's `detail` in (`--lang`, U19): set by `cli.main`
 around the command; codes, statuses and next actions stay English, for Agents."""
 
+REQUEST_LANGUAGE: ContextVar[Literal["en", "zh"]] = ContextVar(
+    "alphalattice_request_language", default="en"
+)
+"""The language of the command whose request the Host's boundary is running: set by `web.py` from
+`LANGUAGE_HEADER` around one external request's handler, read where the Host writes a page."""
+
 BOUND_WORKSPACE: ContextVar[Path | None] = ContextVar("alphalattice_bound_workspace", default=None)
 """The workspace this command's agent session is bound to (`session bind`), resolved; None when
 it is bound to none. Set by `cli.main`; a printed command for this workspace leaves
@@ -464,6 +474,9 @@ answer's owner still bounds the answer itself. A bound has to exist somewhere,
 and a bound that is written down and checked *before* the read is the
 difference between refusing an oversized request and allocating for it.
 """
+
+ROAD_WAIT_EXPIRED: Final = "local_client.road_wait_expired"
+
 
 EXIT_CODES: Final[dict[Outcome, int]] = {
     "OK": 0,
@@ -1225,6 +1238,10 @@ _CLIENT_REFUSALS: Final[tuple[tuple[str, ClientRefusal], ...]] = (
         ),
     ),
     (
+        ROAD_WAIT_EXPIRED,
+        ClientRefusal("PENDING", "SEND_THE_SAME_REQUEST_AGAIN", ROAD_WAIT_EXPIRED),
+    ),
+    (
         "local_client.flow_deadline",
         ClientRefusal("REFUSED", _INSPECT, "local_client.flow_deadline"),
     ),
@@ -1517,6 +1534,10 @@ _CLIENT_REFUSALS: Final[tuple[tuple[str, ClientRefusal], ...]] = (
             "READ_HELP",
             "The command line does not parse; `--help` after the verb shows its arguments.",
         ),
+    ),
+    (
+        "local_client.workspace_absent",
+        ClientRefusal("REFUSED", "USE_THE_INTENDED_WORKSPACE", "local_client.workspace_absent"),
     ),
     # A workspace left out is the session's binding's, or refused in words.
     (
@@ -2076,6 +2097,11 @@ def client_failure(
         package = code.partition(":")[2]
         last = {"history_kind": "CRO_REVIEW", "history_limit": 1, "strategy_package_id": package}
         known = {"next_requests": {"last_review": {"operation": "RESEARCH_HISTORY", **last}}}
+    elif code == ROAD_WAIT_EXPIRED:
+        known = {
+            "wait_status": "MAX_WAIT_REACHED",
+            "next_requests": {"retry": dict(document)},
+        }
     elif code in {"local_client.flow_deadline", "local_client.first_use_progress_full"}:
         known = {"next_requests": {"read": _task_read_after_delivery(document)}}
     elif code in {HOST_ABORTED, TREE_MEMORY_LIMIT}:
@@ -2691,6 +2717,9 @@ def command(
         if key in table["primary"] and isinstance(value, str):
             # A declaration's text is continued from its answer (`--from`), not printed.
             return None
+        if key == "person_confirmation":
+            parts.extend(_relayed(value))
+            continue
         given = _given(value) if isinstance(value, str) else _json(value)
         # A value the parser would read as an option is joined to its flag.
         parts += [f"{flag(key)}={given}"] if given.startswith("-") else [flag(key), given]
@@ -2715,29 +2744,40 @@ def command(
         # A summary of piped input saves its full answer, as the parser asks (`--output`).
         summary = ("--view", "summary") in pairwise(prefix)
         saved = ["--output", str(cli_invocation.unused_answer())] if summary else []
-        sent = join([*prefix, "request", "--file", "-", *saved], chosen)
-        return (
-            "& { $OutputEncoding = [System.Text.UTF8Encoding]::new($false); "
-            f"{_powershell(piped)} | {sent}; }}"
-        )
+        return with_stdin([*prefix, "request", "--file", "-", *saved], piped, chosen)
     return join(parts, chosen)
 
 
-def _relayed(confirmation: object) -> list[str]:
-    """A person's confirmation left to give, as the CLI flags relay it: their words, then the
-    question as asked, its code and id when the owner named them."""
-    given = confirmation if isinstance(confirmation, dict) else {}
-    named = [
-        part
-        for key, option in (
-            ("question", "--asked"),
-            ("question_code", "--question-code"),
-            ("question_id", "--question-id"),
+def with_stdin(argv: list[str], text: str, quoting: str) -> str:
+    """Offer a native command with its input attached and its argument boundaries intact."""
+    sent = join(argv, quoting, native=True)
+    if quoting == "powershell":
+        return (
+            "& { $OutputEncoding = [System.Text.UTF8Encoding]::new($false); "
+            f"{_powershell(text)} | {sent}; }}"
         )
-        if isinstance(value := given.get(key), str)
-        for part in (option, value)
-    ]
-    return ["--person-said", "<person_confirmation: their words>", *named]
+    return f"{join(['printf', '%s', text], quoting)} | {sent}"
+
+
+def _relayed(confirmation: object) -> list[str]:
+    """A person's words or their placeholder, with the question as asked and its identity."""
+    given = confirmation if isinstance(confirmation, dict) else {}
+    words = given.get("words")
+    fields = (
+        (
+            "--person-said",
+            words if isinstance(words, str) else "<person_confirmation: their words>",
+        ),
+        ("--asked", given.get("shown") or given.get("question")),
+        ("--question-code", given.get("question_code")),
+        ("--question-id", given.get("question_id")),
+        ("--repeat", given.get("nonce")),
+    )
+    parts: list[str] = []
+    for option, value in fields:
+        if isinstance(value, str):
+            parts += [f"{option}={value}"] if value.startswith("-") else [option, value]
+    return parts
 
 
 _RETRY: ContextVar[Literal["runnable", "stdin", "none"]] = ContextVar("retry", default="runnable")
@@ -2863,7 +2903,9 @@ __all__ = [
     "CLIENT_HEADER",
     "EXIT_CODES",
     "INSTANCE_HEADER",
+    "LANGUAGE_HEADER",
     "MAXIMUM_REQUEST_BODY_BYTES",
+    "REQUEST_LANGUAGE",
     "SCHEMA_VERSION",
     "SESSION_LAUNCHES",
     "WORKSPACE_HEADER",

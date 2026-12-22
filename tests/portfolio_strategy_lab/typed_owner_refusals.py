@@ -305,6 +305,8 @@ def make_owner_exception(cls: type[Exception]) -> tuple[Exception, str]:
         "what": "a fixture wait",
         "seconds": 1.0,
         "target": "fixture-target.json",
+        "content_hash": "blake3:" + "0" * 64,
+        "fault": "a fixture fault",
     }
     for parameter in signature.parameters.values():
         if parameter.name == "self" or parameter.kind in (

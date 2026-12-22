@@ -16,11 +16,14 @@ import tomllib
 import zipfile
 from collections.abc import Callable
 from configparser import ConfigParser
+from email.parser import BytesParser
+from email.policy import default
 from hashlib import sha256
+from html.parser import HTMLParser
 from importlib import metadata as metadata_module
 from pathlib import Path
 from types import SimpleNamespace
-from urllib.parse import unquote, urlsplit
+from urllib.parse import unquote, urljoin, urlsplit
 
 import pytest
 import yaml
@@ -56,6 +59,8 @@ pytestmark = pytest.mark.usefixtures("native_host_services")
 
 ROOT = Path(__file__).resolve().parents[3]
 MANIFEST = ROOT / "config/release/runtime-resources.json"
+CODEX_START_WAIT_MS = 180_000
+"""How long the shipped Codex settings hold a session's first turn for the server."""
 REACHED_BY = (entry,)
 """The console entry the repo-link case runs in a child, imported so a change to it reaches here."""
 CHECKOUT_ONLY = {
@@ -73,6 +78,20 @@ SOURCE_HASHES = {
     "scripts/run_heterogeneous_live_score_closure.py",
     "scripts/run_monthly_alpha_refit_research.py",
 }
+
+
+class _DescriptionLinks(HTMLParser):
+    """Read the destinations in the rendered package description."""
+
+    def __init__(self, markdown: str) -> None:
+        super().__init__()
+        self.links: list[tuple[str, str]] = []
+        self.feed(MarkdownIt("commonmark").enable("table").render(markdown))
+
+    def handle_starttag(self, tag, attrs):
+        for name, value in attrs:
+            if value and (tag, name) in {("a", "href"), ("img", "src"), ("source", "srcset")}:
+                self.links.append((name, value))
 
 
 def _assert_guidance_links_resolve(
@@ -1191,6 +1210,10 @@ def test_both_guides_start_with_the_editable_leg_and_name_the_installed_leg(
     assert {"--no-project", "--no-config", "--isolated", "--managed-python"} <= set(prefix)
     assert launch[boot_at + 1 :: 2] == [file.as_uri() for file in files]
     assert server["startup_timeout_sec"] >= 300
+    # Codex builds its first tool list after one second unless told to wait for the server, and
+    # waits no longer than this for one that never starts, whose session then answers without it.
+    assert pinned["mcp_optional_startup_grace_ms"] == CODEX_START_WAIT_MS
+    assert server["startup_timeout_sec"] * 1000 > CODEX_START_WAIT_MS
     hashes = [hashlib.sha256(file.read_bytes()).hexdigest() for file in files]
     assert launch[boot_at + 2 :: 2] == hashes
     # The boot runs no uv or interpreter of the folder: a planted uv.exe and .venv stay idle,
@@ -1243,6 +1266,11 @@ def test_both_guides_start_with_the_editable_leg_and_name_the_installed_leg(
         assert "under the first use's delegation" in words and "not an offline install" in words
     words = " ".join((ROOT / "AGENTS.md").read_text(encoding="utf-8").split())
     assert all(fact in words for fact in ("`--offline` only if", "first reply", "session start"))
+    # A tool still starting costs the person one message, never their first request, and the rule
+    # to look for tools once covers only a tool already found.
+    retry = ("may still be starting", "send any message", "Then look again", "is still absent")
+    assert all(fact in owner for fact in retry for owner in (words, " ".join(guide.split())))
+    assert "Do not rediscover" in words and "once `serve_workspace` is listed" in guide
     assert "absolute prefix" in guide and "no shell update" in guide
     assert all(value in guide for value in ("uv tool dir", "fresh shell", "continue_here"))
     assert "Activate.ps1" not in guide and "$ws" not in guide
@@ -1338,6 +1366,36 @@ def test_a_built_wheel_holds_the_exact_runtime_content_set(
     with zipfile.ZipFile(wheel) as archive:
         names = set(archive.namelist())
         assert {name for name in names if ".dist-info/" not in name} == expected
+        metadata_path = next(name for name in names if name.endswith(".dist-info/METADATA"))
+        metadata = BytesParser(policy=default).parsebytes(archive.read(metadata_path))
+        assert metadata["Description-Content-Type"] == "text/markdown"
+        links = _DescriptionLinks(metadata.get_payload(decode=True).decode("utf-8")).links
+        source_links = _DescriptionLinks((ROOT / "README.md").read_text("utf-8")).links
+        ref = f"v{metadata['Version']}" if wheel_value else "main"
+        repository = f"https://github.com/xinglin-li/alphalattice/blob/{ref}/"
+        images = f"https://raw.githubusercontent.com/xinglin-li/alphalattice/{ref}/"
+        expected_links = []
+        for attribute, target in source_links:
+            if not urlsplit(target).scheme and not urlsplit(target).netloc:
+                base = repository if attribute == "href" else images
+                target = urljoin(base, "README.md" + target if target.startswith("#") else target)
+            expected_links.append((attribute, target))
+        assert links == expected_links
+        assert sum(src.startswith(images + "docs/assets/readme/") for _, src in links) == 6
+        assert set(metadata.get_all("Project-URL")) == {
+            "Homepage, https://xinglin-li.github.io/alphalattice/",
+            "Source, https://github.com/xinglin-li/alphalattice",
+            "Release notes, https://github.com/xinglin-li/alphalattice/blob/main/docs/public-source/release-notes.md",
+            "Issues, https://github.com/xinglin-li/alphalattice/issues",
+        }
+        assert metadata["License-Expression"] == "Apache-2.0"
+        assert {
+            "Development Status :: 4 - Beta",
+            "Operating System :: Microsoft :: Windows",
+            "Topic :: Office/Business :: Financial :: Investment",
+            "Topic :: Scientific/Engineering",
+        } <= set(metadata.get_all("Classifier"))
+        assert "quantitative research" in metadata["Keywords"]
         entry = next(name for name in names if name.endswith(".dist-info/entry_points.txt"))
         entry_points = ConfigParser(interpolation=None)
         entry_points.optionxform = str
@@ -1575,6 +1633,7 @@ def test_installed_configure_copies_guidance_unchanged_and_refuses_an_overwrite(
         config = tomllib.loads((project / ".codex/config.toml").read_text(encoding="utf-8"))
         hooks = config.get("hooks", {})
         assert config["mcp_servers"]["alphalattice"]["tool_timeout_sec"] == 540
+        assert config["mcp_optional_startup_grace_ms"] == CODEX_START_WAIT_MS
         if off_path is False:
             assert config["mcp_servers"]["other"] == {"command": "other-mcp"}
     else:
@@ -1592,10 +1651,16 @@ def test_installed_configure_copies_guidance_unchanged_and_refuses_an_overwrite(
     native_setup.sys.argv[-1] = "claude-code" if host == "codex" else "codex"
     assert native_setup.main() == 0
     capsys.readouterr()
+    declaration = project / (".codex/config.toml" if host == "codex" else ".claude/settings.json")
+    if host == "codex" and off_path is False:  # a wait the person set stands
+        ours = declaration.read_bytes()
+        theirs = ours.replace(b"grace_ms = %d" % CODEX_START_WAIT_MS, b"grace_ms = 5000")
+        declaration.write_bytes(theirs)
     native_setup.sys.argv[-1] = host
     assert native_setup.main() == 0
     capsys.readouterr()
-    declaration = project / (".codex/config.toml" if host == "codex" else ".claude/settings.json")
+    if host == "codex" and off_path is False:
+        assert ours != theirs == declaration.read_bytes()
     foreign = {"matcher": "Explore", "hooks": [{"type": "command", "command": "foreign-hook"}]}
     if host == "claude-code":
         declaration.write_text(
@@ -1625,7 +1690,10 @@ def test_installed_configure_copies_guidance_unchanged_and_refuses_an_overwrite(
             assert native_setup.main() == 0, capsys.readouterr().out
             capsys.readouterr()
             configured = declaration.read_bytes()
-            assert configured.startswith(existing)
+            # The wait holds a turn for every server, so it comes only with ours, above the tables.
+            ours = b"[mcp_servers.alphalattice]" in existing
+            wait = b"mcp_optional_startup_grace_ms = %d\n" % CODEX_START_WAIT_MS if ours else b""
+            assert configured.startswith(wait + existing)
             assert (
                 tomllib.loads(configured.decode())["mcp_servers"]
                 == tomllib.loads(existing.decode())["mcp_servers"]
@@ -1784,11 +1852,11 @@ def test_the_bash_smoke_starts_the_git_bash_that_path_names(
             return SimpleNamespace(returncode=0, stdout="workspace serve")
         if "show" in command and not any("serve" in called for called, _ in calls):
             refusal = {  # the fresh workspace's read, before the Host serves
-                "failure_code": "local_client.service_not_running",
+                "failure_code": "local_client.workspace_absent",
                 "detail": "d",
                 "next_action": "n",
             }
-            return SimpleNamespace(returncode=4, stdout=json.dumps(refusal))
+            return SimpleNamespace(returncode=2, stdout=json.dumps(refusal))
         return SimpleNamespace(returncode=0, stdout='{"outcome":"OK"}')
 
     response = SimpleNamespace(status=200, read=lambda: b'{"session":"fixture"}')
@@ -1983,11 +2051,12 @@ version = "1.30.0"
 
     def installed(command, cwd, **kwargs):
         calls.append(command)
-        assert cwd == folder
         if command[0] == "uv":
             assert command[:5] == ["uv", "tool", "install", "--no-config", "--default-index"]
             assert command[5] == "https://pypi.org/simple" and wheel.as_uri() in command
-            assert kwargs["env"]["UV_TOOL_DIR"] == str(folder / "tools")
+            assert cwd == folder
+            assert kwargs["env"]["UV_TOOL_DIR"] == str(folder / "u")
+            assert kwargs["env"]["UV_TOOL_BIN_DIR"] == str(folder / "bin")
             assert command[-6:] == [
                 "--with-requirements",
                 (assets / "alphalattice-runtime-requirements.txt").as_uri(),
@@ -1997,7 +2066,8 @@ version = "1.30.0"
                 (assets / "alphalattice-runtime-overrides.txt").as_uri(),
             ]
             return None
-        assert command[0] == str(folder / "tools/alphalattice/Scripts/python.exe")
+        assert cwd == folder
+        assert command[0] == str(folder / "u/alphalattice/Scripts/python.exe")
         return SimpleNamespace(
             stdout=json.dumps(
                 [
@@ -2056,9 +2126,18 @@ def test_ci_release_build_records_one_wheel(
         wheel.touch()
     calls = []
 
-    def build(command, cwd):
-        assert command == ["uv", "build", "--no-sources", "--wheel", "--out-dir", str(output)]
+    def build(command, cwd, *, env):
+        assert command == [
+            "uv",
+            "build",
+            "--offline",
+            "--no-sources",
+            "--wheel",
+            "--out-dir",
+            str(output),
+        ]
         assert cwd == wheel_build.ROOT
+        assert env[wheel_build.RELEASE_DESCRIPTION] == "1"
         calls.append("build")
         for number in range(built):
             (wheel if number == 0 else output / f"other-{number}.whl").touch()

@@ -214,11 +214,23 @@ def _gone(processes: Any, pid: int, began: int | None) -> bool:
     return began is not None and now is not None and now != began
 
 
-def _tree(snapshot: dict[int, int], root: int) -> tuple[dict[int, int | None], dict[int, int]]:
+def _older(processes: Any, pid: int, parent: int) -> bool:
+    """Whether `pid` started before `parent` by the starts psutil reads, which on Windows name a
+    process this one may not open; False when either start cannot be read there too."""
+    try:
+        return bool(processes.Process(pid).create_time() < processes.Process(parent).create_time())
+    except processes.Error:
+        return False
+
+
+def _tree(
+    processes: Any, snapshot: dict[int, int], root: int
+) -> tuple[dict[int, int | None], dict[int, int]]:
     """`root` and its descendants in one parent snapshot: each member's start (`process_start`, None
-    when it cannot be read) and parent. A listed child that started before its parent holds a
-    reused pid and is left out, with its own descendants; one whose start or whose parent's start
-    cannot be read stays in its branch. Each pid is visited once."""
+    when it cannot be read) and parent. A listed child that started before its parent names a
+    reused pid and is left out, with its own descendants: by `process_start`, or by psutil's
+    starts (`_older`) where it cannot read one of the two. A child whose start neither reads stays
+    in its branch. Each pid is visited once."""
     children: dict[int, list[int]] = {}
     for pid, parent in snapshot.items():
         if pid != parent:
@@ -230,8 +242,14 @@ def _tree(snapshot: dict[int, int], root: int) -> tuple[dict[int, int | None], d
         parent = waiting.pop()
         for pid in children.get(parent, ()):
             began, before = process_start(pid), started[parent]
-            if pid in started or (began is not None and before is not None and began < before):
-                continue  # visited, or a reused pid
+            if pid in started:
+                continue
+            if (
+                _older(processes, pid, parent)
+                if began is None or before is None
+                else began < before
+            ):
+                continue  # its parent's pid was reused
             started[pid], parents[pid] = began, parent
             waiting.append(pid)
     return started, parents
@@ -276,7 +294,7 @@ def tree_reading(processes: Any) -> dict[str, Any]:
     # One snapshot of every parent, the one psutil's children() takes: Windows' ppid() takes a
     # fresh snapshot per call, about 18 ms each.
     snapshot = processes._ppid_map()
-    started, parents = _tree(snapshot, root)
+    started, parents = _tree(processes, snapshot, root)
     with _KINDS_LOCK:
         for ended in [pid for pid in _KINDS if pid not in snapshot]:
             del _KINDS[ended]

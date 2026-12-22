@@ -41,7 +41,9 @@ from alphalattice.control.product_host.composition.first_use_road import (
     first_use_command,
     first_use_update_road,
     record_first_use,
+    record_open_first_use,
     undated,
+    unfinished_road,
 )
 from alphalattice.control.product_host.composition.goal_check import (
     READING_GOAL_REFERENCE,
@@ -117,6 +119,8 @@ from alphalattice.interface.local_application.questions import (
     PersonConfirmation,
     analyst_question_scope,
     person_question,
+    question_codes_for,
+    relayed_question,
 )
 from alphalattice.kernel.door import AnsweredQuestion, question_key
 from alphalattice.kernel.execution import EVENTS, EventDeadline
@@ -445,6 +449,32 @@ def superseded_in_goal(tasks: list[GoalTaskFact], work: dict[UUID, str]) -> list
     return marked
 
 
+class RelayRefusal(ValueError):
+    """A person's relay refusal with wording or recovery from the Goal owner."""
+
+    def __init__(
+        self,
+        code: str = "person_confirmation.question_not_issued",
+        *,
+        recovery: dict[str, Any] | None = None,
+    ) -> None:
+        """Keep the original refusal code with its optional recovery fields."""
+        super().__init__(code)
+        self.recovery = recovery or {}
+
+
+def _relay_session_required(*, missing_goal: bool = False) -> RelayRefusal:
+    """Keep the session refusal code and identify the missing prerequisite."""
+    message = (
+        "person_confirmation.relay_goal_missing"
+        if missing_goal
+        else "person_confirmation.relay_session_missing"
+    )
+    return RelayRefusal(
+        "person_confirmation.session_required", recovery={"detail": worded(message)}
+    )
+
+
 class AnalystOfferChanged(ValueError):
     """A relayed Analyst answer that does not fit the pending question. Where that question is
     known, `relay` is its own relay request, so the refusal names the exact command to send."""
@@ -598,6 +628,7 @@ class GoalApplication:
         provenance: RequestProvenance | Goal | None,
         *,
         request: PortfolioResearchOperationRequest | None = None,
+        issued_key: str | None = None,
     ) -> Goal | None:
         """Read the attributed Goal, or the completed first use for its Daily question.
 
@@ -628,15 +659,16 @@ class GoalApplication:
         if session is None:
             return None
         if daily and confirmation is not None:
-            completed = self._completed_daily_goal(confirmation.question_id, session.session_id)
+            completed = self._completed_daily_goal(
+                confirmation.question_id, session.session_id, issued_key=issued_key
+            )
             if completed is not None:
                 return completed
         return self.store.bound(session)
 
     def first_use(self) -> Goal | None:
         """The workspace's one first-use goal, if opened; its sentence and date reuse it."""
-        heads = (self.store.head(goal_id) for goal_id in self.store.goal_ids())
-        return next((h for h in heads if h and h.declaration.kind == "FIRST_USE"), None)
+        return self.store.first_use()
 
     def network_delegation(
         self, subject: Goal | RequestProvenance | None, caller: str
@@ -1112,6 +1144,70 @@ class GoalApplication:
                 opened = entry.get("network_enabled") is True
         return opened
 
+    def identify_relay(
+        self,
+        request: PortfolioResearchOperationRequest,
+        caller: str,
+        provenance: RequestProvenance | None,
+        asks: Callable[[str, str], bool],
+    ) -> tuple[PortfolioResearchOperationRequest, str | None]:
+        """Fill an omitted code from the question issued to the calling session."""
+        confirmation = request.person_confirmation
+        if (
+            caller == "HUMAN"
+            or confirmation is None
+            or confirmation.question_id is None
+            or confirmation.question_code is not None
+        ):
+            return request, None
+        session = self._session(provenance)
+        if session is None:
+            raise _relay_session_required()
+        issued = self.store.decisions.issued_question(confirmation.question_id)
+        if issued is not None:
+            key, question = issued
+            try:
+                kind, code, _, asked_session, *_ = json.loads(key)
+            except (TypeError, ValueError):
+                kind, code, asked_session = None, None, None
+            if kind == "question" and isinstance(code, str) and asked_session == session.session_id:
+                typed = confirmation.shown or confirmation.question
+                words, _ = relayed_question(request.operation, code, typed or question["words"])
+                named = confirmation.model_copy(
+                    update={"question_code": code, "question": words, "shown": typed}
+                )
+                return replace(request, person_confirmation=named), key
+
+        codes = question_codes_for(request.operation)
+        failure = (
+            AnalystOfferChanged.code
+            if request.operation == "ANALYST_READS_SET"
+            else "person_confirmation.question_not_issued"
+        )
+        if not codes:
+            raise RelayRefusal(failure)
+        attributed = request
+        if request.operation == "COMMITTEE_DAILY_SET":
+            attributed = replace(
+                request,
+                person_confirmation=confirmation.model_copy(update={"question_code": codes[0]}),
+            )
+        goal = self.attributed_goal(provenance, request=attributed, issued_key="")
+        if request.operation != "COMMITTEE_DAILY_SET":
+            bound = self.store.bound(session)
+            if goal is None or bound is None or bound.goal_id != goal.goal_id:
+                raise _relay_session_required(missing_goal=True)
+        scope = str(goal.goal_id) if goal is not None else ""
+        document = {field.name: getattr(request, field.name) for field in fields(request)}
+        recovery = self._question_id_refusal(
+            document,
+            confirmation,
+            tuple(question_key(code, scope, session.session_id) for code in codes),
+            failure,
+            asks,
+        )
+        raise recovery if recovery is not None else RelayRefusal(failure)
+
     def relayed(
         self,
         request: PortfolioResearchOperationRequest,
@@ -1132,7 +1228,7 @@ class GoalApplication:
             return None
         session = self._session(provenance)
         if session is None:
-            raise ValueError("person_confirmation.session_required")
+            raise _relay_session_required()
         workspace_daily = (
             request.operation == "COMMITTEE_DAILY_SET"
             and confirmation.question_code == CODED_ONLY["COMMITTEE_DAILY_SET"]
@@ -1143,10 +1239,9 @@ class GoalApplication:
         if not workspace_daily:
             held = self.store.bound(session)
             if goal is None or held is None or held.goal_id != goal.goal_id:
-                raise ValueError("person_confirmation.session_required")
-        decision = relayed_decision(
-            {field.name: getattr(request, field.name) for field in fields(request)}, confirmation
-        )
+                raise _relay_session_required(missing_goal=True)
+        document = {field.name: getattr(request, field.name) for field in fields(request)}
+        decision = relayed_decision(document, confirmation)
         road_binding: dict[str, object] = {}
         issued: Mapping[str, Any] | None = None
         if confirmation.question_code == ANALYST_READS_QUESTION:
@@ -1201,7 +1296,14 @@ class GoalApplication:
                     question_id, "ANALYST_READS", settled=False
                 )
                 if selected is None:
-                    raise AnalystOfferChanged()
+                    recovery = self._question_id_refusal(
+                        document,
+                        confirmation,
+                        (question_key(*parts),),
+                        AnalystOfferChanged.code,
+                        asks,
+                    )
+                    raise recovery if recovery is not None else AnalystOfferChanged()
                 queued_key, question = selected
                 road = question.get("road_id")
                 scope = analyst_question_scope(question)
@@ -1253,7 +1355,7 @@ class GoalApplication:
             words = str(issued["words"])
         record: dict[str, object] = {
             "question": words,
-            **({"shown": shown} if shown else {}),
+            **({"shown": shown} if shown and shown != words else {}),
             "words": confirmation.words,
             "decision_hash": decision,
             "repeat_of": confirmation.nonce,
@@ -1262,10 +1364,104 @@ class GoalApplication:
             "agent_session": session.session_id,
             "nonce": token_hex(16),
         }
-        used = self.store.reserve_relay(key, record, operation=request.operation, question=claim)
+        try:
+            used = self.store.reserve_relay(
+                key, record, operation=request.operation, question=claim
+            )
+        except ValueError as error:
+            if claim is not None and str(error) == "person_confirmation.question_not_issued":
+                scope = str(goal.goal_id) if goal is not None else ""
+                recovery = self._question_id_refusal(
+                    document,
+                    confirmation,
+                    (question_key(str(confirmation.question_code), scope, session.session_id),),
+                    str(error),
+                )
+                if recovery is not None:
+                    raise recovery from error
+            raise
         if used is not None:
             raise ValueError(f"person_confirmation.already_used:{used['nonce']}")
         return {**record, "key": key, **road_binding}
+
+    def _question_id_refusal(
+        self,
+        document: Mapping[str, Any],
+        confirmation: PersonConfirmation,
+        keys: tuple[str, ...],
+        code: str,
+        asks: Callable[[str, str], bool] | None = None,
+    ) -> RelayRefusal | None:
+        """Offer the same relay only when its displayed words identify one open question."""
+        assert confirmation.question_id is not None
+        analyst_key = next(
+            (key for key in keys if json.loads(key)[1] == ANALYST_READS_QUESTION), None
+        )
+        pending = self.store.decisions.open_questions_for_unknown_id(
+            confirmation.question_id, keys, document["operation"], scoped_key=analyst_key
+        )
+        if pending is None:
+            return None
+        if analyst_key is not None:
+            pending = [
+                (qid, question)
+                for qid, question in pending
+                if (road := question.get("road_id")) is None
+                or (asks is not None and asks(str(road), qid))
+            ]
+        if not pending:
+            return RelayRefusal(
+                code,
+                recovery={"detail": worded("person_confirmation.no_open_questions")},
+            )
+
+        request = validate_request_document(
+            {name: value for name, value in document.items() if value is not None}
+        ).model_dump(mode="json", exclude_none=True)
+        asked = confirmation.shown
+        if confirmation.question_code in (None, ANALYST_READS_QUESTION):
+            asked = asked or confirmation.question
+        matching = [
+            qid
+            for qid, question in pending
+            if asked is not None and asked in (question["words"], question["words_zh"])
+        ]
+        if len(matching) == 1:
+            (qid,) = matching
+            retry = {**request["person_confirmation"], "question_id": qid}
+            wording = worded("person_confirmation.retry_question_id")
+            assert wording is not None
+            return RelayRefusal(
+                code,
+                recovery={
+                    "detail": wording.format(question_id=qid),
+                    "next_requests": {"relay": {**request, "person_confirmation": retry}},
+                },
+            )
+
+        relays: dict[str, Any] = {}
+        for qid, question in pending:
+            if question["code"] == ANALYST_READS_QUESTION:
+                relay = AnalystOfferChanged(question, qid).relay
+                if relay is not None:
+                    relays[qid] = {**request, **relay}
+            else:
+                relays[qid] = {
+                    **request,
+                    "person_confirmation": {
+                        "question": question["words"],
+                        "question_code": question["code"],
+                        "question_id": qid,
+                        "words": None,
+                    },
+                }
+        return RelayRefusal(
+            code,
+            recovery={
+                "detail": worded("person_confirmation.choose_open_question"),
+                "next_requests": relays,
+            },
+        )
 
     def ask_daily(self, question: Mapping[str, object], session: str) -> str:
         """Offer the unanswered first-use question or issue the workspace's next Daily question."""
@@ -1283,7 +1479,9 @@ class GoalApplication:
         )
         return str(asked.id)
 
-    def _completed_daily_goal(self, question_id: str | None, session: str) -> Goal | None:
+    def _completed_daily_goal(
+        self, question_id: str | None, session: str, *, issued_key: str | None = None
+    ) -> Goal | None:
         """The Goal that issued this session's Daily committee question,
         once that first use has completed: the person's answer, given after its report, sets
         the workspace's own setting, never the closed goal, once. No other question outlives
@@ -1291,9 +1489,11 @@ class GoalApplication:
         workspace's is not this relay's."""
         if question_id is None:
             return None
-        issued = self.store.decisions.issued_key(question_id)
+        if issued_key is None:
+            issued = self.store.decisions.issued_question(question_id)
+            issued_key = issued[0] if issued is not None else None
         try:
-            kind, asked_code, goal_id, asked_session = json.loads(issued or "[]")
+            kind, asked_code, goal_id, asked_session = json.loads(issued_key or "[]")
             head = self.store.head(UUID(goal_id))
         except (TypeError, ValueError):  # unissued, or issued outside a goal or on a road
             return None
@@ -1564,7 +1764,9 @@ class GoalApplication:
         """The Host's facts; a waiter reads every message, never only the shown tail. Each
         Task's record version, and one for a successor that continued its stop, goes to
         ``versions`` from the same read its row shows."""
-        entries = joined_members(self.store.attributed(goal.goal_id))
+        first_use = goal.declaration.kind == "FIRST_USE"
+        recorded = self.store.first_use_attributed if first_use else self.store.attributed
+        entries = joined_members(recorded(goal.goal_id))
         requests = [e for e in entries if "operation" in e]
         messages = conversation_entries(entries)
         assignments = assignment_records(entries, head or goal)
@@ -1792,22 +1994,34 @@ class GoalApplication:
         # opening one declaration both find no index otherwise, and publish two goals.
         with self.store.lock:
             self.store.declare_opened(_opened_id)
+            first = self.first_use() if declaration.kind == "FIRST_USE" else None
+            named = request.goal_id is not None  # an existing goal's id is that goal, not another
+            ended = None
+            if first and not named and self._resumes_ended(first, declaration, session):
+                # Indexed by what it resumes: a retry, or another session, finds the one successor.
+                ended, opener = first, f"resumes:{first.goal_id}"
             key = declaration_hash(declaration, opener)
             goal_id = request.goal_id or self.store.declared(key) or UUID(uuid7())
             prior = self.store.head(goal_id)
-            if prior is None and declaration.kind == "FIRST_USE":
-                prior = self.first_use()
-                if prior and prior.declaration != declaration:
-                    raise ValueError("goal.first_use_already_opened")
+            if first is not None and ended is None and not named:
+                prior = first
+                if prior.declaration != declaration:
+                    code = "goal.first_use_already_opened"
+                    if prior.state != "OPEN":
+                        raise ValueError(code)
+                    road = unfinished_road(self.workspace, prior, declaration, code=code)
+                    show = {"operation": "GOAL_SHOW", "goal_id": str(prior.goal_id)}
+                    return {**road, "next_requests": {"goal": show}}
             if prior is not None:
                 if prior.revision == 1 and prior.declaration == declaration:
+                    self._first_use_opened(request, caller, declaration, prior.goal_id, ended)
                     answer = {"status": "REUSED_EXACT", **self._identity_of(prior)}
                     bound = {**answer, **self._bind(prior, session)}
                     return self._opening_questions(bound, request.goal_declaration)
                 raise ValueError("goal.already_open_revise_it")
             if (dated := undated(self.workspace, declaration, self.clock())) is not None:
                 return dict(dated)
-            if declaration.kind == "FIRST_USE" and self.preparation_completed():
+            if first is None and declaration.kind == "FIRST_USE" and self.preparation_completed():
                 raise ValueError("goal.first_use_after_preparation")
             if (
                 declaration.parent_goal_id is not None
@@ -1816,6 +2030,7 @@ class GoalApplication:
                 raise ValueError("goal.parent_absent")
             goal_id = self.store.declare(key, opener, goal_id)  # first: a crash's retry opens it
             answer = self._save(request, caller, None, declaration=declaration, goal_id=goal_id)
+            self._first_use_opened(request, caller, declaration, goal_id, ended)
         saved = self.store.load(str(answer["goal_hash"]))
         bound = self._bind(saved, session)
         result = {
@@ -1835,6 +2050,40 @@ class GoalApplication:
             ),
         }
         return self._opening_questions(result, request.goal_declaration)
+
+    def _resumes_ended(
+        self, first: Goal, declaration: GoalDeclaration, session: GoalSession | None
+    ) -> bool:
+        """Whether a new session's sentence resumes, under a new goal, a first use for the same
+        date whose delegation ended. A session that worked under it never renews it for itself."""
+        if (
+            session is None
+            or first.state != "OPEN"
+            or self.first_use_open(first)
+            or first.declaration.target_date != declaration.target_date
+        ):
+            return False
+        bound = self.store.bound(session)
+        worked = sessions_of(self.store.attributed(first.goal_id))
+        named = {"vendor": session.vendor, "session_id": session.session_id}
+        return named not in worked and (bound is None or bound.goal_id != first.goal_id)
+
+    def _first_use_opened(
+        self,
+        request: PortfolioResearchOperationRequest,
+        caller: str,
+        declaration: GoalDeclaration,
+        goal_id: UUID,
+        ended: Goal | None,
+    ) -> None:
+        """Close the goal this one resumes, once it is saved and its record names that goal, and
+        record the project's workspace."""
+        if ended is not None:
+            self.store.resume(goal_id, ended.goal_id)
+            reason = "Its delegation ended; a new session resumed it under a new goal."
+            self._save(request, caller, ended, state="ABANDONED", reason=reason)
+        if declaration.kind == "FIRST_USE":
+            record_open_first_use(self.workspace)
 
     def _opening_questions(
         self, answer: dict[str, Any], declaration: Mapping[str, Any] | None

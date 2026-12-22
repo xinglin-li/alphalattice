@@ -272,14 +272,12 @@ def test_the_tools_are_the_registrys_journey_each_named_by_its_command(
     )
 
     # regression (Codex Daily, 12-20): a later session's start with no workspace named serves
-    # the one the project recorded when its first use completed, in a release folder too.
+    # the one the project recorded when its first use opened, in a release folder too.
     release = tmp_path / "release"
     first = release / "workspaces" / "first-use"
-    unrecorded = mcp_stdio.serve_target({}, cwd=release)
-    assert isinstance(unrecorded, dict)
-    assert unrecorded["failure_code"] == "local_client.research_workspace_unrecorded"
-    assert unrecorded["next_action"] == "NAME_A_WORKSPACE_INSIDE_THE_OPENED_FOLDER"
-    record_research_workspace(release, first)  # as its first use's goal completes
+    # With none recorded its launch looks for the project's own first use, or refuses.
+    assert mcp_stdio.serve_target({}, cwd=release) == (release.resolve(), None)
+    record_research_workspace(release, first)  # as its first use's goal opens
     recorded = mcp_stdio.serve_target({}, cwd=release)
     assert recorded == (first.resolve(), release.resolve() / "alphalattice-data")
     record_research_workspace(release, tmp_path / "elsewhere")  # outside: never recorded

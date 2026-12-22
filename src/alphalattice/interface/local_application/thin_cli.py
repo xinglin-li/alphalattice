@@ -128,6 +128,8 @@ HOST_IN_AGENT_SANDBOX: Final = "local_web.host_start_in_agent_sandbox"
 """A Windows Codex session's own Host start, refused before launch: the MCP server starts it."""
 HOST_START_REPLY_VARIABLE: Final = "ALPHALATTICE_HOST_START_REPLY"
 HOST_START_REPLY_PREFIX: Final = b"alphalattice-host-start: "
+FIRST_USE_NOTICE: Final = "first_use"
+"""The one field of the line a serve prints first where the project's first use is unfinished."""
 HOST_HELD_VARIABLE: Final = "ALPHALATTICE_HOST_HELD"
 """Set by a start that holds its Host: the alphalattice MCP server's. A Windows Host it starts
 stays in that server's Job (`spawn.detached`). It chooses only how the Host is spawned: whether a
@@ -1394,6 +1396,17 @@ def _refused_before_dispatch(status: int, response: dict[str, object]) -> bool:
     )
 
 
+def workspace_absent(workspace: Path) -> bool:
+    """Only a missing path is absent. Existing or inaccessible paths keep their owner's checks."""
+    try:
+        workspace.stat()
+    except (FileNotFoundError, NotADirectoryError):
+        return True
+    except OSError:
+        return False
+    return False
+
+
 def invoke(argv: list[str], *, bind_data_root: Callable[[Path], None] | None = None) -> int | None:
     """Print the Host's bytes and return its exit code, or select the full CLI. A uv-launched
     command is sent too: the Host names its command from the settings it carries
@@ -1403,6 +1416,12 @@ def invoke(argv: list[str], *, bind_data_root: Callable[[Path], None] | None = N
         selected = select(argv, cwd)
         if selected is None or (selected.workspace is None and not _agent()):
             return None  # only an agent session's binding names a workspace left out
+        if (
+            selected.starts
+            and (workspace := selected.workspace) is not None
+            and workspace_absent(workspace)
+        ):
+            return None  # the full CLI names the missing folder and offers the same request
         if bind_data_root is not None:
             if selected.workspace is None:
                 return None  # the full CLI resolves and validates an agent's workspace binding

@@ -480,7 +480,7 @@
   "next_action": "READ_WITHOUT_THE_FILTERS"
  },
  "catalog.replace_blocked": {
-  "detail": "A file this work writes stayed open in another program (a virus scanner, a backup or a sync client) through every retry, so it was not replaced, and what was written before it stands; once that program lets the workspace's files go, continue the same work from its readback, which offers its resume (for a stopped preparation, the preparation command's confirm action with the readback file in --from).",
+  "detail": "Another program (a virus scanner, a backup or a sync client) kept a file this work writes open through every retry, so that file was not replaced; what was written before it stands. Once that program lets the workspace's files go, continue the same work from its readback, which offers its resume (for a stopped preparation, the preparation command's confirm action with the readback file in --from). If a finished file is still held back, run `alphalattice host stop`, then the same command.",
   "next_action": "RESUME_ONCE_THE_FILE_IS_RELEASED"
  },
  "chief_risk_officer.answer_problems": {
@@ -1265,9 +1265,14 @@
   "detail": "The workspace named is not a folder inside {project}, the folder the agent opened, so this server starts no Host for it. Name a workspace inside that folder, such as workspaces/my-research.",
   "next_action": "NAME_A_WORKSPACE_INSIDE_THE_OPENED_FOLDER"
  },
+ "local_client.first_use_unfinished": {
+  "message_id": "local_client.first_use_unfinished.detail",
+  "detail": "This project's first use, for {date}, is unfinished in {workspace}; nothing new was opened. Run `next_commands` in order: the first resumes it there and shows each question still unanswered. Once it completes, a later date asked for there is its daily update; that date's command is listed second when the date is known. For separate new research instead, ask the person in one line and, on their yes, run the same command again with --new-research.",
+  "next_action": "RESUME_THE_FIRST_USE"
+ },
  "local_client.research_workspace_unrecorded": {
   "message_id": "local_client.research_workspace_unrecorded.detail",
-  "detail": "No first use has completed in {project}, the folder the agent opened, so no research workspace is recorded for this server to start. Name the workspace to start inside that folder, such as workspaces/my-research.",
+  "detail": "No first use is recorded in {project}, the folder the agent opened, so no research workspace is recorded for this server to start. Name the workspace to start inside that folder, such as workspaces/my-research.",
   "next_action": "NAME_A_WORKSPACE_INSIDE_THE_OPENED_FOLDER"
  },
  "local_client.research_workspace_record_unreadable": {
@@ -1681,6 +1686,11 @@
  "alpha_modeling.lightgbm_thread_canary_mismatch": {
   "detail": "LightGBM on this machine grew other trees at the CPU budget's thread count than the sealed canary, so the study did not fit. Set the workspace's CPU budget to 1 (`alphalattice cpu-budget set --cores 1`) and run it again: on one thread it fits as the method was sealed.",
   "next_action": "SET_CPU_BUDGET_TO_ONE_AND_RUN_STUDY_AGAIN"
+ },
+ "alpha_modeling.model_text_invalid": {
+  "message_id": "alpha_modeling.model_text_invalid",
+  "detail": "alpha_modeling.model_text_invalid",
+  "next_action": "RESTORE_OR_REFIT_MODEL"
  },
  "alternative_evidence.delivery_budget_below_minimum_unit": {
   "detail": "One complete item does not fit the delivery budget, so it was not cut or delivered under its old identity. Declare a larger `delivery_budget_bytes` within the allowed range and request the packet again.",

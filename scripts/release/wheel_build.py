@@ -6,6 +6,7 @@ scripts/release/wheel_build_command.py."""
 from __future__ import annotations
 
 import argparse
+import os
 import re
 import subprocess
 import tomllib
@@ -19,6 +20,7 @@ ROOT = Path(__file__).resolve().parents[2]
 
 MANIFEST = ROOT / runtime_resources.RUNTIME_MANIFEST
 LOCK_FILES = ("uv.lock", "config/requirements-retrieval.lock")
+RELEASE_DESCRIPTION = "ALPHALATTICE_WHEEL_RELEASE_DESCRIPTION"
 
 
 def runtime_requirements(root: Path = ROOT) -> str:
@@ -94,7 +96,11 @@ def build_release(output: Path) -> Path:
     output.mkdir(parents=True, exist_ok=True)
     if any(path.suffix == ".whl" for path in output.iterdir()):
         raise ValueError(f"install_smoke.wheel_already_built: {output}")
-    install_smoke.run(["uv", "build", "--no-sources", "--wheel", "--out-dir", str(output)], ROOT)
+    install_smoke.run(
+        ["uv", "build", "--offline", "--no-sources", "--wheel", "--out-dir", str(output)],
+        ROOT,
+        env=os.environ | {RELEASE_DESCRIPTION: "1"},
+    )
     wheels = [path for path in output.iterdir() if path.suffix == ".whl"]
     if len(wheels) != 1:
         raise ValueError(

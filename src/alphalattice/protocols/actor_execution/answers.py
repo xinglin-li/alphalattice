@@ -131,6 +131,15 @@ class AgentAnswerRecord(BaseModel):  # type: ignore[misc]
     accepted_at: datetime | None = None
     """The generic specialist's accepted contribution, retained in this existing record."""
 
+    risk_lines: dict[str, str] = Field(default_factory=dict, exclude_if=lambda value: not value)
+    """The reviewer's short lines for the person as written, by the issue each risk became; absent
+    when it wrote none and on a record written before."""
+    risk_lines_of: str | None = Field(
+        default=None, pattern=BLAKE3_PATTERN, exclude_if=lambda value: value is None
+    )
+    """The review receipt the short lines belong to, by its hash. Not named a hash: a stored
+    record's last `_hash` field is its own identity."""
+
     @model_validator(mode="after")  # type: ignore[untyped-decorator]
     def validate_record(self) -> Self:
         """Require the record hash to match its bundle and answer number."""
@@ -165,10 +174,28 @@ def answer_slot(bundle_key: str, number: int) -> str:
     return str(canonical_hash({"bundle": bundle_key, "answer": number}))
 
 
+def take_risk_lines(answer: Any) -> tuple[Any, dict[int, str]]:
+    """What the Host judges of an answer, without its risks' optional `line`, and each line
+    written, by its risk's number."""
+    risks = answer.get("risks") if isinstance(answer, dict) else None
+    if not isinstance(risks, list) or not any(isinstance(r, dict) and "line" in r for r in risks):
+        return answer, {}
+    lines, judged = {}, []
+    for number, risk in enumerate(risks, start=1):
+        if isinstance(risk, dict):
+            if isinstance(line := risk.get("line"), str) and line.strip():
+                lines[number] = line
+            risk = {key: value for key, value in risk.items() if key != "line"}
+        judged.append(risk)
+    return {**answer, "risks": judged}, lines
+
+
 def answer_digest(raw: object) -> str:
-    """Hash an answer as written, whatever its shape."""
+    """Hash what the Host judges of an answer as written, whatever its shape: the same answer
+    sent again with another optional line is the same answer."""
     if isinstance(raw, BaseModel):
         raw = raw.model_dump(mode="json")
+    raw, _lines = take_risk_lines(raw)
     try:
         return str(canonical_hash(raw))
     except (TypeError, ValueError):

@@ -7,7 +7,7 @@ from contextlib import suppress
 from datetime import datetime
 from typing import Any, Protocol
 
-from alphalattice.capabilities.domain_contracts.identity import canonical_hash
+from alphalattice.protocols.actor_execution.answers import answer_digest
 
 
 class AnswerThread(Protocol):
@@ -27,7 +27,7 @@ def answer_replay(
     Queue-full and busy refusals file no outcome, so the same request is evaluated again.
     """
     role, _reference, answer = member
-    digest = str(canonical_hash(answer))
+    digest = answer_digest(answer)
     said = {message["id"]: message for message in floor.messages}
     for verdict in floor.messages:
         if verdict.get("kind") not in {"CORRECTION", "ACCEPTANCE"}:
@@ -49,7 +49,7 @@ def answer_replay(
 def legacy_acceptance(floor: AnswerThread, member: tuple[str, str, Any]) -> tuple[str, str] | None:
     """Find an old accepted receipt by its exact answer and Task; never invent its lifecycle."""
     role, _reference, answer = member
-    digest = str(canonical_hash(answer))
+    digest = answer_digest(answer)
     said = {message["id"]: message for message in floor.messages}
     for verdict in floor.messages:
         original = said.get(verdict.get("reply_to"))
@@ -77,7 +77,7 @@ def unfinished_answer(floor: AnswerThread, member: tuple[str, str, Any]) -> tupl
     is complete. One left without a verdict marks a filing cut short and stays as history.
     """
     role, _reference, answer = member
-    digest = str(canonical_hash(answer))
+    digest = answer_digest(answer)
     completed = {
         message.get("reply_to")
         for message in floor.messages
@@ -115,7 +115,7 @@ def file_intent(
             kind="ANSWER",
             text="Answer submitted.",
             reply_to=last,
-            answer_digest=str(canonical_hash(answer)),
+            answer_digest=answer_digest(answer),
             intended_reference=reference,
             **own,
         )
@@ -160,7 +160,7 @@ def file_answer(
         else:
             last = floor.messages[-1]["id"] if floor.messages else None  # its issue, or correction
             said = {"role": role, "kind": "ANSWER", "text": "Answer submitted.", "reply_to": last}
-            said["answer_digest"] = str(canonical_hash(answer))
+            said["answer_digest"] = answer_digest(answer)
             said |= own
             asked = append(store, floor, now, **said)
         verdict: dict[str, Any] = {"role": "HOST", "reply_to": asked}

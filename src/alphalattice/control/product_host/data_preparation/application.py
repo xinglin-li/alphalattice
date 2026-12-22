@@ -938,14 +938,23 @@ class WorkspacePreparationApplication:
             and self.replan_refusal(task) is None
         )
 
-    def _resume_progress(self, task: TaskRecord) -> dict[str, Any]:
-        """A stopped preparation's progress, its confirm refused by name where no resume can make
-        progress, by the rule its readback offers the confirm by."""
+    def retry_after(self, task: TaskRecord) -> datetime | None:
+        """Read the provider's retained time for this preparation, if one was recorded."""
+        progress = self._load(task.task_id, "progress", optional=True) or {}
+        retry = progress.get("retry_after_at")
+        return datetime.fromisoformat(retry) if retry else None
 
-        if task.lifecycle is TaskLifecycle.BLOCKED and (refused := self.replan_refusal(task)):
-            raise ValueError(refused)
-        progress: dict[str, Any] = self._load(task.task_id, "progress", optional=True) or {}
-        return progress
+    def deferred_task(self, plan_hash: str) -> TaskRecord | None:
+        """Find the preparation that still holds this exact plan at a provider deferral."""
+        return next(
+            (
+                task
+                for task in self.tasks()
+                if task.lifecycle in {TaskLifecycle.DEFERRED, TaskLifecycle.BLOCKED}
+                and task.input.payload["plan"]["plan_hash"] == plan_hash
+            ),
+            None,
+        )
 
     def _source_plan(
         self,
@@ -1433,9 +1442,12 @@ class WorkspacePreparationApplication:
                         return CommandAdmission(
                             task.task_id, task.lifecycle.value, joined=same.duplicate_active
                         )
-                progress = self._resume_progress(task)
-                retry = progress.get("retry_after_at")
-                if retry and self.clock() < datetime.fromisoformat(retry):
+                if task.lifecycle is TaskLifecycle.BLOCKED and (
+                    refused := self.replan_refusal(task)
+                ):
+                    raise ValueError(refused)
+                retry = self.retry_after(task)
+                if retry is not None and self.clock() < retry:
                     raise ValueError("workspace_preparation.retry_not_due")
                 retry_plan = self._of(task)
                 if retry_plan.existing_inputs is None:

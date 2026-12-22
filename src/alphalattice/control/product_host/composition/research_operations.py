@@ -86,7 +86,10 @@ def execute(
         case "WORKSPACE_PREPARE_READBACK":
             return operations._preparation_readback(request.task_id)
         case "WORKSPACE_PREPARE_PLAN":
-            return operations.goals.prepare(request, caller, operations.preparation.plan)
+            plan = operations.goals.prepare(request, caller, operations.preparation.plan)
+            return (
+                operations._preparation_deferral(plan) if plan.get("status") == "DEFERRED" else plan
+            )
         case "WORKSPACE_PREPARE_CONFIRM":
             return _prepare_confirm(operations, request, caller=caller)
     return None
@@ -219,6 +222,12 @@ def _prepare_confirm(
                 "publication_task_id": str(sent.task_id),
             }
         return {"status": "REUSED_IN_FLIGHT", "task_id": str(sent.task_id)}
+    if sent.refusal_detail == "workspace_preparation.retry_not_due":
+        return operations._run_answer(
+            sent,
+            preparation_plan_hash=request.preparation_plan_hash,
+            preparation_grant_hash=request.data_issue_grant_hash,
+        )
     return {
         **operations._run_answer(sent),
         **explain(sent.refusal_detail or "", **operations._network()),

@@ -61,9 +61,15 @@ from alphalattice.oversight.chief_risk_officer.decision.book_evidence import (
     BookSelector,
     PortfolioEvidenceReviewError,
     PortfolioReviewInputIncomplete,
+    SealedBook,
 )
 from alphalattice.oversight.chief_risk_officer.decision.portfolio_review import (
     PortfolioReviewDossier,
+    PortfolioReviewReceipt,
+)
+from alphalattice.oversight.chief_risk_officer.decision.views import CarriedIssueRead
+from alphalattice.oversight.chief_risk_officer.portfolio_evidence.contracts import (
+    PortfolioIssuerScope,
 )
 from alphalattice.oversight.chief_risk_officer.portfolio_evidence.coverage.selections import (
     recorded_selection,
@@ -225,6 +231,7 @@ class EvidenceCroProjector:
                 recommendation=verified.recommendation,
                 dossier=verified.dossier,
                 receipt=verified.receipt,
+                lines=self.app.risk_lines(verified),
                 percent=format_book_weight,
                 change=format_book_change,
                 book=book_projection(
@@ -251,6 +258,12 @@ class EvidenceCroProjector:
             return replace(
                 projected,
                 review_publication_hash=publication_hash,
+                carried_issues=self._carried_issues(
+                    verified.dossier,
+                    verified.receipt,
+                    book=cast(SealedBook, read_context["book"]),
+                    scope=cast(PortfolioIssuerScope | None, read_context.get("position_scope")),
+                ),
                 published_reading=self.delivery.published_reading(
                     verified,
                     verified=analyses,
@@ -352,6 +365,21 @@ class EvidenceCroProjector:
             entity_id=entity_id,
             topic=topic,
             last_days=last_days,
+        )
+
+    def _carried_issues(
+        self,
+        dossier: PortfolioReviewDossier,
+        receipt: PortfolioReviewReceipt,
+        *,
+        book: SealedBook,
+        scope: PortfolioIssuerScope | None,
+    ) -> tuple[CarriedIssueRead, ...]:
+        closed = {value.open_issue_handle for value in receipt.submission.resolved_issues}
+        return tuple(
+            value
+            for value in self.app.carried_issue_reads(dossier, book=book, scope=scope)
+            if value["open_issue_handle"] not in closed
         )
 
     def _coverage_projection(
@@ -554,6 +582,9 @@ class EvidenceCroProjector:
                     )
                 projection = replace(
                     projection,
+                    carried_issues=self.app.carried_issue_reads(
+                        dossier, book=resolved.book, scope=resolved.scope
+                    ),
                     required_actions=(
                         EvidenceCroRequiredAction(
                             "READ_CRO_DOSSIER",
@@ -658,6 +689,7 @@ class EvidenceCroProjector:
                 recommendation=recorded.recommendation,
                 dossier=recorded.dossier,
                 receipt=recorded.receipt,
+                lines=self.app.risk_lines(recorded),
                 percent=format_book_weight,
                 change=format_book_change,
                 book=book,
@@ -669,6 +701,9 @@ class EvidenceCroProjector:
                 replace(
                     projected,
                     review_publication_hash=recorded.publication.publication_hash,
+                    carried_issues=self._carried_issues(
+                        recorded.dossier, recorded.receipt, book=resolved.book, scope=resolved.scope
+                    ),
                     published_reading=published_reading,
                     eligible_versions=choices,
                     coverage_progress=progress,

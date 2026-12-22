@@ -1,4 +1,4 @@
-"""The release wheel's setuptools build_py command (pyproject [tool.setuptools.cmdclass]).
+"""Setuptools commands for the release wheel's metadata and installed content.
 
 The isolated build has no AlphaLattice installed, so this entry alone puts the checkout and
 its src on sys.path and imports setuptools; every other reader imports wheel_build, which
@@ -7,17 +7,22 @@ changes no interpreter state."""
 from __future__ import annotations
 
 import json
+import os
+import re
 import shutil
 import sys
 from pathlib import Path
+from urllib.parse import urljoin, urlsplit
 
 from setuptools.command.build_py import build_py
+from setuptools.command.egg_info import egg_info
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "src"))
 from scripts.release.wheel_build import (  # noqa: E402
     MANIFEST,
+    RELEASE_DESCRIPTION,
     checked_runtime_lock,
     resource_files,
     runtime_overrides,
@@ -25,6 +30,62 @@ from scripts.release.wheel_build import (  # noqa: E402
 )
 
 from alphalattice.kernel.identity import integrity_blake3_path  # noqa: E402
+
+README_LINK = re.compile(
+    r"(?P<code>(?P<ticks>`+).*?(?P=ticks))"
+    r"|(?P<opening>!\[[^\]\n]*\]\(|\]\()(?P<destination><[^>\n]+>|[^\s)]+)"
+    r"|(?P<html><(?:a|img|source)\s[^>]*>)",
+    re.DOTALL | re.IGNORECASE,
+)
+HTML_URL = re.compile(
+    r"""(?P<attribute>\s(?P<kind>href|src|srcset)\s*=\s*)(?P<quote>['"])(?P<value>.*?)(?P=quote)""",
+    re.IGNORECASE,
+)
+
+
+def _readme_description(readme: str, ref: str) -> str:
+    """Keep README markup and rebase its destinations for readers on a package index."""
+    pages = f"https://github.com/xinglin-li/alphalattice/blob/{ref}/"
+    images = f"https://raw.githubusercontent.com/xinglin-li/alphalattice/{ref}/"
+
+    def absolute(destination: str, base: str) -> str:
+        url = urlsplit(destination)
+        if url.scheme or url.netloc:
+            return destination
+        return urljoin(base, "README.md" + destination if not url.path else destination.lstrip("/"))
+
+    def html_destination(match: re.Match[str]) -> str:
+        attribute, kind, quote, value = match.groups()
+        if kind.lower() == "srcset":
+            value = re.sub(
+                r"(^|,\s*)([^,\s]+)", lambda item: item[1] + absolute(item[2], images), value
+            )
+        else:
+            value = absolute(value, pages if kind.lower() == "href" else images)
+        return f"{attribute}{quote}{value}{quote}"
+
+    def destination(match: re.Match[str]) -> str:
+        if match["code"]:
+            return match[0]
+        if match["html"]:
+            return HTML_URL.sub(html_destination, match[0])
+        opening, value = match["opening"], match["destination"]
+        base = images if opening.startswith("!") else pages
+        if value.startswith("<"):
+            return f"{opening}<{absolute(value[1:-1], base)}>"
+        return opening + absolute(value, base)
+
+    return README_LINK.sub(destination, readme)
+
+
+class EggInfo(egg_info):
+    """Build both prepared and final wheel metadata from the same description."""
+
+    def run(self) -> None:
+        metadata = self.distribution.metadata
+        ref = f"v{metadata.get_version()}" if os.environ.get(RELEASE_DESCRIPTION) == "1" else "main"
+        metadata.long_description = _readme_description(metadata.long_description, ref)
+        super().run()
 
 
 class BuildPy(build_py):

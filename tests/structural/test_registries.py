@@ -14,6 +14,7 @@ from unittest.mock import Mock
 
 import pytest
 
+from alphalattice.interface.local_application.message_catalog import english_message_ids
 from devtools.architecture.registries import main as registry_main
 from devtools.architecture.registries import (
     message_problems,
@@ -939,6 +940,9 @@ def test_message_ids_keep_chinese_when_english_changes_and_refuse_invalid_forms(
     for words in (entry["words"], entry["words"] | {"zh-CN": "等待 {item}"}):
         check({"job.ready": entry, "job.waiting": entry | {"words": words}}, 1)
     check({"job.ready": alias, "job.waiting": alias}, 1, diagnostic="panel|Ready")
+    label = {"words": {"en": "Next", "zh-CN": "下次看"}, "kind": "MESSAGE"}
+    aliases = english_message_ids({"report.next": label, "job.next": label})
+    assert aliases == {"Next": "job.next"}  # a report's label is read by id and rewords nothing
     check({"job.ready": entry | {"legacy_keys": ["job.waiting"]}, "job.waiting": entry}, 1)
     member = json.dumps(entry)
     check(

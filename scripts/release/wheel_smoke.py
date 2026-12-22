@@ -165,10 +165,10 @@ def smoke(
                 check=False,
                 creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
             )
-            response = json.loads(before.stdout)
+            response = json.loads(before.stdout)  # nothing is served yet, so its folder is absent
             assert (
-                before.returncode == 4
-                and response["failure_code"] == "local_client.service_not_running"
+                before.returncode == 2
+                and response["failure_code"] == "local_client.workspace_absent"
             )
             assert response["detail"] and response["next_action"]
             return before.returncode, response["failure_code"]

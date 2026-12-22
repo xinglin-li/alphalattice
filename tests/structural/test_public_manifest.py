@@ -4,14 +4,17 @@ import hashlib
 import io
 import json
 import re
+import shlex
 import subprocess
 import sys
+import tomllib
 from collections import Counter
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import MagicMock, Mock
 
 import pytest
+from packaging.version import Version
 
 from alphalattice.capabilities.domain_contracts import spawn
 from devtools.pipeline import definition
@@ -1383,6 +1386,44 @@ def test_every_test_path_the_public_ci_runs_exists_and_is_public(tmp_path):
         for step in (install, consumer):
             assert step["env"]["npm_config_cache"] == "${{ runner.temp }}/jscpd-npm-cache"
     assert not jobs["checkout"].get("continue-on-error", False)
+
+
+@pytest.mark.proves("pipeline.supply_audit_exception_expires_with_the_lock")
+def test_supply_audit_exception_expires_and_the_model_text_door_stands():
+    """The strict locked audit has exactly one exception for the affected version."""
+    import yaml
+
+    root = Path(__file__).resolve().parents[2]
+    exceptions = {"GHSA-fhjh-xqqj-cjf5": ("lightgbm", Version("4.7.0"))}
+    supply = yaml.safe_load((root / ".github/workflows/supply-chain.yml").read_text("utf-8"))
+    commands = [
+        shlex.split(line, comments=True)
+        for step in supply["jobs"]["vulnerabilities"]["steps"]
+        for line in step.get("run", "").splitlines()
+    ]
+    prefix = ["uv", "run", "--no-sync", "pip-audit"]
+    audits = [command for command in commands if command[: len(prefix)] == prefix]
+    assert len(audits) == 2
+    assert audits[0][: audits[0].index("--requirement") + 2] == [
+        "uv",
+        "run",
+        "--no-sync",
+        "pip-audit",
+        "--disable-pip",
+        "--strict",
+        "--progress-spinner",
+        "off",
+        "--requirement",
+        "$RUNNER_TEMP/requirements.txt",
+    ]
+    options = audits[0][audits[0].index("--requirement") + 2 :]
+    assert options[::2] == ["--ignore-vuln"] * len(exceptions)
+    assert sorted(options[1::2]) == sorted(exceptions)
+    assert all(not option.startswith("--ignore-vuln") for option in audits[1])
+    locked = tomllib.loads((root / "uv.lock").read_text("utf-8"))["package"]
+    for package, last_affected in exceptions.values():
+        versions = [Version(row["version"]) for row in locked if row["name"] == package]
+        assert versions and max(versions) <= last_affected, (package, versions)
 
 
 @pytest.mark.proves("pipeline.public_worker_timeout_diagnostic")

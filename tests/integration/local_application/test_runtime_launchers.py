@@ -1236,6 +1236,8 @@ def _assert_held_root_reply(tmp_path, monkeypatch, capsys, end):
     assert closed == ([True] if same_workspace else [])
     if not same_workspace:
         assert answer["failure_code"] == refused["failure_code"]
+        assert str(serving) in answer["stop_command"]
+        assert answer["stop_command"].endswith("host stop")
 
 
 def _detached_spawns(monkeypatch, escape: str, *, real: bool) -> SimpleNamespace:

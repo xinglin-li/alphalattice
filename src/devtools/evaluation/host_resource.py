@@ -1,11 +1,13 @@
 """Observe the bound workspace Host and its process tree."""
 
 import json
+import os
 import re
 import shutil
 import socket
 import subprocess
 import sys
+from contextlib import suppress
 from pathlib import Path
 from time import monotonic, time
 from types import SimpleNamespace
@@ -859,6 +861,38 @@ def owned_by(process, owned: re.Pattern[str]) -> bool:
     return bool(owned.search(words))
 
 
+def run_from(process, folders: tuple[Path, ...]) -> bool:
+    """Whether a live process's own executable lies in one of the folders, as a whole path: argv[0]
+    as its starter wrote it, which a uv environment's interpreter keeps, or the file the system
+    names, which is then a shared Python. An unreadable command line or executable proves nothing,
+    and no other argument counts."""
+    info = spawn.process_fields(process, ("cmdline", "exe"))
+    if not info["cmdline"] or not info["exe"]:
+        return False
+    own, inside = (
+        [Path(os.path.normcase(os.path.normpath(path))) for path in paths]
+        for paths in ((info["cmdline"][0], info["exe"]), folders)
+    )
+    return any(path.is_relative_to(folder) for path in own for folder in inside)
+
+
+def leg_family(host, birth: float, out: Path, processes) -> dict[int, float]:
+    """A listener the leg's own uv folders in ``out`` run, birth-pinned with the launcher over it
+    and the children under it that they run too, launcher first; empty for any other listener, and
+    for one whose pid is another process by the time it is read."""
+    folders = tuple(at / name for at in {out, out.resolve()} for name in ("uv-cache", "uv-tools"))
+    pinned = {}
+    with suppress(processes.Error):
+        if not run_from(host, folders):
+            return {}
+        for process in filter(None, [host.parent(), host, *host.children(recursive=True)]):
+            with suppress(processes.NoSuchProcess):
+                if process == host or run_from(process, folders):
+                    pinned[process.pid] = process.create_time()
+    known = pinned.get(host.pid) == birth and pinned_alive(host.pid, birth, processes)
+    return pinned if known else {}
+
+
 def ended_unread(out: Path) -> bool:
     """Whether the leg ended on a Host it could not read: a day's recorded owner facts name the
     Host unavailable. A record that exists but cannot be read counts as unread (fail closed)."""
@@ -992,25 +1026,27 @@ def settle(rows, reported, processes, now, errors: list[str]) -> None:
         errors.append(f"listener inventory after the stops: {type(error).__name__}: {error}")
         return
     for row in rows:
-        gone, closed = not _pinned_alive(row, processes), row.get("port") not in listening
+        gone = not pinned_alive(row.get("pid"), row.get("birth"), processes)
+        closed = row.get("port") not in listening
         row.update(process_gone=gone, port_closed=closed, stopped=gone and closed)
         if row["stopped"]:
             row.pop("reason", None)
     for row, process in reported:
-        row["process_gone"] = not _pinned_alive(
-            {"pid": process.pid, "birth": process.create_time()}, processes
-        )
+        row["process_gone"] = not pinned_alive(process.pid, process.create_time(), processes)
         if row["process_gone"]:
             row.setdefault("exit_observed_at", now())
             row.pop("reason", None)
 
 
-def _pinned_alive(row, processes) -> bool:
-    """The row's process runs: its pid lives with that creation time and is not a zombie."""
+def pinned_alive(pid: int | None, birth: float | None, processes) -> bool:
+    """The pinned process runs: its pid lives with that creation time and is not a reaped-out
+    zombie, which runs nothing. No pid was ever read for a row without one."""
+    if pid is None:
+        return False
     try:
-        process = processes.Process(row["pid"])
-        return process.create_time() == row["birth"] and process.status() != processes.STATUS_ZOMBIE
-    except (processes.NoSuchProcess, KeyError):
+        process = processes.Process(pid)
+        return process.create_time() == birth and process.status() != processes.STATUS_ZOMBIE
+    except processes.NoSuchProcess:
         return False
 
 

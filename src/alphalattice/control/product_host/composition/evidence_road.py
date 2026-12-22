@@ -1278,6 +1278,7 @@ EVIDENCE_REVIEW = RoadSpec(
     accepted_answer=_accepted_answer,
     late={"cro_directory": "analyses", "evidence_install": "evidence"},
     folders=("bundle_directory", "cro_directory"),
+    names_folder="bundle_directory",
     # New briefs take the update. Saved version-3 briefs could still be waiting for its handoff.
     handed={"update_task_id": ("book_task_id", "briefs", "date")},
     shared_selector="update_task_id",

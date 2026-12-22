@@ -14,6 +14,7 @@ from io import BytesIO
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, cast
+from unittest.mock import Mock
 from uuid import uuid4
 
 import numpy as np
@@ -25,7 +26,9 @@ from blake3 import blake3
 
 from alphalattice.capabilities.data.errors import DataError
 from alphalattice.capabilities.domain_contracts import bounded_memo
+from alphalattice.capabilities.domain_contracts.domain.errors import WorkspaceConflictError
 from alphalattice.foundation.data_layer import array_archive, arrays
+from alphalattice.kernel import files
 from alphalattice.kernel.identity import blake3_digest, blake3_filename, file_facts
 from alphalattice.kernel.identity.file_facts import FileDigestTrust, TrustEntry, file_stamp
 
@@ -658,3 +661,57 @@ def test_a_recent_packed_body_reuses_its_decode_only_for_the_same_bytes(
         arrays.read_packed(tmp_path, read, array.content_digest)
     assert refused.value.failure.code == "data_layer.array_tampered"
     assert unchanged_decodes == 1
+
+
+@pytest.mark.proves("data_layer.a_staged_body_is_placed_or_refused_by_its_cause")
+@pytest.mark.parametrize("held", [1, 2], ids=["held at one open", "held at the proof's open"])
+@pytest.mark.parametrize("use", [arrays.read_packed, arrays.verify], ids=["read", "verify"])
+def test_a_staged_body_is_placed_by_its_next_read(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, use: Any, held: int
+) -> None:
+    """The next read that misses a staged body places it, once a scanner lets its file go."""
+    array = arrays.describe_packed(b"one packed part")
+    path, read = _kept(tmp_path, array)
+    staged = path.rename(arrays._staged(path))
+    opened, opens = Path.open, iter(range(1, 9))
+
+    def scanned(self: Path, *args: Any, **kwargs: Any) -> Any:
+        if self == staged and next(opens) == held:
+            raise PermissionError("held")
+        return opened(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "open", scanned)
+    monkeypatch.setattr(files, "pause", lambda _seconds: None)
+    use(tmp_path, read, array.content_digest, *([path.name] if use is arrays.verify else []))
+    assert [found.name for found in path.parent.iterdir()] == [path.name]
+
+
+@pytest.mark.proves("data_layer.a_staged_body_is_placed_or_refused_by_its_cause")
+@pytest.mark.parametrize(
+    ("staged", "code", "waits"),
+    [
+        pytest.param(b"one packed part", "catalog.replace_blocked", True, id="held past its bound"),
+        pytest.param(b"one packed pard", "data_layer.array_tampered", False, id="another body"),
+        pytest.param(None, "data_layer.array_missing", False, id="nothing staged"),
+    ],
+)
+def test_a_staged_body_not_placed_is_refused_by_its_cause(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, staged: bytes | None, code: str, waits: bool
+) -> None:
+    """A held file, proved once, is waited for within ten seconds; an unnamed body stays out."""
+    array = arrays.describe_packed(b"one packed part")
+    path, read = _kept(tmp_path, array)
+    path.unlink()
+    if staged is not None:
+        arrays._staged(path).write_bytes(arrays.describe_packed(staged).body())
+    waited: list[float] = []
+    proofs, tries = _counted_proofs(monkeypatch), Mock(side_effect=PermissionError("held"))
+    monkeypatch.setattr(files, "pause", waited.append)
+    monkeypatch.setattr(files.time, "monotonic", lambda: sum(waited) + tries.call_count / 8)
+    if waits:  # each refused replace takes an eighth of a second itself
+        monkeypatch.setattr(os, "replace", tries)
+    with pytest.raises((DataError, WorkspaceConflictError)) as refused:
+        arrays.read_packed(tmp_path, read, array.content_digest)
+    assert refused.value.failure.code == code and not path.exists()
+    assert 8 < files.time.monotonic() <= 11 if waits else not waited  # the last try included
+    assert len(proofs) == (staged is not None)

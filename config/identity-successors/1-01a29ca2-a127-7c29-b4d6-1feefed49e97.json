@@ -1,0 +1,13 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "product_host.conditional_decision_advancement",
+   "predecessor": "blake3:66155e9aab169d2b1e4435a2e368f0ee8a2c004dcb6218ee75547653876da379",
+   "successor": "blake3:21bba6c3b345b22037e2527b1f43a84c4fe424b0245d222e50d5d9934ca237f4",
+   "change": "A resumed update follows its own data stage's binds",
+   "reason": "Only how a stopped update is resumed changed. Scores, sizing, books, publications and the development replay are equal."
+  }
+ ]
+}
