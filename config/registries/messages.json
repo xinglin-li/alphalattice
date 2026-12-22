@@ -1901,6 +1901,33 @@
         "zh-CN": "主机未在此目标与会话下发出该代码的问题，因此不接受此答复，设置保持原值。只能用主机提供的命令，转达本人对主机所提问题的答复。"
       }
     },
+    "person_confirmation.retry_question_id": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": ["question_id"],
+      "words": {
+        "en": "The question ID you sent was not issued. Question {question_id} matches the words you asked. Run the offered relay to submit the person's answer.",
+        "zh-CN": "????????? ID??? {question_id} ?????????????????????????????"
+      }
+    },
+    "person_confirmation.choose_open_question": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "The question ID you sent was not issued and the words you asked did not identify one open question. Use the relay for the open question the person actually answered.",
+        "zh-CN": "????????? ID???????????????????????????????????????????"
+      }
+    },
+    "person_confirmation.no_open_questions": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "No question of this code is open for this goal and session.",
+        "zh-CN": "?????????????????????"
+      }
+    },
     "person_confirmation.question_answered": {
       "owner": "alphalattice.interface.local_application",
       "kind": "MESSAGE",

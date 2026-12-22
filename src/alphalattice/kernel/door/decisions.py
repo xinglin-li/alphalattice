@@ -456,6 +456,38 @@ class Decisions:
             raise DoorRefusal("door.decisions_unavailable", operation) from error
         return found
 
+    def open_questions_for_unknown_id(
+        self, question_id: str, key: str, operation: str, *, scoped: bool
+    ) -> list[tuple[str, dict[str, Any]]] | None:
+        """Read the open questions under this key, including its scoped offers when requested.
+        Return None for any issued ID, even a settled one or one from another scope.
+        """
+        from sqlite3 import Error, connect  # lazy: only an unadmitted relay looks up corrections
+
+        if not self._has_database(operation):
+            return []
+        prefix = key[:-1] + ","
+        try:
+            with closing(
+                connect(self.path.resolve().as_uri() + "?mode=ro", uri=True)
+            ) as connection:
+                # Read the supplied ID and the open scope from the same SQLite snapshot.
+                rows = connection.execute(
+                    "SELECT id, request FROM decision WHERE kind = 'question' AND (id = ? OR "
+                    "(answer IS NULL AND consumed = 0 "
+                    "AND (external_key = ? OR (? AND substr(external_key, 1, ?) = ?)))) "
+                    "ORDER BY rowid",
+                    (question_id, key, scoped, len(prefix), prefix),
+                )
+                pending = []
+                for issued_id, request in rows:
+                    if issued_id == question_id:
+                        return None
+                    pending.append((str(issued_id), json.loads(request)))
+                return pending
+        except (Error, OSError) as error:
+            raise DoorRefusal("door.decisions_unavailable", operation) from error
+
     def question_by_id(
         self, question_id: str, operation: str, *, settled: bool
     ) -> tuple[str, dict[str, Any]] | None:

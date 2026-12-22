@@ -347,6 +347,7 @@ class PortfolioOperationsDispatch(_PortfolioOperationsCore):
                     "failure_code": code,
                     "refused": code,
                     **({"next_requests": {"relay": relay}} if relay else {}),
+                    **getattr(error, "recovery", {}),
                 },
                 **self._network(),
             )

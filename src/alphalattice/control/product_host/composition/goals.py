@@ -447,6 +447,20 @@ def superseded_in_goal(tasks: list[GoalTaskFact], work: dict[UUID, str]) -> list
     return marked
 
 
+class QuestionIdRefusal(ValueError):
+    """An unissued question ID, with the read-only recovery for this goal and session."""
+
+    def __init__(
+        self,
+        code: str = "person_confirmation.question_not_issued",
+        *,
+        recovery: dict[str, Any] | None = None,
+    ) -> None:
+        """Keep the original refusal code with its optional recovery fields."""
+        super().__init__(code)
+        self.recovery = recovery or {}
+
+
 class AnalystOfferChanged(ValueError):
     """A relayed Analyst answer that does not fit the pending question. Where that question is
     known, `relay` is its own relay request, so the refusal names the exact command to send."""
@@ -1145,9 +1159,8 @@ class GoalApplication:
             held = self.store.bound(session)
             if goal is None or held is None or held.goal_id != goal.goal_id:
                 raise ValueError("person_confirmation.session_required")
-        decision = relayed_decision(
-            {field.name: getattr(request, field.name) for field in fields(request)}, confirmation
-        )
+        document = {field.name: getattr(request, field.name) for field in fields(request)}
+        decision = relayed_decision(document, confirmation)
         road_binding: dict[str, object] = {}
         issued: Mapping[str, Any] | None = None
         if confirmation.question_code == ANALYST_READS_QUESTION:
@@ -1202,7 +1215,10 @@ class GoalApplication:
                     question_id, "ANALYST_READS", settled=False
                 )
                 if selected is None:
-                    raise AnalystOfferChanged()
+                    recovery = self._question_id_refusal(
+                        document, confirmation, question_key(*parts), AnalystOfferChanged.code, asks
+                    )
+                    raise recovery if recovery is not None else AnalystOfferChanged()
                 queued_key, question = selected
                 road = question.get("road_id")
                 scope = analyst_question_scope(question)
@@ -1254,7 +1270,7 @@ class GoalApplication:
             words = str(issued["words"])
         record: dict[str, object] = {
             "question": words,
-            **({"shown": shown} if shown else {}),
+            **({"shown": shown} if shown and shown != words else {}),
             "words": confirmation.words,
             "decision_hash": decision,
             "repeat_of": confirmation.nonce,
@@ -1263,10 +1279,100 @@ class GoalApplication:
             "agent_session": session.session_id,
             "nonce": token_hex(16),
         }
-        used = self.store.reserve_relay(key, record, operation=request.operation, question=claim)
+        try:
+            used = self.store.reserve_relay(
+                key, record, operation=request.operation, question=claim
+            )
+        except ValueError as error:
+            if claim is not None and str(error) == "person_confirmation.question_not_issued":
+                scope = str(goal.goal_id) if goal is not None else ""
+                recovery = self._question_id_refusal(
+                    document,
+                    confirmation,
+                    question_key(str(confirmation.question_code), scope, session.session_id),
+                    str(error),
+                )
+                if recovery is not None:
+                    raise recovery from error
+            raise
         if used is not None:
             raise ValueError(f"person_confirmation.already_used:{used['nonce']}")
         return {**record, "key": key, **road_binding}
+
+    def _question_id_refusal(
+        self,
+        document: Mapping[str, Any],
+        confirmation: PersonConfirmation,
+        key: str,
+        code: str,
+        asks: Callable[[str, str], bool] | None = None,
+    ) -> QuestionIdRefusal | None:
+        """Offer the same relay only when its displayed words identify one open question."""
+        assert confirmation.question_id is not None
+        analyst = confirmation.question_code == ANALYST_READS_QUESTION
+        pending = self.store.decisions.open_questions_for_unknown_id(
+            confirmation.question_id, key, document["operation"], scoped=analyst
+        )
+        if pending is None:
+            return None
+        if analyst:
+            pending = [
+                (qid, question)
+                for qid, question in pending
+                if (road := question.get("road_id")) is None
+                or (asks is not None and asks(str(road), qid))
+            ]
+        if not pending:
+            return QuestionIdRefusal(
+                code,
+                recovery={"detail": worded("person_confirmation.no_open_questions")},
+            )
+
+        request = validate_request_document(
+            {name: value for name, value in document.items() if value is not None}
+        ).model_dump(mode="json", exclude_none=True)
+        asked = confirmation.question if analyst else confirmation.shown
+        matching = [
+            qid
+            for qid, question in pending
+            if asked is not None and asked in (question["words"], question["words_zh"])
+        ]
+        if len(matching) == 1:
+            (qid,) = matching
+            retry = {**request["person_confirmation"], "question_id": qid}
+            wording = worded("person_confirmation.retry_question_id")
+            assert wording is not None
+            return QuestionIdRefusal(
+                code,
+                recovery={
+                    "detail": wording.format(question_id=qid),
+                    "next_requests": {"relay": {**request, "person_confirmation": retry}},
+                },
+            )
+
+        relays: dict[str, Any] = {}
+        for qid, question in pending:
+            if analyst:
+                relay = AnalystOfferChanged(question, qid).relay
+                if relay is not None:
+                    relays[qid] = {**request, **relay}
+            else:
+                relays[qid] = {
+                    **request,
+                    "person_confirmation": {
+                        "question": question["words"],
+                        "question_code": confirmation.question_code,
+                        "question_id": qid,
+                        "words": None,
+                    },
+                }
+        return QuestionIdRefusal(
+            code,
+            recovery={
+                "detail": worded("person_confirmation.choose_open_question"),
+                "next_requests": relays,
+            },
+        )
 
     def ask_daily(self, question: Mapping[str, object], session: str) -> str:
         """Offer the unanswered first-use question or issue the workspace's next Daily question."""

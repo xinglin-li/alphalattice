@@ -841,6 +841,104 @@ def test_the_daily_yes_relayed_as_offered_outlives_the_first_use(
         assert _cli(live, "evidence-consent", "show")[1]["consent"]["actor"] == "HUMAN"
 
 
+def _assert_question_id_recovery(
+    live: Any,
+    case: str,
+    refusal: str | None,
+    asked: dict[str, Any],
+    offered: dict[str, Any],
+) -> None:
+    """A refused relay reads only the open questions of its goal and session."""
+    from alphalattice.interface.local_application.goals import first_use_analyst_question
+
+    analyst = case in {"id_typo_analyst", "id_same_words_twice", "id_another_goal", "id_settled"}
+    code = "review.analyst_reads" if analyst else "network.daily_updates"
+    question = asked[code]
+    qid = question["question_id"]
+    typo = qid[:-1] + ("0" if qid[-1] != "0" else "1")
+    words = "Yes, that's what I want."
+    original = [
+        words if value == "<their words>" else value for value in offered[code]["relay"][0][0][1:]
+    ]
+    if "--question-id" not in original:
+        original.extend(_named(question))
+    shown = question["words_zh"] if case == "id_typo_network_zh" else question["words"]
+    if case == "id_other_words":
+        shown = "May I fetch something else?"
+    if "--asked" in original:
+        at = original.index("--asked")
+        original = original[:at] + original[at + 2 :]
+    if case != "id_no_asked":
+        original.extend(("--asked", shown))
+
+    goals = live.operations.goals
+    goal_id = str(goals.first_use().goal_id)
+    if case in {"id_none_open", "id_another_goal", "id_settled"}:
+        assert _cli(live, *original)[0] == 0
+    pending = [qid]
+    if case in {"id_same_words_twice", "id_another_goal", "id_settled"}:
+        if case == "id_another_goal":
+            another = live.operations._open_session_goal(
+                "EXPERIENCE_RECALL", RequestProvenance(vendor="claude-code", session=OTHER_SESSION)
+            )
+            assert another is not None
+            goal_id = str(another.goal_id)
+        alternate = {
+            **first_use_analyst_question(),
+            "first_use_analyst_question": False,
+            "analyst_review": "other-review",
+        }
+        other = goals.store.decisions.ask(
+            "question",
+            "ANALYST_READS",
+            alternate,
+            attended=True,
+            key=question_key(code, goal_id, SESSION, road="other-review"),
+        )
+        pending.append(str(other.id))
+    active_goal = goals.first_use().goal_id
+    before = goals.store.attributed(active_goal)
+    wrong = original.copy()
+    if case != "id_settled":
+        wrong[wrong.index("--question-id") + 1] = typo
+    exit_code, envelope = _cli(live, *wrong, envelope=True)
+    data = envelope["data"]
+    assert (exit_code, _code(data)) == (2, refusal), data
+    assert goals.store.attributed(active_goal) == before
+
+    if case.startswith("id_typo_"):
+        retry = shlex.split(envelope["next_commands"]["relay"])
+        operation = original[0]
+        retried = retry[retry.index(operation) :]
+        assert retried[retried.index("--question-id") + 1] == qid
+        assert retried[retried.index("--person-said") + 1] == words
+        assert retried[retried.index("--asked") + 1] == shown
+        assert qid in data["detail"]
+        result = spawn.run(
+            retry,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            timeout=60,
+            env={
+                **os.environ,
+                "CLAUDE_CODE_SESSION_ID": SESSION,
+                "PATH": str(Path(sys.executable).parent) + os.pathsep + os.environ["PATH"],
+            },
+        )
+        assert result.returncode == 0, (result.stdout, result.stderr)
+    elif case in {"id_same_words_twice", "id_other_words", "id_no_asked"}:
+        assert envelope["next_commands"] is None
+        assert set(envelope["next_templates"]) == set(pending)
+        for candidate, template in envelope["next_templates"].items():
+            assert candidate in template["command"]
+            assert words not in template["command"]
+    else:
+        assert envelope["next_commands"] is None
+        assert envelope["next_templates"] is None
+        assert ("No question of this code is open" in data["detail"]) == (case != "id_settled")
+
+
 COMMITTEE_SHOWN = "你希望每日更新也召集委员会吗\uff1f"  # its fullwidth question mark
 """The committee question in an agent's own words, as a 0.2.13 Daily asked it."""
 COMMITTEE_YES = ("committee", "daily", "--enabled", "true", "--person-said", "yes")
@@ -863,6 +961,15 @@ def _named(question: dict[str, Any]) -> tuple[str, ...]:
         ("another_answers_request", "person_confirmation.question_answered"),
         ("held", "person_confirmation.question_answered"),
         ("analyst_reads", None),
+        ("id_typo_network_en", "person_confirmation.question_not_issued"),
+        ("id_typo_network_zh", "person_confirmation.question_not_issued"),
+        ("id_typo_analyst", "person_confirmation.analyst_offer_changed"),
+        ("id_same_words_twice", "person_confirmation.analyst_offer_changed"),
+        ("id_other_words", "person_confirmation.question_not_issued"),
+        ("id_no_asked", "person_confirmation.question_not_issued"),
+        ("id_another_goal", "person_confirmation.analyst_offer_changed"),
+        ("id_settled", "person_confirmation.analyst_offer_changed"),
+        ("id_none_open", "person_confirmation.question_not_issued"),
         ("after_its_report", None),
         ("first_daily_answer", None),
         ("change_daily_answer", None),
@@ -968,6 +1075,9 @@ def test_a_coded_answer_is_admitted_only_against_the_hosts_open_question(
         return _cli(live, *line, *more, session=session)
 
     asked = {q["code"]: q for q in answer["first_use"]["person_questions"]}
+    if case.startswith("id_"):
+        _assert_question_id_recovery(live, case, refusal, asked, offered)
+        return
     if case == "open":
         exit_code, repeated = _cli(live, "committee", "ask-daily")
         assert exit_code == 0, repeated

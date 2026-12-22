@@ -2717,6 +2717,9 @@ def command(
         if key in table["primary"] and isinstance(value, str):
             # A declaration's text is continued from its answer (`--from`), not printed.
             return None
+        if key == "person_confirmation":
+            parts.extend(_relayed(value))
+            continue
         given = _given(value) if isinstance(value, str) else _json(value)
         # A value the parser would read as an option is joined to its flag.
         parts += [f"{flag(key)}={given}"] if given.startswith("-") else [flag(key), given]
@@ -2757,20 +2760,24 @@ def with_stdin(argv: list[str], text: str, quoting: str) -> str:
 
 
 def _relayed(confirmation: object) -> list[str]:
-    """A person's confirmation left to give, as the CLI flags relay it: their words, then the
-    question as asked, its code and id when the owner named them."""
+    """A person's words or their placeholder, with the question as asked and its identity."""
     given = confirmation if isinstance(confirmation, dict) else {}
-    named = [
-        part
-        for key, option in (
-            ("question", "--asked"),
-            ("question_code", "--question-code"),
-            ("question_id", "--question-id"),
-        )
-        if isinstance(value := given.get(key), str)
-        for part in (option, value)
-    ]
-    return ["--person-said", "<person_confirmation: their words>", *named]
+    words = given.get("words")
+    fields = (
+        (
+            "--person-said",
+            words if isinstance(words, str) else "<person_confirmation: their words>",
+        ),
+        ("--asked", given.get("shown") or given.get("question")),
+        ("--question-code", given.get("question_code")),
+        ("--question-id", given.get("question_id")),
+        ("--repeat", given.get("nonce")),
+    )
+    parts: list[str] = []
+    for option, value in fields:
+        if isinstance(value, str):
+            parts += [f"{option}={value}"] if value.startswith("-") else [option, value]
+    return parts
 
 
 _RETRY: ContextVar[Literal["runnable", "stdin", "none"]] = ContextVar("retry", default="runnable")
