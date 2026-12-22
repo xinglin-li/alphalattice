@@ -5094,6 +5094,13 @@
       "seconds": 1,
       "lower_layer": "The plan and its refusal are product-host composition contracts over a real workspace manifest; a unit test may not import product-host composition."
     },
+    "product_host.a_resumed_update_follows_every_bind_of_its_own_data_stage": {
+      "description": "If an update resumed after a provider's rate limit read its own data stage's later bind as another writer's, its finished data would strand it: its resume and the replan its answer offers would both be refused.",
+      "owner": "alphalattice.control.product_host",
+      "layer": "integration",
+      "seconds": 1,
+      "lower_layer": "The unit layer may not import product_host.composition (testing.layer_contract), and the moves are the decision-advancement owner's own ledger rows."
+    },
     "product_host.a_road_admits_each_finished_step_once": {
       "description": "If a road's walk did not ask each owner its reuse question, a second run, a re-approval, a Host restart or a changed evidence date would admit work already finished.",
       "owner": "alphalattice.control.product_host",

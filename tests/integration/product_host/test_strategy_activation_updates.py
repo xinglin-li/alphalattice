@@ -22,6 +22,10 @@ from alphalattice.control.data_platform.maintenance.registry import (
 from alphalattice.control.product_host.composition.local_web_session import (
     LocalPortfolioWebSession,
 )
+from alphalattice.foundation.market_data_ops.sources.providers import (
+    ProviderFetchError,
+    SectorObservation,
+)
 from alphalattice.interface.local_application.cli import main
 from alphalattice.investment.portfolio_strategy_lab.application.advancement_task import (
     ADVANCEMENT_TASK_KIND,
@@ -32,6 +36,7 @@ from tests._support.alternative_evidence_desk_fixtures import (
 from tests.portfolio_strategy_lab.activated_copy import (
     PACKAGE,
     forward_copy,
+    lifecycle_settled,
     provider_stopped,
 )
 from tests.portfolio_strategy_lab.host_requests import (
@@ -42,7 +47,7 @@ from tests.workspace_maintenance.local_data_provider import HeldDataProvider
 
 
 @pytest.mark.proves("data_platform.a_deferred_update_resumes_once_due_on_its_own_universe")
-@pytest.mark.parametrize("writer", ["own", "another", "later"])
+@pytest.mark.parametrize("writer", ["own", "another", "later", "old-build"])
 def test_an_update_the_provider_defers_waits_with_it_and_resumes_once_due(
     tmp_path: Path,
     book_under_review: Path,
@@ -51,9 +56,9 @@ def test_an_update_the_provider_defers_waits_with_it_and_resumes_once_due(
     capsys,
     writer: str,
 ) -> None:
-    """An update the provider defers resumes once due on the universe its own data stage moved;
-    another writer's bind, before or after that move is recorded, leaves its binding changed.
-    Long (about 2 min each): a copy of the real research installation, activated, deferred."""
+    """An update the provider defers resumes once due on every universe its own data stage binds,
+    deferred twice or left stopped by an earlier build, and refuses another writer's bind.
+    Long (2 to 4 min each): a copy of the real research installation, activated, deferred."""
 
     clock = [datetime(2026, 9, 11, 23, 5, tzinfo=UTC)]
     provider = working_membership_provider(book_under_review)
@@ -109,6 +114,62 @@ def test_an_update_the_provider_defers_waits_with_it_and_resumes_once_due(
             "provider_calls": provider.calls[:8],
         }
 
+        sectors = provider.fetch_current_sector
+
+        def limited(*, provider_symbol: str) -> SectorObservation:
+            provider.calls.append(("sector", provider_symbol, date.min, date.min))
+            raise ProviderFetchError("data.rate_limited", "Too many requests", retryable=True)
+
+        def due(saved: Path, answer: Path) -> dict[str, Any]:
+            """The offered resume, sent an hour past its retry time, the provider answering all
+            but the candidate's Sector: the data stage excludes it, a further bind of its own."""
+            provider.unavailable, provider.fetch_current_sector = False, sectors
+            provider.sectors.pop("DVS", None)
+            at = json.loads(saved.read_text(encoding="utf-8"))["retry_after_at"]
+            clock[0] = datetime.fromisoformat(at) + timedelta(hours=1)
+            return cli(
+                "request", "--from", str(saved), "--action", "resume", "--wait",
+                "--output", str(answer),
+            )[1]  # fmt: skip
+
+        def bound() -> list[str]:
+            return [b.authority for b in binds.working_binds() if b.owner_task == task]
+
+        if writer == "old-build":
+            # An earlier build recorded only the move it resumed on, never its data stage's next.
+            moves = live.operations.research_updates.index
+            commit, plan_hash = moves.commit, planned["data"]["update_plan_hash"]
+
+            def first_only(kind: Any, key: str, value: Any) -> Any:
+                named = kind.index != "decision-own-moves" or key == plan_hash
+                return commit(kind, key, value) if named else value.content_hash
+
+            with monkeypatch.context() as old:
+                old.setattr(moves, "commit", first_only)
+                due(deferred_at, second)
+            stopped = registry.task(UUID(task))
+            assert stopped.lifecycle.value == "RECOVERY_REQUIRED", with_lifecycle(
+                {}, registry, task
+            )
+            assert bound()[1:] == ["sector_partial_exclusion"], bound()
+            # Its answer offers a replan; the replan is that update, and its run takes it up.
+            read_at, replanned_at = tmp_path / "read.json", tmp_path / "replanned.json"
+            _, read = cli("task", "show", task, "--output", str(read_at))
+            assert read["data"]["next_requests"]["replan"]["recovery_task_id"] == task, read
+            code, replanned = cli(
+                "request", "--from", str(read_at), "--action", "replan",
+                "--output", str(replanned_at),
+            )  # fmt: skip
+            assert (code, replanned["data"]["status"]) == (0, "PLANNED"), replanned
+            code, ran = cli("research-update", "run", "--from", str(replanned_at))
+            assert (code, ran["data"]["status"]) == (3, "ADMITTED"), ran  # admitted, not ended
+            # Read at the Task's end: a wait would wake on the stop's own incident, still open.
+            assert (ran["data"]["task_id"], lifecycle_settled(live, task, 600.0)) == (
+                task,
+                "SUCCEEDED",
+            ), with_lifecycle(ran, registry, task)
+            return
+
         def bind_another() -> None:
             binds.owned_by("another-task").record_working_manifest(
                 own.cycle_id, manifest_revision=own.manifest_revision,
@@ -118,7 +179,10 @@ def test_an_update_the_provider_defers_waits_with_it_and_resumes_once_due(
         if writer == "another":
             bind_another()
         # Once the time has passed, the resume takes up the same Task from the stage it deferred
-        # in and asks the provider again, whose day is still not final: it defers again.
+        # in and asks the provider again, whose day is still not final, or, once the day is, whose
+        # Sector reads are rate limited: it defers again.
+        if writer == "own":
+            provider.unavailable, provider.fetch_current_sector = False, limited
         clock[0] = datetime.fromisoformat(retry) + timedelta(minutes=1)
         code, resumed = cli(
             "request", "--from", str(deferred_at), "--action", "resume", "--wait",
@@ -148,6 +212,14 @@ def test_an_update_the_provider_defers_waits_with_it_and_resumes_once_due(
             code, again = cli("request", "--from", str(second), "--action", "resume")
             assert (code, again["failure_code"]) == (2, "research_update.binding_changed"), again
             assert len(provider.calls) == asked
+            return
+        # Deferred a second time, it completes its data stage on its own further bind and
+        # publishes as the same Task.
+        published = due(second, tmp_path / "third.json")
+        seen = with_lifecycle(published, registry, task)
+        assert published["data"]["lifecycle"] == "SUCCEEDED", seen
+        assert bound()[1:] == ["sector_partial_exclusion"], seen
+        assert published["data"]["task_id"] == task, seen
 
 
 @pytest.mark.proves("data_platform.a_research_updates_audit_stop_resumes_by_its_own_run")
