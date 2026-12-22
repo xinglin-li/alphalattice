@@ -2,10 +2,10 @@
 
 ## Start AlphaLattice 0.2.15.1
 
-After the [0.2.15.1 release](https://github.com/xinglin-li/alphalattice/releases/tag/v0.2.15.1)
-is available, open a terminal in the folder where you want your workspace. Run the
-command for your shell. It starts the local Host with the versioned release wheel
-and its locked runtime packages. It uses the `alphalattice-workspace` and
+Open a terminal in the folder where you want your workspace. Run the
+command for your shell. It installs [0.2.15.1 from PyPI](https://pypi.org/project/alphalattice/0.2.15.1/)
+with the package versions its [release](https://github.com/xinglin-li/alphalattice/releases/tag/v0.2.15.1)
+locks, and starts the local Host. It uses the `alphalattice-workspace` and
 `alphalattice-data` subfolders, so an older Host can keep serving on its own
 machine data root. Open the Workbench
 link printed by the Host. This Host runs in the terminal; Ctrl+C stops it. Once it
@@ -27,9 +27,8 @@ prerequisites and [Upgrading](upgrading.md) for existing workspaces.
 
 ## 启动 AlphaLattice 0.2.15.1
 
-[0.2.15.1 发布](https://github.com/xinglin-li/alphalattice/releases/tag/v0.2.15.1)后，
-在你选定的工作区目录中打开终端，执行适合当前终端的命令。它使用固定版本的发布 wheel
-及其锁定的运行依赖来启动本地 Host，并使用 `alphalattice-workspace` 和
+在你选定的工作区目录中打开终端，执行适合当前终端的命令。它会[从 PyPI 安装 0.2.15.1](https://pypi.org/project/alphalattice/0.2.15.1/)，
+依赖版本以[该版本的发布文件](https://github.com/xinglin-li/alphalattice/releases/tag/v0.2.15.1)锁定的为准，然后启动本地 Host，并使用 `alphalattice-workspace` 和
 `alphalattice-data` 子目录。旧版 Host 可继续使用自己的机器数据根目录。打开 Host
 打印的 Workbench 链接。这个 Host 在终端中运行，按 Ctrl+C 停止它。它停止后，受支持的工作区命令会在后台启动一个 Host
 （帮助命令不会；再次运行本页的 `serve` 命令仍会在终端中运行 Host）。关闭终端后，后台 Host 会继续运行。没有待处理的工作时，空闲十五分钟后会自动停止。
@@ -46,13 +45,13 @@ prerequisites and [Upgrading](upgrading.md) for existing workspaces.
 ### Windows PowerShell
 
 ```powershell
-if (-not (Get-Command uvx -ErrorAction SilentlyContinue)) { throw 'Install uv / 安装 uv https://docs.astral.sh/uv/getting-started/installation/' } else { & { $priorRoot = $env:ALPHALATTICE_DATA_ROOT; try { $env:ALPHALATTICE_DATA_ROOT = Join-Path $PWD.Path 'alphalattice-data'; uvx --isolated --python 3.14 --from https://github.com/xinglin-li/alphalattice/releases/download/v0.2.15.1/alphalattice-0.2.15.1-py3-none-any.whl --with-requirements https://github.com/xinglin-li/alphalattice/releases/download/v0.2.15.1/alphalattice-runtime-requirements.txt --overrides https://github.com/xinglin-li/alphalattice/releases/download/v0.2.15.1/alphalattice-runtime-overrides.txt alphalattice --workspace ./alphalattice-workspace serve --no-browser } finally { $env:ALPHALATTICE_DATA_ROOT = $priorRoot } } }
+if (-not (Get-Command uvx -ErrorAction SilentlyContinue)) { throw 'Install uv / 安装 uv https://docs.astral.sh/uv/getting-started/installation/' } else { & { $priorRoot = $env:ALPHALATTICE_DATA_ROOT; try { $env:ALPHALATTICE_DATA_ROOT = Join-Path $PWD.Path 'alphalattice-data'; uvx --isolated --python 3.14 --from alphalattice==0.2.15.1 --with-requirements https://github.com/xinglin-li/alphalattice/releases/download/v0.2.15.1/alphalattice-runtime-requirements.txt --overrides https://github.com/xinglin-li/alphalattice/releases/download/v0.2.15.1/alphalattice-runtime-overrides.txt alphalattice --workspace ./alphalattice-workspace serve --no-browser } finally { $env:ALPHALATTICE_DATA_ROOT = $priorRoot } } }
 ```
 
 ### macOS and Linux / macOS 和 Linux
 
 ```bash
-if command -v uvx >/dev/null 2>&1; then ALPHALATTICE_DATA_ROOT="$PWD/alphalattice-data" uvx --isolated --python 3.14 --from https://github.com/xinglin-li/alphalattice/releases/download/v0.2.15.1/alphalattice-0.2.15.1-py3-none-any.whl --with-requirements https://github.com/xinglin-li/alphalattice/releases/download/v0.2.15.1/alphalattice-runtime-requirements.txt --overrides https://github.com/xinglin-li/alphalattice/releases/download/v0.2.15.1/alphalattice-runtime-overrides.txt alphalattice --workspace ./alphalattice-workspace serve --no-browser; else printf '%s\n' 'Install uv / 安装 uv https://docs.astral.sh/uv/getting-started/installation/' >&2; false; fi
+if command -v uvx >/dev/null 2>&1; then ALPHALATTICE_DATA_ROOT="$PWD/alphalattice-data" uvx --isolated --python 3.14 --from alphalattice==0.2.15.1 --with-requirements https://github.com/xinglin-li/alphalattice/releases/download/v0.2.15.1/alphalattice-runtime-requirements.txt --overrides https://github.com/xinglin-li/alphalattice/releases/download/v0.2.15.1/alphalattice-runtime-overrides.txt alphalattice --workspace ./alphalattice-workspace serve --no-browser; else printf '%s\n' 'Install uv / 安装 uv https://docs.astral.sh/uv/getting-started/installation/' >&2; false; fi
 ```
 
 ## From a downloaded release folder
@@ -112,11 +111,11 @@ wheel 已附带构建好的工作台，doctor 会报告这些资源是否就绪�
 绑定该会话，无需配置或绑定步骤。
 
 ```powershell
-if (-not (Get-Command uvx -ErrorAction SilentlyContinue)) { throw 'Install uv / 安装 uv https://docs.astral.sh/uv/getting-started/installation/' } else { & { $priorRoot = $env:ALPHALATTICE_DATA_ROOT; try { $env:ALPHALATTICE_DATA_ROOT = Join-Path $PWD.Path 'alphalattice-data'; uvx --isolated --python 3.14 --from https://github.com/xinglin-li/alphalattice/releases/download/v0.2.15.1/alphalattice-0.2.15.1-py3-none-any.whl --with-requirements https://github.com/xinglin-li/alphalattice/releases/download/v0.2.15.1/alphalattice-runtime-requirements.txt --overrides https://github.com/xinglin-li/alphalattice/releases/download/v0.2.15.1/alphalattice-runtime-overrides.txt python -m alphalattice.interface.local_application.native_setup --project . doctor --host claude-code } finally { $env:ALPHALATTICE_DATA_ROOT = $priorRoot } } }
+if (-not (Get-Command uvx -ErrorAction SilentlyContinue)) { throw 'Install uv / 安装 uv https://docs.astral.sh/uv/getting-started/installation/' } else { & { $priorRoot = $env:ALPHALATTICE_DATA_ROOT; try { $env:ALPHALATTICE_DATA_ROOT = Join-Path $PWD.Path 'alphalattice-data'; uvx --isolated --python 3.14 --from alphalattice==0.2.15.1 --with-requirements https://github.com/xinglin-li/alphalattice/releases/download/v0.2.15.1/alphalattice-runtime-requirements.txt --overrides https://github.com/xinglin-li/alphalattice/releases/download/v0.2.15.1/alphalattice-runtime-overrides.txt python -m alphalattice.interface.local_application.native_setup --project . doctor --host claude-code } finally { $env:ALPHALATTICE_DATA_ROOT = $priorRoot } } }
 ```
 
 ```bash
-if command -v uvx >/dev/null 2>&1; then ALPHALATTICE_DATA_ROOT="$PWD/alphalattice-data" uvx --isolated --python 3.14 --from https://github.com/xinglin-li/alphalattice/releases/download/v0.2.15.1/alphalattice-0.2.15.1-py3-none-any.whl --with-requirements https://github.com/xinglin-li/alphalattice/releases/download/v0.2.15.1/alphalattice-runtime-requirements.txt --overrides https://github.com/xinglin-li/alphalattice/releases/download/v0.2.15.1/alphalattice-runtime-overrides.txt python -m alphalattice.interface.local_application.native_setup --project . doctor --host claude-code; else printf '%s\n' 'Install uv / 安装 uv https://docs.astral.sh/uv/getting-started/installation/' >&2; false; fi
+if command -v uvx >/dev/null 2>&1; then ALPHALATTICE_DATA_ROOT="$PWD/alphalattice-data" uvx --isolated --python 3.14 --from alphalattice==0.2.15.1 --with-requirements https://github.com/xinglin-li/alphalattice/releases/download/v0.2.15.1/alphalattice-runtime-requirements.txt --overrides https://github.com/xinglin-li/alphalattice/releases/download/v0.2.15.1/alphalattice-runtime-overrides.txt python -m alphalattice.interface.local_application.native_setup --project . doctor --host claude-code; else printf '%s\n' 'Install uv / 安装 uv https://docs.astral.sh/uv/getting-started/installation/' >&2; false; fi
 ```
 
 ## Claude Code

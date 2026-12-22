@@ -41,7 +41,8 @@ See [Upgrading](upgrading.md#upgrade-from-0214) for the steps.
 - First use stays within the Host's memory budget: a study starts only as many workers as fit beside what the Host already holds, and refuses by name when none fit, instead of the Host being stopped at its limit.
 - The SEC desk's wide dispatch no longer splits a Daily's plans into extra bundles.
 
-**A cheaper Daily.**
+**Less repeated work in the Daily.**
+- The measured Daily is not faster or cheaper than 0.2.14's: 12.3 minutes and $0.50 against 11.9 minutes and $0.42 with Claude Code. Its review now always reads its evidence before it publishes.
 - A Daily's score inputs frame only their declared history, universe maintenance runs in one transaction, an unchanged frozen observation is decoded once per read, and a recorded Evidence invocation key is hashed once.
 
 **Evidence and reviews.**
