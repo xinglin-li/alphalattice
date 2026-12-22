@@ -1852,11 +1852,11 @@ def test_the_bash_smoke_starts_the_git_bash_that_path_names(
             return SimpleNamespace(returncode=0, stdout="workspace serve")
         if "show" in command and not any("serve" in called for called, _ in calls):
             refusal = {  # the fresh workspace's read, before the Host serves
-                "failure_code": "local_client.service_not_running",
+                "failure_code": "local_client.workspace_absent",
                 "detail": "d",
                 "next_action": "n",
             }
-            return SimpleNamespace(returncode=4, stdout=json.dumps(refusal))
+            return SimpleNamespace(returncode=2, stdout=json.dumps(refusal))
         return SimpleNamespace(returncode=0, stdout='{"outcome":"OK"}')
 
     response = SimpleNamespace(status=200, read=lambda: b'{"session":"fixture"}')
