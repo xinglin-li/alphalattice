@@ -1,5 +1,5 @@
 # Maintain data and the workspace
-Last checked: 2026-12-21 against 0.2.15.1 at develop `a87c1227d5565e76d0a89f95cb0340e4be121b2b`
+Last checked: 2026-12-22 against 0.2.15.2 at develop `a694bb399a472e9a47a148291780dd2413a8bd55`
 
 Updates preserve the exact inputs bound by earlier studies. Local Web shows the proposed change, progress and receipt; reusing an exact completed update can return its receipt without another Task. Source terms belong to the [third-party data guide](third-party-and-data.md). The [CLI guide](cli.md) describes commands and continuations. The [research-agent guide](../../AGENTS.md#what-only-a-person-decides) lists choices that need you.
 
@@ -88,13 +88,13 @@ refused by name; choose an intact generation and a fresh destination.
 Markets have stable local identifiers. Their MICs are dated names, so changing a
 market code preserves the identities of its listings and sessions.
 
-AlphaLattice 0.2.15.1 opens data roots and research workspaces from 0.2.15,
-0.2.14 and 0.2.13 in place. Follow [Upgrading](upgrading.md#upgrade-from-0215). A root or
+AlphaLattice 0.2.15.2 opens data roots and research workspaces from 0.2.15.1,
+0.2.15, 0.2.14 and 0.2.13 in place. Follow [Upgrading](upgrading.md#upgrade-from-02151). A root or
 workspace from before the 0.2.10 format change is refused before the Host starts.
 The code is `data_layer.schema_mismatch` for an incompatible data root or
 `research_workspace.manifest_before_blake3` for a pre-BLAKE3 workspace manifest.
 Keep those stores with the release that created them and start with fresh data
-and a new workspace on 0.2.15.1.
+and a new workspace on 0.2.15.2.
 
 Tasks are written to the log in the workspace's data root. Starting in AlphaLattice 0.2.10, a new workspace records that folder and uses it again in a new session. If you set `--data-root` or `ALPHALATTICE_DATA_ROOT`, use the recorded folder while it exists. If the folder is missing, recreate it or pass `--data-root` with the absolute path of its replacement. An older workspace with no recorded root uses your explicit setting, or the machine default when you leave it unset (`%LOCALAPPDATA%/AlphaLattice` on Windows and `$XDG_DATA_HOME/alphalattice` elsewhere). One Host holds a data root at a time. If a second Host reports `data_layer.host_running`, close the other Host or create a separate workspace on its own root. If the Host reports `data_layer.log_unavailable`, restore the data root from its last backup. A model sandbox and a saved-object readback open their copies on a data root of their own, so the copies' Tasks stay out of the machine's history.
 

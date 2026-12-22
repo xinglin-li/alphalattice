@@ -1,5 +1,5 @@
 # Design principles
-Last checked: 2026-12-21 against 0.2.15.1 at develop `a87c1227d5565e76d0a89f95cb0340e4be121b2b`
+Last checked: 2026-12-22 against 0.2.15.2 at develop `a694bb399a472e9a47a148291780dd2413a8bd55`
 
 AlphaLattice is a local quantitative research workstation operated by a person's own Claude Code or Codex agent. From one sentence it takes a research intention through recorded inputs, numerical studies, a book, an investment committee and a delivery report. Its positions are research results, never investment advice or orders.
 
@@ -54,7 +54,7 @@ In the investment committee, members refer to figures by the aliases the floor s
 - the portfolio manager rules on every challenge, adopting it, rejecting it or handing it to the person, whose own words are relayed;
 - one short discussion round follows the reveal; a specialist silent past it has passed, and the verdict never waits on silence;
 - the chief risk officer's standing dissent goes into the delivery report in its own words, beside the verdict.
-- the committee is a showcase of discussion, never a gate: the verdict defaults to proceeding with notes, turns a problem with particular holdings into a suggestion to avoid or reduce them, declines only for a named book-level hard defect, and the report leads with each member's suggestions on holdings for the person to decide.
+- the committee is a showcase of discussion, never a gate: the verdict defaults to proceeding with notes, turns a problem with particular holdings into a suggestion to avoid or reduce them, declines only for a named book-level hard defect, and the report shows each member's suggestions on holdings for the person to decide.
 
 Members argue from records already kept (principle 5), so the debate is about judgment, never about which numbers are true.
 

@@ -2943,6 +2943,7 @@ def test_a_roles_bundle_carries_its_view_of_a_dates_positions(
         app.goals.attributed_goal = lambda _: None
         app.goals.clock = lambda: NOW
         app.goals.relayed = lambda *_: None
+        app.goals.identify_relay = lambda request, *_: (request, None)
         app.roads = SimpleNamespace(asks=None)
         app._autobind = app._name_goal = lambda *_: None
         app._network = lambda: {}

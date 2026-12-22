@@ -1,7 +1,46 @@
 # AlphaLattice release notes
-Last checked: 2026-12-21 against 0.2.15.1
+Last checked: 2026-12-22 against 0.2.15.2
 
-Latest released version: [0.2.15.1](#02151). Earlier measurements describe their own versions.
+Latest released version: [0.2.15.2](#02152). Earlier measurements describe their own versions.
+
+## 0.2.15.2
+
+**AlphaLattice 0.2.15.2 is for the person trying it for the first time. A first use you leave halfway is finished by your next session, and the report opens with what you need to know: did the portfolio pass, what to watch, who disagreed and how that was settled.**
+
+<!-- FILL after the newcomer runs: three first uses in a row on each host, each with its next day. Minutes, dollars, machine state. No number goes here that those runs did not give. -->
+
+**The first days hold together.**
+- A first use you did not finish is found again. A new session in the same project goes back to that workspace, tells you what is left, and finishes it for its own date before any later one. Before, the agent could open a second, empty workspace and never reach your positions.
+- If you mistype a workspace folder, the answer names the folder it could not find and gives you your own command again with this project's workspace in it, or the folders to choose from.
+- On Codex, in a project you trust, your first message now waits up to three minutes for AlphaLattice's tools to load. Before, the first request could be lost while the server was still starting.
+
+**It goes on when something gets in the way.** Trial runs as a new user on a busy machine, and a new test that breaks each step on purpose, met these before the release.
+- An experiment cut short, by a closed laptop or a crash, resumes and keeps the work it finished. Before, a few interruptions could use up its attempts and end first use with no positions.
+- One worker process that is slow to exit delays the next experiment. Before, every later experiment was refused.
+- Another program that Windows gave a used process number, such as a game launcher, is no longer mistaken for one of AlphaLattice's own workers. Before, that could refuse every later study.
+- A file that a virus scanner or a sync folder holds for a moment is tried again. Before, half a second at the wrong moment could stop first use until the workspace was restarted.
+- A first use interrupted between its finished portfolio and its activation goes on when you send the same request again. A strategy you have stopped stays stopped.
+- When the price provider limits your requests, the Daily resumes to its positions once the limit has passed. A first use waits for that time by itself when it can, and otherwise tells you the time and the command that goes on.
+- A step that a busy machine answers late is asked again. Before, the run could end without knowing whether the step had been done.
+- Your answer counts when the agent copies its question's id with a wrong digit or leaves its code out: the refusal names the command that is accepted.
+- The review a finished Daily offers starts with the command as printed.
+
+**A report you can read.**
+- The report is written in one language, the one you write in, and gives a reason beside each objection.
+- The first screen says whether the portfolio passed, which holdings to watch and why, who disagreed and how each objection was settled, the largest holdings and changes, and how much was checked.
+- Committee members and risks can each give one short line in the language you write in, and the first screen shows them. Company names stand where codes stood, and each SEC filing the review recorded opens at sec.gov.
+- Everything the earlier report held is still there, closed at the end as the full record.
+
+**The daily review reads today's book.**
+- A risk carried over from an earlier day now shows the holding's weight then and its weight now. Before, a review could reason from an old weight as if it were today's. A risk whose holdings have all left the portfolio is shown apart and asks for nothing.
+
+**Safer model files.**
+- AlphaLattice checks the structure of a saved LightGBM model before loading it, and refuses one that is malformed. This guards against the published advisory GHSA-fhjh-xqqj-cjf5 until LightGBM releases a fix; our security check accepts that one advisory by name until then. Models AlphaLattice fitted load and predict exactly as before.
+
+**On PyPI,** the project page now shows its pictures, and its links open the release you are looking at.
+
+0.2.15.2 opens a 0.2.15.1, 0.2.15, 0.2.14 or 0.2.13 data root and research workspace in place; see [Upgrading](upgrading.md#upgrade-from-02151).
+<!-- CHECK before the cut: a 0.2.15.1 workspace upgraded in place runs its next Daily with no replan (the 15 successors of the model check). -->
 
 ## 0.2.15.1
 

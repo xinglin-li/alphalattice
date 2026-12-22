@@ -1,5 +1,5 @@
 # AlphaLattice: guide for your research agent
-Last checked: 2026-12-21 against 0.2.15.1 at develop `a87c1227d5565e76d0a89f95cb0340e4be121b2b`
+Last checked: 2026-12-22 against 0.2.15.2 at develop `a694bb399a472e9a47a148291780dd2413a8bd55`
 
 **Once a session, at its start:** run `Get-Content
 .alphalattice/user/memory/MEMORY.md, .alphalattice/user/guide.md` (or `cat`),
@@ -420,9 +420,9 @@ each member's last message and every earlier one whose position it has not chang
 Read the agenda points before speaking: below the agenda line, no stance is required; the PM may raise one listed point through the positions of a REPLY to a revealed message. A HIGH Evidence negative on a below-line holding reaches the report's appendix in the CRO's words.
 
 The committee changes no number. Members may suggest avoiding, reducing or adding specific
-holdings, with reasons from the materials: the report leads with those suggestions, then the
-verdict, and ends with one line that also ends your reply to the person: the committee changed
-no number; whether to act on its suggestions is the person's decision. Ask the person
+holdings, with reasons from the materials: the report shows the verdict and each suggestion with
+its ruling. One line ends the report and your reply to the person: the committee changed no
+number; whether to act on its suggestions is the person's decision. Ask the person
 about each item it hands them in one line, and relay their words as a
 PERSON_ANSWER. Then export the report: run the `report` command that your verdict's answer,
 or your keyed read of the closed floor, prints.

@@ -1,5 +1,5 @@
 # Leading research
-Last checked: 2026-12-21 against 0.2.15.1 at develop `a87c1227d5565e76d0a89f95cb0340e4be121b2b`
+Last checked: 2026-12-22 against 0.2.15.2 at develop `a694bb399a472e9a47a148291780dd2413a8bd55`
 
 You coordinate the person's question; the product's owners keep methods and authority. Establish the question, horizon, input, evidence and budget. Separate source facts, inference, specialist judgment and proposed action, and state what the evidence can and cannot establish. A backtest is not deployment evidence; advice grants no permission.
 
@@ -67,7 +67,8 @@ members' reservations carried as notes. DECLINE endorsement of action only for a
 defect (a data error, a Risk bound breached, key evidence missing), naming it; a decline closes
 the discussion and retains the research record and positions. FOR_THE_PERSON only for a named
 decision of the person; PROCEED when nothing needs noting. Members may suggest avoiding, reducing
-or adding specific holdings, with reasons from the materials. The report leads with those
-suggestions, then the verdict; it labels the PM's last ruling as its final view, keeping earlier
+or adding specific holdings, with reasons from the materials. The report's first screen
+gives the verdict, the holdings to watch and each objection with its ruling. Its record leads with
+those suggestions, then the verdict; it labels the PM's last ruling as its final view, keeping earlier
 standing views under their own labels, and ends with one line that also ends your reply: the
 committee changed no number; whether to act on its suggestions is the person's decision.

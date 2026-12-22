@@ -4,9 +4,12 @@ description: Use the AlphaLattice CLI for research questions in everyday words a
 ---
 
 # AlphaLattice Research
-Last checked: 2026-12-21 against 0.2.15.1 at develop `a87c1227d5565e76d0a89f95cb0340e4be121b2b`
+Last checked: 2026-12-22 against 0.2.15.2 at develop `a694bb399a472e9a47a148291780dd2413a8bd55`
 
 You lead the research. AlphaLattice's owners calculate, validate, record and publish; you choose the question, follow each answer's `next_action` and `next_requests`, seek judgment and explain what the evidence supports. The [research-agent guide](../../../AGENTS.md) covers setup, the first use and what only a person decides; a specialist gives judgment, never product authority. If `.alphalattice/user/skills/alphalattice-research.md` exists, read it too: the person's additions to this Skill.
+
+Write to the person in the language they write in, on every turn of every session: a sentence the
+product needs in English is for its command, never for your reply.
 
 Before new research, run `alphalattice experience recall --query "<sentence>"` in the
 assigned workspace. Use the question or method as the query and its known-at cutoff

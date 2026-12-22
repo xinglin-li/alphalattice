@@ -505,6 +505,8 @@ RULES = [
             "docs/images/first-use-codex-dark.png",
             "docs/images/committee-codex-light.png",
             "docs/images/committee-codex-dark.png",
+            "docs/assets/readme/report-1280.png",
+            "docs/assets/readme/report-1280-zh.png",
             "docs/assets/readme/home-1280.png",
             "docs/assets/readme/home-900.png",
             "docs/assets/readme/research-1280.png",

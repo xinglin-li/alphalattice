@@ -24,11 +24,11 @@ and limits in older sector and price records. Verification runs check for
 look-ahead. The committee can decline to endorse a result. AlphaLattice runs
 locally and is open source.
 
-## 0.2.15.1, now
+## 0.2.15.2, now
 
-**0.2.15.1 is the current release.** It is 0.2.15 with two repairs to how it takes your answers, and it opens an existing 0.2.15, 0.2.14 or 0.2.13 data root and research workspace in place.
+**0.2.15.2 is the current release.** It is for your first days: a first use you leave halfway is found and finished by your next session, and the report opens with what you need to know. It opens an existing 0.2.15.1, 0.2.15, 0.2.14 or 0.2.13 data root and research workspace in place.
 
-[0.2.15.1 release notes](docs/public-source/release-notes.md#02151)
+[0.2.15.2 release notes](docs/public-source/release-notes.md#02152)
 
 ## Two ways to use AlphaLattice
 
@@ -58,9 +58,14 @@ locally and is open source.
    and your standing network yes to update data and produce that session's reviewed
    research positions, following your daily committee setting. It works in your
    first use's workspace, so a later date never starts a second first use, and it
-   asks you only about decisions that are yours.
+   asks you only about decisions that are yours. If the first use is still
+   unfinished, this session finishes it for its own date first.
 
 ## See an example run
+
+![A dated report's first screen: it passed with three disputed holdings, then what to watch, who disagreed, the largest weights and changes, and how much was checked.](docs/assets/readme/report-1280.png)
+
+*Example run on synthetic data: made-up companies, and a report that opens with its answer.*
 
 ![The Home view of an example research workspace, with dated positions and their provenance.](docs/assets/readme/home-1280.png)
 
@@ -86,10 +91,10 @@ locally and is open source.
 ## Install and start
 
 Run this PowerShell command in the folder you want to use. It installs
-[0.2.15.1 from PyPI](https://pypi.org/project/alphalattice/0.2.15.1/).
+[0.2.15.2 from PyPI](https://pypi.org/project/alphalattice/0.2.15.2/).
 
 ```powershell
-if (-not (Get-Command uvx -ErrorAction SilentlyContinue)) { throw 'Install uv / 安装 uv https://docs.astral.sh/uv/getting-started/installation/' } else { & { $priorRoot = $env:ALPHALATTICE_DATA_ROOT; try { $env:ALPHALATTICE_DATA_ROOT = Join-Path $PWD.Path 'alphalattice-data'; uvx --isolated --python 3.14 --from alphalattice==0.2.15.1 --with-requirements https://github.com/xinglin-li/alphalattice/releases/download/v0.2.15.1/alphalattice-runtime-requirements.txt --overrides https://github.com/xinglin-li/alphalattice/releases/download/v0.2.15.1/alphalattice-runtime-overrides.txt alphalattice --workspace ./alphalattice-workspace serve --no-browser } finally { $env:ALPHALATTICE_DATA_ROOT = $priorRoot } } }
+if (-not (Get-Command uvx -ErrorAction SilentlyContinue)) { throw 'Install uv / 安装 uv https://docs.astral.sh/uv/getting-started/installation/' } else { & { $priorRoot = $env:ALPHALATTICE_DATA_ROOT; try { $env:ALPHALATTICE_DATA_ROOT = Join-Path $PWD.Path 'alphalattice-data'; uvx --isolated --python 3.14 --from alphalattice==0.2.15.2 --with-requirements https://github.com/xinglin-li/alphalattice/releases/download/v0.2.15.2/alphalattice-runtime-requirements.txt --overrides https://github.com/xinglin-li/alphalattice/releases/download/v0.2.15.2/alphalattice-runtime-overrides.txt alphalattice --workspace ./alphalattice-workspace serve --no-browser } finally { $env:ALPHALATTICE_DATA_ROOT = $priorRoot } } }
 ```
 
 [Install and start](docs/public-source/install.md) has the macOS and Linux
@@ -101,7 +106,7 @@ research intent.
 - **uv:** [Install uv](https://docs.astral.sh/uv/getting-started/installation/) first. The
   command above starts AlphaLattice through it, fetching Python 3.14 and the pinned release on
   its first run, which needs the network.
-- **Environment:** Windows is the supported platform. The 0.2.15.1 checkout and wheel use
+- **Environment:** Windows is the supported platform. The 0.2.15.2 checkout and wheel use
   Python 3.14, uv and locked dependencies, with Claude Code or Codex. On Linux and macOS, CI checks
   installation and an offline first use; other use there is not guaranteed. On
   macOS, install the OpenMP runtime:
@@ -128,7 +133,7 @@ See [Getting started](docs/public-source/getting-started.md) and the
 [setup procedure](.agents/skills/alphalattice-research/references/operating.md)
 for installation, downloads and the permissions each step needs.
 
-From 0.2.15, 0.2.14 or 0.2.13, 0.2.15.1 upgrades in place. Internal digests use tagged BLAKE3 since
+From 0.2.15.1, 0.2.15, 0.2.14 or 0.2.13, 0.2.15.2 upgrades in place. Internal digests use tagged BLAKE3 since
 0.2.10, so data roots, workspaces and backups from earlier releases are refused
 when you open or restore them. Keep the original release to read those records.
 See [the 0.2.10 upgrade instructions](docs/public-source/upgrading.md#start-with-fresh-data-on-0210).
@@ -137,8 +142,8 @@ Since 0.2.10, a detached Host stops after 15 idle minutes when it has no work du
 Choose a resident Host with `--resident` for one launch or
 `ALPHALATTICE_HOST_RESIDENT=1` for future launches. See [Host residency](docs/public-source/cli.md#background-host-residency).
 
-From 0.2.15, 0.2.14 or 0.2.13, follow the [in-place upgrade steps](docs/public-source/upgrading.md#upgrade-from-0215)
-to stop the old Host and start 0.2.15.1 on the same data root and workspace.
+From 0.2.15.1, 0.2.15, 0.2.14 or 0.2.13, follow the [in-place upgrade steps](docs/public-source/upgrading.md#upgrade-from-02151)
+to stop the old Host and start 0.2.15.2 on the same data root and workspace.
 From a release before 0.2.10, start with a fresh data root and a new workspace,
 and keep the earlier data root, workspace and backups with the original release, which
 still reads them.
@@ -277,7 +282,7 @@ explains recorded usage and its switch.
 
 ## This release and where it is going
 
-**0.2.15.1 is the current release.** [0.2.15.1 release notes](docs/public-source/release-notes.md#02151)
+**0.2.15.2 is the current release.** [0.2.15.2 release notes](docs/public-source/release-notes.md#02152)
 
 Each minor version's scope is planned in advance. Its release notes state the
 checks run, measured workloads and unproved limits; patches in between make the
@@ -337,7 +342,7 @@ For a security vulnerability, report privately as described in [SECURITY](SECURI
 
 ## About
 
-Last checked: 2026-12-21 against 0.2.15.1 at develop `a87c1227d5565e76d0a89f95cb0340e4be121b2b`
+Last checked: 2026-12-22 against 0.2.15.2 at develop `a694bb399a472e9a47a148291780dd2413a8bd55`
 
 The [design principles](docs/public-source/design-principles.md) explain how the
 agent, the software and the person share the work.
