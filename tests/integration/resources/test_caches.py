@@ -98,6 +98,9 @@ _NAMED_MEMOS = {
     "src/alphalattice/capabilities/domain_contracts/source_identity.py::_DIGESTS": (
         "one digest per source module, bounded by the installed source tree"
     ),
+    "src/alphalattice/capabilities/domain_contracts/source_identity.py::_TASK_PARSES": (
+        "one parse store per running Task, dropped at its end; its results by the source tree"
+    ),
     "src/alphalattice/capabilities/alpha_modeling/runtime/lightgbm_threads.py::_INHERITED": (
         "one entry per installed LightGBM version"
     ),

@@ -10,11 +10,10 @@ import sys
 from collections.abc import Callable, Iterable, Iterator, Mapping
 from contextlib import contextmanager, suppress
 from contextvars import ContextVar
-from copy import deepcopy
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 from threading import Lock, get_ident
-from typing import Any, cast
+from typing import Any, Literal, cast
 from uuid import uuid4
 
 from alphalattice.capabilities.domain_contracts.bounded_memo import BoundedMemo
@@ -29,6 +28,7 @@ from alphalattice.kernel.clock import wall_time_ns
 from alphalattice.kernel.config import cache_root
 from alphalattice.kernel.identity import (
     RACY_SECONDS,
+    Blake3Digest,
     FileDigestTrust,
     Stamp,
     blake3_hex,
@@ -36,6 +36,11 @@ from alphalattice.kernel.identity import (
     identity_blake3,
     is_blake3,
     tagged_blake3,
+)
+from alphalattice.kernel.resources import (
+    active_task_resources,
+    register_task_resource,
+    task_resource_owner,
 )
 
 from .adapter_families import declared, product_entry_points
@@ -143,12 +148,14 @@ def source_component_id_from_tracked_path(tracked_path: str) -> str:
 
 
 type SourceSyntaxKey = tuple[bytes, str, tuple[tuple[str, str], ...]]
+"""A source's BLAKE3 digest (never its bytes), its package and its import bindings."""
 type SourceSyntaxValue = tuple[str, tuple[str, ...]]
-type SourceSyntaxProofs = dict[SourceSyntaxKey, SourceSyntaxValue]
 type _StampedSyntaxKey = tuple[tuple[Path, Stamp], str, tuple[tuple[str, str], ...]]
 type _SyntaxEntry = tuple[SourceSyntaxKey, SourceSyntaxValue]
+type SourceSyntaxProofs = dict[SourceSyntaxKey | _StampedSyntaxKey, _SyntaxEntry]
 _PARSED: BoundedMemo[SourceSyntaxKey | _StampedSyntaxKey, _SyntaxEntry] = BoundedMemo(capacity=2048)
-"""Syntax and imports indexed by confirmed file stamp or exact bytes, package and bindings."""
+"""Syntax and imports indexed by confirmed file stamp or by the bytes' digest, package and
+bindings: results only, never a parsed tree."""
 
 
 def source_syntax_digest(path: Path) -> str:
@@ -193,7 +200,7 @@ def source_bytes_syntax_digest(payload: bytes) -> str:
     Returns:
         The digest ``source_syntax_digest`` gives a file holding these bytes.
     """
-    return _parsed_payload(payload, package="", filename="<bytes>")[0]
+    return _syntax_entry(payload, package="", filename="<bytes>")[1][0]
 
 
 @dataclass(frozen=True, slots=True)
@@ -338,18 +345,27 @@ def _parsed(
 ) -> SourceSyntaxValue:
     bound_stamp, stamp = _trusted_source_stamp(path)
     key = ((path, stamp), package, bindings) if stamp is not None else None
-    if key is not None and (entry := _PARSED.get(key)) is not None:
-        _confirm_source_stamp(path, key[0][1])
-        exact, value = entry
-        if (proofs := _SYNTAX_PROOFS.get()) is not None:
-            proofs[exact] = value
-        return value
+    proofs = _SYNTAX_PROOFS.get()
+    if key is not None:
+        entry = _PARSED.get(key)
+        if entry is None and proofs is not None:
+            entry = proofs.get(key)
+        if entry is not None:
+            _confirm_source_stamp(path, key[0][1])
+            if proofs is not None:
+                proofs[key] = proofs[entry[0]] = entry
+            return entry[1]
 
     payload = _read_source_bytes(path, stamp=bound_stamp)
-    value = _parsed_payload(payload, package=package, filename=path.name, bindings=bindings)
+    digest = _RoleSources.version_digest(path, payload, bound_stamp)
+    entry = _syntax_entry(
+        payload, package=package, filename=path.name, bindings=bindings, digest=digest
+    )
     if key is not None:
-        _PARSED[key] = (payload, package, bindings), value
-    return value
+        _PARSED[key] = entry  # the exact key its read made, carried
+        if proofs is not None:
+            proofs[key] = entry
+    return entry[1]
 
 
 def _read_source_bytes(path: Path, *, stamp: Stamp | None = None) -> bytes:
@@ -382,8 +398,10 @@ _SYNTAX_PROOFS = ContextVar[SourceSyntaxProofs | None]("source_syntax_proofs", d
 def source_syntax_proofs(held: SourceSyntaxProofs | None = None) -> Iterator[SourceSyntaxProofs]:
     """Carry verified syntax to a worker sharing the caller's installed code.
 
-    A lookup uses the worker's actual bytes, package and import binding. A changed source
-    takes its own parse and the receiving owner still checks its full capability.
+    A lookup uses the file's settled stamp as the worker observes it, so an unchanged source is
+    neither read nor hashed again; else the worker's actual bytes; and its package and import
+    binding. A changed source takes its own parse and the receiving owner still checks its full
+    capability.
     """
     proofs = {} if held is None else held
     token = _SYNTAX_PROOFS.set(proofs)
@@ -394,24 +412,36 @@ def source_syntax_proofs(held: SourceSyntaxProofs | None = None) -> Iterator[Sou
         _SYNTAX_PROOFS.reset(token)
 
 
-def _parsed_payload(
-    payload: bytes, *, package: str, filename: str, bindings: tuple[tuple[str, str], ...] = ()
-) -> SourceSyntaxValue:
+def _syntax_entry(
+    payload: bytes,
+    *,
+    package: str,
+    filename: str,
+    bindings: tuple[tuple[str, str], ...] = (),
+    digest: Blake3Digest | None = None,
+) -> _SyntaxEntry:
+    """These bytes' syntax and imports with the exact key they were read under: the bytes'
+    digest, the one its reader computed (`_RoleSources.version_digest`) or computed here, never
+    the bytes."""
     proofs = _SYNTAX_PROOFS.get()
-    exact = (payload, package, bindings)
+    held_digest = identity_blake3(payload) if digest is None else digest
+    exact: SourceSyntaxKey = held_digest.digest(), package, bindings
     if proofs is not None and (held := proofs.get(exact)) is not None:
         return held
     entry = _PARSED.get(exact)
     if entry is None:
-        tree = _mutable_tree(payload, filename)
-        imported = _imports(tree, package=package)
-        if bindings:
-            _bind_syntax_imports(tree, dict(bindings))
-        entry = _PARSED[exact] = exact, (_syntax_digest(tree), imported)
-    kept = entry[1]
+
+        def bound() -> SourceSyntaxValue:
+            tree = _tree(payload, filename, form="bound")
+            imported = _imports(tree, package=package)
+            if bindings:
+                _bind_syntax_imports(tree, dict(bindings))
+            return _syntax_digest(tree), imported
+
+        entry = _PARSED[exact] = exact, _parsed_once("bound", exact, bound)
     if proofs is not None:
-        proofs[exact] = kept
-    return kept
+        proofs[exact] = entry
+    return entry
 
 
 def _bind_syntax_imports(tree: ast.Module, bindings: Mapping[str, str]) -> None:
@@ -882,11 +912,14 @@ def _read_canonical(path: Path, package: str, *, stamp: Stamp | None = None) -> 
     key = _bytes_key(payload, package)
     kept = _CANONICAL.get(key)
     if kept is None:
-        kept = _CANONICAL[key] = _cached_canonical(payload, key, path.name)
+        digest = _RoleSources.version_digest(path, payload, stamp)
+        kept = _CANONICAL[key] = _cached_canonical(payload, key, path.name, bytes_digest=digest)
     return kept
 
 
-def _cached_canonical(payload: bytes, key: tuple[str, str], filename: str) -> _Canonical:
+def _cached_canonical(
+    payload: bytes, key: tuple[str, str], filename: str, *, bytes_digest: Blake3Digest | None = None
+) -> _Canonical:
     """The module's canonical form as the user's cache keeps it, else parsed and kept there.
 
     An entry is keyed by everything that decides the form: the BLAKE3 of the module's bytes, its
@@ -898,10 +931,10 @@ def _cached_canonical(payload: bytes, key: tuple[str, str], filename: str) -> _C
     """
     place = _cache_place()
     if place is None:
-        return _canonical_tree(_mutable_tree(payload, filename), key)
+        return _canonical_parse(payload, key, filename)
     folder, canonicaliser, tag = place
     named = {
-        "bytes": tagged_blake3(identity_blake3(payload)),
+        "bytes": tagged_blake3(identity_blake3(payload) if bytes_digest is None else bytes_digest),
         "package": key[1],
         "canonicaliser": canonicaliser,
         "cache_tag": tag,
@@ -911,7 +944,7 @@ def _cached_canonical(payload: bytes, key: tuple[str, str], filename: str) -> _C
         held = _proved(entry, digest)
         if held is not None and held.get("key") == named and (form := _shaped(held, key)):
             return form
-    canonical = _canonical_tree(_mutable_tree(payload, filename), key)
+    canonical = _canonical_parse(payload, key, filename)
     _keep(folder, stem, named, canonical)
     return canonical
 
@@ -1030,34 +1063,44 @@ def _keep(folder: Path, stem: str, named: dict[str, str], canonical: _Canonical)
             partial.unlink(missing_ok=True)
 
 
-_TREES: BoundedMemo[bytes, ast.Module] = BoundedMemo()
 _TREE_LOCK = Lock()
+_TASK_PARSES: dict[int, dict[tuple[str, object], Any]] = {}
+"""Each running Task's parse results by form and key, until its teardown: in one Task a source's
+form is parsed once, even after ``_PARSED`` let its result go. Results only, never a tree."""
 
 
-def release_parsed_trees() -> None:
-    """Let go of every parsed tree once no work needs one: a walk's syntax and canonical reads of
-    one closure share them, and what each read derives stays in ``_PARSED`` and the canonical
-    memo, so a later miss parses its source again. A tree holds about 30 times its source's
-    bytes, so trees kept past their walk hold hundreds of MB in a Host that ran first use."""
+def _parsed_once[T](form: Literal["bound", "canonical"], key: object, parse: Callable[[], T]) -> T:
+    """A form's one parse of a source in this Task: two workers wanting the same one take turns
+    on ``_TREE_LOCK`` and the second reads the first's result. Outside a Task each call parses."""
     with _TREE_LOCK:
-        _TREES.clear()
+        lease = task_resource_owner() if active_task_resources() else None
+        held = None if lease is None else _TASK_PARSES.get(id(lease))
+        if lease is not None and held is None:
+            task, held = id(lease), {}
+
+            def close() -> None:
+                _TASK_PARSES.pop(task, None)
+
+            register_task_resource("source-parses", close, settle_on_success=close)
+            _TASK_PARSES[task] = held
+        if held is not None and (form, key) in held:
+            return cast(T, held[form, key])
+        value = parse()
+        if held is not None:
+            held[form, key] = value
+        return value
 
 
-def _mutable_tree(payload: bytes, filename: str) -> ast.Module:
-    """Return a private tree of these exact bytes.
-
-    The bytes are the key: a source is keyed by its change key once, where its canonical form
-    is kept (``_bytes_key``), and never again for its parse.
-    """
-    with _TREE_LOCK:
-        tree = _TREES.get(payload)
-        if tree is None:
-            tree = _TREES[payload] = _tree(payload, filename)
-    return deepcopy(tree)
+def _canonical_parse(payload: bytes, key: tuple[str, str], filename: str) -> _Canonical:
+    return _parsed_once(
+        "canonical", key, lambda: _canonical_tree(_tree(payload, filename, form="canonical"), key)
+    )
 
 
-def _tree(payload: bytes, filename: str) -> ast.Module:
-    """A source module's one parse, which the work census names by its bytes."""
+def _tree(payload: bytes, filename: str, *, form: Literal["bound", "canonical"]) -> ast.Module:
+    """A fresh parse of a source module, its caller's alone to change and drop: the import-bound
+    form the syntax digest reads, or the canonical form. The work census names it by its bytes
+    and its form."""
     try:
         return ast.parse(payload, filename=filename)
     except (SyntaxError, ValueError) as error:
@@ -1524,9 +1567,26 @@ class _RoleSources:
     def __init__(self) -> None:
         self.opened: dict[Path, _FileVersion] = {}
         self.confirmed: dict[Path, _FileVersion] = {}
+        self.digests: dict[Path, tuple[Stamp, Blake3Digest]] = {}  # each version's one digest
         self.phase: str | None = None
         self.phase_releases: dict[object, Callable[[str], None]] = {}
         self._observations = Lock()
+
+    @staticmethod
+    def version_digest(path: Path, payload: bytes, stamp: Stamp | None) -> Blake3Digest:
+        """These bytes' BLAKE3, computed once for each file version the running role
+        acquisition read: its syntax key and its canonical cache entry both take it. The scope's
+        bracketed read proved the bytes of ``stamp``, so a later read of that version reuses the
+        digest; outside an acquisition, or with no stamp, it is computed for the read."""
+        acquiring = _ACQUIRED_ROLE_SOURCES.get()
+        if acquiring is None or stamp is None:
+            return identity_blake3(payload)
+        version = acquiring.digests.get(path)
+        if version is not None and version[0] == stamp:
+            return version[1]
+        digest = identity_blake3(payload)
+        acquiring.digests[path] = stamp, digest
+        return digest
 
     def version(self, path: Path) -> _FileVersion:
         with self._observations:
@@ -1836,7 +1896,6 @@ __all__ = [
     "number_deciding_closure",
     "number_deciding_rule",
     "observe_source_closures",
-    "release_parsed_trees",
     "source_bytes_syntax_digest",
     "source_component_id",
     "source_component_id_from_tracked_path",

@@ -1061,7 +1061,8 @@ def test_a_cached_canonical_form_hashes_as_the_parsed_one_and_a_bad_entry_is_par
             helper.write_text("def scale():\n    return 3\n", encoding="utf-8")
             with pytest.raises(ValueError, match=r"source_identity_unsettled:.*helper\.py"):
                 source_identity._parsed(helper, "alphalattice.investment.desk.cold")
-        assert proofs[(warm_bytes, "", ())][0] == original[0]
+        warm_key = (source_identity.identity_blake3(warm_bytes).digest(), "", ())
+        assert proofs[warm_key][1][0] == original[0]
         reads.clear()
         changed = identities()
         assert all(before != after for before, after in zip(original, changed, strict=True))
@@ -1077,26 +1078,30 @@ def test_a_cached_canonical_form_hashes_as_the_parsed_one_and_a_bad_entry_is_par
     monkeypatch.setattr(
         source_identity, "change_xxh3_128_hex", lambda data: keyed.update([data]) or uuid4().hex
     )
-    parses: list[str] = []
+    parses: list[bytes] = []  # each parse's source, so each source's parses are counted
     parse = ast.parse
     monkeypatch.setattr(
         ast,
         "parse",
-        lambda source, *args, **kwargs: parses.append("") or parse(source, *args, **kwargs),
+        lambda source, *args, **kwargs: parses.append(source) or parse(source, *args, **kwargs),
     )
+    syntax = 0  # each request parses every source's syntax once, its process memo empty
 
     def digests(cache: Path) -> tuple[dict[str, str], int]:
         monkeypatch.setenv(CACHE_ROOT_ENV, str(cache))
         parses.clear()
-        source_identity._TREES.clear()
+        source_identity._PARSED.clear()
         keyed.clear()
         # one request parses the closure, then reads its canonical form: each source keyed once
         source_identity.number_deciding_closure(entry, root=tree, rule=rule)
-        digests = canonical_closure(entry, root=tree, rule=rule), len(parses)
+        digests = canonical_closure(entry, root=tree, rule=rule), len(parses) - syntax
         assert set(keyed.values()) <= {1}
         return digests
 
-    cold, modules = digests(tmp_path / "cold")
+    cold, _ = digests(tmp_path / "cold")
+    per_source = Counter(parses)  # cold, a source parses its one bound key and its canonical form
+    assert per_source and set(per_source.values()) == {2}
+    syntax = modules = len(per_source)
     (folder,) = (tmp_path / "cold" / "source-identity").iterdir()  # <cache tag>-<canonicaliser>
     assert folder.name.startswith(f"{sys.implementation.cache_tag}-")
     cache = tmp_path / "cache"

@@ -961,9 +961,9 @@
       "defined_by": [
         "src/alphalattice/capabilities/domain_contracts/source_identity.py::_PARSED"
       ],
-      "definition_line": 145,
-      "key": "Complete source bytes or source path and confirmed stamp, relative-import package and moved-module bindings",
-      "dependency_coverage": "Yes: exact bytes or file identity, size and change clocks, plus the package and bindings used to name syntax imports",
+      "definition_line": 155,
+      "key": "The source bytes' BLAKE3 digest, or the source path and confirmed stamp, with the relative-import package and moved-module bindings",
+      "dependency_coverage": "Yes: the bytes' digest or file identity, size and change clocks, plus the package and bindings used to name syntax imports",
       "invalidation_rule": "Changed inputs compute a new entry; untrusted or unsettled stamps use bytes",
       "size_bound": "2048 entries",
       "bound_scope": "process",
@@ -975,25 +975,6 @@
       },
       "source_commit": "d058b5a3630e1e14b1713299f0ac176916f07d0e",
       "description": "Keeps Python syntax digests and imports for identical source bytes and package context, avoiding a byte read for a confirmed stamp."
-    },
-    "src/alphalattice/capabilities/domain_contracts/source_identity.py::<module>._TREES::source-ast-bytes": {
-      "owner": "alphalattice.capabilities.domain_contracts",
-      "defined_by": [
-        "src/alphalattice/capabilities/domain_contracts/source_identity.py::_TREES"
-      ],
-      "definition_line": 944,
-      "key": "Source change key and complete source bytes",
-      "dependency_coverage": "Yes: the key names the complete input used to derive the held value",
-      "invalidation_rule": "A change to any key input computes a new entry",
-      "size_bound": "BoundedMemo owner capacity, default 1024 entries per logical CPU",
-      "bound_scope": "process",
-      "eviction": "LRU at capacity",
-      "safe_to_drop": "Yes: derive the entry again from its exact input",
-      "location": {
-        "scope": "process",
-        "path_expression": "In-memory _TREES in its module"
-      },
-      "description": "Keeps the parsed tree by exact source bytes and gives each transformation its own copy."
     },
     "src/alphalattice/control/workspace_runtime/paths.py::<module>._ROOT_IDENTITY_LIMIT::workspace-root-resolution-root-identities": {
       "owner": "alphalattice.control.workspace_runtime",

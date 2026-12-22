@@ -20,7 +20,6 @@ from alphalattice.capabilities.domain_contracts import spawn
 from alphalattice.capabilities.domain_contracts.environment import recorded_environment
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
 from alphalattice.capabilities.domain_contracts.project_layout import installation
-from alphalattice.capabilities.domain_contracts.source_identity import release_parsed_trees
 from alphalattice.control.observation_runtime.telemetry.process_metrics import (
     ProcessCapacityError,
     busy_logical_processors,
@@ -185,7 +184,6 @@ def _apply_task_reader_policy() -> int:
         if widest is None:
             clear_reader_threads()
             release_idle_workspace_databases()
-            release_parsed_trees()
             return 1  # No Task remains to use the DuckDB grant.
         threads: int = apply_reader_threads(widest)
         return threads

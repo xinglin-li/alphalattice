@@ -858,7 +858,8 @@
       "owner": "alphalattice.control.product_host.composition",
       "layer": "integration",
       "seconds": 1,
-      "lower_layer": "The release is called by the Host's composition module, which the layer contract keeps out of unit tests; the test calls its policy in process with the readers faked."
+      "lower_layer": "The release is called by the Host's composition module, which the layer contract keeps out of unit tests; the test calls its policy in process with the readers faked.",
+      "retired": "2026-12-19: no parsed tree is held past its call, so there is nothing to release; domain_contracts.parsed_sources_keep_results_never_trees proves it"
     },
     "composition.observation_writes_do_not_wait_for_workspace_mutations": {
       "description": "A held workspace mutation does not prevent the independent observation owner from recording request entry and a counted refusal.",
@@ -2332,11 +2333,18 @@
       "layer": "unit",
       "seconds": 1
     },
+    "domain_contracts.parsed_sources_keep_results_never_trees": {
+      "description": "A source's parse is its caller's alone and dead once read, and a Task reads each source's form once however often its walk repeats, so no parsed tree outlives its call.",
+      "owner": "alphalattice.capabilities.domain_contracts",
+      "layer": "unit",
+      "seconds": 1
+    },
     "domain_contracts.parsed_trees_released_with_their_digests_kept": {
       "description": "Releasing the parsed source trees leaves no tree held, and a digest read after the release needs no parse.",
       "owner": "alphalattice.capabilities.domain_contracts",
       "layer": "unit",
-      "seconds": 1
+      "seconds": 1,
+      "retired": "2026-12-19: no parsed tree is held past its call, so there is nothing to release; domain_contracts.parsed_sources_keep_results_never_trees proves it"
     },
     "domain_contracts.schema_hash_ignores_prose_and_binds_structure": {
       "description": "If a schema hash followed docstrings or missed a structural change, a rewording would rotate every identity or a real change would keep one.",
