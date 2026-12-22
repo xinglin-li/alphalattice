@@ -19,7 +19,16 @@ readme = "README.md"
 license = "Apache-2.0"
 license-files = ["LICENSE", "NOTICE"]
 requires-python = ">=3.14,<3.15"
-classifiers = ["Programming Language :: Python :: 3", "Programming Language :: Python :: 3.14", "Programming Language :: Python :: 3 :: Only"]
+keywords = ["quantitative research", "quantitative finance", "portfolio research", "risk modeling", "Claude Code", "Codex"]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Operating System :: Microsoft :: Windows",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.14",
+    "Programming Language :: Python :: 3 :: Only",
+    "Topic :: Office/Business :: Financial :: Investment",
+    "Topic :: Scientific/Engineering",
+]
 dependencies = [
     # The 0.2.8 data layer: content identity, the event log's spans and the index's vectors.
     "blake3>=1.0.11,<2",
@@ -52,6 +61,12 @@ dependencies = [
     # Already locked with jsonschema; an empty registry keeps a schema's references local.
     "referencing>=0.37,<1",
 ]
+
+[project.urls]
+Homepage = "https://xinglin-li.github.io/alphalattice/"
+Source = "https://github.com/xinglin-li/alphalattice"
+"Release notes" = "https://github.com/xinglin-li/alphalattice/blob/main/docs/public-source/release-notes.md"
+Issues = "https://github.com/xinglin-li/alphalattice/issues"
 
 [project.scripts]
 alphalattice = "alphalattice.control.product_host.composition.entry:main"
@@ -102,6 +117,7 @@ include = ["alphalattice*"]
 
 [tool.setuptools.cmdclass]
 build_py = "scripts.release.wheel_build_command.BuildPy"
+egg_info = "scripts.release.wheel_build_command.EggInfo"
 
 [tool.setuptools.package-dir]
 "" = "src"

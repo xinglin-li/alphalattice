@@ -16,11 +16,14 @@ import tomllib
 import zipfile
 from collections.abc import Callable
 from configparser import ConfigParser
+from email.parser import BytesParser
+from email.policy import default
 from hashlib import sha256
+from html.parser import HTMLParser
 from importlib import metadata as metadata_module
 from pathlib import Path
 from types import SimpleNamespace
-from urllib.parse import unquote, urlsplit
+from urllib.parse import unquote, urljoin, urlsplit
 
 import pytest
 import yaml
@@ -75,6 +78,20 @@ SOURCE_HASHES = {
     "scripts/run_heterogeneous_live_score_closure.py",
     "scripts/run_monthly_alpha_refit_research.py",
 }
+
+
+class _DescriptionLinks(HTMLParser):
+    """Read the destinations in the rendered package description."""
+
+    def __init__(self, markdown: str) -> None:
+        super().__init__()
+        self.links: list[tuple[str, str]] = []
+        self.feed(MarkdownIt("commonmark").enable("table").render(markdown))
+
+    def handle_starttag(self, tag, attrs):
+        for name, value in attrs:
+            if value and (tag, name) in {("a", "href"), ("img", "src"), ("source", "srcset")}:
+                self.links.append((name, value))
 
 
 def _assert_guidance_links_resolve(
@@ -1349,6 +1366,36 @@ def test_a_built_wheel_holds_the_exact_runtime_content_set(
     with zipfile.ZipFile(wheel) as archive:
         names = set(archive.namelist())
         assert {name for name in names if ".dist-info/" not in name} == expected
+        metadata_path = next(name for name in names if name.endswith(".dist-info/METADATA"))
+        metadata = BytesParser(policy=default).parsebytes(archive.read(metadata_path))
+        assert metadata["Description-Content-Type"] == "text/markdown"
+        links = _DescriptionLinks(metadata.get_payload(decode=True).decode("utf-8")).links
+        source_links = _DescriptionLinks((ROOT / "README.md").read_text("utf-8")).links
+        ref = f"v{metadata['Version']}" if wheel_value else "main"
+        repository = f"https://github.com/xinglin-li/alphalattice/blob/{ref}/"
+        images = f"https://raw.githubusercontent.com/xinglin-li/alphalattice/{ref}/"
+        expected_links = []
+        for attribute, target in source_links:
+            if not urlsplit(target).scheme and not urlsplit(target).netloc:
+                base = repository if attribute == "href" else images
+                target = urljoin(base, "README.md" + target if target.startswith("#") else target)
+            expected_links.append((attribute, target))
+        assert links == expected_links
+        assert sum(src.startswith(images + "docs/assets/readme/") for _, src in links) == 5
+        assert set(metadata.get_all("Project-URL")) == {
+            "Homepage, https://xinglin-li.github.io/alphalattice/",
+            "Source, https://github.com/xinglin-li/alphalattice",
+            "Release notes, https://github.com/xinglin-li/alphalattice/blob/main/docs/public-source/release-notes.md",
+            "Issues, https://github.com/xinglin-li/alphalattice/issues",
+        }
+        assert metadata["License-Expression"] == "Apache-2.0"
+        assert {
+            "Development Status :: 4 - Beta",
+            "Operating System :: Microsoft :: Windows",
+            "Topic :: Office/Business :: Financial :: Investment",
+            "Topic :: Scientific/Engineering",
+        } <= set(metadata.get_all("Classifier"))
+        assert "quantitative research" in metadata["Keywords"]
         entry = next(name for name in names if name.endswith(".dist-info/entry_points.txt"))
         entry_points = ConfigParser(interpolation=None)
         entry_points.optionxform = str
@@ -2079,9 +2126,18 @@ def test_ci_release_build_records_one_wheel(
         wheel.touch()
     calls = []
 
-    def build(command, cwd):
-        assert command == ["uv", "build", "--no-sources", "--wheel", "--out-dir", str(output)]
+    def build(command, cwd, *, env):
+        assert command == [
+            "uv",
+            "build",
+            "--offline",
+            "--no-sources",
+            "--wheel",
+            "--out-dir",
+            str(output),
+        ]
         assert cwd == wheel_build.ROOT
+        assert env[wheel_build.RELEASE_DESCRIPTION] == "1"
         calls.append("build")
         for number in range(built):
             (wheel if number == 0 else output / f"other-{number}.whl").touch()
