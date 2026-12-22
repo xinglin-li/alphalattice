@@ -276,6 +276,7 @@ class WorkspaceConnection:
         "_instance",
         "_names_its_own",
         "_on_use",
+        "_own_answers",
         "_owner",
         "_path",
         "_pinned",
@@ -331,6 +332,9 @@ class WorkspaceConnection:
         # This handle made a temporary object or registered a relation, which only it sees: a
         # name alone may mean that one, so what a name means here is asked of this handle.
         self._names_its_own = False
+        # What it answered of them, by question and the file's schema revision, until one is
+        # made, dropped or ended.
+        self._own_answers: dict[tuple[object, int], Any] = {}
         # A guarded snapshot's: the file's schema revision when it began; None while each statement
         # sees the file's latest catalog (`table_columns`).
         self._view: int | None = None
@@ -419,6 +423,7 @@ class WorkspaceConnection:
         """Bind a relation family on the first statement that uses its unqualified name stem.
         A bind that attaches a store must also be tried before a transaction. A temporary
         relation that can be created inside the transaction is bound only when used."""
+        self._own_answers.clear()
         if binds:
             self._on_use.update((name, (bind, before_transaction)) for name, bind in binds.items())
         else:
@@ -426,7 +431,8 @@ class WorkspaceConnection:
             self._transaction_binds.clear()
 
     def _finish_binds(self) -> None:
-        # A rollback can discard a relation bound after BEGIN.
+        # A rollback can discard a relation bound after BEGIN, and a temporary object made there.
+        self._own_answers.clear()
         self._on_use.update(self._transaction_binds)
         self._transaction_binds.clear()
 
@@ -586,6 +592,7 @@ class WorkspaceConnection:
         for one sent with a transaction statement."""
         if not kinds & _SCHEMA_STATEMENTS:
             return None
+        self._own_answers.clear()
         if any("temp" in statement.query.lower() for statement in statements):
             self._names_its_own = True  # before any form is read, so none is missed
         if duckdb.StatementType.TRANSACTION in kinds:
@@ -708,8 +715,9 @@ class WorkspaceConnection:
                     kwargs = {**kwargs, "query": parsed}
         elif name in {"begin", "commit", "rollback"}:
             kinds = {duckdb.StatementType.TRANSACTION}
-        elif name == "register":
+        elif name in {"register", "unregister"}:
             self._names_its_own = True
+            self._own_answers.clear()
         if self._guarded:
             refused = _REFUSED_METHODS.get(name)
             if refused is not None:
@@ -2011,18 +2019,17 @@ def _workspace_catalog_read[T](
 ) -> T:
     """Share reads of the latest committed workspace catalog at its schema revision. `by_name`: the
     read names a relation without its database, so a connection's own temporary one may answer:
-    a connection that made any reads for itself alone."""
+    a connection that made any reads for itself alone, once while they stand."""
     if not isinstance(connection, WorkspaceConnection):
         return read()
     with _STATE:
         revision = _REVISIONS.get(connection._path, 0)
     # A writer's open transaction reads its own catalog once a schema statement ran on the file
     # after it began (its own uncommitted change among them); until then it is the latest one.
-    private = (
-        (connection.in_transaction() and connection._since != revision)
-        or connection._view not in (None, revision)
-        or (by_name and connection._names_its_own)
-    )
+    unsettled = (
+        connection.in_transaction() and connection._since != revision
+    ) or connection._view not in (None, revision)
+    private = unsettled or (by_name and connection._names_its_own)
     catalog_input = (
         connection._path,
         key,
@@ -2036,8 +2043,13 @@ def _workspace_catalog_read[T](
             # The census uses the catalog identity, including the private writer or pinned view.
             return read()
 
-    if private:
+    if unsettled:
         return measured()
+    if private:
+        kept = connection._own_answers
+        if (key, revision) not in kept:
+            kept[key, revision] = measured()
+        return cast("T", kept[key, revision])
     return storage.schema(str(catalog_input[0]), key, revision, measured)
 
 

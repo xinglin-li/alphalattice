@@ -1126,6 +1126,38 @@ at `unit` takes, and whether the file still holds `unit`: the last four drop the
 table, three of them by a temporary one's name."""
 
 
+def _its_own_names_are_asked_once(writer: WorkspaceConnection) -> None:
+    """A connection that named its own asks what a name means once, and again when one of its
+    own is registered, made, dropped or ended by a rollback."""
+
+    def reads() -> list[int]:
+        named = tuple(writer.execute("SELECT * FROM pragma_table_info('unit')").fetchall())
+        with collect() as ledger:
+            assert [table_info(writer, "unit") for _ in range(3)] == [named] * 3
+        return [row["count"] for row in ledger.rows() if row["detail"] == "workspace_catalog"]
+
+    shadow = "CREATE TEMP VIEW unit AS SELECT 1 AS shadow"
+    assert reads() == [1]
+    writer.register("unit", pa.table({"registered": [1]}))
+    assert reads() == [1]
+    writer.unregister("unit")
+    assert reads() == [1]
+    writer.execute(shadow)
+    assert reads() == [1]
+    writer.execute("DROP VIEW temp.unit")
+    assert reads() == [1]
+    writer.execute("BEGIN TRANSACTION")
+    writer.execute(shadow)
+    assert reads() == [1]
+    writer.execute("ROLLBACK")
+    assert reads() == [1]
+    with suppress(ZeroDivisionError), writer.snapshot():
+        writer.execute(shadow)
+        assert reads() == [1]
+        raise ZeroDivisionError
+    assert reads() == [1]
+
+
 def _temporary_beside_the_file(database: WorkspaceDatabase, case: str) -> None:
     """A writer's temporary table or view leaves the file's kept catalog in use, and a read by
     bare name still finds what the engine finds."""
@@ -1152,6 +1184,8 @@ def _temporary_beside_the_file(database: WorkspaceDatabase, case: str) -> None:
         if writer.in_transaction():
             writer.execute("COMMIT")
         assert table_columns(reader, "unit") == (columns if stands else ())
+        if case == "made":
+            _its_own_names_are_asked_once(writer)
     finally:
         reader.close()
         writer.close()
