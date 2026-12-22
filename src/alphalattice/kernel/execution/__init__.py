@@ -17,6 +17,7 @@ from .cancel import (
     worker_cancellation,
 )
 from .events import EVENTS, EventDeadline, Events, Subscription
+from .loops import Loop, failing_loops
 from .pool import (
     ExecutionPool,
     execution_port,
@@ -52,6 +53,7 @@ __all__ = [
     "ExecutionStopped",
     "KeptCalls",
     "KeptWorkerAdmission",
+    "Loop",
     "Subscription",
     "ThreadWork",
     "Timer",
@@ -63,6 +65,7 @@ __all__ = [
     "execution_cancellation",
     "execution_port",
     "execution_publication",
+    "failing_loops",
     "install_kept_worker_admission",
     "install_process_pool_owner",
     "interrupt_on_execution_stop",

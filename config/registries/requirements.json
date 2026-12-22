@@ -3008,6 +3008,12 @@
       "layer": "unit",
       "seconds": 1
     },
+    "execution.a_loop_outlives_a_failed_turn": {
+      "description": "If a loop did not count, log once and pace its failed turns, one lasting fault would end it, hide it or spin on it.",
+      "owner": "alphalattice.kernel.execution",
+      "layer": "unit",
+      "seconds": 1
+    },
     "execution.a_parallel_worker_runs_below_the_foreground": {
       "description": "A parallel worker process and the detached Host run below normal priority from their start (below-normal on Windows, niceness 10 elsewhere), so a program the person runs in the foreground keeps its speed while stages compute.",
       "owner": "alphalattice.kernel.execution",
@@ -5535,6 +5541,13 @@
       "layer": "integration",
       "seconds": 1,
       "lower_layer": "The CLI walks the requested scenes and retires the real Storage owner record under its filesystem lock."
+    },
+    "product_host.no_background_failure_ends_the_host": {
+      "description": "If one failed background turn ended its loop or the Host, a late worker at an idle trim would stop the next scheduled Daily with nothing said.",
+      "owner": "alphalattice.control.product_host",
+      "layer": "integration",
+      "seconds": 20,
+      "lower_layer": "Each case runs a Host loop's own thread, or the served Host itself; no unit owns the threads and the answers together."
     },
     "product_host.only_explicit_plugins_activate_with_verified_bytes": {
       "description": "Host startup lists only explicit plugin manifests, and the first request activates a verified closure in a worker whose exit determines eviction.",

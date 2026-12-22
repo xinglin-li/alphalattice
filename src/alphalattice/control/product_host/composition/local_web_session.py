@@ -816,10 +816,11 @@ class LocalPortfolioWebSession:
         from alphalattice.control.task_control.child import retire_idle_workers  # lazy: idle trim
 
         recall.close()
-        retire_idle_workers()
         release_log_reader()
         release_verified_process_cache()
         self._release_review_runtime()
+        # Last: a worker that ends late leaves only its own retirement to the next trim.
+        retire_idle_workers()
 
     def _release_review_runtime(self) -> None:
         """Release the workspace's own Evidence runtime until the next review uses it."""

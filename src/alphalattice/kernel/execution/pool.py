@@ -49,6 +49,7 @@ from .cancel import (
     stop_deadline,
     stop_reason,
 )
+from .loops import Loop
 from .port import (
     ExecutionHeartbeat,
     ExecutionLane,
@@ -705,12 +706,23 @@ class ExecutionPool:
         """Apply the per-execution deadline and settle the heartbeat on exit."""
         stop = heartbeat.stop
 
+        # A failed beat waits no longer than its interval: a Task with none for 30 s reads as
+        # stopped (`STALE_HEARTBEAT_SECONDS`).
+        beat = Loop(
+            heartbeat.name,
+            first=heartbeat.interval,
+            longest=heartbeat.interval,
+            stopped=stop.is_set,
+        )
+
         def pulse() -> None:
             sequence = 1
-            heartbeat.emit(sequence)
+            with beat:
+                heartbeat.emit(sequence)
             while not stop.wait(heartbeat.interval):
                 sequence += 1
-                heartbeat.emit(sequence)
+                with beat:
+                    heartbeat.emit(sequence)
 
         if timeout is None:
             timeout = _DEFAULT_EXECUTION_TIMEOUT_SECONDS

@@ -64,7 +64,7 @@ from alphalattice.interface.local_application.portfolio_research import (
     PortfolioResearchOperationRequest,
 )
 from alphalattice.kernel.clock import utc_now
-from alphalattice.kernel.execution import TIMERS, Timers
+from alphalattice.kernel.execution import TIMERS, Loop, Timers
 
 
 class _Host(Protocol):
@@ -117,6 +117,7 @@ class TaskSupervisor:
         # clock owner's time: a Host whose dispatcher clock is held (an as-of Host) is still
         # supervised every `interval` that passes.
         self._timer = timers.job("guanyin-supervisor", utc_now, self._wake.set)
+        self._passes = Loop("guanyin-supervisor", first=interval, stopped=self._stop.is_set)
         self._thread: Thread | None = None
         self._lock = Lock()
         # The passes share one digest holder: a slot is keyed by its exact payload, so a Task
@@ -144,7 +145,7 @@ class TaskSupervisor:
             thread.join(timeout=max(self.interval, 1.0) * 2)
 
     def _arm(self) -> None:
-        self._timer.arm(utc_now() + timedelta(seconds=self.interval))
+        self._timer.arm(utc_now() + timedelta(seconds=max(self.interval, self._passes.left())))
 
     def _run(self) -> None:
         while not self._stop.is_set():
@@ -154,7 +155,7 @@ class TaskSupervisor:
             self._wake.clear()
             if self._stop.is_set():
                 return
-            with suppress(Exception):  # a failed pass is tried again at the next
+            with self._passes:  # a failed pass is tried again at the next
                 self.operations.dispatcher.observe_while_awake(self.supervise_once)
             self._arm()
 

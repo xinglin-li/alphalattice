@@ -695,24 +695,6 @@ def test_read_routes_and_registered_read_requests_do_not_refresh_activity(live, 
         assert reading.result(timeout=20)["workspace_id"] == live.workspace_manifest.workspace_id
     assert live.session.writer_lease is lease and lease.held and live.url == address
 
-    kept = live._kept
-    assert kept is not None
-    failed = RuntimeError("kept databases failed to close")
-
-    def close_kept():
-        kept()
-        raise failed
-
-    live._kept = close_kept
-    try:
-        with pytest.raises(RuntimeError, match="kept databases failed to close") as failure:
-            live._suspend_workspace()
-        assert failure.value is failed
-        assert not lease.held
-    finally:
-        live._reopen_workspace()
-    assert lease.held
-
     pressure_trims, read_in_transition = [], []
     floor = {"private_bytes": 7, "kinds": {"host": 7}, "unlabelled": [], "unread": []}
 

@@ -18,6 +18,8 @@ from collections.abc import Callable
 from datetime import datetime
 from threading import Condition, Event, Thread
 
+from .loops import Loop
+
 WALL_RECHECK_SECONDS = 60.0
 """The longest the timer waits before it reads the wall clocks again."""
 
@@ -36,6 +38,8 @@ class Timer:
         self.name, self.clock, self.fire = name, clock, fire
         self._owner = owner
         self.due: datetime | None = None
+        self.wakes = Loop(f"timer {name}", stopped=owner.stopping)
+        self.reads = Loop(f"timer {name} clock", first=1.0, longest=1.0, stopped=owner.stopping)
 
     def arm(self, at: datetime | None) -> None:
         """Fire once at ``at`` (at once when it has passed); None disarms. Each arming fires once.
@@ -58,6 +62,10 @@ class Timers:
         self._recheck = recheck_seconds
         self._thread: Thread | None = None
         self._stop = Event()
+
+    def stopping(self) -> bool:
+        """Whether `close` was asked for."""
+        return self._stop.is_set()
 
     def job(self, name: str, clock: Callable[[], datetime], fire: Callable[[], None]) -> Timer:
         """Declare a job: ``clock`` is its clock owner, ``fire`` wakes its worker."""
@@ -101,11 +109,17 @@ class Timers:
                 for timer in self._armed:
                     if timer.due is None:  # armed jobs always carry one; read once, typed
                         continue
-                    seconds = (timer.due - timer.clock()).total_seconds()
+                    # A failed wake or clock is this job's alone: the others' times stand.
+                    seconds = max(timer.wakes.left(), timer.reads.left())
+                    if not seconds:
+                        with timer.reads:
+                            seconds = (timer.due - timer.clock()).total_seconds()
+                        seconds = timer.reads.left() or seconds
                     if seconds <= 0:
                         due.append(timer)
                     else:
                         left = min(left, seconds)
+                woken = [(timer, timer.due) for timer in due]
                 for timer in due:
                     self._armed.discard(timer)
                     timer.due = None
@@ -113,8 +127,18 @@ class Timers:
                     # Until an arming, the earliest due time or the wall clocks' recheck.
                     self._condition.wait(left)
                     continue
-            for timer in due:
-                timer.fire()
+            for timer, at in woken:
+                with timer.wakes:
+                    timer.fire()
+                if timer.wakes.failures:
+                    self._again(timer, at)
+
+    def _again(self, timer: Timer, at: datetime | None) -> None:
+        """Arm a job whose wake failed for the same time, unless its owner armed another."""
+        with self._condition:
+            if timer.due is None and not self._stop.is_set():
+                timer.due = at
+                self._armed.add(timer)
 
 
 TIMERS = Timers()

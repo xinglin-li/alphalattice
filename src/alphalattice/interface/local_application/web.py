@@ -112,6 +112,7 @@ from alphalattice.kernel.door import (
     answer_bytes,
     refusal_fields,
 )
+from alphalattice.kernel.execution import Loop
 from alphalattice.kernel.identity import integrity_sha256_browser_style
 
 if TYPE_CHECKING:
@@ -1299,10 +1300,12 @@ class _Server(ThreadingHTTPServer):
 
     def serve_until_stopped(self) -> None:
         """Wait on the listener and the stop signal in the same accept thread."""
-        while not self.stopping.is_set():
-            readable, _, _ = select([self.socket, self._stop_reader], [], [])
-            if self.socket in readable and not self.stopping.is_set():
-                self.handle_request()
+        accepts = Loop("web-accept", first=0.1, longest=1.0, stopped=self.stopping.is_set)
+        while not self.stopping.wait(accepts.left()) and self.socket.fileno() != -1:
+            with accepts:
+                readable, _, _ = select([self.socket, self._stop_reader], [], [])
+                if self.socket in readable and not self.stopping.is_set():
+                    self.handle_request()
 
     def stop_accepting(self) -> None:
         """Wake a blocked accept loop as soon as it has been asked to stop."""

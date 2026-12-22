@@ -10757,7 +10757,7 @@
     "name": "observer",
     "kind": "object",
     "required": true,
-    "meaning": "Whether recording is trustworthy right now and whether observations were lost; not execution state."
+    "meaning": "Whether recording is trustworthy right now and whether observations were lost; not execution state. Its `host` lists `failing_loops`, each background loop whose last three turns or more all failed, with the count and the cause."
    },
    {
     "name": "read_cost",

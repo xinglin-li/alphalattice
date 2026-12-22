@@ -63,6 +63,7 @@ from alphalattice.kernel.execution import (
     EVENTS,
     ExecutionLane,
     ExecutionPool,
+    Loop,
     child_process,
     prefer_task,
 )
@@ -70,6 +71,8 @@ from alphalattice.kernel.execution import (
 
 class _DispatcherClosed(RuntimeError):
     """The existing closed admission, distinguished from a failed optional callback."""
+
+    expected_end = True
 
 
 _Value = TypeVar("_Value")
@@ -361,6 +364,7 @@ class LocalBackgroundDispatcher:
     """One idle observer at a time, however many workers come idle together."""
     _idle_again: bool = field(default=False, init=False, repr=False)
     """An idle moment that came while the observer ran: it runs once more after."""
+    _idle_work: Loop = field(default_factory=lambda: Loop("idle-work"), init=False, repr=False)
     observer_failures: int = field(default=0, init=False)
     last_observer_failure: str | None = field(default=None, init=False)
     """Exception class of the last hook failure; never its message."""
@@ -521,7 +525,12 @@ class LocalBackgroundDispatcher:
             ):
                 return False
             self._idle_resume = reopen
-            suspend()
+            try:
+                suspend()
+            except BaseException:
+                # Half suspended: reopened now, or by the next request while that cannot be done.
+                self._resume_if_suspended()
+                raise
             return True
 
     def _let_reads_finish(self, seconds: float, *, suspended: bool) -> None:
@@ -657,7 +666,7 @@ class LocalBackgroundDispatcher:
         """Claim idle shutdown only after owner reads and admission facts agree."""
         now = monotonic()
         with self._lock:
-            if not seconds or self._closed or self._idle_busy():
+            if not seconds or self._closed or self._serving or self._idle_busy():
                 return False
             if now < self._last_needed + seconds:
                 return False
@@ -681,7 +690,9 @@ class LocalBackgroundDispatcher:
         with self._lock:
             if keep:
                 self._last_needed = max(self._last_needed, now)
-            if keep or self._closed or self._generation != generation or self._idle_busy():
+            if keep or self._closed or self._serving or self._generation != generation:
+                return False
+            if self._idle_busy():
                 return False
             ended = monotonic()
             if ended < self._last_needed + seconds or self._expire_readers(ended):
@@ -1230,16 +1241,12 @@ class LocalBackgroundDispatcher:
                         self._idle_again = True
                 while callback is not None and self._idle.acquire(blocking=False):
                     try:
-                        while self._idle_again:
-                            self._idle_again = False
-                            self._admit(callback)
-                    except _DispatcherClosed:
-                        pass  # A manual stop won before this optional wake was admitted.
-                    except Exception:
-                        # An optional wake observer is not allowed to kill the
-                        # Task worker or change a published Task's lifecycle.
-                        with self._lock:
-                            self._failures[task_id] = "local_application.idle_observer_failed"
+                        # Its failure is its own, tried again at the next idle turn: it never
+                        # kills the Task worker nor reads as the failure of the Task before it.
+                        with self._idle_work:
+                            while self._idle_again:
+                                self._idle_again = False
+                                self._admit(callback)
                     finally:
                         self._idle.release()
                     if not self._idle_again:

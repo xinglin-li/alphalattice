@@ -142,7 +142,7 @@ from alphalattice.interface.local_application.portfolio_research import (
 )
 from alphalattice.interface.local_application.questions import asked_questions, person_question
 from alphalattice.kernel.clock import clock_metadata, utc_now
-from alphalattice.kernel.execution import ThreadWork, execution_port
+from alphalattice.kernel.execution import Loop, ThreadWork, execution_port, failing_loops
 from alphalattice.protocols.plugin_contract.agent_host import WakeStatus
 
 if TYPE_CHECKING:
@@ -238,6 +238,7 @@ class WorkspaceActivity:
     clock: Callable[[], datetime] = utc_now
     native_usage_state: Callable[[], dict[str, object]] | None = None
     serving_host: dict[str, object] = field(default_factory=dict, init=False)
+    _wakes: Loop = field(default_factory=lambda: Loop("codex-wake"), init=False, repr=False)
     """Optional Host-owned usage health read; only its safe status and reason are exposed."""
     store_failure: str | None = field(default=None, init=False)
     """The typed code of the storage failure that left this observer UNAVAILABLE."""
@@ -349,10 +350,10 @@ class WorkspaceActivity:
         moved = None if task_id is None else str(task_id)
         with self._wake_lock:
             if self._wake_sender is not None:
-                self._wake_sender.submit(self._isolated, lambda: self._send_wakes(task_id))
+                self._wake_sender.submit(self._wake_step, lambda: self._send_wakes(task_id))
                 if (operations := self._operations) is not None:
                     self._wake_sender.submit(
-                        self._isolated, lambda: operations.roads.task_moved(moved)
+                        self._wake_step, lambda: operations.roads.task_moved(moved)
                     )
 
     def _place_freed(self) -> None:
@@ -360,7 +361,7 @@ class WorkspaceActivity:
         on the wake thread (Task Control's start hook)."""
         with self._wake_lock:
             if self._wake_sender is not None and (operations := self._operations) is not None:
-                self._wake_sender.submit(self._isolated, operations.roads.place_freed)
+                self._wake_sender.submit(self._wake_step, operations.roads.place_freed)
 
     def queue_road_advance(self, road_id: str) -> None:
         """Walk a road on the wake thread, one advance at a time, never on a caller's thread:
@@ -368,7 +369,7 @@ class WorkspaceActivity:
         waits on its events; answers are filed in the order they arrive."""
         with self._wake_lock:
             if self._wake_sender is not None and (operations := self._operations) is not None:
-                self._wake_sender.submit(self._isolated, lambda: operations.roads.advance(road_id))
+                self._wake_sender.submit(self._wake_step, lambda: operations.roads.advance(road_id))
 
     def queue_road_advance_at_release(self, road_id: str) -> None:
         """Walk a road the workspace's gate refused once that gate is next let go: its holder's
@@ -380,7 +381,7 @@ class WorkspaceActivity:
         thread and through the Host's own Codex; an undelivered line is logged by name."""
         with self._wake_lock:
             if self._wake_sender is not None:
-                self._wake_sender.submit(self._isolated, lambda: _road_wake(thread, line))
+                self._wake_sender.submit(self._wake_step, lambda: _road_wake(thread, line))
 
     def drain_wakes(self) -> None:
         """Wait for the wakes already handed to the wake thread (tests)."""
@@ -785,7 +786,7 @@ class WorkspaceActivity:
         with self._wake_lock:  # the first use's book run starts its Evidence install
             if self._wake_sender is not None and (operations := self._operations) is not None:
                 self._wake_sender.submit(
-                    self._isolated, lambda: operations.first_use_task_returned(task_id)
+                    self._wake_step, lambda: operations.first_use_task_returned(task_id)
                 )
 
     def _record_command_return(self, command_kind: str, task_id: UUID, failure: str | None) -> None:
@@ -1574,7 +1575,11 @@ class WorkspaceActivity:
         else:
             status, recording = "OK", "OK"
         state: dict[str, object] = {
-            "host": dict(self.serving_host),
+            # A background loop whose last turns all failed is named with its cause.
+            "host": {
+                **self.serving_host,
+                **({"failing_loops": failing} if (failing := failing_loops()) else {}),
+            },
             "status": status,
             "recording": recording,
             "appends": appends,
@@ -1621,6 +1626,16 @@ class WorkspaceActivity:
             # Never the operation's answer, never the Task's outcome. Visible on
             # every read as a missing observation with its exception class.
             self._note_failure("activity.observer_failed", type(error).__name__)
+
+    def _wake_step(self, step: Callable[[], None]) -> None:
+        """Run one step on the wake thread: a failure is contained as any recording's, and
+        counted as this loop's."""
+        with self._wakes:
+            try:
+                step()
+            except Exception as error:
+                self._note_failure("activity.observer_failed", type(error).__name__)
+                raise
 
     def _append(
         self,
