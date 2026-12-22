@@ -55,6 +55,7 @@ from devtools.architecture.git_inputs import (  # noqa: E402
     callable_move_texts,
     callable_moves,
     carry_callable_findings,
+    merge_scope,
     read_blobs,
     staged_changes,
     staged_moves,
@@ -350,10 +351,13 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     base = _git("merge-base", args.base, "HEAD").strip()
     pairs = staged_changes(ROOT, base=base, tree=None if args.staged else "HEAD", timeout=60)
-    changed = {path for _, path in pairs}
+    left = merge_scope(ROOT).left if args.staged else frozenset()  # judged where it landed
+    changed = {path for _, path in pairs} - left
     recount = {ratchet for ratchet in RATCHETS if ratchet.classifier in changed}
     all_paths = _git("ls-files", "-z").split("\0") if recount or not args.staged else []
-    live_paths = [path for meta, path in pairs if meta[4] != "D"] if args.staged else all_paths
+    live_paths = (
+        [p for meta, p in pairs if meta[4] != "D" and p not in left] if args.staged else all_paths
+    )
     scanned = {
         ratchet: sorted(
             p for p in (all_paths if ratchet in recount else live_paths) if ratchet.reads(p)

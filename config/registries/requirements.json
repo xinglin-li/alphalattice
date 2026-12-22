@@ -4483,6 +4483,13 @@
       "layer": "unit",
       "seconds": 1
     },
+    "pipeline.a_merge_commit_judges_what_it_settled": {
+      "description": "A merge of develop into a card branch checks the files the merge settled and leaves the ones only develop changed to develop's own checks; any other commit is checked whole.",
+      "owner": "devtools.pipeline",
+      "layer": "integration",
+      "lower_layer": "Only a real Git index with two parents tells a settled file from a brought one.",
+      "seconds": 10
+    },
     "pipeline.a_row_skipped_for_documents_names_them": {
       "description": "A provider may record a row as skipped for a change of documents only by naming those documents, and such a row classes no red.",
       "owner": "devtools.pipeline",

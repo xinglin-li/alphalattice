@@ -8,6 +8,7 @@ from collections.abc import Mapping
 from pathlib import Path
 
 from alphalattice.capabilities.domain_contracts import spawn
+from devtools.architecture.git_inputs import merge_scope
 
 SCANNED = ("src", "scripts", "tests", "tools/tests")
 ROLES = "config/identity-roles.json"  # its module bindings: each stable name to its current one
@@ -159,8 +160,11 @@ def problems(root: Path, *, staged: bool) -> list[str]:
     changes: list[Change] = []
     dirty = set(git("diff", "--name-only").splitlines()) if staged else set()
     diff = ("diff", "--cached" if staged else "HEAD", "--name-status", "-M", "--", "*.py")
+    left = merge_scope(root).left if staged else frozenset()
     for status, *paths in (row.split("\t") for row in git(*diff).splitlines()):
         old, new = paths[0], paths[-1]
+        if left.issuperset(paths):  # develop's own change, judged where it landed
+            continue
         renamed = new if old != new else None
         name_gone = status[0] == "D" or (renamed is not None and module_of(old) != module_of(new))
         after = None if name_gone else read(new)

@@ -24,10 +24,13 @@ from datetime import date
 from io import TextIOWrapper
 from pathlib import Path
 from time import perf_counter
-from typing import Any, cast
+from typing import TYPE_CHECKING, Any, cast
 
 from alphalattice.capabilities.domain_contracts import spawn
 from alphalattice.kernel.config import Change, declare, maintainer_entry, process_override
+
+if TYPE_CHECKING:
+    from devtools.architecture.git_inputs import MergeScope
 
 ROOT = Path(__file__).resolve().parents[1]
 STRICT_MODULES = ROOT / "config" / "mypy-strict-modules.txt"
@@ -703,6 +706,23 @@ def _git_lines(*args: str) -> set[str]:
     return {line.strip() for line in result.stdout.splitlines() if line.strip()}
 
 
+def _merge_scope() -> MergeScope:
+    """What a merge of develop in progress changes in the hook's lists (`git_inputs`)."""
+    sys.path.insert(0, str(ROOT / "src"))
+    try:
+        from devtools.architecture.git_inputs import merge_scope
+    finally:
+        sys.path.pop(0)
+    return merge_scope(ROOT)
+
+
+def _own(listed: set[str], *, staged: bool, gone: bool = True) -> set[str]:
+    """The files this commit judges, of a diff's listing: a staged one leaves out what a merge of
+    develop brought unchanged, which develop's own commits were judged on, and gains the conflicts
+    settled to the card's own side; `gone` with the deleted ones."""
+    return _merge_scope().own(listed, gone=gone) if staged else listed
+
+
 def _python_targets(*, staged: bool, all_python: bool) -> tuple[str, ...]:
     if all_python:
         roots = ("src", "scripts", "tests", "benchmark", "probe", "case-study")
@@ -716,6 +736,7 @@ def _python_targets(*, staged: bool, all_python: bool) -> tuple[str, ...]:
         )
     if staged:
         changed = _git_lines("diff", "--cached", "--name-only", "--diff-filter=ACMR")
+        changed = _own(changed, staged=True, gone=False)
     else:
         changed = _git_lines("diff", "HEAD", "--name-only", "--diff-filter=ACMR")
         changed |= _git_lines("ls-files", "--others", "--exclude-standard")
@@ -734,6 +755,7 @@ def _report_identity_closures(*, staged: bool, base_ref: str = "develop") -> Non
 
     since = "--cached" if staged else _git_text("merge-base", base_ref, "HEAD")
     changed = _git_lines("diff", since, "--name-only", "--diff-filter=ACMRD")
+    changed = _own(changed, staged=staged)
     if not changed:
         return
     started = perf_counter()
@@ -905,6 +927,7 @@ def _reach_may_grow(*, staged: bool) -> list[str]:
     changed = _git_lines(
         "diff", "--cached" if staged else "HEAD", "--name-only", "--diff-filter=ACMRD"
     )
+    changed = _own(changed, staged=staged)
     found = []
     for path in sorted(changed):
         if not (path.startswith("src/alphalattice/") and path.endswith(".py")):
@@ -1009,6 +1032,7 @@ def _check_registries(
     paths = _git_lines(
         "diff", "--cached" if staged else "HEAD", "--name-only", "--diff-filter=ACMR"
     )
+    paths = _own(paths, staged=staged, gone=False)
     changed = sorted(path for path in paths if path.endswith(".py"))
     started = perf_counter()
     sys.path.insert(0, str(ROOT / "src"))
@@ -1223,21 +1247,32 @@ def _check_boundaries(*, staged: bool, base_ref: str = "develop") -> bool:
     """Refuse a changed file's import across the public release or evaluation boundary."""
     from release.public_manifest import read_tree
 
-    def current(path: str) -> bytes | None:  # the index's bytes, or the working tree's
-        if not staged:
-            return (ROOT / path).read_bytes() if (ROOT / path).is_file() else None
-        shown = _quiet_run(["git", "show", f":{path}"], cwd=ROOT, capture_output=True)
-        return shown.stdout if shown.returncode == 0 else None
-
+    sys.path.insert(0, str(ROOT / "src"))
+    try:
+        from devtools.architecture.git_inputs import read_blobs
+    finally:
+        sys.path.pop(0)
     started = perf_counter()
     since = "--cached" if staged else _git_text("merge-base", base_ref, "HEAD")
-    diff = ("diff", since, "--name-only", "--no-renames")
-    texts = {path: current(path) for path in _git_lines(*diff)}
+    whole = _git_lines("diff", since, "--name-only", "--no-renames")
+    if staged:  # the index's bytes, one read for them all, laid over HEAD's tree
+        held = read_blobs([f":{path}" for path in whole], ROOT)
+        texts = {
+            path: held[f":{path}"].encode("utf-8", "surrogateescape")
+            if f":{path}" in held
+            else None
+            for path in whole
+        }
+    else:
+        texts = {
+            path: (ROOT / path).read_bytes() if (ROOT / path).is_file() else None for path in whole
+        }
     blobs = {p: b for p, b in (read_tree(ROOT, "HEAD")[1] | texts).items() if b is not None}
+    changed = _own(whole, staged=staged) & blobs.keys()
     sys.path.insert(0, str(ROOT / "src"))
     try:
         listed, read = manifest_readers(blobs, ledger_records(ROOT))
-        found = boundary_problems(blobs, {p for p, b in texts.items() if b is not None}, listed)
+        found = boundary_problems(blobs, changed, listed)
     finally:
         sys.path.pop(0)
     print(f"PLAYPEN_GATE_MANIFEST {read}", flush=True)
@@ -1274,7 +1309,13 @@ def _check_scoped_structural(*, staged: bool, base_ref: str = "develop") -> bool
     since = "--cached" if staged else _git_text("merge-base", base_ref, "HEAD")
     diff = ("diff", since, "--name-status", "--no-renames")
     listing = _quiet_run(("git", *diff), cwd=ROOT, capture_output=True, text=True, check=True)
-    named = {row.split("\t")[-1] for row in listing.stdout.splitlines()}
+    rows = listing.stdout.splitlines()
+    if staged:
+        scope = _merge_scope()
+        rows = [row for row in rows if row.split("\t")[-1] not in scope.left]
+        rows += [f"M\t{path}" for path in sorted(scope.kept)]
+        rows += [f"D\t{path}" for path in sorted(scope.dropped)]
+    named = {row.split("\t")[-1] for row in rows}
     has_python = any(path.endswith(".py") for path in named)
     policy_path = "config/registries/test-sizes.json"
     if not has_python and policy_path not in named:
@@ -1332,7 +1373,7 @@ def _check_scoped_structural(*, staged: bool, base_ref: str = "develop") -> bool
     tests = sorted({r["pattern"].split("::")[0] for r in policy["reach"] if r.get("per_file")})
     started = perf_counter()
     with tempfile.TemporaryDirectory() as folder:
-        (Path(folder) / "changed.txt").write_text(listing.stdout, encoding="utf-8")
+        (Path(folder) / "changed.txt").write_text("\n".join([*rows, ""]), encoding="utf-8")
         env = dict(os.environ, ALPHALATTICE_TEST_LANE="fast")
         env["ALPHALATTICE_TEST_STAGED"] = "1" if staged else "0"
         env["ALPHALATTICE_CHANGED_PATHS"] = str(Path(folder) / "changed.txt")
@@ -2232,6 +2273,8 @@ def main(*, ensure_environment: Callable[[], None] = _ensure_workspace_environme
             parser.error(f"--only names no step of this gate: {args.only}")
         return 1 if static_refusals(chosen) else 0
     admitted, skipped = admit(steps, at_commit, hook=hook)
+    if hook and (left := _merge_scope().left):
+        print(f"PLAYPEN_GATE_LEFT {len(left)} merged files to develop's own checks", flush=True)
     if args.staged:  # one index, six children: write its tree once, before any of them starts
         with suppress(subprocess.CalledProcessError):  # an unwritable index: each step names it
             _pass_staged_tree()
@@ -2298,7 +2341,7 @@ def main(*, ensure_environment: Callable[[], None] = _ensure_workspace_environme
             refused.append("staged-snapshot")
     if hook and (
         owed := unchecked_owed(
-            _git_lines("diff", "--cached", "--name-only"),
+            _own(_git_lines("diff", "--cached", "--name-only"), staged=True),
             skipped=skipped,  # the admission's own decision, never a second read
         )
     ):
