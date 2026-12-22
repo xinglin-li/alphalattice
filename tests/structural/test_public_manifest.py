@@ -1164,7 +1164,9 @@ def test_pypi_publish_permissions_follow_the_release_jobs():
     path = root / ".github/workflows/publish-pypi.yml"
     source = path.read_text(encoding="utf-8")
     workflow = yaml.safe_load(source)
-    assert workflow["on"] == {"release": {"types": ["published"]}}
+    assert workflow["on"].keys() == {"release", "workflow_dispatch"}
+    assert workflow["on"]["release"] == {"types": ["published"]}
+    assert workflow["on"]["workflow_dispatch"]["inputs"].keys() == {"tag"}
     assert workflow["permissions"] == {}
     jobs = workflow["jobs"]
     assert {name: job.get("environment") for name, job in jobs.items()} == {

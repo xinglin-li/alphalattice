@@ -84,6 +84,38 @@ def test_tag_and_checkout_attest_the_same_main_release(target, value, refusal):
             publish.verify_source(VERSION, **facts)
 
 
+@pytest.mark.proves("local_application.pypi_publish_verifies_the_approved_release")
+@pytest.mark.parametrize(
+    ("change", "refusal"),
+    [
+        ({"main": None}, "retry_not_main_head"),
+        ({"main": "2" * 40}, "retry_not_main_head"),
+        ({"checkout": "2" * 40}, "retry_not_main_head"),
+        ({"status": "diverged"}, "retry_tag_not_on_main"),
+        ({"status": "behind"}, "retry_tag_not_on_main"),
+        ({"files": ["docs/public-source/release-notes.md", "uv.lock"]}, "main_moved_past_text"),
+        ({"files": ["src/alphalattice/README.md"]}, "main_moved_past_text"),
+        ({"files": ["scripts/release/wheel_bundle.py"]}, "main_moved_past_text"),
+        ({"files": ["docs/public-source/release-notes.md"] * 300}, "main_moved_past_text"),
+        ({"project": "0.2.17"}, "project_version_mismatch"),
+        ({"status": "identical", "files": []}, None),
+        ({}, None),
+    ],
+)
+def test_a_second_upload_runs_only_from_a_main_that_moved_by_text(change, refusal):
+    commit = "1" * 40
+    files = ["README.md", "docs/public-source/release-notes.md", TEST_SOURCE]
+    facts = {"event_commit": commit, "checkout": commit, "main": commit, "project": VERSION}
+    since = {"status": change.get("status", "ahead")}
+    since["files"] = [{"filename": name} for name in change.get("files", files)]
+    facts.update({key: value for key, value in change.items() if key in facts})
+    if refusal is None:
+        publish.verify_retry(VERSION, **facts, since_tag=since)
+    else:
+        with pytest.raises(publish.PublishRefusal, match=f"pypi.*{refusal}"):
+            publish.verify_retry(VERSION, **facts, since_tag=since)
+
+
 def _sha256(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
