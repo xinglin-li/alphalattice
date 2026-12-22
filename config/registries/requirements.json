@@ -2988,6 +2988,12 @@
       "layer": "unit",
       "seconds": 1
     },
+    "execution.a_parallel_worker_runs_below_the_foreground": {
+      "description": "A parallel worker process and the detached Host run below normal priority from their start (below-normal on Windows, niceness 10 elsewhere), so a program the person runs in the foreground keeps its speed while stages compute.",
+      "owner": "alphalattice.kernel.execution",
+      "layer": "contract",
+      "seconds": 10
+    },
     "execution.a_piped_service_is_reaped_on_its_own_exit": {
       "description": "If a piped service's end sampled its exit or skipped the kill past its bound, its owner would reap it late or leave a service running after its reader closed.",
       "owner": "alphalattice.kernel.execution",

@@ -38,6 +38,7 @@ TreeNotStopped = child_process.TreeNotStopped
 TreeMemoryLimit = child_process.TreeMemoryLimit
 held_memory = child_process.held_memory
 reserve_host_tree_memory = child_process.reserve_host_tree_memory
+lower_worker_priority = child_process.lower_worker_priority
 _worker_host: int | None = None
 _warnings_log: Path | None = None
 """Where this Host's library warnings go (`route_warnings`); its pool workers are told it."""

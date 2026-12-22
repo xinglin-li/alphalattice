@@ -303,8 +303,15 @@ def below_normal_thread() -> Iterator[bool]:
             kernel.SetThreadPriority(thread, before)
 
 
+WORKER_NICENESS = 10
+"""A POSIX worker's niceness: below the person's foreground programs, as Windows' below-normal
+class is; the processes a worker starts inherit it."""
+
+
 def lower_worker_priority() -> None:
-    """Keep a worker below the person's foreground processes."""
+    """Keep a worker, or the Host, below the person's foreground processes, from its start: on
+    Windows the below-normal class, elsewhere `WORKER_NICENESS`; what it starts inherits either.
+    Linux keeps a niceness per thread, so every thread already running is lowered too."""
     if sys.platform == "win32":
         kernel = ctypes.WinDLL("kernel32", use_last_error=True)
         kernel.GetCurrentProcess.restype = wintypes.HANDLE
@@ -320,8 +327,13 @@ def lower_worker_priority() -> None:
             raise ctypes.WinError(ctypes.get_last_error())
     else:
         current = os.nice(0)
-        if current < 5:
-            os.nice(5 - current)
+        if current < WORKER_NICENESS:
+            os.nice(WORKER_NICENESS - current)
+        if sys.platform.startswith("linux"):
+            for task in os.listdir("/proc/self/task"):
+                with suppress(ProcessLookupError):  # a thread that ended meanwhile
+                    if os.getpriority(os.PRIO_PROCESS, int(task)) < WORKER_NICENESS:
+                        os.setpriority(os.PRIO_PROCESS, int(task), WORKER_NICENESS)
 
 
 def watch_parent() -> None:
@@ -627,7 +639,11 @@ def detached(
 
     On Windows a ``held`` start asks no Job breakaway: the Host stays in its caller's Job and
     ends with it, as a Host started by a process its agent runs outside the turn's sandbox,
-    whose own Job admits no breakaway, does. Any other start must prove it left every Job."""
+    whose own Job admits no breakaway, does. Any other start must prove it left every Job.
+
+    The Host runs below the person's foreground programs for its life, as its workers do: on
+    Windows it is created below normal; everywhere it lowers itself where it enters serving,
+    before its own threads and children start (`lower_worker_priority`)."""
     args = _command(args)
     common: dict[str, Any] = {
         "stdin": subprocess.DEVNULL,
@@ -650,7 +666,11 @@ def detached(
         ctypes.POINTER(ctypes.c_int),
     ]
     in_job = ctypes.c_int()
-    flags = subprocess.CREATE_NO_WINDOW | subprocess.CREATE_NEW_PROCESS_GROUP
+    flags = (
+        subprocess.CREATE_NO_WINDOW
+        | subprocess.CREATE_NEW_PROCESS_GROUP
+        | subprocess.BELOW_NORMAL_PRIORITY_CLASS
+    )
     if not held:
         flags |= subprocess.CREATE_BREAKAWAY_FROM_JOB
     common["stdin"] = subprocess.PIPE

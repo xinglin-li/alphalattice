@@ -1132,6 +1132,9 @@ def main(
         and (reuse := _reuse_before_launch(arguments.workspace)) is not None
     ):
         return _public_start_exit(reuse)
+    # This process serves from here: it runs below the person's foreground programs for its
+    # life, before it starts a thread or child of its own, however it was started.
+    spawn.lower_worker_priority()
     host_instance = secrets.token_hex(16)
     if own_process_tree:
         if sys.platform == "win32" and process_config().secret(LAUNCH_KEY_VARIABLE) is not None:

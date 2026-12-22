@@ -58,7 +58,7 @@ from .port import (
     PublicationCheck,
     ThreadWork,
 )
-from .spawn import REAP_TIMEOUT, TreeNotStopped, open_kept_process
+from .spawn import REAP_TIMEOUT, TreeNotStopped, lower_worker_priority, open_kept_process
 from .timers import TIMERS
 
 _DEFAULT_EXECUTION_TIMEOUT_SECONDS = 24 * 60 * 60
@@ -562,6 +562,8 @@ class ExecutionPool:
                                 max_workers=n_jobs,
                                 timeout=_LOKY_IDLE_SECONDS,
                                 env=env,
+                                # Each fold worker runs below the person's foreground work.
+                                initializer=lower_worker_priority,
                                 job_reducers=job,
                                 result_reducers=result,
                             ),

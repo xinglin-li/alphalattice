@@ -1457,3 +1457,67 @@ def test_a_piped_service_ends_and_is_reaped_by_its_owner(ending: str) -> None:
     assert process.returncode is not None
     assert (process.returncode == 0) == (ending == "input-closed")
     assert took < 10 and (took >= 1) == stays
+
+
+def _priority() -> int:
+    """A fold worker's own priority, as the OS reports it."""
+    return psutil.Process().nice()
+
+
+_HOST_ENTRY = """
+import json, os, sys, threading, psutil
+first = psutil.Process().nice()
+held = threading.Event()
+early = threading.Thread(target=held.wait, daemon=True)
+early.start()
+from alphalattice.capabilities.domain_contracts import spawn
+spawn.lower_worker_priority()  # what the Host does where it enters serving
+linux = sys.platform.startswith("linux")
+thread = os.getpriority(os.PRIO_PROCESS, early.native_id) if linux else psutil.Process().nice()
+with open({report!r}, "w", encoding="utf-8") as out:
+    json.dump([first, psutil.Process().nice(), thread], out)
+"""
+
+
+@pytest.mark.proves("execution.a_parallel_worker_runs_below_the_foreground")
+@pytest.mark.parametrize("started", ["fold worker", "detached Host"])
+def test_a_worker_and_the_host_run_below_the_persons_foreground_from_their_start(
+    tmp_path, monkeypatch, started
+):
+    """A fold worker, and a Host with a thread it started before serving, read below normal."""
+    if started == "detached Host":
+        report = tmp_path / "host-priority.json"
+        host = execution_spawn.detached(
+            [sys.executable, "-c", _HOST_ENTRY.format(report=str(report))],
+            log=subprocess.DEVNULL,
+            env=dict(os.environ),
+            processes=psutil,
+            held=True,  # it stays in this test's Job and ends with it
+        )
+        try:
+            assert host.wait(60) == 0
+        finally:
+            if host.poll() is None:
+                host.kill()
+                host.wait(10)
+        first, *priorities = json.loads(report.read_text(encoding="utf-8"))
+        if sys.platform == "win32":  # created below normal, before its first instruction
+            assert first in {psutil.BELOW_NORMAL_PRIORITY_CLASS, psutil.IDLE_PRIORITY_CLASS}
+    else:
+        monkeypatch.setenv("JOBLIB_TEMP_FOLDER", str(tmp_path))
+        port = execution_pool.execution_port()
+        port.close_idle_loky()
+        lease = ResourceLease(uuid4(), ResourceAmounts(cpu=2, workers=2))
+        try:
+            with use_resource_lease(lease), task_resource_lifetime(strict=True):
+                calls = [(_priority, (), {})] * 2
+                with port.loky_stream(calls, workers=2, name="priority-holder") as completed:
+                    priorities = list(completed)
+                finish_task_resources(succeeded=True)
+        finally:
+            port.close_idle_loky()
+    if sys.platform == "win32":
+        below = {psutil.BELOW_NORMAL_PRIORITY_CLASS, psutil.IDLE_PRIORITY_CLASS}
+        assert len(priorities) == 2 and set(priorities) <= below
+    else:
+        assert len(priorities) == 2 and min(priorities) >= execution_spawn.WORKER_NICENESS

@@ -94,6 +94,17 @@ class _DescriptionLinks(HTMLParser):
                 self.links.append((name, value))
 
 
+@pytest.fixture(autouse=True)
+def _host_priority_recorded(monkeypatch):
+    """An in-process Host lowers its own process as it enters serving; here that process is the
+    test runner's, so the lowering is recorded instead of kept for the rest of the session."""
+    from alphalattice.capabilities.domain_contracts import spawn
+
+    lowered: list[str] = []
+    monkeypatch.setattr(spawn, "lower_worker_priority", lambda: lowered.append("lowered"))
+    return lowered
+
+
 def _assert_guidance_links_resolve(
     root: Path, names: list[str], *, public_pages: bool = False
 ) -> None:

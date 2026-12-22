@@ -64,6 +64,7 @@ from alphalattice.kernel.execution import (
     interruptible,
     stop_reason,
 )
+from alphalattice.kernel.execution.spawn import WORKER_NICENESS
 from alphalattice.kernel.identity import blake3_digest, blake3_from_filename, canonical_hash
 from alphalattice.kernel.resources import (
     NATIVE_THREAD_VARIABLES,
@@ -527,7 +528,7 @@ def test_calls_spread_over_kept_workers_answer_in_order_and_bring_back_large_ans
                 for answer in answers
             )
         else:
-            assert all(answer["priority"] >= 5 for answer in answers)
+            assert all(answer["priority"] >= WORKER_NICENESS for answer in answers)
         _check_falling_child_width(monkeypatch)
         return
     if case != "spread":
