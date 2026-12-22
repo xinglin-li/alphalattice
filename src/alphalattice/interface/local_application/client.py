@@ -4615,6 +4615,9 @@ def _first_use_steps(client: LocalResearchClient, args: argparse.Namespace) -> d
             words = [*prefix, "strategy-book", "controls", "--package", str(package)]
             controls = join(words, shell())
             answer.update(next_action="READ_THE_STRATEGY_BOOK_CONTROLS", next_command=controls)
+        elif package and note is None:  # the road, on the package whose book comes next
+            taken = argparse.Namespace(**{**vars(args), "strategy_package_id": package})
+            answer.update(next_action="RUN_THE_BOOK", next_command=_rerun(prefix, taken))
         else:
             answer["next_action"] = "RUN_THE_BOOK" if package else "BUILD_THE_STRATEGY"
             answer["next_command"] = road[2 if package else 1]["command"].replace(

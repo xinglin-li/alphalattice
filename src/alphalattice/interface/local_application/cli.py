@@ -243,7 +243,9 @@ class _Parser(argparse.ArgumentParser):
                     detail=refusal.detail,
                     next_action=refusal.next_action,
                     next_requests=repair.pop("next_requests", None),
-                    next_commands={"correct": join(repair["corrected_command"], shell())}
+                    next_commands={
+                        "correct": join(repair["corrected_command"], shell(), native=True)
+                    }
                     if "corrected_command" in repair
                     else {"help": repair.get("help", f"{self.prog} --help")},
                     usage_error={
@@ -2230,7 +2232,7 @@ def _refused(
     elif workspace is not None and refusal.outcome == "NO_HOST":
         detail = host_checked(detail, workspace)
     if line and code == "local_client.workspace_unbound":
-        again = join([*command_prefix(), "--workspace", "<dir>", *line], shell())
+        again = join([*command_prefix(), "--workspace", "<dir>", *line], shell(), native=True)
         detail += " " + str(worded("This line with its workspace named: {subject}.")).replace(
             "{subject}", f"`{again}`"
         )

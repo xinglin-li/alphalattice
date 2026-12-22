@@ -2823,7 +2823,7 @@ def output_retry(
             parts[index : index + (1 if equal else 2)] = [f"--output={path}"]
             entry = command_prefix() if prefix is None else prefix
             _RETRY.set("stdin" if stdin else "runnable")
-            return [join([*entry, *parts], shell())]
+            return [join([*entry, *parts], shell(), native=True)]
     return None
 
 

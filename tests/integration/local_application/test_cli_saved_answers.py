@@ -6,6 +6,7 @@ import argparse
 import io
 import json
 import shlex
+from contextlib import suppress
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -403,6 +404,21 @@ def test_a_retry_replaces_only_a_saved_refusal(
     assert stdin["failure_code"] == "local_client.output_exists_choose_another_path"
     assert stdin["detail"].startswith("Input read from stdin cannot be sent again")
     assert shlex.split(stdin["next_commands"][0])[-3:-1] == ["--file", "-"]
+    # A line repeated for PowerShell keeps a document's quotes, which 5.1 drops from an argument.
+    with monkeypatch.context() as inside:
+        inside.setenv("ALPHALATTICE_SHELL", "powershell")
+        document = '{"strategy_package_id":"PKG"}'
+        whole = join(["alphalattice", document], "powershell", native=True).split()[-2]
+        sent = ["strategy-book", "run", "--file", document]
+        for name in ("CLAUDE_CODE_SESSION_ID", "CODEX_THREAD_ID"):
+            inside.delenv(name, raising=False)
+        bound = [*arguments[:2], *sent]
+        for line in (sent, [*bound, "--output", str(saved)], [*bound[:-2], "--fiel", document]):
+            with suppress(SystemExit):  # as the parser ends a line it cannot read
+                assert cli.main(line, serve=lambda _: 99) == 1
+            again = json.loads(capsys.readouterr().out)
+            shown = again.get("next_commands") or [again["detail"]]
+            assert any(whole in w for w in getattr(shown, "values", shown.copy)()), again
     # A file named `request=-` is a disk file, not the input stream: the measured words.
     monkeypatch.chdir(tmp_path)
     (tmp_path / "request=-").write_text('{"operation": "TASKS"}', "utf-8")

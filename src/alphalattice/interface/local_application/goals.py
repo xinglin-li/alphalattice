@@ -326,7 +326,7 @@ def first_use_asks(
         "road": [
             {
                 "step": step,
-                "command": join([*prefix, *words], selected_shell),
+                "command": join([*prefix, *words], selected_shell, native=True),
                 "does": f"{does} {FIRST_USE_LAUNCH}" if step == "prepare" else does,
                 **(
                     {

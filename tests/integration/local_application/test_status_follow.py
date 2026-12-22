@@ -2464,7 +2464,7 @@ def _first_use(
         target_date=named,
         max_wait=None,
         output=None,
-        **{"notify": None, **fields},
+        **{"command": "first-use", "notify": None, **fields},
     )
     if offered is not None:
         words = shlex.split(offered)
@@ -2601,9 +2601,12 @@ def _assert_first_use_continues_on_the_same_task(
         printed = answer["next_command"]
     if powershell:
         script = tmp_path / "continue.ps1"
+        steps = {step["step"]: step["command"] for step in saved_first_use["road"]}
+        booked = steps["book"]
         executable = sys.executable.replace("'", "''")
         script.write_text(
-            f"Set-Alias alphalattice-echo '{executable}'\n{printed}\n", encoding="utf-8-sig"
+            f"Set-Alias alphalattice-echo '{executable}'\n{printed}\n{booked}\n",
+            encoding="utf-8-sig",
         )
         ran = spawn.run(
             ["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(script)],
@@ -2615,7 +2618,9 @@ def _assert_first_use_continues_on_the_same_task(
             check=True,
             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
         )
-        words = json.loads(ran.stdout)
+        words, book = map(json.loads, ran.stdout.splitlines())
+        # The road's book run reaches the program with its document whole.
+        assert json.loads(book[book.index("--file") + 1]) == {"strategy_package_id": "<package>"}
     else:
         words = shlex.split(printed)
     assert words[words.index("--sentence") + 1] == sentence
@@ -3138,6 +3143,10 @@ def _take_the_road(
         assert answer["next_command"].endswith("--package pkg"), (case, answer["next_command"])
     sent = {d["operation"] for d in host.sent}
     assert ("STRATEGY_ACTIVATE_RUN" in sent) is (ends == _JUDGED), (case, sent)
+    if case == "several-intents":  # sent as printed, it takes the road on the package it names
+        assert '"' not in answer["next_command"], answer["next_command"]
+        onward = _first_use(host, offered=answer["next_command"])
+        assert onward["status"] == "JUDGEMENT", onward
     if ends == _JUDGED:
         activated = next(d for d in host.sent if d["operation"] == "STRATEGY_ACTIVATE_RUN")
         own = host.workspace / client_module.FIRST_USE_REVIEW
