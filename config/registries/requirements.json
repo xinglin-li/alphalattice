@@ -2448,6 +2448,13 @@
       "layer": "unit",
       "seconds": 1
     },
+    "evaluation.a_native_command_never_starts_unowned": {
+      "description": "A native command whose owner is missing, or refuses to hold it, is never started.",
+      "owner": "devtools.evaluation",
+      "layer": "integration",
+      "seconds": 1,
+      "lower_layer": "The refused assignment needs a real Windows job and a real suspended process, which a unit test may not start."
+    },
     "evaluation.a_native_real_use_owns_an_external_person_folder": {
       "description": "The native runner prepares the allocation-derived person folder outside any repository, keeps tool evidence in the run, confines both hosts' product roots and refuses a repository before export.",
       "owner": "devtools.evaluation",
@@ -2664,9 +2671,10 @@
       "seconds": 1
     },
     "evaluation.native_hosts_stop_with_their_run": {
-      "description": "A native acceptance run stops its own recorded workspace Hosts and proves each listener and process ended, or names the unproved stop.",
+      "description": "A native acceptance run stops its own recorded workspace Hosts, one its agent left detached included, and proves each listener and process ended, or names the unproved stop.",
       "owner": "devtools.evaluation",
       "layer": "integration",
+      "lower_layer": "Only real processes show psutil a listener's owner, a launcher's argv and a birth that an in-memory unit would invent.",
       "seconds": 5
     },
     "evaluation.native_leg_stop_owns_process_tree": {
