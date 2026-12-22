@@ -475,6 +475,9 @@ and a bound that is written down and checked *before* the read is the
 difference between refusing an oversized request and allocating for it.
 """
 
+ROAD_WAIT_EXPIRED: Final = "local_client.road_wait_expired"
+
+
 EXIT_CODES: Final[dict[Outcome, int]] = {
     "OK": 0,
     "INVALID_INPUT": 1,
@@ -1233,6 +1236,10 @@ _CLIENT_REFUSALS: Final[tuple[tuple[str, ClientRefusal], ...]] = (
             "The connection to the Host was lost while this read was in flight. A read changes "
             "nothing, so send the same request again, which this answer offers.",
         ),
+    ),
+    (
+        ROAD_WAIT_EXPIRED,
+        ClientRefusal("PENDING", "SEND_THE_SAME_REQUEST_AGAIN", ROAD_WAIT_EXPIRED),
     ),
     (
         "local_client.flow_deadline",
@@ -2090,6 +2097,11 @@ def client_failure(
         package = code.partition(":")[2]
         last = {"history_kind": "CRO_REVIEW", "history_limit": 1, "strategy_package_id": package}
         known = {"next_requests": {"last_review": {"operation": "RESEARCH_HISTORY", **last}}}
+    elif code == ROAD_WAIT_EXPIRED:
+        known = {
+            "wait_status": "MAX_WAIT_REACHED",
+            "next_requests": {"retry": dict(document)},
+        }
     elif code in {"local_client.flow_deadline", "local_client.first_use_progress_full"}:
         known = {"next_requests": {"read": _task_read_after_delivery(document)}}
     elif code in {HOST_ABORTED, TREE_MEMORY_LIMIT}:

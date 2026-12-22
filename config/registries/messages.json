@@ -431,6 +431,15 @@
         "zh-CN": "首次使用的输出空间已用完，无法完整显示下一步。请先查看已启动的任务，再继续。"
       }
     },
+    "local_client.road_wait_expired": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "The road reached its wait limit before the Host answered. Send the same request again using the continuation.",
+        "zh-CN": "等待已达到此流程的时限，主机尚未答复。请使用给出的后续操作重新发送同一请求。"
+      }
+    },
     "local_client.flow_deadline": {
       "owner": "alphalattice.interface.local_application",
       "kind": "MESSAGE",

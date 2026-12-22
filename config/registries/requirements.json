@@ -3803,7 +3803,7 @@
       "lower_layer": "The grant runs on the execution owner's real worker threads under asyncio's loop, which on Windows needs _winapi, refused at the unit layer."
     },
     "local_application.strategy_build_bounds_flow_requests": {
-      "description": "Strategy build sends each operation within its remaining wait allowance and sends no operation after the flow deadline.",
+      "description": "A road sends within its wait, repeats unanswered reads and safe plans, offers the same request at the bound, and preserves Host refusals and confirmed Host loss.",
       "owner": "alphalattice.interface.local_application",
       "layer": "integration",
       "seconds": 1,

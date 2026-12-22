@@ -3810,6 +3810,81 @@ def _build(host: _BuildHost, studies: list[str] | None = None) -> dict[str, Any]
     return client_module._build_steps(host, args)  # type: ignore[arg-type]
 
 
+_ROAD_DELIVERY_CASES = (
+    ("read", "WORKSPACE_SHOW", 123, 300, "OK", [120, 120], 0),
+    ("plan", "EXPERIMENT_PLAN", 123, 300, "PLANNED", [120, 120], 0),
+    ("prep", "WORKSPACE_PREPARE_PLAN", 123, 300, "OK", [120, 120], 0),
+    ("book", "PLAN", 123, 300, "OK", [120, 120], 0),
+    ("run", "EXPERIMENT_RUN", 123, 300, "OK", [120], 4),
+    ("bound", "EXPERIMENT_PLAN", 150, 130, "OK", [120, 8], 3),
+    ("pause", "EXPERIMENT_PLAN", 150, 121, "OK", [120], 3),
+    ("refused", "EXPERIMENT_PLAN", 123, 300, "REFUSED", [120, 120], 2),
+    ("gone", "EXPERIMENT_PLAN", 123, 300, "spawn.host_aborted", [120, 120], 4),
+    ("backoff", "WORKSPACE_SHOW", 128, 600, "OK", [1] * 8, 0),
+)
+
+
+def _check_road_delivery(case, tmp_path, monkeypatch, capsys):
+    operation, ready, cap, reply, waits, exit_code = case
+    now, sent, pauses = 0.0, [], []
+    document = {"operation": operation}
+    if operation == "EXPERIMENT_PLAN":
+        document["experiment_document"] = {"kind": "fixture"}
+
+    def pause(delay):
+        nonlocal now
+        now += delay
+        pauses.append(delay)
+
+    def ask(request, *, timeout):
+        nonlocal now
+        assert now < cap and request == document
+        timeout = min(timeout, host.timeout)
+        sent.append(timeout)
+        if now + timeout < ready:
+            now += timeout
+            raise client_module.LocalResearchClientError(
+                cli_contract.DELIVERY_LOST
+            ) from TimeoutError()
+        if reply == "spawn.host_aborted":
+            raise client_module.LocalResearchClientError(reply)
+        return {"status": reply, "detail": "the Host answered"}
+
+    host = SimpleNamespace(workspace=tmp_path, timeout=waits[0], goal=None, request=ask)
+    clock = SimpleNamespace(monotonic=lambda: now, perf_counter=lambda: now)
+    monkeypatch.setattr(client_module, "time", clock)
+    monkeypatch.setattr(client_module, "pause", pause)
+    monkeypatch.setattr(client_module, "attached", lambda *_, **__: host)
+
+    def step(h, args):
+        return client_module._chain(h, args, "strategy_build").send("step", document)
+
+    monkeypatch.setitem(client_module.AGENT_STEPS, "strategy-build", step)
+    args = SimpleNamespace(
+        command="strategy-build", workspace=tmp_path, request_timeout=host.timeout
+    )
+    args.format, args.view, args.max_wait = "json", "full", cap
+    assert client_module.run(args) == exit_code
+    stdout, stderr = capsys.readouterr()
+    answer = json.loads(stdout)
+    assert sent == waits
+    assert [json.loads(line)["operation"] for line in stderr.splitlines()] == [operation] * len(
+        waits
+    )
+    if exit_code == 3:
+        assert now == cap and answer["outcome"] == "PENDING"
+        assert answer["wait_status"] == "MAX_WAIT_REACHED" and "operation_outcome" not in answer
+        assert answer["next_requests"] == {"retry": document} and answer["next_commands"]["retry"]
+    if reply == "spawn.host_aborted":
+        assert answer["transport_state"] == "CONFIRMED_HOST_LOSS"
+    elif exit_code == 4:
+        assert answer["operation_outcome"] == "UNKNOWN"
+    if reply == "REFUSED":
+        assert answer["detail"] == "the Host answered"
+    if host.timeout == 1:
+        assert pauses == [2, 4, 8, 16, 30, 30, 30]
+
+
 @pytest.mark.proves("local_application.strategy_build_bounds_flow_requests")
 @pytest.mark.parametrize(
     "case",
@@ -3826,16 +3901,22 @@ def _build(host: _BuildHost, studies: list[str] | None = None) -> dict[str, Any]
         "terminal-deadline",
         "all-carried",
         "wake-unreachable",
+        *_ROAD_DELIVERY_CASES,
     ],
+    ids=lambda case: case if isinstance(case, str) else case[0],
 )
 def test_a_strategy_build_takes_each_offered_step_as_its_owner_admits_it_and_installs(
     tmp_path: Path,
     monkeypatch,
+    capsys,
     case,
 ) -> None:
     """requirement (fewer agent steps): one call trains, runs the Alpha studies and the Risk study
     (beside the next Alpha study once a calibrated one names its window), then plans, prepares and
     installs, naming the book review next."""
+    if isinstance(case, tuple):
+        _check_road_delivery(case[1:], tmp_path, monkeypatch, capsys)
+        return
     # The Strategy preparation starts beside the Risk study once its returns are sealed, even
     # when they are sealed after one read answers and before the next read's wait begins.
     if case in ("returns-beside", "returns-last", "returns-between"):
