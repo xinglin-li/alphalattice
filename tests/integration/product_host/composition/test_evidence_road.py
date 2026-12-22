@@ -1758,7 +1758,7 @@ def _sub_agents_answer(service: Any, held: dict[str, Any]) -> None:
 
 
 @pytest.mark.proves("product_host.a_lead_drives_a_review_in_three_road_runs")
-@pytest.mark.parametrize("opening", [False, True])
+@pytest.mark.parametrize("opening", [False, True, "restarted"])
 def test_a_literal_follower_drives_a_first_day_review_to_its_publication(
     host: Any, monkeypatch: pytest.MonkeyPatch, opening: bool
 ) -> None:
@@ -1786,7 +1786,7 @@ def test_a_literal_follower_drives_a_first_day_review_to_its_publication(
             (q for q in goal.get("person_questions", []) if q["code"] == "review.analyst_reads"),
             None,
         )
-        assert bool(standing) is opening
+        assert bool(standing) is bool(opening)
         road = {**_inputs(service, "follower-analysts"), "wait_seconds": 20}
         answer = _sent(service, "ROAD_RUN", road)  # the approval `strategy-book review` sends
         if standing:
@@ -1794,14 +1794,25 @@ def test_a_literal_follower_drives_a_first_day_review_to_its_publication(
             service.session.operations.goals.store.attribute(
                 UUID(goal["goal_id"]), {"review_road": answer["road_id"]}
             )
+        stopped: list[str] = []
         seen: list[tuple[Any, ...]] = []
-        for _turn in range(12):
+        for _turn in range(16):
             held = (answer["status"], answer.get("checkpoint_seq"), answer.get("step"))
             assert held not in seen or held[0] == "STILL_RUNNING", ("answered twice", answer)
             seen.append(held)
             assert len([v for v in seen if v[0] == "STILL_RUNNING"]) < 6, ("stalled", seen)
             if answer["status"] in {"ENDED", "REFUSED"}:
                 break
+            if opening == "restarted" and answer["status"] == "JUDGEMENT" and not stopped:
+                # Its delegation ended with the briefs written and unanswered: the Host stops the
+                # road, then starts it again on the same inputs, in the same folder.
+                stopped.append(answer["road_id"])
+                service.session.operations.roads.cancel_when_free(stopped[0])
+                ended = _sent(service, "ROAD_RUN", {"road_id": stopped[0], "wait_seconds": 20})
+                assert ended["outcome"] == "CANCELLED", ended  # once its walk lets go
+                answer = _sent(service, "ROAD_RUN", road)
+                assert answer["road_id"] != stopped[0], answer
+                continue
             if answer["status"] == "JUDGEMENT":
                 _sub_agents_answer(service, answer)
             for request in dict(answer["next_requests"]).values():
@@ -1830,9 +1841,10 @@ def test_a_literal_follower_drives_a_first_day_review_to_its_publication(
         REQUEST_PROVENANCE.reset(token)
     assert (answer["status"], answer.get("outcome")) == ("ENDED", "ENDED"), (seen, answer)
     assert answer["checkpoint"]["status"] == "REVIEW_PUBLISHED", answer
+    briefed = [("JUDGEMENT", "briefs")] * (1 + len(stopped))  # started again, offered again
     assert [v[:3:2] for v in seen if v[0] != "STILL_RUNNING"] == [
         ("PERSON_DECISION", "briefs"),
-        ("JUDGEMENT", "briefs"),
+        *briefed,
         ("JUDGEMENT", "analyses"),
         ("ENDED", None),
     ], seen

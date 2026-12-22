@@ -230,10 +230,10 @@ follow the unchanged offer or ask where required.
 A project has one first use. Read its binding and `workspace show` each new session.
 Once its `FIRST_USE` Goal is complete and its strategy runs forward, a date's
 sentence follows Daily in that workspace.
-Trying `serve` in another workspace or `first-use prepare` again refuses
-before a second first use (`local_client.first_use_completed`), names the workspace
-and offers `research-update plan`. Only retry with `--new-research` when the person
-asks for separate research in one line.
+Trying `serve` elsewhere or `first-use prepare` again refuses
+(`local_client.first_use_completed`), names the workspace and offers
+`research-update plan`. One still open: run its `next_commands` in
+order. Only retry with `--new-research` when the person asks for separate research.
 
 Use the exact sentence and date (default today). On Claude Code, run first use,
 continuations and waits in the foreground (`--max-wait 540`, Bash `timeout` 600000).

@@ -63,6 +63,7 @@ from .operations import tool_name
 from .portfolio_research import request_document_schema
 from .thin_cli import (
     DEFAULT_HTTP_WAIT_SECONDS,
+    FIRST_USE_NOTICE,
     HostStartOutcome,
     HostStartRefusal,
     host_contact_lifetime,
@@ -528,7 +529,8 @@ def serve_target(
     arguments: dict[str, Any], *, cwd: Path, installation: Path = _INSTALLATION
 ) -> tuple[Path, Path | None] | dict[str, Any]:
     """The workspace `serve_workspace` starts and the data root it gives a new one, or the
-    refusal: the agent names only a workspace, inside the folder it opened (``cwd``); the root
+    refusal: the agent names only a workspace, inside the folder it opened (``cwd``), or none,
+    which its launch reads as that project's own first use when no record names it; the root
     is the workspace's recorded one, refused when missing, or for a new workspace the one the
     data-root owner gives it (`held_serve_data_root`).
 
@@ -548,6 +550,8 @@ def serve_target(
         recorded = _recorded_workspace(project)
         if isinstance(recorded, dict):
             return recorded
+        if recorded is None:  # its launch takes the project's own first use, or refuses
+            return project, None
         workspace = recorded
     else:
         workspace = (project / arguments["workspace"]).resolve()
@@ -566,17 +570,13 @@ def serve_target(
         return workspace_data_root_refusal(error)
 
 
-def _recorded_workspace(project: Path) -> Path | dict[str, Any]:
-    """The research workspace the project recorded when its first use completed, or the
-    refusal: none recorded, or a record this product cannot read."""
+def _recorded_workspace(project: Path) -> Path | dict[str, Any] | None:
+    """The research workspace the project recorded when its first use opened, None where it
+    recorded none, or the refusal of a record this product cannot read."""
     try:
-        workspace = recorded_research_workspace(project)
+        return recorded_research_workspace(project)
     except ValueError as error:
         code = str(error)
-    else:
-        if workspace is not None:
-            return workspace
-        code = RESEARCH_WORKSPACE_UNRECORDED
     words = refusal_words(code)
     return {
         "status": "REFUSED",
@@ -588,8 +588,13 @@ def _recorded_workspace(project: Path) -> Path | dict[str, Any]:
 
 def served_answer(workspace: Path, status: int, printed: str) -> dict[str, Any]:
     """What a held start's launch printed, as the tool's answer: STARTED with the launch line
-    and the Workbench step, or the launch's own reuse or refusal."""
+    and the Workbench step, or the launch's own reuse or refusal; beside it, the project's
+    unfinished first use, whose workspace the launch went on to."""
     lines = printed.splitlines()
+    if lines and lines[0].startswith(f'{{"{FIRST_USE_NOTICE}": '):
+        notice = json.loads(lines[0])
+        resumed = Path(notice[FIRST_USE_NOTICE]["workspace"])
+        return {**served_answer(resumed, status, "\n".join(lines[1:])), **notice}
     if len(lines) == 1 and lines[0].startswith("{"):
         answer = json.loads(lines[0])
         if isinstance(answer, dict):
@@ -636,8 +641,6 @@ _UNBOUND: Final = "local_client.workspace_unbound"
 
 WORKSPACE_OUTSIDE_PROJECT: Final = "local_client.workspace_outside_project"
 """A start named a workspace outside the folder its agent opened."""
-RESEARCH_WORKSPACE_UNRECORDED: Final = "local_client.research_workspace_unrecorded"
-"""A start named no workspace in a project whose first use has recorded none."""
 INSTALLATION_INSIDE_PROJECT: Final = "local_client.installation_inside_project"
 """A held start whose own installation lies inside the folder its agent opened."""
 

@@ -4403,6 +4403,16 @@ _INPUT_SUPPORT_STOPS: Final = frozenset(
 widens: a first use whose build stops on one stands at its prepared data."""
 
 
+_FIRST_USE_ELSEWHERE: Final = frozenset(
+    {
+        "goal.first_use_already_opened",
+        "local_client.first_use_completed",
+        "local_client.first_use_unfinished",
+    }
+)
+"""Goal openings answered with the project's own first use: that answer is the whole way on."""
+
+
 def _first_use_steps(client: LocalResearchClient, args: argparse.Namespace) -> dict[str, Any]:
     """Run first use."""
     from alphalattice.interface.local_application.goals import (  # lazy: first-use orchestration
@@ -4487,7 +4497,7 @@ def _first_use_steps(client: LocalResearchClient, args: argparse.Namespace) -> d
         return answer
 
     answer, note = _prepared(chain, str(args.objective), named, args, read_opening)
-    if answer.get("failure_code") == "local_client.first_use_completed":
+    if answer.get("failure_code") in _FIRST_USE_ELSEWHERE:
         return answer
     prefix = _entry_of(client)
     if not asks:
@@ -4612,6 +4622,9 @@ def _prepared(
     if goal_id:
         chain.client.goal = str(goal_id)
     read_opening(opened)
+    if review := opened.get("first_use_review"):  # resumed past its activation: join its review
+        args.bundle_root = getattr(args, "bundle_root", None) or review["bundle_directory"]
+        args.strategy_package_id = review["strategy_package_id"]
     note = None
     if not goal_id:
         if opened.get("failure_code") != "goal.first_use_after_preparation":

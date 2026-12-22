@@ -5186,6 +5186,13 @@
       "seconds": 1,
       "lower_layer": "It reads the scrub cycle's own thread priority in the trust table holder, whose cases run the real file facts."
     },
+    "product_host.an_unfinished_first_use_is_found_again": {
+      "description": "A new session's start or first use in a project whose first use is unfinished goes on in that first use's own workspace, before any later date.",
+      "owner": "alphalattice.control.product_host",
+      "layer": "integration",
+      "seconds": 10,
+      "lower_layer": "It needs real workspace manifests, their goal stores and the serve owner, product-host composition modules a unit test may not import."
+    },
     "product_host.an_update_review_publishes_only_through_its_road": {
       "description": "If a date's review could publish outside its review road, an update run by hand and offered the bare review would publish it with no Analyst coverage and no committee; every offer of it names the road's start.",
       "owner": "alphalattice.control.product_host",

@@ -708,7 +708,20 @@ class PortfolioOperationsDispatch(_PortfolioOperationsCore):
     ) -> dict[str, object]:
         """Route goal operations and preserve their named refusals."""
         try:
+            opens = (request.goal_declaration or {}).get("kind") == "FIRST_USE"
+            opens = opens and request.operation == "GOAL_OPEN"
+            first = self.goals.first_use() if opens else None
+            if first is not None and first.state == "OPEN":
+                # Past its hours, what its delegation opened closes before a new goal resumes it.
+                self._settle_first_use(first)
             answer = self.goals.operate(request, caller, REQUEST_PROVENANCE.get())
+            if first is not None and answer.get("goal_id"):
+                from .research_update_automation import (  # lazy: a first use opened again
+                    resume_first_use_review,
+                )
+
+                review = resume_first_use_review(self)
+                answer = {**answer, **({"first_use_review": review} if review else {})}
             if request.operation in {"GOAL_SUBMIT", "GOAL_ABANDON"}:
                 self._settle_first_use(self.goals.first_use())
             return answer

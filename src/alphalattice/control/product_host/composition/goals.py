@@ -41,7 +41,9 @@ from alphalattice.control.product_host.composition.first_use_road import (
     first_use_command,
     first_use_update_road,
     record_first_use,
+    record_open_first_use,
     undated,
+    unfinished_road,
 )
 from alphalattice.control.product_host.composition.goal_check import (
     READING_GOAL_REFERENCE,
@@ -635,8 +637,7 @@ class GoalApplication:
 
     def first_use(self) -> Goal | None:
         """The workspace's one first-use goal, if opened; its sentence and date reuse it."""
-        heads = (self.store.head(goal_id) for goal_id in self.store.goal_ids())
-        return next((h for h in heads if h and h.declaration.kind == "FIRST_USE"), None)
+        return self.store.first_use()
 
     def network_delegation(
         self, subject: Goal | RequestProvenance | None, caller: str
@@ -1564,7 +1565,9 @@ class GoalApplication:
         """The Host's facts; a waiter reads every message, never only the shown tail. Each
         Task's record version, and one for a successor that continued its stop, goes to
         ``versions`` from the same read its row shows."""
-        entries = joined_members(self.store.attributed(goal.goal_id))
+        first_use = goal.declaration.kind == "FIRST_USE"
+        recorded = self.store.first_use_attributed if first_use else self.store.attributed
+        entries = joined_members(recorded(goal.goal_id))
         requests = [e for e in entries if "operation" in e]
         messages = conversation_entries(entries)
         assignments = assignment_records(entries, head or goal)
@@ -1792,22 +1795,34 @@ class GoalApplication:
         # opening one declaration both find no index otherwise, and publish two goals.
         with self.store.lock:
             self.store.declare_opened(_opened_id)
+            first = self.first_use() if declaration.kind == "FIRST_USE" else None
+            named = request.goal_id is not None  # an existing goal's id is that goal, not another
+            ended = None
+            if first and not named and self._resumes_ended(first, declaration, session):
+                # Indexed by what it resumes: a retry, or another session, finds the one successor.
+                ended, opener = first, f"resumes:{first.goal_id}"
             key = declaration_hash(declaration, opener)
             goal_id = request.goal_id or self.store.declared(key) or UUID(uuid7())
             prior = self.store.head(goal_id)
-            if prior is None and declaration.kind == "FIRST_USE":
-                prior = self.first_use()
-                if prior and prior.declaration != declaration:
-                    raise ValueError("goal.first_use_already_opened")
+            if first is not None and ended is None and not named:
+                prior = first
+                if prior.declaration != declaration:
+                    code = "goal.first_use_already_opened"
+                    if prior.state != "OPEN":
+                        raise ValueError(code)
+                    road = unfinished_road(self.workspace, prior, declaration, code=code)
+                    show = {"operation": "GOAL_SHOW", "goal_id": str(prior.goal_id)}
+                    return {**road, "next_requests": {"goal": show}}
             if prior is not None:
                 if prior.revision == 1 and prior.declaration == declaration:
+                    self._first_use_opened(request, caller, declaration, prior.goal_id, ended)
                     answer = {"status": "REUSED_EXACT", **self._identity_of(prior)}
                     bound = {**answer, **self._bind(prior, session)}
                     return self._opening_questions(bound, request.goal_declaration)
                 raise ValueError("goal.already_open_revise_it")
             if (dated := undated(self.workspace, declaration, self.clock())) is not None:
                 return dict(dated)
-            if declaration.kind == "FIRST_USE" and self.preparation_completed():
+            if first is None and declaration.kind == "FIRST_USE" and self.preparation_completed():
                 raise ValueError("goal.first_use_after_preparation")
             if (
                 declaration.parent_goal_id is not None
@@ -1816,6 +1831,7 @@ class GoalApplication:
                 raise ValueError("goal.parent_absent")
             goal_id = self.store.declare(key, opener, goal_id)  # first: a crash's retry opens it
             answer = self._save(request, caller, None, declaration=declaration, goal_id=goal_id)
+            self._first_use_opened(request, caller, declaration, goal_id, ended)
         saved = self.store.load(str(answer["goal_hash"]))
         bound = self._bind(saved, session)
         result = {
@@ -1835,6 +1851,40 @@ class GoalApplication:
             ),
         }
         return self._opening_questions(result, request.goal_declaration)
+
+    def _resumes_ended(
+        self, first: Goal, declaration: GoalDeclaration, session: GoalSession | None
+    ) -> bool:
+        """Whether a new session's sentence resumes, under a new goal, a first use for the same
+        date whose delegation ended. A session that worked under it never renews it for itself."""
+        if (
+            session is None
+            or first.state != "OPEN"
+            or self.first_use_open(first)
+            or first.declaration.target_date != declaration.target_date
+        ):
+            return False
+        bound = self.store.bound(session)
+        worked = sessions_of(self.store.attributed(first.goal_id))
+        named = {"vendor": session.vendor, "session_id": session.session_id}
+        return named not in worked and (bound is None or bound.goal_id != first.goal_id)
+
+    def _first_use_opened(
+        self,
+        request: PortfolioResearchOperationRequest,
+        caller: str,
+        declaration: GoalDeclaration,
+        goal_id: UUID,
+        ended: Goal | None,
+    ) -> None:
+        """Close the goal this one resumes, once it is saved and its record names that goal, and
+        record the project's workspace."""
+        if ended is not None:
+            self.store.resume(goal_id, ended.goal_id)
+            reason = "Its delegation ended; a new session resumed it under a new goal."
+            self._save(request, caller, ended, state="ABANDONED", reason=reason)
+        if declaration.kind == "FIRST_USE":
+            record_open_first_use(self.workspace)
 
     def _opening_questions(
         self, answer: dict[str, Any], declaration: Mapping[str, Any] | None

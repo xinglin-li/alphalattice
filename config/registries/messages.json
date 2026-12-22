@@ -2130,6 +2130,18 @@
         "zh-CN": "所指的工作区不是 {project}（代理打开的文件夹）中的文件夹，因此本服务器不为它启动 Host。请指定该文件夹内的工作区，例如 workspaces/my-research。"
       }
     },
+    "local_client.first_use_unfinished.detail": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [
+        "date",
+        "workspace"
+      ],
+      "words": {
+        "en": "This project's first use, for {date}, is unfinished in {workspace}; nothing new was opened. Run `next_commands` in order: the first resumes it there and shows each question still unanswered. Once it completes, a later date asked for there is its daily update; that date's command is listed second when the date is known. For separate new research instead, ask the person in one line and, on their yes, run the same command again with --new-research.",
+        "zh-CN": "本项目 {date} 的首次使用在 {workspace} 中尚未完成；没有新开任何内容。请按顺序运行 `next_commands`：第一条在该工作区继续首次使用，并显示仍未回答的问题。完成后，在该工作区询问较晚的日期，即为它的每日更新；日期已知时，该日期的命令列在第二位。如果使用者想另做独立的新研究，请先用一句话询问，得到同意后加上 --new-research 再运行同一命令。"
+      }
+    },
     "local_client.research_workspace_unrecorded.detail": {
       "owner": "alphalattice.interface.local_application",
       "kind": "MESSAGE",
@@ -2137,8 +2149,8 @@
         "project"
       ],
       "words": {
-        "en": "No first use has completed in {project}, the folder the agent opened, so no research workspace is recorded for this server to start. Name the workspace to start inside that folder, such as workspaces/my-research.",
-        "zh-CN": "{project}（代理打开的文件夹）中还没有完成首用，因此没有记录可供本服务器启动的研究工作区。请指定该文件夹内要启动的工作区，例如 workspaces/my-research。"
+        "en": "No first use is recorded in {project}, the folder the agent opened, so no research workspace is recorded for this server to start. Name the workspace to start inside that folder, such as workspaces/my-research.",
+        "zh-CN": "{project}（代理打开的文件夹）中还没有记录首次使用，因此没有可供本服务器启动的研究工作区。请指定该文件夹内要启动的工作区，例如 workspaces/my-research。"
       }
     },
     "local_client.research_workspace_record_unreadable.detail": {
@@ -2328,8 +2340,8 @@
       "kind": "MESSAGE",
       "arguments": [],
       "words": {
-        "en": "Another workspace's Host holds this data root. Check it before starting another.",
-        "zh-CN": "另一个工作区的 Host 正占用此数据根目录。请先检查该 Host，再启动其他 Host。"
+        "en": "Another workspace's Host holds this data root. Use the `workspace` it serves, named here, or stop it with `stop_command` and run this again.",
+        "zh-CN": "另一个工作区的 Host 正占用此数据根目录。请使用这里所列的 `workspace`，或用 `stop_command` 停止该 Host 后重试。"
       },
       "description": "The local contact refusal when another workspace's verified Host holds the data root."
     },
