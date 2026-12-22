@@ -139,3 +139,39 @@ same resolver, wheel and dependency arguments as the recorded AlphaLattice launc
 已安装的插件会运行会话路径中的 `alphalattice-mcp`。发布运行器使用隔离 wheel 加载
 插件副本时，副本的清单会用 AlphaLattice 启动记录中的同一解析器、wheel 和依赖参数
 启动 MCP 服务器。
+
+## Remove AlphaLattice / 卸载 AlphaLattice
+
+Your research stays on your computer until you delete it.
+
+1. Stop the Host of each workspace: your launch command with `host stop` in place of
+   `serve --no-browser`.
+2. Copy anything you want to keep. A workspace folder and its data folder belong together;
+   `.alphalattice/user` in your project holds your own notes and settings for the agent.
+3. Remove the program. The commands on this page keep it in uv's package cache, with the packages
+   it needs: `uv cache clean alphalattice` clears AlphaLattice, and `uv cache prune` clears what
+   nothing uses any more. If you ran `uv tool install`, run `uv tool uninstall alphalattice`. In
+   Claude Code, open `/plugin` and uninstall AlphaLattice there.
+4. Delete the folder you started it in, with its workspace and data subfolders, and then the
+   folders below. **The first one holds every workspace's backups,** so delete it last.
+
+你的研究会一直留在电脑上，直到你自己删除。
+
+1. 停止每个工作区的 Host：沿用启动命令，把 `serve --no-browser` 换成 `host stop`。
+2. 复制要保留的内容。工作区文件夹和它的数据文件夹要一起保留；项目里的 `.alphalattice/user`
+   是你写给智能体的笔记和设置。
+3. 删除程序。本页的命令把 AlphaLattice 和它依赖的软件包放在 uv 的缓存里：`uv cache clean alphalattice` 清除 AlphaLattice，
+   `uv cache prune` 清除不再使用的软件包。如果你执行过 `uv tool install`，请运行 `uv tool uninstall alphalattice`。在 Claude Code 中，打开 `/plugin` 卸载 AlphaLattice。
+4. 删除启动时所在的文件夹（包括其中的工作区和数据子目录），再删除下表中的文件夹。**第一个文件夹保存着所有工作区的备份，**请最后删除。
+
+| Windows | macOS and Linux / macOS 和 Linux | What it holds / 内容 |
+| --- | --- | --- |
+| `%LOCALAPPDATA%\AlphaLattice` | `~/.local/share/alphalattice` | backups, the model that reads filings, and the data of a workspace started without its own data folder / 备份、阅读披露文件所用的模型，以及启动时未指定数据文件夹的工作区的数据 |
+| `%LOCALAPPDATA%\AlphaLatticeCache` | `~/.cache/alphalattice` | caches that are rebuilt when missing / 可自动重建的缓存 |
+| `%USERPROFILE%\.alphalattice` | `~/.alphalattice` | where an earlier version put that model; it may be absent / 早期版本记录模型位置的文件，可能不存在 |
+
+A folder you named yourself, with `ALPHALATTICE_DATA_ROOT`, `ALPHALATTICE_BACKUP_ROOT`,
+`ALPHALATTICE_MODEL_STORE` or `ALPHALATTICE_CACHE_ROOT`, is where you put it.
+
+如果你用 `ALPHALATTICE_DATA_ROOT`、`ALPHALATTICE_BACKUP_ROOT`、`ALPHALATTICE_MODEL_STORE` 或
+`ALPHALATTICE_CACHE_ROOT` 指定过文件夹，内容就在你指定的位置。

@@ -361,12 +361,16 @@ def day_date(
     """The date a day's words name: the first day's is `first` (a dated leg's `as_of`, else today
     in Eastern time); a later day's is the market session after the day before it ran, by the
     product's own calendar (`after`), so the next day's Daily names the next session even when
-    the first day ends before midnight."""
+    the first day ends before midnight. A day the scenario puts later comes `sessions_after`
+    sessions after it."""
     names = [d["day"] for d in days]
     if names.index(step) == 0:
         return first
     previous = out / names[names.index(step) - 1] / "session.json"
-    return after(date.fromisoformat(json.loads(previous.read_bytes())["date"]))
+    when = date.fromisoformat(json.loads(previous.read_bytes())["date"])
+    for _ in range(days[names.index(step)].get("sessions_after", 1)):
+        when = after(when)
+    return when
 
 
 def turn_words(settings: Mapping[str, Any], step: str, when: str, *, dated: bool) -> list[str]:
@@ -777,7 +781,7 @@ def day_files(
         words=words_path if words is not None else None,
         storage=storage,
         records=journey_records(folder, spaces, began, ended, read_log, ledger_root),
-        daily=stage.name == "next-day",
+        daily=stage.name.startswith("next-day"),
     )
 
 

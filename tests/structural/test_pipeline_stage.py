@@ -80,7 +80,7 @@ def _assert_provider_refusal(tmp_path, case):
 
 @pytest.mark.proves("pipeline.slow_guards_run_when_the_change_touches_what_they_read")
 def test_a_changed_operation_table_alone_selects_its_census(synthetic_history, tmp_path) -> None:
-    """A census file that is not Python is read for its facet as a Python file is (C3, 12-22)."""
+    """A census file that is not Python is read for its facet as a Python file is."""
     git, commit = synthetic_history
     table = tmp_path / "src/alphalattice/interface/local_application/operations.json"
     policy = tmp_path / "config/registries/test-sizes.json"
