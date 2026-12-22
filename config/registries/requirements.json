@@ -2575,6 +2575,12 @@
       "layer": "unit",
       "seconds": 1
     },
+    "evaluation.a_stopped_storage_scenario_names_its_step": {
+      "description": "The storage scenario's reason is its first failed step with the product's code and words, and only a research workspace's first use says it is new research, so a refusal is read from the night's record.",
+      "owner": "devtools.evaluation",
+      "layer": "unit",
+      "seconds": 1
+    },
     "evaluation.answer_observer_judges_its_own_hosts": {
       "description": "A test's teardown judges the answers of the Hosts it or a wider fixture started and fails naming their Task; another scope's Host neither fails it nor goes unsaid.",
       "owner": "devtools.evaluation",
