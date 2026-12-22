@@ -2540,6 +2540,12 @@
       "layer": "unit",
       "seconds": 1
     },
+    "evaluation.a_real_uses_report_reads_its_days_own_records": {
+      "description": "A real use's leg report reads each day's minutes, dollars and turns from that day's own report, and an unconfirmed close is one row beside them.",
+      "owner": "devtools.evaluation",
+      "layer": "unit",
+      "seconds": 1
+    },
     "evaluation.a_refusal_the_fault_table_still_owes_fails_once_repaired": {
       "description": "A refusal the fault table records as still owed holds its lane while it is met, and fails the lane once the product no longer gives it.",
       "owner": "devtools.evaluation",
