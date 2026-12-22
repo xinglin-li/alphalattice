@@ -68,7 +68,7 @@ from alphalattice.capabilities.knowledge.hybrid_contracts import (
     TOKENIZER_SHA256,
 )
 from alphalattice.kernel.config import current as process_config
-from alphalattice.kernel.config import data_root
+from alphalattice.kernel.config import data_root, pinned_root
 from alphalattice.kernel.egress import EgressPort, EgressTransportError, HttpEgress, HttpSource
 from alphalattice.kernel.identity import (
     FileDigestTrust,
@@ -326,9 +326,8 @@ serves may write it, where a sandboxed agent session may not write the user's ho
 def default_store_root() -> Path:
     """Explicit variable, then the data root's pointer, then the home and legacy pointers, then
     platform. The home pointer, which earlier versions wrote, is read while no newer one is."""
-    override = process_config().get("ALPHALATTICE_MODEL_STORE", "").strip()
-    if override:
-        return Path(override)
+    if (pinned := pinned_root("ALPHALATTICE_MODEL_STORE")) is not None:
+        return pinned
     platform = _platform_store_root()
     for pointer in (
         data_root() / MODEL_STORE_POINTER,

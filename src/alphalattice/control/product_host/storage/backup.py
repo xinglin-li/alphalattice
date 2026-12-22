@@ -23,7 +23,6 @@ for the market store's rebuild to take; the listed entries are named, not writte
 from __future__ import annotations
 
 import json
-import os
 import shutil
 import sqlite3
 import tempfile
@@ -94,7 +93,7 @@ from alphalattice.investment.risk_research.experiments.development_artifacts imp
 )
 from alphalattice.kernel import storage
 from alphalattice.kernel.clock import utc_now
-from alphalattice.kernel.config import current as process_config
+from alphalattice.kernel.config import backup_root
 from alphalattice.kernel.door import DECISIONS_DATABASE
 from alphalattice.kernel.identity import (
     BLAKE3_PATTERN,
@@ -282,19 +281,7 @@ def default_backup_root(workspace_id: str) -> Path:
     """
     if workspace_id in ("", ".") or any(part in workspace_id for part in ("/", "\\", "..")):
         raise WorkspaceBackupError("workspace_backup.workspace_id_invalid")
-    return _backup_base() / workspace_id
-
-
-def _backup_base() -> Path:
-    """The folder every workspace's backup root is a child of."""
-    override = process_config().get("ALPHALATTICE_BACKUP_ROOT", "").strip()
-    if override:
-        return Path(override)
-    if os.name == "nt":
-        local = process_config().get("LOCALAPPDATA") or str(Path.home() / "AppData" / "Local")
-        return Path(local) / "AlphaLattice" / "backups"
-    data = process_config().get("XDG_DATA_HOME") or str(Path.home() / ".local" / "share")
-    return Path(data) / "alphalattice" / "backups"
+    return backup_root() / workspace_id
 
 
 type _ReadKind = Literal["source", "object"]
@@ -1205,7 +1192,7 @@ def _removal_root(workspace_id: str) -> Path | None:
     if len(Path(workspace_id).parts) != 1:
         return None
     try:
-        root: Path = resolve_confined(_backup_base(), workspace_id, reject_existing_hardlink=False)
+        root: Path = resolve_confined(backup_root(), workspace_id, reject_existing_hardlink=False)
     except (WorkspaceSecurityError, ValueError, OSError):
         return None
     return root

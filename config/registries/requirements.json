@@ -961,11 +961,18 @@
       "layer": "integration",
       "seconds": 5
     },
+    "config.a_root_is_its_setting_else_its_default_unless_roots_are_explicit": {
+      "description": "The data root, the cache folder, the backup root and the model store are each their variable's folder when set, else their platform default; with ALPHALATTICE_ROOTS_EXPLICIT=1 an unset one is refused by name and no default is used.",
+      "owner": "alphalattice.kernel.config",
+      "layer": "unit",
+      "seconds": 1
+    },
     "config.cache_root_is_set_or_the_platform_cache_folder": {
       "description": "The user's cache folder is ALPHALATTICE_CACHE_ROOT when set, else the platform's cache folder outside the default data root.",
       "owner": "alphalattice.kernel.config",
       "layer": "unit",
-      "seconds": 1
+      "seconds": 1,
+      "retired": "2026-12-20: the cache folder is one of the four roots config.a_root_is_its_setting_else_its_default_unless_roots_are_explicit proves"
     },
     "config.environment_access_uses_the_config_port": {
       "description": "The config port serves one environment snapshot, declares settings changes and keeps secrets out of diagnostics.",

@@ -175,6 +175,17 @@ def make_owner_exception(cls: type[Exception]) -> tuple[Exception, str]:
         if isinstance(class_code, str)
         else (min(registered_codes) if registered_codes else CODE)
     )
+    if name in ("RootRefusedError", "RootUnpinnedError", "RootUnresolvableError"):
+        from alphalattice.kernel.config import RootRefusedError
+
+        root = "ALPHALATTICE_DATA_ROOT"
+        made = {
+            "RootRefusedError": lambda: cls("config.root_unpinned", root, DETAIL),
+            "RootUnpinnedError": lambda: cls(root),
+            "RootUnresolvableError": lambda: cls(root, DETAIL),
+        }[name]()
+        assert isinstance(made, RootRefusedError)
+        return made, made.failure_code
     if name == "_ConfigurationDiffers":
         return cls("host", ".codex/alphalattice-project.local.json"), code
     if name == "BundleLauncherUnavailable":

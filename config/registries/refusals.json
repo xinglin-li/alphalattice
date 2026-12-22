@@ -47,6 +47,8 @@
 "local_client.flow_deadline": {"owner": "alphalattice.interface.local_application", "category": "DEADLINE_EXCEEDED", "classification_note": "The command spent its wait allowance before sending its next operation."},
 "local_client.first_use_progress_full": {"owner": "alphalattice.interface.local_application", "category": "RESOURCE_EXHAUSTED", "classification_note": "First use cannot fit another whole step in its progress room. The read offer names the work to inspect before continuing."},
 "spawn.memory_mode_invalid": {"owner": "alphalattice.kernel.config", "category": "INVALID_ARGUMENT", "classification_note": "Set the process memory policy to observe or enforce."},
+"config.root_unpinned": {"owner": "alphalattice.kernel.config", "category": "FAILED_PRECONDITION", "classification_note": "Set the named root variable to the folder this process may use; ALPHALATTICE_ROOTS_EXPLICIT=1 forbids every default folder."},
+"config.root_unresolvable": {"owner": "alphalattice.kernel.config", "category": "FAILED_PRECONDITION", "classification_note": "Set the named root variable to a folder this process can read; ALPHALATTICE_ROOTS_EXPLICIT=1 forbids any other folder."},
 "spawn.process_kind_unknown": {"owner": "alphalattice.kernel.execution", "category": "INVALID_ARGUMENT", "classification_note": "Use a production kind from the process budget registry."},
 "spawn.tree_memory_budget_invalid": {"owner": "alphalattice.kernel.execution", "category": "FAILED_PRECONDITION", "classification_note": "Repair the named registry row before launching its process tree."},
 "spawn.cgroup_admission_unproved": {"owner": "alphalattice.kernel.execution", "category": "UNAVAILABLE", "classification_note": "The user cgroup membership or memory cap could not be verified."},

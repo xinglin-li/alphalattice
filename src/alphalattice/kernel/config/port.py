@@ -18,6 +18,10 @@ HOST_RESIDENT_ENV = "ALPHALATTICE_HOST_RESIDENT"
 RETENTION_DAYS = "ALPHALATTICE_RETENTION_DAYS"
 FILE_SCRUB_DAYS = "ALPHALATTICE_FILE_SCRUB_DAYS"
 PROCESS_MEMORY_MODE = "ALPHALATTICE_PROCESS_MEMORY_MODE"
+BACKUP_ROOT_ENV = "ALPHALATTICE_BACKUP_ROOT"
+"""Names the folder every workspace's backup root is a child of; unset, the application data's."""
+ROOTS_EXPLICIT_ENV = "ALPHALATTICE_ROOTS_EXPLICIT"
+"""Set to 1, every root must be named by its variable: no reader falls back to a default folder."""
 
 _PUBLIC_NAMES = frozenset(
     {
@@ -27,7 +31,8 @@ _PUBLIC_NAMES = frozenset(
         NETWORK_DISABLED,
         PROCESS_MEMORY_MODE,
         RETENTION_DAYS,
-        "ALPHALATTICE_BACKUP_ROOT",
+        ROOTS_EXPLICIT_ENV,
+        BACKUP_ROOT_ENV,
         "ALPHALATTICE_CACHE_ROOT",
         "ALPHALATTICE_DATA_ROOT",
         "ALPHALATTICE_FILE_TRUST",
@@ -221,6 +226,79 @@ def current() -> Config:
         return _start()
 
 
+class RootRefusedError(RuntimeError):
+    """A root `ALPHALATTICE_ROOTS_EXPLICIT=1` refuses: its `failure_code` names the variable, and
+    `fields` what a refusal may carry, so no refusal built from it names a default folder."""
+
+    def __init__(self, code: str, name: str, words: str, value: str | None = None) -> None:
+        """Refuse the root variable `name`, with the value it holds when it holds one."""
+        self.name, self.value = name, value
+        self.failure_code = f"{code}:{name}"
+        super().__init__(f"{code}: {words}")
+
+    def fields(self) -> dict[str, str]:
+        """The variable refused, and the value it names when it names one."""
+        return {"variable": self.name} | ({"value": self.value} if self.value is not None else {})
+
+
+class RootUnpinnedError(RootRefusedError):
+    """A root's variable is unset while `ALPHALATTICE_ROOTS_EXPLICIT=1` forbids its default."""
+
+    def __init__(self, name: str) -> None:
+        """Refuse the unset root variable `name`."""
+        super().__init__(
+            "config.root_unpinned",
+            name,
+            f"{name} is unset and {ROOTS_EXPLICIT_ENV}=1 forbids its default folder; set {name} "
+            "to the folder this process may use.",
+        )
+
+
+class RootUnresolvableError(RootRefusedError):
+    """A root's variable names a folder that cannot be resolved while roots must be explicit."""
+
+    def __init__(self, name: str, value: str) -> None:
+        """Refuse the root variable `name`, whose value `value` names no readable folder."""
+        super().__init__(
+            "config.root_unresolvable",
+            name,
+            f"{name} names {value}, which is missing, a link loop or unreadable, and "
+            f"{ROOTS_EXPLICIT_ENV}=1 forbids any other folder; set {name} to a folder this process "
+            "can read.",
+            value,
+        )
+
+
+_RESOLVED: set[tuple[str, str]] = set()
+"""Each (variable, value) already resolved to a readable folder, so a reader checks it once."""
+
+
+def roots_explicit() -> bool:
+    """Whether `ALPHALATTICE_ROOTS_EXPLICIT=1`: every root is named, and no default folder used."""
+    return current().get(ROOTS_EXPLICIT_ENV, "").strip() == "1"
+
+
+def pinned_root(name: str) -> Path | None:
+    """The folder the root variable `name` names; unset, None, so the reader uses its default.
+
+    With `ALPHALATTICE_ROOTS_EXPLICIT=1` an unset root is refused by name, and so is a named one
+    that is missing, a link loop or unreadable: a process that must never write the person's own
+    folders fails at its first read of a root it cannot use, never falling back."""
+    named = current().get(name, "").strip()
+    if not roots_explicit():
+        return Path(named) if named else None
+    if not named:
+        raise RootUnpinnedError(name)
+    if (name, named) not in _RESOLVED:
+        try:
+            with os.scandir(Path(named).resolve(strict=True)):
+                pass
+        except (OSError, RuntimeError) as error:  # RuntimeError: a link loop before Python 3.13
+            raise RootUnresolvableError(name, named) from error
+        _RESOLVED.add((name, named))
+    return Path(named)
+
+
 DATA_ROOT_ENV = "ALPHALATTICE_DATA_ROOT"
 """Names the folder of this process's data root; unset, the application data folder."""
 
@@ -230,10 +308,9 @@ def data_root() -> Path:
 
     It is read here, with the standard library alone, so the console's thin path can find the
     data root's Host (kernel.data_layer.root re-exports it for the data layer)."""
+    if (pinned := pinned_root(DATA_ROOT_ENV)) is not None:
+        return pinned
     values = current()
-    override = values.get(DATA_ROOT_ENV, "").strip()
-    if override:
-        return Path(override)
     if os.name == "nt":
         local = values.get("LOCALAPPDATA") or str(Path.home() / "AppData" / "Local")
         return Path(local) / "AlphaLattice"
@@ -249,15 +326,27 @@ def cache_root() -> Path:
     """The user's cache folder, outside every workspace and data root: `ALPHALATTICE_CACHE_ROOT`,
     else `%LOCALAPPDATA%/AlphaLatticeCache` on Windows and `$XDG_CACHE_HOME/alphalattice` (by
     default `~/.cache/alphalattice`) elsewhere. What it holds is rebuilt when missing."""
+    if (pinned := pinned_root(CACHE_ROOT_ENV)) is not None:
+        return pinned
     values = current()
-    override = values.get(CACHE_ROOT_ENV, "").strip()
-    if override:
-        return Path(override)
     if os.name == "nt":
         local = values.get("LOCALAPPDATA") or str(Path.home() / "AppData" / "Local")
         return Path(local) / "AlphaLatticeCache"
     cache = values.get("XDG_CACHE_HOME") or str(Path.home() / ".cache")
     return Path(cache) / "alphalattice"
+
+
+def backup_root() -> Path:
+    """The folder every workspace's backup root is a child of: `ALPHALATTICE_BACKUP_ROOT`, else
+    `backups` in the application data folder, whatever data root the process serves."""
+    if (pinned := pinned_root(BACKUP_ROOT_ENV)) is not None:
+        return pinned
+    values = current()
+    if os.name == "nt":
+        local = values.get("LOCALAPPDATA") or str(Path.home() / "AppData" / "Local")
+        return Path(local) / "AlphaLattice" / "backups"
+    data = values.get("XDG_DATA_HOME") or str(Path.home() / ".local" / "share")
+    return Path(data) / "alphalattice" / "backups"
 
 
 def _start() -> Config:

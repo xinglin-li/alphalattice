@@ -729,6 +729,14 @@
       "owner": "alphalattice.capabilities.domain_contracts", "kind": "MESSAGE", "arguments": [],
       "words": {"en": "The wait reached its bound before what it waited for; that work may still finish. Read its status, then wait again.", "zh-CN": "等待在所等待的内容出现前到达了上限；该工作仍可能完成。请读取它的状态，然后再次等待。"}
     },
+    "config.root_unpinned.detail": {
+      "owner": "alphalattice.kernel.config", "kind": "MESSAGE", "arguments": [],
+      "words": {"en": "The root variable this refusal's code names is unset, and ALPHALATTICE_ROOTS_EXPLICIT=1 forbids its default folder, so nothing was read or written there. Set that variable to the folder this process may use, then run the same command again.", "zh-CN": "此拒绝代码所指的根目录变量未设置，而 ALPHALATTICE_ROOTS_EXPLICIT=1 禁止使用它的默认文件夹，因此那里没有读取或写入任何内容。请把该变量设为本进程可以使用的文件夹，然后再次运行同一命令。"}
+    },
+    "config.root_unresolvable.detail": {
+      "owner": "alphalattice.kernel.config", "kind": "MESSAGE", "arguments": [],
+      "words": {"en": "The root variable this refusal's code names holds a folder that is missing, a link loop or unreadable, and ALPHALATTICE_ROOTS_EXPLICIT=1 forbids any other folder, so nothing was read or written. Set that variable to a folder this process can read, then run the same command again.", "zh-CN": "此拒绝代码所指的根目录变量所含的文件夹不存在、是链接循环或无法读取，而 ALPHALATTICE_ROOTS_EXPLICIT=1 禁止使用任何其他文件夹，因此没有读取或写入任何内容。请把该变量设为本进程可以读取的文件夹，然后再次运行同一命令。"}
+    },
     "cli.max_wait_invalid": {
       "owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [],
       "words": {"en": "--max-wait is the waiter's only timer, in seconds above 0 and at most an hour (3600); omitted, it is the hour. A wait that reaches its cap ends and its work continues.", "zh-CN": "--max-wait 是等待者唯一的计时器，以秒计，大于 0 且至多一小时（3600 秒）；省略时即为一小时。到达上限的等待会结束，其工作继续进行。"}

@@ -1265,6 +1265,16 @@
   "detail": "The workspace named is not a folder inside {project}, the folder the agent opened, so this server starts no Host for it. Name a workspace inside that folder, such as workspaces/my-research.",
   "next_action": "NAME_A_WORKSPACE_INSIDE_THE_OPENED_FOLDER"
  },
+ "config.root_unpinned": {
+  "message_id": "config.root_unpinned.detail",
+  "detail": "The root variable this refusal's code names is unset, and ALPHALATTICE_ROOTS_EXPLICIT=1 forbids its default folder, so nothing was read or written there. Set that variable to the folder this process may use, then run the same command again.",
+  "next_action": "SET_THE_NAMED_ROOT_VARIABLE"
+ },
+ "config.root_unresolvable": {
+  "message_id": "config.root_unresolvable.detail",
+  "detail": "The root variable this refusal's code names holds a folder that is missing, a link loop or unreadable, and ALPHALATTICE_ROOTS_EXPLICIT=1 forbids any other folder, so nothing was read or written. Set that variable to a folder this process can read, then run the same command again.",
+  "next_action": "SET_THE_NAMED_ROOT_VARIABLE"
+  },
  "local_client.first_use_unfinished": {
   "message_id": "local_client.first_use_unfinished.detail",
   "detail": "This project's first use, for {date}, is unfinished in {workspace}; nothing new was opened. Run `next_commands` in order: the first resumes it there and shows each question still unanswered. Once it completes, a later date asked for there is its daily update; that date's command is listed second when the date is known. For separate new research instead, ask the person in one line and, on their yes, run the same command again with --new-research.",
