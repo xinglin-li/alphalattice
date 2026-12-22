@@ -1,0 +1,111 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "alpha_research.campaign_decision_policy",
+   "predecessor": "blake3:e4afda11f4f928eaecdcd2fe58e0b60f9a5ec7a9ce1deec9f73c1ad9e148f105",
+   "successor": "blake3:1e840d3bb6a7191674cf874cab8ad5c530f99b9c3719601cfe94feb53861976c",
+   "change": "Validate stored LightGBM models before native loading",
+   "reason": "The model admission guard changes implementation fingerprints. Fitted and reopened model hashes, predictions, and the development replay are equal."
+  },
+  {
+   "role": "alpha_research.model_lifecycle_replay",
+   "predecessor": "blake3:e2e2ac403b0de1277a5b4c0593d5bf00fe8a2570c46191bc6f21165d16f8ff38",
+   "successor": "blake3:5a12966b3fdf67967bdced3a7521a5d37e8dfd8024e8745e420dac7d47039dd0",
+   "change": "Validate stored LightGBM models before native loading",
+   "reason": "The model admission guard changes implementation fingerprints. Fitted and reopened model hashes, predictions, and the development replay are equal."
+  },
+  {
+   "role": "alpha_research.return_unit_capability",
+   "predecessor": "blake3:ccc1f87b586e514226777a92636b814f69a226e22b09a18b07f561f911301a47",
+   "successor": "blake3:0d17f690a25409f81406eee4fe2a40ab3dfb1cc059e168de9d21db3f0319e0ea",
+   "change": "Validate stored LightGBM models before native loading",
+   "reason": "The model admission guard changes implementation fingerprints. Fitted and reopened model hashes, predictions, and the development replay are equal."
+  },
+  {
+   "role": "portfolio_strategy_lab.public_path",
+   "predecessor": "blake3:749aac3179b9e41f8c0f7ae6592764051d41d94e8f9c36b402cf9d9cb44e637d",
+   "successor": "blake3:448b984c0878981fafcacf41f3f24c9f927647d8e18e4ee4687c82ea365446d3",
+   "change": "Validate stored LightGBM models before native loading",
+   "reason": "The model admission guard changes implementation fingerprints. Fitted and reopened model hashes, predictions, and the development replay are equal."
+  },
+  {
+   "role": "product_host.conditional_decision_advancement",
+   "predecessor": "blake3:98c24ffaee5d9e10034e68eae32fd0fdbc6f7fca44f1662cf329f0f240e38d37",
+   "successor": "blake3:b25a133d3cdf2efdafbf3b9ff1f04b6451cf381aed0942ebc610b10ea8c5adff",
+   "change": "Validate stored LightGBM models before native loading",
+   "reason": "The model admission guard changes implementation fingerprints. Fitted and reopened model hashes, predictions, and the development replay are equal."
+  },
+  {
+   "role": "product_host.portfolio_updates",
+   "predecessor": "blake3:10f1f0ac9b162fa09961658467b8a78050f4b033815906ca9de469711c24b8d3",
+   "successor": "blake3:07fd4f742d151bde71c2a78715bb0bc88ae89097d1501ee70a52c01eeaa71268",
+   "change": "Validate stored LightGBM models before native loading",
+   "reason": "The model admission guard changes implementation fingerprints. Fitted and reopened model hashes, predictions, and the development replay are equal."
+  },
+  {
+   "role": "product_host.research_component_training_input",
+   "predecessor": "blake3:669e5b73fe79990b99f603fcdf19408458af3409b07d9354ca1d8fb545845eac",
+   "successor": "blake3:9453bf6ad18c11332b28be3169c47cd4c957640d49a9bf5c845d3eb7de32fcf5",
+   "change": "Validate stored LightGBM models before native loading",
+   "reason": "The model admission guard changes implementation fingerprints. Fitted and reopened model hashes, predictions, and the development replay are equal."
+  },
+  {
+   "role": "product_host.research_feature_materialization.prepared",
+   "predecessor": "blake3:414a13bb10b2e5f2f40cbc4bd4d1d16eb9b4ec08786d4abbffde534720ccadc7",
+   "successor": "blake3:333b251c26f2dacdb60b3ac40961e5529a5359749cb6e899c8d3883aeec0150a",
+   "change": "Validate stored LightGBM models before native loading",
+   "reason": "The model admission guard changes implementation fingerprints. Fitted and reopened model hashes, predictions, and the development replay are equal."
+  },
+  {
+   "role": "product_host.research_strategy_preparation",
+   "predecessor": "blake3:ade611508e0220ad9b9179717f5929b304d19d23b1f170c03f0bd14cd2330dba",
+   "successor": "blake3:f0ab67f554b8d7096b6607c3f8c3f69b94782616bac1477e2234762c34805435",
+   "change": "Validate stored LightGBM models before native loading",
+   "reason": "The model admission guard changes implementation fingerprints. Fitted and reopened model hashes, predictions, and the development replay are equal."
+  },
+  {
+   "role": "product_host.strategy_calibration",
+   "predecessor": "blake3:e8cc85f46485a4b053955138819a62f0c6c588e8d215c4ea2473106309022f46",
+   "successor": "blake3:8e79b3d6d1c207de0cc41f05037364e1618d7eb08af4234953ae041e17e4130a",
+   "change": "Validate stored LightGBM models before native loading",
+   "reason": "The model admission guard changes implementation fingerprints. Fitted and reopened model hashes, predictions, and the development replay are equal."
+  },
+  {
+   "role": "product_host.strategy_scoring",
+   "predecessor": "blake3:aa123f554d05915a5c6e50bf1a13003e8bb374571b27f18311309900da367da3",
+   "successor": "blake3:d5d7fba440ce89307a0d7c9cd5714161cc122b3692202b1a7fd055401c3f4ddd",
+   "change": "Validate stored LightGBM models before native loading",
+   "reason": "The model admission guard changes implementation fingerprints. Fitted and reopened model hashes, predictions, and the development replay are equal."
+  },
+  {
+   "role": "research_experiment.alpha.model-development.implementation",
+   "predecessor": "blake3:ee34e1c276469c5f151fe4cc08b7dfd2e02f509aadf973709ea4ab18f9dd3a6a",
+   "successor": "blake3:e6f4aad72831d81a97194b8944da3dffa465975cf53192decbe6c1b13aad75b3",
+   "change": "Validate stored LightGBM models before native loading",
+   "reason": "The model admission guard changes implementation fingerprints. Fitted and reopened model hashes, predictions, and the development replay are equal."
+  },
+  {
+   "role": "research_experiment.alpha.model-development.lifecycle.implementation",
+   "predecessor": "blake3:ee34e1c276469c5f151fe4cc08b7dfd2e02f509aadf973709ea4ab18f9dd3a6a",
+   "successor": "blake3:e6f4aad72831d81a97194b8944da3dffa465975cf53192decbe6c1b13aad75b3",
+   "change": "Validate stored LightGBM models before native loading",
+   "reason": "The model admission guard changes implementation fingerprints. Fitted and reopened model hashes, predictions, and the development replay are equal."
+  },
+  {
+   "role": "research_experiment.alpha.qualification.implementation",
+   "predecessor": "blake3:66c8154230371e8d2cbad6e6b5e0640159cc954c84da77007476f26ed6f2f2e4",
+   "successor": "blake3:18c28c4358c30ea3be8a75f25ce12afea1654499dccd7add9d26827682f5d662",
+   "change": "Validate stored LightGBM models before native loading",
+   "reason": "The model admission guard changes implementation fingerprints. Fitted and reopened model hashes, predictions, and the development replay are equal."
+  },
+  {
+   "role": "research_experiment.portfolio.policy-development.implementation",
+   "predecessor": "blake3:d35e0e19d561f12d6dc05377e680f01bc9f7f801cc292197b074d1f592508e5a",
+   "successor": "blake3:60fb1a02caa58ff2e57dab95f1e056a321038ab3b3fdbf5fe334a5bf4a484efe",
+   "change": "Validate stored LightGBM models before native loading",
+   "reason": "The model admission guard changes implementation fingerprints. Fitted and reopened model hashes, predictions, and the development replay are equal."
+  }
+ ]
+}

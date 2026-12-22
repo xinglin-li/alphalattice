@@ -1682,6 +1682,10 @@
   "detail": "LightGBM on this machine grew other trees at the CPU budget's thread count than the sealed canary, so the study did not fit. Set the workspace's CPU budget to 1 (`alphalattice cpu-budget set --cores 1`) and run it again: on one thread it fits as the method was sealed.",
   "next_action": "SET_CPU_BUDGET_TO_ONE_AND_RUN_STUDY_AGAIN"
  },
+ "alpha_modeling.model_text_invalid": {
+  "detail": "AlphaLattice could not read the stored LightGBM model. Restore a verified model or fit it again.",
+  "next_action": "RESTORE_OR_REFIT_MODEL"
+ },
  "alternative_evidence.delivery_budget_below_minimum_unit": {
   "detail": "One complete item does not fit the delivery budget, so it was not cut or delivered under its old identity. Declare a larger `delivery_budget_bytes` within the allowed range and request the packet again.",
   "next_action": "DECLARE_A_LARGER_DELIVERY_BUDGET"

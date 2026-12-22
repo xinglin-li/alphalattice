@@ -59927,6 +59927,7 @@
     "refusal:agent_telemetry.payload_invalid": {},
     "refusal:agent_telemetry.signal_invalid": {},
     "refusal:alpha_modeling.lightgbm_thread_canary_mismatch": {},
+    "refusal:alpha_modeling.model_text_invalid": {},
     "refusal:alpha_research.active_marker_compare_and_swap_failed": {},
     "refusal:alpha_research.active_path_downside_variance_zero": {},
     "refusal:alpha_research.active_path_invalid": {},

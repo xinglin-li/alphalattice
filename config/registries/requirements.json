@@ -21,6 +21,18 @@
       "layer": "contract",
       "seconds": 20
     },
+    "alpha_modeling.model_text_admission_stays_with_its_fit_scope": {
+      "description": "A model text may use a local fit receipt only within the Booster scope that recorded it.",
+      "owner": "alphalattice.capabilities.alpha_modeling",
+      "layer": "unit",
+      "seconds": 1
+    },
+    "alpha_modeling.model_text_sections_are_checked_before_native_loading": {
+      "description": "The model text reader refuses unreadable sections, invalid tree arrays and unsupported model forms before native loading.",
+      "owner": "alphalattice.capabilities.alpha_modeling",
+      "layer": "unit",
+      "seconds": 1
+    },
     "alpha_modeling.sparse_multiplier_counts_from_alpha_max": {
       "description": "If a Lasso or Elastic-Net multiplier counted from a wrong alpha-max, a declared sparse model would fit at a penalty its recipe never named, and the adapter and its reference fit would agree on the wrong value.",
       "owner": "alphalattice.capabilities.alpha_modeling",
@@ -4631,6 +4643,13 @@
       "layer": "integration",
       "seconds": 5,
       "lower_layer": "The guard's main sequences its checks in one process over a tree, and no unit test of one check can show that all of them run to their ends."
+    },
+    "pipeline.supply_audit_exception_expires_with_the_lock": {
+      "description": "The supply audit admits only the named unfixed advisory while the dependency lock still holds an affected version.",
+      "owner": "devtools.pipeline",
+      "layer": "integration",
+      "seconds": 5,
+      "lower_layer": "Only the shipped workflow and dependency lock can show that the audit admits exactly the exception whose affected version is still installed."
     },
     "pipeline.the_cut_pins_the_checkout_to_its_release": {
       "description": "The cut writes the plugin, its marketplace entry and Codex's project server from the cut wheel: its exact PyPI version and its tag's two runtime files by the sha256 of the wheel's own copies, keeping Codex's tool policy.",

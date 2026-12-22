@@ -418,6 +418,11 @@
 "category": "FAILED_PRECONDITION",
 "classification_note": "The admitted thread count fails the deterministic tree-equality canary in this runtime; execution stops before using different numbers."
 },
+"alpha_modeling.model_text_invalid": {
+"owner": "alpha_modeling",
+"category": "FAILED_PRECONDITION",
+"classification_note": "The stored model's structure fails admission before the numerical runtime loads its text."
+},
 "alternative_evidence.answer_problems": {
 "owner": "alternative_evidence",
 "category": "INVALID_ARGUMENT",

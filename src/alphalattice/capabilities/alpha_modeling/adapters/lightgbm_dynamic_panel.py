@@ -28,6 +28,7 @@ from alphalattice.capabilities.alpha_modeling.runtime.numerical_environment impo
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
 
 from ..runtime.lightgbm_threads import lightgbm_fit_threads, model_trees, sequential_l2
+from .lightgbm import remember_fitted_lightgbm_model
 from .lightgbm_chronological import (
     CHRONOLOGICAL_LIGHTGBM_CONTENT_FORMAT_ID,
     ChronologicalLightGBMAdapter,
@@ -479,6 +480,7 @@ class DynamicPanelLightGBMAdapter(ChronologicalLightGBMAdapter):
                 "feature_gain_hex": tuple(float(value).hex() for value in gains),
             },
         )
+        remember_fitted_lightgbm_model(content, model_text)
         projection = AlphaModelStateProjection.create(
             adapter_id=self.adapter_id,
             model_family_id="lightgbm",
