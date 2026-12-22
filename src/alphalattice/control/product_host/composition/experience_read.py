@@ -4,21 +4,37 @@ from __future__ import annotations
 
 from datetime import datetime
 from typing import TYPE_CHECKING, Protocol
+from uuid import UUID
 
 from alphalattice.capabilities.data.errors import DataError
 from alphalattice.control.product_host.composition.plain_refusals import refused
 from alphalattice.foundation.data_layer import experiences, history, reading
-from alphalattice.interface.local_application.cli_contract import REQUEST_PROVENANCE
+from alphalattice.foundation.data_layer.history_runtime import experience_recovery_failed
+from alphalattice.interface.local_application.cli_contract import (
+    REQUEST_PROVENANCE,
+    error_projection,
+)
 from alphalattice.interface.local_application.failure_codes import public_failure
 from alphalattice.kernel.clock import utc_now
 
 if TYPE_CHECKING:
+    from alphalattice.control.product_host.publication.goals import GoalStore
     from alphalattice.interface.local_application.portfolio_research import (
         PortfolioResearchOperationRequest,
     )
     from alphalattice.protocols.actor_execution.contracts import AgentExecutionBinding
 
     from .operation_route_families import WorkspaceOperationCall
+
+
+class _GoalStoreOwner(Protocol):
+    @property
+    def store(self) -> GoalStore: ...
+
+
+class _ExperienceHost(Protocol):
+    @property
+    def goals(self) -> _GoalStoreOwner: ...
 
 
 class _ExperimentRunner(Protocol):
@@ -52,7 +68,11 @@ def read_experience(request: PortfolioResearchOperationRequest) -> dict[str, obj
     return {
         "trials": trials,
         "notes": experience["notes"],
+        "experiences": experience["experiences"],
+        "source_counts": experience["source_counts"],
+        "source_summary": _source_summary(experience["source_counts"]),
         "unattributed_in_page": sum(row["hypothesis_id"] is None for row in trials),
+        **_review_recovery_notice(),
     }
 
 
@@ -133,10 +153,16 @@ def recall_experience(request: PortfolioResearchOperationRequest) -> dict[str, o
         return {**refused(code), **_pack_setup()}
     if found is None:
         return refused("experience.history_unavailable")
-    answer: dict[str, object] = found
     if found["vector_half"] is not None:
         found["vector_half"].update(_pack_setup())
-    return answer
+    return {**found, **_review_recovery_notice()}
+
+
+def _review_recovery_notice() -> dict[str, object]:
+    """Use the answer's existing diagnostic field for an incomplete opening recovery."""
+    if experience_recovery_failed():
+        return error_projection({"latest_failure_code": "experience.recovery_incomplete"})
+    return {}
 
 
 def _pack_setup() -> dict[str, object]:
@@ -147,29 +173,59 @@ def _pack_setup() -> dict[str, object]:
     return setup_guidance("model_store.pack_not_installed")
 
 
-def read_experience_brief(request: PortfolioResearchOperationRequest) -> dict[str, object]:
+def _source_summary(counts: dict[str, int]) -> str:
+    return ", ".join(f"{key.replace('_', ' ')} {count}" for key, count in counts.items())
+
+
+def _goal_kind_as_known(store: GoalStore, goal_id: UUID, when: datetime | None) -> str | None:
+    goal = store.head(goal_id)
+    while goal is not None and when is not None and goal.recorded_at > when:
+        goal = store.load(goal.parent_hash) if goal.parent_hash is not None else None
+    return goal.declaration.kind if goal is not None else None
+
+
+def _related_goals(store: GoalStore, goal: UUID, when: datetime | None) -> tuple[str, ...]:
+    kind = _goal_kind_as_known(store, goal, when)
+    if kind is None:
+        return ()
+    return tuple(
+        str(other)
+        for other in store.goal_ids()
+        if other != goal and _goal_kind_as_known(store, other, when) == kind
+    )
+
+
+def read_experience_brief(
+    request: PortfolioResearchOperationRequest, store: GoalStore | None = None
+) -> dict[str, object]:
     """What to know before new work on the request's goal, as known at its known time, in its
     budget (`history.read_experience_brief`); refused by name for a goal the history did not
     hold then."""
     assert request.goal_id is not None
-    known = request.experience_known_at
+    known = (
+        None
+        if request.experience_known_at is None
+        else datetime.fromisoformat(request.experience_known_at)
+    )
     try:
         found = history.read_experience_brief(
             goal=str(request.goal_id),
             budget=request.experience_budget or reading.BRIEF_BUDGET,
-            cutoff_us=None
-            if known is None
-            else round(datetime.fromisoformat(known).timestamp() * 1_000_000),
+            cutoff_us=None if known is None else round(known.timestamp() * 1_000_000),
+            related=() if store is None else _related_goals(store, request.goal_id, known),
         )
     except DataError as error:  # the read's own code, or the history unavailable
         return refused(public_failure(error, "experience.history_unavailable"))
-    return refused("experience.history_unavailable") if found is None else found
+    if found is None:
+        return refused("experience.history_unavailable")
+    return dict(
+        found, source_summary=_source_summary(found["source_counts"]), **_review_recovery_notice()
+    )
 
 
 def record_experience(request: PortfolioResearchOperationRequest, caller: str) -> dict[str, object]:
-    """Record a review's note on what it names, with its verdict and its run's aggregates; the
-    Host renders the experience after the reply. A note missing a part, or one on a trial or Task
-    not yet ended, is refused by name and nothing is recorded."""
+    """Commit a review with its verdict, run aggregates and rendered experience before replying.
+    A note missing a part, or one on an unfinished trial or Task, is refused by name."""
     assert request.review_subject and request.review_verdict and request.review_note is not None
     layer, unit = request.review_subject.split(":", 1)
     note = request.review_note
@@ -212,15 +268,16 @@ def run_with_hypothesis(
     )
 
 
-def route(call: WorkspaceOperationCall[object]) -> dict[str, object]:
+def route(call: WorkspaceOperationCall[_ExperienceHost]) -> dict[str, object]:
     """Serve a experience operation."""
     handlers = {
         "EXPERIENCE_READ": read_experience,
-        "EXPERIENCE_BRIEF": read_experience_brief,
         "EXPERIENCE_CLASS": read_experience_class,
         "EXPERIENCE_RECALL": recall_experience,
         "EXPERIENCE_SQL": read_sql,
     }
     if call.request.operation == "EXPERIENCE_RECORD":
         return record_experience(call.request, call.caller)
+    if call.request.operation == "EXPERIENCE_BRIEF":
+        return read_experience_brief(call.request, call.operations.goals.store)
     return handlers[call.request.operation](call.request)

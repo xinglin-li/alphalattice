@@ -61,9 +61,13 @@ a goal. Use `experience record` for the hypothesis, method, conclusion,
 lessons and verdict. A lesson can cite the facts it was learned from, by the
 `event_id` of an event or the `artifact_id` of an artifact in the workspace;
 the experience shows each lesson beside those facts, and marks a lesson that
-cites none as uncited. A sealed goal offers readbacks for optional experience
-recording. The [command reference](commands.md) also covers
-`experience list` and read-only `experience sql`.
+cites none as uncited. Find saved experiences in `experience list` alongside
+trials and notes. The list shows the reviewed subject, verdict, lessons,
+facts and whether those facts still stand. A Goal's `experience brief`
+reads its experiences before those of other Goals of the same kind and
+counts any left out by the budget. Use the brief's `--known-at` for an
+earlier cutoff. The [command reference](commands.md) also covers read-only
+`experience sql`.
 
 ## Read an installed strategy's book and positions
 

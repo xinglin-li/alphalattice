@@ -288,6 +288,22 @@ def test_the_host_renders_a_note_into_an_experience_it_versions_and_replaces(
             ("t0", "reviewed"),
             ("t1", "reviewed"),
         ]
+        records, total = experiences.recorded(log, workspace="w1", goal="g1")
+        assert total == 1
+        assert [(item["experience_id"], item["subject"]) for item in records] == [
+            (made, {"kind": "task", "id": "r1"})
+        ]
+        assert experiences.recorded(log, workspace="w2") == ([], 0)
+        log.record("goal.set", ("goal", "g2"), {"title": "Peer"}, **AGENT)
+        log.record("goal.set", ("goal", "g3"), {"title": "Elsewhere"}, workspace="w2")
+        _note(log, "goal", "g2")
+        experiences.record_note(
+            log, "goal", "g3", "success", NOTE, workspace="w2", actor=AGENT["actor"]
+        )
+        peer, _other = experiences.render_pending(log, root / "blobs")
+        records, total = experiences.recorded(log, workspace="w1", goal="g1", related=("g2", "g3"))
+        assert total == 2
+        assert [item["experience_id"] for item in records] == [made, peer]
         return
     seqs = [
         _note(log, "trial", "t1", text=experiences.note_text("H", "M", f"conclusion {n}", []))
@@ -731,7 +747,18 @@ def test_recall_marks_a_lesson_whose_facts_no_longer_stand(world, models, case):
         expected = {"fact": fact, "mark": mark, "lesson": "Mind costs"} | named
         assert found[-1].hit.hit.source_id == made
         assert found[-1].stale == (() if mark is None else (expected,))
+        recorded, count = experiences.recorded(log, workspace="w1", cutoff_us=cutoff)
+        assert count == 1
+        if mark == "experience_replaced":
+            assert recorded[0]["experience_id"] != made
+        else:
+            assert recorded[0]["experience_id"] == made
+            assert recorded[0]["stale"] == list(found[-1].stale)
 
+    introduced = _one(log, "SELECT min(recorded_us) FROM event WHERE type = 'experience.recorded'")[
+        0
+    ]
+    assert experiences.recorded(log, workspace="w1", cutoff_us=introduced - 1) == ([], 0)
     marks(before + 10**12, mark)
     marks(before, mark if change is None else None)
     if change is not None:

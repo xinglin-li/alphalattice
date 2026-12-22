@@ -8311,6 +8311,29 @@
         "type": "array"
       }
     },
+    "answer:EXPERIENCE_BRIEF.source_counts": {
+      "required": false,
+      "schema": {
+        "additionalProperties": {
+          "type": "integer"
+        },
+        "type": "object"
+      }
+    },
+    "answer:EXPERIENCE_BRIEF.source_summary": {
+      "required": false,
+      "schema": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null
+      }
+    },
     "answer:EXPERIENCE_BRIEF.used": {
       "required": true,
       "schema": {
@@ -8500,6 +8523,16 @@
         "default": null
       }
     },
+    "answer:EXPERIENCE_READ.experiences": {
+      "required": false,
+      "schema": {
+        "items": {
+          "additionalProperties": true,
+          "type": "object"
+        },
+        "type": "array"
+      }
+    },
     "answer:EXPERIENCE_READ.notes": {
       "required": true,
       "schema": {
@@ -8508,6 +8541,29 @@
           "type": "object"
         },
         "type": "array"
+      }
+    },
+    "answer:EXPERIENCE_READ.source_counts": {
+      "required": false,
+      "schema": {
+        "additionalProperties": {
+          "type": "integer"
+        },
+        "type": "object"
+      }
+    },
+    "answer:EXPERIENCE_READ.source_summary": {
+      "required": false,
+      "schema": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null
       }
     },
     "answer:EXPERIENCE_READ.trials": {

@@ -79,6 +79,7 @@ from alphalattice.foundation.data_layer.backup import verify_data_root
 from alphalattice.foundation.data_layer.history import open_history
 from alphalattice.foundation.data_layer.history_carried_results import CarriedCheck
 from alphalattice.foundation.data_layer.history_runtime import start_log_reader
+from alphalattice.foundation.data_layer.history_startup import recover_open_reviews
 from alphalattice.foundation.data_layer.history_surfaces import (
     ALPHA_CANDIDATE_SCORE,
     ALPHA_SECTOR_EMA,
@@ -420,7 +421,13 @@ class WorkspaceApplicationSession:
     """The center's proofs this session's Tasks share while their files' identity and stamp hold."""
 
     @staticmethod
-    def open_history(workspace_id: str, workspace: Path, clock: Callable[[], datetime]) -> None:
+    def open_history(
+        workspace_id: str,
+        workspace: Path,
+        clock: Callable[[], datetime],
+        *,
+        defer_review_recovery: bool = False,
+    ) -> None:
         """Open Host history with the workspace's network control at the export boundary: a
         loopback receiver asks the workspace's control alone, any other its whole network access."""
         open_history(
@@ -433,10 +440,16 @@ class WorkspaceApplicationSession:
                 else network_access(workspace, now=clock()).allowed
             ),
             carried_checks=carried_result_checks(),
+            defer_review_recovery=defer_review_recovery,
             duckdb_threads=workspace_cpu_ceiling(
                 CpuBudgetStore(workspace / "runtime").read().cpu_budget
             ),
         )
+
+    @staticmethod
+    def complete_history_opening() -> None:
+        """Recover saved reviews before a fully admitted Host serves requests."""
+        recover_open_reviews()
 
     def execute_admitted(
         self,

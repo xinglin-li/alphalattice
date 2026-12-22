@@ -98,10 +98,10 @@ independent validation or trades.
 
 ## Read earlier research
 
-For earlier findings or what to avoid repeating, read the selected workspace's Host
+For earlier findings or mistakes to avoid, read the selected workspace's Host
 history. Start with `alphalattice experience recall --query "<sentence>"` for a
 question or `alphalattice experience brief --goal <goal-id>` for a Goal.
-`alphalattice experience list` reads trials and notes. For a read-only method
+`alphalattice experience list` reads trials, notes and recorded experiences. For method
 comparison use
 `alphalattice experience sql --statement "SELECT method, count(*) FROM experience GROUP BY method"`.
 Use an ISO-8601 `--known-at` time with its offset for dated research. See the

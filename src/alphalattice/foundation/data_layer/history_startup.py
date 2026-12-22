@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Any
 
 import alphalattice.foundation.data_layer.return_series as return_series
 from alphalattice.capabilities.data.errors import DataError
+from alphalattice.foundation.data_layer import experiences
 from alphalattice.foundation.data_layer.history_alpha_arrays import (
     _import_alpha_parts,
 )
@@ -28,6 +30,7 @@ from alphalattice.foundation.data_layer.history_runtime import (
     EVIDENCE_TYPE,
     FACTS,
     STEPS,
+    _held_log,
     _import_kept_files,
     _lifecycle,
     _lock,
@@ -66,6 +69,7 @@ def open_history(
     can_export: Callable[[bool], bool] | None = None,
     carried_checks: Mapping[str, CarriedCheck] | None = None,
     duckdb_threads: int | None = None,
+    defer_review_recovery: bool = False,
 ) -> None:
     """Open this Host's history: the held log, its reading views and its workspace's row.
 
@@ -78,6 +82,8 @@ def open_history(
     """
     with _lifecycle:
         log = held(root)
+        if not defer_review_recovery:
+            recover_open_reviews()
         if "reading" not in _open:
             where = data_root() if root is None else root
             catalog_reader = None
@@ -194,6 +200,25 @@ def open_history(
     except BaseException as error:
         _release_failed_opening(workspace, bound, error)
         raise
+
+
+def recover_open_reviews() -> None:
+    """Publish pending first versions once as the open log becomes available for ordinary reads."""
+    with _held_log() as opened:
+        if opened is None or "experience_recovery_failed" in _open:
+            return
+        log, _, root = opened
+        failed = False
+        try:
+            if experiences.render_pending(log, root / "blobs", refresh=False):
+                log.flush()
+        except Exception:
+            failed = True
+            logging.getLogger(__name__).exception(
+                "The open history could not recover saved reviews"
+            )
+        with _lock:
+            _open["experience_recovery_failed"] = failed
 
 
 def _release_failed_opening(workspace: str, bound: str | None, error: BaseException) -> None:

@@ -819,14 +819,15 @@ GRAMMAR: Final[dict[str, Command]] = {
     "EXPERIENCE_READ": Command(
         "experience",
         "list",
-        "Reads recorded trials, their measures and conclusions.",
+        "Reads saved reviews alongside recorded trials, measures, conclusions and lessons.",
         collection=True,
     ),
     "EXPERIENCE_BRIEF": Command(
         "experience",
         "brief",
-        "Reads what to know before new work on a goal, as known at a time, fitted to a token "
-        "budget in priority order: its current decisions, then lessons, then similar experiences.",
+        "Reads what to know before new work on a goal within a token budget at the chosen time, "
+        "with current decisions and lessons ahead of saved reviews and the goal's own reviews "
+        "ahead of reviews from goals of the same kind in the workspace.",
     ),
     "EXPERIENCE_CLASS": Command(
         "experience",

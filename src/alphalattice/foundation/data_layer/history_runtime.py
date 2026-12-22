@@ -62,6 +62,7 @@ from alphalattice.foundation.data_layer.log import (
     uuid7,
 )
 from alphalattice.foundation.data_layer.reading import (
+    _PART_ROWS,
     CONDITION_TYPE,
     CatalogReader,
     condition_events,
@@ -781,6 +782,7 @@ def _close_history() -> None:
             with _catalog_lock:
                 catalog_reader = _open.pop("catalog_reader", None)
             reading = _open.pop("reading", None)
+            _open.pop("experience_recovery_failed", None)
             duckdb = _open.pop("duckdb", None)
             catalog_wal = _open.pop("catalog_wal", None)
             _open.pop("log", None)
@@ -1221,19 +1223,35 @@ def unplaced_agent_telemetry(*, workspace_id: str) -> int | None:
     return None if port is None else port.unplaced_telemetry(workspace_id=workspace_id)
 
 
-def read_experience(**filters: Any) -> dict[str, list[dict[str, Any]]] | None:
+def read_experience(**filters: Any) -> dict[str, Any] | None:
     """Read the open Host's experience and record the read; None if unavailable."""
     with _held_log() as opened:
         reading = _open.get("reading")
         if opened is None or reading is None:
             return None
-        log, _, _ = opened
+        log, workspace, _ = opened
         log.flush()
+        scope = filters.get("workspace") or workspace
         trials = reading.read("experience", **filters)
         notes = reading.read("goal_notes", **filters)
+        items, total = (
+            experiences.recorded(log, **(filters | {"workspace": scope}))
+            if scope is not None
+            else ([], 0)
+        )
         record("experience.read", attrs={"count": len(trials)})
         log.flush()
-        return {"trials": trials, "notes": notes}
+        return {
+            "trials": trials,
+            "notes": notes,
+            "experiences": items,
+            "source_counts": {
+                "trials": len(trials),
+                "conclusions": sum(note["type"] == "conclusion.drawn" for note in notes),
+                "lessons": sum(note["type"] == "lesson.recorded" for note in notes),
+                "recorded_experiences": total,
+            },
+        }
 
 
 def read_as_of(cutoff_us: int) -> dict[str, Any] | None:
@@ -1302,44 +1320,48 @@ def record_review(
     attribution: str,
     trials: list[str] | None = None,
 ) -> dict[str, Any]:
-    """Record an agent's review note in the Host's log (`experiences.record_note`), committed before
-    the reply; its experience is rendered after, off the agent's path. Returns the note's id and
-    the aggregates it holds."""
+    """Commit the review and its first experience before acknowledging the note."""
     with _held_log() as held_log:
         if held_log is None or held_log[1] is None:
             raise ValueError("experience.history_unavailable")
-        log, workspace, _ = held_log
-        seq = experiences.record_note(
-            log,
-            layer,
-            unit,
-            verdict,
-            text,
-            workspace=workspace,
-            actor=("agent", attribution),
-            trials=trials,
-        )
+        log, workspace, root = held_log
+        with log.unit():
+            seq = experiences.record_note(
+                log,
+                layer,
+                unit,
+                verdict,
+                text,
+                workspace=workspace,
+                actor=("agent", attribution),
+                trials=trials,
+            )
+            experiences.render_pending(log, root / "blobs", refresh=False)
         log.flush()
         note_id, attrs = log.read("SELECT event_id, attrs FROM event WHERE seq = ?", (seq,))[0]
-    render_in_background()
     return {"note_id": note_id, **json.loads(attrs)}
 
 
+def experience_recovery_failed() -> bool:
+    """Whether opening the current history left any saved reviews unrendered."""
+    with _lock:
+        return _open.get("experience_recovery_failed") is True
+
+
 def render_in_background() -> None:
-    """Render the notes awaiting their experience (`render_experiences`) off the caller's path."""
+    """Refresh older rendered versions off the caller's path."""
     execution_port().process_threads("experience-render", workers=1).submit_latest(
         "notes", render_experiences
     )
 
 
 def render_experiences() -> list[str]:
-    """Render each review note still awaiting its experience, and each experience an older
-    renderer wrote (`experiences.render_pending`); the experiences recorded, none without a log."""
+    """Refresh versions written by an older renderer, returning the refreshed experiences."""
     with _held_log() as held_log:
         if held_log is None:
             return []
         log, _, root = held_log
-        made = experiences.render_pending(log, root / "blobs")
+        made = experiences.refresh_rendered(log, root / "blobs")
         log.flush()
         return made
 
@@ -1695,7 +1717,7 @@ def search_references(
 
 
 def read_experience_brief(
-    *, goal: str, budget: int, cutoff_us: int | None = None
+    *, goal: str, budget: int, cutoff_us: int | None = None, related: tuple[str, ...] = ()
 ) -> dict[str, Any] | None:
     """What to know before new work on `goal` as known at `cutoff_us`, fitted to `budget`
     tokens (`reading.brief`), read by the open Host as one gen_ai `search_memory` span counting
@@ -1703,6 +1725,7 @@ def read_experience_brief(
     return _search_memory(
         "brief",
         lambda read: sum(len(part["items"]) for part in read["parts"]),
+        experience_peers=related,
         goal=goal,
         budget=budget,
         cutoff_us=cutoff_us,
@@ -1710,7 +1733,11 @@ def read_experience_brief(
 
 
 def _search_memory(
-    name: str, count: Callable[[dict[str, Any]], int], **filters: Any
+    name: str,
+    count: Callable[[dict[str, Any]], int],
+    *,
+    experience_peers: tuple[str, ...] | None = None,
+    **filters: Any,
 ) -> dict[str, Any] | None:
     """The reader's `name` read, as one gen_ai `search_memory` client span over the experience
     store, its record count `count` of the answer; the query and the records stay off it, the
@@ -1719,8 +1746,17 @@ def _search_memory(
         reading = _open.get("reading")
         if opened is None or reading is None:
             return None
-        log, _, _ = opened
+        log, workspace, _ = opened
         log.flush()
+        if experience_peers is not None and workspace is not None:
+            filters["recorded"] = experiences.recorded(
+                log,
+                workspace=workspace,
+                goal=filters["goal"],
+                related=experience_peers,
+                cutoff_us=filters["cutoff_us"],
+                limit=_PART_ROWS,
+            )
         provider = _open.get("tracer")
         if provider is None:
             found: dict[str, Any] = reading.read(name, **filters)

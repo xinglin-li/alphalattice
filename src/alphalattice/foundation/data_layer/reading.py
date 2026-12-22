@@ -982,7 +982,12 @@ _PART_ROWS = 500
 
 
 def brief(
-    con: Any, *, goal: str, budget: int = BRIEF_BUDGET, cutoff_us: int | None = None
+    con: Any,
+    *,
+    goal: str,
+    budget: int = BRIEF_BUDGET,
+    cutoff_us: int | None = None,
+    recorded: tuple[list[dict[str, Any]], int] | None = None,
 ) -> dict[str, Any]:
     """What an agent reads before new work on `goal`, as known at `cutoff_us`, fitted to
     `budget` tokens in priority order: the goal's current decision of each kind, newest first;
@@ -1040,8 +1045,13 @@ def brief(
             con.execute("DROP TABLE IF EXISTS class_now")
         similar = [_experience(member) for member in members]
         _conclude(con, similar, known)
+    reviews, reviews_found = recorded if recorded is not None else ([], 0)
     used, parts = 0, []
-    for name, items in (("decisions", decisions), ("lessons", lessons), ("experiences", similar)):
+    for name, items in (
+        ("decisions", decisions),
+        ("lessons", lessons),
+        ("experiences", [*reviews, *similar]),
+    ):
         taken, omitted = [], 0
         for item in items:
             cost = _tokens(item)
@@ -1050,6 +1060,8 @@ def brief(
                 used += cost
             else:
                 omitted += 1
+        if name == "experiences":
+            omitted += reviews_found - len(reviews)
         parts.append({"part": name, "items": taken, "omitted": omitted})
     return {
         "goal": goal,
@@ -1058,6 +1070,12 @@ def brief(
         "budget": budget,
         "used": used,
         "parts": parts,
+        "source_counts": {
+            "decisions": len(decisions),
+            "lessons": len(lessons),
+            "similar_trials": len(similar),
+            "recorded_experiences": reviews_found,
+        },
     }
 
 

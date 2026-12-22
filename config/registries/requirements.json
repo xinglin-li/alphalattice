@@ -1877,6 +1877,13 @@
       "layer": "unit",
       "seconds": 1
     },
+    "data_layer.recorded_experiences_read_back": {
+      "description": "List and brief return recorded review notes with their subject, lessons and cutoff, so a later session can read the experience without a recall query.",
+      "lower_layer": "The replay needs the Host's persisted review, rendered experience and ordinary readers.",
+      "owner": "alphalattice.foundation.data_layer",
+      "layer": "integration",
+      "seconds": 30
+    },
     "data_layer.repair_appends_each_owed_event_once": {
       "description": "Repair appends each event a catalog snapshot carried and the log lacks once, with its writer's envelope and snapshot, at the next start even below the free-space floor that refuses staging.",
       "lower_layer": "The owed event is read from a real DuckLake snapshot's commit info and appended through the Host's write path into a real log.",

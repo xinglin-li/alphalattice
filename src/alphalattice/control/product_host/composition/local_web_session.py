@@ -758,7 +758,10 @@ class LocalPortfolioWebSession:
             # its first use, the history's own reads included.
             self._keep_databases()
             WorkspaceApplicationSession.open_history(
-                self.workspace_manifest.workspace_id, self.workspace, self.clock
+                self.workspace_manifest.workspace_id,
+                self.workspace,
+                self.clock,
+                defer_review_recovery=True,
             )
             self._history = True
             return self._start()
@@ -1188,6 +1191,7 @@ class LocalPortfolioWebSession:
             program,
         )
 
+        WorkspaceApplicationSession.complete_history_opening()
         with self.operations.recover_after_connection():
             if self.web is None:
                 self.web = LocalWebService(application=web_application, port=self.port)
@@ -1207,9 +1211,7 @@ class LocalPortfolioWebSession:
             self.operations.sweep_if_due()
         self.operations.supervisor.start()
         self.forward_prewarm.start()
-        # A note a stopped Host left unrendered, or one a changed renderer rewrites, is rendered
-        # once the Host serves in full: a start that fails, or one restricted to its upgrade,
-        # starts no render and writes nothing to the log through one.
+        # Older renderer versions are refreshed after the full Host starts serving.
         render_in_background()
         return url
 

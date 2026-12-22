@@ -619,6 +619,17 @@ def test_a_brief_fits_decisions_then_lessons_then_similar_experiences_to_its_bud
         read = reading.brief(session, goal="g2", budget=budget, cutoff_us=cutoff)
         with pytest.raises(DataError, match="as known then") as refused:
             reading.brief(session, goal="g9", cutoff_us=cutoff)
+        if budget == 100:
+            held = {"experience_id": "recorded", "conclusion": "Long conclusion " * 100}
+            bounded = reading.brief(
+                session, goal="g2", budget=budget, cutoff_us=cutoff, recorded=([held], 2)
+            )
+            assert bounded["parts"][-1] == {
+                "part": "experiences",
+                "items": [],
+                "omitted": omitted[-1] + 2,
+            }
+            assert bounded["source_counts"]["recorded_experiences"] == 2
     assert refused.value.failure.code == "experience.goal_unknown"
     parts = {part["part"]: part for part in read["parts"]}
     assert list(parts) == ["decisions", "lessons", "experiences"]

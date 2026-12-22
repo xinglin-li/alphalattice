@@ -893,7 +893,7 @@ Shows the workspace's data state and the latest data update Task, or the one nam
 
 ### experience brief
 
-Reads what to know before new work on a goal, as known at a time, fitted to a token budget in priority order: its current decisions, then lessons, then similar experiences.
+Reads what to know before new work on a goal within a token budget at the chosen time, with current decisions and lessons ahead of saved reviews and the goal's own reviews ahead of reviews from goals of the same kind in the workspace.
 
 - Required `--goal`.
 - Optional `--budget`, `--known-at`.
@@ -907,7 +907,7 @@ Reads every trial of a trial's class, across goals, workspaces and agents, as kn
 
 ### experience list
 
-Reads recorded trials, their measures and conclusions.
+Reads saved reviews alongside recorded trials, measures, conclusions and lessons.
 
 - Optional `--hypothesis`, `--method`, `--from-workspace`, `--goal`, `--limit`.
 

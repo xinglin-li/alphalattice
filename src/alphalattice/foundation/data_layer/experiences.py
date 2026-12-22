@@ -16,10 +16,10 @@ from __future__ import annotations
 
 import json
 import math
-from collections.abc import Mapping
-from datetime import UTC, datetime
+from collections.abc import Mapping, Sequence
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import Any, Final
+from typing import TYPE_CHECKING, Any, Final
 from uuid import uuid4
 
 from alphalattice.capabilities.data.errors import DataError
@@ -29,6 +29,9 @@ from alphalattice.foundation.data_layer.log import HostLog, LogSetEvent, uuid7
 from alphalattice.foundation.data_layer.root import make_body_directory, publish_body
 from alphalattice.kernel.identity import blake3_hex, seal_bytes
 
+if TYPE_CHECKING:
+    import sqlite3
+
 RENDERER_VERSION: Final = 2
 """The renderer's release: a change to `render`'s output takes the next number."""
 LAYERS: Final = ("trial", "task", "goal")
@@ -36,6 +39,7 @@ VERDICTS: Final = ("success", "failure", "inconclusive")
 PLACES: Final = 16
 """The most headline measures a trial's note places in their spread."""
 _ENDED: Final = "phase IN ('completed', 'failed', 'cancelled')"
+_EPOCH: Final = datetime.fromtimestamp(0, UTC)
 
 
 def _refuse(code: str, message: str) -> DataError:
@@ -91,6 +95,139 @@ _FACTS: Final = (
     " JOIN artifact a ON a.artifact_id = c.value JOIN event e ON e.seq = a.produced_seq"
 )
 """Each cited fact on the log, by its id: an event, or an artifact with the event that made it."""
+_STANDING: Final = (
+    f"WITH f(fact, kind, said, occurred_us) AS ({_FACTS}),"
+    " w(fact, workspace) AS (SELECT f.fact, coalesce(said.workspace_id, made.workspace_id) FROM f"
+    " LEFT JOIN event said ON f.kind = 'event' AND said.event_id = f.fact"
+    " LEFT JOIN artifact a ON f.kind = 'artifact' AND a.artifact_id = f.fact"
+    " LEFT JOIN event made ON made.seq = a.produced_seq)"
+    " SELECT w.fact, coalesce((SELECT b.type = 'artifact.collected' FROM event b"
+    " WHERE b.subject_kind = 'artifact' AND b.subject_id = w.fact AND b.recorded_us <= ?2"
+    " AND b.type IN ('artifact.collected', 'artifact.restored') ORDER BY b.seq DESC LIMIT 1), 0),"
+    " (SELECT json_extract(m.attrs, '$.status') FROM event m"
+    " WHERE m.type = 'workspace.status_changed' AND m.subject_kind = 'workspace'"
+    " AND m.subject_id = w.workspace AND m.recorded_us <= ?2"
+    " ORDER BY json_extract(m.attrs, '$.status') = 'deleted' DESC, m.seq DESC LIMIT 1) FROM w"
+)
+"""The facts and their workspace and collection status as they stood at the cutoff."""
+
+_READ_REVIEW: Final = (
+    "SELECT v.experience_id, v.version, n.event_id AS note_id, n.subject_kind, n.subject_id,"
+    " n.workspace_id, n.occurred_us, n.recorded_us, x.text,"
+    " json_extract(n.attrs, '$.verdict') AS verdict,"
+    " CASE n.subject_kind WHEN 'goal' THEN n.subject_id"
+    " WHEN 'task' THEN task.goal_id WHEN 'trial' THEN trial.goal_id END AS goal_id,"
+    " t.hypothesis_id, v.recorded_seq, published.recorded_us AS published_us,"
+    " replaced.recorded_us AS replaced_us"
+    " FROM experience_version v JOIN experience_made m USING (experience_id)"
+    " JOIN event published ON published.seq = v.recorded_seq"
+    " JOIN event n ON n.seq = v.note_seq JOIN event_text x ON x.seq = n.seq"
+    " LEFT JOIN event replaced ON replaced.seq = m.replaced_seq"
+    " LEFT JOIN task_scope task ON n.subject_kind = 'task' AND task.task_id = n.subject_id"
+    " LEFT JOIN trial_scope trial ON n.subject_kind = 'trial' AND trial.trial_id = n.subject_id"
+    " LEFT JOIN trial t ON t.trial_id = trial.trial_id"
+)
+
+
+def recorded(
+    log: HostLog,
+    *,
+    workspace: str | None,
+    cutoff_us: int | None = None,
+    goal: str | None = None,
+    related: tuple[str, ...] = (),
+    method: str | None = None,
+    hypothesis: str | None = None,
+    limit: int | None = None,
+) -> tuple[list[dict[str, Any]], int]:
+    """Read the latest render of each unreplaced review in the selected scope at the cutoff."""
+    cutoff = log.clock() if cutoff_us is None else cutoff_us
+    rows = log.read(
+        f"WITH review AS ({_READ_REVIEW}), latest AS ("
+        " SELECT *, row_number() OVER (PARTITION BY experience_id ORDER BY version DESC) AS rank"
+        " FROM review WHERE published_us <= ?1 AND recorded_us <= ?1"
+        " AND (replaced_us IS NULL OR replaced_us > ?1)"
+        " AND (?2 IS NULL OR workspace_id = ?2)"
+        " AND (?3 IS NULL OR goal_id = ?3 OR goal_id IN (SELECT value FROM json_each(?4)))"
+        " AND (?5 IS NULL OR hypothesis_id = ?5)"
+        " AND (?6 IS NULL OR json_extract(text, '$.method') = ?6))"
+        " SELECT *, count(*) OVER () AS total FROM latest WHERE rank = 1"
+        " ORDER BY goal_id IS ?3 DESC, recorded_seq DESC LIMIT ?7",
+        (
+            cutoff,
+            workspace,
+            goal,
+            json.dumps(related),
+            hypothesis,
+            method,
+            -1 if limit is None else limit,
+        ),
+    )
+    return list(_review_records(log, rows, cutoff).values()), rows[0]["total"] if rows else 0
+
+
+def recalled(
+    log: HostLog, pairs: list[tuple[str, int]], cutoff_us: int
+) -> dict[str, dict[str, Any]]:
+    """Read the versions selected by recall, including replacements when recall asks for them."""
+    rows = log.read(
+        f"WITH review AS ({_READ_REVIEW}) SELECT r.* FROM json_each(?) j JOIN review r"
+        " ON r.experience_id = json_extract(j.value, '$[0]')"
+        " AND r.version = json_extract(j.value, '$[1]')",
+        (json.dumps(pairs),),
+    )
+    return _review_records(log, rows, cutoff_us)
+
+
+def _review_records(
+    log: HostLog, rows: Sequence[sqlite3.Row], cutoff_us: int
+) -> dict[str, dict[str, Any]]:
+    if not rows:
+        return {}
+    notes = {row["experience_id"]: json.loads(row["text"]) for row in rows}
+    facts = sorted({fact for written in notes.values() for fact in cited(written)})
+    standing = {row[0]: row[1:] for row in log.read(_STANDING, (json.dumps(facts), cutoff_us))}
+    found = {}
+    for row in rows:
+        key = row["experience_id"]
+        written = notes[key]
+        marks = [
+            {"fact": fact, "mark": mark, "lesson": lesson["lesson"]}
+            for lesson in written["lessons"]
+            if isinstance(lesson, dict)
+            for fact in lesson["facts"]
+            if (mark := _fact_mark(standing.get(fact))) is not None
+        ]
+        if row["replaced_us"] is not None and row["replaced_us"] <= cutoff_us:
+            marks.append({"fact": key, "mark": "experience_replaced", "lesson": None})
+        found[key] = {
+            "experience_id": key,
+            "version": row["version"],
+            "note_id": row["note_id"],
+            "subject": {"kind": row["subject_kind"], "id": row["subject_id"]},
+            "workspace_id": row["workspace_id"],
+            "goal_id": row["goal_id"],
+            "verdict": row["verdict"],
+            "conclusion": written["conclusion"],
+            "lessons": written["lessons"],
+            "facts": cited(written),
+            "standing": "STALE" if marks else "CURRENT",
+            "stale": marks,
+            "recorded_at": (_EPOCH + timedelta(microseconds=row["recorded_us"])).isoformat(),
+            "occurred_us": row["occurred_us"],
+        }
+    return found
+
+
+def _fact_mark(standing: tuple[Any, ...] | None) -> str | None:
+    if standing is None:
+        return "fact_unresolved"
+    collected, status = standing
+    if collected:
+        return "fact_collected"
+    return f"workspace_{status}" if status in ("missing", "deleted") else None
+
+
 _UNRESOLVED: Final = (
     "SELECT c.value FROM json_each(?1) c WHERE NOT EXISTS (SELECT 1 FROM event e"
     " WHERE e.event_id = c.value AND (e.workspace_id IS ?2 OR e.workspace_id IS NULL))"
@@ -266,13 +403,16 @@ def render(
     return ("\n".join(lines) + "\n").encode()
 
 
-_DUE: Final = (
+_UNRENDERED: Final = (
     "SELECT e.seq, NULL AS experience_id, 0 AS version FROM event e"
     " WHERE e.type = 'review.completed' AND e.subject_kind IN ('trial', 'task', 'goal')"
     " AND NOT EXISTS (SELECT 1 FROM experience_version v WHERE v.note_seq = e.seq)"
-    " UNION ALL SELECT min(note_seq), experience_id, max(version) FROM experience_version"
-    " GROUP BY experience_id HAVING max(renderer_version) < ? ORDER BY 1"
 )
+_REFRESH: Final = (
+    "SELECT min(note_seq), experience_id, max(version) FROM experience_version"
+    " GROUP BY experience_id HAVING max(renderer_version) < ?"
+)
+_DUE: Final = f"{_UNRENDERED} UNION ALL {_REFRESH} ORDER BY 1"
 _NOTE: Final = (
     "SELECT e.seq, e.subject_kind, e.subject_id, e.workspace_id, e.actor_kind, e.actor_id,"
     " e.occurred_us, e.attrs, x.text, CASE e.subject_kind"
@@ -285,12 +425,21 @@ _NOTE: Final = (
 )
 
 
-def render_pending(log: HostLog, blobs: Path) -> list[str]:
-    """Render each note with no experience yet, in log order (so a later note on a layer replaces
-    an earlier one), and each experience an older renderer wrote as its next version. Each body is
-    written to `blobs` before its event; returns the experiences recorded."""
+def render_pending(log: HostLog, blobs: Path, *, refresh: bool = True) -> list[str]:
+    """Render new notes in log order. Refresh older renderer output during background recovery.
+    Each body is written before its event, and its existing identity survives a refresh."""
+    query, args = (_DUE, (RENDERER_VERSION,)) if refresh else (_UNRENDERED + " ORDER BY e.seq", ())
+    return _render_versions(log, blobs, log.read(query, args))
+
+
+def refresh_rendered(log: HostLog, blobs: Path) -> list[str]:
+    """Refresh older versions after the Host starts serving."""
+    return _render_versions(log, blobs, log.read(_REFRESH + " ORDER BY 1", (RENDERER_VERSION,)))
+
+
+def _render_versions(log: HostLog, blobs: Path, due: Sequence[sqlite3.Row]) -> list[str]:
     rendered = []
-    for note_seq, experience, version in log.read(_DUE, (RENDERER_VERSION,)):
+    for note_seq, experience, version in due:
         note = dict(zip(_COLUMNS, log.read(_NOTE, (note_seq,))[0], strict=True))
         written = json.loads(note["text"])  # decoded once, for its citations and its body
         facts = {row[0]: tuple(row[1:]) for row in log.read(_FACTS, (json.dumps(cited(written)),))}
