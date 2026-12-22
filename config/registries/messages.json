@@ -1845,6 +1845,15 @@
         "zh-CN": "你转达的问题与其登记的措辞不同。请按原文（英文或中文）一字不差地转达登记的问题，或只给出 --question-code。"
       }
     },
+    "alpha_modeling.model_text_invalid": {
+      "owner": "alphalattice.capabilities.alpha_modeling",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "AlphaLattice could not read the stored LightGBM model. Restore a verified model or fit it again.",
+        "zh-CN": "AlphaLattice 无法读取已保存的 LightGBM 模型。请恢复一份核验过的模型，或重新拟合。"
+      }
+    },
     "person_confirmation.analyst_offer_changed": {
       "owner": "alphalattice.interface.local_application",
       "kind": "MESSAGE",

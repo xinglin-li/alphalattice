@@ -1688,7 +1688,8 @@
   "next_action": "SET_CPU_BUDGET_TO_ONE_AND_RUN_STUDY_AGAIN"
  },
  "alpha_modeling.model_text_invalid": {
-  "detail": "AlphaLattice could not read the stored LightGBM model. Restore a verified model or fit it again.",
+  "message_id": "alpha_modeling.model_text_invalid",
+  "detail": "alpha_modeling.model_text_invalid",
   "next_action": "RESTORE_OR_REFIT_MODEL"
  },
  "alternative_evidence.delivery_budget_below_minimum_unit": {
