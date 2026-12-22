@@ -12366,7 +12366,7 @@
    },
    {
     "name": "cancelled_task_id",
-    "kind": "string",
+    "kind": "string|null",
     "required": false,
     "meaning": "The step's Task asked to stop at its safe point, or null when none ran."
    }

@@ -1268,7 +1268,9 @@ EVIDENCE_REVIEW = RoadSpec(
     way_on={
         "agent_bundle.analyst_part_corrections_spent": "STOP",
         "task_control.queue_full": "WAIT_FOR_A_PLACE",
-        "agent_bundle.admission_busy": "WAIT_FOR_THE_GATE",
+        # Another answer turn can refuse admission before the workspace gate.
+        "agent_bundle.admission_busy": "WAIT_FOR_ANSWER_ADMISSION",
+        "workspace_context.writer_busy": "WAIT_FOR_THE_GATE",
         "alternative_evidence.preparation_superseded": "WALK_AGAIN",
     },
     walk=_chain,

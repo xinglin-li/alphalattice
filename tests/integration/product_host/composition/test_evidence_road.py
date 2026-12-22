@@ -1609,6 +1609,95 @@ def test_an_answer_a_held_gate_refused_to_file_is_filed_when_the_gate_is_let_go(
     assert state.checkpoint is not None and state.checkpoint[1:3] == ("JUDGEMENT", "analyses")
 
 
+@contextlib.contextmanager
+def _write_outlasts_evidence_preparation(
+    service: Any, monkeypatch: pytest.MonkeyPatch
+) -> Iterator[list[str]]:
+    """Hold the real gate across the request's 30-second deadline on the gate's clock."""
+    from alphalattice.control.workspace_runtime import mutation_gate
+
+    gate = service.session.activity.gate
+    operations = service.session.operations
+    owner = type(operations)
+    execute = owner.execute
+    requested, held, released = threading.Event(), threading.Event(), threading.Event()
+    elapsed: contextvars.ContextVar[float] = contextvars.ContextVar("gate_elapsed", default=0.0)
+    refusals: list[str] = []
+
+    def writer() -> None:
+        assert requested.wait(30)
+        with gate.hold():
+            held.set()
+            assert released.wait(60)
+
+    def attempt(
+        instance: Any, request: PortfolioResearchOperationRequest, **kwargs: Any
+    ) -> dict[str, Any]:
+        if (
+            instance is not operations
+            or request.operation != "EVIDENCE_PREPARE"
+            or released.is_set()
+        ):
+            return execute(instance, request, **kwargs)
+        requested.set()
+        assert held.wait(10)
+        with mutation_gate.request_deadline(time.monotonic() + 30):
+            token = elapsed.set(31)
+            try:
+                answer = execute(instance, request, **kwargs)
+            finally:
+                elapsed.reset(token)
+        refusals.append(answer.get("failure_code", ""))
+        return answer
+
+    with monkeypatch.context() as patch, ThreadPoolExecutor(max_workers=1) as worker:
+        patch.setattr(mutation_gate, "monotonic", lambda: time.monotonic() + elapsed.get())
+        patch.setattr(owner, "execute", attempt)
+        writing = worker.submit(writer)
+        try:
+            yield refusals
+        finally:
+            released.set()
+            requested.set()
+            writing.result(timeout=10)
+
+
+@pytest.mark.proves("product_host.a_road_admits_each_finished_step_once")
+@pytest.mark.parametrize("cancel", [False, True], ids=["release", "cancel"])
+def test_preparation_a_held_writer_refused_waits_for_the_gate(
+    host: Any, admitted: list[str], monkeypatch: pytest.MonkeyPatch, cancel: bool
+) -> None:
+    """A preparation declined by the writer's gate stays with the Host until release or cancel."""
+    service = host()
+    _sub_agents_read(service)
+    with _write_outlasts_evidence_preparation(service, monkeypatch) as refusals:
+        waited = _sent(
+            service, "ROAD_RUN", {**_inputs(service, "writer-busy"), "wait_seconds": 0.1}
+        )
+        road_id = waited["road_id"]
+        state = _settled(service, road_id, "preparation")
+        assert state.checkpoint is None, state.checkpoint
+        assert refusals == ["workspace_context.writer_busy"]
+        assert waited["status"] == "STILL_RUNNING", waited
+        assert waited["next_requests"]["run"]["road_id"] == road_id
+        roads = service.session.operations.roads
+        roads.task_moved(str(uuid4()))
+        roads.place_freed()
+        assert refusals == ["workspace_context.writer_busy"]
+        assert _PREPARATION not in admitted
+        if cancel:
+            cancelled = _execute(service, "ROAD_CANCEL", road_id=road_id)
+            assert cancelled["status"] == "ROAD_CANCELLED", cancelled
+            assert cancelled["cancelled_task_id"] is None
+    resumed = _settled(service, road_id, "briefs")
+    if cancel:
+        assert resumed.ended == "CANCELLED"
+        assert _PREPARATION not in admitted
+    else:
+        assert resumed.checkpoint is not None and resumed.checkpoint[1:3] == ("JUDGEMENT", "briefs")
+        assert admitted.count(_PREPARATION) == 1
+
+
 def _lead(
     service: Any,
     capsys: pytest.CaptureFixture[str],
@@ -1759,9 +1848,9 @@ def _sub_agents_answer(service: Any, held: dict[str, Any]) -> None:
 
 
 @pytest.mark.proves("product_host.a_lead_drives_a_review_in_three_road_runs")
-@pytest.mark.parametrize("opening", [False, True, "restarted"])
+@pytest.mark.parametrize("opening", [False, True, "restarted", "writer-wait"])
 def test_a_literal_follower_drives_a_first_day_review_to_its_publication(
-    host: Any, monkeypatch: pytest.MonkeyPatch, opening: bool
+    host: Any, monkeypatch: pytest.MonkeyPatch, opening: bool | str
 ) -> None:
     """A lead that only sends each answer's next requests, its readers answering keyed, reaches
     the published review with no resend and no checkpoint answered twice."""
@@ -1789,12 +1878,25 @@ def test_a_literal_follower_drives_a_first_day_review_to_its_publication(
         )
         assert bool(standing) is bool(opening)
         road = {**_inputs(service, "follower-analysts"), "wait_seconds": 20}
-        answer = _sent(service, "ROAD_RUN", road)  # the approval `strategy-book review` sends
-        if standing:
-            # The first-use activation records the road it approved on this goal.
-            service.session.operations.goals.store.attribute(
-                UUID(goal["goal_id"]), {"review_road": answer["road_id"]}
+        interruption = (
+            _write_outlasts_evidence_preparation(service, monkeypatch)
+            if opening == "writer-wait"
+            else contextlib.nullcontext()
+        )
+        with interruption as refusals:
+            answer = _sent(
+                service, "ROAD_RUN", {**road, "wait_seconds": 0.1} if refusals is not None else road
             )
+            if standing:
+                # The first-use activation records the road it approved on this goal.
+                service.session.operations.goals.store.attribute(
+                    UUID(goal["goal_id"]), {"review_road": answer["road_id"]}
+                )
+            if refusals is not None:
+                state = _settled(service, answer["road_id"], "preparation")
+                assert state.checkpoint is None, state.checkpoint
+                assert refusals == ["workspace_context.writer_busy"]
+                assert answer["status"] == "STILL_RUNNING", answer
         stopped: list[str] = []
         seen: list[tuple[Any, ...]] = []
         for _turn in range(16):
@@ -3255,6 +3357,62 @@ def test_a_saved_first_use_briefs_accepts_its_first_dated_handoff(
     changed = roads.given(road, {"update_task_id": str(uuid4())})
     assert changed is not None and changed["failure_code"] == "road.input_used"
     assert _ran(roads, road, None) == before
+
+
+@pytest.mark.proves("product_host.a_road_admits_each_finished_step_once")
+def test_a_completed_update_cannot_rewake_a_road_waiting_for_its_writer(
+    scripted: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The Task event queued by a completed update's STATUS read cannot repeat preparation."""
+    host, roads = scripted({"u01"}, {"u01"})
+    host.review.unfiled_briefs = lambda _subject: frozenset()
+    subscriptions: list[str] = []
+    monkeypatch.setattr(
+        host.observer, "queue_road_advance_at_release", subscriptions.append, raising=False
+    )
+    execute = host.execute
+    busy_attempts = 0
+    writer_busy = True
+
+    def prepare(request: Any, caller: str) -> dict[str, Any]:
+        nonlocal busy_attempts
+        if request.operation == "EVIDENCE_PREPARE" and writer_busy:
+            busy_attempts += 1
+            return {"status": "REFUSED", "failure_code": "workspace_context.writer_busy"}
+        return execute(request, caller)
+
+    monkeypatch.setattr(host, "execute", prepare)
+    opened = roads.run(
+        road="evidence-review",
+        given={
+            "strategy_package_id": "BAL",
+            "bundle_directory": str(host.workspace_session.workspace / "review"),
+            "update_task_id": host.update,
+        },
+        road_id=None,
+        decision=None,
+        checkpoint=None,
+        wake=None,
+        wait_seconds=0.05,
+        caller="EXTERNAL_AUTOMATION",
+    )
+    road_id = opened["road_id"]
+    assert opened["status"] == "STILL_RUNNING", opened
+    assert "STATUS" in host.sent and busy_attempts == 0
+
+    host.states[host.update] = "SUCCEEDED"
+    roads.task_moved(host.update)
+    assert busy_attempts == 1
+    assert subscriptions == [road_id]
+    roads.task_moved(host.update)  # the completed update's STATUS read queues this event
+    assert busy_attempts == 1
+    assert subscriptions == [road_id]
+
+    writer_busy = False
+    host.observer.queue_road_advance(subscriptions.pop())
+    host.settle()
+    assert host.preparations == 1
+    assert roads.ledger.read(road_id).checkpoint is not None
 
 
 @pytest.mark.proves("product_host.a_lead_drives_a_review_in_three_road_runs")
