@@ -3467,6 +3467,13 @@
       "layer": "unit",
       "seconds": 1
     },
+    "local_application.daily_yes_gives_the_sec_budget_it_names": {
+      "description": "The person's yes to the daily question records the default SEC budget beside the network, an earlier workspace holding that yes reads the same, and a later stop stands.",
+      "owner": "alphalattice.interface.local_application",
+      "layer": "integration",
+      "lower_layer": "The yes crosses the client, the relay check and the Host's stored network and consent records, which no unit composes.",
+      "seconds": 30
+    },
     "local_application.delegated_preparation_takes_offered_evidence_steps": {
       "description": "The review's preparation takes each Evidence step a first use's delegation gives, the install after its retrieval packs and then the default consent, each once; an undelegated install stays the person's.",
       "owner": "alphalattice.interface.local_application",

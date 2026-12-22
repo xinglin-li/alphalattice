@@ -26,7 +26,7 @@ locally and is open source.
 
 ## 0.2.15.1, now
 
-**0.2.15.1 is the current release.** It is the same product as 0.2.15, and it opens an existing 0.2.15, 0.2.14 or 0.2.13 data root and research workspace in place.
+**0.2.15.1 is the current release.** It is 0.2.15 with two repairs to how it takes your answers, and it opens an existing 0.2.15, 0.2.14 or 0.2.13 data root and research workspace in place.
 
 [0.2.15.1 release notes](docs/public-source/release-notes.md#02151)
 

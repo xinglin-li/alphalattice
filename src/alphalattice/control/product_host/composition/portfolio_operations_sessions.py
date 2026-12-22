@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 from contextlib import suppress
+from dataclasses import replace
+from datetime import datetime
 from pathlib import Path
 from typing import (
     Any,
@@ -27,6 +29,8 @@ from alphalattice.control.workspace_runtime.network_access import (
 )
 from alphalattice.evidence.alternative_evidence.sources.admission import (
     DEFAULT_SOURCE_CONSENT,
+    REVOKED,
+    EvidenceSourceConsent,
     evidence_source_consent,
     record_evidence_source_consent,
 )
@@ -35,6 +39,7 @@ from alphalattice.interface.local_application.cli_contract import (
     RequestProvenance,
 )
 from alphalattice.interface.local_application.goals import (
+    DAILY_NETWORK_ASK,
     Goal,
 )
 from alphalattice.interface.local_application.native_bridge import (
@@ -215,6 +220,31 @@ class PortfolioOperationsSessions(_PortfolioOperationsCore):
     def _network(self) -> dict[str, Any]:
         """The workspace's network control and the Host's clock it is read on."""
         return {"workspace": self.workspace_session.workspace, "now": self.dispatcher.clock()}
+
+    def _source_consent(self) -> EvidenceSourceConsent:
+        """The workspace's SEC consent, with the person's daily yes recorded as theirs.
+
+        The daily question asks for the network and the default SEC budget in one line, so its yes
+        is both, whether or not the agent also relays the consent's own request. It leaves a
+        consent the person gave as it is, and a stop said after it stands.
+        """
+        workspace = self.workspace_session.workspace
+        current = evidence_source_consent(workspace)
+        # The person's own setting, read past an offline switch that only holds the network now.
+        access = network_access(**self._network(), environment={})
+        said = access.set_by or {}
+        if not access.allowed or said.get("asked") != DAILY_NETWORK_ASK:
+            return current
+        if current.actor == REVOKED:
+            stopped = current.granted_at
+            if stopped is None or datetime.fromisoformat(stopped) >= datetime.fromisoformat(
+                said["at"]
+            ):
+                return current
+        elif current.actor != "DEFAULT" and not current.actor.startswith("first-use-goal:"):
+            return current
+        yes = replace(DEFAULT_SOURCE_CONSENT, actor="HUMAN", granted_at=said["at"])
+        return record_evidence_source_consent(workspace, yes)
 
     def _delegating_goal(self) -> Goal | None:
         """The first-use goal whose delegation this request runs under, if any."""

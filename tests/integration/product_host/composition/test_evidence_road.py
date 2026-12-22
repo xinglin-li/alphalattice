@@ -670,7 +670,7 @@ def test_a_bundle_the_road_prepares_opens_its_committee_thread_for_the_lead(
         assert relay[relay.index("--asked") + 1] == question["words"]
         relay[relay.index("--person-said") + 1] = "Yes, use subagents."
         other = [*relay]
-        other[other.index("--asked") + 1] = "May an Analyst read each bundle?"  # another ask
+        other[other.index("--bundles") + 1] = "513"  # past the offer the person answered
         changed = _lead(service, capsys, *other, exits=None)
         assert changed["failure_code"] == "person_confirmation.analyst_offer_changed", changed
         offered = changed["next_requests"]["relay"]["person_confirmation"]

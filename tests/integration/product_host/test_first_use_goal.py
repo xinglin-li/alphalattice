@@ -578,6 +578,47 @@ def test_a_first_use_never_raises_the_persons_sec_consent(live: Any, tmp_path: P
     assert code == 0 and shown["consent"]["actor"] == "HUMAN"
 
 
+@pytest.mark.proves("local_application.daily_yes_gives_the_sec_budget_it_names")
+def test_the_daily_yes_gives_the_sec_budget_its_question_names(live: Any) -> None:
+    """regression (Luna, 12-21): the daily question asks for the network and the default SEC
+    budget, its yes was relayed as the network's request alone, and the next Daily asked again."""
+    asked = ("--asked", DAILY_NETWORK_ASK)
+    on = ("network", "set", "--enabled", "true", "--person-said", "Yes, both.")
+    ask_again = ("evidence-consent", "set", "--per-issuer", "3")
+    standing = {"documents_per_issuer": 3, "total_documents": 600, "total_bytes": 3_000_000_000}
+
+    def consent() -> dict[str, Any]:
+        found: dict[str, Any] = json.loads((live.workspace / CONSENT).read_text(encoding="utf-8"))
+        return found
+
+    # A yes to another question is the network's alone.
+    code, answer = _cli(live, *on, "--asked", "May I use the network?")
+    assert code == 0, answer
+    assert not (live.workspace / CONSENT).exists()
+    code, answer = _cli(live, *ask_again)
+    assert code == 2 and _code(answer) == "evidence_review.consent_human_only", answer
+    # The daily yes is both, and the agent's restated consent is already in force.
+    code, answer = _cli(live, *on, *asked)
+    assert code == 0, answer
+    assert consent() == {**standing, "actor": "HUMAN", "granted_at": answer["set_by"]["at"]}
+    code, answer = _cli(live, *ask_again)
+    assert code == 0 and answer["detail"] == worded("evidence_review.consent_in_force"), answer
+    # A larger budget the person gave is left as it is.
+    live.operations.execute(
+        Request(operation="EVIDENCE_CONSENT_SET", evidence_documents_per_issuer=5), caller="HUMAN"
+    )
+    assert _cli(live, *ask_again)[0] == 2 and consent()["documents_per_issuer"] == 5
+    # A workspace an earlier version left with that yes and no consent reads it the same.
+    (live.workspace / CONSENT).unlink()
+    code, answer = _cli(live, *ask_again)
+    assert code == 0 and consent()["actor"] == "HUMAN", answer
+    # A stop said after it stands.
+    off = ("network", "set", "--enabled", "false", "--person-said", "Stop.", *asked)
+    assert _cli(live, *off)[0] == 0 and consent()["actor"] == "REVOKED"
+    code, answer = _cli(live, *ask_again)
+    assert code == 2 and consent()["actor"] == "REVOKED", answer
+
+
 @pytest.mark.parametrize(
     "relayed",
     [

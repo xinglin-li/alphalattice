@@ -426,7 +426,7 @@ class PortfolioOperationsDispatch(_PortfolioOperationsCore):
                         str(key),
                         request.operation,
                         confirmation.words,
-                        asked=confirmation.question
+                        asked=str(relayed["question"])  # its registered words, however asked
                         if request.operation == "ANALYST_READS_SET"
                         else None,
                         choice=request.analyst_reads_mode if road_id else None,
@@ -831,17 +831,19 @@ class PortfolioOperationsDispatch(_PortfolioOperationsCore):
             if delegated is not None and request.network_enabled:
                 # Recall's models, fetched beside the data preparation, never on its path.
                 self.start_first_use_packs(delegated.goal_id)
+            self._source_consent()  # the daily yes answers for the SEC budget its question names
             return answer
         if request.operation == "EVIDENCE_CONSENT":
             return self._evidence_consent(evidence_source_consent(self.workspace_session.workspace))
         if request.operation == "EVIDENCE_INSTALL":
             assert request.evidence_setup is not None
+            self._source_consent()
             return self._install_evidence(request.evidence_setup, caller)
         if request.operation == "EVIDENCE_CONSENT_SET":
             # Source consent is the person's; a first use's agent gives the default budget under
             # the goal's delegation, and asks the person for more.
             workspace = self.workspace_session.workspace
-            current = evidence_source_consent(workspace)
+            current = self._source_consent()
             per_issuer = request.evidence_documents_per_issuer
             documents = request.evidence_total_documents
             total_documents = current.total_documents if documents is None else documents
