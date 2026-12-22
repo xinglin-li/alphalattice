@@ -22,7 +22,7 @@ STRICT_READERS = {
     COMPOSITION + "evidence_review_application.py": (
         "EvidenceReviewApplication",
         "_run_tasks _active_refresh_task offered_installs _completed_task "
-        "_accepted_answer_delivery recovery_commands",
+        "_accepted_answer_delivery recovery_commands risk_lines",
     ),
     # Continuation chooses a retained preparation only from complete canonical authority.
     COMPOSITION + "evidence_review_resume.py": ("", "resumable_preparation"),

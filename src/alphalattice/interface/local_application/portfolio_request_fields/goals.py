@@ -8,6 +8,7 @@ from pydantic_core import PydanticCustomError
 
 from alphalattice.kernel.identity import BLAKE3_PATTERN
 
+from ..report_lines import kept_lines
 from .contracts import RequestFieldModel
 
 _Position = Literal["SUPPORT", "OBJECT", "RESERVE"]
@@ -70,6 +71,10 @@ class CommitteeMessage(RequestFieldModel):
         ),
     ] = Field(default_factory=dict)
     """A stance's positions by target, as a mapping or as a list of target-position pairs."""
+    lines: Annotated[
+        dict[str, str], BeforeValidator(kept_lines, json_schema_input_type=dict[str, str])
+    ] = Field(default_factory=dict, exclude_if=lambda value: not value)
+    """Optional in a stance: a short line for the person on each holding, by its alias."""
     outcome: (
         Literal["ADOPT", "REJECT", "FOR_THE_PERSON", "PROCEED", "PROCEED_WITH_NOTES", "DECLINE"]
         | None

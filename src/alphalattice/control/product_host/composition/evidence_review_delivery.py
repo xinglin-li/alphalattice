@@ -1549,6 +1549,8 @@ class EvidenceReviewDelivery:
                 "recommendation": view.recommendation.model_dump(mode="json"),
                 "receipt": view.receipt.model_dump(mode="json"),
             }
+            if lines := self.app.risk_lines(view):
+                review["lines"] = {issue: line["text"] for issue, line in lines.items()}
         changes = (
             None
             if publication_hash is None or prior_publication_hash is None

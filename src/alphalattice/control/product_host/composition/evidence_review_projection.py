@@ -225,6 +225,7 @@ class EvidenceCroProjector:
                 recommendation=verified.recommendation,
                 dossier=verified.dossier,
                 receipt=verified.receipt,
+                lines=self.app.risk_lines(verified),
                 percent=format_book_weight,
                 change=format_book_change,
                 book=book_projection(
@@ -658,6 +659,7 @@ class EvidenceCroProjector:
                 recommendation=recorded.recommendation,
                 dossier=recorded.dossier,
                 receipt=recorded.receipt,
+                lines=self.app.risk_lines(recorded),
                 percent=format_book_weight,
                 change=format_book_change,
                 book=book,

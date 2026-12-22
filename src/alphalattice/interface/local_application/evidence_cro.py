@@ -199,6 +199,8 @@ class EvidenceCroIssueCard:
     issuers' register; with `carried_on` when the reviewer left it as last
     assessed."""
     carried_on: str | None = None
+    line: Mapping[str, object] | None = None
+    """The reviewer's short line for the person: its `text`, cut to its bound, and `flags`."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -877,6 +879,7 @@ def project_published_review(
     selection: EvidenceSelectionLabel | None = None,
     scope: object | None = None,
     exposure: object | None = None,
+    lines: Mapping[str, Mapping[str, object]] | None = None,
 ) -> EvidenceCroProjection:
     """Project one published review. Every figure arrives already written."""
     evaluations = {value.issue_handle: value for value in receipt.outcome.issue_evaluations}
@@ -971,6 +974,7 @@ def project_published_review(
                     if (carried_day := getattr(issue, "carried_on", None)) is None
                     else carried_day.isoformat()
                 ),
+                line=(lines or {}).get(issue.issue_handle),
             )
         )
     weight_of = {issuer.entity_id: issuer.ending_weight for issuer in dossier.issuers}
@@ -2491,6 +2495,7 @@ def evidence_cro_body(projection: EvidenceCroProjection) -> dict[str, object]:
                 "found_on": card.found_on,
                 "open_since": card.open_since,
                 "carried_on": card.carried_on,
+                "line": card.line,
             }
             for card in projection.issue_cards
         ],

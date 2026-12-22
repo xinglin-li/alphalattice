@@ -3311,6 +3311,12 @@
         "decided": "2026-11-16: granted: one unit test per bounded loop is the goal's proof, each one function under 30 lines with no fixture world; source falls because dead code is deleted, which the growth rule never weighs against new proof"
       }
     },
+    "local_application.a_short_line_is_read_at_its_bound": {
+      "description": "A short line for the person is kept as written and never refused, read at 12 words or 20 characters with Chinese, and is no part of the answer it came with.",
+      "owner": "alphalattice.interface.local_application",
+      "layer": "unit",
+      "seconds": 1
+    },
     "local_application.a_summary_leads_with_the_road_decision": {
       "description": "A road or first-use summary prints its status, next action and offered command before the summary preamble and within the first 2 KiB when present.",
       "owner": "alphalattice.interface.local_application",
@@ -5080,6 +5086,13 @@
       "layer": "integration",
       "seconds": 5,
       "lower_layer": "It reads the first use's goal and the update attributed to it from the goal store on disk, which no unit holds."
+    },
+    "product_host.a_short_line_stays_with_its_first_admitted_stance": {
+      "description": "A stance's optional short line for the person is blind like its stance, asked for in the person's own words' language, and stays as first admitted when the same stance is sent again with another line or none.",
+      "owner": "alphalattice.control.product_host",
+      "layer": "integration",
+      "seconds": 5,
+      "lower_layer": "It sends stances to a real floor in a goal's ledger and reads the floor as the person does, before and after the reveal."
     },
     "product_host.a_staged_input_copy_is_proved_once": {
       "description": "If the keeper proved the binding's own staged copies again, every factor input binding would hash its copied database and the publisher's new documents twice, inside their racy tick; a linked input, which shares its source, is still proved again.",

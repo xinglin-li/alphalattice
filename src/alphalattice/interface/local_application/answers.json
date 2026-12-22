@@ -1174,7 +1174,7 @@
     "name": "commentary",
     "kind": "array",
     "required": true,
-    "meaning": "The caller's commentary entries, as submitted; a committee's leads with each member's suggestions on holdings (`position`, `holding_aliases`), then its verdict, and ends with the line that the person decides."
+    "meaning": "The caller's commentary entries, as submitted; a committee's leads with each member's suggestions on holdings (`position`, `holding_aliases` and, where written, the member's short `lines` by alias), then its verdict, and ends with the line that the person decides."
    },
    {
     "name": "commentary_provenance",
@@ -7333,7 +7333,7 @@
     "name": "issue_cards",
     "kind": "array",
     "required": false,
-    "meaning": "The review's material risks, each with its source text, the CRO's inference, severity if true, exposure band and recommendation; empty before a review is published."
+    "meaning": "The review's material risks, each with its source text, the CRO's inference, severity if true, exposure band, recommendation and the reviewer's short `line` where it wrote one; empty before a review is published."
    },
    {
     "name": "coverage_progress",
@@ -7505,7 +7505,7 @@
     "name": "review",
     "kind": "object|null",
     "required": false,
-    "meaning": "The published review: its `publication`, `dossier`, `recommendation` and `receipt`; none when no review is named."
+    "meaning": "The published review: its `publication`, `dossier`, `recommendation` and `receipt`, with the reviewer's short `lines` by issue where it wrote any; none when no review is named."
    },
    {
     "name": "evidence",
@@ -11057,7 +11057,7 @@
     "name": "messages",
     "kind": "array",
     "required": true,
-    "meaning": "The floor messages this reader may read (a stance is withheld from the others until the reveal), each with its id, member, kind, targets, reply and the Host-rendered words."
+    "meaning": "The floor messages this reader may read (a stance is withheld from the others until the reveal), each with its id, member, kind, targets, reply and the Host-rendered words, with a stance's short `lines` by holding where written."
    },
    {
     "name": "for_you",

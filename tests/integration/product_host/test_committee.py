@@ -88,6 +88,7 @@ from alphalattice.interface.local_application.portfolio_research import Committe
 from alphalattice.interface.local_application.portfolio_research import (
     PortfolioResearchOperationRequest as Request,
 )
+from alphalattice.interface.local_application.report_lines import is_line_ask
 from alphalattice.interface.local_application.request_offers import join
 from alphalattice.investment.portfolio_strategy_lab.application.advancement_task import (
     ADVANCEMENT_TASK_KIND,
@@ -833,20 +834,25 @@ def _stances(store: GoalStore, now: list[datetime]) -> None:
         _say(store, now, role, "STANCE")
 
 
+@pytest.mark.proves("product_host.a_short_line_stays_with_its_first_admitted_stance")
 def test_the_stances_stay_blind_until_all_four_are_in(
     tmp_path: Path, readback: dict[str, Any]
 ) -> None:
     """requirement (the committee): no member reads another's stance, and no row is filed, before
-    every stance is in; then each member's wait wakes on all the others' stances."""
+    every stance is in; then each member's wait wakes on all the others' stances. A stance's short
+    line for the person is as blind, and stays as first admitted when the stance is sent again."""
     store, now = _floor(tmp_path, readback)
     _say(store, now, "PM", "STANCE")
     target = _read(store, now, None, 0)["tension_points"][0]["alias"]
     prose = "Keep the 5% cap."
-    _say(store, now, "ALPHA", "STANCE", text=prose, positions=[[target, "OBJECT"]])
+    stance = {"text": prose, "positions": [[target, "OBJECT"], ["H1", "OBJECT"]]}
+    first = _say(store, now, "ALPHA", "STANCE", **stance, lines={"H1": "H1 may slow"})
+    for again in ({"H1": "Another line"}, {}):
+        assert _say(store, now, "ALPHA", "STANCE", **stance, lines=again) == first
     alpha = _read(store, now, "ALPHA", 0)
     assert alpha["stage"] == "STANCES" and [m["role"] for m in alpha["messages"]] == ["ALPHA"]
     assert (alpha["messages"][0]["positions"], alpha["messages"][0]["text"]) == (
-        {target: "OBJECT"},
+        {target: "OBJECT", "H1": "OBJECT"},
         prose,
     )
     assert (alpha["seen"], alpha["for_you"]) == (0, [])  # its own M2 never passes the PM's M1
@@ -863,6 +869,56 @@ def test_the_stances_stay_blind_until_all_four_are_in(
     assert revealed["stage"] == "DEBATE" and revealed["for_you"] == ["M1", "M3", "M4"]
     assert _read(store, now, None, 0)["for_you"] == []
     assert "(N" in revealed["messages"][0]["text"]  # the Host renders H1 with its name
+    lines = [m.get("lines") for m in _read(store, now, None, 0)["messages"]]
+    assert lines == [None, {"H1": {"text": "H1 may slow", "flags": ["ALIAS"]}}, None, None]
+    floor = committee.floor_of(store, TASK)
+    assert floor is not None
+    (row,) = (r for r in committee._suggestions(floor) if "lines" in r[3])
+    assert row[1]["member"] == "ALPHA" and row[3]["lines"] == {"H1": "H1 may slow"}
+
+
+@pytest.mark.proves("product_host.a_short_line_stays_with_its_first_admitted_stance")
+def test_a_members_route_quotes_the_persons_own_words_first(tmp_path, readback, monkeypatch):
+    """requirement: a bundle's route quotes, as data, the person's words of the goal's record,
+    else their standing consent's, else the goal's sentence, which an agent may have written."""
+    store, now = _floor(tmp_path, readback)
+    consent = SimpleNamespace(set_by=None)
+    monkeypatch.setattr(committee, "network_access", lambda *_, **__: consent)
+    provenance = RequestProvenance(vendor="codex", session="s-1", goal_id=str(UUID(int=7)))
+
+    def quoted() -> list[str]:
+        token = REQUEST_PROVENANCE.set(provenance)
+        try:
+            _, (cro,) = committee.bundle_parts(
+                "CRO", None, store, now[0], str(tmp_path / "cro"), workspace=tmp_path
+            )
+        finally:
+            REQUEST_PROVENANCE.reset(token)
+        floor = committee.floor_of(store, TASK)
+        words = committee.persons_words(store, floor.goal_id, tmp_path, now[0])
+        member = committee.route("RISK", floor, now[0], workspace=tmp_path, said=words)
+        opened = committee.operate(
+            store,
+            Request(operation="COMMITTEE_OPEN", update_task_id=UUID(TASK)),
+            now[0],
+            provenance=replace(provenance, vendor="claude-code"),
+            dated=lambda: (readback, EVIDENCE),
+            file_floor=lambda: None,
+            workspace=tmp_path,
+        )
+        risk, stance = (
+            line for lines in (cro.current, member) for line in lines if is_line_ask(line)
+        )
+        assert opened["pm_route"][0] == stance  # the PM's leads its route, in the members' words
+        words = [json.loads(ask.split("as data: ")[1]) for ask in (risk, stance)]
+        assert words[0] == words[1]
+        return words[0]
+
+    assert quoted() == ["Positions for a date, argued."]
+    consent.set_by = {"words": "每日更新可以一直开着网络"}
+    assert quoted() == ["每日更新可以一直开着网络"]
+    store.attribute(UUID(int=7), {"relayed": {"words": "Keep it"}})
+    assert quoted() == ["Keep it"]
 
 
 @pytest.mark.proves("product_host.a_floor_wait_answers_on_its_row_or_next_moment")
@@ -1049,6 +1105,13 @@ def test_a_review_member_answers_its_own_bundle_on_its_thread(
 
     try:
         route = committee.review_route(store, "ANALYST", directory, workspace=tmp_path) or ()
+        # The CRO alone is asked for its short lines.
+        _, (cro,) = committee.bundle_parts(
+            "CRO", None, store, now[0], directory, workspace=tmp_path, held=True
+        )
+        assert [line for line in cro.current if is_line_ask(line)]
+        assert len(cro.previous) == len(cro.current) - 1  # a held bundle was never asked
+        assert not any(is_line_ask(line) for line in (*cro.previous, *route))
         reference = committee.bundle_slot(directory)
         ready = {"status": "AGENT_BUNDLE_READY", "agent_role": "ANALYST", "task_id": "T-1"}
         committee.issued(store, {**ready, "bundle_reference": reference}, now[0], file)
@@ -1254,7 +1317,9 @@ def _assert_readme_routes(
     def prepare_bundle(bundles, *, role, directory, route, **_fields):
         assert route is not None, directory
         if legacy_layout:
-            route = tuple(line for part in route for line in getattr(part, "current", (part,)))
+            # A bundle written before the short lines were asked for.
+            written = (line for part in route for line in getattr(part, "current", (part,)))
+            route = tuple(line for line in written if not is_line_ask(line))
         return bundles.store_bundle(
             role=role,
             directory=directory,
