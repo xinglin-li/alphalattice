@@ -1983,11 +1983,12 @@ version = "1.30.0"
 
     def installed(command, cwd, **kwargs):
         calls.append(command)
-        assert cwd == folder
         if command[0] == "uv":
             assert command[:5] == ["uv", "tool", "install", "--no-config", "--default-index"]
             assert command[5] == "https://pypi.org/simple" and wheel.as_uri() in command
-            assert kwargs["env"]["UV_TOOL_DIR"] == str(folder / "tools")
+            assert cwd == folder
+            assert kwargs["env"]["UV_TOOL_DIR"] == str(folder / "u")
+            assert kwargs["env"]["UV_TOOL_BIN_DIR"] == str(folder / "bin")
             assert command[-6:] == [
                 "--with-requirements",
                 (assets / "alphalattice-runtime-requirements.txt").as_uri(),
@@ -1997,7 +1998,8 @@ version = "1.30.0"
                 (assets / "alphalattice-runtime-overrides.txt").as_uri(),
             ]
             return None
-        assert command[0] == str(folder / "tools/alphalattice/Scripts/python.exe")
+        assert cwd == folder
+        assert command[0] == str(folder / "u/alphalattice/Scripts/python.exe")
         return SimpleNamespace(
             stdout=json.dumps(
                 [

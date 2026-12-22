@@ -3,6 +3,7 @@
 import hashlib
 import itertools
 import json
+import os
 import tomllib
 import zipfile
 from pathlib import Path
@@ -78,6 +79,53 @@ def test_release_lock_refuses_inexact_pins_by_name(line: str, expected: dict | N
         with pytest.raises(ValueError, match=r"^install_smoke\.lock_pin_invalid:") as error:
             install_smoke.locked_versions(line, environment)
         assert str(error.value) == f"install_smoke.lock_pin_invalid: {line}"
+
+
+@pytest.mark.proves("local_application.install_smoke_preserves_doctor_report")
+@pytest.mark.parametrize(
+    "complete", (True, False), ids=("complete", "missing-research-nonblocking")
+)
+def test_the_install_smoke_keeps_the_whole_doctor_report(tmp_path: Path, complete: bool) -> None:
+    """The smoke preserves the refusal details when the doctor omits a required field."""
+    report = {
+        "failure_code": "native_bridge.project_declaration_missing",
+        "detail": "A fixture diagnostic from the doctor",
+        "host_readiness": [
+            {"key": "python", "facts": {"interpreter": str(tmp_path / "active" / "python")}},
+            {
+                "key": "installed_leg",
+                "facts": {"path_owner": "ACTIVE_ENVIRONMENT", "version": "0.2.15"},
+            },
+        ],
+    }
+    if complete:
+        report["research_nonblocking"] = True
+    stdout = json.dumps(report)
+    if not complete:
+        with pytest.raises(ValueError, match=r"install_smoke\.doctor_report_invalid") as error:
+            install_smoke.read_doctor(stdout, 2, tmp_path / "tools")
+        assert stdout in str(error.value)
+        return
+
+    assert install_smoke.read_doctor(stdout, 2, tmp_path / "tools") == {
+        "exit": 2,
+        "attachment": report["failure_code"],
+        "installed_leg": "ACTIVE_ENVIRONMENT",
+        "version": "0.2.15",
+    }
+
+
+@pytest.mark.proves("local_application.install_smoke_root_is_its_own_real_path")
+def test_the_smoke_owns_one_root_that_is_its_own_real_path(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The smoke's root is its own real path, so a data root under it has one spelling."""
+    (tmp_path / "real").mkdir()
+    (tmp_path / "other").mkdir()
+    monkeypatch.setattr(install_smoke.tempfile, "tempdir", str(tmp_path / "other" / ".." / "real"))
+    with install_smoke.owned_root() as root:
+        assert os.path.realpath(root) == root and Path(root).parent == (tmp_path / "real").resolve()
+    assert not Path(root).exists()
 
 
 @pytest.mark.proves("local_application.the_install_smoke_launches_its_build_on_its_python")

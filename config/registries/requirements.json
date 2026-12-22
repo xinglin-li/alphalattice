@@ -3543,8 +3543,13 @@
       "description": "The install smoke reports the original doctor response when a required readiness field is absent.",
       "owner": "alphalattice.interface.local_application",
       "layer": "unit",
-      "seconds": 1,
-      "retired": "2026-12-19: the install smoke returns to the 0.2.15 candidate's form; the doctor-report change waits for 0.2.16 with its macOS proof"
+      "seconds": 1
+    },
+    "local_application.install_smoke_root_is_its_own_real_path": {
+      "description": "The install smoke's legacy and plugin checks run under one root it owns that is its own real path, so a data root under it has one spelling on every platform.",
+      "owner": "alphalattice.interface.local_application",
+      "layer": "unit",
+      "seconds": 1
     },
     "local_application.installed_launcher_with_retrieval_needs_no_setup": {
       "description": "An installed launcher given the release's runtime requirements finds the retrieval runtime where it runs, so first use offers no setup and nothing is built.",
