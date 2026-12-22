@@ -162,25 +162,37 @@ def transcript_rows(transcript: Path) -> list[Record]:
     return transcript_lines(transcript)[1]
 
 
-def transcript_lines(transcript: Path) -> tuple[list[str], list[Record]]:
+def transcript_lines(
+    transcript: Path, content: bytes | None = None
+) -> tuple[list[str], list[Record]]:
     """A session transcript's non-blank lines as read and each one's row, read once."""
-    try:
-        lines = [
-            line for line in transcript.read_text(encoding="utf-8").splitlines() if line.strip()
-        ]
-        rows = [json.loads(line) for line in lines]
-    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as error:
-        raise StepRefused(
-            f"step_fork.transcript_unreadable: {transcript}: {type(error).__name__}; "
-            "name a lead session's .jsonl transcript"
-        ) from error
+    lines, rows = recorded_lines(transcript, content)
     require_session(rows, transcript.stem)
     return lines, rows
 
 
-def read_step(transcript: Path, at: str) -> Step:
+def recorded_lines(
+    transcript: Path, content: bytes | None = None
+) -> tuple[list[str], list[Record]]:
+    """The JSONL shared by both hosts. A caller that sealed the bytes can pass that same read."""
+    try:
+        if content is None:
+            content = transcript.read_bytes()
+        lines = [line for line in content.decode("utf-8").splitlines() if line.strip()]
+        rows = [json.loads(line) for line in lines]
+        if not rows or not all(isinstance(row, dict) for row in rows):
+            raise ValueError("expected JSONL records")
+    except (OSError, UnicodeError, ValueError) as error:
+        raise StepRefused(
+            f"step_fork.transcript_unreadable: {transcript}: {type(error).__name__}; "
+            "name a lead session's .jsonl transcript"
+        ) from error
+    return lines, rows
+
+
+def read_step(transcript: Path, at: str, *, content: bytes | None = None) -> Step:
     """Read the tool request ``at`` of a lead transcript, refusing a fork-point hazard by name."""
-    lines, rows = transcript_lines(transcript)
+    lines, rows = transcript_lines(transcript, content)
     index, use, block = fork_point(rows, transcript.stem, at)
     content = block.get("content")
     recorded = (
@@ -675,6 +687,7 @@ def evaluate(
     fresh_root: Path,
     config_dir: Path | None = None,
     dollars: float | None = None,
+    content: bytes | None = None,
 ) -> Record:
     """Fork the request's step N times per arm and report each arm's actions and agreement.
 
@@ -687,7 +700,7 @@ def evaluate(
             f"step_fork.over_budget: {repeats} repeats make {repeats * len(ARMS)} forks; "
             f"a call makes 2 to {FORK_BUDGET}"
         )
-    step = read_step(Path(request["transcript"]), request["at"])
+    step = read_step(Path(request["transcript"]), request["at"], content=content)
     old, new = request["change"]
     # a text the result lacks is changed before the step, the result as recorded
     answer = request.get("answer")  # the changed arm's whole result, in place of the one text
@@ -716,7 +729,10 @@ def evaluate(
         out.mkdir(parents=True)
         copy = out / "recorded" / step.transcript.name
         copy.parent.mkdir()
-        shutil.copy2(step.transcript, copy)
+        if content is None:
+            shutil.copy2(step.transcript, copy)
+        else:
+            copy.write_bytes(content)
         copies = dict.fromkeys(ARMS, copy)
         if early is not None:  # the changed arm reads its own copy, with the earlier text changed
             copies["changed"] = out / "changed" / step.transcript.name

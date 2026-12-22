@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import json
+from io import BytesIO
 
 import pytest
 from inspect_ai.dataset import Sample
 
+from alphalattice.kernel.identity import whole_digest
 from devtools.evaluation import (
     EvaluationDataset,
     RunnerConfig,
@@ -16,7 +18,7 @@ from devtools.evaluation import (
     TraceEvent,
     grade,
 )
-from devtools.evaluation.forms import indexed_samples
+from devtools.evaluation.forms import fork_steps, indexed_samples
 
 
 @pytest.mark.proves("evaluation.replay_backups_follow_maintenance_receipts")
@@ -143,6 +145,141 @@ def test_indexed_samples_keep_recorded_calls_together_until_capture(tmp_path):
     write_index(first)
     with pytest.raises(ValueError, match=r"evaluation\.index_capture_unproved: .*call-1"):
         indexed_samples(path, split="development")
+
+
+@pytest.mark.proves("evaluation.sample_index_groups_stay_in_one_split")
+@pytest.mark.parametrize(
+    "case,refusal",
+    [
+        ("admitted", None),
+        ("absent", "fork_transcript_absent"),
+        ("changed", "fork_transcript_changed"),
+        ("renamed", "step_fork.not_a_session_transcript"),
+        ("folder-gone", "fork_folder_absent"),
+        ("agent-file-gone", "fork_agent_file_absent"),
+        ("held-out-unflagged", "fork_held_out"),
+        ("one-run-in-two-splits", "index_origin_split"),
+        ("missing-key", "key_request_not_later"),
+        ("failed-key", "fork_key_unproved"),
+        ("wrong-verb", "fork_key_mismatch"),
+        ("wrong-argument", "fork_key_mismatch"),
+        ("wrong-exact", "fork_key_mismatch"),
+        ("unproved-refusal", "fork_request_unproved"),
+    ],
+)
+def test_fork_step_index_reads_only_admitted_recordings(tmp_path, case, refusal):
+    folder = tmp_path / "fresh"
+    if case != "folder-gone":
+        folder.mkdir()
+        (folder / ("AGENTS.md" if case == "agent-file-gone" else "CLAUDE.md")).touch()
+    transcript = tmp_path / ("renamed.jsonl" if case == "renamed" else "session.jsonl")
+    rows = []
+    for n, (request, command) in enumerate(
+        (("refused", "alphalattice goal show g1"), ("corrected", "alphalattice goal show g2"))
+    ):
+        refused = (n == 0 and case != "unproved-refusal") or (n == 1 and case == "failed-key")
+        answer = {"surface_version": "1", "outcome": "REFUSED" if refused else "OK"}
+        if refused:
+            answer["failure_code"] = "goal.absent"
+        rows.extend(
+            [
+                {
+                    "type": "assistant",
+                    "timestamp": f"2026-12-22T03:00:0{2 * n}+00:00",
+                    "sessionId": "session",
+                    "uuid": "row" if n == 0 else "later",
+                    "cwd": str(folder),
+                    "message": {
+                        "content": [
+                            {
+                                "type": "tool_use",
+                                "id": request,
+                                "name": "Bash",
+                                "input": {"command": command},
+                            },
+                        ]
+                    },
+                },
+                {
+                    "type": "user",
+                    "timestamp": f"2026-12-22T03:00:0{2 * n + 1}+00:00",
+                    "sessionId": "session",
+                    "message": {
+                        "content": [
+                            {
+                                "type": "tool_result",
+                                "tool_use_id": request,
+                                "content": json.dumps(answer),
+                            },
+                        ]
+                    },
+                },
+            ]
+        )
+    encoded = "".join(json.dumps(row) + "\n" for row in rows).encode()
+    if case != "absent":
+        transcript.write_bytes(encoded + (b"\n" if case == "changed" else b""))
+    split = "held-out" if case == "held-out-unflagged" else "development"
+    metadata = {
+        "dataset_version": 1,
+        "level": "step",
+        "source": "recorded",
+        "origin_run": "run-a",
+        "split_group": "run-a",
+        "split": split,
+        "setup": {
+            "kind": "fork-step",
+            "host": "claude-code",
+            "at": "row",
+            "request": "refused",
+            "folder": str(folder),
+            "transcript": {"path": str(transcript), "blake3": whole_digest(BytesIO(encoded))},
+        },
+    }
+    row = {
+        "id": "step-a",
+        "target": {
+            "verb": "Bash:alphalattice goal show",
+            "argument": "g2",
+            "exact": None,
+            "request": "corrected",
+        },
+        "metadata": metadata,
+    }
+    if case == "missing-key":
+        row["target"]["request"] = "refused"
+    if case == "wrong-verb":
+        row["target"]["verb"] = "Bash:alphalattice goal list"
+    if case == "wrong-argument":
+        row["target"]["argument"] = "g3"
+    if case == "wrong-exact":
+        row["target"]["exact"] = ["g2"]
+    rows = [row]
+    if case == "one-run-in-two-splits":
+        rows.append(
+            row
+            | {
+                "id": "step-b",
+                "metadata": metadata | {"split_group": "other-group", "split": "held-out"},
+            }
+        )
+    index = tmp_path / "index.jsonl"
+    index.write_text("".join(json.dumps(each) + "\n" for each in rows), encoding="utf-8")
+    if refusal is None:
+        (step,) = fork_steps(index, split)
+        assert (step.id, step.transcript, step.at, step.request, step.key_request) == (
+            "step-a",
+            transcript,
+            "row",
+            "refused",
+            "corrected",
+        )
+        assert indexed_samples(index, split=split) == ()
+        return
+    with pytest.raises(ValueError, match=refusal):
+        fork_steps(index, split)
+    if case == "held-out-unflagged":
+        assert [step.id for step in fork_steps(index, split, held_out=True)] == ["step-a"]
 
 
 def test_acquisition_protocol_rejects_missing_nonfinite_and_contradictory_fields():

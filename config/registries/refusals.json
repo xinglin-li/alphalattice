@@ -1,5 +1,7 @@
 {
 "entries": {
+"evaluation.fork_held_out": {"owner": "devtools.evaluation", "category": "PERMISSION_DENIED", "classification_note": "Pass --held-out to plan or read held-out replay rows."},
+"evaluation.fork_transcript_seals_invalid": {"owner": "devtools.evaluation", "category": "INVALID_ARGUMENT", "classification_note": "Regenerate the indexed plan so every recorded transcript has its BLAKE3 seal."},
 "road.road_required": {"owner": "product_host", "category": "INVALID_ARGUMENT", "classification_note": "Name the road to approve with its inputs, or an approved road's id."},
 "road.unknown": {"owner": "product_host", "category": "NOT_FOUND", "classification_note": "Name a registered road (road propose) or an approval's id in this workspace."},
 "road.inputs_invalid": {"owner": "product_host", "category": "INVALID_ARGUMENT", "classification_note": "Give only the inputs the road declares; road propose lists them."},

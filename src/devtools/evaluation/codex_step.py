@@ -30,26 +30,38 @@ import re
 import subprocess
 from bisect import bisect_right
 from collections import Counter
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from functools import partial
 from pathlib import Path
 
+import devtools.evaluation.stumbles as stumbles
 from alphalattice.capabilities.domain_contracts import spawn
+from alphalattice.kernel.identity import whole_digest
+from devtools.evaluation.fork_points import in_flight, require_session, tool_result, tool_uses
 from devtools.evaluation.step_fork import (
     ARMS,
     UNRESOLVED,
     Call,
+    Key,
     Record,
     StepRefused,
     action,
+    invocation,
+    matches,
+    recorded_lines,
+    step_key,
 )
 
 FORKS = 18  # a run's cap: three steps, each arm three times
 FORK_SECONDS = 1_000  # one fork's share of the command's deadline; the first starts cold
 POWERSHELL = re.compile(r"(?:^|[/\\])(?:powershell|pwsh)(?:\.exe)?$", re.IGNORECASE)
 RUNS_COMMANDS = frozenset({"exec", "exec_command", "shell", "shell_command", "local_shell"})
+OUTPUT_FRAME = re.compile(
+    r"\AScript (?:completed|failed)\r?\n"
+    r"(?:Wall time \d+(?:\.\d+)? seconds\r?\n)?Output:\r?\n"
+)
 CALLS = frozenset({"function_call", "custom_tool_call"})
 VISIBLE = CALLS | {f"{kind}_output" for kind in CALLS} | {"message", "reasoning"}
 
@@ -77,19 +89,137 @@ class Rollout:
     calls: list[Call]
 
 
-def rollout(transcript: Path) -> Rollout | None:
-    """A Codex lead's rollout; None for a recording of another form."""
-    try:
-        with transcript.open(encoding="utf-8") as lines:
-            first = json.loads(next((line for line in lines if line.strip()), "null"))
-            if not isinstance(first, dict) or first.get("type") != "session_meta":
-                return None
-            rows = [first, *(json.loads(line) for line in lines if line.strip())]
-    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as error:
+def _claude_hazard(rows: list[Record], index: int) -> Record | None:
+    """Why no fork reproduces the step at a transcript's row, or None."""
+    if len(tool_uses(rows[index])) != 1:
+        return {"skipped": "not_one_tool_request"}
+    if waiting := in_flight(rows, index):
+        return {"skipped": "agents_in_flight", "agents": waiting}
+    return None
+
+
+@dataclass(frozen=True)
+class Recording:
+    """A session's tool calls, each read from its own row's recorded folder, and its rollout when
+    its form is Codex's."""
+
+    calls: list[Call]
+    rollout: Rollout | None
+    judged: list[stumbles.Judged]
+    content: bytes | None = None
+
+
+def recording(transcript: Path, *, digest: str | None = None) -> Recording:
+    """A recorded session, with the very bytes of a sealed read kept for its replay."""
+    content = None
+    if digest is not None:
+        kept: list[bytes] = []
+        try:
+            with transcript.open("rb") as stream:
+                actual = whole_digest(stream, kept=kept)
+        except OSError as error:
+            raise StepRefused(f"evaluation.fork_transcript_absent: {transcript}") from error
+        if actual != digest:
+            raise StepRefused(f"evaluation.fork_transcript_changed: {transcript}")
+        content = kept[0]
+    rows, rollout = recorded_session(transcript, content)
+    if rollout is not None:
+        command_calls = {
+            done: rows[index]["payload"]["call_id"] for index, (done, _) in rollout.ran.items()
+        }
+        bound_calls = set(command_calls.values())
+        direct = {
+            call.request
+            for call in rollout.calls
+            if call.request not in bound_calls
+            and (call.ask["tool"] == UNRESOLVED or stumbles.PRODUCT_TOOL.match(call.ask["tool"]))
+        }
+        judged = stumbles.judge(stumbles.codex_steps(rows, "lead", command_calls, direct))
+        return Recording(rollout.calls, rollout, judged, content)
+    ordered = sorted(
+        (row for row in rows if row.get("timestamp")), key=lambda row: row["timestamp"]
+    )
+    judged = stumbles.judge(stumbles.claude_steps(ordered, "lead", transcript.stem))
+    calls = [
+        Call(
+            at=row.get("uuid", ""),
+            request=use["id"],
+            ask={"tool": use["name"], "input": use.get("input"), "cwd": row.get("cwd")},
+            block=tool_result(rows, use["id"]),
+            hazard=partial(_claude_hazard, rows, index),
+        )
+        for index, row in enumerate(rows)
+        for use in tool_uses(row)
+    ]
+    return Recording(calls, None, judged, content)
+
+
+def judged_calls(
+    session: Recording,
+) -> tuple[dict[str, list[tuple[str, str, str]]], dict[str, set[str]]]:
+    """Use the lead's adjudicated steps, including items from the cell that ran them."""
+    failed: dict[str, list[tuple[str, str, str]]] = {}
+    taken: dict[str, set[str]] = {}
+    for step, problems, succeeded in session.judged:
+        if step.role == "lead" and step.call is not None:
+            failed.setdefault(step.call, []).extend(problems)
+            taken.setdefault(step.call, set()).update(succeeded)
+    return failed, taken
+
+
+def named_key(calls: list[Call], number: int, request: str) -> Key:
+    """The key a plan names for the failed call at ``number``: a later request of its session."""
+    later = calls[number + 1 :]
+    named = next((call.ask for call in later if call.request == request), None)
+    if named is None:
         raise StepRefused(
-            f"step_fork.transcript_unreadable: {transcript}: {type(error).__name__}; "
-            "name a lead session's transcript or rollout"
-        ) from error
+            f"step_fork.key_request_not_later: no call {request} follows "
+            f"{calls[number].request} in its session; name a later recorded request"
+        )
+    if action(named) == UNRESOLVED:
+        raise StepRefused(
+            f"step_fork.key_request_unresolved: {request} ran no one command to read; "
+            "name another later request"
+        )
+    key, _ = step_key(calls[number].ask, named, [named])
+    if matches(key, calls[number].ask):
+        raise StepRefused(
+            f"step_fork.key_request_unchanged: {request} repeats the failed call; "
+            "name a request that differs from it"
+        )
+    return key
+
+
+def successful_later(calls: list[Call], number: int, taken: Mapping[str, set[str]]) -> list[Call]:
+    """Later calls whose own completed output proved a product command succeeded."""
+    return [
+        call
+        for call in calls[number + 1 :]
+        if call.block is not None
+        and taken.get(call.request)
+        and (asked := invocation(call.ask)).verb != UNRESOLVED
+        and not {"--help", "-h"}.intersection(asked.args)
+    ]
+
+
+def recorded_session(
+    transcript: Path, content: bytes | None = None
+) -> tuple[list[Record], Rollout | None]:
+    """Route the same recorded rows by form and keep Claude Code's session basename check."""
+    _, rows = recorded_lines(transcript, content)
+    codex = rollout(transcript, rows=rows)
+    if codex is None:
+        require_session(rows, transcript.stem)
+    return rows, codex
+
+
+def rollout(transcript: Path, *, rows: list[Record] | None = None) -> Rollout | None:
+    """A Codex lead's rollout; None for a recording of another form."""
+    if rows is None:
+        _, rows = recorded_lines(transcript)
+    first = rows[0]
+    if first.get("type") != "session_meta":
+        return None
     if isinstance(source := first["payload"].get("source"), dict) and "subagent" in source:
         raise StepRefused(
             f"step_fork.subagent_transcript: {transcript.name} is a subagent's own rollout; "
@@ -125,22 +255,101 @@ def _milliseconds(row: Record) -> int:
     return round(datetime.fromisoformat(row["timestamp"]).timestamp() * 1000)
 
 
+def _command_outputs(rows: list[Record], responses: list[list[int]]) -> dict[int, int]:
+    return {
+        call: output
+        for response in responses
+        for call in response
+        if (output := _output_at(rows, call)) is not None
+    }
+
+
+def _cell_windows(
+    rows: list[Record], responses: list[list[int]], outputs: dict[int, int]
+) -> dict[int, tuple[int, int | None]]:
+    """The time a command-producing call could still be running, including after it yields."""
+    ends = {
+        call: _milliseconds(rows[outputs[call]]) if call in outputs else None
+        for response in responses
+        for call in response
+        if rows[call]["payload"]["name"] in RUNS_COMMANDS
+    }
+    yielded: dict[str, int] = {}
+    for call, output in sorted(outputs.items(), key=lambda pair: pair[1]):
+        seen = "".join(_texts(rows[output]["payload"]["output"]))
+        if running := re.match(r"Script running with cell ID (\w+)", seen):
+            if call in ends:
+                ends[call] = None
+                yielded[running[1]] = call
+            continue
+        asked = rows[call]["payload"]
+        if asked["name"] != "wait" or not seen.startswith(("Script completed", "Script failed")):
+            continue
+        raw = asked.get("arguments") or asked.get("input") or ""
+        waited = re.search(r'"cell_id"\s*:\s*"?(\w+)', str(raw))
+        if waited and (origin := yielded.pop(waited[1], None)) is not None:
+            ends[origin] = _milliseconds(rows[output])
+    return {call: (_milliseconds(rows[call]), end) for call, end in ends.items()}
+
+
+def _matches_command_output(item: Record, output: str | list[Record]) -> bool:
+    """Match the whole recorded result in the call's output, after its known tool header."""
+    printed = item.get("aggregated_output")
+    if not isinstance(printed, str) or not printed:
+        return False
+    parts = [part for part in _texts(output) if part]
+    if parts and (
+        OUTPUT_FRAME.fullmatch(parts[0]) or parts[0] in {"Script completed", "Script failed"}
+    ):
+        parts = parts[1:]
+    if len(parts) != 1:
+        return False
+    body = OUTPUT_FRAME.sub("", parts[0], count=1)
+    if body == printed:
+        return True
+    try:
+        envelope = json.loads(body)
+    except json.JSONDecodeError:
+        return False
+    return (
+        isinstance(envelope, dict)
+        and type(envelope.get("exit_code")) is int
+        and envelope["exit_code"] == item.get("exit_code")
+        and envelope.get("output") == printed
+    )
+
+
 def _commands(rows: list[Record], responses: list[list[int]]) -> dict[int, tuple[int, Record]]:
-    """Each call's one command, as its completed row and item: the one command started from a
-    response's first call to the next response's, when one call of it runs commands. Commands that
-    run together may end in any order, and no row names the call each came from."""
+    """One command with a matching recorded result and no competing live call."""
     starts = [_milliseconds(rows[response[0]]) for response in responses]
-    started: list[list[tuple[int, Record]]] = [[] for _ in responses]
+    started: list[list[tuple[int, int, Record]]] = [[] for _ in responses]
     for index, row in enumerate(rows):
         if (item := _item(row, "CommandExecution")) is not None:
-            place = bisect_right(starts, row["payload"]["started_at_ms"]) - 1
+            began = row["payload"]["started_at_ms"]
+            place = bisect_right(starts, began) - 1
             if place >= 0:
-                started[place].append((index, item))
+                started[place].append((index, began, item))
+    outputs = _command_outputs(rows, responses)
+    windows = _cell_windows(rows, responses, outputs)
     found: dict[int, tuple[int, Record]] = {}
     for response, commands in zip(responses, started, strict=True):
-        cells = [index for index in response if rows[index]["payload"]["name"] in RUNS_COMMANDS]
-        if len(cells) == len(commands) == 1:
-            found[cells[0]] = commands[0]
+        cells = [index for index in response if index in windows]
+        if len(cells) != 1 or len(commands) != 1:
+            continue
+        (call,), ((done, began, item),) = cells, commands
+        output = outputs.get(call)
+        if (
+            output is None
+            or done >= output
+            or not _matches_command_output(item, rows[output]["payload"]["output"])
+        ):
+            continue
+        if any(
+            other != call and opened <= began and (closed is None or began <= closed)
+            for other, (opened, closed) in windows.items()
+        ):
+            continue
+        found[call] = done, item
     return found
 
 
@@ -204,7 +413,8 @@ def _calls(
             else:
                 runs = payload["name"] in RUNS_COMMANDS
                 ask = {"tool": payload["name"], "input": _arguments(payload)}
-                ask = {"tool": UNRESOLVED, "input": {}} if runs else ask
+                if runs or payload["name"] == "wait":
+                    ask = {"tool": UNRESOLVED, "input": {}}
                 if output is not None and (len(response) > 1 or not runs):
                     block = {"content": "\n".join(_texts(rows[output]["payload"]["output"]))}
             at = payload["call_id"]

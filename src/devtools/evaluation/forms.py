@@ -13,6 +13,16 @@ from typing import TYPE_CHECKING, Any, Literal, Protocol, TypedDict, cast
 
 import yaml
 
+from devtools.evaluation.codex_step import (
+    Recording,
+    judged_calls,
+    named_key,
+    recording,
+    successful_later,
+)
+from devtools.evaluation.fork_points import StepRefused
+from devtools.evaluation.step_fork import UNRESOLVED, action
+
 if TYPE_CHECKING:
     from inspect_ai.dataset import Sample
 
@@ -534,6 +544,109 @@ def _index_split(path: Path, split: str) -> Iterator[tuple[str, dict[str, Any]]]
             yield label, row
 
 
+@dataclass(frozen=True)
+class ForkStep:
+    """An indexed request and its recorded key, admitted for an offline text-loop plan."""
+
+    id: str
+    transcript: Path
+    at: str
+    request: str
+    key_request: str
+    digest: str
+
+
+def _fork_transcript(path: Path, digest: str, label: str) -> Recording:
+    try:
+        return recording(path, digest=digest)
+    except StepRefused as error:
+        raise ValueError(f"{label}: {error}") from error
+
+
+def fork_steps(path: Path, split: str, *, held_out: bool = False) -> tuple[ForkStep, ...]:
+    """Read the sealed fork-step rows of a split, opening each transcript once."""
+    if split == "held-out" and not held_out:
+        raise ValueError("evaluation.fork_held_out: pass --held-out to read that split")
+    sessions: dict[
+        Path, tuple[str, Recording, dict[tuple[str, str], int], dict[str, set[str]], set[str]]
+    ] = {}
+    selected: list[ForkStep] = []
+    for label, row in _index_split(path, split):
+        metadata = row["metadata"]
+        setup = metadata.get("setup")
+        if not isinstance(setup, dict) or setup.get("kind") != "fork-step":
+            continue
+        descriptor, target = setup.get("transcript"), row.get("target")
+        if not isinstance(descriptor, dict) or not isinstance(target, dict):
+            raise ValueError(f"evaluation.fork_step_invalid: {label}")
+        transcript, digest = descriptor.get("path"), descriptor.get("blake3")
+        host, at, request, folder = (setup.get(key) for key in ("host", "at", "request", "folder"))
+        key_request = target.get("request")
+        if (
+            (metadata.get("source"), metadata.get("level")) != ("recorded", "step")
+            or not all(
+                isinstance(value, str) and value
+                for value in (transcript, digest, host, at, request, folder, key_request)
+            )
+            or not re.fullmatch(r"blake3:[0-9a-f]{64}", digest)
+        ):
+            raise ValueError(f"evaluation.fork_step_invalid: {label}")
+        source = Path(transcript)
+        if source not in sessions:
+            session = _fork_transcript(source, digest, label)
+            positions = {(call.at, call.request): i for i, call in enumerate(session.calls)}
+            failed, taken = judged_calls(session)
+            product = {
+                request
+                for request, problems in failed.items()
+                if any(kind == "product" for kind, _, _ in problems)
+            }
+            sessions[source] = digest, session, positions, taken, product
+        sealed, session, positions, taken, product = sessions[source]
+        actual_host = "codex" if session.rollout is not None else "claude-code"
+        if digest != sealed:
+            raise ValueError(f"evaluation.fork_transcript_changed: {label}: {source}")
+        if host != actual_host:
+            raise ValueError(f"evaluation.fork_host_mismatch: {label}: {source} is {actual_host}")
+        recorded = Path(folder)
+        if (at, request) not in positions:
+            raise ValueError(f"evaluation.fork_request_absent: {label}: {request} at {at}")
+        number = positions[at, request]
+        original = session.calls[number]
+        original_folder = original.ask["cwd"]
+        if not original_folder or Path(original_folder) != recorded:
+            raise ValueError(f"evaluation.fork_folder_mismatch: {label}: {folder}")
+        if not recorded.is_dir():
+            raise ValueError(f"evaluation.fork_folder_absent: {label}: {folder}")
+        agent_file = recorded / ("AGENTS.md" if host == "codex" else "CLAUDE.md")
+        if not agent_file.is_file():
+            raise ValueError(f"evaluation.fork_agent_file_absent: {label}: {agent_file}")
+        if (
+            request not in product
+            or action(original.ask) == UNRESOLVED
+            or original.hazard() is not None
+        ):
+            raise ValueError(f"evaluation.fork_request_unproved: {label}: {request} at {at}")
+        try:
+            key = named_key(session.calls, number, key_request)
+        except StepRefused as error:
+            raise ValueError(f"{label}: {error}") from error
+        if not any(
+            call.request == key_request for call in successful_later(session.calls, number, taken)
+        ):
+            raise ValueError(f"evaluation.fork_key_unproved: {label}: {key_request}")
+        expected = {
+            "verb": key.verb,
+            "argument": key.arg,
+            "exact": None if key.exact is None else sorted(key.exact),
+            "request": key_request,
+        }
+        if target != expected:
+            raise ValueError(f"evaluation.fork_key_mismatch: {label}: {key_request}")
+        selected.append(ForkStep(row["id"], source, at, request, key_request, digest))
+    return tuple(selected)
+
+
 def indexed_samples(path: Path, *, split: Literal["development", "held-out"]) -> tuple[Sample, ...]:
     """Read the runnable samples in one split of the version-one index."""
     from inspect_ai.dataset import Sample  # lazy: Inspect is dev-only
@@ -542,6 +655,9 @@ def indexed_samples(path: Path, *, split: Literal["development", "held-out"]) ->
     for label, row in _index_split(path, split):
         metadata = row["metadata"]
         source, level = metadata.get("source"), metadata.get("level")
+        setup = metadata.get("setup")
+        if isinstance(setup, dict) and setup.get("kind") == "fork-step":
+            continue
         target = row.get("target")
         if source == "recorded" and level == "step" and not target:
             continue  # Version one has no host with a proved replay prefix.
