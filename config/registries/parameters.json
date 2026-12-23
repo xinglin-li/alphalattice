@@ -13524,6 +13524,11 @@
 "count": 1,
 "description": "The bit position of a UUIDv7's 48-bit timestamp, at the top of its 128-bit id."
 },
+"src/alphalattice/foundation/data_layer/reading.py::CONDITION_METRIC_VERSION::2": {
+"class": "METHOD",
+"count": 1,
+"description": "Measure a market's condition under version 2 of its metrics, whose daily return comes from stored closes and dividends."
+},
 "src/alphalattice/foundation/data_layer/reading.py::BRIEF_BUDGET::2000": {
 "class": "LIMIT",
 "count": 1,

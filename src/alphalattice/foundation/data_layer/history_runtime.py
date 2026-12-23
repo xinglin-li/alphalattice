@@ -63,6 +63,7 @@ from alphalattice.foundation.data_layer.log import (
 )
 from alphalattice.foundation.data_layer.reading import (
     _PART_ROWS,
+    CONDITION_METRIC_VERSION,
     CONDITION_TYPE,
     CatalogReader,
     condition_events,
@@ -1432,14 +1433,19 @@ def record_new(
         return record(type_, subject, attrs, **more)
 
 
-def define(family: str, name: str, text: str, spec: Mapping[str, Any] | None = None) -> str | None:
-    """Register a Host definition once and return its lineage, or None while recording defers."""
+def define(
+    family: str, name: str, text: str, spec: Mapping[str, Any] | None = None, *, version: int = 1
+) -> str | None:
+    """Register a version of a Host definition once and return its lineage, or None while
+    recording defers. A later version is not comparable with the one before it."""
     with _once:
         if not recording():
             return None
         log: HostLog = _open["log"]
         with log.unit() as con:
-            return define_in(log, con, family, name, text, spec, workspace=_open["workspace"])
+            return define_in(
+                log, con, family, name, text, spec, workspace=_open["workspace"], version=version
+            )
 
 
 def define_in(
@@ -1451,13 +1457,16 @@ def define_in(
     spec: Mapping[str, Any] | None = None,
     *,
     workspace: str | None,
+    version: int = 1,
 ) -> str:
-    """`define` in `log`'s unit `con`, recorded in `workspace`: version 1 of a Host definition
+    """`define` in `log`'s unit `con`, recorded in `workspace`: this version of a Host definition
     registered once, and its lineage."""
-    exists = "SELECT 1 FROM definition WHERE family = ? AND name = ? AND version = 1"
-    if con.execute(exists, (family, name)).fetchone() is None:
-        key = {"family": family, "name": name, "version": 1}
+    exists = "SELECT 1 FROM definition WHERE family = ? AND name = ? AND version = ?"
+    if con.execute(exists, (family, name, version)).fetchone() is None:
+        key = {"family": family, "name": name, "version": version}
         body = key | {"spec": dict(spec or {}), "status": "standard", "owner": "host", "text": text}
+        if version > 1:
+            body["relation"] = "not_comparable"
         log.record(
             "definition.registered",
             ("definition", f"{family}/{name}"),
@@ -1518,18 +1527,22 @@ def _record_condition(selection: str, window: Mapping[str, Any], actor: tuple[st
     if reading is None or universe is None:
         return
     cutoff = int(window["cutoff_us"])
+    older = _open.get("provider_series", {}).get(_open["workspace"])
+    measured = 1 if older is not None and older() else CONDITION_METRIC_VERSION
     try:
         with _held_log() as opened:
             if opened is None or reading is not _open.get("reading"):
                 return
-            values = reading.read("market_condition", universe=universe, cutoff_us=cutoff)
+            values = reading.read(
+                "market_condition", universe=universe, cutoff_us=cutoff, metric_version=measured
+            )
     except DataError as error:
         logging.getLogger(__name__).warning("market_condition.unread: %s", error)
         return
     kind = version("artifact_type", CONDITION_TYPE)  # the Host registers it at its open
     if kind is None:
         return
-    produced, result = condition_events(selection, universe, cutoff, values, kind)
+    produced, result = condition_events(selection, universe, cutoff, values, kind, measured)
     artifact = ("artifact", uuid7())
     record("artifact.produced", artifact, produced, actor=actor)
     record("result.recorded", artifact, result, actor=actor)

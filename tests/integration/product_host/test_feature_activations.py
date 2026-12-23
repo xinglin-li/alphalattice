@@ -12,6 +12,11 @@ from uuid import UUID
 
 import pytest
 
+from alphalattice.control.data_platform.maintenance.contracts import WorkspaceDataUpdateBinding
+from alphalattice.control.product_host.composition.research_workspace import (
+    ResearchWorkspaceManifest,
+    publish_research_workspace_manifest,
+)
 from alphalattice.control.product_host.maintenance import data_update
 from alphalattice.control.product_host.maintenance.data_update import (
     installed_data_update_binding,
@@ -56,6 +61,7 @@ def _activation(factor_id: str) -> FeatureActivation:
     )
 
 
+@pytest.mark.proves("feature_engine.an_earlier_releases_catalog_resolves")
 def test_a_workspace_catalog_is_the_shipped_one_with_its_activations(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -83,6 +89,15 @@ def test_a_workspace_catalog_is_the_shipped_one_with_its_activations(
     kept = feature_catalog_for(workspace, made)
     assert kept is not None and kept.factor_ids == activated.factor_ids
     assert feature_catalog_for(workspace, shipped.binding.catalog_hash) is not None
+    # A Panel 0.2.15.2 built names the catalog it shipped, which states no method of its own.
+    released = "blake3:64c0b626b004aa7c916868f225b29758a85c4867afa6bf37a272c79c6bb25ec1"
+    earlier = feature_catalog_for(workspace, released)
+    assert earlier is not None and earlier.adjusted_close_method is None
+    assert shipped.adjusted_close_method == "dividend-adjusted-close.stored-close-and-actions"
+    assert earlier.factor_ids == shipped.factor_ids and made != released
+    assert shipped.binding.catalog_hash != released
+    with pytest.raises(ValueError, match="payload shape is invalid"):
+        FeatureCatalog.from_payload(shipped.to_payload() | {"adjusted_close_method": "another"})
     assert feature_catalog_for(workspace, "e" * 64) is None
 
     archive = tmp_path / "archive"
@@ -464,6 +479,44 @@ def test_feature_build_reuses_execution_but_not_changed_source_axes(tmp_path: Pa
         == "ADMITTED"
     )
     assert dispatcher.calls == 4
+
+
+@pytest.mark.proves("feature_engine.an_older_workspace_keeps_its_method")
+def test_an_older_workspace_keeps_the_catalog_it_was_made_with(tmp_path: Path) -> None:
+    """requirement: what a workspace computes follows the catalog its manifest binds, so an earlier
+    release's stays under that release's method with every factor a person activates in it."""
+
+    def bind(workspace: Path, catalog_hash: str) -> WorkspaceDataUpdateBinding:
+        held = installed_data_update_binding(None).model_dump(exclude={"content_hash", "kind"})
+        binding = WorkspaceDataUpdateBinding.seal(**held | {"feature_catalog_hash": catalog_hash})
+        publish_research_workspace_manifest(
+            workspace,
+            ResearchWorkspaceManifest.research_only("research-older").with_bindings(
+                data_update=binding
+            ),
+        )
+        return binding
+
+    shipped, earlier = FeatureCatalog.load(), FeatureCatalog.earlier()
+    older, new = tmp_path / "older", tmp_path / "new"
+    bound = bind(older, earlier.binding.catalog_hash)
+    assert workspace_feature_catalog(older) == earlier
+    assert installed_data_update_binding(older) == bound  # nothing is owed at its next open
+    assert workspace_feature_catalog(new) == shipped
+
+    active: tuple[FeatureActivation, ...] = ()
+    for name in ("formula_reversal_5", "formula_reversal_9"):
+        active += (_activation(name),)
+        for workspace in (older, new):
+            FeatureExtensionRegistry(active=active).write(workspace)
+        made = workspace_feature_catalog(older)
+        assert made.reads_provider_series and name in made.factor_ids
+        assert not workspace_feature_catalog(new).reads_provider_series
+        bind(older, made.binding.catalog_hash)  # as the activation rebinds it
+        assert workspace_feature_catalog(older) == made
+
+    bind(new, "blake3:" + "c" * 64)
+    assert not workspace_feature_catalog(new).reads_provider_series
 
 
 def test_feature_trial_reopens_equivalent_declarations_on_one_baseline(tmp_path: Path) -> None:

@@ -7,7 +7,10 @@ owner (the maintenance coordinator proof); nothing here is product authority.
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
+from collections.abc import Iterable, Mapping
+from datetime import UTC, date, datetime
+
+import duckdb
 
 from alphalattice.foundation.market_data_ops.sources.manifest import (
     ManifestListing,
@@ -16,6 +19,32 @@ from alphalattice.foundation.market_data_ops.sources.manifest import (
 )
 
 NOW = datetime(2026, 8, 3, 22, tzinfo=UTC)
+
+
+def stored_actions(
+    listing_id: str, provider: str, *, held: Iterable[date], learned: Mapping[date, datetime]
+) -> duckdb.DuckDBPyConnection:
+    """One listing's stored sessions and the corporate actions learned since, by when each was."""
+    rows = duckdb.connect()
+    for table, day in (
+        ("raw_daily_bar_current", "session_date"),
+        ("bar_revision", "session_date"),
+        ("corporate_action_revision", "effective_date"),
+    ):
+        rows.execute(
+            f"CREATE TABLE {table} (listing_id VARCHAR, provider VARCHAR,"
+            f" {day} DATE, observed_at TIMESTAMP)"
+        )
+    for table, days in (
+        ("raw_daily_bar_current", dict.fromkeys(held)),
+        ("corporate_action_revision", learned),
+    ):
+        for session, seen in days.items():
+            stamp = None if seen is None else seen.replace(tzinfo=None)
+            rows.execute(
+                f"INSERT INTO {table} VALUES (?, ?, ?, ?)", [listing_id, provider, session, stamp]
+            )
+    return rows
 
 
 def acquisition_manifest() -> UniverseManifest:

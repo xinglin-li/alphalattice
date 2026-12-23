@@ -68,15 +68,20 @@ class FeatureClockProvenance:
     """Which revision of the Feature catalog said so."""
 
 
-def resolve_feature_clock(feature_id: str) -> FeatureClockProvenance:
+def resolve_feature_clock(
+    feature_id: str, catalog: FeatureCatalog | None = None
+) -> FeatureClockProvenance:
     """Resolve one installed feature's observation clock, or refuse by name.
+
+    `catalog` is the shipped one the score's Panel was built under; the installed one when none
+    is named.
 
     A feature the shipped catalog does not carry has no owner-derived clock, and
     a score built on it cannot state when its values were observable. That is a
     refusal here rather than a default of zero, because a defaulted skip is
     indistinguishable from a verified one at the point where it matters.
     """
-    catalog = FeatureCatalog.load()
+    catalog = FeatureCatalog.load() if catalog is None else catalog
     matches = [value for value in catalog.factors if value.factor_id == feature_id]
     if len(matches) != 1:
         raise SimpleSignalError(

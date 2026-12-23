@@ -8,7 +8,7 @@ from collections.abc import Mapping
 from dataclasses import asdict, dataclass
 from functools import lru_cache
 from importlib.resources import files
-from typing import Any, cast
+from typing import Any, Final, cast
 
 from alphalattice.capabilities.domain_contracts.bounded_memo import stage_digest
 from alphalattice.capabilities.domain_contracts.identity_successors import (
@@ -38,6 +38,20 @@ DESKTOP_FEATURE_CATALOG_ID = "feature-catalog.desktop-core-equity"
 SOURCE_AVAILABILITY_ROLE = "feature_engine.source_availability_catalog"
 """The source-availability catalog's role in ``config/identity-roles.json``."""
 _RESOURCE_NAME = "resources/desktop-feature-catalog.json"
+_PAYLOAD_KEYS = frozenset({"stable_id", "observation_clock", "factors", "maintenance_policy"})
+ADJUSTED_CLOSE_METHOD: Final = "dividend-adjusted-close.stored-close-and-actions"
+"""How the field `provider_adjusted_close` is computed: from the stored closes and actions
+(`dividend_adjusted_closes`). A catalog that states no method reads the provider's own series,
+as every release through 0.2.15.2 did; a workspace made under one keeps it."""
+
+
+def catalog_payload_shaped(payload: Mapping[str, Any]) -> bool:
+    """Whether a catalog payload holds its keys, with the installed adjusted-close method or,
+    from an earlier release, none."""
+    stated = payload.get("adjusted_close_method")
+    return set(payload) - {"adjusted_close_method"} == _PAYLOAD_KEYS and (
+        stated == ADJUSTED_CLOSE_METHOD or "adjusted_close_method" not in payload
+    )
 
 
 @lru_cache(maxsize=1)
@@ -48,11 +62,16 @@ def _resource_payload() -> dict[str, Any]:
         .read_text(encoding="utf-8")
     )
     payload = cast(dict[str, Any], json.loads(raw))
-    if set(payload) != {"stable_id", "observation_clock", "factors", "maintenance_policy"}:
+    if not catalog_payload_shaped(payload):
         raise ValueError("desktop feature catalog resource shape is invalid")
     if payload["stable_id"] != DESKTOP_FEATURE_CATALOG_ID:
         raise ValueError("desktop feature catalog stable ID is invalid")
     return payload
+
+
+def _stated_method(payload: Mapping[str, Any]) -> dict[str, str]:
+    """The adjusted-close method a payload states, as its identity binds it; empty for none."""
+    return {key: str(payload[key]) for key in ("adjusted_close_method",) if key in payload}
 
 
 MARKET_DEPENDENT_FACTOR_IDS = frozenset(
@@ -298,6 +317,9 @@ class FeatureCatalog:
     maintenance_policy: dict[str, Any]
     observation_clock_policy: dict[str, Any]
     observation_clocks: tuple[FeatureObservationClock, ...]
+    adjusted_close_method: str | None
+    """`ADJUSTED_CLOSE_METHOD`, or None for a catalog that reads the provider's own series."""
+
     source_availability: FeatureAvailabilityPolicy
     """The governing availability event, derived from the owners below.
 
@@ -330,6 +352,39 @@ class FeatureCatalog:
         return cls.from_payload(_resource_payload())
 
     @classmethod
+    def earlier(cls) -> FeatureCatalog:
+        """The catalog 0.2.13 to 0.2.15.2 shipped: the same factors, read over the provider's
+        own adjusted series. A workspace those releases made binds it and stays under it.
+
+        contract: removed with the last release that opens a workspace 0.2.15.2 or earlier made,
+        and with it `reads_provider_series` and each read that asks it.
+        """
+        payload = {
+            key: value
+            for key, value in _resource_payload().items()
+            if key != "adjusted_close_method"
+        }
+        return cls.from_payload(payload)
+
+    @classmethod
+    def shipped(cls, catalog_hash: str) -> FeatureCatalog | None:
+        """The shipped catalog with this hash: the installed one or the earlier releases'."""
+        for catalog in (cls.load(), cls.earlier()):
+            if catalog.binding.catalog_hash == catalog_hash:
+                return catalog
+        return None
+
+    def shipped_base(self) -> FeatureCatalog:
+        """The shipped catalog of this one's method, without a workspace's own factors."""
+        return type(self).earlier() if self.reads_provider_series else type(self).load()
+
+    @property
+    def reads_provider_series(self) -> bool:
+        """Whether its features take the provider's own adjusted closes, as an earlier release's
+        do, instead of closes computed from the stored rows: the one choice of series."""
+        return self.adjusted_close_method is None
+
+    @classmethod
     def from_payload(cls, payload: dict[str, Any]) -> FeatureCatalog:
         """Build one governed catalog revision from a complete typed payload.
 
@@ -343,13 +398,9 @@ class FeatureCatalog:
             ValueError: Shape, clock authority, factor axis, recipe, or maintenance
                 bounds fail qualification; bare shifts of installed factors are refused.
         """
-        if set(payload) != {
-            "stable_id",
-            "observation_clock",
-            "factors",
-            "maintenance_policy",
-        }:
+        if not catalog_payload_shaped(payload):
             raise ValueError("desktop feature catalog payload shape is invalid")
+        method = _stated_method(payload)
         clock_policy = cast(dict[str, Any], payload["observation_clock"])
         source_authorities = installed_source_availability_catalog()
         availability = installed_feature_availability_policy()
@@ -413,6 +464,7 @@ class FeatureCatalog:
             for spec in factors
         }
         semantic_payload = {
+            **method,
             "stable_id": payload["stable_id"],
             "observation_clock": clock_policy,
             "factors": [factor.model_dump(mode="json") for factor in factors],
@@ -474,6 +526,7 @@ class FeatureCatalog:
             maintenance_contracts=contracts,
             maintenance_policy=json.loads(json.dumps(policy)),
             observation_clock_policy=json.loads(json.dumps(clock_policy)),
+            adjusted_close_method=method.get("adjusted_close_method"),
             source_availability=availability,
             source_authorities=source_authorities,
             formula_source_authorities=authorities,
@@ -486,7 +539,9 @@ class FeatureCatalog:
         Returns:
             Stable ID, clock declaration, recipes, and copied maintenance policy.
         """
+        stated = self.adjusted_close_method
         return {
+            **({} if stated is None else {"adjusted_close_method": stated}),
             "stable_id": self.binding.stable_id,
             "observation_clock": json.loads(json.dumps(self.observation_clock_policy)),
             "factors": [factor.model_dump(mode="json") for factor in self.factors],

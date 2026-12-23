@@ -12,6 +12,7 @@ import pytest
 
 from alphalattice.control.data_platform.data_decision_rule import SHIPPED_PRECISION
 from alphalattice.control.workspace_runtime.mutation_gate import WorkspaceMutationGate
+from alphalattice.foundation.feature_engine.catalog.contracts import FeatureCatalog
 from alphalattice.foundation.market_data_ops.publication.projection import (
     provider_adjusted_close_evidence_hash,
 )
@@ -315,7 +316,9 @@ def test_a_new_dividend_restates_stored_history_alone_only_at_its_implied_factor
                 mutation_gate=WorkspaceMutationGate(),
                 _maintenance_runner=None,
                 _session_authority=lambda **_: None,
-                feature_foundation=SimpleNamespace(progress_sink=None),
+                feature_foundation=SimpleNamespace(
+                    catalog=FeatureCatalog.load(), progress_sink=None
+                ),
             )
             granted = tuple(escalate)
             runner = WorkspaceMaintenanceCoordinator._maintenance_for(

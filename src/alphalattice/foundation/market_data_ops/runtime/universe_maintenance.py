@@ -18,6 +18,7 @@ from functools import partial
 from sys import getsizeof
 from typing import TYPE_CHECKING, Any, NamedTuple, Protocol
 
+import numpy as np
 import pyarrow as pa
 import pyarrow.compute as pc
 
@@ -302,6 +303,9 @@ class CurrentUniverseMaintenance:
     """The maintenance coordinator's proof for a rolling append with unchanged history."""
     rebase_agreement: tuple[float, float] = (0.0, 0.0)
     """The data rule's agreement (relative, absolute) for stored bars a split rescales."""
+    provider_series: bool = False
+    """Whether the workspace's features read the provider's adjusted series, so the returns that
+    series moved are what a refresh reports; else the returns the stored rows moved."""
     chunk_size: int = 25
     maximum_listing_attempts: int = 2
     full_history_escalation_listing_ids: frozenset[str] = frozenset()
@@ -1489,7 +1493,7 @@ class CurrentUniverseMaintenance:
                 raw_evidence_hash=receipt.raw_evidence_hash,
                 mapping_revision=receipt.mapping_revision,
                 adjusted_diagnostic_max_bps=receipt.max_adjusted_close_difference_bps,
-                adjusted_return_change_sessions=tuple(sorted(adjusted_return_change_sessions)),
+                provider_moved=adjusted_return_change_sessions if self.provider_series else None,
                 disclosed=audit_counts,
                 provider_policy_hash=hydration.provider_policy_hash,
                 provider_repaired_sessions=hydration.repaired_sessions,
@@ -1581,7 +1585,7 @@ class CurrentUniverseMaintenance:
         raw_evidence_hash: str,
         mapping_revision: str,
         adjusted_diagnostic_max_bps: float | None,
-        adjusted_return_change_sessions: tuple[date, ...],
+        provider_moved: set[date] | None,
         disclosed: Mapping[str, Any],
         provider_policy_hash: str | None,
         provider_repaired_sessions: tuple[date, ...],
@@ -1604,6 +1608,7 @@ class CurrentUniverseMaintenance:
         columns = ("session_date", "volume", *PRICES)
         previous = before_tail.select(columns).take(pc.drop_null(prior))
         shared = after_tail.select(columns).filter(pc.invert(missing))
+        closes_moved = pc.not_equal(previous["close"], shared["close"])
         different = pc.not_equal(previous["volume"], shared["volume"])
         for price in PRICES:
             different = pc.or_(different, pc.not_equal(previous[price], shared[price]))
@@ -1623,6 +1628,18 @@ class CurrentUniverseMaintenance:
             for key in set(before_action_map) | set(after_action_map)
             if before_action_map.get(key) != after_action_map.get(key)
         )
+        # The returns the stored rows moved: a new session's, a corrected close's own and the one
+        # after it, and a changed action's. The provider's adjusted series is the audit's alone,
+        # unless the workspace's features read it (`provider_series`).
+        held = after_sessions.to_numpy()
+        restated = set(corrected) & set(
+            pc.filter(shared["session_date"], closes_moved).to_numpy().tolist()
+        )
+        starts = [np.datetime64(day, "D") for day in sorted(restated)]
+        after_close = np.searchsorted(held, np.array(starts, "datetime64[D]"), side="right")
+        at_action = np.searchsorted(held, np.array(action_dates, "datetime64[D]"))
+        reached = np.union1d(after_close, at_action)
+        moved = set(held[reached[reached < len(held)]].tolist()) | restated | set(new_sessions)
         return {
             "listing_id": listing_id,
             "new_session_start": new_sessions[0].isoformat() if new_sessions else None,
@@ -1631,7 +1648,8 @@ class CurrentUniverseMaintenance:
             "raw_correction_sessions": [item.isoformat() for item in corrected],
             "action_correction_start": action_dates[0].isoformat() if action_dates else None,
             "adjusted_return_change_sessions": [
-                item.isoformat() for item in adjusted_return_change_sessions
+                item.isoformat()
+                for item in sorted(moved if provider_moved is None else provider_moved)
             ],
             # Stored adjusted closes the provider sent again within the data rule's precision, and a
             # back-adjustment's segments kept in the adjustment-factor form.

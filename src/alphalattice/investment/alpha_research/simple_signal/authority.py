@@ -31,6 +31,7 @@ from alphalattice.capabilities.portfolio_inputs.signed_score.contracts import (
     ScoreObservationAuthority,
 )
 from alphalattice.control.workspace_runtime.artifacts import ArtifactResolver
+from alphalattice.foundation.feature_engine.catalog.contracts import FeatureCatalog
 
 from . import materialization, standardize
 from .contracts import (
@@ -101,6 +102,7 @@ class WorkspaceSimpleSignalMaterializationAuthority:
         panel_artifacts_root: Path,
         panel_manifest_ref: str,
         panel_snapshot_identity: str,
+        catalog: FeatureCatalog,
     ) -> None:
         """Bind simple-signal materialization to an explicit panel artifact authority.
 
@@ -108,10 +110,12 @@ class WorkspaceSimpleSignalMaterializationAuthority:
             panel_artifacts_root: Caller-owned panel artifact root resolved for readback.
             panel_manifest_ref: Exact retained panel manifest reference.
             panel_snapshot_identity: Required declared panel snapshot identity.
+            catalog: The catalog the Panel was built under.
         """
         self._resolver = ArtifactResolver(panel_artifacts_root.resolve())
         self._panel_manifest_ref = panel_manifest_ref
         self._panel_snapshot_identity = panel_snapshot_identity
+        self._catalog = catalog.shipped_base()
 
     def materialize(
         self,
@@ -129,7 +133,7 @@ class WorkspaceSimpleSignalMaterializationAuthority:
             ordered_formation_sessions=ordered_formation_sessions,
             ordered_listing_ids=ordered_listing_ids,
         )
-        clock = resolve_feature_clock(feature_id)
+        clock = resolve_feature_clock(feature_id, self._catalog)
         binding = SimpleSignedScoreBinding.create(
             feature_id=feature_id,
             panel_manifest_ref=self._panel_manifest_ref,

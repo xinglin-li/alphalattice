@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import gc
 from collections.abc import Callable, Mapping, Sequence
-from contextlib import ExitStack
+from contextlib import ExitStack, closing
 from dataclasses import asdict, dataclass, field
 from datetime import UTC, date, datetime, timedelta
 from itertools import pairwise
@@ -91,7 +91,10 @@ from alphalattice.foundation.feature_engine.storage.repositories import (
     FeatureStateRepository,
     PanelStateRepository,
 )
-from alphalattice.foundation.market_data_ops.returns.semantic_revisions import set_change_explained
+from alphalattice.foundation.market_data_ops.returns.semantic_revisions import (
+    moved_returns,
+    set_change_explained,
+)
 from alphalattice.foundation.market_data_ops.runtime.remediation import (
     PolicyDecision,
     RemediationAction,
@@ -1054,12 +1057,23 @@ class WorkspaceMaintenanceCoordinator:
         spy_correction_start = None
         spy_return_change_sessions: tuple[date, ...] = ()
         spy_action_receipt = current_spy.get("action_audit_receipt_hash")
-        if spy_changed and spy_action_receipt:
-            adjusted_revision = self.market_data.provider_adjusted_revision(str(spy_action_receipt))
-            if adjusted_revision is not None:
-                spy_return_change_sessions = adjusted_revision.changed_return_sessions
-                if spy_return_change_sessions:
-                    spy_correction_start = min(spy_return_change_sessions)
+        # Counted from the Panel that last read the reference: a cycle that refreshed it and
+        # stopped before its Features leaves its corrections owed.
+        read_at = active_panel["activated_at"] if active_panel is not None else None
+        if self.feature_foundation.catalog.reads_provider_series:
+            if spy_changed and spy_action_receipt:
+                adjusted_revision = self.market_data.provider_adjusted_revision(
+                    str(spy_action_receipt)
+                )
+                if adjusted_revision is not None:
+                    spy_return_change_sessions = adjusted_revision.changed_return_sessions
+                    spy_correction_start = min(spy_return_change_sessions, default=None)
+        elif spy_changed and isinstance(read_at, datetime):
+            spy = str(current_spy["listing_id"])
+            spy_return_change_sessions = self._moved_returns(
+                {spy: read_at}, through=request.target_market_session
+            ).get(spy, ())
+            spy_correction_start = min(spy_return_change_sessions, default=None)
         change_set = MarketDataChangeSet(
             listing_changes=rebase_reach(self, cycle, maintenance_change_set, active_panel, now),
             spy_correction_start=spy_correction_start,
@@ -2194,6 +2208,7 @@ class WorkspaceMaintenanceCoordinator:
             adjusted_tolerance=tolerance,
             adjusted_append_scale=routine_adjusted_append_scale,
             rebase_agreement=agreement,
+            provider_series=self.feature_foundation.catalog.reads_provider_series,
             mutation_gate=self.mutation_gate,
             progress_sink=self.feature_foundation.progress_sink,
         )
@@ -2318,6 +2333,19 @@ class WorkspaceMaintenanceCoordinator:
         ).members
         return bool(set_change_explained(changed, through, lambda day: listing_id in held(day)))
 
+    def _moved_returns(
+        self, observed_after: Mapping[str, datetime], *, through: date
+    ) -> dict[str, tuple[date, ...]]:
+        """The dividend-adjusted returns the stored rows moved since each listing's observation."""
+        with closing(self.market_data._connect(read_only=True)) as connection:
+            moved: dict[str, tuple[date, ...]] = moved_returns(
+                connection,
+                observed_after,
+                provider=self.manifest.profile.provider,
+                through=through,
+            )
+        return moved
+
     def _unconsumed_feature_source_change_set(
         self,
         active_panel: dict[str, object],
@@ -2392,6 +2420,8 @@ class WorkspaceMaintenanceCoordinator:
         raw_by_listing: dict[str, set[date]] = {}
         adjusted_by_listing: dict[str, set[date]] = {}
         receipts_by_listing: dict[str, set[str]] = {}
+        audited: dict[str, set[str]] = {}
+        provider_series = self.feature_foundation.catalog.reads_provider_series
 
         def ensure(listing_id: str) -> None:
             new_by_listing.setdefault(listing_id, set())
@@ -2431,11 +2461,26 @@ class WorkspaceMaintenanceCoordinator:
                 )
             ):
                 raise ValueError("provider session-set change unexplained", revision.listing_id)
-            if not changed_sessions:
+            if provider_series:
+                if changed_sessions:
+                    ensure(revision.listing_id)
+                    adjusted_by_listing[revision.listing_id].update(changed_sessions)
+                    receipts_by_listing[revision.listing_id].add(revision.receipt_hash)
                 continue
-            ensure(revision.listing_id)
-            adjusted_by_listing[revision.listing_id].update(changed_sessions)
-            receipts_by_listing[revision.listing_id].add(revision.receipt_hash)
+            audited.setdefault(revision.listing_id, set()).add(revision.receipt_hash)
+        # What owes a recompute is what the stored rows moved, never the provider's own series.
+        moved_by_listing = (
+            {}
+            if provider_series
+            else self._moved_returns(
+                dict.fromkeys(sorted(prior_listing_ids | current_listing_ids), activated_at),
+                through=through,
+            )
+        )
+        for listing_id, moved in moved_by_listing.items():
+            ensure(listing_id)
+            adjusted_by_listing[listing_id].update(moved)
+            receipts_by_listing[listing_id].update(audited.get(listing_id, ()))
 
         listing_changes = []
         receipt_hashes: set[str] = set()

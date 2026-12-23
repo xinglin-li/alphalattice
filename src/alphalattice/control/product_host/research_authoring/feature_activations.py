@@ -19,6 +19,9 @@ from typing import Literal, Self
 from pydantic import BaseModel, ConfigDict, Field
 
 from alphalattice.capabilities.domain_contracts.persistence import replace_with_retry
+from alphalattice.capabilities.domain_contracts.project_layout import (
+    read_research_workspace_document,
+)
 from alphalattice.capabilities.quant.factor_contracts import FactorSpec
 from alphalattice.control.workspace_runtime.artifacts import ArtifactResolver
 from alphalattice.foundation.feature_engine.catalog.contracts import FeatureCatalog
@@ -105,15 +108,16 @@ def activated_feature_specs(workspace: Path) -> tuple[FactorSpec, ...]:
 
 
 def workspace_feature_catalog(workspace: Path | None) -> FeatureCatalog:
-    """The daily Feature catalog this workspace computes: the shipped one with its activations.
+    """The daily Feature catalog this workspace computes: the shipped one it was made with, and its
+    activations.
 
     Args:
-        workspace: The workspace; none reads the shipped catalog.
+        workspace: The workspace; none reads the installed catalog.
 
     Returns:
         The catalog; the shipped one itself while nothing is activated.
     """
-    shipped = FeatureCatalog.load()
+    shipped = _made_with(workspace)
     specs = () if workspace is None else activated_feature_specs(workspace)
     if not specs:
         return shipped
@@ -126,19 +130,39 @@ def workspace_feature_catalog(workspace: Path | None) -> FeatureCatalog:
     return FeatureCatalog.from_payload(payload)
 
 
+def _made_with(workspace: Path | None) -> FeatureCatalog:
+    """The shipped catalog a workspace extends: the earlier releases' where its manifest binds one
+    that reads the provider's series, else the installed one."""
+    if workspace is not None:
+        try:
+            bound = read_research_workspace_document(workspace).get("data_update")
+        except (FileNotFoundError, NotADirectoryError):
+            bound = None  # no workspace yet: a first use makes it under the installed catalog
+        if bound is not None:
+            recorded = str(bound["feature_catalog_hash"])
+            if (shipped := FeatureCatalog.shipped(recorded)) is not None:
+                return shipped
+            if (kept := _kept(workspace, recorded)) is not None:
+                return kept.shipped_base()
+    return FeatureCatalog.load()
+
+
 def feature_catalog_for(workspace: Path, catalog_hash: str) -> FeatureCatalog | None:
-    """The catalog a Panel recorded, by its hash: the shipped one, or one this workspace kept.
+    """The catalog a Panel recorded, by its hash: the shipped one, the one earlier releases
+    shipped, or one this workspace kept.
 
     Args:
         workspace: The workspace.
         catalog_hash: The catalog hash the Panel's lineage names.
 
     Returns:
-        The catalog, or None when neither the shipped catalog nor a kept one has the hash.
+        The catalog, or None when no shipped or kept catalog has the hash.
     """
-    shipped = FeatureCatalog.load()
-    if shipped.binding.catalog_hash == catalog_hash:
-        return shipped
+    return FeatureCatalog.shipped(catalog_hash) or _kept(workspace, catalog_hash)
+
+
+def _kept(workspace: Path, catalog_hash: str) -> FeatureCatalog | None:
+    """The catalog with this hash that the workspace kept for its activations, if any."""
     if not is_blake3(catalog_hash):
         return None
     path = workspace / CATALOG_REVISIONS / f"{blake3_filename(catalog_hash)}.json"

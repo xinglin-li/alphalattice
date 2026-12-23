@@ -1165,6 +1165,7 @@ def _build_panel_methodology_executor(
             panel_artifacts_root=roots.source.panel_artifact_root,
             panel_manifest_ref=authority.panel_manifest_ref,
             panel_snapshot_identity=authority.panel_snapshot_hash,
+            catalog=panel_feature_catalog(workspace, authority.panel_snapshot_hash),
         )
     inputs = panel_methodology_execution.PanelMethodologyExecutionInputs(
         plan=plan,

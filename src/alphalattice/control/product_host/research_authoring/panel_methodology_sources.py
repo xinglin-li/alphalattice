@@ -49,6 +49,7 @@ from alphalattice.capabilities.quant.sector_history import (
 )
 from alphalattice.control.product_host.research_authoring.feature_activations import (
     feature_catalog_for,
+    workspace_feature_catalog,
 )
 from alphalattice.control.workspace_runtime.artifacts import ArtifactResolver
 from alphalattice.foundation.causal_outcomes.execution.methods import (
@@ -100,7 +101,10 @@ from alphalattice.foundation.feature_engine.producers.factors.session_liquidity 
 from alphalattice.foundation.feature_engine.producers.factors.specifications import (
     admit_factor_development_capabilities,
 )
-from alphalattice.foundation.feature_engine.storage.repositories import FeatureStateRepository
+from alphalattice.foundation.feature_engine.storage.repositories import (
+    FeatureStateRepository,
+    reference_adjusted_closes,
+)
 from alphalattice.foundation.market_data_ops.publication.session_marks import (
     SessionMarkArtifactStore,
     SessionMarkError,
@@ -765,21 +769,26 @@ def _corrected_sector_map(
 
 
 def _formation_available_market_interaction_states(
-    *, workspace: Path, sessions: tuple[date, ...]
+    *, workspace: Path, manifest_revision: str, sessions: tuple[date, ...]
 ) -> tuple[FloatArray, str]:
     import pandas as pd  # lazy: pandas loads where it is used, not at the Host's start
 
-    feature_store = FeatureStateRepository(workspace)
+    market = MarketDataRepository(workspace)
+    feature_store = FeatureStateRepository(
+        workspace, market_data=market, installed_catalog=workspace_feature_catalog(workspace)
+    )
     reference = feature_store.market_reference("SPY")
     if reference is None:
         raise AuthoringError("alpha_research.market_reference_unresolved")
     listing_id = str(reference["listing_id"])
-    points = MarketDataRepository(workspace).provider_adjusted_closes(
+    manifest = market.load_universe_manifest_revision(manifest_revision)
+    by_session = reference_adjusted_closes(
+        feature_store,
         listing_id,
+        daily_price_basis=manifest.profile.daily_price_basis,
         start=sessions[0],
         through=sessions[-1],
     )
-    by_session = {value.session_date: float(value.adjusted_close) for value in points}
     if set(sessions) - set(by_session):
         raise AuthoringError("alpha_research.market_reference_session_axis_incomplete")
     source = pd.DataFrame(
@@ -1925,6 +1934,7 @@ def resolve_corrected_feature_t_panel_source(
     )
     market_interactions, market_interaction_hash = _formation_available_market_interaction_states(
         workspace=roots.panel_artifact_root.resolve().parent,
+        manifest_revision=recipe.manifest_revision,
         sessions=authority.sessions,
     )
     observation_dollar_volume, observation_dollar_volume_hash = (

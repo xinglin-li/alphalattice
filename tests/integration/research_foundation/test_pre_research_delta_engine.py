@@ -1061,7 +1061,10 @@ def test_unconsumed_feature_source_change_set_rejects_unknown_session_change(
         ProviderAdjustedSeriesRevision,
     )
     from tests.workspace_maintenance.acquisition_manifest import NOW as AT
-    from tests.workspace_maintenance.acquisition_manifest import acquisition_manifest
+    from tests.workspace_maintenance.acquisition_manifest import (
+        acquisition_manifest,
+        stored_actions,
+    )
 
     manifest, end, held = acquisition_manifest(), date(2026, 8, 3), date(2026, 7, 15)
     # A late dividend revises a held session; a tail or a never-member lookback day explains it.
@@ -1101,6 +1104,12 @@ def test_unconsumed_feature_source_change_set_rejects_unknown_session_change(
             members=lambda day: ("listing-aapl" if member and day == held else "listing-msft",)
         ),
         current_sector_state=lambda _manifest: None,
+        _connect=lambda *, read_only: stored_actions(
+            "listing-aapl",
+            manifest.profile.provider,
+            held=(*sessions, end),
+            learned=dict.fromkeys(sessions, AT),
+        ),
     )
     coordinator = object.__new__(WorkspaceMaintenanceCoordinator)
     coordinator.market_data = coordinator.feature_state = store

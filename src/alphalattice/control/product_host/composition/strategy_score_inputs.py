@@ -78,6 +78,7 @@ from alphalattice.foundation.feature_engine.storage.listing_proofs import (
 from alphalattice.foundation.feature_engine.storage.repositories import (
     FeatureStateRepository,
     PanelStateRepository,
+    reference_adjusted_closes,
 )
 from alphalattice.foundation.market_data_ops.sources.contracts import (
     CorporateActionEvent,
@@ -1819,14 +1820,13 @@ def _read_workspace_component_inputs(
         reference = feature.market_reference("SPY")
         if reference is None:
             raise ValueError("strategy_score.training_market_reference_absent")
-        points_by_session = {
-            p.session_date: float(p.adjusted_close)
-            for p in market.provider_adjusted_closes(
-                str(reference["listing_id"]),
-                start=sessions[0],
-                through=formation,
-            )
-        }
+        points_by_session = reference_adjusted_closes(
+            feature,
+            str(reference["listing_id"]),
+            daily_price_basis=world.manifest.profile.daily_price_basis,
+            start=sessions[0],
+            through=formation,
+        )
         if set(sessions) - points_by_session.keys():
             raise ValueError("strategy_score.training_market_reference_incomplete")
         interactions = interaction_market_state_children(

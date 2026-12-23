@@ -643,11 +643,12 @@ def test_a_brief_fits_decisions_then_lessons_then_similar_experiences_to_its_bud
 ALTERNATING = [0.01 if t % 2 == 0 else -0.01 for t in range(1, 260)]
 
 
-def _world(root, returns, sessions=260):
+def _world(root, returns, sessions=260, *, older=False):
     """A world of four listings of universe sp500, each `returns[i](t)` a day from 2024-01-01 at
     a price of 100; the fourth left the universe in June and rose half a day, so it shows only if
-    membership at the cutoff is ignored. Returns the log's moments just before and after it was
-    admitted, and the registered universe id."""
+    membership at the cutoff is ignored. The returns stand in the stored closes and dividends, or
+    for an `older` workspace in the provider's adjusted closes, and the other series is noise.
+    Returns the log's moments just before and after it was admitted, and the universe id."""
     with HostLog.open(root) as log:
         for family, name in (("provider", "yf"), ("universe", "sp500")):
             key = {"family": family, "name": name, "version": 1}
@@ -660,22 +661,32 @@ def _world(root, returns, sessions=260):
         try:
             listings = [str(uuid.UUID(int=i + 1)) for i in range(4)]
             daily = [*returns, lambda t: 0.5]
-            bars, prices = [], dict.fromkeys(listings, 100.0)
+            bars, paid, prices = [], [], dict.fromkeys(listings, 100.0)
             for t in range(sessions):
                 day = (date(2024, 1, 1) + timedelta(days=t)).isoformat()
                 for listing, rule in zip(listings, daily, strict=True):
+                    dividend = 1.0 if t == 40 and not older else 0.0
                     if t:
-                        prices[listing] *= 1 + rule(t)
+                        prices[listing] = (prices[listing] - dividend) * (1 + rule(t))
+                    if dividend:
+                        paid.append(
+                            {"listing_id": listing, "effective_date": day, "kind": "dividend"}
+                            | {"action_id": day, "amount": dividend, "provisional": False}
+                            | {"provenance": "fixture", "source_observed_at": "2024-11-01"}
+                        )
+                    closes = (prices[listing], 50.0 + t % 7)
+                    close, adjusted = reversed(closes) if older else closes
                     bars.append(
-                        {"listing_id": listing, "session_date": day, "close": prices[listing]}
-                        | {"adjusted_close": prices[listing], "source_observed_at": "2024-11-01"}
+                        {"listing_id": listing, "session_date": day, "close": close}
+                        | {"adjusted_close": adjusted, "source_observed_at": "2024-11-01"}
                     )
             members = [
                 {"universe_id": universe, "listing_id": listing, "valid_from": "2023-01-01"}
                 | {"valid_to": "2024-06-01" if listing == listings[3] else None}
                 for listing in listings
             ]
-            for table, rows in (("raw_bar", bars), ("universe_member", members)):
+            tables = (("raw_bar", bars), ("corporate_action", paid), ("universe_member", members))
+            for table, rows in filter(lambda each: each[1], tables):
                 with stage(root, table, provider, pa.table(as_columns(rows))) as staged:
                     port.commit(staged)
         finally:
@@ -685,9 +696,14 @@ def _world(root, returns, sessions=260):
 
 @pytest.mark.proves("data_layer.market_condition_is_measured_at_its_cutoff")
 @pytest.mark.parametrize(
-    ("returns", "sessions", "known", "vol", "trend", "dispersion"),
+    ("returns", "sessions", "known", "vol", "trend", "dispersion", "older"),
     [
-        pytest.param([lambda t: 0.001] * 3, 260, True, 0.0, 1.001**252 - 1, 0.0, id="steady"),
+        pytest.param(
+            [lambda t: 0.001] * 3, 260, True, 0.0, 1.001**252 - 1, 0.0, False, id="steady"
+        ),
+        pytest.param(
+            [lambda t: 0.001] * 3, 260, True, 0.0, 1.001**252 - 1, 0.0, True, id="older-workspace"
+        ),
         pytest.param(
             [lambda t: ALTERNATING[t - 1]] * 3,
             260,
@@ -695,6 +711,7 @@ def _world(root, returns, sessions=260):
             statistics.stdev(ALTERNATING[-63:]) * math.sqrt(252),
             math.prod(1 + r for r in ALTERNATING[-252:]) - 1,
             0.0,
+            False,
             id="alternating",
         ),
         pytest.param(
@@ -704,26 +721,31 @@ def _world(root, returns, sessions=260):
             0.0,
             0.0,
             0.01,
+            False,
             id="members-cancel-out",
         ),
-        pytest.param([lambda t: 0.001] * 3, 30, True, None, None, 0.0, id="too-few-sessions"),
-        pytest.param([lambda t: 0.001] * 3, 260, False, None, None, None, id="known-after-cutoff"),
+        pytest.param([lambda t: 0.001] * 3, 30, True, None, None, 0.0, False, id="too-few"),
+        pytest.param(
+            [lambda t: 0.001] * 3, 260, False, None, None, None, False, id="known-after-cutoff"
+        ),
     ],
 )
 def test_a_markets_condition_is_measured_from_what_world_knew_at_the_cutoff(
-    tmp_path, monkeypatch, returns, sessions, known, vol, trend, dispersion
+    tmp_path, monkeypatch, returns, sessions, known, vol, trend, dispersion, older
 ):
     """A market's condition at a cutoff is its members' equal-weighted volatility over 63
-    sessions, return over 252 and cross-sectional dispersion over 21, by adjusted close, from
+    sessions, return over 252 and cross-sectional dispersion over 21, dividends included, from
     members and bars known then, and a Host records it on a new selection of that cutoff."""
     root = tmp_path / "data"
     create_data_root(root)
-    before, after, universe = _world(root, returns, sessions)
+    before, after, universe = _world(root, returns, sessions, older=older)
     session = reading_session(root)
     assert session is not None, "the reading views need DuckDB's sqlite extension"
     with closing(session):
         cutoff = after if known else before
-        found = reading.market_condition(session, universe=universe, cutoff_us=cutoff)
+        found = reading.market_condition(
+            session, universe=universe, cutoff_us=cutoff, metric_version=1 if older else 2
+        )
     expected = {"market_vol_63d": vol, "market_return_252d": trend}
     expected["market_dispersion_21d"] = dispersion
     assert found == {
@@ -732,7 +754,7 @@ def test_a_markets_condition_is_measured_from_what_world_knew_at_the_cutoff(
     }
     history.close_history()  # the process's own root, if a test before this one took it
     monkeypatch.setenv(history.DATA_ROOT_ENV, str(root))
-    history.open_history("w1", "one", tmp_path / "workspace", root)
+    history.open_history("w1", "one", tmp_path / "workspace", root, provider_series=lambda: older)
     try:
         made = history.selection({"cutoff_us": cutoff, "universe": "sp500"}, actor=AGENT["actor"])
         history.flush()
@@ -747,27 +769,43 @@ def test_a_markets_condition_is_measured_from_what_world_knew_at_the_cutoff(
                 (made,),
             ).fetchall()
         )
+        versions = con.execute(
+            "SELECT DISTINCT m.metric_version, d.version, d.relation FROM artifact a"
+            " JOIN measure m USING (artifact_id) JOIN definition_version d"
+            " ON d.definition_id = m.metric_id AND d.version = m.metric_version"
+            " WHERE a.selection_id = ?",
+            (made,),
+        ).fetchall()
     assert recorded == found
+    assert versions == [(1, 1, None) if older else (2, 2, "not_comparable")]
 
 
 @pytest.mark.proves("data_layer.a_class_read_splits_its_effect_by_market_condition")
 @pytest.mark.parametrize(
-    ("cut", "bands"),
+    ("cut", "newest", "bands"),
     [
-        pytest.param(False, [("low", 3, 2.6 / 3), ("high", 2, 2.5)], id="now"),
-        pytest.param(True, [("low", 3, 2.6 / 3), ("high", 1, 2.0)], id="before-s3-condition"),
+        pytest.param(False, 1, [(1, "low", 3, 2.6 / 3), (1, "high", 2, 2.5)], id="now"),
+        pytest.param(True, 1, [(1, "low", 3, 2.6 / 3), (1, "high", 1, 2.0)], id="before-s3"),
+        pytest.param(
+            False,
+            2,
+            [(1, "low", 3, 2.6 / 3), (1, "high", 1, 2.0), (2, "low", 1, 3.0)],
+            id="s3-under-version-2",
+        ),
     ],
 )
-def test_a_class_read_splits_each_effect_by_its_members_market_condition(tmp_path, cut, bands):
-    """A class read bands its members by each condition metric of their selection, known at its
-    cut, at the members' terciles, and gives each band's spread of each headline effect; a
-    member whose condition was not known then is in no band."""
+def test_a_class_read_splits_each_effect_by_its_members_market_condition(
+    tmp_path, cut, newest, bands
+):
+    """A class read bands each headline effect by the terciles of its members' condition as known at
+    its cut, each version of a condition metric among its own kind."""
     root = tmp_path / "data"
     create_data_root(root)
     with HostLog.open(root) as log:
         _research(log)
         for metric, (spec, words) in reading.CONDITION_METRICS.items():
             _define(log, "metric", metric, text=words, spec=spec)
+            _define(log, "metric", metric, 2, text=words, spec=spec, relation="not_comparable")
         kind = {"storage": "none", "table": None, "keep": "forever"}
         kind["measures"] = sorted(reading.CONDITION_METRICS)
         _define(log, "artifact_type", reading.CONDITION_TYPE, text="Condition.", spec=kind)
@@ -779,7 +817,8 @@ def test_a_class_read_splits_each_effect_by_its_members_market_condition(tmp_pat
         seqs = {}
         for selection, vol in (("s1", 0.1), ("s2", 0.2), ("s3", 0.3)):
             values = dict.fromkeys(reading.CONDITION_METRICS) | {"market_vol_63d": vol}
-            produced, result = reading.condition_events(selection, "u", 1, values, 1)
+            version = newest if selection == "s3" else 1
+            produced, result = reading.condition_events(selection, "u", 1, values, 1, version)
             artifact = ("artifact", uuid7())
             seqs[selection] = log.record("artifact.produced", artifact, produced, **AGENT)
             log.record("result.recorded", artifact, result, **AGENT)
@@ -792,7 +831,7 @@ def test_a_class_read_splits_each_effect_by_its_members_market_condition(tmp_pat
             session, trial="t1", width="method", cutoff_us=at[0] - 1 if cut else None
         )
     sharpe = [
-        (row["band"], row["n"], pytest.approx(row["mean"]))
+        (row["condition_version"], row["band"], row["n"], pytest.approx(row["mean"]))
         for row in read["by_condition"]
         if row["condition"] == "market_vol_63d" and row["metric"] == "sharpe"
     ]

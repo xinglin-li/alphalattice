@@ -74,6 +74,7 @@ from alphalattice.foundation.market_data_ops.publication.projection import (
     FeatureAdmissionBlocked,
     ProjectedBar,
     adjusted_ratio_from_columns,
+    dividend_adjusted_closes,
     project_as_traded_series,
     project_research_series,
 )
@@ -409,9 +410,10 @@ class FeatureSourceInputs:
     """Its raw bars over the block's sessions, as ``MarketDataRepository.raw_bar_tables`` reads."""
     actions: tuple[CorporateActionEvent, ...]
     """Every recorded corporate action of the listing."""
-    adjusted_close: pa.Table
+    adjusted_close: pa.Table | None
     """The provider's adjusted closes over the bars' sessions (``session_date``,
-    ``adjusted_close``), in session order."""
+    ``adjusted_close``), in session order, where the catalog reads them; None where the adjusted
+    closes are computed from the bars and actions."""
     daily_price_basis: DailyPriceBasis
     allow_missing_adjusted: bool
     as_traded: bool
@@ -437,7 +439,9 @@ def projected_feature_frames(
         inputs = held.pop(listing_id, None) or feature.feature_source_inputs(
             manifest, listing_id=listing_id, through=through, start=start
         )
-        projected, _adjusted = _projected_feature_values(inputs)
+        projected = _projected_bars(inputs)
+        if inputs.adjusted_close is not None:
+            _provider_closes(inputs, inputs.adjusted_close)  # a session it misses is refused here
         returns = pa.table(
             {
                 "session_date": pa.array([item.session_date for item in projected], pa.date32()),
@@ -446,7 +450,7 @@ def projected_feature_frames(
             }
         )
         raw_hash, action_hash = inputs.raw_hash, inputs.action_hash
-        del projected, _adjusted, inputs
+        del projected, inputs
         yield listing_id, returns, raw_hash, action_hash
 
 
@@ -457,15 +461,28 @@ def projected_feature_rows(inputs: FeatureSourceInputs) -> list[dict[str, object
         inputs: What ``FeatureStateRepository.feature_source_inputs`` read.
 
     Returns:
-        One row per bar: the projected bar, the provider's adjusted close (NaN where an
-        availability-aware read carries a missing one) and, for an as-traded read, the
-        session's as-traded prices and re-basing indices.
+        One row per bar: the projected bar, its adjusted close under the name every recorded
+        formula reads it by and, for an as-traded read, the session's as-traded prices and
+        re-basing indices. A provider's series carries NaN where an availability-aware read
+        misses a close.
 
     Raises:
         ValueError: The provider's adjusted series does not cover the bars' sessions.
     """
+    import numpy as np  # lazy: a listing's closes become columns only during projection
+
     bars = inputs.bars
-    projected, adjusted_close = _projected_feature_values(inputs)
+    projected = _projected_bars(inputs)
+    adjusted_close = (
+        dividend_adjusted_closes(
+            np.array([item.session_date for item in projected], "datetime64[D]"),
+            np.fromiter((item.close_raw for item in projected), np.float64, len(projected)),
+            _scoped_actions(inputs),
+            daily_price_basis=inputs.daily_price_basis,
+        )
+        if inputs.adjusted_close is None
+        else _provider_closes(inputs, inputs.adjusted_close)
+    )
     traded = (
         {
             item.session_date: item
@@ -492,40 +509,107 @@ def projected_feature_rows(inputs: FeatureSourceInputs) -> list[dict[str, object
     return payload
 
 
-def _projected_feature_values(
-    inputs: FeatureSourceInputs,
-) -> tuple[tuple[ProjectedBar, ...], np.ndarray]:
-    """Project the trading series and prove the provider's adjusted-close coverage."""
-    import numpy as np  # lazy: align the provider's date axis only during projection
-
-    bars = inputs.bars
-    sessions = bars.column("session_date")
+def _scoped_actions(inputs: FeatureSourceInputs) -> tuple[CorporateActionEvent, ...]:
+    """The listing's actions inside the bars' sessions."""
+    sessions = inputs.bars.column("session_date")
     first, last = sessions[0].as_py(), sessions[-1].as_py()
-    scoped_actions = tuple(item for item in inputs.actions if first <= item.effective_date <= last)
-    projected = project_research_series(
-        bars,
+    return tuple(item for item in inputs.actions if first <= item.effective_date <= last)
+
+
+def _projected_bars(inputs: FeatureSourceInputs) -> tuple[ProjectedBar, ...]:
+    """Project the trading series from its stored bars and actions."""
+    scoped_actions = _scoped_actions(inputs)
+    return project_research_series(
+        inputs.bars,
         scoped_actions,
         daily_price_basis=inputs.daily_price_basis,
         action_digest=inputs.action_hash if len(scoped_actions) == len(inputs.actions) else None,
     )
+
+
+def _closes_by_listing(adjusted: pa.Table, listings: Iterable[str]) -> dict[str, pa.Table]:
+    """Each listing's rows of the provider's closes, read in listing order; none is an empty one."""
+    import pyarrow.compute as pc  # lazy: the listing axis stays in Arrow
+
+    bounds: dict[str, tuple[int, int]] = {}
+    offset = 0
+    for chunk in pc.run_end_encode(adjusted.column("listing_id")).chunks:
+        start = offset
+        for listing, end in zip(chunk.values.to_pylist(), chunk.run_ends.to_pylist(), strict=True):
+            stop = offset + end
+            bounds[listing] = (bounds[listing][0] if listing in bounds else start, stop)
+            start = stop
+        offset += len(chunk)
+    values = adjusted.select(["session_date", "adjusted_close"])
+    return {
+        listing: values.slice(first, last - first)
+        for listing in listings
+        for first, last in (bounds.get(listing, (0, 0)),)
+    }
+
+
+def _provider_closes(inputs: FeatureSourceInputs, adjusted: pa.Table) -> np.ndarray:
+    """The provider's adjusted closes on the bars' sessions, once their coverage is proved."""
+    import numpy as np  # lazy: align the provider's date axis only during projection
+
     raw_sessions = np.sort(inputs.bars["session_date"].to_numpy())
-    adjusted_sessions = inputs.adjusted_close["session_date"].to_numpy()
-    adjusted_values = inputs.adjusted_close["adjusted_close"]
+    adjusted_sessions = adjusted["session_date"].to_numpy()
+    adjusted_values = adjusted["adjusted_close"]
     if adjusted_values.null_count:
         raise ValueError("provider adjusted series contains a null close")
     adjusted_close = adjusted_values.to_numpy()
     if np.array_equal(raw_sessions, adjusted_sessions):
-        return projected, adjusted_close
+        return adjusted_close
     positions = np.searchsorted(raw_sessions, adjusted_sessions)
     if (positions == len(raw_sessions)).any() or not np.array_equal(
         raw_sessions[positions], adjusted_sessions
     ):
         raise ValueError("provider adjusted series does not cover the feature input sessions")
-    aligned = np.full(len(projected), np.nan)
+    aligned = np.full(len(raw_sessions), np.nan)
     aligned[positions] = adjusted_close
     if not inputs.allow_missing_adjusted and len(np.unique(positions)) != len(raw_sessions):
         raise ValueError("provider adjusted series does not cover the feature input sessions")
-    return projected, aligned
+    return aligned
+
+
+def reference_adjusted_closes(
+    feature: FeatureStateRepository,
+    listing_id: str,
+    *,
+    daily_price_basis: DailyPriceBasis,
+    start: date,
+    through: date,
+) -> dict[date, float]:
+    """The market reference's adjusted close of each session, as every feature reads it.
+
+    Args:
+        feature: The workspace's feature store, whose catalog says which series that is.
+        listing_id: The reference's listing.
+        daily_price_basis: Its market profile's price basis.
+        start: The first session asked for.
+        through: The last session asked for.
+
+    Returns:
+        One close a session the reference holds.
+    """
+    market = feature._market_data
+    if feature._resolve_installed_catalog().reads_provider_series:
+        return {
+            point.session_date: float(point.adjusted_close)
+            for point in market.provider_adjusted_closes(listing_id, start=start, through=through)
+        }
+    bars = market.raw_bar_tables({listing_id: start}, through=through)[listing_id]
+    if not bars.num_rows:
+        return {}
+    sessions = bars.column("session_date").to_numpy().astype("datetime64[D]")
+    first, last = sessions[0].item(), sessions[-1].item()
+    closes = dividend_adjusted_closes(
+        sessions,
+        bars.column("close").to_numpy(),
+        [item for item in market.actions(listing_id) if first <= item.effective_date <= last],
+        daily_price_basis=daily_price_basis,
+    )
+    return dict(zip(sessions.tolist(), closes.tolist(), strict=True))
 
 
 _FEATURE_READ_BATCH_ROWS = 65_536
@@ -921,9 +1005,12 @@ class FeatureStateRepository(WorkspaceRepository):
         """Return one provider-first feature input block and its lineage.
 
         Legacy action-derived projection columns remain available to old
-        snapshots.  The active desktop catalog consumes the separately stored
-        provider adjusted close and never treats the local projection as its
-        total-return authority. Availability-aware callers may carry missing
+        snapshots.  The installed catalog reads the dividend-adjusted close
+        computed from these same bars and actions (``dividend_adjusted_closes``),
+        never the provider's own series, whose rounding moves between fetches.
+        An earlier release's catalog reads that separately stored series and
+        never treats the local projection as its total-return authority; there,
+        availability-aware callers may carry missing
         adjusted observations as NaN; unmatched extra adjusted dates still
         refuse. The default stays strict and no raw values are substituted.
         ``as_traded`` adds each session's prices and share volume as they traded
@@ -975,17 +1062,21 @@ class FeatureStateRepository(WorkspaceRepository):
             first_session = cast(date, bars.column("session_date")[0].as_py())
             # What ``actions`` reads, with the provider it selects for the listing's inputs.
             provider, actions = market._provider_actions(reading, (listing_id,), tables)[listing_id]
-            adjusted_close = cast(
-                pa.Table,
-                reading.sql(
-                    f"""
-                    SELECT session_date, adjusted_close
-                    FROM {tables["adjusted"]}
-                    WHERE listing_id = ? AND provider = ? AND session_date BETWEEN ? AND ?
-                    ORDER BY session_date
-                    """,
-                    params=[listing_id, provider, first_session, through],
-                ).to_arrow_table(),
+            adjusted_close = (
+                cast(
+                    pa.Table,
+                    reading.sql(
+                        f"""
+                        SELECT session_date, adjusted_close
+                        FROM {tables["adjusted"]}
+                        WHERE listing_id = ? AND provider = ? AND session_date BETWEEN ? AND ?
+                        ORDER BY session_date
+                        """,
+                        params=[listing_id, provider, first_session, through],
+                    ).to_arrow_table(),
+                )
+                if self._resolve_installed_catalog().reads_provider_series
+                else None
             )
         connection = _connection or market._connect(read_only=True)
         try:
@@ -1026,7 +1117,6 @@ class FeatureStateRepository(WorkspaceRepository):
         its start, or no provider mapping, is left out: its own read refuses it by name.
         """
         import pyarrow as pa  # lazy: this query reads and selects Arrow source rows
-        import pyarrow.compute as pc  # lazy: the listing axis stays in Arrow
 
         market = self._market_data
         for listing_id, (manifest, _start) in starts.items():
@@ -1058,29 +1148,33 @@ class FeatureStateRepository(WorkspaceRepository):
                     reading, held, named
                 ).items()
             }
-            adjusted = cast(
-                pa.Table,
-                reading.sql(
-                    f"""
-                    SELECT adjusted.listing_id, adjusted.session_date, adjusted.adjusted_close
-                    FROM {named["adjusted"]} AS adjusted
-                    JOIN (
-                        SELECT unnest(?::VARCHAR[]) AS listing_id,
-                               unnest(?::VARCHAR[]) AS provider,
-                               unnest(?::DATE[]) AS first_session
-                    ) AS scope USING (listing_id, provider)
-                    WHERE adjusted.session_date BETWEEN ? AND ?
-                      AND adjusted.session_date >= scope.first_session
-                    ORDER BY adjusted.listing_id, adjusted.session_date
-                    """,
-                    params=[
-                        held,
-                        [providers[listing] for listing in held],
-                        [firsts[listing] for listing in held],
-                        min(firsts.values()),
-                        through,
-                    ],
-                ).to_arrow_table(),
+            adjusted = (
+                cast(
+                    pa.Table,
+                    reading.sql(
+                        f"""
+                        SELECT adjusted.listing_id, adjusted.session_date, adjusted.adjusted_close
+                        FROM {named["adjusted"]} AS adjusted
+                        JOIN (
+                            SELECT unnest(?::VARCHAR[]) AS listing_id,
+                                   unnest(?::VARCHAR[]) AS provider,
+                                   unnest(?::DATE[]) AS first_session
+                        ) AS scope USING (listing_id, provider)
+                        WHERE adjusted.session_date BETWEEN ? AND ?
+                          AND adjusted.session_date >= scope.first_session
+                        ORDER BY adjusted.listing_id, adjusted.session_date
+                        """,
+                        params=[
+                            held,
+                            [providers[listing] for listing in held],
+                            [firsts[listing] for listing in held],
+                            min(firsts.values()),
+                            through,
+                        ],
+                    ).to_arrow_table(),
+                )
+                if self._resolve_installed_catalog().reads_provider_series
+                else None
             )
         connection = _connection or market._connect(read_only=True)
         try:
@@ -1094,27 +1188,15 @@ class FeatureStateRepository(WorkspaceRepository):
         finally:
             if _connection is None:
                 connection.close()
-        bounds: dict[str, tuple[int, int]] = {}
-        offset = 0
-        for chunk in pc.run_end_encode(adjusted.column("listing_id")).chunks:
-            start = offset
-            for listing, end in zip(
-                chunk.values.to_pylist(), chunk.run_ends.to_pylist(), strict=True
-            ):
-                stop = offset + end
-                bounds[listing] = (bounds[listing][0] if listing in bounds else start, stop)
-                start = stop
-            offset += len(chunk)
-        adjusted_values = adjusted.select(["session_date", "adjusted_close"])
+        closes = {} if adjusted is None else _closes_by_listing(adjusted, held)
         out: dict[str, FeatureSourceInputs] = {}
         for listing in held:
-            first, last = bounds.get(listing, (0, 0))
             manifest = starts[listing][0]
             out[listing] = FeatureSourceInputs(
                 listing_id=listing,
                 bars=tables[listing],
                 actions=actions[listing],
-                adjusted_close=adjusted_values.slice(first, last - first),
+                adjusted_close=closes.get(listing),
                 daily_price_basis=manifest.profile.daily_price_basis,
                 allow_missing_adjusted=allow_missing_adjusted,
                 as_traded=as_traded,

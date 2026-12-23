@@ -3174,6 +3174,20 @@
       "seconds": 8,
       "lower_layer": "The installed observation clocks, calendar alignment and the real vectorized materializer meet at this boundary."
     },
+    "feature_engine.an_earlier_releases_catalog_resolves": {
+      "description": "A workspace an earlier release prepared names that release's Feature catalog, which resolves to its own factors and adjusted-close method, so its Panel still reads.",
+      "owner": "alphalattice.foundation.feature_engine",
+      "layer": "integration",
+      "seconds": 2,
+      "lower_layer": "It resolves a workspace's own kept catalogs beside the shipped ones."
+    },
+    "feature_engine.an_older_workspace_keeps_its_method": {
+      "description": "If a workspace an earlier release made moved to another price method, its first update would rebuild its whole Panel, its backup would copy it again and its approved schedule would ask again.",
+      "owner": "alphalattice.foundation.feature_engine",
+      "layer": "integration",
+      "seconds": 2,
+      "lower_layer": "It reads the catalog through a workspace's own manifest and its kept catalogs."
+    },
     "feature_engine.buffer_row_identities_preserve_the_canonical_wire": {
       "description": "A Feature row hashed from its Arrow buffers keeps its recorded identity, including non-finite values, signed zero, exponent boundaries and escaped names or cutoffs.",
       "owner": "alphalattice.foundation.feature_engine",
@@ -3284,6 +3298,13 @@
       "owner": "alphalattice.foundation.feature_engine",
       "layer": "unit",
       "seconds": 1
+    },
+    "feature_engine.no_computation_reads_the_providers_adjusted_close": {
+      "description": "The provider's adjusted closes differ in their last digit at every fetch, so a computation that read them would give two workspaces of one date different features, models and holdings; only named functions may refer to them.",
+      "owner": "alphalattice.foundation.feature_engine",
+      "layer": "integration",
+      "seconds": 3,
+      "lower_layer": "The guard reads the actual owner sources in the checkout."
     },
     "feature_engine.panel_chunks_stay_bound_to_their_writer": {
       "description": "If a panel chunk's bytes or hash drifted from the binding that wrote it, a reader would accept data under an identity it never had.",
@@ -4134,6 +4155,12 @@
     },
     "market_data_ops.a_standard_names_its_history_floor": {
       "description": "If onboarding floored history at a fixed ten years, or a manifest named the original standard whatever floor was applied, a shorter standard would be refused or admitted under a false identity.",
+      "owner": "alphalattice.foundation.market_data_ops",
+      "layer": "unit",
+      "seconds": 1
+    },
+    "market_data_ops.adjusted_closes_follow_the_stored_rows": {
+      "description": "A listing's dividend-adjusted closes follow its stored closes and dividends alone, so the same stored rows give the same features in every workspace, and a new session without a dividend moves none before it.",
       "owner": "alphalattice.foundation.market_data_ops",
       "layer": "unit",
       "seconds": 1

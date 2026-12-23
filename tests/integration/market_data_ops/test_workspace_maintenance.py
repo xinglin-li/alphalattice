@@ -82,6 +82,7 @@ from alphalattice.foundation.feature_engine.inputs.gateway import (
 from alphalattice.foundation.feature_engine.publication.current_storage import (
     canonical_cutoff_set,
 )
+from alphalattice.foundation.feature_engine.storage import repositories
 from alphalattice.foundation.feature_engine.storage.repositories import (
     FeatureStateRepository,
     PanelStateRepository,
@@ -136,7 +137,11 @@ from alphalattice.kernel.execution import (
 )
 from tests._support.identity_fixtures import fixture_digest
 from tests._support.stepped_clocks import stepped_walls, writer_wall
-from tests.workspace_maintenance.acquisition_manifest import NOW, acquisition_manifest
+from tests.workspace_maintenance.acquisition_manifest import (
+    NOW,
+    acquisition_manifest,
+    stored_actions,
+)
 from tests.workspace_maintenance.audit_workspace import (
     audit_one,
     full_action_audit_anchor,
@@ -941,7 +946,10 @@ def test_deferred_market_change_prefix_is_merged_without_losing_sessions() -> No
     assert merged.receipt_hashes == ("1" * 64, "2" * 64)
 
 
-def test_unconsumed_feature_source_change_set_survives_cycle_and_manifest_change() -> None:
+@pytest.mark.parametrize("older", [False, True])
+def test_unconsumed_feature_source_change_set_survives_cycle_and_manifest_change(
+    older: bool,
+) -> None:
     prior_manifest = acquisition_manifest()
     active_manifest = build_quality_filtered_research_manifest(
         prior_manifest,
@@ -1033,6 +1041,16 @@ def test_unconsumed_feature_source_change_set_survives_cycle_and_manifest_change
             assert _args[0] == prior_manifest
             return frozenset({"listing-aapl"})
 
+        def _connect(self, *, read_only):
+            assert read_only and not older  # an earlier release's catalog follows the provider
+            # A dividend learned late, and one the active Panel already read.
+            return stored_actions(
+                "listing-aapl",
+                prior_manifest.profile.provider,
+                held=(raw_correction, adjusted_correction, append_session),
+                learned={adjusted_correction: NOW, raw_correction: NOW - timedelta(hours=2)},
+            )
+
         def current_sector_state(self, _manifest):
             return SimpleNamespace(sector_revision="new-sector")
 
@@ -1041,7 +1059,8 @@ def test_unconsumed_feature_source_change_set_survives_cycle_and_manifest_change
     coordinator.feature_state = coordinator.market_data
     coordinator.manifest = active_manifest
     coordinator.feature_foundation = SimpleNamespace(
-        catalog=FeatureCatalog.load(), panel=SimpleNamespace(policy_hash="legacy")
+        catalog=FeatureCatalog.earlier() if older else FeatureCatalog.load(),
+        panel=SimpleNamespace(policy_hash="legacy"),
     )
 
     change_set = coordinator._unconsumed_feature_source_change_set(
@@ -1061,8 +1080,7 @@ def test_unconsumed_feature_source_change_set_survives_cycle_and_manifest_change
     assert change.new_sessions == (append_session,)
     assert change.raw_correction_sessions == (raw_correction,)
     assert change.adjusted_return_change_sessions == (
-        adjusted_correction,
-        append_session,
+        (adjusted_correction, append_session) if older else (adjusted_correction,)
     )
     assert "5" * 64 not in change.source_receipt_hashes
 
@@ -1169,6 +1187,9 @@ def test_feature_source_appends_require_raw_and_adjusted_authority(tmp_path: Pat
         through=date(2026, 8, 3),
     ) == frozenset({"listing-aapl"})
 
+    projected, _, _ = feature_state.projected_feature_frame(
+        manifest, listing_id="listing-aapl", through=date(2026, 8, 3)
+    )
     connection = market_data._connect()
     try:
         connection.execute(
@@ -1195,18 +1216,27 @@ def test_feature_source_appends_require_raw_and_adjusted_authority(tmp_path: Pat
     )
     assert incomplete[0].sessions == appends[0].sessions
     assert incomplete[0].evidence_hash != appends[0].evidence_hash
-    with pytest.raises(ValueError, match="provider adjusted series does not cover"):
-        feature_state.projected_feature_frame(
-            manifest, listing_id="listing-aapl", through=date(2026, 8, 3)
-        )
-    projected, _, _ = feature_state.projected_feature_frame(
-        manifest,
-        listing_id="listing-aapl",
-        through=date(2026, 8, 3),
-        allow_missing_adjusted=True,
+    without, _, _ = feature_state.projected_feature_frame(
+        manifest, listing_id="listing-aapl", through=date(2026, 8, 3)
     )
-    assert projected[-1]["close_raw"] == 101.0
-    assert math.isnan(projected[-1]["provider_adjusted_close"])
+    assert without == projected  # the frame reads the stored closes, never the provider's series
+    assert without[-1]["provider_adjusted_close"] == without[-1]["close_raw"] == 101.0
+
+    # A workspace of an earlier release reads the provider's series, as that release does.
+    older = FeatureStateRepository(
+        market_data.database, market_data=market_data, installed_catalog=FeatureCatalog.earlier()
+    )
+    asked = {"listing_id": "listing-aapl", "through": date(2026, 8, 3)}
+    with pytest.raises(ValueError, match="provider adjusted series does not cover"):
+        older.projected_feature_frame(manifest, **asked)
+    rows, _, _ = older.projected_feature_frame(manifest, **asked, allow_missing_adjusted=True)
+    assert rows[-1]["close_raw"] == 101.0 and math.isnan(rows[-1]["provider_adjusted_close"])
+    span = {"daily_price_basis": "unadjusted", "start": date(2026, 7, 31), "through": NOW.date()}
+    closes = [
+        repositories.reference_adjusted_closes(state, "listing-aapl", **span)
+        for state in (feature_state, older)
+    ]
+    assert closes == [{date(2026, 7, 31): 100.0, NOW.date(): 101.0}, {date(2026, 7, 31): 100.0}]
 
 
 def test_child_sector_binding_preserves_evidence_time_and_is_idempotent(
@@ -3666,8 +3696,9 @@ def test_unauthorized_restatement_never_reaches_qualification(tmp_path: Path) ->
     assert (after_close, after_revisions, after_sessions) == (100.5, 1, 3)
 
 
+@pytest.mark.parametrize("older", [False, True])
 def test_maintenance_observes_restatement_before_explicit_qualification(
-    tmp_path: Path,
+    tmp_path: Path, older: bool
 ) -> None:
     """Maintenance observes restatement before explicit qualification."""
 
@@ -3680,6 +3711,7 @@ def test_maintenance_observes_restatement_before_explicit_qualification(
         as_of_session=date(2026, 7, 31),
         max_workers=1,
         full_audit_listing_ids=frozenset({"listing-aapl"}),
+        provider_series=older,
         mutation_gate=WorkspaceMutationGate(),
     ).run(observed_at=NOW)
     assert (outcome.updated, outcome.failed) == (1, 0)
@@ -3687,6 +3719,9 @@ def test_maintenance_observes_restatement_before_explicit_qualification(
     listing = market_data.current_universe_maintenance_listings(outcome.maintenance_id)[0]
     document = listing.change_document
     assert document is not None
+    # The corrected close moves its returns; the provider's series, first stored here, moved none.
+    moved = ["2026-07-29", "2026-07-30", "2026-07-31"]
+    assert document["adjusted_return_change_sessions"] == ([] if older else moved)
     observation = document["restatement_observation"]
     assert observation["exact_reuse_count"] == 1
     assert observation["new_session_count"] == 1

@@ -606,7 +606,8 @@ class ExperienceClassAnswer(_Answer):
     their mean correlation and N; N is null below two series."""
     by_condition: list[dict[str, Any]]
     """Each headline effect's spread in each band (low, mid, high: the members' terciles) of each
-    market condition metric of the members' selections known then."""
+    market condition metric of the members' selections known then, each version of a metric
+    (`condition_version`) banded apart."""
     search: dict[str, Any]
     """The search's size: trials, candidates, recipes, goals, workspaces, agents, and how many
     completed and failed."""

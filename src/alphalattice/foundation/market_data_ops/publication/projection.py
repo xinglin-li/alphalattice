@@ -602,6 +602,54 @@ SHARE_SPLIT_RELATIVE_TOLERANCE: Final = 5e-6
 rounding of a reverse split (1/3 as 0.333333), never a spin-off's ratio."""
 
 
+def _return_factors(
+    sessions: np.ndarray,
+    ordered_actions: tuple[CorporateActionEvent, ...],
+    daily_price_basis: DailyPriceBasis,
+) -> tuple[np.ndarray, np.ndarray]:
+    """Each session's split factor, one where the prices already carry it, and its dividend."""
+    split, dividend = _action_factors(sessions, ordered_actions)
+    if daily_price_basis not in {"unadjusted", "split_adjusted"}:
+        raise ValueError(f"unsupported daily price basis: {daily_price_basis}")
+    return (split if daily_price_basis == "unadjusted" else np.ones(len(sessions))), dividend
+
+
+def dividend_adjusted_closes(
+    sessions: np.ndarray,
+    closes: np.ndarray,
+    actions: Iterable[CorporateActionEvent],
+    *,
+    daily_price_basis: DailyPriceBasis = "unadjusted",
+) -> np.ndarray:
+    """One listing's back-adjusted closes, computed from its stored closes and actions.
+
+    The provider's own rule: a dividend takes its share of the previous close off every earlier
+    close, so a return is ``close / (previous close - dividend)``. The provider's own series
+    rounds differently at each fetch; this one is the same for the same stored rows. The newest
+    close is the anchor, so a session without a dividend leaves every earlier value as it was.
+
+    Args:
+        sessions: The listing's distinct sessions in order, as ``datetime64[D]``.
+        closes: The stored close of each session.
+        actions: The listing's corporate actions over those sessions.
+        daily_price_basis: Whether the stored prices already carry later splits.
+
+    Returns:
+        One adjusted close a session.
+
+    Raises:
+        ValueError: A dividend is not smaller than the close before it.
+    """
+    ordered = tuple(sorted(actions, key=lambda item: (item.effective_date, item.action_kind)))
+    split, dividend = _return_factors(sessions, ordered, daily_price_basis)
+    held = closes[:-1] - dividend[1:]
+    if (held <= 0.0).any():
+        raise ValueError("a dividend is not smaller than the close before it")
+    later = np.ones(len(sessions))
+    later[:-1] = np.cumprod((held / closes[:-1] / split[1:])[::-1])[::-1]
+    return np.asarray(closes * later, dtype=np.float64)
+
+
 def is_share_split(ratio: float) -> bool:
     """Whether a recorded split ratio changes the listing's share count or only its price.
 
@@ -842,11 +890,7 @@ def adjusted_ratio_from_columns(
     ordered_actions = tuple(
         sorted(actions, key=lambda item: (item.effective_date, item.action_kind))
     )
-    split, dividend = _action_factors(sessions, ordered_actions)
-    if daily_price_basis not in {"unadjusted", "split_adjusted"}:
-        raise ValueError(f"unsupported daily price basis: {daily_price_basis}")
-    if daily_price_basis != "unadjusted":
-        split = np.ones(len(sessions))
+    split, dividend = _return_factors(sessions, ordered_actions, daily_price_basis)
     adjusted = np.full(len(sessions), np.nan)
     if len(adjusted_days):
         at = np.minimum(np.searchsorted(sessions, adjusted_days), len(sessions) - 1)

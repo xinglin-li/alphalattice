@@ -29,6 +29,9 @@ from alphalattice.control.product_host.research_authoring.factor_inputs import (
     factor_input_paths,
     read_factor_bundle,
 )
+from alphalattice.control.product_host.research_authoring.feature_activations import (
+    workspace_feature_catalog,
+)
 from alphalattice.control.product_host.research_authoring.feature_research import (
     ResearchFeatureDefinitions,
 )
@@ -291,7 +294,9 @@ def materialize_feature_columns(
         }
         counts: npt.NDArray[np.int64] = np.zeros(shape if custom else (0, 0), dtype=np.int64)
         market = MarketDataRepository(source)
-        feature = FeatureStateRepository(source, market_data=market)
+        feature = FeatureStateRepository(
+            source, market_data=market, installed_catalog=workspace_feature_catalog(source)
+        )
         universe = market.load_universe_manifest_revision(
             manifest["safe_summary"]["lineage"]["manifest_revision"]
         )

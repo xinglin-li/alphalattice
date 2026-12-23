@@ -10,6 +10,7 @@ from collections.abc import Callable, Iterator
 from contextlib import ExitStack, contextmanager, nullcontext
 from dataclasses import dataclass, field
 from datetime import datetime
+from functools import partial
 from pathlib import Path
 from threading import Lock
 from typing import Any, BinaryIO
@@ -315,6 +316,15 @@ def verify_upgrade_backups(
     )
 
 
+def _reads_provider_series(workspace: Path) -> bool:
+    """Whether this workspace's features read the provider's own adjusted closes."""
+    from ..research_authoring.feature_activations import (  # lazy: a new selection asks
+        workspace_feature_catalog,
+    )
+
+    return workspace_feature_catalog(workspace).reads_provider_series
+
+
 def carried_result_checks() -> dict[str, CarriedCheck]:
     """Each result type a copy carries, with its owner's proof that a carried body is the one its
     digest names; a Host's history runs it before admitting the body (`open_history`)."""
@@ -441,6 +451,7 @@ class WorkspaceApplicationSession:
             ),
             carried_checks=carried_result_checks(),
             defer_review_recovery=defer_review_recovery,
+            provider_series=partial(_reads_provider_series, workspace),
             duckdb_threads=workspace_cpu_ceiling(
                 CpuBudgetStore(workspace / "runtime").read().cpu_budget
             ),

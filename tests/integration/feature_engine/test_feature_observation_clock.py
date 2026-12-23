@@ -330,7 +330,7 @@ def _assert_catalog_derived_digests(monkeypatch):
 
     def count(value):
         if isinstance(value, dict):
-            if set(value) == {"stable_id", "observation_clock", "factors", "maintenance_policy"}:
+            if {"stable_id", "observation_clock", "factors", "maintenance_policy"} <= set(value):
                 hashes.append("catalog")
             elif "arithmetic_content" in value:
                 hashes.append("implementation")

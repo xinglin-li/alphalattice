@@ -3,7 +3,7 @@ Last checked: 2026-12-22 against 0.2.15.2 at develop `a694bb399a472e9a47a1482917
 
 AlphaLattice supports workspace factor plugins and installed Evidence source
 plugins. This guide uses the installed CLI to build a custom factor that
-multiplies each session's provider-adjusted close by its raw volume. Replace
+multiplies each session's dividend-adjusted close by its raw volume. Replace
 `<dir>` with your workspace directory.
 
 Evidence sources use the `alphalattice.evidence_sources` entry-point group.
@@ -68,7 +68,7 @@ listing slice. The manifest must declare `READ_ONLY` and require `dates` and
 | --- | --- |
 | `dates` | Input array of ISO dates in ascending session order. |
 | `symbols` | Input array of listing identifiers in the slice's column order. |
-| `close`, `volume` | Input arrays of rows. Each row holds a number or `null` for each listing. `close` is provider-adjusted close and `volume` is raw volume. |
+| `close`, `volume` | Input arrays of rows. Each row holds a number or `null` for each listing. `close` is the close adjusted for later splits and dividends, computed from the stored prices (a workspace made by 0.2.15.2 or earlier keeps the provider's own), and `volume` is raw volume. |
 | Returned `dates` | The input dates in exactly the same order. |
 | Returned `values` | One row per date and one cell per listing in the input column order. Return finite numbers or `None` for undefined cells. `None` becomes JSON `null`. |
 

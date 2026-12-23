@@ -1,0 +1,132 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "alpha_research.model_lifecycle_replay",
+   "predecessor": "blake3:370843c4e151c025f77cef35561001f7de0ffd4516a83c9a90723ffc6b074cd3",
+   "successor": "blake3:348514b5153b98053b08a100d8e0899f453a578861ba09402272a90dc511d539",
+   "change": "First uses of one date on the same prices now hold the same book",
+   "reason": "Features take dividend-adjusted closes computed from the stored prices and dividends instead of the provider's own adjusted series, whose last digits differ at every fetch. Values move in those digits, so a new workspace's models and books differ; the Feature catalog names the method, and a workspace an earlier release made keeps its own catalog, series and sealed results"
+  },
+  {
+   "role": "portfolio_strategy_lab.public_path",
+   "predecessor": "blake3:8b79c39e7e5021f56163aa47228ac3591ebd73221deb2302e54cf946112cfd0f",
+   "successor": "blake3:3276ffb8676ed87814fac51b5395e5ecbdc2e3abb2df39c61f197b1306b08571",
+   "change": "First uses of one date on the same prices now hold the same book",
+   "reason": "Features take dividend-adjusted closes computed from the stored prices and dividends instead of the provider's own adjusted series, whose last digits differ at every fetch. Values move in those digits, so a new workspace's models and books differ; the Feature catalog names the method, and a workspace an earlier release made keeps its own catalog, series and sealed results"
+  },
+  {
+   "role": "product_host.conditional_decision_advancement",
+   "predecessor": "blake3:a5361a19e36c8fcfa687daf0619138fff5bf5e28a7a383ed327f53f2790bbe60",
+   "successor": "blake3:f0841557e5fd1263bd8327e5c9c4c45c73ba38379471aac7dba8edf9208c7753",
+   "change": "First uses of one date on the same prices now hold the same book",
+   "reason": "Features take dividend-adjusted closes computed from the stored prices and dividends instead of the provider's own adjusted series, whose last digits differ at every fetch. Values move in those digits, so a new workspace's models and books differ; the Feature catalog names the method, and a workspace an earlier release made keeps its own catalog, series and sealed results"
+  },
+  {
+   "role": "product_host.portfolio_updates",
+   "predecessor": "blake3:07fd4f742d151bde71c2a78715bb0bc88ae89097d1501ee70a52c01eeaa71268",
+   "successor": "blake3:5e1737152a929aeb0aa7ad15d6463a8baa5654522b1df51d4ec026c730cf6b59",
+   "change": "First uses of one date on the same prices now hold the same book",
+   "reason": "Features take dividend-adjusted closes computed from the stored prices and dividends instead of the provider's own adjusted series, whose last digits differ at every fetch. Values move in those digits, so a new workspace's models and books differ; the Feature catalog names the method, and a workspace an earlier release made keeps its own catalog, series and sealed results"
+  },
+  {
+   "role": "product_host.research_component_training_input",
+   "predecessor": "blake3:215dd81e644cde0405497368cc040182d3d134604230ad4fb082f35b1c39d536",
+   "successor": "blake3:9835e7eaa6401a16ec6fc78acebb51a8d0083d6e66e7f324ea2524979675e5db",
+   "change": "First uses of one date on the same prices now hold the same book",
+   "reason": "Features take dividend-adjusted closes computed from the stored prices and dividends instead of the provider's own adjusted series, whose last digits differ at every fetch. Values move in those digits, so a new workspace's models and books differ; the Feature catalog names the method, and a workspace an earlier release made keeps its own catalog, series and sealed results"
+  },
+  {
+   "role": "product_host.research_feature_materialization",
+   "predecessor": "blake3:81a681ac7a9b91be053d28e390bdd4cf8a7526c179d5b51e1ca5a98a521e52d5",
+   "successor": "blake3:48f79bdc894379ab06ff74ad8fe00a48520fe464fe48aad5931742c0f378be8e",
+   "change": "First uses of one date on the same prices now hold the same book",
+   "reason": "Features take dividend-adjusted closes computed from the stored prices and dividends instead of the provider's own adjusted series, whose last digits differ at every fetch. Values move in those digits, so a new workspace's models and books differ; the Feature catalog names the method, and a workspace an earlier release made keeps its own catalog, series and sealed results"
+  },
+  {
+   "role": "product_host.research_feature_materialization.prepared",
+   "predecessor": "blake3:c2f70f6ce5374b5cf9c73149b081310bb5585f00225dea3b0ca9f79c02fa576a",
+   "successor": "blake3:9203edc483fc3682089455654553eb03ad3b8d4465278e1a984d8e44c5177b8b",
+   "change": "First uses of one date on the same prices now hold the same book",
+   "reason": "Features take dividend-adjusted closes computed from the stored prices and dividends instead of the provider's own adjusted series, whose last digits differ at every fetch. Values move in those digits, so a new workspace's models and books differ; the Feature catalog names the method, and a workspace an earlier release made keeps its own catalog, series and sealed results"
+  },
+  {
+   "role": "product_host.research_feature_source_projection",
+   "predecessor": "blake3:343d0330b98f8f33e795e3de761c22a2bde6cbc3dca4123fe8575aedb8d1260e",
+   "successor": "blake3:4b8b999b5f1eca7b1fb41d9cd0b94839a3c59e5fc941864370045ee79ad990af",
+   "change": "First uses of one date on the same prices now hold the same book",
+   "reason": "Features take dividend-adjusted closes computed from the stored prices and dividends instead of the provider's own adjusted series, whose last digits differ at every fetch. Values move in those digits, so a new workspace's models and books differ; the Feature catalog names the method, and a workspace an earlier release made keeps its own catalog, series and sealed results"
+  },
+  {
+   "role": "product_host.research_input_materializer",
+   "predecessor": "blake3:1f70c1cd13022c4f83007d9dfa56b779e839b61737bffca65771a078595b1c3b",
+   "successor": "blake3:9cb33fbf9aa0fe9104e6406c671e32ef9a191bfd9a70513805128a3ec5f6cd52",
+   "change": "First uses of one date on the same prices now hold the same book",
+   "reason": "Features take dividend-adjusted closes computed from the stored prices and dividends instead of the provider's own adjusted series, whose last digits differ at every fetch. Values move in those digits, so a new workspace's models and books differ; the Feature catalog names the method, and a workspace an earlier release made keeps its own catalog, series and sealed results"
+  },
+  {
+   "role": "product_host.research_strategy_preparation",
+   "predecessor": "blake3:a854432cecb363388a7182f9cc5b65b2a29f883aedb1b5a989b4af5348ff6272",
+   "successor": "blake3:afecedcdf437676e190b9bc033bf7b669f80eea467add23cfd79212caffaa4df",
+   "change": "First uses of one date on the same prices now hold the same book",
+   "reason": "Features take dividend-adjusted closes computed from the stored prices and dividends instead of the provider's own adjusted series, whose last digits differ at every fetch. Values move in those digits, so a new workspace's models and books differ; the Feature catalog names the method, and a workspace an earlier release made keeps its own catalog, series and sealed results"
+  },
+  {
+   "role": "product_host.strategy_calibration",
+   "predecessor": "blake3:aaa4be46ebf39bed5652dea8ef6d9f81b1ca363876de2aed7fb27206e69b79dd",
+   "successor": "blake3:56a42ae60cb929e99ab3527722a27c6469eef0501f4310a311f1d50f83faa842",
+   "change": "First uses of one date on the same prices now hold the same book",
+   "reason": "Features take dividend-adjusted closes computed from the stored prices and dividends instead of the provider's own adjusted series, whose last digits differ at every fetch. Values move in those digits, so a new workspace's models and books differ; the Feature catalog names the method, and a workspace an earlier release made keeps its own catalog, series and sealed results"
+  },
+  {
+   "role": "product_host.strategy_scoring",
+   "predecessor": "blake3:7f2861ad26a15b70a6dafde5ccb312d643f8a2deb6b3a9fafa13b6c281db55e4",
+   "successor": "blake3:d1d4145e3fe3843c8265d82661fe804e2211948544044d309707397b734624f8",
+   "change": "First uses of one date on the same prices now hold the same book",
+   "reason": "Features take dividend-adjusted closes computed from the stored prices and dividends instead of the provider's own adjusted series, whose last digits differ at every fetch. Values move in those digits, so a new workspace's models and books differ; the Feature catalog names the method, and a workspace an earlier release made keeps its own catalog, series and sealed results"
+  },
+  {
+   "role": "product_host.workspace_preparation",
+   "predecessor": "blake3:f7589dd52b8db4d1390cb5f71e5d4b4c05445633b7ac4df884b1d5ce94592173",
+   "successor": "blake3:2fed9e574b394c3b874954f8dd714c0ae10c6da7a617dd318be37cad1da18172",
+   "change": "First uses of one date on the same prices now hold the same book",
+   "reason": "Features take dividend-adjusted closes computed from the stored prices and dividends instead of the provider's own adjusted series, whose last digits differ at every fetch. Values move in those digits, so a new workspace's models and books differ; the Feature catalog names the method, and a workspace an earlier release made keeps its own catalog, series and sealed results"
+  },
+  {
+   "role": "research_experiment.alpha.model-development.implementation",
+   "predecessor": "blake3:be43c79f1fac4b09d2400b78589e21ccb4e7e09ff7c3415474e578f0e8155f9c",
+   "successor": "blake3:20339144657661920467dbda9fe366ebbe505e14475fdd4a97025fc2840623f8",
+   "change": "First uses of one date on the same prices now hold the same book",
+   "reason": "Features take dividend-adjusted closes computed from the stored prices and dividends instead of the provider's own adjusted series, whose last digits differ at every fetch. Values move in those digits, so a new workspace's models and books differ; the Feature catalog names the method, and a workspace an earlier release made keeps its own catalog, series and sealed results"
+  },
+  {
+   "role": "research_experiment.alpha.model-development.lifecycle.implementation",
+   "predecessor": "blake3:be43c79f1fac4b09d2400b78589e21ccb4e7e09ff7c3415474e578f0e8155f9c",
+   "successor": "blake3:20339144657661920467dbda9fe366ebbe505e14475fdd4a97025fc2840623f8",
+   "change": "First uses of one date on the same prices now hold the same book",
+   "reason": "Features take dividend-adjusted closes computed from the stored prices and dividends instead of the provider's own adjusted series, whose last digits differ at every fetch. Values move in those digits, so a new workspace's models and books differ; the Feature catalog names the method, and a workspace an earlier release made keeps its own catalog, series and sealed results"
+  },
+  {
+   "role": "research_experiment.alpha.qualification.implementation",
+   "predecessor": "blake3:18c28c4358c30ea3be8a75f25ce12afea1654499dccd7add9d26827682f5d662",
+   "successor": "blake3:862ef344994ea8cacde143f6fc89a7ebc03368fbdcfc380a129242c30d64b2d9",
+   "change": "First uses of one date on the same prices now hold the same book",
+   "reason": "Features take dividend-adjusted closes computed from the stored prices and dividends instead of the provider's own adjusted series, whose last digits differ at every fetch. Values move in those digits, so a new workspace's models and books differ; the Feature catalog names the method, and a workspace an earlier release made keeps its own catalog, series and sealed results"
+  },
+  {
+   "role": "research_experiment.portfolio.policy-development.implementation",
+   "predecessor": "blake3:60fb1a02caa58ff2e57dab95f1e056a321038ab3b3fdbf5fe334a5bf4a484efe",
+   "successor": "blake3:a199a253c3e4868179ff186d872599344f447fdfd238f55e8576c82cbf2a9dba",
+   "change": "First uses of one date on the same prices now hold the same book",
+   "reason": "Features take dividend-adjusted closes computed from the stored prices and dividends instead of the provider's own adjusted series, whose last digits differ at every fetch. Values move in those digits, so a new workspace's models and books differ; the Feature catalog names the method, and a workspace an earlier release made keeps its own catalog, series and sealed results"
+  },
+  {
+   "role": "research_experiment.risk.covariance-development.implementation",
+   "predecessor": "blake3:74c70c001bf79d6d2bbbb294440059813fcb16c73df808761e10f10f7c99e47d",
+   "successor": "blake3:6a433219e5d3d46e986b406a5a166b375906d53158d416b9cd1e52893878e46d",
+   "change": "First uses of one date on the same prices now hold the same book",
+   "reason": "Features take dividend-adjusted closes computed from the stored prices and dividends instead of the provider's own adjusted series, whose last digits differ at every fetch. Values move in those digits, so a new workspace's models and books differ; the Feature catalog names the method, and a workspace an earlier release made keeps its own catalog, series and sealed results"
+  }
+ ]
+}
