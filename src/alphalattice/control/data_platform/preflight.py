@@ -106,7 +106,7 @@ def resolve_trading_session_authority(
     venue_rows: dict[date, dict[str, dict[str, object]]] = {}
     for row in calendar.to_pylist():
         venue_rows.setdefault(cast(date, row["session_date"]), {})[str(row["calendar_id"])] = row
-    sessions: list[date] = []
+    sessions: dict[date, datetime] = {}
     for session, venues in sorted(venue_rows.items()):
         if set(venues) != set(calendar_ids):
             continue
@@ -119,11 +119,15 @@ def resolve_trading_session_authority(
         }
         if len(clocks) != 1:
             continue
-        sessions.append(session)
+        ((_opened, closed),) = clocks
+        sessions[session] = cast(datetime, closed)
     if not sessions:
         raise DataTruthScopeUnavailable("data_truth_preflight.session_axis_empty")
     return build_trading_session_authority(
-        calendar_ids=calendar_ids, sessions=sessions, calendar_range=(start, end)
+        calendar_ids=calendar_ids,
+        sessions=tuple(sessions),
+        calendar_range=(start, end),
+        session_closes=sessions,
     )
 
 

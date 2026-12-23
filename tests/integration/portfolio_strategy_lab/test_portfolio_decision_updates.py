@@ -483,6 +483,31 @@ def test_corrections_keep_issued_prices_and_verify_split_conversion(
     assert "Revised replay was not performed or adopted" in render_decision_update(
         n.checkpoint, (first, continued)
     )
+    # A last session its source settled since is said in words, with no count and no review.
+    settled = LocalQAMarketSnapshot.create(
+        **_fields_without_hash(
+            old,
+            bars=tuple(
+                replace(value, volume=value.volume + 1)
+                if value.session_date == old.through
+                else value
+                for value in old.bars
+            ),
+        )
+    )
+    comparison = source_revision_impact(old, settled)
+    assert (comparison.settled_session, comparison.actions_changed) == (old.through, False)
+    page = render_decision_update(
+        n.checkpoint,
+        (
+            first,
+            PortfolioUpdatePublication.create(
+                **_fields_without_hash(continued, source_revision=comparison)
+            ),
+        ),
+    )
+    said = f"The source has settled its prices and volume of {old.through} since the last update."
+    assert said in page and "bars differ" not in page and "require review" not in page
 
 
 def test_axis_transition_settles_sealed_intent_before_reindexing(numerical):
@@ -1187,11 +1212,16 @@ def test_exact_reuse_revalidates_observation_and_html_children(
     assert app.reusable(plan) is publication
 
 
+@pytest.mark.proves("portfolio_strategy_lab.a_book_on_an_unsettled_session_keeps_its_name")
 def test_captured_prefix_and_tail_first_publication(numerical, tmp_path):
+    from alphalattice.control.product_host.composition.portfolio_result_context import (
+        position_rows,
+    )
     from alphalattice.foundation.causal_outcomes.execution.readers import (
         local_qa_prefix,
         local_qa_snapshot_rows,
     )
+    from alphalattice.interface.local_application.message_catalog import catalog_words
 
     n = numerical
     latest = snapshot_for(n, n.first + 2)
@@ -1219,11 +1249,27 @@ def test_captured_prefix_and_tail_first_publication(numerical, tmp_path):
             observed=snapshot_for(n, i),
             plan_hash=HASH,
             published_at=NOW,
+            provisional_session=latest.through if i == n.first + 2 else None,
         )
         html, _ = store.publish_html(render_decision_update(n.checkpoint, (*branch, value)))
         value = PortfolioUpdatePublication.create(**_fields_without_hash(value, html_hash=html))
         branch.append(value)
         previous = value
+    labels = dict(zip(n.checkpoint.ordered_listing_ids, n.checkpoint.listing_labels, strict=True))
+    said = [
+        position_rows(
+            {
+                "publication": value.model_dump(mode="json"),
+                "listing_labels": labels,
+                "task_id": str(uuid4()),
+            }
+        ).get("provisional_data")
+        for value in branch
+    ]
+    day = latest.through.isoformat()
+    words = catalog_words()["report.provisional"]["en"].format(date=day)
+    assert said == [None, None, {"session": day, "words": words}]
+    assert ["provisional_session" in value.model_dump() for value in branch] == [False, False, True]
     for value in reversed(branch[1:]):
         store.publish_decision_update(value)
         assert store.decision_history(n.checkpoint.content_hash) == ()

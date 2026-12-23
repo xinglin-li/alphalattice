@@ -2105,7 +2105,7 @@
   "next_action": "ASK_THE_PERSON_THEN_RELAY_THEIR_YES"
  },
  "data.target_session_not_covered": {
-  "detail": "The data does not reach this preparation's target session for enough listings to support its baseline. The failure cause gives the target session, latest common bar, and coverage count. Wait until the provider has data for the target, then send the Task's offered resume request. Verified work is retained; only lagging listing histories are fetched and checked again.",
+  "detail": "The data does not reach this preparation's target session for enough listings to support its baseline; the failure cause gives the session, the latest common bar and the count. There are two ways on. Once the provider has that session, send the Task's offered resume request: only lagging histories are fetched again. Or prepare for the last settled session now: ask the first use again with the target session as its --date, whose positions are decided at the close before it.",
   "next_action": "WAIT_FOR_PROVIDER_THEN_RESUME_PREPARATION"
  },
  "feature.baseline_qualified_population_insufficient": {
@@ -2147,7 +2147,7 @@
   "next_action": "READ_THE_SAME_TASK"
  },
  "data.maintenance_stale_payload": {
-  "detail": "A listing's source ends before the update's session, so its new rows were not admitted; the Task's failure cause names the listing and its last bar. A departing member's missing last sessions are disclosed and do not stop the update. For a listing that stays, wait for the source to reach the session, then resume the same update.",
+  "detail": "A listing's source ends before the update's session, or its close there could not be proved, so its new rows were not admitted; the Task's failure cause names the listing and its last bar. A departing member's missing last sessions are disclosed and do not stop the update. For a listing that stays, wait for the source to reach the session, then resume the same update.",
   "next_action": "WAIT_FOR_THE_SOURCE_THEN_RESUME"
  },
  "research_strategy.installation_waits_for_portfolio_tasks": {

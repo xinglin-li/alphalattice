@@ -229,6 +229,8 @@ class _Write(NamedTuple):
     ingestion_id: str
     rebases: tuple[RawBarRebase, ...]
     observed_at: datetime
+    settled: date | None = None
+    provisional: date | None = None
 
 
 class _Written(NamedTuple):
@@ -369,6 +371,8 @@ class CurrentUniverseMaintenance:
             authorized_full_history_listing_ids=tuple(sorted(authorization_identity)),
         )
         self._admitted = False
+        self._newest_read: dict[str, datetime] = {}
+        """When each prepared listing's newest stored bar was first read as it stands."""
 
     @contextmanager
     def _retained(self) -> Iterator[None]:
@@ -681,6 +685,14 @@ class CurrentUniverseMaintenance:
                 observed_at=observed_at,
                 _connection=connection,
             )
+            self._newest_read |= self.store.bar_read_times(
+                {
+                    listing: bars["session_date"][-1].as_py()
+                    for listing, bars in histories.items()
+                    if bars.num_rows
+                },
+                _connection=connection,
+            )
             for item in chunk:
                 prepared = self._prepare_listing(
                     item,
@@ -786,6 +798,7 @@ class CurrentUniverseMaintenance:
                 sorted({session for part in parts for session in part.repaired_sessions})
             ),
             provider_policy_hash=self._combined_provider_policy_hash(parts),
+            provisional_sessions=parts[-1].provisional_sessions,
         )
 
     @staticmethod
@@ -929,6 +942,16 @@ class CurrentUniverseMaintenance:
                 self.manifest,
                 [(write.batch, write.ingestion_id, write.rebases) for write in writes.values()],
                 observed_at=next(iter(writes.values())).observed_at,
+                settled={
+                    write.batch.bars[0].listing_id: write.settled
+                    for write in writes.values()
+                    if write.settled is not None
+                },
+                provisional={
+                    write.batch.bars[0].listing_id: write.provisional
+                    for write in writes.values()
+                    if write.provisional is not None
+                },
                 _connection=connection,
             )
             for index, counts in zip(writes, written, strict=True):
@@ -1120,6 +1143,7 @@ class CurrentUniverseMaintenance:
             session_scope_start=min(candidate_sessions),
             session_scope_end=max(candidate_sessions),
         )
+        settled = self._settled_session(item.listing_id, before_bars, restatement_observation)
         # An unauthorized restatement must not be qualified at all. The
         # post-audit escalation check below reached the same verdict, but only
         # after the rows had already been written: the current row changed, no
@@ -1130,9 +1154,12 @@ class CurrentUniverseMaintenance:
         # what makes the rewrite explicit, so the failure code stays the one
         # every downstream remediation affordance already branches on; only its
         # position moved. Action, adjusted-series and audit-scope corrections
-        # are not knowable here and keep their existing post-audit check.
+        # are not knowable here and keep their existing post-audit check. The
+        # newest row its source settled since it was read is no restatement:
+        # it was never the source's final word.
         if (
             restatement_observation.price_corrections
+            and settled is None
             and audit_start != existing["session_date"][0].as_py()
             and listing.listing_id not in self.full_history_escalation_listing_ids
         ):
@@ -1147,6 +1174,10 @@ class CurrentUniverseMaintenance:
             batch, existing, hydration, before_actions, observed_at,
             ingestion_id=f"{self.maintenance_id}:refresh:{listing.listing_id}",
         )  # fmt: skip
+        if write is not None:
+            write = write._replace(
+                settled=settled, provisional=next(iter(hydration.provisional_sessions), None)
+            )
         write_counts = (yield write) if write is not None else {}
         return (
             yield from self._audit_and_finish(
@@ -1165,8 +1196,30 @@ class CurrentUniverseMaintenance:
                 restatement_observation=restatement_observation,
                 connection=connection,
                 waits=waits,
+                settled=settled,
             )
         )
+
+    def _settled_session(
+        self, listing_id: str, before: pa.Table, observed: RestatementObservationReceipt
+    ) -> date | None:
+        """The listing's newest stored session when this refresh only settles it: its row was
+        first read before the next session closed, and no other stored row's price moved.
+
+        Newest means newest in the workspace, however long it was closed. The settled row has
+        passed the checks a new one passes; any other price correction keeps the audit it owes.
+        """
+        newest: date = before["session_date"][-1].as_py()
+        read_at = self._newest_read.get(listing_id)
+        if (
+            self.trading_session_authority is None
+            or read_at is None
+            or newest not in {item.session_date for item in observed.corrections}
+            or any(item.session_date != newest for item in observed.price_corrections)
+            or not self.trading_session_authority.unsettled(newest, read_at)
+        ):
+            return None
+        return newest
 
     def _bars_to_write(
         self,
@@ -1266,6 +1319,7 @@ class CurrentUniverseMaintenance:
         restatement_observation: RestatementObservationReceipt,
         connection: DuckDBPyConnection | None = None,
         waits: bool = False,
+        settled: date | None = None,
     ) -> _Steps:
         # The batch wrote only its own sessions: the bars before them are as they were read.
         written = yield _Written(item.listing_id, written_from)
@@ -1281,7 +1335,8 @@ class CurrentUniverseMaintenance:
         # revision: it is no evidence of back-adjusted history, so it asks for no audit and
         # keeps the data rule's precision for the stored adjusted closes.
         prices = {**write_counts, "corrected": 0}
-        if restatement_observation.price_corrections:
+        # So is the newest row its source settled since it was read, its price included.
+        if restatement_observation.price_corrections and settled is None:
             prices = write_counts
         adjusted_return_change_sessions: set[date] = set()
         try:
@@ -1297,6 +1352,7 @@ class CurrentUniverseMaintenance:
                     or write_counts.get("action_inserted")
                     or write_counts.get("action_corrected")
                     else self.adjusted_append_scale,
+                    settled=settled,
                 ),
                 first_session,
             )
@@ -1357,7 +1413,8 @@ class CurrentUniverseMaintenance:
             if finished.revision is not None:
                 adjusted_return_change_sessions.update(finished.revision.changed_return_sessions)
         historical_adjusted_change = before_adjusted_through is not None and any(
-            session <= before_adjusted_through for session in adjusted_return_change_sessions
+            session <= before_adjusted_through and session != settled
+            for session in adjusted_return_change_sessions
         )
         needs_full = force_full_audit or (
             audit_start != first_session
@@ -1501,6 +1558,9 @@ class CurrentUniverseMaintenance:
                 restatement_observation=restatement_observation,
                 observed_at=observed_at,
                 rebases=finished.rebases,
+                settled=settled,
+                settled_read_at=self._newest_read.get(item.listing_id),
+                provisional=hydration.provisional_sessions,
             ),
         )
         return "UPDATED"
@@ -1555,6 +1615,7 @@ class CurrentUniverseMaintenance:
         write_counts: Mapping[str, int],
         *,
         append_scale: AdjustedAppendScale | None = None,
+        settled: date | None = None,
     ) -> ActionAuditObservation:
         """The listing's audit observation from `start`; the data rule's precision may keep
         stored adjusted closes only while this run corrected no raw bar."""
@@ -1568,6 +1629,7 @@ class CurrentUniverseMaintenance:
             observed_at=observed_at,
             adjusted_tolerance=0.0 if write_counts.get("corrected") else self.adjusted_tolerance,
             append_scale=append_scale,
+            settled_session=settled,
         )
 
     @staticmethod
@@ -1593,6 +1655,9 @@ class CurrentUniverseMaintenance:
         restatement_observation: RestatementObservationReceipt,
         observed_at: datetime,
         rebases: tuple[RawBarRebase, ...] = (),
+        settled: date | None = None,
+        settled_read_at: datetime | None = None,
+        provisional: tuple[date, ...] = (),
     ) -> dict[str, object]:
         before_sessions = before_bars["session_date"]
         after_sessions = after_bars["session_date"]
@@ -1658,6 +1723,31 @@ class CurrentUniverseMaintenance:
                 if key in disclosed
             },
             **rebase_disclosure(rebases),
+            # Why a stored price moved with no audit, and which session is still to settle.
+            **(
+                {
+                    "newest_bar_settled": {
+                        "session": settled.isoformat(),
+                        "first_read_at": settled_read_at.astimezone(UTC).isoformat(),
+                        **{
+                            name: [
+                                table.filter(pc.equal(table["session_date"], settled))[name][
+                                    0
+                                ].as_py()
+                                for table in (before_tail, after_tail)
+                            ]
+                            for name in (*PRICES, "volume")
+                        },
+                    }
+                }
+                if settled is not None and settled_read_at is not None
+                else {}
+            ),
+            **(
+                {"provisional_sessions": [day.isoformat() for day in provisional]}
+                if provisional
+                else {}
+            ),
             "audit_scope": "FULL" if audit_start == history_start else "ROLLING",
             "history_start": history_start.isoformat(),
             "history_end": history_end.isoformat(),

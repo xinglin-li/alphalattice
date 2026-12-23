@@ -19,6 +19,7 @@ from dataclasses import dataclass, field, fields, replace
 from datetime import date, datetime, timedelta
 from itertools import chain, groupby, pairwise
 from pathlib import Path
+from types import MappingProxyType
 from typing import Any, Final, Literal, Protocol, TypeVar, cast, overload
 from uuid import uuid4
 
@@ -890,6 +891,8 @@ class _AdjustedRefresh:
     implied: Mapping[date, float] = field(default_factory=dict)
     """Each cash dividend's implied adjustment factor, by its ex-date (`_implied_factors`)."""
     append_scale: AdjustedAppendScale | None = None
+    settled: date | None = None
+    """The newest stored session the source settled since (`settled_session`)."""
 
 
 ADJUSTED_YEAR = "adjusted_year"
@@ -1328,6 +1331,16 @@ class _ValidatedWrite:
     first_session: date
     last_session: date
     observed_at: datetime
+    settled: date | None = None
+    """The session whose stored bar this write replaces because its source settled it since."""
+
+
+SETTLED_BAR: Final = "newest_bar_settled"
+"""A bar revision's reason: the stored bar was its listing's newest, read before the next session
+closed, and the source has settled it since. Any other correction is `provider_fact_correction`."""
+PROVISIONAL: Final = "PROVISIONAL_VOLUME_ESTIMATED"
+"""A provider attempt's outcome for one session whose bar was built from the session's regular
+hours and its proved close, its volume estimated, since the source had not settled it."""
 
 
 class MarketDataRepository(WorkspaceRepository):
@@ -5349,11 +5362,13 @@ class MarketDataRepository(WorkspaceRepository):
         *,
         onboarding_id: str,
         observed_at: datetime,
+        provisional: Mapping[str, date] = MappingProxyType({}),
     ) -> dict[str, date]:
         """Retain sanitized payloads for audit/resume without publishing canonical rows: each of
         its own listings and with its own ingestion id, in one transaction, each listing's stage
-        replaced and its unit RAW_READY through its last session. Return the committed through
-        dates by listing for the unit observer."""
+        replaced and its unit RAW_READY through its last session. `provisional` names by listing
+        the session its source has not settled. Return the committed through dates by listing for
+        the unit observer."""
         payload = pa.concat_tables(
             batch.bars.append_column(
                 "ingestion_id", pa.array([ingestion_id] * batch.bars.num_rows, pa.string())
@@ -5411,6 +5426,9 @@ class MarketDataRepository(WorkspaceRepository):
                 ],
                 observed_at=observed_at,
                 _connection=connection,
+            )
+            self.record_provisional_bars(
+                provisional, observed_at=observed_at, _connection=connection
             )
         return through_by_listing
 
@@ -5566,11 +5584,14 @@ class MarketDataRepository(WorkspaceRepository):
         writes: Sequence[tuple[SanitizedBatch, str, Sequence[RawBarRebase]]],
         *,
         observed_at: datetime,
+        settled: Mapping[str, date] = MappingProxyType({}),
+        provisional: Mapping[str, date] = MappingProxyType({}),
         _connection: duckdb.DuckDBPyConnection | None = None,
     ) -> list[dict[str, int]]:
         """``apply_validated_batch`` of several batches, each of its own listings, in one
         statement set: each batch's counts, ingestion id, rebases and provider attempt are the
-        ones it gets alone."""
+        ones it gets alone. `settled` names by listing the newest stored session its source
+        settled since, `provisional` the one it has not settled yet."""
         observed_at = _utc_naive(observed_at)
         owner: dict[str, int] = {}
         for index, (batch, _ingestion_id, _rebases) in enumerate(writes):
@@ -5595,7 +5616,7 @@ class MarketDataRepository(WorkspaceRepository):
             for name, column in raw_bar_wire_overrides(batch.bars).items():
                 table = table.append_column(name, column)
             tables.append(table)
-        return self._apply_validated_table(
+        counts = self._apply_validated_table(
             pa.concat_tables(tables, promote_options="default"),
             [
                 _ValidatedWrite(
@@ -5606,11 +5627,87 @@ class MarketDataRepository(WorkspaceRepository):
                     min(item.session_date for item in batch.bars),
                     max(item.session_date for item in batch.bars),
                     observed_at,
+                    settled.get(batch.bars[0].listing_id),
                 )
                 for batch, ingestion_id, rebases in writes
             ],
             _connection=_connection,
         )
+        self.record_provisional_bars(provisional, observed_at=observed_at, _connection=_connection)
+        return counts
+
+    def record_provisional_bars(
+        self,
+        sessions: Mapping[str, date],
+        *,
+        observed_at: datetime,
+        _connection: duckdb.DuckDBPyConnection | None = None,
+    ) -> None:
+        """Keep, by listing, the session whose bar this observation wrote before its source
+        settled it. The mark ends with the bar: a later bar has another observation time."""
+        if not sessions:
+            return
+        seen = _utc_naive(observed_at)
+        with (
+            self.database.transaction() if _connection is None else nullcontext(_connection)
+        ) as connection:
+            connection.execute(
+                "INSERT INTO provider_attempt SELECT unnest($1::VARCHAR[]), unnest($2::VARCHAR[]),"
+                " NULL, unnest($3::DATE[]), unnest($3::DATE[]), $4, $5 ON CONFLICT DO NOTHING",
+                [
+                    [f"provisional:{listing}:{day}:{seen}" for listing, day in sessions.items()],
+                    list(sessions),
+                    list(sessions.values()),
+                    PROVISIONAL,
+                    seen,
+                ],
+            )
+
+    def provisional_bars(self, listing_ids: Sequence[str]) -> dict[str, date]:
+        """The listings whose stored bar of a session is still the provisional one, by session."""
+        with self._connect(read_only=True) as connection:
+            rows = connection.execute(
+                "SELECT p.listing_id, p.range_start FROM provider_attempt AS p"
+                " JOIN raw_daily_bar_current AS b ON b.listing_id = p.listing_id"
+                " AND b.session_date = p.range_start AND b.observed_at = p.observed_at"
+                " WHERE p.outcome = ? AND p.listing_id IN (SELECT unnest(?::VARCHAR[]))"
+                " ORDER BY p.listing_id, p.range_start",
+                [PROVISIONAL, list(listing_ids)],
+            ).fetchnumpy()
+        return dict(
+            zip(
+                rows["listing_id"].tolist(),
+                rows["range_start"].astype("datetime64[D]").tolist(),
+                strict=True,
+            )
+        )
+
+    def bar_read_times(
+        self,
+        sessions: Mapping[str, date],
+        *,
+        _connection: duckdb.DuckDBPyConnection | None = None,
+    ) -> dict[str, datetime]:
+        """When each listing's stored bar of the named session was first read as it stands."""
+        connection = _connection or self._connect(read_only=True)
+        try:
+            rows = connection.execute(
+                "SELECT b.listing_id, b.observed_at FROM raw_daily_bar_current AS b JOIN"
+                " (SELECT unnest(?::VARCHAR[]) AS listing_id, unnest(?::DATE[]) AS session_date)"
+                " USING (listing_id, session_date)",
+                [list(sessions), list(sessions.values())],
+            ).fetchnumpy()
+        finally:
+            if _connection is None:
+                connection.close()
+        return {
+            listing: _utc_aware(seen)
+            for listing, seen in zip(
+                rows["listing_id"].tolist(),
+                rows["observed_at"].astype("datetime64[us]").tolist(),
+                strict=True,
+            )
+        }
 
     def _apply_validated_table(
         self,
@@ -5640,6 +5737,7 @@ class MarketDataRepository(WorkspaceRepository):
                             "write_observed_at": pa.array(
                                 [write.observed_at for write in writes], pa.timestamp("us")
                             ),
+                            "settled": pa.array([write.settled for write in writes], pa.date32()),
                         }
                     ),
                 )
@@ -5733,7 +5831,9 @@ class MarketDataRepository(WorkspaceRepository):
                                 )
                                 SELECT revision_id,
                                        listing_id, provider, session_date, prior_hash, next_hash,
-                                       write_observed_at, 'provider_fact_correction'
+                                       write_observed_at,
+                                       CASE WHEN session_date = settled THEN '{SETTLED_BAR}'
+                                            ELSE 'provider_fact_correction' END
                                 FROM {revisions} JOIN {times} USING (item)
                                 ORDER BY item, listing_id, provider, session_date
                                 ON CONFLICT DO NOTHING
@@ -6448,9 +6548,15 @@ class MarketDataRepository(WorkspaceRepository):
             )
             if full_history and prior and len(added_sessions) and not adds_after_prior:
                 raise ValueError("full provider adjusted series changed its historical session set")
+            # A row its source settled since is no evidence of the series' scale: the rest is
+            # compared, and the settled close is written as a new session's.
+            held_closes, implied = prior, refresh.implied
+            if refresh.settled is not None:
+                held_closes = prior.take(prior.sessions != np.datetime64(refresh.settled, "D"))
+                implied = {day: value for day, value in implied.items() if day != refresh.settled}
             factor = (
-                tail_rescale(prior, observed, refresh.tolerance, refresh.implied)
-                if prior and not full_history and refresh.implied
+                tail_rescale(held_closes, observed, refresh.tolerance, implied)
+                if held_closes and not full_history and implied
                 else None
             )
             append_scale = (
@@ -6471,13 +6577,17 @@ class MarketDataRepository(WorkspaceRepository):
                 # closed years too are read and rewritten, and no fetch or audit is asked.
                 if held:
                     held, saved = {}, stored({key: date.min})[key]
-                    prior = _stored_history(saved)
+                    prior = held_closes = _stored_history(saved)
+                    if refresh.settled is not None:
+                        held_closes = prior.take(
+                            prior.sessions != np.datetime64(refresh.settled, "D")
+                        )
                 observed, next_values, disclosed = rescaled(
-                    prior, observed, factor, refresh.tolerance
+                    held_closes, observed, factor, refresh.tolerance
                 )
             else:
                 observed, next_values, disclosed = standing(
-                    prior,
+                    held_closes,
                     observed,
                     refresh.tolerance,
                     replaces=full_history,
@@ -7157,6 +7267,7 @@ class MarketDataRepository(WorkspaceRepository):
                             actions={action.effective_date for action in item.actions},
                             implied=_implied_factors(item.actions, bars[listing]),
                             append_scale=item.append_scale if not any(count.values()) else None,
+                            settled=item.settled_session,
                         )
                     )
                 receipts = [

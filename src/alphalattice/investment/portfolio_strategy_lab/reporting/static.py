@@ -118,6 +118,23 @@ def _priced_words(row: Mapping[str, str]) -> str:
     return ""
 
 
+def _revision_words(current: PortfolioUpdatePublication) -> str:
+    """What the source changed of the sessions already issued; nothing when it changed none."""
+    revision = current.source_revision
+    if revision is None:
+        return ""
+    if revision.settled_session is not None:
+        return (
+            f"<p>The source has settled its prices and volume of {revision.settled_session} since "
+            "the last update. Prior publications are unchanged.</p>"
+        )
+    return (
+        f"<p>Source revision: {revision.changed_bar_count} prior bars differ. Continue from "
+        "as-issued holdings; prior publications are unchanged. Revised replay was not performed "
+        "or adopted. Unverified split-basis changes require review.</p>"
+    )
+
+
 def render_decision_update(
     checkpoint: PortfolioDecisionCheckpoint, history: tuple[PortfolioUpdatePublication, ...]
 ) -> str:
@@ -210,15 +227,7 @@ def render_decision_update(
         "Risk and CRO: not evaluated for this proposal. "
         "Fixed 5/10 bps per-side cost sensitivity; "
         "PIT, delisting and capacity authority remain incomplete.</p>"
-        + (
-            "<p>Source revision: "
-            + str(current.source_revision.changed_bar_count)
-            + " prior bars differ. Continue from as-issued holdings; prior publications "
-            "are unchanged. Revised replay was not performed or adopted. "
-            "Unverified split-basis changes require review.</p>"
-            if current.source_revision is not None
-            else ""
-        )
+        + _revision_words(current)
         + _late_split_words(current)
         + tables
         + "<h2>As-issued history and observed settlement</h2>"

@@ -10068,6 +10068,12 @@
     "meaning": "Positive-weight holdings: each listing's id, name, weight, change and basis. Change is in basis points of book weight. change_reference gives the unit and prior_session: the book's formation-session close for estimates or its pre-trade entry-session open for observed positions, or null if no comparison weights are available. Exits are listed separately. A holding with no price on the last session has no_price_since, the session of the last close it is held at; no order is made in it until it trades. Only with a publication."
    },
    {
+    "name": "provisional_data",
+    "kind": "object",
+    "required": false,
+    "meaning": "Only when the source had not settled the last session's bars when the book was formed: `session`, and `words`, the one sentence to tell the person. The closes are the session's own; its open and range come from its regular trading hours, its volume is estimated from them, and the next update corrects them. Nothing is asked of the person."
+   },
+   {
     "name": "exit_rows",
     "kind": "array",
     "required": false,
@@ -10408,6 +10414,12 @@
     "kind": "array",
     "required": false,
     "meaning": "Positive-weight holdings: each listing's id, name, weight, change and basis. Change is in basis points of book weight. change_reference gives the unit and prior_session: the book's formation-session close for estimates or its pre-trade entry-session open for observed positions, or null if no comparison weights are available. Exits are listed separately. A holding with no price on the last session has no_price_since, the session of the last close it is held at; no order is made in it until it trades. Only with a publication."
+   },
+   {
+    "name": "provisional_data",
+    "kind": "object",
+    "required": false,
+    "meaning": "Only when the source had not settled the last session's bars when the book was formed: `session`, and `words`, the one sentence to tell the person. The closes are the session's own; its open and range come from its regular trading hours, its volume is estimated from them, and the next update corrects them. Nothing is asked of the person."
    },
    {
     "name": "exit_rows",

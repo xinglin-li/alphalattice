@@ -501,6 +501,19 @@ def test_a_holding_with_no_price_says_since_when_beside_its_name(language, words
     assert catalog_words()["report.left"][words] in text.split("\n")
 
 
+@pytest.mark.proves("local_application.a_book_on_an_unsettled_session_says_so")
+@pytest.mark.parametrize(("language", "words"), [("en", "en"), ("zh", "zh-CN")])
+def test_a_book_on_an_unsettled_session_says_its_volume_will_move(language, words):
+    """The page's head says once that the session's volume is not final and who corrects it."""
+    said = catalog_words()["report.provisional"][words].format(date="2026-12-22")
+    snapshot = _snapshot()
+    reading = replace(READING, language=language)
+    assert said not in _text(person_page(snapshot, RECORD, reading))
+    snapshot["sections"]["positions"]["value"]["provisional_data"] = {"session": "2026-12-22"}
+    page = person_page(snapshot, RECORD, reading)
+    assert _text(page[: page.index("</header>")]).count(said) == 1
+
+
 @pytest.mark.proves("local_application.a_dated_report_answers_on_its_first_screen")
 def test_what_to_watch_stands_first_and_the_largest_and_the_coverage_are_said_once():
     """What to watch and the disputes stand directly under the verdict. The largest holding and

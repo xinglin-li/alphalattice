@@ -1118,6 +1118,24 @@
         "zh-CN": "此单元因 `{subject}` 而停止。"
       }
     },
+    "data.maintenance_stale_payload.detail": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "A listing's source ends before the update's session, or its close there could not be proved, so its new rows were not admitted; the Task's failure cause names the listing and its last bar. A departing member's missing last sessions are disclosed and do not stop the update. For a listing that stays, wait for the source to reach the session, then resume the same update.",
+        "zh-CN": "某个上市证券的数据来源在本次更新的交易日之前就结束了，或该日的收盘价无法核实，因此其新行未被准入；任务的失败原因列出了该证券及其最后一个有行情的交易日。离开成员缺失的最后几个交易日会被披露，不会阻止更新。对于留下的证券，请等待来源覆盖该交易日，然后继续同一个更新。"
+      }
+    },
+    "data.target_session_not_covered.detail": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "The data does not reach this preparation's target session for enough listings to support its baseline; the failure cause gives the session, the latest common bar and the count. There are two ways on. Once the provider has that session, send the Task's offered resume request: only lagging histories are fetched again. Or prepare for the last settled session now: ask the first use again with the target session as its --date, whose positions are decided at the close before it.",
+        "zh-CN": "数据尚未在本次准备的目标交易日覆盖足够的上市证券，无法支撑基线；失败原因给出了该交易日、最新共同日线交易日和覆盖数量。有两种走法。等提供商有了该交易日的数据，发送任务提供的续跑请求：只会重新获取落后证券的历史数据。或者现在就按最近一个已定数据的交易日准备：把目标交易日作为 --date 重新提出首次使用，那天的持仓在前一日收盘时决定。"
+      }
+    },
     "workspace_context.writer_busy_detail": {
       "owner": "alphalattice.interface.local_application",
       "kind": "MESSAGE",
@@ -3865,6 +3883,15 @@
       "words": {
         "en": "Last close {date}",
         "zh-CN": "上次收盘 {date}"
+      }
+    },
+    "report.provisional": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": ["date"],
+      "words": {
+        "en": "The trading volume of {date} is an estimate until the exchange's own figure is out in the evening; the next update corrects it.",
+        "zh-CN": "{date} 的成交量目前是估计值，交易所的正式数字晚上才公布；下次更新会改正。"
       }
     },
     "report.no_price": {

@@ -5,6 +5,7 @@ from __future__ import annotations
 from datetime import UTC, date, datetime
 from functools import partial, partialmethod
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -16,6 +17,7 @@ from alphalattice.control.data_platform.readiness import (
     WorkspaceReadinessStatus,
 )
 from alphalattice.control.product_host.composition.portfolio_updates import (
+    provisional_session,
     publish_decision_successor,
 )
 from alphalattice.foundation.causal_outcomes.execution.contracts import (
@@ -139,9 +141,9 @@ def test_a_dividend_the_provider_already_shows_is_kept_through_each_daily(tmp_pa
         ("late-volume", None, None, False),
         ("dividend-late", date(2026, 7, 28), 0.26, True),
         ("dividend-corrected", date(2026, 7, 21), 0.31, True),
-        ("late-close", None, None, True),
+        ("late-older-close", None, None, True),
     ],
-    ids=("new", "special", "late-volume", "late", "corrected", "late-close"),
+    ids=("new", "special", "late-volume", "late", "corrected", "late-older-close"),
 )
 def test_only_a_restatement_of_stored_history_waits_for_approval(
     tmp_path, request, case, ex, amount, waits
@@ -171,9 +173,10 @@ def test_only_a_restatement_of_stored_history_waits_for_approval(
     stored = _adjusted(workspace, approved)
     if amount is None:  # a late print: the stored bar is the provider's revised one
         bars = workspace.market.raw_bar_tables({LISTING: None})[LISTING].to_pylist()
-        held = {row["session_date"]: row for row in bars}[replay.days[0]]
+        moved = date(2026, 7, 28) if case == "late-older-close" else replay.days[0]
+        held = {row["session_date"]: row for row in bars}[moved]
         assert (held["close"], held["volume"]) == pytest.approx(
-            (sent[replay.days[0]]["close"], sent[replay.days[0]]["volume"]), rel=1e-12
+            (sent[moved]["close"], sent[moved]["volume"]), rel=1e-12
         )
         return
     assert (ex, "CASH_DIVIDEND", amount, None) in _actions(workspace)
@@ -182,6 +185,94 @@ def test_only_a_restatement_of_stored_history_waits_for_approval(
     if not waits:  # the whole stored series is rescaled, its first session too
         earliest = min(stored)
         assert stored[earliest] == pytest.approx(sent[earliest]["adjclose"], rel=1e-9)
+
+
+PRICES = ("open", "high", "low", "close")
+
+
+@pytest.mark.proves("market_data_ops.a_newest_row_settles_as_an_ordinary_revision")
+@pytest.mark.parametrize(
+    ("case", "asked_at", "provisional"),
+    [
+        ("unsettled-before-the-open", datetime(2026, 7, 30, 12, 40, tzinfo=UTC), False),
+        ("unsettled-in-the-session", datetime(2026, 7, 30, 16, 0, tzinfo=UTC), True),
+        ("unsettled-with-an-ex-day", datetime(2026, 7, 30, 16, 0, tzinfo=UTC), True),
+        ("unsettled-with-its-quote-refused", datetime(2026, 7, 30, 16, 0, tzinfo=UTC), True),
+    ],
+    ids=("before-the-open", "in-session", "ex-day", "quote-refused"),
+)
+def test_a_row_read_before_it_settled_is_stored_true_and_settled_by_the_next_update(
+    tmp_path, request, case, asked_at, provisional
+):
+    """Yesterday's row is stored with its own close and none of today's values, and the next
+    update settles it with no approval and no history download."""
+    replay = WireReplay.load(case)
+    replay.days = (date(2026, 7, 28), *replay.days)
+    install(request, replay, tmp_path)
+    workspace = ReplayedWorkspace.first_use(replay, tmp_path)
+    _first, asked, following = replay.days[:3]
+    true = replay.history("AAPL", asked)[asked]
+    state = workspace.daily(asked, observed_at=asked_at)
+    assert (state.state, state.failure_code) == ("UPDATED", None)
+
+    def stored(day):
+        bars = workspace.market.raw_bar_tables({LISTING: day}, through=day)[LISTING]
+        return bars.to_pylist()[0]
+
+    read = stored(asked)
+    assert read["close"] == pytest.approx(true["close"], rel=1e-6)
+    assert read["high"] == pytest.approx(true["high"], rel=1e-6)
+    assert _adjusted(workspace, asked)[asked] == pytest.approx(true["close"], rel=1e-6)
+    marks = {LISTING: asked} if provisional else {}
+    assert workspace.market.provisional_bars([LISTING]) == marks
+    for day in (asked, replay.days[0]):  # a book of an earlier session is not said to move
+        market = SimpleNamespace(ordered_listing_ids=(LISTING,), through=day)
+        unsettled = day if provisional and day == asked else None
+        assert provisional_session(workspace.market, market) == unsettled
+    assert (read["volume"] == true["volume"]) is not provisional
+    requested = len(replay.requests)
+    settled = workspace.daily(following)
+    assert (settled.state, settled.failure_code) == ("UPDATED", None)
+    whole = replay.history("AAPL", following)
+    assert stored(asked)["volume"] == true["volume"]
+    assert [stored(asked)[name] for name in PRICES] == pytest.approx(
+        [true[name] for name in PRICES], rel=1e-12
+    )
+    assert workspace.market.provisional_bars([LISTING]) == {}
+    said = settled.change_document["newest_bar_settled"]
+    assert (said["session"], said["close"]) == (asked.isoformat(), [read["close"], true["close"]])
+    assert datetime.fromisoformat(said["first_read_at"]) == asked_at
+    with workspace.market.database.read_transaction() as read_only:
+        revisions = read_only.execute("SELECT session_date, reason FROM bar_revision").fetchall()
+    assert revisions == [(asked, "newest_bar_settled")]
+    charts = [q for _host, path, q in replay.requests[requested:] if "/chart/" in path]
+    reached = [datetime.fromtimestamp(int(q["period1"]), UTC) for q in charts if "period1" in q]
+    assert reached and min(reached).date() > replay.sessions[0]
+    # The adjusted series, and with it that day's return, is the provider's settled one.
+    adjusted = _adjusted(workspace, following)
+    assert [adjusted[day] for day in sorted(adjusted)] == pytest.approx(
+        [whole[day]["adjclose"] for day in sorted(adjusted)], rel=1e-6
+    )
+    cash = [item[:3] for item in _actions(workspace)]
+    assert cash == ([(following, "CASH_DIVIDEND", 0.26)] if "ex-day" in case else [])
+
+
+@pytest.mark.proves("market_data_ops.a_newest_row_settles_as_an_ordinary_revision")
+def test_a_split_on_the_morning_after_an_unsettled_row_keeps_the_audit_it_owes(tmp_path, request):
+    """Every stored row moves with the split, so the row that only settled hides none of them."""
+    replay = WireReplay.load("unsettled-before-a-split")
+    replay.days = (date(2026, 7, 28), *replay.days)
+    install(request, replay, tmp_path)
+    workspace = ReplayedWorkspace.first_use(replay, tmp_path)
+    _first, asked, split_on, approved = replay.days
+    before_the_open = datetime(2026, 7, 30, 12, 40, tzinfo=UTC)
+    whole = replay.history("AAPL", asked)[asked]
+    assert workspace.daily(asked, observed_at=before_the_open).state == "UPDATED"
+    assert _closes(workspace)[asked] == pytest.approx(whole["close"], rel=1e-6)
+    assert workspace.daily(split_on).failure_code == APPROVAL
+    state = workspace.daily(approved, approved=True)
+    assert (state.state, state.failure_code) == ("UPDATED", None)
+    assert _closes(workspace)[asked] == pytest.approx(whole["close"] / 4, rel=1e-6)
 
 
 @pytest.mark.proves("market_data_ops.provider_actions_reach_the_store_through_the_wire")
@@ -452,8 +543,8 @@ def _assert_duplicate_chart_reads(replay, workspace, first_day):
         ("outage-timeout", None, None, None),
         ("outage-timeout-persistent", "data.provider_timeout", None, None),
         ("chart-empty-200", "data.empty_payload", None, None),
-        ("chart-nan-close", "data.provider_fetch_failed", None, None),
-        ("chart-zero-close", "data.invalid_adjusted_close_payload", None, None),
+        ("chart-nan-close", "data.maintenance_stale_payload", None, None),
+        ("chart-zero-close", "data.maintenance_stale_payload", None, None),
         ("cash-acquisition-delists", None, None, None),
         (None, "data.conflicting_session_rows", None, "conflict-first"),
         (None, "data.conflicting_session_rows", None, "conflict-last"),

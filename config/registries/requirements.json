@@ -3441,6 +3441,12 @@
       "seconds": 1,
       "retired": "2026-11-19: the retired retrieval core's per-machine int8 identities are gone; the recipe a new authority takes is proved by knowledge.a_new_authority_takes_the_int8_recipe"
     },
+    "local_application.a_book_on_an_unsettled_session_says_so": {
+      "description": "A dated delivery's page says once, in the page's language, that the last session's volume is an estimate and the next update corrects it, when the source had not settled it as the book was formed.",
+      "owner": "alphalattice.interface.local_application",
+      "layer": "unit",
+      "seconds": 1
+    },
     "local_application.a_capability_command_takes_its_schemas_options": {
       "description": "A command that runs a capability makes each scalar property of its input schema, or array of scalars, an option with its type, sends any other property through --params, which the options extend, and lists them in its help.",
       "owner": "alphalattice.interface.local_application",
@@ -4122,6 +4128,19 @@
       "lower_layer": "The carry reads one root's DuckLake catalog into another's, through the Host's log, the store and a workspace database.",
       "owner": "alphalattice.foundation.market_data_ops",
       "layer": "integration",
+      "seconds": 10
+    },
+    "market_data_ops.a_newest_row_is_its_sessions_own": {
+      "description": "A provider answer's newest daily row holds only its own session's values, or it is no row.",
+      "owner": "alphalattice.foundation.market_data_ops",
+      "layer": "unit",
+      "seconds": 1
+    },
+    "market_data_ops.a_newest_row_settles_as_an_ordinary_revision": {
+      "description": "A newest row read before its source settled it is replaced by the next update with no approval, and says why.",
+      "owner": "alphalattice.foundation.market_data_ops",
+      "layer": "integration",
+      "lower_layer": "The replacement is decided across the provider's answers, the stored read time and the audit's own transaction.",
       "seconds": 10
     },
     "market_data_ops.a_rate_limited_retry_backs_off": {
@@ -5014,6 +5033,13 @@
       "owner": "alphalattice.investment.portfolio_strategy_lab",
       "layer": "unit",
       "seconds": 1
+    },
+    "portfolio_strategy_lab.a_book_on_an_unsettled_session_keeps_its_name": {
+      "description": "A book formed on a session its source had not settled names that session in its record and its answer; every other record seals as before.",
+      "owner": "alphalattice.investment.portfolio_strategy_lab",
+      "layer": "integration",
+      "seconds": 5,
+      "lower_layer": "The book is advanced through the real component engine over the file's numerical fixture."
     },
     "portfolio_strategy_lab.a_holding_with_no_bar_for_five_sessions_leaves_the_book": {
       "description": "A holding with no bar for five sessions in a row leaves the book at its last close, its weight is cash, the report says which close, and a later bar alone buys nothing back.",

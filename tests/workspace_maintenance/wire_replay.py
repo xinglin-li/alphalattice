@@ -95,6 +95,7 @@ class Event:
     leave: tuple[str, ...] = ()
     restated: tuple[date, float] | None = None
     to: str = ""
+    phase: str = ""
 
     @classmethod
     def read(cls, raw: Mapping[str, Any]) -> Event:
@@ -186,7 +187,12 @@ class WireReplay:
         if host.endswith("finance.yahoo.com") and path.startswith("/v10/finance/quoteSummary/"):
             return self._profile(path.rsplit("/", 1)[-1])
         if host.endswith("finance.yahoo.com") and path == "/v7/finance/quote":
-            body: dict[str, Any] = {"quoteResponse": {"result": [], "error": None}}
+            fault = self._fault(symbol=query.get("symbols", ""), url=url, phase="quote")
+            if fault is not None:
+                return fault
+            body: dict[str, Any] = {
+                "quoteResponse": {"result": self._quotes(query.get("symbols", "")), "error": None}
+            }
             return 200, [("Content-Type", "application/json")], json.dumps(body).encode(), []
         if host.endswith("finance.yahoo.com") and path.startswith(
             "/ws/fundamentals-timeseries/v1/finance/timeseries/"
@@ -201,18 +207,21 @@ class WireReplay:
             if self._history_symbol(symbol) not in self.symbols:
                 body = {"chart": {"result": None, "error": {"code": "Not Found"}}}
                 return 404, [("Content-Type", "application/json")], json.dumps(body).encode(), []
-            body = {"chart": {"result": [self.chart(symbol, query)], "error": None}}
+            chart = self.chart if query.get("interval") == "1d" else self._hourly
+            body = {"chart": {"result": [chart(symbol, query)], "error": None}}
             return 200, [("Content-Type", "application/json")], json.dumps(body).encode(), []
         return 404, [("Content-Type", "text/html")], b"<html>not replayed</html>", []
 
-    def _fault(self, *, symbol: str = "", index: str = "", url: str = "") -> Answer | None:
+    def _fault(
+        self, *, symbol: str = "", index: str = "", url: str = "", phase: str = ""
+    ) -> Answer | None:
         """An outage's error or a move's redirect (to `to`'s host, with the whole query, since
         the product drops the request's parameters when it follows) for the day's first
         `count` requests."""
         for event in self.events:
             if event.kind not in ("outage", "redirect") or event.on != self.today:
                 continue
-            if (symbol and event.symbol != symbol) or (index and event.index != index):
+            if (symbol, index, phase) != (event.symbol, event.index, event.phase):
                 continue
             moved = urlsplit(url)
             if event.kind == "redirect" and moved.hostname == event.to:
@@ -322,6 +331,22 @@ class WireReplay:
                     "splitRatio": f"{ratio.numerator}:{ratio.denominator}",
                 }
         last = stamps[-1] if stamps else _open_stamp(self.today)
+        price = quote["close"][-1] if sessions else None
+        unsettled = self._unsettled(symbol)
+        if unsettled is not None and len(sessions) > 1 and sessions[-1] < self.today:
+            # The finished session's row before the source settles it: no close, and once the
+            # next session trades, that session's live values under its date.
+            earlier = self.history(history_symbol, sessions[-1])
+            last, price = _open_stamp(sessions[-1]) + 23_400, earlier[sessions[-1]]["close"]
+            if unsettled.phase != "in-session":  # no action effective today is shown yet
+                quote = {name: [earlier[item][name] for item in sessions] for name in quote}
+            else:
+                last, price = _open_stamp(self.today) + 9_000, bars[self.today]["close"]
+                for name in ("open", "high", "low", "volume"):
+                    quote[name][-1] = bars[self.today][name]
+            # An action effective today moves no adjusted close until the row settles.
+            adjusted = [earlier[item]["adjclose"] for item in sessions]
+            quote["close"][-1] = adjusted[-1] = None
         return {
             "timestamp": stamps,
             "events": events,
@@ -337,13 +362,102 @@ class WireReplay:
                 "dataGranularity": "1d",
                 "validRanges": ["1d", "max"],
                 "regularMarketTime": last,
-                "regularMarketPrice": quote["close"][-1] if sessions else None,
+                "regularMarketPrice": price,
             },
             "indicators": {
                 "quote": [quote],
                 "adjclose": [{"adjclose": adjusted}],
             },
         }
+
+    def _unsettled(self, symbol: str) -> Event | None:
+        """The day's event under which the source has not settled `symbol`'s last session."""
+        for event in self.events:
+            if (event.kind, event.symbol, event.on) == ("unsettled", symbol, self.today):
+                return event
+        return None
+
+    def _hourly(self, symbol: str, query: Mapping[str, str]) -> dict[str, Any]:
+        """Yahoo's hourly bars: each session's regular hours, which leave its closing auction
+        and part of its volume out, then the after-hours trades when they are asked for."""
+        bars = self.history(self._history_symbol(symbol), self.today)
+        first, last = int(query["period1"]), int(query["period2"])
+        sessions = [item for item in bars if first <= _open_stamp(item) < last]
+        rows: list[tuple[int, float, float, float, float, int]] = []
+        for item in sessions:
+            opened, bar = _open_stamp(item), bars[item]
+            end = bar["close"] * 1.0001
+            for hour in range(7):
+                start = bar["open"] if hour == 0 else end
+                high, low = (bar["high"], bar["low"]) if hour == 1 else (max(start, end),) * 2
+                low = min(low, start, end)
+                volume = int(bar["volume"] * 0.6) // 7
+                rows.append((opened + 3_600 * hour, start, high, low, end, volume))
+            if query.get("includePrePost") == "true":
+                late = bar["close"] * 1.007
+                rows.append((opened + 23_400, late, late, late, late, 0))
+        prior = [item for item in bars if sessions and item < sessions[0]]
+        columns = [list(column) for column in zip(*rows, strict=True)] or [[] for _ in range(6)]
+        return {
+            "timestamp": columns[0],
+            "meta": {
+                "currency": "USD",
+                "symbol": symbol,
+                "instrumentType": "EQUITY",
+                "exchangeTimezoneName": "America/New_York",
+                "dataGranularity": "1h",
+                "validRanges": ["1d", "max"],
+                "chartPreviousClose": bars[prior[-1]]["close"] if prior else None,
+                "tradingPeriods": [
+                    [
+                        {
+                            "timezone": "EST",
+                            "gmtoffset": -18_000,
+                            "start": _open_stamp(item),
+                            "end": _open_stamp(item) + 23_400,
+                        }
+                    ]
+                    for item in sessions
+                ],
+            },
+            "indicators": {
+                "quote": [
+                    dict(zip(("open", "high", "low", "close", "volume"), columns[1:], strict=True))
+                ]
+            },
+        }
+
+    def _quotes(self, symbols: str) -> list[dict[str, Any]]:
+        """Yahoo's quote of each symbol while `today` trades: its previous close with the cash
+        that goes ex today taken off, and its announced dividends."""
+        quotes = []
+        for symbol in filter(None, symbols.split(",")):
+            bars = self.history(self._history_symbol(symbol), self.today)
+            cash = {
+                event.ex: event.amount
+                for event in self.events
+                if event.kind == "dividend" and event.symbol == symbol and event.ex is not None
+            }
+            before = [item for item in bars if item < self.today]
+            quotes.append(
+                {
+                    "symbol": symbol,
+                    "regularMarketTime": _open_stamp(self.today) + 9_000,
+                    "regularMarketPreviousClose": bars[before[-1]]["close"]
+                    - cash.get(self.today, 0.0),
+                    "corporateActions": [
+                        {
+                            "meta": {
+                                "eventType": "DIVIDEND",
+                                "dateEpochMs": (_open_stamp(day) - 34_200) * 1000,
+                                "amount": str(amount),
+                            }
+                        }
+                        for day, amount in cash.items()
+                    ],
+                }
+            )
+        return quotes
 
     def _served_actions(self, symbol: str, today: date) -> list[tuple[Event, float]]:
         """The actions the provider shows on `today`, a dividend at its current amount in the

@@ -67,6 +67,9 @@ class ActionAuditObservation:
     a raw bar."""
     append_scale: AdjustedAppendScale | None = None
     """The coordinator's proof of an append on the retained series' scale."""
+    settled_session: date | None = None
+    """The newest stored session when its source settled it since it was read: its stored close
+    is no evidence of the series' scale, and is replaced as a new session's is written."""
 
     @property
     def as_of(self) -> date:

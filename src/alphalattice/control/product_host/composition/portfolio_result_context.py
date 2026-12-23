@@ -58,6 +58,7 @@ from alphalattice.interface.local_application.failure_codes import (
     public_failure,
     safe_failure_code,
 )
+from alphalattice.interface.local_application.message_catalog import catalog_words
 from alphalattice.interface.local_application.portfolio_research import (
     OperationCaller,
     PortfolioResearchOperationRequest,
@@ -170,6 +171,9 @@ def position_rows(
                 before[labels[item.listing_id]] = format_book_weight(item.weight, precision=2)
         body.update(groups)
         body["summary"] = position_summary(positions, labels, rows)
+        if (day := value.provisional_session) is not None:
+            words = catalog_words()["report.provisional"]["en"].format(date=day)
+            body["provisional_data"] = {"session": day.isoformat(), "words": words}
         body["review_selector"] = {
             "update_task_id": body["task_id"],
             "update_publication_hash": value.review_name,

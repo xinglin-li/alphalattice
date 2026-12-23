@@ -11,7 +11,7 @@ import math
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, field
-from datetime import UTC, date, datetime, timedelta
+from datetime import date, timedelta
 from functools import cache
 from importlib.metadata import PackageNotFoundError, version
 from itertools import pairwise, repeat
@@ -29,6 +29,12 @@ from alphalattice.foundation.market_data_ops.sources.contracts import (
     CorporateActionEvent,
     ProviderAdjustedClosePoint,
 )
+from alphalattice.foundation.market_data_ops.sources.newest_row import (
+    NewestRow,
+    chart_session,
+    regular_hours,
+    settle,
+)
 from alphalattice.foundation.market_data_ops.sources.price_integrity import (
     SplitAdjustedPriceIntegrityError,
     split_adjusted_history_holds,
@@ -41,6 +47,8 @@ YFINANCE_PRICE_POLICY: Mapping[str, object] = {
     "actions": True,
     "auto_adjust": False,
     "repair": True,
+    "repair_hours": "regular",
+    "newest_close": "own-regular-price-else-regular-hours-and-estimated-volume-else-missing",
     "split_integrity": "action-aligned-open-ratio-and-unexplained-fivefold-discontinuity",
 }
 YFINANCE_PRICE_POLICY_HASH = canonical_hash(YFINANCE_PRICE_POLICY)
@@ -140,6 +148,9 @@ class HydrationEvidence:
     adjusted_closes: tuple[ProviderAdjustedClosePoint, ...]
     repaired_sessions: tuple[date, ...] = ()
     provider_policy_hash: str | None = None
+    provisional_sessions: tuple[date, ...] = ()
+    """The newest session when its row was built from its regular hours and proved close, since
+    the source had not settled it: its open, range and volume move once more."""
 
 
 @runtime_checkable
@@ -245,19 +256,6 @@ def _error(exc: Exception) -> ProviderFetchError:
     )
 
 
-_CHART_EPOCH = datetime.fromtimestamp(0, tz=UTC)
-_YAHOO_DST_MIDNIGHT_HOUR = 22
-
-
-def _chart_session(stamp: int, timezone: ZoneInfo) -> date:
-    local_time = (_CHART_EPOCH + timedelta(seconds=stamp)).astimezone(timezone)
-    session = local_time.date()
-    # Match yfinance's daily normalization of Yahoo's DST-shifted midnight stamps.
-    if local_time.minute == 0 and local_time.hour >= _YAHOO_DST_MIDNIGHT_HOUR:
-        return session + timedelta(days=1)
-    return session
-
-
 def _same_chart_value(left: Any, right: Any) -> bool:
     return left == right or (
         isinstance(left, float)
@@ -282,7 +280,7 @@ def _reject_conflicting_daily_rows(document: Any, symbol: str) -> None:
             columns["adjclose"] = indicators["adjclose"][0]["adjclose"]
         by_session: dict[date, int] = {}
         for position, stamp in enumerate(stamps):
-            session = _chart_session(stamp, timezone)
+            session = chart_session(stamp, timezone)
             first = by_session.setdefault(session, position)
             if first == position:
                 continue
@@ -306,19 +304,24 @@ def _reject_conflicting_daily_rows(document: Any, symbol: str) -> None:
 
 
 @dataclass(frozen=True)
-class _DailyChartResponse:
+class _ChartResponse:
+    """A chart answer whose document is checked and made ready before the library reads it."""
+
     response: Any
-    verify: Callable[[Any], None]
+    prepare: Callable[[Any], object]
 
     def __getattr__(self, name: str) -> Any:
         return getattr(self.response, name)
 
     def json(self) -> Any:
         document = self.response.json()
-        self.verify(document)
+        self.prepare(document)
         return document
 
 
+_YAHOO = "https://query2.finance.yahoo.com"
+_NEWEST_ROW_TIMEOUT = 10
+"""Seconds for each request of a row the source has not settled, the library's own bound."""
 _ACTION_COLUMNS = ("Stock Splits", "Dividends", "Capital Gains")
 _DAILY_COLUMNS = ("Open", "High", "Low", "Close", "Volume", *_ACTION_COLUMNS)
 
@@ -371,12 +374,40 @@ class YFinanceMarketDataProvider:
     _initialization_lock: Lock = field(default_factory=Lock, init=False, repr=False)
 
     @contextmanager
-    def _ticker(self, yf: Any, symbol: str) -> Iterator[Any]:
-        """Coalesce native GETs and check daily chart bodies before normalization."""
+    def _ticker(self, yf: Any, symbol: str, provisional: list[date] | None = None) -> Iterator[Any]:
+        """Coalesce native GETs and check daily chart bodies before normalization.
+
+        A bounded daily answer's newest row is made its session's own (`newest_row.settle`),
+        and named in `provisional` when it was built from the session's regular hours. Every
+        intraday answer, which only the library's repair asks for, holds regular hours alone.
+        """
         require_network(HttpSource.YAHOO_FINANCE)
         ticker = yf.Ticker(symbol, session=self._session)
         native_get = ticker._data.get
         refusal: ProviderFetchError | None = None
+
+        def asked(path: str, params: Mapping[str, object]) -> Any:
+            """The answer's document, None for one that is no document: it proves nothing."""
+            answer = get(f"{_YAHOO}{path}", dict(params), timeout=_NEWEST_ROW_TIMEOUT)
+            if answer.status_code >= 500:  # the source is down: ask again, never judge the row
+                raise ProviderFetchError(
+                    "data.provider_unavailable",
+                    f"the source answered {answer.status_code}",
+                    retryable=True,
+                )
+            try:
+                return answer.json()
+            except ValueError:
+                return None
+
+        def hours(start: int, end: int) -> Any:
+            return asked(
+                f"/v8/finance/chart/{symbol}",
+                {"period1": start, "period2": end, "interval": "1h"},
+            )
+
+        def quote() -> Any:
+            return asked("/v7/finance/quote", {"symbols": symbol})
 
         def verify(document: Any) -> None:
             nonlocal refusal
@@ -386,17 +417,23 @@ class YFinanceMarketDataProvider:
                 refusal = error
                 raise
 
+        def bounded(document: Any) -> None:
+            verify(document)
+            became, session = settle(document, hours, quote)
+            if became is NewestRow.PROVISIONAL and provisional is not None and session is not None:
+                provisional.append(session)
+
         def checked_get(url: str, params: Any = None, **options: Any) -> Any:
+            if "/v8/finance/chart/" not in url or params is None:
+                return native_get(url, params=params, **options)
+            if params.get("interval") != "1d":  # the library's repair asks for extended hours
+                regular = {**params, "includePrePost": False}
+                return _ChartResponse(native_get(url, params=regular, **options), regular_hours)
             response = native_get(url, params=params, **options)
-            # The one-day timezone probe reads metadata only. Repair can request intraday bars.
-            if (
-                "/v8/finance/chart/" in url
-                and params is not None
-                and params.get("interval") == "1d"
-                and params.get("range") != "1d"
-            ):
-                return _DailyChartResponse(response, verify)
-            return response
+            # The one-day timezone probe reads metadata only.
+            if params.get("range") == "1d":
+                return response
+            return _ChartResponse(response, bounded if "period1" in params else verify)
 
         get = yf.data.lru_cache_freezeargs(cache(checked_get))
         ticker._data = SimpleNamespace(get=get, cache_get=get)
@@ -453,8 +490,15 @@ class YFinanceMarketDataProvider:
             self._runtime_module = yf
             return yf
 
-    def _daily_history(self, yf: Any, symbol: str, start: date, end: date) -> Any:
-        with self._ticker(yf, symbol) as ticker:
+    def _daily_history(
+        self,
+        yf: Any,
+        symbol: str,
+        start: date,
+        end: date,
+        provisional: list[date] | None = None,
+    ) -> Any:
+        with self._ticker(yf, symbol, provisional) as ticker:
             return ticker.history(
                 start=start.isoformat(),
                 end=(end + timedelta(days=1)).isoformat(),
@@ -510,8 +554,9 @@ class YFinanceMarketDataProvider:
         if start > end:
             raise ValueError("hydration provider range start is after end")
         yf = self._module()
+        provisional: list[date] = []
         try:
-            frame = self._daily_history(yf, provider_symbol, start, end)
+            frame = self._daily_history(yf, provider_symbol, start, end, provisional)
         except ProviderFetchError:
             raise
         except Exception as exc:
@@ -552,6 +597,7 @@ class YFinanceMarketDataProvider:
                 end=end,
             ),
             provider_policy_hash=YFINANCE_PRICE_POLICY_HASH,
+            provisional_sessions=tuple(sorted(set(provisional))),
         )
 
     @spanned("network", "yfinance_adjusted_closes")

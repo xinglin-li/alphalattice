@@ -412,8 +412,15 @@ class _Page:
             + "".join(f'<span class="tag">{t}</span>' for t in kept)
             + "".join(f'<span class="tag late">{t}</span>' for t in late)
             + f"<time>{self.word('day', date=self._date())}</time>{notice}{self._made_later()}"
-            "</header>"
+            f"{self._provisional()}</header>"
         )
+
+    def _provisional(self) -> str:
+        """That the source had not settled the last session's volume when the book was formed."""
+        data = self.positions.get("provisional_data")
+        if data is None:
+            return ""
+        return f'<p class="review-notice">{self.word("provisional", date=data["session"])}</p>'
 
     def _hindsight(self) -> tuple[datetime, datetime] | None:
         """The day's open and the review's cutoff, when the cutoff came after it; None where a

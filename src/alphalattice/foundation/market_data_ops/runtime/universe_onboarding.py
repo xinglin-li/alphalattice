@@ -1261,6 +1261,11 @@ class CurrentUniverseOnboarding:
             ],
             onboarding_id=self.onboarding_id,
             observed_at=observed_at,
+            provisional={
+                item.listing_id: evidence.provisional_sessions[-1]
+                for item, _batch, evidence in acquired
+                if evidence is not None and evidence.provisional_sessions
+            },
         )
         if timed:
             self._record_timing(
@@ -1411,6 +1416,9 @@ class CurrentUniverseOnboarding:
                     ((batch, f"{self.onboarding_id}:retained-tail:{listing.listing_id}"),),
                     onboarding_id=self.onboarding_id,
                     observed_at=observed_at,
+                    provisional={listing.listing_id: evidence.provisional_sessions[-1]}
+                    if evidence.provisional_sessions
+                    else {},
                 )
                 self._mark_listing(
                     item,

@@ -57,6 +57,7 @@ from alphalattice.control.product_host.composition.portfolio_updates import (
 from alphalattice.control.product_host.composition.portfolio_updates import (
     PortfolioUpdateApplication,
     PortfolioUpdatePlan,
+    provisional_session,
     record_forward_days,
 )
 from alphalattice.control.product_host.composition.portfolio_updates import (
@@ -1906,6 +1907,9 @@ class DecisionAdvancementApplication:
                             revised_source_hash=raw.content_hash if raw != prefix else None,
                             source_revision=self.updates.revision_impact(
                                 raw, previous, continued=prefix
+                            ),
+                            provisional_session=provisional_session(
+                                MarketDataRepository(self.session.workspace), raw
                             ),
                         )
                     with span("write", "decision_html"):

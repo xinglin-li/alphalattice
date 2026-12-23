@@ -455,6 +455,8 @@ class PortfolioSourceRevision(_Sealed):
     continuation_basis: Literal["AS_ISSUED"] = "AS_ISSUED"
     replay_status: Literal["NOT_ADOPTED_NOT_PERFORMED"] = "NOT_ADOPTED_NOT_PERFORMED"
     late_split: LateSplitDisclosure | None = Field(default=None, exclude_if=lambda v: v is None)
+    settled_session: date | None = Field(default=None, exclude_if=lambda v: v is None)
+    """The preceding snapshot's last session, when only its bars moved: its source settled it."""
 
 
 @dataclass(frozen=True)
@@ -544,6 +546,7 @@ class PortfolioUpdatePublication(_Sealed):
     )
     unpriced_holdings: tuple[UnpricedHolding, ...] = Field(default=(), exclude_if=lambda v: not v)
     left_holdings: tuple[LeftHolding, ...] = Field(default=(), exclude_if=lambda v: not v)
+    provisional_session: date | None = Field(default=None, exclude_if=lambda v: v is None)
     publication_hash: str | None = Field(
         default=None, pattern=BLAKE3_PATTERN, exclude_if=lambda v: v is None
     )
@@ -1159,13 +1162,15 @@ def source_revision_impact(
     if previous is None:
         return None
     known = {(v.session_date, v.listing_id): v for v in current.bars}
-    changed = sum(known.get((v.session_date, v.listing_id)) != v for v in previous.bars)
+    moved = [
+        v.session_date for v in previous.bars if known.get((v.session_date, v.listing_id)) != v
+    ]
     actions_changed = previous.actions != tuple(
         v
         for v in current.actions
         if v.effective_date <= previous.through and v.listing_id in previous.ordered_listing_ids
     )
-    if not changed and not actions_changed:
+    if not moved and not actions_changed:
         return None
     disclosed = (
         late_split_disclosure(previous, continued, reads=reads)
@@ -1175,9 +1180,12 @@ def source_revision_impact(
     return PortfolioSourceRevision.create(
         previous_market_hash=previous.content_hash,
         revised_market_hash=current.content_hash,
-        changed_bar_count=changed,
+        changed_bar_count=len(moved),
         actions_changed=actions_changed,
         late_split=disclosed,
+        settled_session=previous.through
+        if set(moved) == {previous.through} and not actions_changed
+        else None,
     )
 
 
@@ -1606,8 +1614,12 @@ def advance_decision_state(
     revised_source_hash: str | None = None,
     source_revision: PortfolioSourceRevision | None = None,
     open_selected_book: ForwardBookProvider | None = None,
+    provisional_session: date | None = None,
 ) -> PortfolioUpdatePublication:
-    """Evaluate one observed prefix, then optionally issue the next close proposal."""
+    """Evaluate one observed prefix, then optionally issue the next close proposal.
+
+    `provisional_session` is the last session when its source had not settled some bar of it.
+    """
     if observed.ordered_listing_ids != checkpoint.ordered_listing_ids:
         raise ValueError("portfolio_update.listing_epoch_mismatch")
     if previous is not None and (
@@ -1711,4 +1723,5 @@ def advance_decision_state(
             if weight > TOLERANCE and listing in closes
         ),
         left_holdings=left,
+        provisional_session=provisional_session,
     )

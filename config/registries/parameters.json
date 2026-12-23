@@ -11644,7 +11644,42 @@
 "count": 1,
 "description": "The longest a later unit waits for its book's first unit before it takes its share of the cores."
 },
-"src/alphalattice/foundation/market_data_ops/sources/providers.py::_YAHOO_DST_MIDNIGHT_HOUR::22": {
+"src/alphalattice/foundation/market_data_ops/sources/newest_row.py::CLOSE_AGREEMENT::0.01": {
+"class": "METHOD",
+"count": 1,
+"description": "How far a proved close may stand from the session's last regular bar: the closing auction moved it by at most 0.25% over 516 names, and past 1% the two are in different units."
+},
+"src/alphalattice/foundation/market_data_ops/sources/newest_row.py::_own_close::1000": {
+"class": "METHOD",
+"count": 1,
+"description": "A quote dates its corporate actions in milliseconds, its sessions in seconds."
+},
+"src/alphalattice/foundation/market_data_ops/sources/newest_row.py::_SHARE_SESSIONS::5": {
+"class": "METHOD",
+"count": 1,
+"description": "The settled sessions whose volume says what share of a day a name's regular hours carry."
+},
+"src/alphalattice/foundation/market_data_ops/sources/newest_row.py::_SHARES_NEEDED::3": {
+"class": "METHOD",
+"count": 1,
+"description": "The fewest settled sessions whose median is a name's own share: one odd day, such as an expiry, cannot move it."
+},
+"src/alphalattice/foundation/market_data_ops/sources/newest_row.py::_ALL_NAMES_SHARE::1.4": {
+"class": "METHOD",
+"count": 1,
+"description": "A day's volume over its regular hours' for a name with fewer settled sessions: the median over 516 names."
+},
+"src/alphalattice/foundation/market_data_ops/sources/providers.py::asked::500": {
+"class": "METHOD",
+"count": 1,
+"description": "An HTTP status from here on is the source being down, which says nothing of a row: the request is asked again."
+},
+"src/alphalattice/foundation/market_data_ops/sources/providers.py::_NEWEST_ROW_TIMEOUT::10": {
+"class": "EXECUTION",
+"count": 1,
+"description": "Seconds for each request of a newest row its source has not settled, the library's own bound."
+},
+"src/alphalattice/foundation/market_data_ops/sources/newest_row.py::_DST_MIDNIGHT_HOUR::22": {
 "class": "METHOD",
 "count": 1,
 "description": "Match yfinance's daily chart normalization: its DST-shifted 22:00 and 23:00 timestamps belong to the following local session."
