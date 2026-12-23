@@ -8,7 +8,7 @@ name: Publish to PyPI
   workflow_dispatch:
     inputs:
       tag:
-        description: The published release's tag, such as v0.2.15.2
+        description: The published release's tag, such as v0.2.16
         required: true
         type: string
 

@@ -1,6 +1,6 @@
 {
   "name": "alphalattice",
-  "version": "0.2.15.2",
+  "version": "0.2.16",
   "description": "Run AlphaLattice research with its local Host, shared skill and specialist roles.",
   "author": {
     "name": "AlphaLattice"
@@ -9,8 +9,25 @@
   "license": "Apache-2.0",
   "mcpServers": {
     "alphalattice": {
-      "command": "alphalattice-mcp",
-      "args": []
+      "command": "uv",
+      "args": [
+        "run",
+        "--no-project",
+        "--no-config",
+        "--isolated",
+        "--managed-python",
+        "--python",
+        "3.14",
+        "python",
+        "-I",
+        "-c",
+        "import hashlib, os, subprocess, sys, tempfile, urllib.parse, urllib.request\nfrom pathlib import Path\nproject, pins = Path.cwd().resolve(), sys.argv[1:]\nuv = Path(os.environ.get(\"UV\") or \".\")\nfor tool in (uv, Path(sys.executable)):\n    if not tool.is_absolute() or tool.resolve().is_relative_to(project):\n        sys.exit(f\"release_boot.untrusted_tool: {tool} is not uv's own, outside {project}; \"\n                 \"start the session from a folder that holds no uv or Python of its own\")\nif len(pins) not in (5, 6):\n    sys.exit(\"release_boot.declaration_unreadable: name each release file with its sha256\")\nselector, files = (pins[0], pins[1:]) if len(pins) == 5 else (None, pins)\nnames = [Path(urllib.parse.unquote(urllib.parse.urlsplit(at).path)).name for at in files[::2]]\nindex = (\"UV_INDEX\", \"UV_DEFAULT_INDEX\", \"UV_INDEX_URL\", \"UV_EXTRA_INDEX_URL\", \"UV_FIND_LINKS\",\n         \"UV_NO_INDEX\", \"UV_INDEX_STRATEGY\")\nenv = {key: value for key, value in os.environ.items() if key not in index}\nwith tempfile.TemporaryDirectory(prefix=\"alphalattice-boot-\", ignore_cleanup_errors=True) as copy:\n    for name, location, expected in zip(names, files[::2], files[1::2]):\n        try:\n            with urllib.request.urlopen(location, timeout=120) as response:\n                data = response.read()\n        except OSError as error:\n            sys.exit(f\"release_boot.download_failed: {location}: {error}; \"\n                     \"each start fetches the release's runtime files, so it needs the network\")\n        if hashlib.sha256(data).hexdigest() != expected:\n            sys.exit(f\"release_boot.hash_mismatch: {location} is not the file this release \"\n                     \"declares; reinstall the plugin or the project configuration\")\n        Path(copy, name).write_bytes(data)\n    requirements, overrides = (f\"./{name}\" for name in names[-2:])\n    serve = (\"import os, sys; os.chdir(sys.argv.pop(1)); from alphalattice.control.\"\n             \"product_host.composition.mcp_entry import main; sys.exit(main())\")\n    os.chdir(copy)\n    code = subprocess.call(\n        [str(uv), \"tool\", \"run\", \"--no-config\", \"--isolated\", \"--managed-python\",\n         \"--default-index\", 'https://pypi.org/simple', \"--python\", '3.14',\n         \"--from\", selector or f\"./{names[0]}\", \"--with-requirements\", requirements,\n         \"--constraints\", requirements, \"--overrides\", overrides,\n         \"python\", \"-I\", \"-c\", serve, str(project)],\n        env=env, creationflags=getattr(subprocess, \"CREATE_NO_WINDOW\", 0),\n        stdin=sys.stdin, stdout=sys.stdout, stderr=sys.stderr,\n    )\n    os.chdir(project)\nsys.exit(code)\n",
+        "alphalattice==0.2.16",
+        "https://github.com/xinglin-li/alphalattice/releases/download/v0.2.16/alphalattice-runtime-requirements.txt",
+        "78d28b8a69c348e391550d5c2ccec2f02b3066f9b079c6d84068a8c9dbd493ad",
+        "https://github.com/xinglin-li/alphalattice/releases/download/v0.2.16/alphalattice-runtime-overrides.txt",
+        "83a5d6dffe2f0c9b9edc4670b9b4ab75d2ea74c415d73df78c91f4c602e367fd"
+      ]
     }
   },
   "skills": [

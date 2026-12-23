@@ -5503,6 +5503,13 @@
       "seconds": 10,
       "lower_layer": "The installed registry verifies real fixture files through the Host product package, which the unit layer cannot import."
     },
+    "product_host.a_view_on_a_topic_is_no_advice_on_a_holding": {
+      "description": "If a member's position on the date's turnover advised keeping or reducing the holdings that point only illustrates, the report would advise on stocks nobody spoke of, some of them sold.",
+      "owner": "alphalattice.control.product_host",
+      "layer": "integration",
+      "seconds": 2,
+      "lower_layer": "The unit layer may not import product_host.composition (testing.layer_contract), which holds the committee's floor and its suggestions."
+    },
     "product_host.a_walk_ends_at_one_answer_the_agent_acts_on": {
       "description": "If a walk's final answer were projected to the wrong kind, the agent would ask the person nothing, dispatch no Analyst or wait on a Task left for recovery.",
       "owner": "alphalattice.control.product_host",

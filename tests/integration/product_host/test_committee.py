@@ -112,7 +112,7 @@ from alphalattice.protocols.actor_execution.answers import (
     answer_view,
 )
 from alphalattice.protocols.research_authoring.contracts import AuthoringError
-from devtools.evaluation.committee import fact_findings, thread_findings
+from devtools.evaluation.committee import _expected_suggestions, fact_findings, thread_findings
 from tests._support.committee_fixtures import committee_readback
 from tests._support.identity_fixtures import fixture_digest
 from tests._support.person_report import disputes_shown, label
@@ -1916,6 +1916,71 @@ def test_the_report_leads_with_each_members_suggestions_on_holdings(
     assert rows[-1]["text"] == committee.NO_NUMBER
     later = committee.commentary(committee.floor_of(store, TASK), now[0] + timedelta(days=1))
     assert later == rows  # a closed floor's report never moves with the clock
+
+
+@pytest.mark.proves("product_host.a_view_on_a_topic_is_no_advice_on_a_holding")
+@pytest.mark.parametrize(
+    ("kind", "about"),
+    [
+        ("TURNOVER_ABOVE_MEDIAN", False),
+        ("EVIDENCE_GAP", False),
+        ("HELD_WITH_ADVERSE_EVIDENCE", True),
+        ("KEPT_BY_RULE", True),
+        ("LARGEST_POSITION", True),
+        ("LIQUIDITY_ABOVE_PARTICIPATION", True),
+        ("TOP_RISK_CONTRIBUTORS", True),
+    ],
+)
+def test_a_view_on_a_topic_is_no_advice_on_a_holding(kind: str, about: bool) -> None:
+    """A position on a point about the whole book reaches only a holding its member names."""
+    held = [  # H2's weight prints as 0.00%, and is held; H3 is sold
+        {"alias": a, "name": name, "weight": weight, "change": 0.0}
+        for a, name, weight in (("H1", "A", 0.05), ("H2", "B", 0.00003), ("H3", "C (old)", 0.0))
+    ]
+    names = [] if kind == "EVIDENCE_GAP" else ["H1", "H2", "H3"]
+    point = {"alias": "T4", "kind": kind, "text": "A point.", "targets": names}
+    every, kept = (["H1", "H2", "H3"], ["H1", "H2"]) if about else ([], [])
+
+    def message(n: int, role: str, kind: str, text: str = "Why.", **said: Any) -> dict[str, Any]:
+        typed = {"id": f"M{n}", "role": role, "kind": kind, "text": text}
+        return {**typed, "targets": [], "positions": {}, "reply_to": None, **said}
+
+    challenge = message(1, "CRO", "CHALLENGE", targets=["T4"])
+    adopted = message(2, "PM", "RULING", reply_to="M1", outcome="ADOPT")
+    against = message(3, "RISK", "STANCE", "T4: OBJECT for H2.", positions={"T4": "SUPPORT"})
+    for messages, suggested, objected in (
+        ([message(1, "PM", "STANCE", positions={"T4": "SUPPORT"})], [("SUPPORT", kept)], []),
+        ([message(1, "PM", "STANCE", positions={"T4": "OBJECT"})], [("OBJECT", every)], []),
+        ([challenge, adopted], [("OBJECT", every)], []),
+        ([challenge], [], every),
+        (  # a position of its own, by key or in its words, whatever the point is about
+            [message(1, "PM", "STANCE", positions={"T4": "RESERVE", "H3": "SUPPORT"})],
+            [("SUPPORT", ["H3"])],
+            [],
+        ),
+        (
+            [message(1, "PM", "STANCE", "T4: OBJECT for H2.", positions={"T4": "OBJECT"})],
+            [("OBJECT", every or ["H2"])],
+            [],
+        ),
+        ([against], [("OBJECT", ["H2"]), ("SUPPORT", kept[:1])], []),  # against its point's side
+        ([challenge, adopted, against], [("OBJECT", every)], ["H2"]),
+        ([challenge | {"text": "T4: OBJECT for H2."}], [], every or ["H2"]),
+    ):
+        opened = {"holdings": held, "tension_points": [point]}
+        floor = committee.Floor(UUID(int=7), "seed", opened, messages, frozenset())
+        rows = committee._suggestions(floor)
+        led = [(d["position"], d["holding_aliases"]) for *_, d in rows if "position" in d]
+        assert led == [one for one in suggested if one[1]]
+        assert led or [row[0] for row in rows] == [committee.NO_SUGGESTION]
+        named = committee.render(", ".join(objected), held)
+        others = [o["attribution_words"]["holdings"] for o in committee.other_objections(floor)]
+        assert others == ([named] if named else [])
+        points = committee._points(floor, "CLOSED", {})
+        closed = {"messages": messages, "tension_points": points, "holdings": held}
+        typed = {one["id"]: one["text"] for one in messages}
+        graded = [(side, list(on)) for side, _, on in _expected_suggestions(closed, typed)]
+        assert graded == led  # the grader's own reading of the floor says the same
 
 
 def test_a_floor_whose_pm_never_takes_its_stance_closes_at_its_time_box(

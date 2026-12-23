@@ -414,7 +414,7 @@ class _Page:
         dossier = self.review["dossier"]
         opened = _market_time((self.positions.get("schedule") or {}).get("entry_open_at"))
         cutoff = _market_time(dossier.get("evidence_as_of"))
-        cited = {h for f in dossier["findings"] for h in f["supporting_span_handles"]}
+        cited = {handle for finding in dossier["findings"] for handle in _citations(finding)}
         if opened is None or cutoff is None or cutoff <= opened or cited - self.available.keys():
             return None
         return opened, cutoff
@@ -430,7 +430,7 @@ class _Page:
             return ""
         opened, cutoff = self.hindsight
         shown = [f for f in self.review["dossier"]["findings"] if f["affected_entities"]]
-        later = sum(any(map(self._came_later, f["supporting_span_handles"])) for f in shown)
+        later = sum(any(map(self._came_later, _citations(f))) for f in shown)
         key = {0: "later_none", 1: "later_one"}.get(later, "later_some")
         counted = self._words(key, self.chinese, count=later, total=len(shown))
         if cutoff.date() == opened.date():
@@ -837,11 +837,7 @@ class _Page:
             + self._filing(span)
             for span in spans
         )
-        cited = (
-            *finding["supporting_span_handles"],
-            *finding.get("contradicting_span_handles", ()),
-        )
-        unchecked = any(handle not in self.spans for handle in cited)
+        unchecked = any(handle not in self.spans for handle in _citations(finding))
         unit = self.reading.carried_findings.get(finding["finding_handle"])
         earlier = (
             "" if unit is None else f"<p>{self._carried_label(self.carried_children[unit])}</p>"
@@ -896,6 +892,12 @@ class _Page:
             f'<div lang="en">{_body(record)}</div></details>'
             "</body></html>"
         )
+
+
+def _citations(finding: Mapping[str, Any]) -> tuple[str, ...]:
+    """Every passage a finding cites, for what it says and against it."""
+    against = finding.get("contradicting_span_handles", ())
+    return (*finding["supporting_span_handles"], *against)
 
 
 def _market_time(value: object) -> datetime | None:

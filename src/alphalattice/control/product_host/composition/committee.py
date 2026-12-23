@@ -38,6 +38,7 @@ from alphalattice.control.product_host.composition.committee_materials import (
 )
 from alphalattice.control.product_host.composition.committee_materials import (
     QUESTIONS,
+    WHOLE_BOOK,
     agenda,
     below_findings,
     concentration,
@@ -1923,17 +1924,22 @@ def standing_messages(floor: Floor) -> dict[str, dict[str, str]]:
 def other_objections(floor: Floor) -> list[dict[str, Any]]:
     """The objections `_suggestions` words none of, in its items' shape, with what became of each.
 
-    They are each challenge not adopted, and each position whose point another member's challenge
-    settled. Such a position names that challenge (`settled_by`): its point was adopted or handed
+    They are each challenge not adopted, and each objection on a point another member's challenge
+    settled. Such an objection names that challenge (`settled_by`): its point was adopted or handed
     to the person, and its own member was not answered.
     """
     said, ruled = {m["id"]: m for m in floor.messages}, ruled_messages(floor)
     settled: dict[tuple[str, str], dict[str, str]] = {}
     for message, point, position, by in _positions_taken(floor):
-        if position == "OBJECT" and by and said[by]["role"] != said[message]["role"]:
+        if by and said[by]["role"] != said[message]["role"]:
             settled.setdefault((message, by), {})[point] = position
     found: list[tuple[str, str, list[str], dict[str, str]]] = [
-        (m["id"], "CHALLENGE", _holdings(floor, m["targets"]), {})
+        (
+            m["id"],
+            "CHALLENGE",
+            _suggested(floor, m["id"], dict.fromkeys(m["targets"], "OBJECT"), "OBJECT"),
+            {},
+        )
         for m in floor.messages
         if m["kind"] == "CHALLENGE" and ruled.get(m["id"]) != "ADOPT"
     ]
@@ -2130,18 +2136,22 @@ def _holdings(floor: Floor, targets: Iterable[str]) -> list[str]:
 
 
 def _suggested(floor: Floor, message: str, on: Mapping[str, str], position: str) -> list[str]:
-    """The holdings a message suggests a position for: those of the points it holds it on that
-    its own words did not set apart."""
+    """The holdings a message suggests a position for: those a point it holds it on is about, and
+    each its words give that position on a point, whatever that point is about or its side there.
+    One the message sets apart keeps its own; to keep or add reaches by a point only one held."""
     said = next(m for m in floor.messages if m["id"] == message)
     apart = set_apart(said["text"], said["positions"])
-    aliases = (
-        h
-        for point, p in on.items()
-        if p == position
-        for h in _holdings(floor, [point])
-        if apart.get((point, h), apart.get(h, p)) == p
-    )
-    return list(dict.fromkeys(aliases))
+    whole = {p["alias"] for p in floor.opened["tension_points"] if p["kind"] in WHOLE_BOOK}
+    left = {h["alias"] for h in floor.opened["holdings"] if h["weight"] <= 0}
+    named: dict[str, None] = {}
+    for point, side in on.items():
+        about = _holdings(floor, [point] if side == position and point not in whole else [])
+        for h in about:
+            own = apart.get((point, h), apart.get(h))
+            if own == position or (own is None and (position != "SUPPORT" or h not in left)):
+                named[h] = None
+        named |= {key[1]: None for key, p in apart.items() if key[0] == point and p == position}
+    return list(named)
 
 
 def _lines_on(floor: Floor, message: Mapping[str, Any], aliases: Sequence[str]) -> dict[str, Any]:
@@ -2153,7 +2163,7 @@ def _lines_on(floor: Floor, message: Mapping[str, Any], aliases: Sequence[str]) 
 
 def _suggestions(floor: Floor) -> list[tuple[Any, ...]]:
     """Each member's standing OBJECT, then SUPPORT, on holdings, as a suggestion: the holdings
-    its point targets (or the holding it names) that the member did not set apart, who holds
+    its point is about, or it names, that the member did not set apart (`_suggested`), who holds
     it and the message that says why."""
     said, held = {m["id"]: m for m in floor.messages}, standing_messages(floor)
     # An adopted challenge is the floor's objection to its targets: kept, never erased.

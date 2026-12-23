@@ -1,7 +1,56 @@
 # AlphaLattice release notes
-Last checked: 2026-12-22 against 0.2.15.2
+Last checked: 2026-12-22 against 0.2.16
 
-Latest released version: [0.2.15.2](#02152). Earlier measurements describe their own versions.
+Latest released version: [0.2.16](#0216). Earlier measurements describe their own versions.
+
+## 0.2.16
+
+**AlphaLattice 0.2.16 gives you the same portfolio for the same date, and keeps what is yours until you say otherwise. It is the last 0.2 release; 0.3 turns to the interface and the plugin.**
+
+**The same date gives the same book.**
+- Two first uses for one date now end with the same holdings and weights. Before, the price provider's own adjusted close changed in its last digits from one download to the next, and one to six names of about a hundred could differ. AlphaLattice now works out the adjusted close itself, from the provider's raw prices and dividends.
+- Two pairs of real first uses, repeated on their own prices, now match to the last byte in features, models, scores and weights. Before, one pair differed in five names and 5.4% of the weight.
+- This is for research you begin on 0.2.16. A workspace you already have opens as before: it keeps its method and asks nothing new.
+
+**What is yours stays.**
+- A workspace folder that is away, on a drive you unplugged for instance, keeps its results and every backup until you say to remove them. Before, thirty days away removed them unasked.
+- A restore either stands whole or changes nothing.
+- A day's backup stores only the months that changed. Stopping the app or starting a task no longer waits for a whole backup.
+
+**Fewer days end early.**
+- A stock whose prices stop or come late no longer stops your day. It is held at its last close, marked with that date, and picked up again when its prices return. Before, one held stock without a price stopped every later Daily with no explanation, and two late prices in a first use could stop the next day's.
+- After five trading days without a price, such a stock leaves the portfolio at its last close, and its share stays in cash until the next portfolio is formed. What you would really receive may differ, and the report says so.
+- A Daily asked for again, at any hour, answers with the latest finished positions. A stopped Daily goes on when you ask for it again.
+- One failure inside the background Host no longer ends it. A task never waits past one limit for an earlier worker to close.
+- The commands AlphaLattice prints run as printed in every Windows shell, and each finished step names the next one.
+- A blocked update names its cause.
+
+**A report that says what it does not know.**
+- The first line says so when the review left a serious objection open or could not read part of the filings, and "checked, nothing found" appears only where every filing was read.
+- A report for a past date says when its review was made and how many of its findings rest on filings that came later.
+- A committee member's view on a topic is no longer shown as advice on a stock the member did not speak of.
+- Ten Chinese messages that showed question marks have their words back.
+
+**Less work each day.**
+- A batch of prices reads only its own stocks. On a day when one stock's data is refused, the batch is no longer written one by one: 31 seconds against 234 in our offline measurement of 480 stocks.
+- Starting AlphaLattice no longer looks into every workspace folder you ever had, which could wait up to 21 seconds for a drive that is not there.
+- A sector is asked for only when it is missing or thirty days old.
+- AlphaLattice's work runs below your own programs, so the computer stays yours while it works.
+
+**Known limits.**
+- If you turned on scheduled Daily updates, a day can stop and say that a data decision is needed, most often for a stock with one unusual price jump in its past. Updating the data clears the stop. 0.2.15.2 does the same.
+- A filing larger than 10 MB is not read, and the report names the company.
+
+**Removing AlphaLattice** is described in [Install and start](install.md#remove-alphalattice--卸载-alphalattice), with what stays on your computer.
+
+<details><summary>For those who build on it</summary>
+
+- A workspace begun on 0.2.16 records its adjusted close under a method of its own; an older workspace keeps the provider's series and its recorded method.
+- A panel's seal depends on its rows alone, never on how its batches were cut.
+- The version flag answers without a workspace and before the client starts.
+- With `ALPHALATTICE_ROOTS_EXPLICIT=1`, a run that names no data folder of its own is refused instead of using the default one.
+- A change to the words an agent reads carries a receipt of the recorded steps replayed with it, and recorded refusals from real runs replay on Claude Code and Codex.
+</details>
 
 ## 0.2.15.2
 
@@ -948,7 +997,7 @@ These are new and still being proven. 0.2.0 will promote them once they run end 
 
 - Public CI installs AlphaLattice and runs an offline first use on Windows, macOS and Linux.
 - A numbered [first-run checklist](getting-started.md) covers the locked environment, the doctor and its repair commands, source and wheel installation, agent configuration, the workspace and the goal a non-agent shell must name. ([#3](https://github.com/xinglin-li/alphalattice/issues/3))
-- The [README](../../README.md#two-ways-to-use-alphalattice) distinguishes first use in a new folder from daily updates in a new session in the same folder, and shows first-use and committee views in the coding app.
+- The [README](../../README.md#what-you-get) distinguishes first use in a new folder from daily updates in a new session in the same folder, and shows first-use and committee views in the coding app.
 - `doctor` names the system libraries a platform needs, with the command that installs them: the OpenMP runtime (`libomp`) on macOS, and `libatomic1` and `libgomp1` on Linux.
 - `research-update plan --date <date>` plans a named date's positions on the daily road. Every plan answer states which date's positions it holds, when they are decided and when they are entered.
 - A first use pauses for a yes or no on keeping the workspace network on for daily market updates and SEC filings within the default budget: 3 per issuer, 600 documents and 3 GB overall. A yes remains in force until revoked. Each network use is disclosed in its answer and recorded in activity, including scheduled updates.

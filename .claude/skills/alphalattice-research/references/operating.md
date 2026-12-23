@@ -1,5 +1,5 @@
 # Operating the CLI
-Last checked: 2026-12-22 against 0.2.15.2 at develop `a694bb399a472e9a47a148291780dd2413a8bd55`
+Last checked: 2026-12-22 against 0.2.16 at develop `b2352d391b705537c1c15daf84174abd37bd76aa`
 
 ## Report a problem
 
@@ -47,7 +47,7 @@ In a downloaded release folder, first use checks the release's own launcher. Rep
 Outside a downloaded release folder, run each missing item's `facts.commands` (the Workbench's `facts.command`), including the offered locked retrieval setup. Its dependencies come from the checkout retrieval lock or the wheel's runtime requirements. Give one-line `disclosure` even on an empty cache. Locked installs read the index under the first use's delegation. A local wheel is not an offline install. Use `--offline` only if asked to use the cache without network. Ask permission for software outside the lock. Rerun doctor after repair and configuration. Optional user-layer reads and Host measurements do not hold research.
 
 For manual setup off PATH, pass the shared guides' absolute prefix for `alphalattice` to every specialist, with no shell update or restart. Printed bundle and committee commands work in Bash and PowerShell. Set ALPHALATTICE_SHELL (posix or powershell) for your own offered commands. Each host command uses a fresh shell. The session that ran `first-use prepare` owns the Goal. Another session reuses it by sentence and date. Without an agent session, put `--goal <goal_id>` before each later step. Run `uv tool uninstall alphalattice` before switching manual installation legs.
-For manual wheel setup, use a separate folder with no checkout. Substitute the version and use the Python series its wheel's `Requires-Python` names (3.14 below, for 0.2.15.2). Extract the locked requirements and overrides, then pass both to the installer:
+For manual wheel setup, use a separate folder with no checkout. Substitute the version and use the Python series its wheel's `Requires-Python` names (3.14 below, for 0.2.16). Extract the locked requirements and overrides, then pass both to the installer:
 
 ```powershell
 python -c "from zipfile import ZipFile; from pathlib import Path; wheel = ZipFile('alphalattice-<version>-py3-none-any.whl'); Path('alphalattice-runtime-requirements.txt').write_bytes(wheel.read('alphalattice/_runtime/config/release/runtime-requirements.txt')); Path('alphalattice-runtime-overrides.txt').write_bytes(wheel.read('alphalattice/_runtime/config/release/runtime-overrides.txt'))"

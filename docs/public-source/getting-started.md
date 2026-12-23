@@ -1,5 +1,5 @@
 # Getting started
-Last checked: 2026-12-22 against 0.2.15.2 at develop `a694bb399a472e9a47a148291780dd2413a8bd55`
+Last checked: 2026-12-22 against 0.2.16 at develop `b2352d391b705537c1c15daf84174abd37bd76aa`
 
 For the versioned wheel command and Claude Code plugin, see
 [Install and start](install.md) / [安装并启动](install.md).
@@ -12,9 +12,9 @@ wheel, and Local Web. The [README](../../README.md) states the scope of platform
 
 ## Prerequisites by system
 
-The 0.2.15.2 checkout and wheel use Python 3.14, uv and a browser. A source checkout
+The 0.2.16 checkout and wheel use Python 3.14, uv and a browser. A source checkout
 uses locked Node dependencies to build the Workbench.
-From 0.2.15.1, 0.2.15, 0.2.14 or 0.2.13, [upgrade in place](upgrading.md#upgrade-from-02151) using
+From 0.2.15.2, 0.2.15.1, 0.2.15, 0.2.14 or 0.2.13, [upgrade in place](upgrading.md#upgrade-from-02152) using
 your existing data root and workspace. From releases before 0.2.10,
 [start with a fresh data root and workspace](upgrading.md#start-with-fresh-data-on-0210).
 
@@ -81,7 +81,7 @@ holds the installation and launch procedure.
 
 5. Choose a fresh data root, then start one Host on a new workspace and keep
    its printed launch link. Run in a folder whose `alphalattice-data` is new for
-   0.2.15.2.
+   0.2.16.
 
    ```powershell
    $env:ALPHALATTICE_DATA_ROOT = Join-Path $PWD.Path 'alphalattice-data'
@@ -159,7 +159,7 @@ naming this workspace. Follow the same first-use and goal rules above.
 
 ## First preparation
 
-The [README overview](../../README.md#two-ways-to-use-alphalattice) describes
+The [README overview](../../README.md#what-you-get) describes
 both supported uses:
 
 - **First use:** start in a new folder with your intent, or
@@ -207,7 +207,7 @@ gives the exact consent words, activity disclosure and controls for stopping acc
 ## Measured preparation and CPU budget
 
 In 0.2.15's measured runs, first use reached the committee's report in 28.6
-minutes with Claude Code and Haiku and 40.9 minutes with Codex and GPT-6 Luna,
+minutes with Claude Code and Haiku and 35.8 minutes with Codex and GPT-6 Luna,
 within the Host's 10 GB memory budget; the
 [0.2.15 release notes](release-notes.md#0215) hold the table.
 

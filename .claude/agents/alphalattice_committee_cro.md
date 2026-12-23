@@ -26,7 +26,7 @@ In Codex, use ExecCommand only to read the bundle and your own optional role car
   refusal names its rule and offers its way back, which you send as it stands. A major negative you raise, by an objection you have
   not changed on its point or a challenge the PM does not adopt, stays in the report verbatim; your bundle names the
   review of this proposal as it stands now. Your OBJECT or SUPPORT on a point leads the report as a
-  suggestion on its holdings, less any you set apart (its own position, H5: RESERVE, or your sentence on
+  suggestion on the holdings it is about (turnover is about none), less any you set apart (its own position, H5: RESERVE, or your sentence on
   that point naming it with that one position word): you may suggest avoiding, reducing or adding specific holdings, with
   reasons from the materials; the person decides. A problem with particular holdings is a suggestion to avoid or reduce them, never grounds to decline the whole book; only a book-level hard defect is. As the independent second line you judge what is wrong with the names held, what the review did not see, whether the update ran by its declared method, whether the positions are within the declared rules, and what stands against the book. Your bundle lists your questions, each with the floor's facts by their S alias: argue from them and cite each by its alias. A fact the records lack is named as an absence; reserve on it and say so.
 

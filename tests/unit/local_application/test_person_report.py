@@ -311,24 +311,28 @@ OPENED = "2026-12-18T14:30:00Z"
 EARLY, THAT_EVENING, LATER = "2026-12-15T21:00:00Z", "2026-12-19T02:00:00Z", "2026-12-21T21:05:00Z"
 
 
-def _reviewed(cutoff, findings, opened=OPENED):
-    """The fixture's date, its review's cutoff and each finding's passages at these times."""
+def _reviewed(cutoff, findings, opened=OPENED, against=()):
+    """The fixture's date, its review's cutoff and each finding's passages at these times, those
+    against the first finding apart."""
     snapshot = _snapshot()
     snapshot["sections"]["positions"]["value"]["schedule"]["entry_open_at"] = opened
     evidence = snapshot["sections"]["evidence_cro"]["value"]
     dossier, [span] = evidence["review"]["dossier"], evidence["evidence"]["verified_spans"]
     dossier["evidence_as_of"], [finding] = cutoff, dossier["findings"]
     spans = {f"SPAN-{n}-{m}": at for n, f in enumerate(findings, 1) for m, at in enumerate(f)}
+    contrary = {f"AGAINST-{m}": at for m, at in enumerate(against)}
     dossier["findings"] = [
         finding
         | {
             "finding_handle": f"FIND-{n}",
             "supporting_span_handles": [h for h in spans if h.startswith(f"SPAN-{n}-")],
+            "contradicting_span_handles": list(contrary) if n == 1 else [],
         }
         for n in range(1, len(findings) + 1)
     ]
     evidence["evidence"]["verified_spans"] = [
-        span | {"span_handle": h, "available_at": at, "published_at": at} for h, at in spans.items()
+        span | {"span_handle": h, "available_at": at, "published_at": at}
+        for h, at in (spans | contrary).items()
     ]
     return snapshot
 
@@ -363,11 +367,31 @@ def _reviewed(cutoff, findings, opened=OPENED):
             ),
             None,
         ),
+        (
+            _reviewed("2026-12-22T20:03:00Z", [[EARLY], [EARLY]], against=[EARLY, LATER]),
+            (
+                "Reviewed on 2026-12-22, after the holding day: "
+                "1 of 2 findings uses a later filing.",
+                "复核做于 2026-12-22\uff0c晚于持仓日\uff1a2 条发现中有 1 条用到更晚的文件。",
+            ),
+            None,
+        ),
+        (_reviewed("2026-12-22T20:03:00Z", [[LATER]], against=[None]), None, None),
         (_reviewed(None, [[LATER]]), None, None),
         (_reviewed("2026-12-22T20:03:00Z", [[LATER]], opened=None), None, None),
         (_reviewed("2026-12-22T20:03:00Z", [[LATER], [None]]), None, None),
     ],
-    ids=["before", "that-day", "later-day", "none-later", "no-cutoff", "no-open", "no-filed"],
+    ids=[
+        "before",
+        "that-day",
+        "later-day",
+        "none-later",
+        "contrary-later",
+        "contrary-no-filed",
+        "no-cutoff",
+        "no-open",
+        "no-filed",
+    ],
 )
 def test_a_review_made_after_its_day_opened_says_so_and_marks_each_later_filing(
     snapshot, line, marked

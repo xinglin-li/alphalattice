@@ -935,6 +935,11 @@ def concentration(held: Sequence[Mapping[str, Any]]) -> str:
     )
 
 
+WHOLE_BOOK: Final = frozenset({"TURNOVER_ABOVE_MEDIAN", "EVIDENCE_GAP"})
+"""The points about the whole book: a holding one names illustrates it, and a member's position
+on it says nothing of that holding. Every other point is about the positions it names."""
+
+
 def tension_points(
     held: Sequence[Mapping[str, Any]],
     evidence: Mapping[str, Any],

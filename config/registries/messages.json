@@ -849,11 +849,11 @@
     },
     "cli.output_pipe_closed": {
       "owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [],
-      "words": {"en": "AlphaLattice: output pipe closed before the answer finished. The work may still have run; read its status or save the full answer with --output.", "zh-CN": "AlphaLattice???????????????????????????????????? --output ???????"}
+      "words": {"en": "AlphaLattice: output pipe closed before the answer finished. The work may still have run; read its status or save the full answer with --output.", "zh-CN": "AlphaLattice：回答还没输出完，输出管道就关闭了。这次操作可能已经执行。请查看它的状态，或用 --output 保存完整回答。"}
     },
     "cli.serving_workspaces_incomplete": {
       "owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": ["subject"],
-      "words": {"en": "The project's workspaces could not all be checked ({subject}); use doctor for details.", "zh-CN": "??????????????{subject}????? doctor ?????"}
+      "words": {"en": "The project's workspaces could not all be checked ({subject}); use doctor for details.", "zh-CN": "没能检查完这个项目的全部工作区（{subject}）。用 doctor 查看详情。"}
     },
     "doctor.serving_workspaces.enables": {
       "owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [],
@@ -1540,7 +1540,7 @@
       "arguments": [],
       "words": {
         "en": "When Evidence is not set up, reviewing positions may acquire recent SEC filings within the default budget and download the retrieval model needed by its setup.",
-        "zh-CN": "?????????????????????????? SEC ????????????????"
+        "zh-CN": "如果还没有设置 Evidence，复核持仓时可能会在默认额度内下载近期的 SEC 申报文件，并下载设置所需的检索模型。"
       }
     },
     "first_use.setup_missing.checkout": {
@@ -1974,7 +1974,7 @@
       "arguments": [],
       "words": {
         "en": "This request has no agent session. Relay the person's answer from the session that received the question.",
-        "zh-CN": "????????????????????????????"
+        "zh-CN": "这个请求没有代理会话。请从收到问题的那个会话转达本人的回答。"
       }
     },
     "person_confirmation.relay_goal_missing": {
@@ -1983,7 +1983,7 @@
       "arguments": [],
       "words": {
         "en": "This session needs the open goal that issued the question. Resume that goal before relaying the person's answer.",
-        "zh-CN": "?????????????????????????????????"
+        "zh-CN": "这个会话需要先打开提出该问题的目标。请先恢复那个目标，再转达本人的回答。"
       }
     },
     "person_confirmation.question_missing": {
@@ -2057,7 +2057,7 @@
       "arguments": ["question_id"],
       "words": {
         "en": "The question ID you sent was not issued. Question {question_id} matches the words you asked. Run the offered relay to submit the person's answer.",
-        "zh-CN": "????????? ID??? {question_id} ?????????????????????????????"
+        "zh-CN": "你发送的问题 ID 不是系统给出的。问题 {question_id} 与你问的内容一致。请运行给出的转达命令，提交本人的回答。"
       }
     },
     "person_confirmation.choose_open_question": {
@@ -2066,7 +2066,7 @@
       "arguments": [],
       "words": {
         "en": "The question ID you sent was not issued and the words you asked did not identify one open question. Use the relay for the open question the person actually answered.",
-        "zh-CN": "????????? ID???????????????????????????????????????????"
+        "zh-CN": "你发送的问题 ID 不是系统给出的，按你问的内容也没有找到唯一对应的待答问题。请使用本人实际回答的那个问题的转达命令。"
       }
     },
     "person_confirmation.no_open_questions": {
@@ -2075,7 +2075,7 @@
       "arguments": [],
       "words": {
         "en": "No question of this code is open for this goal and session.",
-        "zh-CN": "?????????????????????"
+        "zh-CN": "这个目标和会话没有这类待回答的问题。"
       }
     },
     "person_confirmation.question_answered": {
@@ -2188,7 +2188,7 @@
       "arguments": ["command", "project"],
       "words": {
         "en": "The Codex MCP start in {project} cannot serve this workspace on the selected data root. Ask the person to run `{command}` in their terminal and wait for them to confirm the Host is up.",
-        "zh-CN": "Codex ???{project}?? MCP ??????????????????????????????????? `{command}`??????? Host ????"
+        "zh-CN": "Codex 在 {project} 启动的 MCP 服务无法在所选数据目录上打开这个工作区。请让本人在自己的终端运行 `{command}`，等本人确认宿主已启动后再继续。"
       }
     },
     "cli.host_inspect_work": {
@@ -2197,7 +2197,7 @@
       "arguments": [],
       "words": {
         "en": "The Host stopped answering after this command sent work. Reconnect and inspect that work before sending it again.",
-        "zh-CN": "???????????? Host ????????????????????????????"
+        "zh-CN": "这条命令发出工作后，宿主停止了响应。请重新连接并查看那项工作，然后再决定是否重新发送。"
       }
     },
     "host.start.codex_mcp": {
