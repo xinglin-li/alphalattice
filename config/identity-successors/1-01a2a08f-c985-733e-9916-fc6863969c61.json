@@ -1,0 +1,41 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "alternative_evidence.canonicalization_binding",
+   "predecessor": "blake3:d7d1d8e95ef1b88357dfd0a1d7bc32b130d4310d0e7ff5a2430687366602f56c",
+   "successor": "blake3:03a1265f4f4e90d884155a6da972ea725af3ebe302a31329f1a85d1dc062368a",
+   "change": "A filing laid out page by page is read to its end",
+   "reason": "A filing whose body the first reading lost is read once more keeping every block of text; a filing read whole before reads the same"
+  },
+  {
+   "role": "product_host.conditional_decision_advancement",
+   "predecessor": "blake3:194dbe67ddb8365d3dd7d81e7e8a15f1e15962c5770ad53846ee78079d487d1e",
+   "successor": "blake3:adf04ba1668f0c92f545f33723441514f7c4dfbb0cf59574498ce8f3c4a8b670",
+   "change": "An update asked for without a date, on any evening, weekend or holiday, answers with the latest finished positions until a new close settles",
+   "reason": "The latest settled close is read from the clock alone, in New York time, by one function; no computed value changes, as the offline development replay reads equal"
+  },
+  {
+   "role": "product_host.strategy_calibration",
+   "predecessor": "blake3:56a42ae60cb929e99ab3527722a27c6469eef0501f4310a311f1d50f83faa842",
+   "successor": "blake3:ef1867492d2655dd8267f8c3791772f2e538eb621665a155ebcd6b3bc1f01334",
+   "change": "An update asked for without a date, on any evening, weekend or holiday, answers with the latest finished positions until a new close settles",
+   "reason": "The latest settled close is read from the clock alone, in New York time, by one function; no computed value changes, as the offline development replay reads equal"
+  },
+  {
+   "role": "product_host.strategy_scoring",
+   "predecessor": "blake3:d1d4145e3fe3843c8265d82661fe804e2211948544044d309707397b734624f8",
+   "successor": "blake3:ce1697c8dce119d985bfb2d2ad8814dd7e13cfa2994d4b1fdd8dd3bcc4027341",
+   "change": "An update asked for without a date, on any evening, weekend or holiday, answers with the latest finished positions until a new close settles",
+   "reason": "The latest settled close is read from the clock alone, in New York time, by one function; no computed value changes, as the offline development replay reads equal"
+  },
+  {
+   "role": "product_host.workspace_preparation",
+   "predecessor": "blake3:2fed9e574b394c3b874954f8dd714c0ae10c6da7a617dd318be37cad1da18172",
+   "successor": "blake3:561e35e157b9375e743507d66f9a59b86a411278ac27794352cf0d9951b02ce2",
+   "change": "An update asked for without a date, on any evening, weekend or holiday, answers with the latest finished positions until a new close settles",
+   "reason": "The latest settled close is read from the clock alone, in New York time, by one function; no computed value changes, as the offline development replay reads equal"
+  }
+ ]
+}

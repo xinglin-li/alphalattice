@@ -2,10 +2,11 @@
 
 import json
 from contextlib import nullcontext
-from datetime import UTC, date, datetime, timedelta
+from datetime import UTC, date, datetime, time, timedelta
 from types import SimpleNamespace
 from unittest.mock import Mock
 from uuid import UUID, uuid4
+from zoneinfo import ZoneInfo
 
 import pytest
 from pydantic import ValidationError
@@ -378,7 +379,9 @@ def test_a_stopped_portfolio_update_retains_the_requested_input_not_its_resolved
     )
 
 
-def _research_update_plan(manifest_hash: str) -> decision_advancement.DecisionAdvancementPlan:
+def _research_update_plan(
+    manifest_hash: str, target: date = date(2026, 9, 30)
+) -> decision_advancement.DecisionAdvancementPlan:
     """A research update planned for one package and session, its manifest fields named."""
     from alphalattice.capabilities.domain_contracts.identity import canonical_hash
     from alphalattice.control.data_platform.maintenance.contracts import (
@@ -389,7 +392,6 @@ def _research_update_plan(manifest_hash: str) -> decision_advancement.DecisionAd
         WorkspaceMaintenanceRequest,
     )
 
-    target = date(2026, 9, 30)
     fixture = fixture_digest("research update authority")
     binding = WorkspaceDataUpdateBinding.seal(
         profile_file_hash=fixture,
@@ -417,7 +419,7 @@ def _research_update_plan(manifest_hash: str) -> decision_advancement.DecisionAd
         membership_revision="r1",
         data_policy_hash=fixture,
         feature_policy_hash=canonical_hash({"catalog": fixture, "invalidation": "domain-topology"}),
-        requested_at=datetime(2026, 10, 2, tzinfo=UTC),
+        requested_at=datetime.combine(target + timedelta(days=2), time.min, UTC),
     )
     plan = decision_advancement.DecisionAdvancementPlan.create(
         workspace_manifest_hash=manifest_hash,
@@ -475,18 +477,11 @@ def test_a_stopped_research_update_retains_the_selected_package_and_target(tmp_p
     )
 
 
-def _planned_update(tmp_path, monkeypatch):
-    """A research update sealed by its own plan on a fresh workspace, with its owners' doubles."""
-    from alphalattice.control.product_host.composition.research_workspace import (
-        initialize_research_workspace,
-        read_research_workspace_manifest,
-    )
-
-    initialize_research_workspace(tmp_path)
-    manifest = read_research_workspace_manifest(tmp_path)
+def _planned_update(tmp_path, monkeypatch, *, target=date(2026, 9, 30)):
+    """A research update sealed by its own plan, its owners, manifest and kept plans in memory."""
+    manifest = ResearchWorkspaceManifest.research_only("fixture")
     fixture = fixture_digest("research update authority")
-    template = _research_update_plan(fixture)  # its score binding and data plan
-    target = template.target
+    template = _research_update_plan(fixture, target)  # its score binding and data plan
     checkpoint = SimpleNamespace(
         content_hash=fixture,
         history_hash=fixture,
@@ -513,7 +508,7 @@ def _planned_update(tmp_path, monkeypatch):
         session=SimpleNamespace(
             workspace=tmp_path, task_control_registry=SimpleNamespace(tasks=list)
         ),
-        clock=lambda: datetime(2026, 10, 2, tzinfo=UTC),
+        clock=lambda: datetime.combine(target + timedelta(days=2), time.min, UTC),
         calibration=SimpleNamespace(scoring=scoring),
         application=SimpleNamespace(resolver=SimpleNamespace(strategy_catalog_hash=fixture)),
         store=SimpleNamespace(
@@ -535,10 +530,125 @@ def _planned_update(tmp_path, monkeypatch):
     status = SimpleNamespace(source_identity=fixture)  # the workspace's score source
     monkeypatch.setattr(decision_advancement, "workspace_input_status", lambda workspace: status)
     app = decision_advancement.DecisionAdvancementApplication(updates, data)
+    kept: dict[str, decision_advancement.DecisionAdvancementPlan] = {}
+    app._save = lambda category, value: kept.setdefault(value.content_hash, value).content_hash
+    app.prepare = kept.__getitem__
     planned = app.plan(template.package_id, target)  # sealed by the update's own plan
     assert planned["status"] == "PLANNED"
     plan = app.prepare(str(planned["update_plan_hash"]))
     return app, plan, updates, data, checkpoint
+
+
+@pytest.mark.proves("product_host.an_undated_daily_answers_the_latest_settled_session")
+@pytest.mark.parametrize(
+    ("stamp", "zone", "fold", "prior", "latest", "lifecycle", "named"),
+    [
+        ("2026-09-30T18:30", "America/New_York", 0, "2026-09-30", "2026-09-30", "SUCCEEDED", False),
+        ("2026-09-30T20:30", "America/New_York", 0, "2026-09-30", "2026-09-30", "SUCCEEDED", False),
+        ("2026-10-01T02:00", "America/New_York", 0, "2026-09-30", "2026-09-30", "SUCCEEDED", False),
+        ("2026-10-03T12:00", "America/New_York", 0, "2026-10-02", "2026-10-02", "SUCCEEDED", False),
+        ("2026-11-26T14:00", "America/New_York", 0, "2026-11-25", "2026-11-25", "SUCCEEDED", False),
+        ("2026-11-01T01:30", "America/New_York", 0, "2026-10-30", "2026-10-30", "SUCCEEDED", False),
+        ("2026-11-01T01:30", "America/New_York", 1, "2026-10-30", "2026-10-30", "SUCCEEDED", False),
+        ("2026-10-01T08:30", "Asia/Shanghai", 0, "2026-09-30", "2026-09-30", "SUCCEEDED", False),
+        (
+            "2026-10-01T18:30",
+            "America/New_York",
+            0,
+            "2026-09-30",
+            "2026-10-01",
+            "RECOVERY_REQUIRED",
+            False,
+        ),
+        ("2026-10-01T18:30", "America/New_York", 0, "2026-09-30", "2026-10-01", "DEFERRED", False),
+        ("2026-10-01T18:30", "America/New_York", 0, "2026-09-30", "2026-10-01", "RUNNING", False),
+        ("2026-10-01T18:30", "America/New_York", 0, "2026-09-30", "2026-10-01", "SUCCEEDED", False),
+        ("2026-10-01T18:30", "America/New_York", 0, "2026-09-30", "2026-10-01", "RUNNING", True),
+    ],
+    ids=[
+        "1830",
+        "2030",
+        "0200",
+        "saturday",
+        "holiday",
+        "clock-repeat-first",
+        "clock-repeat-second",
+        "shanghai",
+        "stopped",
+        "deferred",
+        "running",
+        "ended",
+        "named",
+    ],
+)
+def test_an_undated_daily_answers_the_latest_settled_session(
+    tmp_path, monkeypatch, stamp, zone, fold, prior, latest, lifecycle, named
+):
+    """A fixed clock sees the latest settled session and the Task that holds a later request."""
+    from alphalattice.control.product_host.composition.portfolio_operations_plans import (
+        PortfolioOperationsPlans,
+    )
+    from alphalattice.control.product_host.composition.research_update_automation import dated_plan
+    from alphalattice.interface.local_application.portfolio_research import (
+        PortfolioResearchOperationRequest,
+    )
+
+    wall = datetime.fromisoformat(stamp).replace(tzinfo=ZoneInfo(zone), fold=fold)
+    now = wall.astimezone(UTC) if zone == "America/New_York" else wall
+    app, plan, updates, _data, _checkpoint = _planned_update(
+        tmp_path, monkeypatch, target=date.fromisoformat(prior)
+    )
+    app.clock = lambda: now
+    task = _stopped_task(decision_advancement.task_contract(plan), TaskLifecycle(lifecycle))
+    updates.session.task_control_registry.tasks = lambda: [task]
+    app.reusable = lambda held: task.task_id if held == plan else None
+    request = PortfolioResearchOperationRequest(
+        operation="RESEARCH_UPDATE_PLAN",
+        strategy_package_id=plan.package_id,
+        observed_through=prior if named else None,
+    )
+    answer = dated_plan(app.plan, request, now)
+
+    if prior == latest:
+        assert answer["cached"] is True and answer["update_plan_hash"] == plan.content_hash
+        assert answer["positions_for"]["as_of_session"] == latest
+        # Its sources revised since, the same request plans the work that is due.
+        app._step = lambda held, stage: SimpleNamespace(source_hash=plan.catalog_hash)
+        assert app.plan(plan.package_id)["cached"] is True
+        revised = SimpleNamespace(source_identity=fixture_digest("revised sources"))
+        monkeypatch.setattr(decision_advancement, "workspace_input_status", lambda _held: revised)
+        due = app.plan(plan.package_id)
+        assert (due["status"], due["cached"], due["target_session"]) == ("PLANNED", False, latest)
+    elif named:
+        assert answer["target_session"] == prior and "plan" not in answer["next_requests"]
+    else:
+        later = {
+            "operation": "RESEARCH_UPDATE_PLAN",
+            "strategy_package_id": plan.package_id,
+            "observed_through": latest,
+        }
+        if lifecycle == "SUCCEEDED":
+            assert answer["target_session"] == latest and answer["cached"] is False
+            operations = SimpleNamespace(research_updates=app)
+            read = PortfolioOperationsPlans._research_update_way(
+                operations,
+                task.task_id,
+                {
+                    "status": "ENTRY_SETTLED",
+                    "publication_is_previous": False,
+                    "strategy_package_id": plan.package_id,
+                    "update": {"target_session": prior},
+                },
+            )
+            assert read.get("next_requests", {}).get("plan") == later
+        else:
+            assert (answer["target_session"], answer.get("latest_session")) == (prior, latest)
+            assert prior in answer["detail"] and latest in answer["detail"]
+            assert answer["next_requests"]["plan"] == later
+            assert answer["next_requests"]["task"] == {
+                "operation": "TASK_RECOVERY" if lifecycle == "RECOVERY_REQUIRED" else "STATUS",
+                "task_id": str(task.task_id),
+            }
 
 
 @pytest.mark.proves("product_host.a_research_update_plan_binds_only_the_fields_it_reads")

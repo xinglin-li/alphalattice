@@ -10105,7 +10105,7 @@
     "name": "status",
     "kind": "string",
     "required": true,
-    "meaning": "`PLANNED` for a sealed plan, the plan of the strategy's update that has not ended among them: its run follows or resumes that update, and a later session is planned once it ends; `OBSERVATIONS_PENDING` when no executable change is due and nothing is planned."
+    "meaning": "`PLANNED` for a sealed plan, the plan of the strategy's update that has not ended among them: its run follows or resumes that update, and a later session is planned once it ends; the plan of a finished update answers again until a later session settles; `OBSERVATIONS_PENDING` when no executable change is due and nothing is planned."
    },
    {
     "name": "update_plan_hash",
@@ -10124,6 +10124,12 @@
     "kind": "string",
     "required": false,
     "meaning": "The completed session the update brings the book to, as YYYY-MM-DD. Only with `PLANNED`."
+   },
+   {
+    "name": "latest_session",
+    "kind": "string",
+    "required": false,
+    "meaning": "The latest settled session, as YYYY-MM-DD, when an undated plan answers with the unfinished update of an earlier one; `detail` says so in words."
    },
    {
     "name": "decision_sessions",
@@ -10213,7 +10219,7 @@
     "name": "next_requests",
     "kind": "object",
     "required": false,
-    "meaning": "With `PLANNED`: `run`, the plan's `RESEARCH_UPDATE_RUN`, which reuses an identical update already made or in flight. With an inactive installed strategy: `books`, this exact package's `CONTROLS`, whose activation offer names the person's Portfolio action. With a refusal while the workspace's inputs are not ready: `status`, the Task holding the running place, or `data_update`, the data update that settles them."
+    "meaning": "With `PLANNED`: `run`, the plan's `RESEARCH_UPDATE_RUN`, which reuses an identical update already made or in flight; beside `latest_session`, `task`, the unfinished update's own read, and `plan`, the latest session's plan to send once it has ended. With an inactive installed strategy: `books`, this exact package's `CONTROLS`, whose activation offer names the person's Portfolio action. With a refusal while the workspace's inputs are not ready: `status`, the Task holding the running place, or `data_update`, the data update that settles them."
    },
    {
     "name": "activation",
@@ -10356,6 +10362,12 @@
     "meaning": "true when the Task has not finished and the publication shown is the previous one. Only with a publication."
    },
    {
+    "name": "latest_session",
+    "kind": "string",
+    "required": false,
+    "meaning": "The latest settled session, as YYYY-MM-DD, when a finished update is for an earlier one."
+   },
+   {
     "name": "strategy_package_id",
     "kind": "string",
     "required": false,
@@ -10413,7 +10425,7 @@
     "name": "next_requests",
     "kind": "object",
     "required": false,
-    "meaning": "With a publication held by an open review road, `review` offers only that road's `ROAD_RUN` request. An unheld publication offers `review`, the review road's start on this update and its strategy (`strategy-book review --update <task> --package <package> --dir <dir>`, a new folder, the agent's one input), `evidence_state` for its Evidence and CRO read, and `evidence_preview` for its preparation. For a Task stopped where its plan's rerun resumes it, or deferred, `resume`, that rerun, a deferred one's once `retry_after_at` has passed. After the review is published, the agent's read can offer the date's `committee`, its `committee_report` once the floor has closed, or the open goal's `goal` read when it ends the date's road."
+    "meaning": "With a publication held by an open review road, `review` offers only that road's `ROAD_RUN` request. An unheld publication offers `review`, the review road's start on this update and its strategy (`strategy-book review --update <task> --package <package> --dir <dir>`, a new folder, the agent's one input), `evidence_state` for its Evidence and CRO read, and `evidence_preview` for its preparation. For a Task stopped where its plan's rerun resumes it, or deferred, `resume`, that rerun, a deferred one's once `retry_after_at` has passed. After the review is published, the agent's read can offer the date's `committee`, its `committee_report` once the floor has closed, or the open goal's `goal` read when it ends the date's road. Beside `latest_session`, `plan`, that session's plan."
    },
    {
     "name": "review_standing",

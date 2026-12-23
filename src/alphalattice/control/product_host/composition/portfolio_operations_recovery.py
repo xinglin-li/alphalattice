@@ -203,16 +203,18 @@ class PortfolioOperationsRecovery(_PortfolioOperationsCore):
             if isinstance(owner, _AdmitsTasks):
                 yield owner
 
-    def recovery_view(self, task_id: UUID) -> dict[str, object]:
+    def recovery_view(self, task_id: UUID, *, inputs: bool = True) -> dict[str, object]:
         """What stopped, what stays verified and what the owners permit, at one moment.
 
         Task Control is read once under its own lock (`board`); the dispatcher's
         two facts are read beside it. The `status` block is that same projection as
         the operation reader sees it (the dispatcher's operation-return mask), not a
-        second read, so the document never mixes Task versions.
+        second read, so the document never mixes Task versions. The supervisor's pass reads no
+        workspace `inputs`: a running update is writing them, and the request that takes up an
+        offered plan reads them itself.
         """
         snapshot = self.workspace_session.task_control_registry.board(task_id)
-        replan = self._task_replan(snapshot.task)
+        replan = self._task_replan(snapshot.task, inputs=inputs)
         resume_refusal = self._resume_refusal(snapshot.projection)
         attention = self.supervisor.attention((snapshot.task,)).get(task_id)
         heartbeats = (
@@ -293,7 +295,7 @@ class PortfolioOperationsRecovery(_PortfolioOperationsCore):
         resolved_read(body, attention)
         return body
 
-    def _task_replan(self, task: TaskRecord) -> dict[str, object] | None:
+    def _task_replan(self, task: TaskRecord, *, inputs: bool = True) -> dict[str, object] | None:
         """Bind a stopped Task's preview through its composed owner."""
         code = getattr(task, "failure_code", None)
         if code == "data.truth_review_required":
@@ -304,7 +306,8 @@ class PortfolioOperationsRecovery(_PortfolioOperationsCore):
             }
         offer = cast(dict[str, object] | None, replan_offer(task, self._task_replan_owner(task)))
         if (
-            offer is not None
+            inputs
+            and offer is not None
             and offer.get("operation") == "RESEARCH_UPDATE_PLAN"
             and (state := self._inputs_readiness()) not in {None, "RESEARCH_READY"}
         ):  # its plan would be refused until the data update settles the inputs

@@ -20,7 +20,7 @@ from alphalattice.capabilities.domain_contracts.identity_successors import is_cu
 from alphalattice.capabilities.domain_contracts.project_layout import resolve_playpen_root
 from alphalattice.capabilities.domain_contracts.sealing import seal_model_from_dump
 from alphalattice.capabilities.domain_contracts.source_identity import source_rule_closure_hash
-from alphalattice.control.data_platform.readiness import _latest_common_us_session
+from alphalattice.control.data_platform.readiness import latest_settled_us_session
 from alphalattice.control.product_host.composition.application_session import (
     WorkspaceApplicationSession,
 )
@@ -539,7 +539,7 @@ class StrategyScoringApplication:
         inputs = workspace_input_status(self.session.workspace)
         return inputs.source_identity, min(
             inputs.status.panel_through,
-            _latest_common_us_session(on_or_before=self.clock().date(), observed_at=self.clock()),
+            latest_settled_us_session(self.clock()),
         )
 
     def plan(

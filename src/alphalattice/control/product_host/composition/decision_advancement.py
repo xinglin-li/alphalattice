@@ -47,7 +47,7 @@ from alphalattice.control.data_platform.maintenance.contracts import (
     WorkspaceDataUpdatePlan,
     WorkspaceDataUpdateReceipt,
 )
-from alphalattice.control.data_platform.readiness import _latest_common_us_session
+from alphalattice.control.data_platform.readiness import latest_settled_us_session
 from alphalattice.control.product_host.composition.portfolio_application import (
     PLAN_FIELDS as PORTFOLIO_PLAN_FIELDS,
 )
@@ -683,7 +683,9 @@ class DecisionAdvancementApplication:
                 session.
 
         Returns:
-            Plan/task reuse view, or OBSERVATIONS_PENDING when no executable change is due;
+            Plan/task reuse view, or OBSERVATIONS_PENDING when no executable change is due; an
+            undated request an earlier session's unfinished update holds names the latest one
+            beside it (`latest_session`);
             first, the membership a cancelled update left, restored (`restored_membership`),
             its owner proved by its own plan (`_cycle_owner`) where its bind names none.
 
@@ -724,9 +726,8 @@ class DecisionAdvancementApplication:
 
     def _plan(self, package_id: str, target: date | None) -> dict[str, object]:
         checkpoint = self.updates._checkpoint(package_id)
-        now = self.clock()
-        latest = _latest_common_us_session(on_or_before=now.date(), observed_at=now)
-        reuse_completed = target is not None or latest == now.date()
+        latest = latest_settled_us_session(self.clock())
+        undated = target is None
         target = target or latest
         if target > latest:
             raise ValueError("research_update.target_not_completed")
@@ -740,8 +741,7 @@ class DecisionAdvancementApplication:
             if task.input.input_schema_id == SCHEMA
             and task.lifecycle is not TaskLifecycle.CANCELLED
         ]
-        # An undated request between sessions looks for work still due.
-        for task in tasks if reuse_completed else ():
+        for task in tasks:
             if task.lifecycle is not TaskLifecycle.SUCCEEDED:
                 continue  # only a finished update has a result; `_in_flight` reads a stopped one
             prior = self._plan_of(task, current=False)
@@ -761,6 +761,8 @@ class DecisionAdvancementApplication:
                     return self._plan_body(prior, True)
         owned = self._in_flight(tasks, package_id)
         if owned is not None:
+            if undated and str(owned["target_session"]) < latest.isoformat():
+                owned["latest_session"] = latest.isoformat()
             return owned
         history = self.updates.store.decision_history(checkpoint.history_hash)
         previous = history[-1] if history else None

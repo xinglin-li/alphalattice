@@ -1075,6 +1075,17 @@ _ORCL_BODY = (
 )
 
 
+_KKR_FILING = (  # KKR's 8-K 0001140361-26-047536 sets its item in spans between two paragraph pages
+    "<div>" + "".join(f"<p>{line}</p>" for line in _ORCL_COVER) + "</div>"
+    "<div><span>Item 8.01 Other Information.</span><span>"
+    + "Shares may be repurchased from time to time in open market transactions. "
+    * 20
+    + "</span><div>&#160;</div></div>"
+    "<div><span>Pursuant to the requirements of the Securities Exchange Act of 1934</span>"
+    "<p>By: Christopher Lee, Secretary</p></div>"
+).encode()
+
+
 def _paged(*pages: tuple[str, ...], last: str = "div") -> bytes:
     text = ["".join(f"<p>{line}</p>" for line in page) for page in pages]
     held = "".join(
@@ -1093,11 +1104,14 @@ def test_a_paginated_filing_keeps_its_body_or_is_refused_by_name() -> None:
     admitted, rejected = canonicalize_source_documents(
         (
             _sec_source("DOC-PAGED", "r-paged", paged, document_type="8-K"),
+            _sec_source("DOC-SPANS", "r-spans", _KKR_FILING, document_type="8-K"),
             _sec_source("DOC-LOST", "r-lost", lost, document_type="8-K"),
         )
     )
-    assert [value.semantic_handle for value in admitted] == ["DOC-PAGED"], rejected
+    assert [value.semantic_handle for value in admitted] == ["DOC-PAGED", "DOC-SPANS"], rejected
     assert "Item 5.07 Submission" in admitted[0].canonical_markdown.decode()
+    spans = admitted[1].canonical_markdown.decode()
+    assert "Item 8.01" in spans and spans.rstrip().endswith("Secretary")
     assert [(value.semantic_handle, value.code) for value in rejected] == [
         ("DOC-LOST", DocumentRejectionCode.EXTRACTION_FAILED)
     ]

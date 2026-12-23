@@ -25,8 +25,8 @@
       "kind": "MESSAGE",
       "arguments": ["subject"],
       "words": {
-        "en": "A data update is running (Task {subject}). It brings this workspace's data up to date, and a new plan of the stopped update would be refused until it ends. Follow it with this answer's `status` command. Once it has ended, send `read_again`, which names the stopped update's own next step.",
-        "zh-CN": "一次数据更新正在运行（任务 {subject}）。它会把这个工作区的数据更新到最新；在它结束之前，重新规划这次停下的更新会被拒绝。请用这个答复中的 `status` 命令跟随它。它结束后，请发送 `read_again`，那里会给出这次停下的更新自己的下一步。"
+        "en": "A data update is running (Task {subject}). The stopped update can be planned again once it ends. Follow it with `status`, then send `read_again` for the stopped update's next step.",
+        "zh-CN": "一次数据更新正在运行（任务 {subject}）。它结束后，才能重新规划这次停下的更新。请用 `status` 跟随它，再发送 `read_again` 查看停下的更新的下一步。"
       }
     },
     "research_update.other_update_settles_inputs": {
@@ -34,8 +34,8 @@
       "kind": "MESSAGE",
       "arguments": ["subject"],
       "words": {
-        "en": "Another strategy update is running (Task {subject}). It brings this workspace's data up to date first, and a new plan of the stopped update would be refused until it ends. Follow it with this answer's `status` command. Once it has ended, send `read_again`, which names the stopped update's own next step.",
-        "zh-CN": "另一次策略更新正在运行（任务 {subject}）。它会先把这个工作区的数据更新到最新；在它结束之前，重新规划这次停下的更新会被拒绝。请用这个答复中的 `status` 命令跟随它。它结束后，请发送 `read_again`，那里会给出这次停下的更新自己的下一步。"
+        "en": "Another strategy update is running (Task {subject}). The stopped update can be planned again once it ends. Follow it with `status`, then send `read_again` for the stopped update's next step.",
+        "zh-CN": "另一次策略更新正在运行（任务 {subject}）。它结束后，才能重新规划这次停下的更新。请用 `status` 跟随它，再发送 `read_again` 查看停下的更新的下一步。"
       }
     },
     "strategy_activation.book_below_calibration": {

@@ -501,6 +501,12 @@ class PortfolioOperationsPlans(_PortfolioOperationsCore):
     def _research_update_way(self, task_id: UUID, read: dict[str, Any]) -> dict[str, Any]:
         """Read the owner's stop or timed deferral; cancellation retains its stop and Task."""
         assert self.research_updates is not None
+        if read.get("publication_is_previous") is False:
+            from .research_update_automation import (  # lazy: finished update read
+                finished_update_way,
+            )
+
+            return finished_update_way(read, self.research_updates.clock())
         if read.get("status") == "CANCELLED":
             task = self.workspace_session.task_control_registry.task(task_id)
             return {

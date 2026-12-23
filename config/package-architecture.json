@@ -1041,9 +1041,6 @@
     "alphalattice.investment.sector_research.targets.execution": "Loaded by the call that uses it; a Host's start and first answer run none of it."
   },
   "private_import_fences": {
-    "alphalattice.control.product_host.composition.decision_advancement::<module>": {
-      "alphalattice.control.data_platform.readiness._latest_common_us_session": "The common US session boundary is retained until a public equivalent is proved."
-    },
     "alphalattice.control.product_host.composition.evidence_road::<module>": {
       "alphalattice.interface.local_application.client._Chain": "The road issues the CLI review's own steps through the review's chain, overriding only how a request is sent and a Task is followed."
     },
@@ -1057,23 +1054,8 @@
       "alphalattice.investment.portfolio_strategy_lab.application.resolution._risk_surface": "The existing Risk axes and projection remain the equality fence.",
       "alphalattice.investment.portfolio_strategy_lab.application.resolution._sector_map": "The existing sector axes and projection remain the equality fence."
     },
-    "alphalattice.control.product_host.composition.strategy_activation::<module>": {
-      "alphalattice.control.data_platform.readiness._latest_common_us_session": "The common US session boundary is retained until a public equivalent is proved."
-    },
     "alphalattice.control.product_host.composition.strategy_score_inputs::<module>": {
       "alphalattice.foundation.causal_outcomes.execution.compile._action_dividends": "The exact dividend outcome projection remains the equality fence."
-    },
-    "alphalattice.control.product_host.composition.strategy_scoring::<module>": {
-      "alphalattice.control.data_platform.readiness._latest_common_us_session": "The common US session boundary is retained until a public equivalent is proved."
-    },
-    "alphalattice.control.product_host.data_preparation.application::<module>": {
-      "alphalattice.control.data_platform.readiness._latest_common_us_session": "The common US session boundary is retained until a public equivalent is proved."
-    },
-    "alphalattice.control.product_host.data_preparation.host::<module>": {
-      "alphalattice.control.data_platform.readiness._latest_common_us_session": "The common US session boundary is retained until a public equivalent is proved."
-    },
-    "alphalattice.control.product_host.maintenance.data_update::<module>": {
-      "alphalattice.control.data_platform.readiness._latest_common_us_session": "The common US session boundary is retained until a public equivalent is proved."
     },
     "alphalattice.control.product_host.plugins.factor_slot::<module>": {
       "alphalattice.foundation.feature_engine.producers.base_materializer._REQUIRED_COLUMNS": "A custom factor's slice fields are the materialization's projected columns, the same column contract and equality fence feature materialization reads."

@@ -19449,7 +19449,7 @@
 "workspace_data_update.proposal_stale": {
 "owner": "workspace_data_update",
 "category": "FAILED_PRECONDITION",
-"classification_note": "Required installed, stored, or bound evidence state cannot satisfy approve; repair/setup/replan before retry. IF state != plan.before or current != plan.change or (parent is None and plan.request.target_market_session != _latest_common_us_session(on_or_before=now.date(), observed_at=now))"
+"classification_note": "Required installed, stored, or bound evidence state cannot satisfy approve; repair/setup/replan before retry. IF state != plan.before or current != plan.change or (parent is None and plan.request.target_market_session != latest_settled_us_session(now))"
 },
 "workspace_data_update.qualified_workspace_required": {
 "owner": "workspace_data_update",

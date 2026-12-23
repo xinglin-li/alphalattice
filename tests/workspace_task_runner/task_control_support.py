@@ -82,13 +82,17 @@ def work_item(
 
 
 def task_contract(
-    *, salt: str = "first", study: dict[str, Any] | None = None
+    *,
+    salt: str = "first",
+    study: dict[str, Any] | None = None,
+    kind: str = "factor_research",
+    schema: str = "factor-research.confirmed-mandate",
 ) -> tuple[TaskInputEnvelope, ResearchGoal, ResearchPlan]:
     """A two-stage Factor research Task's input, goal and plan; with `study`, its input carries
-    that study plan, as a study's does."""
+    that study plan, as a study's does; `kind` and `schema` name another owner's."""
     envelope = TaskInputEnvelope.create(
-        task_kind="factor_research",
-        input_schema_id="factor-research.confirmed-mandate",
+        task_kind=kind,
+        input_schema_id=schema,
         payload={"cadence": "DAILY", "salt": salt, **({} if study is None else {"plan": study})},
     )
     goal = ResearchGoal.create(

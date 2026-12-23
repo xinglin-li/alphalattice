@@ -81,18 +81,53 @@ def test_the_supervisor_opens_an_incident_the_task_read_names_and_the_recovery_c
 
 
 @pytest.mark.proves("task_control.dead_worker_reads_failed")
-def test_a_task_whose_command_died_with_its_failure_write_is_owed_a_recovery(live) -> None:
-    """A dead worker's Task stops reading RUNNING on the next pass, and a live one is left alone."""
+def test_a_task_whose_command_died_with_its_failure_write_is_owed_a_recovery(
+    live, monkeypatch
+) -> None:
+    """A dead worker's Task stops reading RUNNING on the next pass, and a live one is left alone:
+    here a strategy update, behind a stopped one whose recovery waits for it. The pass reads none
+    of the inputs the running update writes; a person's own request reads them once."""
 
+    from alphalattice.control.product_host.composition.decision_advancement import (
+        DecisionAdvancementApplication,
+    )
+    from alphalattice.control.product_host.composition.task_kinds import (
+        DECISION_ADVANCEMENT_SCHEMA,
+    )
+    from alphalattice.control.product_host.maintenance import data_update
     from tests.workspace_task_runner.task_control_support import compatibility, task_contract
 
     registry, dispatcher = live.session.task_control_registry, live.dispatcher
     now = dispatcher.clock()
-    envelope, goal, plan = task_contract(salt="died")
-    task = registry.admit(input_envelope=envelope, goal=goal, plan=plan, observed_at=now).record
-    registry.start_next(
-        compatibility=compatibility(plan), worker_instance_id=uuid4(), observed_at=now
+    reads: list[object] = []
+
+    def read_inputs(workspace, _binding):
+        reads.append(workspace)
+        return SimpleNamespace(readiness_status="FEATURE_BUILDING")
+
+    monkeypatch.setattr(data_update, "installed_data_update_binding", lambda _workspace: None)
+    monkeypatch.setattr(data_update, "read_workspace_inputs", read_inputs)
+    replanned = {"operation": "RESEARCH_UPDATE_PLAN", "strategy_package_id": "synthetic"}
+    monkeypatch.setattr(
+        DecisionAdvancementApplication, "replan_request", lambda _self, _task: replanned
     )
+
+    def running_update(salt: str) -> contracts.TaskRecord:
+        envelope, goal, plan = task_contract(
+            salt=salt,
+            study={"package_id": "synthetic", "target": "2026-12-21"},
+            kind=DecisionAdvancementApplication.task_kind,
+            schema=DECISION_ADVANCEMENT_SCHEMA,
+        )
+        registry.admit(input_envelope=envelope, goal=goal, plan=plan, observed_at=now)
+        return registry.start_next(
+            compatibility=compatibility(plan), worker_instance_id=uuid4(), observed_at=now
+        )[0]
+
+    held = registry.mark_recovery_required(
+        task_id=running_update("stopped").task_id, failure_code="TASK_INTERRUPTED", observed_at=now
+    )
+    task = running_update("died")
     with dispatcher._lock:
         dispatcher._running[task.task_id] = None
         dispatcher._failures[task.task_id] = "PermissionError: [WinError 5] Access is denied"
@@ -101,6 +136,10 @@ def test_a_task_whose_command_died_with_its_failure_write_is_owed_a_recovery(liv
     with dispatcher._lock:
         dispatcher._running.pop(task.task_id)
     live.operations.supervisor.supervise_once()
+    assert reads == []
+    view = live.operations.recovery_view(held.task_id)
+    assert len(reads) == 1
+    assert not {action["action"]: action for action in view["actions"]}["REPLAN"]["available"]
     stopped = registry.task(task.task_id)
     assert stopped.lifecycle is TaskLifecycle.RECOVERY_REQUIRED
     assert stopped.failure_code == "TASK_EXECUTION_INTERRUPTED"
@@ -277,7 +316,7 @@ def test_a_remedys_receipt_answers_for_the_task_it_acted_on(tmp_path) -> None:
 
     operations = SimpleNamespace(
         workspace_session=SimpleNamespace(workspace=tmp_path),
-        recovery_view=lambda _t: {
+        recovery_view=lambda _t, *, inputs: {
             "actions": [action("RECOVER", "RECOVER"), action("REPLAN", "EXPERIMENT_PLAN")],
             "task_record_hash": "blake3:" + "a" * 64,
             "next_requests": {"replan": {"operation": "EXPERIMENT_PLAN"}},

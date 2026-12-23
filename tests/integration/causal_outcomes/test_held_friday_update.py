@@ -319,12 +319,13 @@ def test_a_held_friday_runs_offline_on_saturday_and_a_missing_monday_names_its_n
             "feature_recheck": live.operations.data_update.last_plan.request.candidate_recheck
             is not None,
         }
-        # Friday's proposal is published; Saturday's plan has nothing new until Monday.
+        # Friday's proposal is published; until Monday settles, it answers Saturday's plan.
         code, planned = cli("research-update", "plan", "--package", package)
-        assert (code, planned["data"]["status"]) == (0, "OBSERVATIONS_PENDING"), {
+        assert code == 0 and planned["data"]["cached"] is True, {
             key: planned["data"].get(key)
             for key in ("status", "cached", "target_session", "decision_sessions", "source_access")
         }
+        assert planned["data"]["target_session"] == "2026-09-11"
         code, friday = cli(
             "research-update", "plan", "--package", package, "--through", "2026-09-11"
         )
@@ -343,6 +344,13 @@ def test_a_held_friday_runs_offline_on_saturday_and_a_missing_monday_names_its_n
         # declared network provider could fetch it.
         live.operations.data_update.provider = market_provider(workspace, "yfinance")
         now = datetime(2026, 9, 14, 23, tzinfo=UTC)
+        code, older = cli("research-update", "show", "--task", first["run"]["task_id"])
+        assert (code, older["data"]["latest_session"]) == (0, "2026-09-14"), older
+        assert older["next_requests"]["plan"] == {
+            "operation": "RESEARCH_UPDATE_PLAN",
+            "strategy_package_id": package,
+            "observed_through": "2026-09-14",
+        }
         code, missing = cli("research-update", "plan", "--package", package)
         assert code == 0, missing
         assert missing["data"]["target_session"] == "2026-09-14"

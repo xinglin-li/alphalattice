@@ -10,6 +10,7 @@ from __future__ import annotations
 import ast
 import importlib
 import inspect
+import re
 from dataclasses import dataclass, fields
 from datetime import date
 from pathlib import Path
@@ -19,6 +20,11 @@ from uuid import UUID
 
 import pytest
 
+from alphalattice.control.product_host.composition import (
+    portfolio_operations_core,
+    research_experiments,
+    task_recovery,
+)
 from alphalattice.control.product_host.composition.goals import GoalApplication
 from alphalattice.control.product_host.composition.local_web_session import (
     HANDLED_OPERATION_ROUTES,
@@ -27,9 +33,18 @@ from alphalattice.control.product_host.composition.local_web_session import (
 from alphalattice.control.product_host.composition.portfolio_research_operations import (
     PortfolioResearchOperations,
 )
+from alphalattice.control.product_host.composition.research_experiment_blocks import (
+    CAPACITY_BLOCKS,
+    INTERRUPTED_FIT_BLOCKS,
+    RETRYABLE_ARTIFACT_BLOCKS,
+)
 from alphalattice.control.product_host.composition.task_kinds import DECISION_ADVANCEMENT_SCHEMA
+from alphalattice.control.product_host.data_preparation.remediation import (
+    preparation_replan_refusal,
+)
 from alphalattice.control.task_control.contracts import TaskLifecycle, TaskReplan
-from alphalattice.interface.local_application.cli_contract import command_table
+from alphalattice.interface.local_application.cli_contract import command_table, refusal_words
+from alphalattice.interface.local_application.message_catalog import catalog_words
 from alphalattice.interface.local_application.portfolio_research import (
     PortfolioResearchOperationRequest,
     PortfolioResearchRequestDocument,
@@ -349,6 +364,77 @@ def test_a_stopped_update_offers_the_data_update_until_its_inputs_are_ready(
     assert [request["operation"] for request in held.values()] == offered, offer
     assert not readings and (said is None or offer["detail"].find(said) >= 0), offer
     assert ("detail" in offer) is (said is not None), offer
+    if said is not None:  # its recovery view gives the same words as why no new plan is offered
+        replan = _recovery_choices(operations, task, replan_refusal=offer["detail"])["REPLAN"]
+        assert (replan.available, replan.reason) == (False, offer["detail"])
+
+
+def _recovery_choices(operations, task, **reasons):
+    """A stopped Task's recovery choices, as its view builds them."""
+    projection = SimpleNamespace(
+        lifecycle=task.lifecycle,
+        cancel_available=True,
+        cancel_pending=False,
+        verified_stage_count=2,
+    )
+    kinds = frozenset({task.task_kind})
+    actions = task_recovery._actions(
+        task, projection, kinds, False, operations.replans(), **reasons
+    )
+    return {action.action: action for action in actions}
+
+
+@pytest.mark.proves("product_host.a_stopped_update_offers_only_a_plan_its_inputs_admit")
+def test_every_reason_a_stopped_task_can_give_fits_its_recovery_view(monkeypatch) -> None:
+    """The words an owner gives for a choice are written elsewhere; one too long for the view
+    would refuse the whole view, so each is read here from where it is written."""
+    operations, task = _stopped_update(monkeypatch, [], [])
+    # The catalogue's: each message the recovery module names, a full Task id in it.
+    named = [
+        "".join(re.escape(part.value) if isinstance(part, ast.Constant) else ".+" for part in parts)
+        for node in ast.walk(ast.parse(inspect.getsource(task_recovery)))
+        if isinstance(node, ast.Subscript) and ast.unparse(node.value) == "catalog_words()"
+        for parts in [node.slice.values if isinstance(node.slice, ast.JoinedStr) else [node.slice]]
+    ]
+    catalog = [
+        text.replace("{subject}", str(task.task_id))
+        for name, words in catalog_words().items()
+        if any(re.fullmatch(pattern, name) for pattern in named)
+        for text in words.values()
+    ]
+    # The refusals': each code a stopped Task's plan is refused with, in its registered words.
+    codes = [
+        code
+        for code in preparation_replan_refusal.__code__.co_consts
+        if isinstance(code, str) and re.fullmatch(r"[a-z_]+\.[a-z_]+", code)
+    ]
+    refusals = [refusal_words(code)["detail"] for code in ("data.truth_review_required", *codes)]
+    assert len(catalog) == 6 and len(refusals) > 1
+    for text in (*catalog, *refusals):
+        choices = _recovery_choices(operations, task, replan_refusal=text)
+        assert choices["REPLAN"].reason == text
+    # The study's and the runner's: why each stop they retry may be resumed.
+    study = object.__new__(research_experiments.ResearchExperimentApplication)
+    blocks = RETRYABLE_ARTIFACT_BLOCKS | {*CAPACITY_BLOCKS, *INTERRUPTED_FIT_BLOCKS}
+    core = portfolio_operations_core
+    raised = (
+        core.MEMORY_INSUFFICIENT,
+        core.MEMORY_ALLOCATION_REFUSED,
+        "TASK_STAGE_RAISED:ValueError",
+    )
+    for owner, stops in (
+        (study.blocked_retry_reason, blocks),
+        (core._runner_retry_reason, raised),
+    ):
+        for code in stops:
+            stopped = SimpleNamespace(
+                task_kind=research_experiments.TASK_KIND,
+                lifecycle=TaskLifecycle.BLOCKED,
+                failure_code=code,
+            )
+            text = owner(stopped)
+            choices = _recovery_choices(operations, task, blocked_retry_reason=text)
+            assert choices["RECOVER"].reason == text
 
 
 @pytest.mark.proves("product_host.a_stopped_update_offers_only_a_plan_its_inputs_admit")

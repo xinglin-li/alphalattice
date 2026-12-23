@@ -42,8 +42,8 @@ from alphalattice.control.data_platform.readiness import (
     WorkspaceConsentAction,
     WorkspaceReadinessConsent,
     WorkspaceReadinessGate,
-    _latest_common_us_session,
     build_workspace_readiness,
+    latest_settled_us_session,
     source_check_due,
     source_verification_failed,
 )
@@ -1018,7 +1018,7 @@ class WorkspaceDataUpdateApplication:
         if state.panel_manifest_revision is not None and audit_parent is None:
             raise ValueError("workspace_data_update.transition_not_verified")
         target = (
-            _latest_common_us_session(on_or_before=now.date(), observed_at=now)
+            latest_settled_us_session(now)
             if audit_parent is None
             else audit_parent.request.target_market_session
         )
@@ -1326,8 +1326,7 @@ class WorkspaceDataUpdateApplication:
                 or current != plan.change
                 or (
                     parent is None
-                    and plan.request.target_market_session
-                    != _latest_common_us_session(on_or_before=now.date(), observed_at=now)
+                    and plan.request.target_market_session != latest_settled_us_session(now)
                 )
             ):
                 raise ValueError("workspace_data_update.proposal_stale")

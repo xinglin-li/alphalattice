@@ -5479,6 +5479,13 @@
       "seconds": 1,
       "lower_layer": "It reads the scrub cycle's own thread priority in the trust table holder, whose cases run the real file facts."
     },
+    "product_host.an_undated_daily_answers_the_latest_settled_session": {
+      "description": "An undated Daily reads the latest settled session and offers its plan when an older update holds the book.",
+      "owner": "alphalattice.control.product_host",
+      "layer": "integration",
+      "seconds": 2,
+      "lower_layer": "The session choice and continuation are projected by the Host planner and its live Task readback."
+    },
     "product_host.an_unfinished_first_use_is_found_again": {
       "description": "A new session's start or first use in a project whose first use is unfinished goes on in that first use's own workspace, before any later date.",
       "owner": "alphalattice.control.product_host",

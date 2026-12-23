@@ -77,7 +77,7 @@ class _Host(Protocol):
     @property
     def dispatcher(self) -> LocalBackgroundDispatcher: ...
 
-    def recovery_view(self, task_id: UUID) -> dict[str, object]: ...
+    def recovery_view(self, task_id: UUID, *, inputs: bool = True) -> dict[str, object]: ...
 
     def status(self, task_id: UUID, *, wait_seconds: float | None = None) -> dict[str, object]: ...
 
@@ -180,7 +180,7 @@ class TaskSupervisor:
                 if task.lifecycle in _FINISHED:
                     continue
                 self._settle_dead_worker(task, now)
-                view = self.operations.recovery_view(task.task_id)
+                view = self.operations.recovery_view(task.task_id, inputs=False)
                 observed_hash = view.get("task_record_hash")
                 if isinstance(observed_hash, str):
                     observed_hashes[str(task.task_id)] = observed_hash
@@ -405,7 +405,9 @@ class TaskSupervisor:
             return _refused("guanyin.incident_unknown", request)
         if record.state != "OPEN":
             return _refused("guanyin.incident_resolved", request)
-        view = self.operations.recovery_view(request.task_id)
+        view = self.operations.recovery_view(
+            request.task_id, inputs=selected_by != "HOST_SUPERVISOR"
+        )
         offered = {remedy.action: remedy for remedy in _remedies(view)}
         chosen = offered.get(cast(Remedy, request.remedy))
         if chosen is None or not chosen.available:

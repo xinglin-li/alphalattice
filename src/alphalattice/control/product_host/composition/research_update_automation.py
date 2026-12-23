@@ -20,6 +20,10 @@ from pydantic import BaseModel, ConfigDict, Field, PositiveFloat, model_validato
 
 from alphalattice.capabilities.causal_inputs.availability import information_available_at
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
+from alphalattice.control.data_platform.readiness import (
+    latest_settled_us_session,
+    us_exchange_session_day,
+)
 from alphalattice.control.product_host.composition.application_session import (
     WorkspaceApplicationSession,
 )
@@ -495,12 +499,13 @@ class ResearchUpdateAutomation:
             if self._closing or self._schedule_version != schedule_version:
                 return
             now = self.clock()
+            exchange_day = us_exchange_session_day(now)
             # Data readiness already applies this operational two-hour Yahoo
             # finality delay; this schedules a check, not a data-availability claim.
             ready = [
                 (p.formation_session, information_available_at(p.formation_close_at))
                 for p in planned_local_qa_schedule(
-                    now.date() - timedelta(days=14), now.date() + timedelta(days=14)
+                    exchange_day - timedelta(days=14), exchange_day + timedelta(days=14)
                 )
             ]
             latest = max((session for session, at in ready if at <= now), default=None)
@@ -623,7 +628,8 @@ def dated_plan(
     and decided at the close before it, their as-of. A named date (`positions_date`) is planned
     through its as-of session, as the first use plans its date (`target_sessions`); with none the
     latest completed close is the as-of, and the next session is the date. A named date is never
-    answered with another date's plan: an update still on its way for the book refuses it.
+    answered with another date's plan: an update still on its way for the book refuses it. With
+    none, such an update for an earlier close answers, naming the latest close and its plan.
     """
     package = str(request.strategy_package_id)
     offer: dict[str, object] = {"operation": "RESEARCH_UPDATE_PLAN", "strategy_package_id": package}
@@ -648,6 +654,16 @@ def dated_plan(
     target = answer.get("target_session")
     if named is not None and target is not None and target != through:
         return _behind(answer, str(target), str(through), offer, request, latest)
+    later = answer.get("latest_session")
+    if through is None and isinstance(target, str) and isinstance(later, str):
+        answer = _with_later_plan(answer, package, later)
+        next_requests = cast("dict[str, object]", answer["next_requests"])
+        next_requests.update(_in_flight_task_step(answer))
+        answer["detail"] = (
+            f"This is the update for the {target} close, and it has not finished. The {later} "
+            f"close comes after it. Follow this one's Task to its end, then send the plan for "
+            f"{later}."
+        )
     found = named or _as_of(target)
     if found is None or answer.get("status") == "REFUSED":
         return answer
@@ -677,14 +693,7 @@ def _behind(
     A date after the owner's close is planned once the owner ends; a date before it needs no
     new plan, since its positions stand in what the book publishes.
     """
-    owner = cast("dict[str, str]", answer.get("in_flight") or {})
-    task_id = owner.get("task_id")
-    moving = owner.get("lifecycle") not in STOPPED_STATES
-    way = (
-        {}
-        if task_id is None
-        else {"task": {"operation": "STATUS" if moving else "TASK_RECOVERY", "task_id": task_id}}
-    )
+    way = _in_flight_task_step(answer)
     if through < target:
         return {
             **refused(f"research_update.date_before_update:{target}"),
@@ -695,6 +704,46 @@ def _behind(
         **refused(f"research_update.date_behind_update:{target}"),
         "next_requests": {**way, "plan": dated},
     }
+
+
+def _in_flight_task_step(answer: Mapping[str, object]) -> dict[str, object]:
+    """Offer the active Task's status, or the recovery view of one that stopped."""
+    owner = cast("dict[str, str]", answer.get("in_flight") or {})
+    task_id = owner.get("task_id")
+    moving = owner.get("lifecycle") not in STOPPED_STATES
+    return (
+        {}
+        if task_id is None
+        else {"task": {"operation": "STATUS" if moving else "TASK_RECOVERY", "task_id": task_id}}
+    )
+
+
+def _with_later_plan(answer: dict[str, object], package: str, latest: str) -> dict[str, object]:
+    """Keep the current answer's offers beside the plan for the later settled session."""
+    offered = cast("dict[str, object]", answer.get("next_requests") or {})
+    return {
+        **answer,
+        "latest_session": latest,
+        "next_requests": {
+            **offered,
+            "plan": {
+                "operation": "RESEARCH_UPDATE_PLAN",
+                "strategy_package_id": package,
+                "observed_through": latest,
+            },
+        },
+    }
+
+
+def finished_update_way(read: dict[str, Any], now: datetime) -> dict[str, Any]:
+    """Offer the latest settled session from the live read of an older publication."""
+    update = read.get("update")
+    package = read.get("strategy_package_id")
+    target = update.get("target_session") if isinstance(update, dict) else None
+    if not isinstance(target, str) or not isinstance(package, str):
+        return read
+    latest = latest_settled_us_session(now).isoformat()
+    return _with_later_plan(read, package, latest) if target < latest else read
 
 
 def _named_date(
