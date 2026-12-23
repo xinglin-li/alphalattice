@@ -323,7 +323,7 @@ class PortfolioOperationsPlans(_PortfolioOperationsCore):
                 "detected_at": incident.incident.detected_at.isoformat(),
                 "detail": incident.incident.user_safe_detail,
                 "remedies": [r.action for r in incident.remedies if r.available],
-                "read": {"operation": "TASK_INCIDENTS"},
+                "read": {"operation": "TASK_RECOVERY", "task_id": str(task_id)},
             }
         )
         if projection.task_kind == STRATEGY_ACTIVATION_TASK_KIND:

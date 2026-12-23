@@ -84,9 +84,9 @@ def test_the_supervisor_opens_an_incident_the_task_read_names_and_the_recovery_c
 def test_a_task_whose_command_died_with_its_failure_write_is_owed_a_recovery(
     live, monkeypatch
 ) -> None:
-    """A dead worker's Task stops reading RUNNING on the next pass, and a live one is left alone:
-    here a strategy update, behind a stopped one whose recovery waits for it. The pass reads none
-    of the inputs the running update writes; a person's own request reads them once."""
+    """A dead worker's Task stops reading RUNNING on the next pass, and a live one is left alone.
+    A stopped update's incident offers no new plan the pass cannot check, and names the read that
+    checks it: a person's own request, which reads the inputs once."""
 
     from alphalattice.control.product_host.composition.decision_advancement import (
         DecisionAdvancementApplication,
@@ -100,10 +100,11 @@ def test_a_task_whose_command_died_with_its_failure_write_is_owed_a_recovery(
     registry, dispatcher = live.session.task_control_registry, live.dispatcher
     now = dispatcher.clock()
     reads: list[object] = []
+    inputs = SimpleNamespace(readiness_status="FEATURE_BUILDING")
 
     def read_inputs(workspace, _binding):
         reads.append(workspace)
-        return SimpleNamespace(readiness_status="FEATURE_BUILDING")
+        return inputs
 
     monkeypatch.setattr(data_update, "installed_data_update_binding", lambda _workspace: None)
     monkeypatch.setattr(data_update, "read_workspace_inputs", read_inputs)
@@ -137,9 +138,22 @@ def test_a_task_whose_command_died_with_its_failure_write_is_owed_a_recovery(
         dispatcher._running.pop(task.task_id)
     live.operations.supervisor.supervise_once()
     assert reads == []
-    view = live.operations.recovery_view(held.task_id)
-    assert len(reads) == 1
-    assert not {action["action"]: action for action in view["actions"]}["REPLAN"]["available"]
+    found = {record.task_id: record for record in live.operations.supervisor.store.records()}
+    offered = {remedy.action for remedy in found[str(held.task_id)].remedies}
+    assert offered == {"CANCEL", "RECOVER"}
+    recovery = {"operation": "TASK_RECOVERY", "task_id": str(held.task_id)}
+    listed = live.operations.supervisor.incidents()["incidents"]
+    assert recovery in [incident.get("read") for incident in listed]
+
+    def replan_offered() -> bool:
+        """Whether the person's own read of the stopped update offers its new plan."""
+        view = live.operations.recovery_view(held.task_id)
+        return {action["action"]: action for action in view["actions"]}["REPLAN"]["available"]
+
+    assert (replan_offered(), len(reads)) == (False, 1)
+    inputs.readiness_status = "RESEARCH_READY"
+    assert (replan_offered(), len(reads)) == (True, 2)
+    assert live.operations.status(held.task_id)["incident"]["read"] == recovery
     stopped = registry.task(task.task_id)
     assert stopped.lifecycle is TaskLifecycle.RECOVERY_REQUIRED
     assert stopped.failure_code == "TASK_EXECUTION_INTERRUPTED"

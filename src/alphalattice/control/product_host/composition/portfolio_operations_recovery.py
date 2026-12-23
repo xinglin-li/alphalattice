@@ -210,8 +210,8 @@ class PortfolioOperationsRecovery(_PortfolioOperationsCore):
         two facts are read beside it. The `status` block is that same projection as
         the operation reader sees it (the dispatcher's operation-return mask), not a
         second read, so the document never mixes Task versions. The supervisor's pass reads no
-        workspace `inputs`: a running update is writing them, and the request that takes up an
-        offered plan reads them itself.
+        workspace `inputs`, since a running update is writing them, so its view offers no
+        update plan, which only they can check.
         """
         snapshot = self.workspace_session.task_control_registry.board(task_id)
         replan = self._task_replan(snapshot.task, inputs=inputs)
@@ -253,6 +253,12 @@ class PortfolioOperationsRecovery(_PortfolioOperationsCore):
         status["task_record_hash"] = snapshot.projection.task_record_hash
         status["resume_refusal"] = resume_refusal
         body: dict[str, object] = {**view.model_dump(mode="json"), "status": status}
+        if not inputs and (replan or {}).get("operation") == "RESEARCH_UPDATE_PLAN":
+            body["actions"] = [
+                action
+                for action in cast(list[Any], body["actions"])
+                if action["action"] != "REPLAN" or not action["available"]
+            ]
         # Each permitted versioned action, bound to the Task and version this view read, so
         # `recovery run --from` sends what was seen; one moved since is refused, unapplied.
         versioned = {"RECOVER", "CANCEL"}

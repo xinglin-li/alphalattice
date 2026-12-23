@@ -5,7 +5,8 @@ unfinished Task's recovery view and work board, lets Guanyin's rules classify it
 (`guanyin/supervision.py`) and keeps the incident records: a new incident opens a record, a
 seen one is marked seen again with the remedies offered now, and one whose condition cleared is
 resolved. A Task's read carries its open incident, so an agent following the Task wakes on it
-(WK).
+(WK). The pass reads no workspace inputs, so an incident lists no remedy only they can check (a
+stopped update's new plan) and names the Task's recovery read, which checks it.
 
 Two states nothing else can end are settled here. A Task whose command raised while it read
 RUNNING has no worker, and when its own failure write died with it the Task is marked as owed its
@@ -383,7 +384,15 @@ class TaskSupervisor:
         records = self.store.records()
         return {
             "status": "TASK_INCIDENTS",
-            "incidents": [record.model_dump(mode="json") for record in records],
+            "incidents": [
+                record.model_dump(mode="json")
+                | (
+                    {"read": {"operation": "TASK_RECOVERY", "task_id": record.task_id}}
+                    if record.state == "OPEN"
+                    else {}
+                )
+                for record in records
+            ],
             "open": sum(record.state == "OPEN" for record in records),
             "detail": (
                 f"{sum(record.state == 'OPEN' for record in records)} open of {len(records)}."

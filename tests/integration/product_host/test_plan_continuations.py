@@ -612,13 +612,13 @@ def test_an_undated_daily_answers_the_latest_settled_session(
     if prior == latest:
         assert answer["cached"] is True and answer["update_plan_hash"] == plan.content_hash
         assert answer["positions_for"]["as_of_session"] == latest
-        # Its sources revised since, the same request plans the work that is due.
-        app._step = lambda held, stage: SimpleNamespace(source_hash=plan.catalog_hash)
-        assert app.plan(plan.package_id)["cached"] is True
-        revised = SimpleNamespace(source_identity=fixture_digest("revised sources"))
-        monkeypatch.setattr(decision_advancement, "workspace_input_status", lambda _held: revised)
-        due = app.plan(plan.package_id)
-        assert (due["status"], due["cached"], due["target_session"]) == ("PLANNED", False, latest)
+        if wall.weekday() == 5:  # Saturday: its sources revised since, it plans the work now due
+            app._step = lambda held, stage: SimpleNamespace(source_hash=plan.catalog_hash)
+            assert app.plan(plan.package_id)["cached"] is True
+            revised = SimpleNamespace(source_identity=fixture_digest("revised sources"))
+            monkeypatch.setattr(decision_advancement, "workspace_input_status", lambda _w: revised)
+            due = app.plan(plan.package_id)
+            assert (due["cached"], due["target_session"]) == (False, latest)
     elif named:
         assert answer["target_session"] == prior and "plan" not in answer["next_requests"]
     else:

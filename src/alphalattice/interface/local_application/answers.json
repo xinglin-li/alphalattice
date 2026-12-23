@@ -6091,7 +6091,7 @@
     "name": "incidents",
     "kind": "array",
     "required": true,
-    "meaning": "Every incident record, open first: its Task, code, state, detection, the remedies offered and the attempts made."
+    "meaning": "Every incident record, open first: its Task, code, state, detection, the remedies last offered and the attempts made; an open one's `read` says what can be done now."
    },
    {
     "name": "open",
@@ -6279,7 +6279,7 @@
     "name": "incident",
     "kind": "object|null",
     "required": false,
-    "meaning": "The Task's open incident as the Supervisor last found it: key, code, when detected, detail, the remedies available and the read; none when it has none."
+    "meaning": "The Task's open incident as the Supervisor last found it: key, code, when detected, detail, the remedies available and the read that says what can be done now; none when it has none."
    },
    {
     "name": "failure_code",
