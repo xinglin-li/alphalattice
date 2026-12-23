@@ -62,6 +62,7 @@ from alphalattice.control.product_host.composition.committee_words import (
     COMPLETE_HERE,
     COMPLETE_HOW,
     DAILY_OFF,
+    DAILY_REPORT,
     DAILY_VIEW,
     DAILY_WORDS,
     GIVE_VERDICT,
@@ -425,8 +426,16 @@ def offer(host: Any, review: dict[str, Any], book: Any, caller: str) -> dict[str
                 "operation": "COMMITTEE_OPEN",
                 "update_task_id": task,
             }
-        if not convenes:  # the PM's view ends the date's road
-            review["detail"] = f"{review.get('detail', '')} {DAILY_VIEW[declined]}".strip()
+        if not convenes:  # the PM's view ends the date's road, beside the date's report
+            said = [review.get("detail", ""), DAILY_VIEW[declined]]
+            if held := review.get("review_publication_hash"):
+                said.append(DAILY_REPORT)
+                review["next_requests"]["report"] = {
+                    "operation": "EXPERIMENT_DELIVERY_EXPORT",
+                    **read,
+                    "review_publication_hash": held,
+                }
+            review["detail"] = " ".join(said).strip()
             return _complete(
                 _date_goal(host.goals),
                 review,
@@ -619,7 +628,8 @@ def published(host: Any, standing: Any, book: Any, caller: str) -> dict[str, Any
     """
     if (standing or {}).get("status") != "REVIEWED":
         return {"next_requests": {}}
-    return offer(host, {"state": "REVIEW_PUBLISHED", "next_requests": {}}, book, caller)
+    held = {key: standing[key] for key in ("review_publication_hash",) if standing.get(key)}
+    return offer(host, {"state": "REVIEW_PUBLISHED", "next_requests": {}, **held}, book, caller)
 
 
 def _update_book(fields: Mapping[str, Any]) -> Any:

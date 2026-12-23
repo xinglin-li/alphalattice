@@ -54,6 +54,7 @@ from .client import (
     _bundle_directory,
     attached,
     compact_display,
+    report_page,
     saved_answer_bytes,
     saved_answer_json,
     whole_references,
@@ -410,6 +411,7 @@ def _request(
                         answer, raw = _issue_result(client, document, approval_task_id)
                     else:
                         answer, raw = client.exchange(document)
+                        answer = {**answer, **report_page(workspace, document, answer)}
                 return _OwnerReply(answer, raw, workspace_connection_key(workspace))
         except HostStartRefusal as error:
             if error.contact is None:
@@ -503,6 +505,7 @@ def _tool_result(reply: _OwnerReply, resources: _Resources) -> types.CallToolRes
             "lifecycle",
             "receipt_hash",
             "case_token",
+            "report_page",
         )
         summary = {
             **{key: answer[key] for key in fields if key in answer},

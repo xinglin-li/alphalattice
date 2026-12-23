@@ -789,6 +789,7 @@ def test_read_routes_and_registered_read_requests_do_not_refresh_activity(live, 
 
     def admission_wins():
         assert _json(live, "/api/qa-write", method="POST", payload={})["written"]
+        served()  # its scope ends at this tick, never at a later one the looks below read
         ticks[0] += 901
         return False
 

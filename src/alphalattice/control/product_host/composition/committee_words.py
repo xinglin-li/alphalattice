@@ -226,6 +226,11 @@ DAILY_VIEW: Final = {
 }
 """Added to the PM's view, by whether the person declined the daily committee."""
 
+DAILY_REPORT: Final = (
+    "Send `report` first: it saves the date's report as a page, which you give the person."
+)
+"""Added to the PM's view of a date with no committee: its report is a page all the same."""
+
 LEAD_PUBLISHED: Final = (
     "Nothing was submitted for this bundle; the date's review is already published, so its "
     "committee is offered."

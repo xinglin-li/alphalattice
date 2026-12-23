@@ -1443,6 +1443,44 @@ def _save_output(
     _write_new(path, payload, replace=replace)
 
 
+def report_page(
+    workspace: Path, document: Mapping[str, Any], body: Mapping[str, Any], saved: Path | None = None
+) -> dict[str, Any]:
+    """The page of a dated delivery as a file of its own, which a person opens.
+
+    It stands in the workspace's `output` folder by its holding day, whatever form the answer
+    itself is kept in; ``saved`` is the file where the answer was kept as that page. The same page
+    exported again is the file already there, and another page of the day takes the next number.
+    A page that cannot be written leaves the export as it stands and names no file.
+    """
+    page = body.get("html")
+    dated = document.get("operation") == "EXPERIMENT_DELIVERY_EXPORT" and document.get(
+        "update_publication_hash"
+    )
+    if not dated or not isinstance(page, str):
+        return {}
+    if saved is None:
+        day = (body.get("summary") or {}).get("entry_session") or "positions"
+        names = (f"report-{day}{f'-{n}' if n > 1 else ''}.html" for n in count(1))
+        try:
+            saved = next(
+                path
+                for path in (workspace / "output" / name for name in names)
+                if _holds(path, page.encode("utf-8"))
+            )
+        except (LocalResearchClientError, OSError):
+            return {}
+    said = worded("research_delivery.report_page")
+    return {"report_page": {"file": str(saved.resolve()), "detail": said}}
+
+
+def _holds(path: Path, payload: bytes) -> bool:
+    """Whether the file holds these bytes, written now where no file stands."""
+    if not path.exists():
+        _write_new(path, payload)
+    return path.read_bytes() == payload
+
+
 def _save_declaration(path: Path, body: dict[str, Any]) -> None:
     """The answer's editable declaration, for an author to edit: its ``yaml`` part, or
     its ``template`` in the declaration loader's dialect, as `feature controls` answers.
@@ -5566,6 +5604,7 @@ def run(
     next_from = int(getattr(args, "next_from", 0) or 0)
     selected: dict[str, Any] = {}  # the --section part, once read from the answer
     saved_declaration: list[Path] = []  # the --save-declaration file, once written
+    page: dict[str, Any] = {}  # a dated delivery's page, saved for the person
 
     def answered(client: LocalResearchClient, outcome: Outcome, **extra: Any) -> int:
         """Print the owner's answer in its envelope, ``extra`` beside it; return its exit code."""
@@ -5641,6 +5680,7 @@ def run(
             **({"next_command": next_command} if next_command is not None else {}),
             context=_context(client.workspace, client.goal, body),
             **output_fields(saved_output[0], replaced=replaced_output),
+            **page,
             **(
                 {"declaration_file": str(saved_declaration[0].resolve())}
                 if saved_declaration
@@ -5865,6 +5905,8 @@ def run(
                 replace=replaced_output or saved_output[0] is not None,
             )
             saved_output[:] = [output]
+        kept = saved_output[0] if getattr(args, "format", "json") == "html" else None
+        page.update(report_page(client.workspace, document, body, kept))
         if getattr(args, "declaration", None) is not None:
             _save_declaration(args.declaration, body)
             saved_declaration.append(args.declaration)

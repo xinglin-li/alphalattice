@@ -2612,6 +2612,7 @@ def test_a_silent_member_reads_not_addressed_when_the_time_boxes_end(
 
     def offered(read: dict[str, Any], kind: str = ADVANCEMENT_TASK_KIND) -> dict[str, Any]:
         review: dict[str, Any] = {"state": "REVIEW_PUBLISHED", "next_requests": {}}
+        review["review_publication_hash"] = "r" * 64
         tasks = SimpleNamespace(task=lambda _: SimpleNamespace(task_kind=kind))
         host = SimpleNamespace(
             goals=SimpleNamespace(
@@ -2671,8 +2672,13 @@ def test_a_silent_member_reads_not_addressed_when_the_time_boxes_end(
     has_open_goal = False
     without_goal = offered(other)
     assert without_goal["next_action"] == "GIVE_THE_PM_VIEW"
-    assert without_goal["next_requests"] == {}
+    # regression (12-23): a date with no committee ended with no report offered, so the person got
+    # its positions as JSON.
+    report = {"operation": "EXPERIMENT_DELIVERY_EXPORT", "review_publication_hash": "r" * 64}
+    assert without_goal["next_requests"] == {"report": report | other}
+    assert viewed["next_requests"]["report"] == earlier["next_requests"]["report"] == report | other
     assert committee.DAILY_VIEW[True] in without_goal["detail"]
+    assert committee.DAILY_REPORT in without_goal["detail"] and "report" in viewed["detail"]
     committee.set_daily(tmp_path, enabled=True, relayed_by="claude-code:s-1")  # turned on again
     assert offered(other)["next_requests"]["committee"] == opened["next_requests"]["committee"]
     committee.set_daily(tmp_path, enabled=False, relayed_by="claude-code:s-1")
@@ -2723,7 +2729,9 @@ def test_only_the_leads_superseded_refusal_is_offered_its_published_committee(
 
     book = {"update_task_id": TASK, "update_publication_hash": "p" * 64}
     book["position_basis"] = "CONDITIONAL_ESTIMATE"
-    standing: list[Any] = [{"status": "REVIEWED"}]
+    standing: list[Any] = [{"status": "REVIEWED", "review_publication_hash": "r" * 64}]
+    report = {"operation": "EXPERIMENT_DELIVERY_EXPORT", **standing[0], **book}
+    del report["status"]
 
     def read(_delivery: Any, _selector: Any) -> Any:
         if isinstance(standing[0], Exception):
@@ -2768,7 +2776,7 @@ def test_only_the_leads_superseded_refusal_is_offered_its_published_committee(
     assert (viewed["failure_code"], viewed["next_action"], viewed["next_requests"]) == (
         "agent_bundle.preparation_stale",
         "GIVE_THE_PM_VIEW",
-        {},
+        {"report": report},
     )
     assert committee.DAILY_VIEW[True] in viewed["message"]
     assert committee.LEAD_PUBLISHED not in viewed["message"]
@@ -2777,7 +2785,7 @@ def test_only_the_leads_superseded_refusal_is_offered_its_published_committee(
     )
     completing = way("agent_bundle.preparation_stale")
     assert completing["next_action"] == "COMPLETE_THE_GOAL"
-    assert list(completing["next_requests"]) == ["goal"]
+    assert list(completing["next_requests"]) == ["report", "goal"]
     assert committee.DAILY_VIEW[True] in completing["message"]
     open_goal[0] = None
     committee.set_daily(tmp_path, enabled=True, relayed_by=None)

@@ -7417,7 +7417,7 @@
     "name": "next_requests",
     "kind": "object",
     "required": false,
-    "meaning": "The requests out of this state, each ready to send, as the state offers them: `refresh`, `review`, `dossier`, `export`, `preview`, `status`, `packet_<unit>`, and on an agent's read of a research update's published review `committee` or, once its floor has closed, `committee_report`. Where it ends a date's road, `goal`: the open goal's read, which writes its completion to fill."
+    "meaning": "The requests out of this state, each ready to send, as the state offers them: `refresh`, `review`, `dossier`, `export`, `preview`, `status`, `packet_<unit>`, and on an agent's read of a research update's published review `committee` or, once its floor has closed, `committee_report`; where no committee convenes, `report`, the date's report. Where it ends a date's road, `goal`: the open goal's read, which writes its completion to fill."
    },
    {
     "name": "next_action",
@@ -10425,7 +10425,7 @@
     "name": "next_requests",
     "kind": "object",
     "required": false,
-    "meaning": "With a publication held by an open review road, `review` offers only that road's `ROAD_RUN` request. An unheld publication offers `review`, the review road's start on this update and its strategy (`strategy-book review --update <task> --package <package> --dir <dir>`, a new folder, the agent's one input), `evidence_state` for its Evidence and CRO read, and `evidence_preview` for its preparation. For a Task stopped where its plan's rerun resumes it, or deferred, `resume`, that rerun, a deferred one's once `retry_after_at` has passed. After the review is published, the agent's read can offer the date's `committee`, its `committee_report` once the floor has closed, or the open goal's `goal` read when it ends the date's road. Beside `latest_session`, `plan`, that session's plan."
+    "meaning": "With a publication held by an open review road, `review` offers only that road's `ROAD_RUN` request. An unheld publication offers `review`, the review road's start on this update and its strategy (`strategy-book review --update <task> --package <package> --dir <dir>`, a new folder, the agent's one input), `evidence_state` for its Evidence and CRO read, and `evidence_preview` for its preparation. For a Task stopped where its plan's rerun resumes it, or deferred, `resume`, that rerun, a deferred one's once `retry_after_at` has passed. After the review is published, the agent's read can offer the date's `committee`, its `committee_report` once the floor has closed, the date's `report` where no committee convenes, or the open goal's `goal` read when it ends the date's road. Beside `latest_session`, `plan`, that session's plan."
    },
    {
     "name": "review_standing",

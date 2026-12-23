@@ -13,6 +13,7 @@ from contextlib import asynccontextmanager, contextmanager, suppress
 from contextvars import ContextVar
 from dataclasses import replace
 from datetime import timedelta
+from http import HTTPStatus
 from pathlib import Path
 from threading import Event
 from time import monotonic
@@ -67,6 +68,7 @@ from alphalattice.interface.local_application.operations import tool_name
 from alphalattice.interface.local_application.portfolio_research import (
     PortfolioResearchOperationRequest as Request,
 )
+from alphalattice.interface.local_application.web import LocalWebResponse
 from alphalattice.kernel.config import DATA_ROOT_ENV, data_root
 from alphalattice.kernel.execution import EVENTS, execution_port
 from tests._support.committee_fixtures import committee_readback
@@ -612,6 +614,24 @@ async def _large_saved_result(wire, live, monkeypatch):
         assert resource["uri"] == uri
         assert resource["mimeType"] == "application/json"
         assert resource["text"].encode("utf-8") == expected
+
+    # A date's report reaches the person through a tool as through the command: a page of its own.
+    page = "<!doctype html><p>" + "held " * 3000 + "</p>"
+    delivered = {"status": "RESEARCH_DELIVERY_EXPORTED", "html": page}
+    delivered["summary"] = {"entry_session": "2026-10-09"}
+
+    def deliver(route, body):
+        if body and json.loads(body).get("operation") == "EXPERIMENT_DELIVERY_EXPORT":
+            return LocalWebResponse(HTTPStatus.OK, json.dumps(delivered).encode(), "text/json")
+        return dispatch(route, body)
+
+    chosen = {"update_task_id": str(uuid4()), "update_publication_hash": fixture_digest("a")}
+    with monkeypatch.context() as patched:
+        patched.setattr(application, "dispatch", deliver)
+        told = await wire.tool("book_export", **chosen, position_basis="CONDITIONAL_ESTIMATE")
+    saved = live.workspace / "output" / "report-2026-10-09.html"
+    assert told["report_page"]["file"] == str(saved.resolve()), told
+    assert saved.read_text("utf-8") == page and "full path" in told["report_page"]["detail"]
     invalid = await wire.call("resources/read", uri="relative/path")
     assert invalid["error"]["code"] == -32602, invalid
     return uri

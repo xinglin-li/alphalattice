@@ -2273,7 +2273,15 @@ def display_answer(
     keys or values: an agent that reads only the head of the line still has its next move.
     The step fields the owner keeps in `data` (a PM's key, a wait's status) lead `data`, and a
     compact display's own `data`, where they live."""
-    leading = (*STEP_FIELDS, "task_id", "operation", "outcome", "workbench", "output_file")
+    leading = (
+        *STEP_FIELDS,
+        "report_page",
+        "task_id",
+        "operation",
+        "outcome",
+        "workbench",
+        "output_file",
+    )
     fields = {**{name: answer[name] for name in leading if name in answer}, **answer}
     if "data" in fields:
         data = _step_first(fields.pop("data"))

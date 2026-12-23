@@ -151,6 +151,35 @@ def test_prior_positions_keep_the_updates_own_next_requests(
         assert main(line, serve=lambda _: 99) == 2
         stopped = json.loads(capsys.readouterr().out)
         assert set(shown["omitted_sections"]) <= set(stopped["omitted_sections"])
+        # regression (12-23): both hosts gave the person the JSON that holds the date's report,
+        # never its page. Every form the hosts sent ends in the page, saved once.
+        page, output = "<!doctype html><p>2026-10-09 持仓</p>", tmp_path / "output"
+        delivered = {"status": "RESEARCH_DELIVERY_EXPORTED", "html": page}
+        fake_host.answer = {**delivered, "summary": {"entry_session": "2026-10-09"}}
+        chosen = answer["review_selector"]
+        export = ["--workspace", str(tmp_path), "book", "export", "--review", "c" * 64]
+        export += ["--update", chosen["update_task_id"], "--basis", chosen["position_basis"]]
+        export += ["--update-publication", chosen["update_publication_hash"]]
+
+        def exported(*options):
+            assert main([*export, *options], serve=lambda _: 99) == 0
+            said = json.loads(capsys.readouterr().out)
+            return said.get("report_page", {}).get("file"), said
+
+        first = output / "report-2026-10-09.html"
+        for options in ((), ("--output", str(output / "delivery.json"))):
+            file, said = exported(*options)
+            assert file == str(first) and first.read_text("utf-8") == page
+            assert list(said).index("report_page") < list(said).index("operation")
+        fake_host.answer["html"] = f"{page}<p>corrected</p>"  # another page keeps the first
+        assert exported()[0] == str(output / "report-2026-10-09-2.html")
+        assert first.read_text("utf-8") == page
+        kept = output / "mine.html"
+        assert exported("--format", "html", "--output", str(kept))[0] == str(kept)
+        assert len(list(output.glob("*.html"))) == 3 and "corrected" in kept.read_text("utf-8")
+        (output / "report-2026-10-12.html").mkdir()  # no page can stand there: the export does
+        fake_host.answer["summary"] = {"entry_session": "2026-10-12"}
+        assert exported()[0] is None
 
 
 @pytest.mark.real_evidence
