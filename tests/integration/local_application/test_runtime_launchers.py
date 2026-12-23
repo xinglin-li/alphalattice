@@ -764,6 +764,13 @@ def test_a_served_detached_host_expires_only_after_its_held_work_finishes(
             if held and self.turn == 2:
                 owner.held_host.run_once()
                 assert ran == [1]
+            # An answer reaches its caller before its request's scope ends: the look that
+            # follows this wait reads a Host at rest, however slow the machine.
+            door, served = live.dispatcher, threading.Event()
+            door.watch_foreground_idle(served.set)
+            assert served.wait(10)
+            with door._lock:
+                assert door._lock.wait_for(lambda: not door._idle_busy(), 10)
             return False
 
     if selection == "attached":
