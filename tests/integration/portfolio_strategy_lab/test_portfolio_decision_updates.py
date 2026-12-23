@@ -680,7 +680,9 @@ def test_a_held_listing_with_no_price_is_carried_at_its_last_close_until_it_trad
         if index == leaves:
             entry = published.active_entry
             weight = entry.pretrade_weights[at]
-            assert weight > 0 == entry.entry.weights[at] and entry.entry.cash >= weight
+            assert weight > 0 == entry.entry.weights[at]
+            # the freed weight is summed back, so the last bits differ from machine to machine
+            assert entry.entry.cash >= weight - 1e-12
             (left,) = published.left_holdings
             assert (left.listing_id, left.weight) == (axis[at], weight)
             (row,) = [v for v in position_rows(shown)["exit_rows"] if "left_at_close_of" in v]
