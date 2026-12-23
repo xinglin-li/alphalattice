@@ -29,13 +29,17 @@ from alphalattice.capabilities.data.errors import DataError
 from alphalattice.capabilities.domain_contracts import spawn
 from alphalattice.capabilities.domain_contracts.spans import collect, readout
 from alphalattice.control.workspace_runtime import content_store, reader_threads, verified_facts
-from alphalattice.foundation.data_layer import create_data_root, governance, panel_catalog
+from alphalattice.foundation.data_layer import create_data_root, governance, history, panel_catalog
 from alphalattice.foundation.data_layer import log as host
 from alphalattice.foundation.data_layer import root as data_root_module
 from alphalattice.foundation.data_layer import store as storeport
 from alphalattice.foundation.data_layer.chain import canonical
 from alphalattice.foundation.data_layer.history_surfaces import SURFACE_TABLES
 from alphalattice.foundation.data_layer.log import HostLog, envelope, verify_whole
+from alphalattice.foundation.data_layer.panel_storage import (
+    PanelStorageBinding,
+    open_panel_catalog_part,
+)
 from alphalattice.foundation.data_layer.store import (
     RESULTS_KEYS,
     WORLD_KEYS,
@@ -1748,6 +1752,47 @@ def test_a_digest_stored_from_a_readers_cuts_reads_back_and_a_changed_body_never
                 )
 
 
+def _a_panel_read_under_the_log_never_waits_for_a_commit(root):
+    """The Host that made the catalog reads its Panel under the log, as `workspace show` does,
+    while an admission stands between its catalog COMMIT and the event it owes: both end."""
+    rows = pa.table({"session_date": pa.array([date(2024, 1, 2)]), "listing_id": ["first"]})
+    kept, later = ("blake3:" + digit * 64 for digit in "ab")
+    folder = root.parent
+    assert not (root / "machine" / "catalog.sqlite").exists()  # this Host makes it
+    history.open_history("w1", "Workspace", folder, root)
+    port = history.store()
+    part = port.publish_panel_part(rows, content_hash=kept, workspace="w1")
+    committed, holding, answers = threading.Event(), threading.Event(), {}
+
+    def owing(*args):
+        committed.set()
+        assert holding.wait(20)
+        return repair(*args)
+
+    def admit():
+        answers["part"] = port.publish_panel_part(rows, content_hash=later, workspace="w1")
+
+    def read():
+        assert committed.wait(20)
+        with port.log.reading():
+            holding.set()
+            binding = PanelStorageBinding(part.artifact_id, part.catalog_snapshot)
+            answers["rows"] = open_panel_catalog_part(folder, binding, kept).rows()
+
+    # Daemons: a pair that waits for each other fails this test, never holds its process.
+    threads = [threading.Thread(target=target, daemon=True) for target in (admit, read)]
+    with ConfigMonkeyPatch.context() as monkeypatch:
+        monkeypatch.setattr(storeport, "repair", owing)
+        for step in (threading.Thread.start, partial(threading.Thread.join, timeout=20)):
+            for thread in threads:
+                step(thread)
+    assert not any(thread.is_alive() for thread in threads), "each waits for the other"
+    owed = "SELECT count(*) FROM admission WHERE catalog_snapshot = ?"
+    assert answers["rows"].equals(rows)
+    assert port.log.read(owed, (answers["part"].catalog_snapshot,))[0][0] == 1
+    history.close_history()
+
+
 @pytest.mark.proves("data_layer.one_block_of_admissions_is_one_snapshot")
 @pytest.mark.parametrize(
     "scenario",
@@ -1759,6 +1804,13 @@ def test_a_digest_stored_from_a_readers_cuts_reads_back_and_a_changed_body_never
         pytest.param(_receipts_keep_their_bytes, id="receipt-bytes"),
         pytest.param(_check_arrow_results_publish_as_one_admission, id="results-arrow"),
         pytest.param(_check_panel_part_admission_and_workspace_holds, id="panel-holds"),
+        pytest.param(
+            _a_panel_read_under_the_log_never_waits_for_a_commit,
+            id="panel-read-under-the-log",
+            marks=pytest.mark.proves(
+                "data_layer.a_panel_read_under_the_log_never_waits_for_a_commit"
+            ),
+        ),
         pytest.param(
             _a_panel_body_is_proved_once_across_processes,
             id="panel-proof-carried",

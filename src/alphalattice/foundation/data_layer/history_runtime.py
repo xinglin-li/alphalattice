@@ -314,11 +314,9 @@ def catalog_session(
 ) -> Iterator[Any | None]:
     """A catalog cursor with its requested Panel attachment or result receipt frontier."""
     where = catalog_root() if root is None else root.resolve()
-    cursor, identity, port, frontier = _held_cursor(where)
+    cursor, identity, frontier = _held_cursor(where)
     if cursor is None:
-        if verify_attachment:
-            yield None, None, None
-        elif with_receipt_frontier:
+        if verify_attachment or with_receipt_frontier:
             yield None, None
         else:
             yield None
@@ -328,7 +326,7 @@ def catalog_session(
             require_catalog_attachment(where, identity)
         with interruptible(cursor.interrupt):
             if verify_attachment:
-                yield cursor, identity, None if port is None else port.panel_catalog_reader
+                yield cursor, identity
             elif with_receipt_frontier:
                 yield cursor, frontier
             else:
@@ -355,18 +353,18 @@ def _catalog_surface(root: Path) -> CatalogReader | None:
 
 def _held_cursor(
     where: Path,
-) -> tuple[Any | None, tuple[object, ...] | None, StorePort | None, ResultReceiptFrontier | None]:
+) -> tuple[Any | None, tuple[object, ...] | None, ResultReceiptFrontier | None]:
     """A cursor on the catalog this process holds at `where`: the Host's lake, else this process's
     catalog surface, opened here when none is. With it, the catalog file's identity, taken once
-    at the holding's opening, and the Host's StorePort when the Host holds it."""
+    at the holding's opening, and its result receipts' frontier."""
     port = store() if where == catalog_root() else None
     if port is not None:
-        return storage.cursor(port.lake), port.catalog_identity, port, port.receipt_frontier
+        return storage.cursor(port.lake), port.catalog_identity, port.receipt_frontier
     with _catalog_lock:
         surface = _catalog_surface(where)
         if surface is None:
-            return None, None, None, None
-        return surface.cursor(), surface.catalog_identity, None, surface.receipt_frontier
+            return None, None, None
+        return surface.cursor(), surface.catalog_identity, surface.receipt_frontier
 
 
 @contextmanager
@@ -375,7 +373,7 @@ def held_catalog(root: Path) -> Iterator[tuple[Any, tuple[object, ...] | None] |
     the catalog file's identity, taken once at the holding's opening; None when there is none.
     A proof that binds the catalog reads its identity and its metadata on this one holding, never
     beside it on a second SQLite library."""
-    cursor, identity, _, _ = _held_cursor(root.resolve())
+    cursor, identity, _ = _held_cursor(root.resolve())
     if cursor is None:
         yield None
         return

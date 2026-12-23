@@ -76,8 +76,6 @@ if TYPE_CHECKING:
 
         def _catalog_columns(self, target: str) -> dict[str, str]: ...
         def publish_results(self, rows: Mapping[str, Any]) -> _PanelCommit: ...
-        @property
-        def panel_catalog_reader(self) -> Callable[[int], CatalogPartSources] | None: ...
 
 
 PART_KIND = "feature_panel_part"
@@ -865,7 +863,7 @@ def publish_panel_part(
                     sealed_digest,
                     sealed_rows,
                     root=port.root,
-                    catalog=(port.catalog_identity, port.panel_catalog_reader),
+                    attachment=port.catalog_identity,
                 )
                 require_catalog_attachment(port.root, port.catalog_identity)
             elif sealed_digest != digest:
@@ -1053,14 +1051,10 @@ def require_panel_files(artifact_id: str, files: _PanelFiles | None) -> None:
         raise _body_conflict(artifact_id)
 
 
-type _PanelCatalog = tuple[tuple[object, ...] | None, Callable[[int], CatalogPartSources] | None]
-
-
 def _panel_admissions(
-    reader: Any, root: Path, catalog: _PanelCatalog
+    reader: Any, root: Path, attachment: tuple[object, ...] | None
 ) -> tuple[tuple[object, ...], CatalogPartSources]:
     """Bind the active Panel files to their exact committed admissions without reading rows."""
-    attachment, read = catalog
     if attachment is None:
         return (), ()
     at = storage.first(reader.execute("SELECT max(snapshot_id) FROM lake.snapshots()"))[0]
@@ -1068,8 +1062,6 @@ def _panel_admissions(
 
     def admitted() -> CatalogPartSources:
         with span("verify", "panel_admission_inventory"):
-            if read is not None:
-                return read(at)
             return catalog_part_sources(
                 root / "machine" / "catalog.sqlite", "results.panel_part", at, native=reader
             )
@@ -1140,13 +1132,16 @@ def _panel_proof_key(
 
 
 def require_panel_extents(
-    reader: Any, root: Path, extents: Sequence[tuple[str, int]], catalog: _PanelCatalog
+    reader: Any,
+    root: Path,
+    extents: Sequence[tuple[str, int]],
+    attachment: tuple[object, ...] | None,
 ) -> None:
     """Verify descriptor extents and retain the immutable file inventory for body readers."""
     if not extents:
         return
     with verified_array_read_scope():
-        _, parts = ((), ()) if full_proof() else _panel_admissions(reader, root, catalog)
+        _, parts = ((), ()) if full_proof() else _panel_admissions(reader, root, attachment)
         active = {}
         for artifact, count in extents:
             paths = _admitted_panel_paths(parts, artifact, count)
@@ -1182,13 +1177,13 @@ def verify_panel_body(
     row_count: int,
     *,
     root: Path | None = None,
-    catalog: _PanelCatalog | None = None,
+    attachment: tuple[object, ...] | None = None,
 ) -> _PanelFiles | None:
     """Check the ordered catalog values against their seal before a projected read."""
-    if root is not None and catalog is not None:
+    if root is not None and attachment is not None:
         # A full proof has its own memo. Its first check still reads the body.
         with verified_array_read_scope():
-            attachment, admitted = _panel_admissions(reader, root, catalog)
+            attachment, admitted = _panel_admissions(reader, root, attachment)
             paths = _admitted_panel_paths(admitted, artifact_id, row_count)
             if paths:
                 files, settled, unsettled_file = _observe_panel_body(root, paths)
@@ -1326,7 +1321,7 @@ def read_panel_part(
             digest,
             row_count,
             root=port.root,
-            catalog=(port.catalog_identity, port.panel_catalog_reader),
+            attachment=port.catalog_identity,
         )
         query, parameters, projected = panel_part_projection(
             artifact_id,

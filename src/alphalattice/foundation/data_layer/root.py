@@ -841,20 +841,18 @@ def catalog_part_sources(
     table: str,
     snapshot: int,
     *,
-    held: sqlite3.Connection | None = None,
     native: Any = None,
 ) -> CatalogPartSources:
-    """Read complete single-artifact admissions and their extents at the held snapshot: on the
-    `held` SQLite connection, else on a cursor of `native`, a DuckDB connection with the catalog
-    attached as `lake`, else on a SQLite connection of its own.
+    """Read complete single-artifact admissions and their extents at the held snapshot: on a
+    cursor of `native`, a DuckDB connection with the catalog attached as `lake`, else on a SQLite
+    connection of its own.
 
-    A process that holds the catalog through DuckDB reads it through `native` on POSIX: there a
-    second SQLite library's open sees none of this process's locks, so it truncates the WAL index
-    the engine has mapped (the engine's next read is a SIGBUS), and its close drops the engine's
-    locks."""
-    sources = _catalog_archive_sources(
-        catalog, (table,), snapshot=snapshot, held=held, native=native
-    )
+    A process that holds the catalog through DuckDB reads it through `native`. On POSIX a second
+    SQLite library's open sees none of this process's locks, so it truncates the WAL index the
+    engine has mapped (the engine's next read is a SIGBUS), and its close drops the engine's
+    locks. On any system a cursor of its own waits for no other thread, so a caller may hold the
+    log while a commit that owes it an event holds the writer."""
+    sources = _catalog_archive_sources(catalog, (table,), snapshot=snapshot, native=native)
     if sources is None:
         return ()
     _, parts = sources
@@ -866,7 +864,6 @@ def _catalog_archive_sources(
     tables: tuple[str, ...],
     *,
     snapshot: int | None = None,
-    held: sqlite3.Connection | None = None,
     native: Any = None,
 ) -> tuple[tuple[tuple[int, ...], ...], dict[str, tuple[tuple[str, ...], int]]] | None:
     """Find the current committed archive, or one held version of single-artifact parts."""
@@ -874,9 +871,7 @@ def _catalog_archive_sources(
     # On POSIX, the other SQLite library can close its last handle between DuckLake commits.
     # A native reader retained across those commits can stay on its old snapshot.
     connection = (
-        nullcontext(held)
-        if held is not None
-        else closing(storage.cursor(native))
+        closing(storage.cursor(native))
         if native is not None
         else closing(sqlite3.connect(sqlite_read_only_uri(checked_backup_path(catalog)), uri=True))
     )

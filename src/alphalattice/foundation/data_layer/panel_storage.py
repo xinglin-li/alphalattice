@@ -660,7 +660,7 @@ class PanelCatalogChunk:
         artifact = self.binding.artifact_id
         try:
             with history_runtime.catalog_session(self.root, verify_attachment=True) as session:
-                cursor, identity, read_parts = session
+                cursor, identity = session
                 if cursor is None:
                     raise ValueError(f"feature_panel.chunk_unserved: {artifact}")
                 with storage.transaction(cursor, begin="BEGIN TRANSACTION READ ONLY"):
@@ -671,7 +671,7 @@ class PanelCatalogChunk:
                         self._body_digest,
                         self.row_count,
                         root=self.root,
-                        catalog=(identity, read_parts),
+                        attachment=identity,
                     )
                     yield cursor
                     require_panel_files(artifact, files)
@@ -842,7 +842,7 @@ def open_panel_catalog_part(
     artifact = binding.artifact_id
     try:
         with history_runtime.catalog_session(root, verify_attachment=True) as session:
-            cursor, identity, read_parts = session
+            cursor, identity = session
             if cursor is None:
                 raise ValueError("Panel admission has no body descriptor")
             with storage.transaction(cursor, begin="BEGIN TRANSACTION READ ONLY"):
@@ -856,9 +856,7 @@ def open_panel_catalog_part(
                 if facts.num_rows != 1 or facts[3][0].as_py() != 1:
                     raise ValueError("Panel admission has no unique body descriptor")
                 row_count = facts[2][0].as_py()
-                require_panel_extents(
-                    cursor, root, ((artifact, row_count),), (identity, read_parts)
-                )
+                require_panel_extents(cursor, root, ((artifact, row_count),), identity)
         return _catalog_chunk(
             root, binding, facts[0][0].as_py(), facts[1][0].as_py(), row_count, body_bytes
         )
@@ -902,7 +900,7 @@ def _open_panel_catalog_parts(
     digests = [digest for _, digest in expected]
     try:
         with history_runtime.catalog_session(root, verify_attachment=True) as session:
-            cursor, identity, read_parts = session
+            cursor, identity = session
             if cursor is None:
                 raise ValueError(f"feature_panel.chunk_commitment_conflict: {artifacts}")
             with storage.transaction(cursor, begin="BEGIN TRANSACTION READ ONLY"):
@@ -929,7 +927,7 @@ def _open_panel_catalog_parts(
                     cursor,
                     root,
                     [(artifact, result[artifact, digest][2]) for artifact, digest in expected],
-                    (identity, read_parts),
+                    identity,
                 )
         return tuple(
             _catalog_chunk(root, binding, *result[binding.artifact_id, digest], body_bytes)

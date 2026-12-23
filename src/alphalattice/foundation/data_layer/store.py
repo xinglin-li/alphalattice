@@ -66,9 +66,7 @@ from alphalattice.foundation.data_layer.result_receipts import (
 )
 from alphalattice.foundation.data_layer.root import (
     OWED_EVENTS_VERSION,
-    CatalogPartSources,
     catalog_matches,
-    catalog_part_sources,
     configure_read_cache,
     open_writer_catalog,
     owed_events,
@@ -394,18 +392,6 @@ class StorePort:
                     error.add_note(f"Closing the failed catalog connection: {cleanup}")
             raise
         return port
-
-    @property
-    def panel_catalog_reader(self) -> Callable[[int], CatalogPartSources] | None:
-        """Lend the existing WAL holder where native catalog connections remain current."""
-        return self._read_panel_catalog_parts if self._held_catalog is not None else None
-
-    def _read_panel_catalog_parts(self, snapshot: int) -> CatalogPartSources:
-        catalog_path = self.root / "machine" / "catalog.sqlite"
-        with self._writer:
-            return catalog_part_sources(
-                catalog_path, "results.panel_part", snapshot, held=self._held_catalog
-            )
 
     def telemetry_batch(self, rows: list[dict[str, Any]]) -> int:
         """Commit one already sanitized native export under the catalog's existing writer.
