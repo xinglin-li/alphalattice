@@ -715,6 +715,8 @@ def test_every_documented_command_line_parses(
             "binding": "1" * 64,
             "reason": "Documentation example",
             "sentence": "Prepare the research workspace",
+            "their own words": "Prepare the research workspace",
+            "your own words": "Prepare the research workspace",
             "date": "2026-10-12",
             "verdict": "success",
             "hash": "1" * 64,

@@ -370,15 +370,6 @@ def company_names(workspace: Path) -> dict[str, str]:
     }
 
 
-def _sentence(goal_store: GoalStore | None, goal_id: object) -> str | None:
-    """The person's own sentence in the delivery's goal; None when a session's work opened it."""
-    if goal_store is None or goal_id is None:
-        return None
-    goal = goal_store.head(UUID(str(goal_id)))
-    said: str | None = goal and goal_store.question(goal, goal_store.attributed(goal.goal_id))
-    return said
-
-
 def committee_reading(floor: Floor | None) -> dict[str, Any]:
     """What the page needs of the committee beside its commentary (`Reading`): what each question
     asks about, the ruling that answers each message, and the objections no suggestion words.
@@ -572,9 +563,9 @@ def export_update_delivery(
 
     Its publication, the exact review it names and, once the committee closed, its floor as the
     commentary, which the Host accepted; beside them, the data issues the Host's rule decided.
-    Its page speaks the language most of its short lines are written in, else the goal's own
-    sentence's, else the command's, and names each holding by its recorded name (`companies`)
-    beside its share before (`before`).
+    Its page speaks the person's language (`GoalStore.persons_words`), else the one most of its
+    short lines are written in, else the command's, and names each holding by its recorded name
+    (`companies`) beside its share before (`before`).
     """
     goal_id: object = (readback.get("committee_context") or {}).get("goal_id")
     if read_data_decisions is not None:
@@ -675,13 +666,19 @@ def export_update_delivery(
             "orders, current advice, scientific approval or trade authority."
         ),
     }
-    sentence = _sentence(goal_store, goal_id)
+    said = None
+    if goal_store is not None:
+        said = goal_store.persons_words(None if goal_id is None else UUID(str(goal_id)))
     closed = floor if committee is not None else None  # an open floor disputes nothing yet
     reading = _reading(
         readback, review, review_export, analyses, closed, companies or {}, before or {}
     )
-    asked = language_of(sentence) if sentence else REQUEST_LANGUAGE.get()
-    reading = replace(reading, language=page_language(snapshot, reading.objections, asked))
+    language = (
+        language_of(said)
+        if said
+        else page_language(snapshot, reading.objections, REQUEST_LANGUAGE.get())
+    )
+    reading = replace(reading, language=language)
     rendered = render_research_delivery(snapshot, reading)
     body = {**snapshot, "html": rendered}
     return {**body, "export_hash": str(canonical_hash(body))}

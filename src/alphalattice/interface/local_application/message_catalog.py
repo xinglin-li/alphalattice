@@ -30,8 +30,10 @@ def english_message_ids(entries: Mapping[str, Any]) -> dict[str, str]:
 
 
 def language_of(sentence: str) -> Literal["en", "zh"]:
-    """The language a person's own sentence is written in: Chinese when it holds any of it."""
-    return "zh" if any("\u4e00" <= letter <= "\u9fff" for letter in sentence) else "en"
+    """The language a sentence is written in: Chinese when it holds any of it, and none of the
+    kana that Japanese is written with beside the same characters."""
+    chinese = any("\u4e00" <= letter <= "\u9fff" for letter in sentence)
+    return "zh" if chinese and not any("\u3040" <= c <= "\u30ff" for c in sentence) else "en"
 
 
 @cache

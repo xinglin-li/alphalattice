@@ -241,7 +241,9 @@ def _message_issues(
     source = re.sub(r"T(?=\d\d:\d\d)", " ", source)
     if set(FIGURE.findall(prose)) - set(FIGURE.findall(source)):
         problems.append("figure_not_in_dossier")
-    if message["kind"] not in {"STANCE", "REPLY"} and any(c.isnumeric() for c in prose):
+    if message["kind"] not in {"STANCE", "REPLY"} and any(
+        c.isnumeric() and not c.isalpha() for c in prose
+    ):
         problems.append("typed_figure_refused")
     if proposes(message["text"], POSITION_CHANGE):
         problems.append("position_change_proposed")

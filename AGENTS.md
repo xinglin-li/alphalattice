@@ -235,13 +235,13 @@ Trying `serve` elsewhere or `first-use prepare` again refuses
 `research-update plan`. One still open: run its `next_commands` in
 order. Only retry with `--new-research` when the person asks for separate research.
 
-Use the exact sentence and date (default today). On Claude Code, run first use,
+Use their exact sentence, untranslated, and date (default today). On Claude Code, run first use,
 continuations and waits in the foreground (`--max-wait 540`, Bash `timeout` 600000).
 At the cap, run the printed continuation with its fresh `--output`.
 On Codex, add `--notify codex-queue` if no goal is active. With a goal, use the Codex wait below.
 
 ```powershell
-alphalattice --workspace "workspaces/my-research" first-use prepare --sentence "Positions for 2026-10-09, reviewed." --date 2026-10-09 --output "<workspace>/output/<session>/first-use.json"
+alphalattice --workspace "workspaces/my-research" first-use prepare --sentence "<their own words>" --date 2026-10-09 --output "<workspace>/output/<session>/first-use.json"
 ```
 
 First use opens after it checks the retrieval environment and the specialist launcher:

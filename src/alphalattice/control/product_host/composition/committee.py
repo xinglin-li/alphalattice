@@ -100,7 +100,6 @@ from alphalattice.control.product_host.composition.plain_refusals import explain
 from alphalattice.control.product_host.publication.goals import GoalStore
 from alphalattice.control.task_control.registry import TaskNotFoundError
 from alphalattice.control.workspace_runtime.content_store import replace_shared_file
-from alphalattice.control.workspace_runtime.network_access import network_access
 from alphalattice.foundation.data_layer.history_surfaces import held_adv20
 from alphalattice.interface.local_application.activity import SUMMARY_MAXIMUM_CHARACTERS
 from alphalattice.interface.local_application.cli_contract import (
@@ -123,9 +122,9 @@ from alphalattice.interface.local_application.report_lines import (
     RISK_LINE,
     STANCE_LINES,
     is_line_ask,
-    latest_words,
     line_ask,
     short_line,
+    written_in,
 )
 from alphalattice.investment.portfolio_strategy_lab.application.advancement_task import (
     ADVANCEMENT_TASK_KIND,
@@ -919,8 +918,7 @@ def operate(
                 now=now,
                 agenda_limit=agenda_limit,
             )
-            said = () if workspace is None else persons_words(store, floor.goal_id, workspace, now)
-            return _opened(floor, session, task, now, said)
+            return _opened(floor, session, task, now, store.persons_words(floor.goal_id))
         found = floor_of(store, task)
         if found is None:
             raise ValueError("committee.not_open")
@@ -1077,7 +1075,7 @@ def _rulings(owed: Sequence[str], member: dict[str, Any]) -> dict[str, dict[str,
 
 
 def _opened(
-    floor: Floor, session: tuple[str, str], task: str, now: datetime, said: Sequence[str]
+    floor: Floor, session: tuple[str, str], task: str, now: datetime, said: str | None
 ) -> dict[str, Any]:
     """The open's answer, with the PM's key and route for the session that opened the floor.
 
@@ -1168,7 +1166,7 @@ def submit(
         spoken = sum(m["kind"] not in {"STANCE", "PASS"} for m in mine)
         named = _aliases_named(message)
         agenda_points = _agenda_points(floor, role, message)
-        typed = any(c.isnumeric() for c in ALIAS.sub("", message.text))
+        typed = _holds_figure(ALIAS.sub("", message.text))
         for rule, broken in (
             ("ROLE", role not in senders),
             (stage, stage not in stages),
@@ -1375,7 +1373,7 @@ def _owed(
     if rule == "TARGET" and floor is not None and message is not None:
         return _aliased(floor, message, member)
     renamed = _typed(floor, message)[1] if rule == "NUMBER" else None
-    if message is not None and renamed and not any(c.isnumeric() for c in ALIAS.sub("", renamed)):
+    if message is not None and renamed and not _holds_figure(ALIAS.sub("", renamed)):
         sent = message.model_dump(mode="json") | {"text": renamed}
         return {"corrected": {"operation": "COMMITTEE_SUBMIT", **member, "committee_message": sent}}
     owed = [] if floor is None or message is None or rule != "UNRULED" else _unruled(floor, message)
@@ -1441,14 +1439,26 @@ def _known(floor: Floor) -> set[str]:
     return known | {a for h in floor.opened["holdings"] for a in (h["alias"], *h.get("scores", {}))}
 
 
+_BETWEEN_WORDS: Final = re.compile(r"[\s\u3000-\u303f\u4e00-\u9fff\uff00-\uff0f\uff1a-\uff20]+")
+"""What stands between two typed words: space, or Chinese, which is written with none."""
+
+
+def _holds_figure(text: str) -> bool:
+    """Whether a text types a figure. A Chinese numeral is a word, as "one" is: 一 stands in
+    一致 and 进一步, which count nothing."""
+    return any(c.isnumeric() and not c.isalpha() for c in text)
+
+
 def _typed(floor: Floor | None, message: CommitteeMessage | None) -> tuple[list[str], str]:
     """The figures a message types outside an alias, and its text with each that is a
     holding's name on the floor replaced by the holding's alias."""
     text = "" if message is None else message.text
     names = {} if floor is None else {h["name"]: h["alias"] for h in floor.opened["holdings"]}
-    typed = [w.strip(".,;:!?()") for w in ALIAS.sub("", text).split() if any(map(str.isnumeric, w))]
+    words = (word.strip(".,;:!?()") for word in _BETWEEN_WORDS.split(ALIAS.sub("", text)))
+    typed = [word for word in words if _holds_figure(word)]
     for word in typed:
-        text = re.sub(rf"(?<!\w){re.escape(word)}(?!\w)", names.get(word, word), text)
+        whole = re.compile(rf"(?<!\w){re.escape(word)}(?!\w)", re.ASCII)
+        text = whole.sub(names.get(word, word), text)
     return typed, text
 
 
@@ -2355,12 +2365,12 @@ def bundle_parts(
         view = None
         named = getattr(REQUEST_PROVENANCE.get(), "goal_id", None)
         goal_id = None if named is None else UUID(named)
-        said = persons_words(store, goal_id, workspace, now) if role == "CRO" else ()
+        said = store.persons_words(goal_id)
         lines = review_route(store, role, directory, workspace=workspace, render=render, said=said)
     else:
         floor = floor_of(store, str(dated[0]["task_id"]))
         view = role_lines(role, *dated, floor, now)
-        said = () if floor is None else persons_words(store, floor.goal_id, workspace, now)
+        said = None if floor is None else store.persons_words(floor.goal_id)
         lines = route(role, floor, now, directory, workspace=workspace, render=render, said=said)
     if lines is None:
         return view, None
@@ -2368,23 +2378,7 @@ def bundle_parts(
     earlier = [line for line in lines if not is_line_ask(line)]
     for current, old in previous.items():
         earlier = [line.replace(current, old) for line in earlier]
-    return view, (BundleRoute(lines, tuple(earlier) if held else None),)
-
-
-def persons_words(
-    store: GoalStore, goal_id: UUID | None, workspace: Path, now: datetime
-) -> Sequence[str]:
-    """The person's own latest words the Host holds, for the language they write in: those
-    relayed with their answers in the goal's record, else their standing network consent's, else
-    the goal's sentence, which an agent or the product may have written."""
-    entries = () if goal_id is None else store.attributed(goal_id)
-    relayed = (entry.get("relayed") for entry in entries)
-    said = [str(r["words"]) for r in relayed if isinstance(r, Mapping) and r.get("words")]
-    if not said:
-        said = [(network_access(workspace, now=now).set_by or {}).get("words", "")]
-    if not any(said) and goal_id is not None and (goal := store.head(goal_id)) is not None:
-        said = [goal.declaration.objective]
-    return latest_words(said)
+    return view, (BundleRoute(lines, tuple(earlier) if held else None, written_in(said)),)
 
 
 def route(
@@ -2395,7 +2389,7 @@ def route(
     *,
     workspace: Path,
     render: Callable[[list[str]], str] = bundle_command,
-    said: Sequence[str] = (),
+    said: str | None = None,
 ) -> tuple[str, ...] | None:
     """The member's keyed route on an open floor, with the bundle path as supplied."""
     if floor is None or role not in ROLES[1:] or floor.stage(now) == "CLOSED":
@@ -2455,9 +2449,10 @@ def pm_citations(floor: Floor) -> dict[str, list[dict[str, str]]]:
     }
 
 
-def pm_route(floor: Floor, said: Sequence[str] = ()) -> tuple[str, ...]:
-    """The PM's own keyed route, returned with its key: nothing is read from source. The ask for
-    its short lines leads, where a PM that reads only the route's start still meets it."""
+def pm_route(floor: Floor, said: str | None = None) -> tuple[str, ...]:
+    """The PM's own keyed route, returned with its key: nothing is read from source. The language
+    it writes the person's lines in leads, then the ask for the short ones, where a PM that reads
+    only the route's start still meets them."""
     task, key = floor.opened["update_task_id"], floor.key("PM")
     launch = bundle_route_command()
     quoting = shell()
@@ -2468,6 +2463,7 @@ def pm_route(floor: Floor, said: Sequence[str] = ()) -> tuple[str, ...]:
         quoting,
     )
     return (
+        *filter(None, (written_in(said),)),
         line_ask(STANCE_LINES, said),
         MEMBER_START,
         "Right after starting them, before any wait and before you answer the person, send your "
@@ -2498,7 +2494,7 @@ def review_route(
     *,
     workspace: Path,
     render: Callable[[list[str]], str] = bundle_command,
-    said: Sequence[str] = (),
+    said: str | None = None,
 ) -> tuple[str, ...] | None:
     """A review bundle's submit, with its member's key when the bundle is issued on a goal."""
     goal = getattr(REQUEST_PROVENANCE.get(), "goal_id", None)

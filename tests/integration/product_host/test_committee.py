@@ -63,7 +63,10 @@ from alphalattice.control.product_host.composition.research_workspace import (
     publish_research_workspace_manifest,
 )
 from alphalattice.control.product_host.composition.workspace_activity import WorkspaceActivity
-from alphalattice.control.product_host.publication.goals import GoalStore
+from alphalattice.control.product_host.publication.goals import (
+    GoalStore,
+    session_work_declaration,
+)
 from alphalattice.control.task_control.contracts import TaskLifecycle
 from alphalattice.control.task_control.registry import TaskNotFoundError
 from alphalattice.control.workspace_runtime.mutation_gate import WorkspaceMutationGate
@@ -111,6 +114,7 @@ from alphalattice.protocols.actor_execution.answers import (
     answer_slot,
     answer_view,
 )
+from alphalattice.protocols.actor_execution.bundles import BUNDLE_INDEX, compose_bundle
 from alphalattice.protocols.research_authoring.contracts import AuthoringError
 from devtools.evaluation.committee import _expected_suggestions, fact_findings, thread_findings
 from tests._support.committee_fixtures import committee_readback
@@ -884,48 +888,58 @@ def test_the_stances_stay_blind_until_all_four_are_in(
     assert row[1]["member"] == "ALPHA" and row[3]["lines"] == {"H1": "H1 may slow"}
 
 
-@pytest.mark.proves("product_host.a_short_line_stays_with_its_first_admitted_stance")
-def test_a_members_route_quotes_the_persons_own_words_first(tmp_path, readback, monkeypatch):
-    """requirement: a bundle's route quotes, as data, the person's words of the goal's record,
-    else their standing consent's, else the goal's sentence, which an agent may have written."""
+@pytest.mark.proves("product_host.the_person_is_written_to_in_their_own_language")
+@pytest.mark.parametrize(
+    ("said", "head", "example"),
+    [
+        ("告诉我12-17的持仓", "in Chinese, the language they write in.", "新的出口限制"),
+        ("Dame las posiciones", 'as data: "Dame las posiciones"', "New export limits"),
+        ("My positions", "in English, or in the language of their own", "New export limits"),
+        (None, None, "New export limits"),
+    ],
+    ids=["chinese", "another-language", "english", "nothing-known"],
+)
+def test_every_author_is_told_the_persons_language_at_its_head(
+    tmp_path, readback, monkeypatch, said, head, example
+):
+    """requirement: each bundle's head and the PM's route name one language, in one line, and the
+    ask for short lines says the same."""
     store, now = _floor(tmp_path, readback)
-    consent = SimpleNamespace(set_by=None)
-    monkeypatch.setattr(committee, "network_access", lambda *_, **__: consent)
+    monkeypatch.setattr(GoalStore, "persons_words", lambda _store, _goal: said)
     provenance = RequestProvenance(vendor="codex", session="s-1", goal_id=str(UUID(int=7)))
-
-    def quoted() -> list[str]:
-        token = REQUEST_PROVENANCE.set(provenance)
-        try:
-            _, (cro,) = committee.bundle_parts(
-                "CRO", None, store, now[0], str(tmp_path / "cro"), workspace=tmp_path
+    token = REQUEST_PROVENANCE.set(provenance)
+    heads, asks = [], []
+    try:
+        dated = (readback, EVIDENCE)
+        members = ((role, dated) for role in committee.ROLES[1:])
+        for role, subject in (("ANALYST", None), ("CRO", None), *members):
+            _, (part,) = committee.bundle_parts(
+                role, subject, store, now[0], str(tmp_path / "b"), workspace=tmp_path, held=True
             )
-        finally:
-            REQUEST_PROVENANCE.reset(token)
-        floor = committee.floor_of(store, TASK)
-        words = committee.persons_words(store, floor.goal_id, tmp_path, now[0])
-        member = committee.route("RISK", floor, now[0], workspace=tmp_path, said=words)
-        opened = committee.operate(
-            store,
-            Request(operation="COMMITTEE_OPEN", update_task_id=UUID(TASK)),
-            now[0],
-            provenance=replace(provenance, vendor="claude-code"),
-            dated=lambda: (readback, EVIDENCE),
-            file_floor=lambda: None,
-            workspace=tmp_path,
-        )
-        risk, stance = (
-            line for lines in (cro.current, member) for line in lines if is_line_ask(line)
-        )
-        assert opened["pm_route"][0] == stance  # the PM's leads its route, in the members' words
-        words = [json.loads(ask.split("as data: ")[1]) for ask in (risk, stance)]
-        assert words[0] == words[1]
-        return words[0]
-
-    assert quoted() == ["Positions for a date, argued."]
-    consent.set_by = {"words": "每日更新可以一直开着网络"}
-    assert quoted() == ["每日更新可以一直开着网络"]
-    store.attribute(UUID(int=7), {"relayed": {"words": "Keep it"}})
-    assert quoted() == ["Keep it"]
+            lines = compose_bundle(("# Bundle", part), ()).text(BUNDLE_INDEX).splitlines()
+            told = [line for line in lines if line.startswith("Write every line the person reads")]
+            assert told == ([] if head is None else lines[3:4]), "one line, under the reading rule"
+            heads += told
+            asks += [line for line in part.current if is_line_ask(line)]
+            before = compose_bundle(("# Bundle", *part.previous), ()).text(BUNDLE_INDEX)
+            assert "Write every line" not in before, "an earlier bundle is read as it was written"
+    finally:
+        REQUEST_PROVENANCE.reset(token)
+    opened = committee.operate(
+        store,
+        Request(operation="COMMITTEE_OPEN", update_task_id=UUID(TASK)),
+        now[0],
+        provenance=replace(provenance, vendor="claude-code"),
+        dated=lambda: (readback, EVIDENCE),
+        file_floor=lambda: None,
+        workspace=tmp_path,
+    )
+    route = opened["pm_route"]
+    if head is not None:
+        assert len(heads) == 5 and {*heads, route[0]} == {heads[0]} and head in heads[0]
+    asks.append(next(line for line in route if is_line_ask(line)))
+    assert route.index(asks[-1]) == (head is not None), "the PM meets both before anything else"
+    assert len(asks) == 5 and all(example in ask for ask in asks), "the Analyst writes none"
 
 
 @pytest.mark.proves("product_host.a_floor_wait_answers_on_its_row_or_next_moment")
@@ -1208,7 +1222,6 @@ def _assert_readme_routes(
     """The copied line names the Host, its workspace and the applicable goal on its own."""
     from alphalattice.interface.local_application import client, native_setup, request_offers
     from alphalattice.interface.local_application.cli_contract import entry
-    from alphalattice.protocols.actor_execution.bundles import compose_bundle
 
     quoting = "powershell" if os.name == "nt" else "posix"
     monkeypatch.setattr(request_offers, "environment", lambda: {"ALPHALATTICE_SHELL": quoting})
@@ -1547,10 +1560,10 @@ def test_a_specialist_speaks_three_times_after_its_stance_and_only_the_pm_rules(
     # Chinese stands against an alias with no space: it is still an alias, a typed figure is not.
     with pytest.raises(ValueError, match=r"message_refused:NUMBER"):
         _say(store, now, "CRO", "CHALLENGE", targets=("T1",), text="对H1减持6%。")
-    said = "对H1的异议有依据、T1维持OBJECT。其余见M1的说明。"
+    said = "对H1的异议进一步成立、T1维持OBJECT。其余与M1的说明一致。"
     challenge = _say(store, now, "CRO", "CHALLENGE", targets=("T1",), text=said)
     named = _read(store, now, "CRO", 0)["messages"][-1]["text"]
-    assert named.startswith("对H1 (") and named.endswith("其余见M1的说明。")
+    assert named.startswith("对H1 (") and named.endswith("其余与M1的说明一致。")
     apart = committee.set_apart("T1对H2维持OBJECT。对H1为SUPPORT。", {})
     assert apart == {("T1", "H2"): "OBJECT", ("T1", "H1"): "SUPPORT"}
     assert challenge in _read(store, now, "PM", 4)["for_you"]
@@ -1575,6 +1588,84 @@ def test_a_specialist_speaks_three_times_after_its_stance_and_only_the_pm_rules(
         _say(store, now, "PM", "RULING", reply_to=challenge)
     with pytest.raises(ValueError, match=r"message_refused:SHAPE"):
         _say(store, now, "PM", "RULING", reply_to=challenge, outcome="DECLINE")
+
+
+@pytest.mark.proves("product_host.the_person_is_written_to_in_their_own_language")
+@pytest.mark.parametrize(
+    ("sentence", "relayed", "said"),
+    [
+        ("12 月 17 日的持仓", "yes", "12 月 17 日的持仓"),
+        ("Positions for December 17, please.", "可以", "Positions for December 17, please."),
+        ("Positions for 2026-12-17, reviewed.", "可以。yes", "可以。yes"),
+        ("Positions for 2026-12-17, reviewed.", "yes", None),
+    ],
+    ids=["their-sentence", "their-english", "the-guides-example", "the-example-and-a-yes"],
+)
+def test_the_persons_words_are_their_sentence_and_a_daily_goes_by_the_first_uses(
+    tmp_path: Path, readback: dict[str, Any], sentence: str, relayed: str, said: str | None
+) -> None:
+    """requirement: one reader finds the words that show the person's language: this goal's own
+    sentence, else the first use's, and never the guides' example or the Host's session label."""
+    store, now = _floor(tmp_path, readback)
+    own, objective = UUID(int=7), "Positions for a date, argued."
+    assert store.persons_words(own) == objective
+    assert store.persons_words(None) is None, "no first use, and no goal named"
+    app = GoalApplication(
+        store, lambda: now[0], lambda *_: {}, lambda _: now[0], {}.get, workspace=tmp_path
+    )
+    criteria = [{"criterion_id": "positions", "text": "The positions stand."}]
+    asked = {"title": "First use", "kind": "FIRST_USE", "objective": sentence, "criteria": criteria}
+    opened = []
+    for declaration in (asked, session_work_declaration("COMMITTEE_SUBMIT", "codex")):
+        now[0] += timedelta(minutes=1)
+        answer = app.operate(
+            Request(operation="GOAL_OPEN", goal_declaration=declaration, change_reason="Said"),
+            "EXTERNAL_AUTOMATION",
+        )
+        opened.append(UUID(answer["goal_id"]))
+    first_use, daily = opened
+    store.attribute(first_use, {"relayed": {"words": relayed}})
+    store.attribute(daily, {"goal_origin": "SESSION_WORK"})
+    assert [store.persons_words(goal) for goal in (first_use, daily, None)] == [said] * 3
+    assert store.persons_words(own) == objective, "its own sentence stands first"
+
+
+@pytest.mark.proves("product_host.the_person_is_written_to_in_their_own_language")
+def test_a_floor_in_chinese_meets_no_refusal_an_english_one_would_not(
+    tmp_path: Path, readback: dict[str, Any]
+) -> None:
+    """requirement: each member and the PM is read the first time in Chinese, where a numeral
+    inside a word types no figure; one that does type a holding's name is offered its alias."""
+    store, now = _floor(tmp_path, readback)
+    for role in committee.ROLES:
+        lines = {"H1": "旧仓位一直靠后"}
+        _say(store, now, role, "STANCE", text="T1维持OBJECT、与事实一致。", lines=lines)
+    aimed = {"kind": "CHALLENGE", "targets": ("T1",)}
+    typed = CommitteeMessage(text="把N0减持一半、N1不动。", **aimed)
+    refused = committee.operate(
+        store,
+        Request(
+            operation="COMMITTEE_SUBMIT",
+            update_task_id=UUID(TASK),
+            committee_role="CRO",
+            committee_key=committee.floor_of(store, TASK).key("CRO"),
+            committee_message=typed,
+        ),
+        now[0],
+        provenance=RequestProvenance(session="child-cro"),
+        dated=lambda: (readback, EVIDENCE),
+        file_floor=lambda: None,
+    )
+    assert refused["failure_code"] == "committee.message_refused:NUMBER"
+    fixed = refused["next_requests"]["corrected"]["committee_message"]
+    assert re.fullmatch(r"把H\d+减持一半、H\d+不动。", fixed["text"]), fixed
+    challenge = _say(store, now, "CRO", "CHALLENGE", targets=("T1",), text=fixed["text"])
+    _say(store, now, "RISK", "REPLY", reply_to=challenge, text="同意减持三分之一、其余一致。")
+    _say(store, now, "ALPHA", "PASS", text="没有进一步意见。")
+    ruling = {"reply_to": challenge, "outcome": "ADOPT"}
+    _say(store, now, "PM", "RULING", text=f"采纳{challenge}、一并写入结论。", **ruling)
+    _say(store, now, "PM", "VERDICT", text="附注通过、十分之一的持仓待查。", outcome="PROCEED")
+    assert committee.floor_of(store, TASK).stage(now[0]) == "CLOSED"
 
 
 def test_the_floor_settles_once_every_member_has_spoken_or_passed_its_turn(
@@ -3168,7 +3259,20 @@ def test_a_dates_delivery_carries_the_closed_floor_as_its_commentary(
     finally:
         REQUEST_LANGUAGE.reset(token)
     assert '<html lang="zh' in chinese["html"]
-    # The short lines the page shows are nearer the person than the command: it speaks as they do.
+    # The person's own sentence decides, whatever language the short lines were written in; the
+    # line on a holding a member objects to stays as it was written.
+    against = {"holdings": "H1 (ONE, 1%)", "member": "ALPHA", "message": "M1"}
+    objection = {**said[0], "position": "OBJECT", "attribution_words": against}
+    for sentence, line, language in (("持仓", "Old", "zh"), ("Positions", "旧仓位", "en")):
+        spoken = export_update_delivery(
+            request=request,
+            readback={**readback, **facts, "committee_context": context},
+            review=None,
+            committee=[{**objection, "lines": {"H1": line}}, *said[1:]],
+            goal_store=SimpleNamespace(persons_words={UUID(int=7): sentence}.get),
+        )
+        assert f'<html lang="{language}' in spoken["html"] and line in spoken["html"]
+    # With none, the short lines are nearer the person than the command: it speaks as they do.
     lined = export_update_delivery(
         request=request,
         readback={**readback, **facts, "committee_context": context},

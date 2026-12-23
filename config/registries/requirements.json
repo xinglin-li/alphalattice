@@ -5888,6 +5888,13 @@
       "seconds": 5,
       "lower_layer": "Only a fresh interpreter shows what the Host's start imports, since a unit test's process has already loaded every adapter."
     },
+    "product_host.the_person_is_written_to_in_their_own_language": {
+      "description": "If an author or the report took the person's language from an agent's yes or the guides' example, a person who writes Chinese would get an English report; one reader finds their own words.",
+      "owner": "alphalattice.control.product_host",
+      "layer": "integration",
+      "seconds": 2,
+      "lower_layer": "It needs the goal store, the committee's floor and the delivery's composition, product-host modules a unit test may not import."
+    },
     "product_host.the_pm_reads_the_books_delay_from_close_to_open": {
       "description": "If the PM's change facts lacked the book's move from the formation close to the entry open, or read a held name with no move as a zero, the committee could not name a material delay.",
       "owner": "alphalattice.control.product_host",

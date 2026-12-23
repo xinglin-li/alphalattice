@@ -465,8 +465,9 @@ def _first_use_options(child: argparse.ArgumentParser) -> None:
         "--sentence",
         dest="objective",
         required=True,
-        help="The person's exact sentence, the first use's objective; the same sentence "
-        "and date again reuse its goal.",
+        help="The person's exact sentence, never translated or reworded: the first use's "
+        "objective, whose language their report is in. The same sentence and date again reuse "
+        "its goal.",
     )
     child.add_argument(
         "--date",

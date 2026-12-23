@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from contextlib import nullcontext
 from pathlib import Path
@@ -35,6 +36,7 @@ from alphalattice.interface.local_application.goals import (
     GoalSession,
     declaration_hash,
 )
+from alphalattice.interface.local_application.message_catalog import language_of
 from alphalattice.interface.local_application.operations import GRAMMAR
 from alphalattice.interface.local_application.thin_cli import workspace_connection_key
 from alphalattice.kernel.door import DECISIONS_DATABASE, AnsweredQuestion, Decisions
@@ -233,6 +235,10 @@ def _goal_page_start(
         raise ValueError("goal.page_token_invalid")
     return position
 
+
+_GUIDES_EXAMPLE: Final = re.compile(r"Positions for \d{4}-\d{2}-\d{2}, reviewed\.")
+"""The sentence the guides once showed. Agents sent it in place of the person's own, so a goal
+that keeps it says nothing of the language they write."""
 
 BODIES = "bodies"
 """Each small record body once, by its digest: every event receipt and session binding that
@@ -611,6 +617,34 @@ class GoalStore:
         ):
             return None
         return goal.declaration.objective
+
+    def persons_words(self, goal_id: UUID | None) -> str | None:
+        """The person's own words that show the language they write in: the one reader of it.
+
+        Their sentence in this goal, else in the workspace's first use, which a Daily's session
+        goal, opened by the Host, goes by. Where the first use keeps the guides' example, an
+        answer the agent relayed in Chinese; a bare yes shows no language.
+
+        Args:
+            goal_id: The goal the work belongs to, when it has one.
+
+        Returns:
+            The words, or None when nothing the person wrote is known.
+        """
+        goal = None if goal_id is None else self.head(goal_id)
+        if goal is not None and goal.declaration.kind != "FIRST_USE":
+            entries = self.attributed(goal.goal_id)
+            host = any(entry.get("goal_origin") == "SESSION_WORK" for entry in entries)
+            if not host and (said := self.question(goal, entries)) is not None:
+                return said
+            goal = None
+        if (goal := goal or self.first_use()) is None:
+            return None
+        if not _GUIDES_EXAMPLE.fullmatch(goal.declaration.objective.strip()):
+            return goal.declaration.objective
+        relayed = (entry.get("relayed") for entry in self.first_use_attributed(goal.goal_id))
+        words = (str(r.get("words") or "") for r in relayed if isinstance(r, Mapping))
+        return next((said for said in words if language_of(said) == "zh"), None)
 
     def current_question(
         self,

@@ -115,7 +115,7 @@ holds the installation and launch procedure.
 7. Start the first use with your exact sentence and the date you named:
 
    ```powershell
-   alphalattice --workspace "workspaces/my-research" first-use prepare --sentence "Positions for 2026-10-19, reviewed." --date 2026-10-19
+   alphalattice --workspace "workspaces/my-research" first-use prepare --sentence "<your own words>" --date 2026-10-19
    ```
 
    A bound agent session carries its goal automatically. A shell with no agent
