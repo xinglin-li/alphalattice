@@ -4,6 +4,8 @@ import re
 from copy import deepcopy
 from dataclasses import replace
 from html import unescape
+from types import SimpleNamespace
+from typing import cast
 
 import pytest
 
@@ -202,6 +204,107 @@ def test_without_a_committee_the_headline_is_the_reviews_route(route, headline):
     value["review"]["recommendation"]["route"] = route
     page = person_page(snapshot, RECORD, READING)
     assert f"</i>{headline}</h1>" in page and "Disputed" not in _text(page)
+
+
+@pytest.mark.proves("local_application.a_dated_report_answers_on_its_first_screen")
+@pytest.mark.parametrize(
+    ("case", "english", "chinese"),
+    [
+        ("objection", "The review raised a material objection.", "复核提出了重大异议。"),
+        ("person", "The review asked you to decide.", "复核请你作决定。"),
+        ("refresh", "The review asked for fresh evidence.", "复核要求补充新证据。"),
+        ("unread", "Not checked", "没查成"),
+        ("small-unread", "0.43%", "0.43%"),
+        ("subprecision-unread", "Not checked\n<0.01%", "没查成\n<0.01%"),
+        (
+            "carried-finding",
+            "Read as of 2026-12-11 (expired)",
+            "截至 2026-12-11 的查阅\uff08已过期\uff09",
+        ),
+        ("partial", "Partly read (40% of the filing text)", "部分查阅\uff08占文件正文的 40%\uff09"),
+        ("unstated", "Reading not recorded", "未记录查阅情况"),
+        ("omitted", "2 findings were left out by the limit.", "有 2 条发现因达到上限而未列出。"),
+        ("carried", "Read as of 2026-12-11 (expired)", "截至 2026-12-11 的查阅\uff08已过期\uff09"),
+        ("quote", "The quote could not be confirmed.", "无法确认该引文。"),
+    ],
+)
+def test_a_dossier_only_claims_the_review_it_records(case, english, chinese):
+    snapshot = _snapshot()
+    value = snapshot["sections"]["evidence_cro"]["value"]
+    review = value["review"]
+    dossier = review["dossier"]
+    recommendation = review["recommendation"]
+    facts = {}
+    routes = {
+        "objection": "MATERIAL_OBJECTION",
+        "person": "HUMAN_REVIEW_REQUIRED",
+        "refresh": "REQUEST_EVIDENCE_REFRESH",
+    }
+    if case in routes:
+        recommendation["route"] = routes[case]
+    elif case == "unread":
+        del dossier["coverage"]["nothing_filed_ending_weight_coverage"]
+        del dossier["coverage"]["unreached_ending_weight_coverage"]
+    elif case == "small-unread":
+        dossier["coverage"].update(
+            reviewed_ending_weight_coverage=0.54542,
+            nothing_filed_ending_weight_coverage=0.45028,
+            unreached_ending_weight_coverage=0.0043,
+        )
+    elif case == "subprecision-unread":
+        dossier["coverage"].update(
+            reviewed_ending_weight_coverage=0.600051,
+            nothing_filed_ending_weight_coverage=0.39994,
+        )
+    elif case in {"partial", "unstated"}:
+        recommendation["issuer_conclusions"].append(
+            {"entity_id": "P", "conclusion": "NO_FINDING_IN_SCOPE"}
+        )
+        dossier["issuers"] = [
+            {
+                "entity_id": "P",
+                **({"review_state": "EXECUTED_NO_FINDINGS"} if case == "partial" else {}),
+            }
+        ]
+        if case == "partial":
+            facts["passage_share"] = {"P": 0.4}
+    elif case == "omitted":
+        facts["findings_left_out"] = {"ORCL": 2}
+    elif case in {"carried", "carried-finding"}:
+        dossier["evidence_children"] = [
+            {
+                "unit_id": "c01",
+                "ordered_entity_ids": ["ORCL"] if case == "carried" else [],
+                "read_as_of": "2026-12-11T12:00:00Z",
+                "evidence_expires_at": "2026-12-17T12:00:00Z",
+            }
+        ]
+        facts.update(expired=True, expired_children=frozenset({"c01"}))
+        if case == "carried-finding":
+            facts["carried_findings"] = {dossier["findings"][0]["finding_handle"]: "c01"}
+            facts["passage_share"] = {"ORCL": 0.4}
+    else:
+        dossier["findings"][0]["supporting_span_handles"].append("SPAN-MISSING")
+    for language, expected in (("en", english), ("zh", chinese)):
+        reading = cast(Reading, SimpleNamespace(**{**vars(READING), **facts, "language": language}))
+        page = person_page(snapshot, RECORD, reading)
+        words = _text(page)
+        assert expected in words
+        if case in routes:
+            assert '<i class="mark warn"' in page
+            assert ("Passed, 2 disputed" if language == "en" else "2 只持仓有异议") in words
+        elif case in {"partial", "unstated"}:
+            assert "Checked, nothing found" not in words
+            assert "Everpure" in words
+        elif case == "unread":
+            assert "40%" in words
+        elif case == "carried-finding":
+            card = page.partition('<div class="cards">')[2].partition("</article>")[0]
+            finding, _, issuer = card.partition("</ul>")
+            assert expected in finding and expected not in issuer
+            assert "40%" in issuer
+        elif case == "quote":
+            assert FILING in page
 
 
 @pytest.mark.proves("local_application.a_dated_report_answers_on_its_first_screen")

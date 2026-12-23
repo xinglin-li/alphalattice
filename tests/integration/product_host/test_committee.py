@@ -100,6 +100,11 @@ from alphalattice.investment.portfolio_strategy_lab.application.decision_updates
 )
 from alphalattice.investment.risk_research.surfaces.returns import RiskReturnSurfaceError
 from alphalattice.kernel.identity import blake3_filename
+from alphalattice.oversight.chief_risk_officer.decision.portfolio_review import (
+    IssuerConclusion,
+    PortfolioReviewDossierIssuer,
+)
+from alphalattice.oversight.chief_risk_officer.portfolio_evidence.contracts import ExposureBand
 from alphalattice.protocols.actor_execution.answers import (
     AgentAnswerRecord,
     answer_digest,
@@ -3189,20 +3194,49 @@ def test_a_dates_delivery_carries_the_closed_floor_as_its_commentary(
         "nothing_filed_window_days": 30,
     }
     review_hash = "c" * 64
+    analysis_hash = "b" * 64
     finding = {"finding_handle": "F", "summary": "A rule ended contracts.", "direction": "ADVERSE"}
-    finding |= {"affected_entities": ["ORCL"], "supporting_span_handles": ["P"]}
+    finding |= {"affected_entities": ["ORCL"], "supporting_span_handles": ["SPAN-C01-R01"]}
     finding |= {"topic": "LEGAL", "structure": "SUPPORTED"}
-    span = {"span_handle": "P", "revision_label": "0001341439-26-000001", "excerpt": "Ended."}
+    span = {
+        "span_handle": "SPAN-C01-R01",
+        "revision_label": "0001341439-26-000001",
+        "excerpt": "Ended.",
+    }
     span |= {"document_type": "10-Q", "published_at": "2026-09-01T00:00:00Z"}
     review_export = {
         "claim": "An exact historical review.",
         "review": {
             "publication": {"publication_hash": review_hash},
-            "dossier": {"coverage": coverage, "findings": [finding]},
+            "dossier": {
+                "coverage": coverage,
+                "findings": [finding],
+                "issuers": [
+                    PortfolioReviewDossierIssuer(
+                        entity_id="UNQUOTED",
+                        tickers=("UNQUOTED",),
+                        ending_weight=0.1,
+                        signed_change=0.0,
+                        transition="HELD",
+                        weight_rank=2,
+                        exposure_band=ExposureBand.HIGH,
+                        selection_reason="ending weight",
+                        review_state="EXECUTED_NO_FINDINGS",
+                    ).model_dump(mode="json")
+                ],
+            },
             "recommendation": {
                 "route": "ACCEPT_WITH_LIMITS",
                 "review_state": "PARTIAL",
-                "issuer_conclusions": [],
+                "issuer_conclusions": [
+                    IssuerConclusion(
+                        entity_id="UNQUOTED",
+                        exposure_band=ExposureBand.HIGH,
+                        finding_count=0,
+                        adverse_issue_count=0,
+                        conclusion="NO_FINDING_IN_SCOPE",
+                    ).model_dump(mode="json")
+                ],
                 "evidence_expires_at": (now[0] - timedelta(days=1)).isoformat(),
             },
             "receipt": {"actor_submission": {}, "submission": {"material_issues": []}},
@@ -3213,10 +3247,52 @@ def test_a_dates_delivery_carries_the_closed_floor_as_its_commentary(
     filing = SimpleNamespace(cik="0001341439", accession="0001341439-26-000001")
     filing.document_name = "orcl-10q.htm"
     acquired = SimpleNamespace(acquisition=SimpleNamespace(documents=(filing,)))
-    analysis = SimpleNamespace(lineage=SimpleNamespace(snapshot=acquired))
-    app.review = SimpleNamespace(clock=lambda: now[0])
+    documents = tuple(
+        SimpleNamespace(entity_id=entity, semantic_handle=f"DOC-{entity}", character_count=100)
+        for entity in ("ORCL", "UNQUOTED")
+    )
+    delivered_spans = tuple(
+        SimpleNamespace(
+            entity_id=entity,
+            document_handle=f"DOC-{entity}",
+            span_handle=handle,
+            character_start=start,
+            character_end=stop,
+            table_view=None,
+        )
+        for entity, handle, start, stop in (
+            ("ORCL", "SPAN-C01-R01", 0, 20),
+            ("ORCL", "SPAN-C01-R02", 15, 60),
+            ("UNQUOTED", "SPAN-C01-R03", 0, 100),
+        )
+    )
+    access = SimpleNamespace(
+        span_set_hash="a" * 64,
+        request_hash="request",
+        retrieval_generation_hash="generation",
+        query_program_hash="program",
+        delivered_span_handles=("SPAN-C01-R01", "SPAN-C01-R02", "SPAN-C01-R03"),
+    )
+    span_set = SimpleNamespace(
+        request_hash=access.request_hash,
+        retrieval_generation_hash=access.retrieval_generation_hash,
+        spans=delivered_spans,
+    )
+    analysis = SimpleNamespace(
+        publication=SimpleNamespace(publication_hash=analysis_hash, analysis_policy_hash="policy"),
+        lineage=SimpleNamespace(
+            snapshot=acquired,
+            document_set=SimpleNamespace(documents=documents),
+            access_receipt=access,
+            analyst_receipt=SimpleNamespace(dropped=()),
+            cro_package=SimpleNamespace(verified_spans=delivered_spans[:1]),
+        ),
+    )
+    artifacts = AlternativeEvidenceArtifactStore(tmp_path)
+    app.review = SimpleNamespace(clock=lambda: now[0], artifacts=artifacts)
     read_view = (review_export, None, (analysis,))
     with (
+        patch.object(artifacts, "load", return_value=span_set) as load_spans,
         patch.object(
             EvidenceReviewDelivery, "verified_read_view", return_value=read_view
         ) as replay,
@@ -3231,6 +3307,10 @@ def test_a_dates_delivery_carries_the_closed_floor_as_its_commentary(
             app, replace(request, review_publication_hash=review_hash), "HUMAN"
         )
     assert replay.call_args.args[1] == review_hash
+    page = report["html"]
+    assert label(page, "reading_partial").format(share=60) in page
+    assert f"{label(page, 'clean')}</b> UNQUOTED" in page
+    assert load_spans.call_args.args[:2] == ("resolved-span-sets", access.span_set_hash)
     assert "review_coverage" in report["summary"]
     reported = report["summary"]["review_coverage"]
     assert {name: (part["label"], part["value"]) for name, part in reported.items()} == {

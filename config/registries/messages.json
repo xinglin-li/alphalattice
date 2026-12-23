@@ -3606,6 +3606,96 @@
         "zh-CN": "复核没有通过"
       }
     },
+    "report.review_objected": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "The review raised a material objection.",
+        "zh-CN": "复核提出了重大异议。"
+      }
+    },
+    "report.review_asked_person": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "The review asked you to decide.",
+        "zh-CN": "复核请你作决定。"
+      }
+    },
+    "report.review_asked_refresh": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "The review asked for fresh evidence.",
+        "zh-CN": "复核要求补充新证据。"
+      }
+    },
+    "report.reading_partial": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": ["share"],
+      "words": {
+        "en": "Partly read ({share}% of the filing text)",
+        "zh-CN": "部分查阅（占文件正文的 {share}%）"
+      }
+    },
+    "report.reading_unrecorded": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "Reading not recorded",
+        "zh-CN": "未记录查阅情况"
+      }
+    },
+    "report.finding_left_out": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": ["count"],
+      "words": {
+        "en": "{count} finding was left out by the limit.",
+        "zh-CN": "有 {count} 条发现因达到上限而未列出。"
+      }
+    },
+    "report.findings_left_out": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": ["count"],
+      "words": {
+        "en": "{count} findings were left out by the limit.",
+        "zh-CN": "有 {count} 条发现因达到上限而未列出。"
+      }
+    },
+    "report.reading_carried": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": ["date"],
+      "words": {
+        "en": "Read as of {date}",
+        "zh-CN": "截至 {date} 的查阅"
+      }
+    },
+    "report.reading_carried_expired": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": ["date"],
+      "words": {
+        "en": "Read as of {date} (expired)",
+        "zh-CN": "截至 {date} 的查阅（已过期）"
+      }
+    },
+    "report.quote_unconfirmed": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "The quote could not be confirmed.",
+        "zh-CN": "无法确认该引文。"
+      }
+    },
     "report.review_absent": {
       "owner": "alphalattice.interface.local_application",
       "kind": "MESSAGE",

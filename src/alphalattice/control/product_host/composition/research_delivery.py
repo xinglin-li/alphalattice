@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping, Sequence
+import re
+from collections import defaultdict
+from collections.abc import Callable, Mapping, Sequence, Set
 from dataclasses import replace
 from datetime import datetime
 from pathlib import Path
@@ -17,9 +19,14 @@ from alphalattice.control.product_host.research_authoring.comparison import (
     compare_experiment_reports,
 )
 from alphalattice.control.product_host.research_authoring.risk_reports import RiskReportLinks
+from alphalattice.evidence.alternative_evidence.analysis.submissions import MAXIMUM_ISSUER_FINDINGS
 from alphalattice.evidence.alternative_evidence.publication.analysis import (
     AlternativeEvidenceAnalysisPublicationView,
 )
+from alphalattice.evidence.alternative_evidence.publication.artifacts import (
+    AlternativeEvidenceArtifactStore,
+)
+from alphalattice.evidence.alternative_evidence.runtime.reuse import SealedSelections
 from alphalattice.foundation.market_data_ops.storage.duckdb import MarketDataRepository
 from alphalattice.interface.local_application.cli_contract import REQUEST_LANGUAGE
 from alphalattice.interface.local_application.evidence_cro import ending_weight_percentages
@@ -35,7 +42,11 @@ from alphalattice.interface.local_application.portfolio_research import (
     PortfolioResearchOperationRequest,
 )
 from alphalattice.investment.portfolio_strategy_lab.reporting.static import format_book_weight
-from alphalattice.oversight.chief_risk_officer.decision.book_evidence import BookSelector
+from alphalattice.oversight.chief_risk_officer.decision.book_evidence import (
+    BookSelector,
+    qualify_finding_handle,
+)
+from alphalattice.protocols.actor_execution.answers import AnswerProblem
 from alphalattice.protocols.research_authoring.contracts import AuthoringError
 
 from .committee import Floor, other_objections, ruled_messages
@@ -411,6 +422,95 @@ def _filing_addresses(
     }
 
 
+def _capped_finding_counts(
+    dropped: Sequence[AnswerProblem], *, entity_ids: Set[str]
+) -> dict[str, int]:
+    """Recover the issuer cap counts from the names retained in a sealed analyst receipt."""
+    counts = {}
+    for problem in dropped:
+        match = re.fullmatch(
+            rf"([^:]+): (\d+) finding\(s\) past the {MAXIMUM_ISSUER_FINDINGS} an "
+            r"issuer the Host reads \(item\(s\) ([0-9, ]+)\)\.",
+            problem.text,
+        )
+        if problem.item is None and match and match[1] in entity_ids:
+            count = int(match[2])
+            if count == len(match[3].split(", ")):
+                counts[match[1]] = count
+    return counts
+
+
+def _issuer_evidence(
+    analyses: Sequence[AlternativeEvidenceAnalysisPublicationView],
+    children: Sequence[Mapping[str, Any]],
+    artifacts: AlternativeEvidenceArtifactStore,
+) -> tuple[dict[str, float], dict[str, int], dict[str, str]]:
+    """Project delivered text for each unit's issuers and provenance for its earlier findings."""
+    selected = {child["analysis_publication_hash"]: child for child in children}
+    sizes: dict[str, dict[str, int]] = defaultdict(dict)
+    ranges: dict[str, list[tuple[int, int]]] = defaultdict(list)
+    omitted: dict[str, int] = defaultdict(int)
+    carried: dict[str, str] = {}
+    unrecorded: set[str] = set()
+    for analysis in analyses:
+        lineage = analysis.lineage
+        publication_hash = analysis.publication.publication_hash
+        child = selected.get(publication_hash)
+        documents = lineage.document_set.documents
+        names = (
+            {document.entity_id for document in documents}
+            if child is None
+            else set(child["ordered_entity_ids"])
+        )
+        if child is not None and child.get("read_as_of"):
+            carried.update(
+                (
+                    qualify_finding_handle(
+                        finding.finding_handle, publication_hash=publication_hash
+                    ),
+                    child["unit_id"],
+                )
+                for finding in lineage.brief.findings
+            )
+        if names:
+            # Exact readback uses the receipt's committed span set without a selection lookup.
+            receipt = lineage.access_receipt
+            spans = SealedSelections(
+                artifacts,
+                selection_policy_hash=analysis.publication.analysis_policy_hash,
+                program_hash=receipt.query_program_hash,
+            ).spans_of(receipt)
+            if spans is None:
+                unrecorded.update(names)
+            else:
+                for document in documents:
+                    if document.entity_id in names:
+                        sizes[document.entity_id][document.semantic_handle] = (
+                            document.character_count
+                        )
+                for span in spans:
+                    if span.entity_id in names and span.table_view is None:
+                        ranges[span.document_handle].append(
+                            (span.character_start, span.character_end)
+                        )
+        for issuer, count in _capped_finding_counts(
+            lineage.analyst_receipt.dropped, entity_ids=names
+        ).items():
+            omitted[issuer] += count
+    measured = {}
+    for issuer, document_sizes in sizes.items():
+        if issuer in unrecorded:
+            continue
+        covered = 0
+        for handle, size in document_sizes.items():
+            end = 0
+            for start, stop in sorted(ranges[handle]):
+                covered += max(0, min(size, stop) - max(start, end))
+                end = max(end, stop)
+        measured[issuer] = covered / sum(document_sizes.values())
+    return measured, dict(omitted), carried
+
+
 def _reading(
     readback: Mapping[str, Any],
     review: EvidenceReviewApplication | None,
@@ -434,8 +534,25 @@ def _reading(
     )
     if review is None or review_export is None:
         return reading
-    expiry = review_export["review"]["recommendation"]["evidence_expires_at"]
-    return replace(reading, expired=datetime.fromisoformat(expiry) < review.clock())
+    current = review_export["review"]
+    children = current["dossier"].get("evidence_children", ())
+    passage_share, findings_left_out, carried_findings = _issuer_evidence(
+        analyses, children, review.artifacts
+    )
+    now = review.clock()
+    return replace(
+        reading,
+        passage_share=passage_share,
+        findings_left_out=findings_left_out,
+        carried_findings=carried_findings,
+        expired=datetime.fromisoformat(current["recommendation"]["evidence_expires_at"]) < now,
+        expired_children=frozenset(
+            child["unit_id"]
+            for child in children
+            if child.get("read_as_of")
+            and datetime.fromisoformat(child["evidence_expires_at"]) < now
+        ),
+    )
 
 
 def export_update_delivery(

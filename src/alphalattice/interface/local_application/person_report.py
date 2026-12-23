@@ -11,6 +11,7 @@ import html
 import re
 from collections.abc import Iterable, Iterator, Mapping, Sequence, Set
 from dataclasses import dataclass, field
+from decimal import Decimal
 from typing import Any, Final, Literal
 
 from alphalattice.interface.local_application.cli_contract import ANSWER_LANGUAGE, worded
@@ -54,6 +55,10 @@ class Reading:
         objections: The objections the commentary suggests nothing for: a challenge not adopted,
             and a stance whose point another member's challenge settled (`point_ruling`).
         filings: Each cited filing's official address, by its accession.
+        passage_share: Verified share of each issuer's filing text delivered by the review.
+        findings_left_out: The analyst receipt's count of findings past the limit by issuer.
+        carried_findings: Earlier findings by their qualified handle, with their child unit.
+        expired_children: Earlier units whose evidence window ended before the page was made.
         expired: Whether the review's evidence had expired when the page was made.
         open_passed: Whether the date's entry open had passed when the page was made.
     """
@@ -67,6 +72,10 @@ class Reading:
     filings: Mapping[str, str] = field(default_factory=dict)
     expired: bool = False
     open_passed: bool = False
+    passage_share: Mapping[str, float] = field(default_factory=dict)
+    findings_left_out: Mapping[str, int] = field(default_factory=dict)
+    expired_children: frozenset[str] = frozenset()
+    carried_findings: Mapping[str, str] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -113,6 +122,12 @@ _ROUTES: Final = {
     "MATERIAL_OBJECTION": ("review_failed", "bad"),
 }
 """The review's routes that do not pass, by their headline and its tone."""
+
+_ROUTE_NOTICES: Final = {
+    "REQUEST_EVIDENCE_REFRESH": "review_asked_refresh",
+    "HUMAN_REVIEW_REQUIRED": "review_asked_person",
+    "MATERIAL_OBJECTION": "review_objected",
+}
 
 _STANCE_ONLY: Final = re.compile(
     r"\b[HTM]\d+\b(?: \((?:[^()]|\([^()]*\))*\))?|\b(?:ALPHA|RISK|CRO|PM)\b|(?i:\b(?:(?:support|"
@@ -194,6 +209,13 @@ class _Page:
             for span in (sections["evidence_cro"].get("value") or {})
             .get("evidence", {})
             .get("verified_spans", ())
+        }
+        self.carried_children = {
+            child["unit_id"]: child
+            for child in (
+                () if self.review is None else self.review["dossier"].get("evidence_children", ())
+            )
+            if child.get("read_as_of")
         }
         self.commentary: Sequence[Mapping[str, Any]] = snapshot.get("commentary") or ()
         self.held = sorted(self._rows("position_rows"), key=lambda row: (-row.held, row.ticker))
@@ -344,11 +366,18 @@ class _Page:
         kept = [self.word("unchanged")] if self.disputes else []
         late = [self.word("open_passed")] if self.reading.open_passed else []
         late += [self.word("expired")] if self.reading.expired else []
+        notice = ""
+        if self.outcome and self.review is not None:
+            route = self.review["recommendation"]["route"]
+            if route in _ROUTE_NOTICES:
+                if tone == "good":
+                    tone = "warn"
+                notice = f'<p class="review-notice">{self.word(_ROUTE_NOTICES[route])}</p>'
         return (
             f'<header><h1><i class="mark {tone}" aria-hidden="true"></i>{words}</h1>'
             + "".join(f'<span class="tag">{t}</span>' for t in kept)
             + "".join(f'<span class="tag late">{t}</span>' for t in late)
-            + f"<time>{self.word('day', date=self._date())}</time></header>"
+            + f"<time>{self.word('day', date=self._date())}</time>{notice}</header>"
         )
 
     def _date(self) -> str:
@@ -575,7 +604,7 @@ class _Page:
         on its first screen, after the disputes, where the tables themselves do not fit."""
         lines = [("largest", row) for row in self.held[:1]]
         lines += [("changes", row) for row in self._moved()[:1]]
-        read = " · ".join(f"{self.word(key)} <b>{share:.0f}%</b>" for key, share in self._covered())
+        read = " · ".join(f"{self.word(key)} <b>{share:g}%</b>" for key, share in self._covered())
         return (
             '<ul class="brief">'
             + "".join(
@@ -592,13 +621,25 @@ class _Page:
         if self.review is None:
             return []
         coverage = self.review["dossier"]["coverage"]
+        checked = Decimal(str(coverage.get("reviewed_ending_weight_coverage") or 0))
+        nothing_filed = Decimal(str(coverage.get("nothing_filed_ending_weight_coverage") or 0))
+        unread = max(Decimal(0), 1 - checked - nothing_filed)
+        checked_points, no_filing_points, unread_points = (
+            round(share * 10_000) for share in (checked, nothing_filed, unread)
+        )
+        # Balance the displayed parts at 100% on the larger of the two recorded shares.
+        difference = 10_000 - checked_points - no_filing_points - unread_points
+        if checked >= nothing_filed:
+            checked_points += difference
+        else:
+            no_filing_points += difference
         parts = [
-            (key, 100 * float(coverage.get(name) or 0.0))
-            for key, name in (
-                ("checked", "reviewed_ending_weight_coverage"),
-                ("no_filing", "nothing_filed_ending_weight_coverage"),
-                ("unread", "unreached_ending_weight_coverage"),
-            )
+            ("checked", checked_points / 100),
+            ("no_filing", no_filing_points / 100),
+            (
+                "unread",
+                float(100 * unread) if 0 < unread < Decimal("0.0001") else unread_points / 100,
+            ),
         ]
         return [part for part in parts if part[1] > 0]
 
@@ -611,7 +652,8 @@ class _Page:
             + "".join(f'<i class="{key}" style="flex:{share:.3f}"></i>' for key, share in parts)
             + "</div><p>"
             + "".join(
-                f'<span><i class="key {key}"></i>{self.word(key)} <b>{share:.0f}%</b></span>'
+                f'<span><i class="key {key}"></i>{self.word(key)} '
+                f"<b>{'&lt;0.01' if share < 0.01 else f'{share:g}'}%</b></span>"
                 for key, share in parts
             )
             + "</p></section>"
@@ -632,37 +674,104 @@ class _Page:
         cards = "".join(
             f"<article><h3>{self.name(entity)} {self._share(entity)}</h3><ul>"
             + "".join(self._finding(finding) for finding in findings)
-            + "</ul></article>"
+            + "</ul>"
+            + self._issuer_reading(entity)
+            + "</article>"
             for entity, findings in sorted(
                 by_company.items(), key=lambda one: (-self._now(one[0]), one[0])
             )
         )
         days = dossier["coverage"].get("nothing_filed_window_days")
-        states: dict[str, list[str]] = {}
-        for issuer in self.review["recommendation"]["issuer_conclusions"]:
-            states.setdefault(issuer["conclusion"], []).append(issuer["entity_id"])
+        conclusions = self.review["recommendation"]["issuer_conclusions"]
+        states = {
+            issuer["entity_id"]: issuer.get("review_state") for issuer in dossier.get("issuers", ())
+        }
+        groups: dict[str, list[str]] = {}
+        detail = []
+        for issuer in conclusions:
+            entity, conclusion = issuer["entity_id"], issuer["conclusion"]
+            state = states.get(entity)
+            share = self.reading.passage_share.get(entity)
+            if conclusion == "NO_FINDING_IN_SCOPE" and (
+                state != "EXECUTED_NO_FINDINGS" or share != 1
+            ):
+                label = self._reading_label(entity, state)
+                detail.append(f"<p><b>{label}</b> {self.name(entity)}</p>")
+            else:
+                groups.setdefault(conclusion, []).append(entity)
+            if entity not in by_company and (
+                notes := self._issuer_reading(entity, share_note=False)
+            ):
+                detail.append(f"<div>{self.name(entity)}{notes}</div>")
         rest = "".join(
             f"<p><b>{label}</b> {html.escape(self._names(sorted(names)))}</p>"
             for label, names in (
-                (self.word("clean"), states.get("NO_FINDING_IN_SCOPE", [])),
-                (self.word("days", days=days), states.get("NOTHING_FILED", [])),
-                (self.word("unread"), states.get("EVIDENCE_GAP", [])),
+                (self.word("clean"), groups.get("NO_FINDING_IN_SCOPE", [])),
+                (self.word("days", days=days), groups.get("NOTHING_FILED", [])),
+                (self.word("unread"), groups.get("EVIDENCE_GAP", [])),
             )
             if names
-        )
+        ) + "".join(detail)
         return (
             f'<section class="companies"><h2>{self.word("companies")}</h2>'
             f'<div class="cards">{cards}</div>'
             f'<div class="rest">{rest}</div></section>'
         )
 
+    def _reading_label(self, entity: str, state: str | None) -> str:
+        share = self.reading.passage_share.get(entity)
+        if state in {None, "UNSTATED", "NOT_REPORTED"} or share is None or share == 1:
+            return self.word("reading_unrecorded")
+        if share == 0:
+            return self.word("unread")
+        return self.word("reading_partial", share=f"{min(round(100 * share, 1), 99.9):g}")
+
+    def _issuer_reading(self, entity: str, *, share_note: bool = True) -> str:
+        notes: list[str] = []
+        if (
+            share_note
+            and (share := self.reading.passage_share.get(entity)) is not None
+            and share < 1
+        ):
+            notes.append(self._reading_label(entity, "EXECUTED_WITH_FINDINGS"))
+        if removed := self.reading.findings_left_out.get(entity):
+            key = "finding_left_out" if removed == 1 else "findings_left_out"
+            notes.append(self.word(key, count=removed))
+        notes.extend(
+            self._carried_label(child)
+            for child in self.carried_children.values()
+            if entity in child["ordered_entity_ids"]
+        )
+        return "".join(f"<p>{note}</p>" for note in notes)
+
+    def _carried_label(self, child: Mapping[str, Any]) -> str:
+        key = (
+            "reading_carried_expired"
+            if child["unit_id"] in self.reading.expired_children
+            else "reading_carried"
+        )
+        return self.word(key, date=child["read_as_of"][:10])
+
     def _finding(self, finding: Mapping[str, Any]) -> str:
         key = _DIRECTIONS[finding["direction"]]
-        spans = self._cited([finding["finding_handle"]])
+        spans = (
+            self.spans[handle]
+            for handle in finding["supporting_span_handles"]
+            if handle in self.spans
+        )
         quotes = "".join(
             f'<blockquote lang="en">{html.escape(str(span["excerpt"]))}</blockquote>'
             + self._filing(span)
             for span in spans
+        )
+        cited = (
+            *finding["supporting_span_handles"],
+            *finding.get("contradicting_span_handles", ()),
+        )
+        unchecked = any(handle not in self.spans for handle in cited)
+        unit = self.reading.carried_findings.get(finding["finding_handle"])
+        earlier = (
+            "" if unit is None else f"<p>{self._carried_label(self.carried_children[unit])}</p>"
         )
         return (
             f'<li><span class="tag {key}">{self.word(key)}</span> {self.plain(finding["summary"])}'
@@ -671,6 +780,8 @@ class _Page:
                 if quotes
                 else ""
             )
+            + (f"<p>{self.word('quote_unconfirmed')}</p>" if unchecked else "")
+            + earlier
             + "</li>"
         )
 
@@ -772,7 +883,7 @@ font:14px/1.55 Geist,"Segoe UI","PingFang SC","Microsoft YaHei UI","Microsoft Ya
 sans-serif;font-variant-numeric:tabular-nums}main{max-width:1120px;margin:0 auto;
 padding:18px 28px 40px}h1,h2,h3,p,ul{margin:0;padding:0}ul{list-style:none}b,h1,h2,h3,th{
 font-weight:600}small{color:var(--muted);font-weight:400;font-size:12px}a{color:var(--accent)}
-header{display:flex;align-items:center;gap:12px;flex-wrap:wrap}h1{font-size:26px;line-height:1.3;
+header{display:flex;align-items:center;gap:12px;flex-wrap:wrap}.review-notice{flex-basis:100%;margin:0}h1{font-size:26px;line-height:1.3;
 display:flex;align-items:center;gap:12px}h2{font-size:16px;margin-bottom:4px}time{margin-left:auto;
 color:var(--muted)}.mark{width:14px;height:14px;border-radius:50%;background:var(--good)}.mark.bad{
 background:var(--bad)}.mark.warn{background:var(--warn)}.tag{display:inline-block;font-size:12px;

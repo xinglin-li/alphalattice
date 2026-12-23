@@ -1114,6 +1114,11 @@ def _qualified_span(handle: str, qualifier: str) -> str:
     return f"{qualifier}:{handle}"
 
 
+def qualify_finding_handle(handle: str, *, publication_hash: str) -> str:
+    """Return the handle of a child publication's finding in an aggregate dossier."""
+    return _qualified_finding(handle, _qualifier(publication_hash))
+
+
 def qualify_span_handle(handle: str, *, publication_hash: str) -> str:
     """The handle a child publication's span carries in an aggregate dossier.
 
