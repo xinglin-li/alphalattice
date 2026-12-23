@@ -336,8 +336,8 @@ class LocalBackgroundDispatcher:
     """A command submitted for a Task whose command still runs: it starts when that one
     returns, so one Task never has two executions at once."""
     _executing: set[UUID] = field(default_factory=set, init=False, repr=False)
-    _running: set[UUID] = field(default_factory=set, init=False, repr=False)
-    """Work this dispatcher queued and whose command has not yet returned."""
+    _running: dict[UUID, str | None] = field(default_factory=dict, init=False, repr=False)
+    """Queued or executing work, with the confirmed Task version when it has one."""
     _waiting: dict[UUID, tuple[LocalApplicationCommand, str | None]] = field(
         default_factory=dict, init=False, repr=False
     )
@@ -837,29 +837,31 @@ class LocalBackgroundDispatcher:
         stopped_task = (
             admission.lifecycle == TaskLifecycle.RECOVERY_REQUIRED.value and confirmed is None
         )
-        if admission.joined or stopped_task:  # that Task has its command: none to drive
-            return CommandSubmission(
-                command_kind=command.command_kind,
-                disposition="JOINED",
-                submitted_at=submitted_at,
-                task_id=admission.task_id,
-                lifecycle=admission.lifecycle,
-            )
-        self.admissions += 1
-        # A Task found stopped or cancelled has nothing for its command to run: it is answered as
-        # it stands, never read as running while that command waits its turn.
         stopped = admission.lifecycle in {
             TaskLifecycle.BLOCKED.value,
             TaskLifecycle.CANCELLED.value,
         }
         lane: ExecutionLane = getattr(self._depth, "lane", "background")
         with self._lock:
+            if (
+                admission.joined
+                or stopped_task
+                or (confirmed is not None and self._running.get(admission.task_id) == confirmed)
+            ):
+                return CommandSubmission(
+                    command_kind=command.command_kind,
+                    disposition="JOINED",
+                    submitted_at=submitted_at,
+                    task_id=admission.task_id,
+                    lifecycle=admission.lifecycle,
+                )
+            self.admissions += 1
             self._owned_tasks.add(admission.task_id)
             if not stopped and admission.task_id in self._running:
                 self._behind[admission.task_id] = command, lane, confirmed
             else:
                 if not stopped:
-                    self._running.add(admission.task_id)
+                    self._running[admission.task_id] = confirmed
                 self._lanes[admission.task_id] = lane
                 self._enqueue(command, admission.task_id, confirmed, lane)
         return CommandSubmission(
@@ -946,8 +948,8 @@ class LocalBackgroundDispatcher:
             with self._lock:
                 if task.task_id in self._running:
                     continue
-                self._running.add(task.task_id)
-            confirmed = expected_task_hash if task.task_id == only_task_id else None
+                confirmed = expected_task_hash if task.task_id == only_task_id else None
+                self._running[task.task_id] = confirmed
             lane: ExecutionLane = (
                 getattr(self._depth, "lane", "background")
                 if only_task_id is not None
@@ -1154,7 +1156,7 @@ class LocalBackgroundDispatcher:
                     if expected_task_hash is None and task_id in recoveries:
                         self._lanes.pop(task_id, None)  # never a recovery nobody confirmed
                         continue
-                    self._running.add(task_id)
+                    self._running[task_id] = expected_task_hash
                     self._enqueue(command, task_id, expected_task_hash, self._lanes[task_id])
             # A Task no longer queued or owed its recovery has nothing left for its command.
             live = {*recoveries, *queue}
@@ -1175,7 +1177,7 @@ class LocalBackgroundDispatcher:
         try:
             with self._lock:
                 if self.stop_requested():
-                    self._running.discard(task_id)
+                    self._running.pop(task_id, None)
                     self._behind.pop(task_id, None)
                     self._lanes.pop(task_id, None)
                     try:
@@ -1214,7 +1216,7 @@ class LocalBackgroundDispatcher:
                     # Cleared whichever way it went: a caller waiting for a
                     # terminal answer must be released on failure too.
                     with self._lock:
-                        self._running.discard(task_id)
+                        self._running.pop(task_id, None)
                         self._executing.discard(task_id)
                         behind = self._behind.pop(task_id, None)
                         redrivable = self._redrivable(task_id)
@@ -1225,7 +1227,7 @@ class LocalBackgroundDispatcher:
                         elif behind is not None and (behind[2] is not None or redrivable):
                             # The command submitted meanwhile starts now, under this lock, so
                             # the Task is never read as stopped between the two.
-                            self._running.add(task_id)
+                            self._running[task_id] = behind[2]
                             self._lanes[task_id] = behind[1]
                             self._enqueue(behind[0], task_id, behind[2], behind[1])
                         else:

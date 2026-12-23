@@ -40,7 +40,7 @@ from alphalattice.control.task_control.contracts import (
     TaskStartRefused,
 )
 from alphalattice.interface.local_application.answers import continuation_problem
-from alphalattice.interface.local_application.cli_contract import command_table
+from alphalattice.interface.local_application.cli_contract import command_table, refusal_problem
 from alphalattice.interface.local_application.client import continued
 from alphalattice.interface.local_application.dispatcher import CommandSubmission
 from alphalattice.interface.local_application.portfolio_research import (
@@ -616,11 +616,79 @@ def test_a_queued_update_whose_binding_moved_is_refused_at_its_start_for_good(
         assert started == [task.task_id]
 
 
+def _send_two_replans(app, plan, task, monkeypatch):
+    """Two submissions of one stopped version write one move and start one command."""
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Barrier, Event
+
+    from alphalattice.interface.local_application.dispatcher import LocalBackgroundDispatcher
+
+    barrier = Barrier(2, timeout=10)
+    commit = app.index.commit
+    registry = app.session.task_control_registry
+    dispatcher = LocalBackgroundDispatcher(registry)
+    entered, release = Event(), Event()
+    starts = []
+
+    def wait_at_commit(kind, key, value):
+        if isinstance(value, decision_advancement.OwnMoveSuccessor):
+            barrier.wait()
+        return commit(kind, key, value)
+
+    def hold_execution(admitted, _runner, _clock, version):
+        starts.append((admitted.task_id, version))
+        entered.set()
+        assert release.wait(10)
+
+    def send():
+        prepared = app.resuming(plan.content_hash)
+        return dispatcher.submit(decision_advancement.DecisionAdvancementCommand(app, prepared))
+
+    monkeypatch.setattr(app.session, "execute_admitted", hold_execution, raising=False)
+    monkeypatch.setattr(app.ledger, "task_observation_reads", nullcontext)
+    monkeypatch.setattr(
+        app.updates.store, "task_observation_reads", lambda **_: nullcontext(), raising=False
+    )
+    try:
+        with monkeypatch.context() as patch, ThreadPoolExecutor(2) as requests:
+            patch.setattr(app.index, "commit", wait_at_commit)
+            one, two = (requests.submit(send) for _ in range(2))
+            answers = (one.result(timeout=15), two.result(timeout=15))
+        assert {answer.task_id for answer in answers} == {task.task_id}
+        assert {answer.disposition for answer in answers} == {"ADMITTED", "JOINED"}
+        assert len(app._moves(plan)) == 2  # the previous move and this one
+        assert entered.wait(10)
+        assert send().disposition == "JOINED"  # the start of this stopped version is still owned
+
+        running = task.model_copy(update={"lifecycle": TaskLifecycle.RUNNING})
+        with monkeypatch.context() as patch:
+            patch.setattr(registry, "tasks", lambda: [running])
+            patch.setattr(registry, "task", lambda _id: running)
+            patch.setattr(
+                registry,
+                "duplicate_admission",
+                lambda **_scope: SimpleNamespace(record=running, duplicate_active=True),
+            )
+            assert send().disposition == "JOINED"
+            release.set()
+            assert dispatcher.close(timeout=10)
+            assert starts == [(task.task_id, task.record_hash)]
+            app.execute(task.task_id)
+            assert len(app._moves(plan)) == 2 and app._confirmed == {}
+    finally:
+        release.set()
+        dispatcher.close(timeout=10)
+
+
 @pytest.mark.proves("product_host.a_resumed_update_follows_every_bind_of_its_own_data_stage")
 @pytest.mark.parametrize(
     ("authority", "moved", "followed"),
     [
         ("feature_input_gateway", {}, True),
+        ("feature_input_gateway", {"held": True}, True),
+        ("feature_input_gateway", {"held": True, "timed_retry": True}, True),
+        ("feature_input_gateway", {"simultaneous": True}, True),
+        ("feature_input_gateway", {"bind_missing": True}, False),
         ("sector_partial_exclusion", {}, True),
         ("candidate_preparation", {}, True),
         ("sector_partial_exclusion", {"returned": True}, True),
@@ -633,6 +701,10 @@ def test_a_queued_update_whose_binding_moved_is_refused_at_its_start_for_good(
     ],
     ids=[
         "completed",
+        "held",
+        "held-with-timed-resend",
+        "simultaneous",
+        "bind-missing",
         "excluded",
         "again",
         "returned",
@@ -654,12 +726,14 @@ def test_a_resumed_update_follows_every_bind_of_its_own_data_stage(
     updates.session.task_control_registry = SimpleNamespace(
         tasks=lambda: [task],
         task=lambda _id: task,
+        may_start=lambda _id: True,
         duplicate_admission=lambda **_scope: SimpleNamespace(record=task, duplicate_active=True),
     )
     planned_on.ordered_listing_ids = ("held",)
     updates.store.load_decision_checkpoint = lambda _hash: planned_on
     binds: list[SimpleNamespace] = []
-    data._registry = lambda: SimpleNamespace(working_binds=lambda: tuple(binds))
+    working_binds = Mock(side_effect=lambda: tuple(binds))
+    data._registry = lambda: SimpleNamespace(working_binds=working_binds)
     data._cycle_id, data.retry_after = lambda _plan: "cycle", lambda _plan: None
 
     def bind(revision: str, by: str, **changed: object) -> str:
@@ -693,7 +767,68 @@ def test_a_resumed_update_follows_every_bind_of_its_own_data_stage(
         return app.resumed(task.task_id)["resumed_on_own_move"]["to_checkpoint_hash"]
 
     first = bind("first", "candidate_preparation")
+    if moved.get("held"):
+        from alphalattice.control.product_host.composition import portfolio_operations
+        from alphalattice.control.product_host.composition.portfolio_operations_recovery import (
+            PortfolioOperationsRecovery,
+        )
+        from alphalattice.interface.local_application.portfolio_research import (
+            PortfolioResearchOperationRequest,
+        )
+
+        registry = updates.session.task_control_registry
+        holder_id = uuid4()
+        registry.may_start = lambda _id: False
+        registry.running_place_holder = lambda: SimpleNamespace(task_id=holder_id)
+        operations = SimpleNamespace(
+            service=True,
+            research_updates=app,
+            _inputs_readiness=lambda: "RESEARCH_READY",
+            _task_replan_owner=lambda _task: (app.replans[0], app),
+        )
+        operations._task_replan = lambda record: PortfolioOperationsRecovery._task_replan(
+            operations, record
+        )
+        offered = operations._task_replan(task)
+        assert offered is not None
+        run = {"operation": "RESEARCH_UPDATE_RUN", "update_plan_hash": plan.content_hash}
+        if moved.get("timed_retry"):
+            now = updates.clock()
+            retry_at = now + timedelta(minutes=5)
+            deferred = CommandSubmission(
+                task.task_kind, "REFUSED", now, refusal_detail="workspace_data_update.retry_not_due"
+            )
+            timed = SimpleNamespace(
+                service=True,
+                research_updates=SimpleNamespace(resuming=lambda _: plan, reusable=lambda _: None),
+                dispatcher=SimpleNamespace(submit=lambda _: deferred),
+                data_update=SimpleNamespace(retry_after=lambda _: retry_at),
+            )
+            timed._run_answer = lambda *args, **kwargs: PortfolioOperationsRecovery._run_answer(
+                timed, *args, **kwargs
+            )
+            before_due = portfolio_operations.execute(
+                timed, PortfolioResearchOperationRequest(**run), caller="INSTALLED_AGENT"
+            )
+            assert before_due["retry_after_at"] == retry_at.isoformat()
+            assert before_due["next_requests"] == {"run": run}
+            run = before_due["next_requests"]["run"]
+        answer = portfolio_operations.execute(
+            operations, PortfolioResearchOperationRequest(**run), caller="INSTALLED_AGENT"
+        )
+        assert answer["failure_code"] == "task_control.recovery_waits_for_the_running_task"
+        assert answer["running_place_holder"] == str(holder_id)
+        assert answer["next_requests"] == {"replan": offered}
+        _assert_request(answer["next_requests"]["replan"], offered)
+        assert refusal_problem(answer, operation="RESEARCH_UPDATE_RUN") is None
+        assert app._moves(plan) == [] and app._confirmed == {}
+        registry.may_start = lambda _id: True
     assert resumed_on() == first
+    if moved.get("bind_missing"):
+        binds.clear()
+        with pytest.raises(ValueError, match=_MOVED):
+            resumed_on()
+        return
     last = bind("last", authority, **moved)
     if not followed:
         with pytest.raises(ValueError, match=_MOVED):
@@ -707,7 +842,9 @@ def test_a_resumed_update_follows_every_bind_of_its_own_data_stage(
         plan.content_hash,
         str(task.task_id),
     )
-    if moved.get("recovered"):  # the recovery its answer offers beside the replan
+    if moved.get("simultaneous"):
+        _send_two_replans(app, plan, task, monkeypatch)
+    elif moved.get("recovered"):  # the recovery its answer offers beside the replan
         started: list[object] = []
         updates.session.execute_admitted = lambda admitted, *_: started.append(admitted.task_id)
         monkeypatch.setattr(app.ledger, "task_observation_reads", nullcontext)
@@ -715,9 +852,12 @@ def test_a_resumed_update_follows_every_bind_of_its_own_data_stage(
         app.execute(task.task_id, expected_task_hash=task.record_hash)
         assert started == [task.task_id]
     else:  # its run starts that Task's own recovery, joining no other command
-        admitted = app.admit(app.resuming(plan.content_hash))
-        assert (admitted.joined, admitted.expected_task_hash) == (False, task.record_hash)
+        for _ in range(2):
+            admitted = app.admit(app.resuming(plan.content_hash))
+            assert (admitted.joined, admitted.expected_task_hash) == (False, task.record_hash)
+    observations = working_binds.call_count
     assert [resumed_on(), resumed_on()] == [last, last]  # a repeated resume moves nothing further
+    assert working_binds.call_count - observations == 2
 
 
 @pytest.mark.parametrize("preprocess", [False, True])

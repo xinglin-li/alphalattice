@@ -3211,6 +3211,15 @@
         "zh-CN": "Host 未能写出这份报告，这是产品的故障，而非你的请求有误；没有任何改变。再发送一次同一请求；若仍以同样方式被拒绝，请用 `alphalattice problem report`，用 --output 指定目标文件 报告问题。"
       }
     },
+    "task_control.recovery_waits_for_the_running_task": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "Another Task is holding the running place needed for recovery. Check the running Task with the task command's list action, then retry once the place is free.",
+        "zh-CN": "另一个任务正占用恢复所需的运行位置。请用 task list 查看正在运行的任务，等位置空出后再重试。"
+      }
+    },
     "task_control.wake_task_stopped": {
       "owner": "alphalattice.interface.local_application",
       "kind": "MESSAGE",

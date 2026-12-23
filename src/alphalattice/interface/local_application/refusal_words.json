@@ -1665,6 +1665,11 @@
   "detail": "The Host is busy admitting another workspace change. This answer was not filed; resend the same answer.",
   "next_action": "RETRY_THE_SAME_ANSWER"
  },
+ "task_control.recovery_waits_for_the_running_task": {
+  "message_id": "task_control.recovery_waits_for_the_running_task",
+  "detail": "task_control.recovery_waits_for_the_running_task",
+  "next_action": "READ_OR_WAIT_FOR_THE_EXISTING_TASK"
+ },
  "task_control.queue_full": {
   "detail": "Every waiting Task place is occupied. Read `alphalattice task list` and `alphalattice cpu-budget show`; the agent may change `tasks_waiting` with the cpu-budget command's set action with the desired waiting count in --queue before submitting another Task, or wait for a queued Task to finish or cancel it.",
   "next_action": "READ_TASKS_OR_CHANGE_TASKS_WAITING"

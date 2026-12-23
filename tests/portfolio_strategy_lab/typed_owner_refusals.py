@@ -233,6 +233,11 @@ def make_owner_exception(cls: type[Exception]) -> tuple[Exception, str]:
         return cls(CODE, object()), CODE
     if name == "PluginRefused":
         return cls(code, "factor.fixture"), code
+    if name == "RecoveryStartHeld":
+        # This matrix checks the public code. The stopped-update holder verifies its bound Task.
+        return cls(None, SimpleNamespace(task_kind="fixture")), (
+            "task_control.recovery_waits_for_the_running_task"
+        )
     if name == "TaskRecordAuthorityError":
         return cls(()), "task_control.database_authority_unreadable"
     if name == "TaskQueueHeadAuthorityError":

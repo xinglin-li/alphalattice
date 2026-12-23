@@ -94,12 +94,12 @@ def test_a_task_whose_command_died_with_its_failure_write_is_owed_a_recovery(liv
         compatibility=compatibility(plan), worker_instance_id=uuid4(), observed_at=now
     )
     with dispatcher._lock:
-        dispatcher._running.add(task.task_id)
+        dispatcher._running[task.task_id] = None
         dispatcher._failures[task.task_id] = "PermissionError: [WinError 5] Access is denied"
     live.operations.supervisor.supervise_once()
     assert registry.task(task.task_id).lifecycle is TaskLifecycle.RUNNING  # its command still runs
     with dispatcher._lock:
-        dispatcher._running.discard(task.task_id)
+        dispatcher._running.pop(task.task_id)
     live.operations.supervisor.supervise_once()
     stopped = registry.task(task.task_id)
     assert stopped.lifecycle is TaskLifecycle.RECOVERY_REQUIRED
