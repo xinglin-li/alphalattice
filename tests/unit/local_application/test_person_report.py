@@ -139,6 +139,11 @@ def _text(page):
     return unescape(re.sub(r"\s*\n\s*", "\n", re.sub(r"<[^>]+>", "\n", front)))
 
 
+def _columns(page):
+    """The lists the page shows, by the name its look is chosen by: a date may have one alone."""
+    return re.findall(r'<section class="(watch|disputes)"><h2>', page)
+
+
 def _without(part):
     """The fixture's date without its committee, its review or both, as a delivery omits them."""
     snapshot = _snapshot()
@@ -152,13 +157,16 @@ def _without(part):
 
 @pytest.mark.proves("local_application.a_dated_report_answers_on_its_first_screen")
 def test_the_first_screen_answers_in_the_persons_order():
-    """The verdict, all holdings, those to watch, the disputes, the largest, then coverage."""
-    text = _text(person_page(_snapshot(), RECORD, READING))
-    parts = ["Passed, 2 disputed", "3 holdings", "To watch", "Disputed\n", "Largest weight"]
-    parts += ["Largest change", "Checked", "All holdings", "What the filings say"]
-    tables = text.index("Disputed\n")  # past the brief, which names the same facts first
-    at = [text.index(part, 0 if n < 4 else tables) for n, part in enumerate(parts)]
-    assert at == sorted(at)
+    """The verdict, the largest holding and change, those to watch, the disputes, how many it holds
+    and what was checked, then the tables: written as shown, which a screen reader follows."""
+    page = person_page(_snapshot(), RECORD, READING)
+    assert _columns(page) == ["watch", "disputes"]
+    text = _text(page)
+    parts = ["Passed, 2 disputed", "Largest weight", "Largest change", "To watch", "Disputed\n"]
+    parts += ["3 holdings", "Checked", "Largest weight", "Largest change", "All holdings"]
+    at = 0
+    for part in (*parts, "What the filings say"):
+        at = text.index(part, at) + len(part)
     watched = text[text.index("To watch") : text.index("Disputed\n")]
     assert "Oracle Corporation" in watched and "Everpure" not in watched  # LOW is not to watch
     assert "60%" in text and "Not checked" not in text
@@ -184,6 +192,8 @@ def test_the_headline_is_the_committees_outcome(outcome, disputed, headline):
     page = person_page(snapshot, RECORD, READING)
     assert f"</i>{headline}</h1>" in page
     assert ("Plan unchanged" in page) is disputed
+    snapshot["sections"]["evidence_cro"] = {"status": "NOT_SELECTED"}
+    assert _columns(person_page(snapshot, RECORD, READING)) == ["disputes"]
 
 
 @pytest.mark.proves("local_application.a_dated_report_answers_on_its_first_screen")
@@ -203,7 +213,7 @@ def test_without_a_committee_the_headline_is_the_reviews_route(route, headline):
     value = snapshot["sections"]["evidence_cro"]["value"]
     value["review"]["recommendation"]["route"] = route
     page = person_page(snapshot, RECORD, READING)
-    assert f"</i>{headline}</h1>" in page and "Disputed" not in _text(page)
+    assert f"</i>{headline}</h1>" in page and _columns(page) == ["watch"]
 
 
 @pytest.mark.proves("local_application.a_dated_report_answers_on_its_first_screen")
@@ -493,13 +503,10 @@ def test_a_holding_with_no_price_says_since_when_beside_its_name(language, words
 
 
 @pytest.mark.proves("local_application.a_dated_report_answers_on_its_first_screen")
-def test_a_narrow_window_reads_the_tables_and_the_coverage_first_in_a_line_each():
-    """The brief says the largest holding, the largest change and the coverage; it is shown on a
-    narrow window alone, after the disputes, and leaves out what a date does not have."""
+def test_the_largest_holding_and_change_stand_first_and_the_coverage_in_one_line():
+    """The brief says the largest holding and the largest change, and leaves out what a date does
+    not have; the coverage is said once. A narrow window folds rows and print shows every one."""
     page = person_page(_snapshot(), RECORD, READING)
-    order = ["<h2>To watch</h2>", "<h2>Disputed</h2>", '<ul class="brief">', "<table>"]
-    at = [page.index(part) for part in order]
-    assert at == sorted(at)
     brief = re.search(r'<ul class="brief">(.*?)</ul>', page, re.S)[1]
     said = [
         " ".join(re.sub(r"<[^>]+>", " ", line).split()) for line in brief.split("</li>") if line
@@ -507,24 +514,36 @@ def test_a_narrow_window_reads_the_tables_and_the_coverage_first_in_a_line_each(
     assert said == [
         "Largest weight Marathon Petroleum MPC 2.45% → 2.44%",
         "Largest change WDC 0.56% → exit",
-        "Review Checked 60% · No new filing 40%",
     ]
-    bare = person_page(_without({"committee", "review"}), RECORD, READING)
-    assert bare.partition('<ul class="brief">')[2].partition("</ul>")[0].count("<li>") == 2
-    style = person_page(_snapshot(), RECORD, READING).partition("</style>")[0]
-    wide, narrow = style.split("@media screen and (max-width:960px)")
-    hidden = ".brief,.answers input,.answers label{display:none}"
-    assert hidden in wide.replace("\n", "") and ".brief{display:block" in narrow
-    assert ".fold{display:none}" in narrow and ".fold{" not in wide
-    assert ".over{display:none}" in wide.partition("@media screen{")[2]  # so print shows them all
+    assert re.findall(r"Checked 60%|No new filing 40%", " ".join(_text(page).split())) == [
+        "Checked 60%",
+        "No new filing 40%",
+    ]
+    bare = _snapshot()["sections"]["positions"]["value"]
+    still = {"position_rows": [_row("MPC", "2.44%", "+0.00")], "exit_rows": []}
+    unmoved = _without("committee and review")
+    unmoved["sections"]["positions"]["value"] = bare | still
+    alone = person_page(unmoved, RECORD, READING)
+    assert alone.partition('<ul class="brief">')[2].partition("</ul>")[0].count("<li>") == 1
+    # Rows are hidden under a screen's own rules alone, the three-row fold under a narrow one's.
+    media, kept = "", {}
+    for line in page.partition("<style>")[2].partition("</style>")[0].split("\n"):
+        media = line if line.startswith("@media") else "" if not line.startswith(" ") else media
+        for mark in ("li.fold{display:none}", "li.over{display:none}"):
+            if mark in line:
+                kept.setdefault(mark, set()).add(media)
+    assert kept == {
+        "li.fold{display:none}": {"@media screen and (max-width:960px){"},
+        "li.over{display:none}": {"@media screen{"},
+    }
 
 
 @pytest.mark.proves("local_application.a_dated_report_answers_on_its_first_screen")
 def test_a_share_that_prints_the_same_is_marked_and_never_coloured():
     page = person_page(_snapshot(), RECORD, READING)
     rows = {row: page[page.rindex(f"<small>{row}</small></th>") :][:260] for row in ("P", "MPC")}
-    assert "unchanged" in rows["P"] and 'class="still"' in rows["P"]
-    assert "2.45%" in rows["MPC"] and 'class="still"' not in rows["MPC"]
+    assert '<i class="same">unchanged</i>' in rows["P"]
+    assert "2.45%" in rows["MPC"] and 'class="same"' not in rows["MPC"].partition("</tr>")[0]
 
 
 @pytest.mark.proves("local_application.a_dated_report_answers_on_its_first_screen")
@@ -680,14 +699,33 @@ def test_the_largest_to_watch_stand_and_the_rest_wait_behind_a_count(severe, res
 
 @pytest.mark.proves("local_application.a_disputed_holding_opens_its_members_words_on_it")
 def test_an_authors_short_line_stands_before_their_first_sentence():
-    """A risk's line and a stance's line for a holding are shown as written, in their language."""
+    """A risk's line and a stance's line for a holding are shown as written, in their language:
+    on paper and beside the open paragraph too, however near it comes to the paragraph's words."""
     snapshot = _snapshot()
     review = snapshot["sections"]["evidence_cro"]["value"]["review"]
     review["lines"] = {"ISSUE-002": "合同被取消"}
     snapshot["commentary"][1]["lines"] = {"H1": "已过卖出线"}
-    lines = _text(person_page(snapshot, RECORD, READING)).split("\n")
+    page = person_page(snapshot, RECORD, READING)
+    assert '<span class="why">合同被取消</span>' in page and 'class="why again"' not in page
+    hides = re.findall(r"([^{}]+)\{[^{}]*display:none", page.partition("</style>")[0])
+    assert not [rule for rule in hides if ".watch" in rule and ".why" in rule]
+    lines = _text(page).split("\n")
     assert lines[lines.index("合同被取消") - 1] == "0.53%"  # beside its holding's share
     assert lines[lines.index("已过卖出线") - 1] == "says reduce"
+    issue = next(
+        one
+        for one in review["receipt"]["submission"]["material_issues"]
+        if one["issue_handle"] == "ISSUE-002"
+    )
+    issue["causal_channel"] = "Exposure is materially lower after the sale. It may rise."
+    review["lines"] = {"ISSUE-002": "Exposure is material"}
+    page = person_page(snapshot, RECORD, READING)
+    assert '<span class="why">Exposure is material</span>' in page
+    # The paragraph's first sentence whole says nothing twice, whoever wrote it there.
+    for lines in ({}, {"ISSUE-002": "Exposure is materially lower after the sale."}):
+        review["lines"] = lines
+        page = person_page(snapshot, RECORD, READING)
+        assert '<span class="why again">Exposure is materially lower after the sale.</span>' in page
 
 
 TWO = "H1 (ORCL, 0.53%), H2 (P, 1.48%)"
@@ -874,7 +912,7 @@ def test_a_chinese_persons_first_screen_is_chinese_whole():
     questions = {"T7": Question("KEPT_BY_RULE", tuple(kept))}
     spoken = page_language(snapshot, (), "en")
     page = person_page(snapshot, RECORD, Reading(language=spoken, questions=questions))
-    summaries = re.findall(r"<summary>(.*?)</summary>", page.partition('<ul class="brief">')[0])
+    summaries = re.findall(r"<summary>(.*?)</summary>", page.partition('<div class="two">')[0])
     said = [re.sub(r"<[^>]+>", " ", re.sub(r"<(b|small)\b.*?</\1>", "", one)) for one in summaries]
     assert len(said) == 13 and not re.search("[A-Za-z]", " ".join(said))
     whys = re.findall(r'<span class="why one">.*?</i> (.*?)</span>', page)
