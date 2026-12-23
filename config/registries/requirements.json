@@ -1195,7 +1195,7 @@
           "growth"
         ],
         "why": "Two real threads must meet on the log's guard and the catalog's writer; the source it proves got smaller.",
-        "decided": "2026-12-23: the Lead: two real threads on the real log and catalogue are the only proof of this hang, so the test may outgrow the source it guards."
+        "decided": "2026-12-23: granted: two real threads on the real log and catalogue are the only proof of this hang, so the test may outgrow the source it guards."
       }
     },
     "data_layer.a_panel_seal_is_its_canonical_stream_at_any_read_size": {
@@ -4085,6 +4085,20 @@
       "layer": "integration",
       "seconds": 5,
       "lower_layer": "Only a fresh interpreter shows what the server's start imports, since a unit test's process has already loaded DuckDB."
+    },
+    "local_application.the_scheduler_never_waits_for_the_log": {
+      "description": "If the dispatcher waited for the log under its own lock, a session read that holds the log and asks what runs would hang the Host for good as a Task's command returned.",
+      "owner": "alphalattice.interface.local_application",
+      "layer": "integration",
+      "seconds": 2,
+      "lower_layer": "Two real threads meet on the dispatcher's own lock and its worker pool, which a unit test may not start.",
+      "exception": {
+        "kinds": [
+          "growth"
+        ],
+        "why": "Four cases join the dispatcher's own table: the two meetings of a session read with a Task's end and a cancel, and what arrives as a command ends.",
+        "decided": "2026-12-23: granted: two real threads on the real dispatcher, with a registry whose calls wait for one lock as the log's do, are the only proof of these two meetings, and each mark for what arrives in between has one case that goes red without it, so the tests may outgrow the source they guard."
+      }
     },
     "local_application.workbench_host_timers_are_bounded": {
       "description": "A repeating Workbench timer that reads Host state needs a named allowance with its reason, and a one-off interaction can still schedule a read.",

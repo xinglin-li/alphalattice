@@ -335,6 +335,12 @@ class LocalBackgroundDispatcher:
     )
     """A command submitted for a Task whose command still runs: it starts when that one
     returns, so one Task never has two executions at once."""
+    _reached: set[UUID] = field(default_factory=set, init=False, repr=False)
+    """Tasks in `_running` that a cancel or a submission reached: whoever ends their place reads
+    the registry again before it lets the place go (`_leave_place`)."""
+    _cancelling: set[UUID] = field(default_factory=set, init=False, repr=False)
+    """The places in `_running` an idle Task's cancel holds: no command runs in one, so a worker
+    that ends beside it still finds the dispatcher idle."""
     _executing: set[UUID] = field(default_factory=set, init=False, repr=False)
     _running: dict[UUID, str | None] = field(default_factory=dict, init=False, repr=False)
     """Queued or executing work, with the confirmed Task version when it has one."""
@@ -347,6 +353,8 @@ class LocalBackgroundDispatcher:
     _owned_tasks: set[UUID] = field(default_factory=set, init=False, repr=False)
     """Submitted here or restored with an installed command under the Host lease."""
     _lock: threading.Condition = field(default_factory=threading.Condition, init=False, repr=False)
+    """This dispatcher's own state. No registry read or write runs under it: a session read holds
+    the log while it asks what runs here, and the registry's every call waits for the log."""
     _closed: bool = field(default=False, init=False, repr=False)
     _admitting: int = field(default=0, init=False, repr=False)
     _observing: int = field(default=0, init=False, repr=False)
@@ -859,6 +867,7 @@ class LocalBackgroundDispatcher:
             self._owned_tasks.add(admission.task_id)
             if not stopped and admission.task_id in self._running:
                 self._behind[admission.task_id] = command, lane, confirmed
+                self._reached.add(admission.task_id)
             else:
                 if not stopped:
                     self._running[admission.task_id] = confirmed
@@ -1027,9 +1036,9 @@ class LocalBackgroundDispatcher:
         """Request cancellation; finalize only for owned work with no command running.
 
         Running commands retain safe-checkpoint cancellation. Waiting work has
-        no worker to observe that checkpoint, so the exclusive Host proves its
-        inactivity under the same lock used to enqueue, then asks Task Control
-        to finalize the exact accepted version.
+        no worker to observe that checkpoint, so the exclusive Host takes its
+        place, which no command can then start in, and asks Task Control to
+        finalize the exact accepted version before it lets the place go.
 
         The version handed to the registry is the caller's confirmed one when it
         carries one, else the record hash read immediately before the request;
@@ -1043,60 +1052,94 @@ class LocalBackgroundDispatcher:
         (seen on the book journey: a cancel of a running eight-unit run was
         refused at the transaction and the run completed as if never asked).
         """
-        with self._lock:
-            for attempt in range(CANCEL_REAIM_LIMIT):
-                projection = self.status_port.safe_projection(task_id)
-                confirmed = (
-                    expected_task_hash
-                    if expected_task_hash is not None
-                    else projection.task_record_hash
+        for attempt in range(CANCEL_REAIM_LIMIT):
+            projection = self.status_port.safe_projection(task_id)
+            confirmed = (
+                expected_task_hash
+                if expected_task_hash is not None
+                else projection.task_record_hash
+            )
+            try:
+                self.status_port.request_cancel(
+                    task_id=task_id,
+                    expected_task_hash=confirmed,
+                    observed_at=self.clock(),
                 )
-                try:
-                    self.status_port.request_cancel(
-                        task_id=task_id,
-                        expected_task_hash=confirmed,
-                        observed_at=self.clock(),
-                    )
-                    break
-                except self.version_moved_error as error:
-                    stale = isinstance(error, self.version_stale_error)
-                    if expected_task_hash is not None:
-                        if stale:
-                            raise TaskVersionMovedError(
-                                "task_control.cancel_version_stale"
-                            ) from error
-                        return False
-                    if not stale or attempt + 1 >= CANCEL_REAIM_LIMIT:
-                        return False
-            finalized = task_id in self._owned_tasks and task_id not in self._running
-            if finalized:
-                self._finalize_idle_cancel(task_id)
+                break
+            except self.version_moved_error as error:
+                stale = isinstance(error, self.version_stale_error)
+                if expected_task_hash is not None:
+                    if stale:
+                        raise TaskVersionMovedError("task_control.cancel_version_stale") from error
+                    return False
+                if not stale or attempt + 1 >= CANCEL_REAIM_LIMIT:
+                    return False
+        with self._lock:
+            idle = task_id in self._owned_tasks and task_id not in self._running
+            if idle:
+                self._running[task_id] = None
+                self._cancelling.add(task_id)
+            elif task_id in self._running:
+                self._reached.add(task_id)
+        if idle:
+
+            def leave(redrivable: bool, error: Exception | None) -> None:
+                self._cancelling.discard(task_id)
                 self._waiting.pop(task_id, None)
-                self._lanes.pop(task_id, None)
-        if finalized:
+                if not self._start_behind(task_id, redrivable):
+                    self._lanes.pop(task_id, None)
+
+            if (failed := self._leave_place(task_id, leave)) is not None:
+                raise failed
             # A cancelled deferral frees the running place no command held.
             self.drive_waiting()
         return True
 
-    def _finalize_idle_cancel(self, task_id: UUID) -> None:
-        """Caller holds the enqueue lock and has proved the owned command stopped."""
-        projection = self.status_port.safe_projection(task_id)
-        if projection.lifecycle is TaskLifecycle.CANCEL_REQUESTED:
-            self.status_port.finalize_cancel_after_writer_stopped(
-                task_id=task_id,
-                expected_task_hash=projection.task_record_hash,
-                observed_at=self.clock(),
-            )
+    def _leave_place(
+        self, task_id: UUID, leave: Callable[[bool, Exception | None], None]
+    ) -> Exception | None:
+        """End a Task's place in `_running`, once no command of it runs: `leave` runs under the
+        lock as the place goes, told whether a command behind it may start and what finalizing
+        its cancel raised, which is also returned.
 
-    def _redrivable(self, task_id: UUID) -> bool:
-        """Whether a command that waited behind the Task's returned one may drive it: never a
-        stopped Task, whose recovery is the confirmed path's (`resume`, with its version);
-        an unreadable status starts nothing."""
-        try:
-            lifecycle = self.status_port.safe_projection(task_id).lifecycle
-        except Exception:
+        The registry is read, and a cancel no command will observe is finalized, before the lock
+        is taken. The place is held until then, so no command of the Task starts meanwhile; a
+        cancel or a submission that reached it since the read has it read again.
+        """
+        reached = True
+        while reached:
+            # Never a stopped Task, whose recovery is the confirmed path's (`resume`, with its
+            # version); an unreadable status starts nothing.
+            redrivable, error = False, None
+            try:
+                projection = self.status_port.safe_projection(task_id)
+                redrivable = projection.lifecycle is not TaskLifecycle.RECOVERY_REQUIRED
+                if projection.lifecycle is TaskLifecycle.CANCEL_REQUESTED:
+                    self.status_port.finalize_cancel_after_writer_stopped(
+                        task_id=task_id,
+                        expected_task_hash=projection.task_record_hash,
+                        observed_at=self.clock(),
+                    )
+            except Exception as raised:
+                error = raised
+            with self._lock:
+                reached = task_id in self._reached
+                self._reached.discard(task_id)
+                if not reached:
+                    self._running.pop(task_id, None)
+                    leave(redrivable, error)
+        return error
+
+    def _start_behind(self, task_id: UUID, redrivable: bool) -> bool:
+        """Under the lock, start the command submitted while the Task held its place, so the Task
+        is never read as stopped between the two; whether one started."""
+        behind = self._behind.pop(task_id, None)
+        if behind is None or (behind[2] is None and not redrivable):
             return False
-        return lifecycle is not TaskLifecycle.RECOVERY_REQUIRED
+        self._running[task_id] = behind[2]
+        self._lanes[task_id] = behind[1]
+        self._enqueue(behind[0], task_id, behind[2], behind[1])
+        return True
 
     def _waits_its_turn(self, task_id: UUID, seen: tuple[str, ...] | None) -> bool:
         """Whether the Task's command returned before its turn came.
@@ -1175,16 +1218,17 @@ class LocalBackgroundDispatcher:
     ) -> None:
         self._depth.worker = True
         try:
-            with self._lock:
-                if self.stop_requested():
-                    self._running.pop(task_id, None)
+            if self.stop_requested():
+
+                def stop(_: bool, error: Exception | None) -> None:
                     self._behind.pop(task_id, None)
                     self._lanes.pop(task_id, None)
-                    try:
-                        self._finalize_idle_cancel(task_id)
-                    except Exception as error:
+                    if error is not None:
                         self._failures[task_id] = f"{type(error).__name__}: {error}"[:400]
-                    return
+
+                self._leave_place(task_id, stop)
+                return
+            with self._lock:
                 self._executing.add(task_id)
                 self._progress += 1
             with (
@@ -1215,27 +1259,20 @@ class LocalBackgroundDispatcher:
                     waits = self._waits_its_turn(task_id, seen)
                     # Cleared whichever way it went: a caller waiting for a
                     # terminal answer must be released on failure too.
-                    with self._lock:
-                        self._running.pop(task_id, None)
+
+                    def leave(redrivable: bool, error: Exception | None) -> None:
                         self._executing.discard(task_id)
-                        behind = self._behind.pop(task_id, None)
-                        redrivable = self._redrivable(task_id)
                         if waits and (expected_task_hash is not None or redrivable):
                             # Not a failure: its turn had not come.
+                            self._behind.pop(task_id, None)
                             self._waiting[task_id] = (command, expected_task_hash)
                             self._failures.pop(task_id, None)
-                        elif behind is not None and (behind[2] is not None or redrivable):
-                            # The command submitted meanwhile starts now, under this lock, so
-                            # the Task is never read as stopped between the two.
-                            self._running[task_id] = behind[2]
-                            self._lanes[task_id] = behind[1]
-                            self._enqueue(behind[0], task_id, behind[2], behind[1])
-                        else:
+                        elif not self._start_behind(task_id, redrivable):
                             self._lanes.pop(task_id, None)
-                        try:
-                            self._finalize_idle_cancel(task_id)
-                        except Exception as error:
+                        if error is not None:
                             self._failures[task_id] = f"{type(error).__name__}: {error}"[:400]
+
+                    self._leave_place(task_id, leave)
             # The command's return ends the operation a status reads (`masked`): an event.
             EVENTS.publish(("task", str(task_id)))
             self._notify_returned(command.command_kind, task_id)
@@ -1244,7 +1281,8 @@ class LocalBackgroundDispatcher:
             try:
                 with self._lock:
                     self._last_needed = monotonic()
-                    callback = self.on_idle if not self._running and not self._closed else None
+                    running = self._running.keys() - self._cancelling
+                    callback = self.on_idle if not running and not self._closed else None
                     if self._idle_work.left() and not self._idle_again:
                         callback = None  # it failed: the timer brings it back after its pause
                     if callback is not None:

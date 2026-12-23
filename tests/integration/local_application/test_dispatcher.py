@@ -1,10 +1,11 @@
-"""One Task has one command driving it at a time: a second waits for the first to return."""
+"""One Task has one command driving it at a time: a second waits for the first to return. The
+dispatcher never waits for the registry while it holds its own lock."""
 
 from __future__ import annotations
 
 from functools import partial
 from pathlib import Path
-from threading import Event
+from threading import Event, RLock, Thread
 from types import SimpleNamespace as Record
 from uuid import uuid4
 
@@ -17,17 +18,7 @@ from alphalattice.interface.local_application import dispatcher as owner
 TEST_SOURCE = "src/alphalattice/interface/local_application/dispatcher.py"
 
 
-@pytest.mark.parametrize(
-    "case",
-    [
-        "a second run mid-attempt",
-        "a run after the stop",
-        "a run back without its place",
-        "a run its owner confirmed",
-    ],
-)
-@pytest.mark.proves("local_application.an_interrupted_task_recovers_once_its_one_command_returns")
-def test_a_stopped_task_resumes_only_through_its_confirmed_recovery(tmp_path: Path, case: str):
+def _resumes(tmp_path: Path, case: str):
     """requirement: a second run never drives a stopped Task; only a confirmed recovery (`resume`,
     or a run whose owner confirmed the resume) resumes it, once its old scratch scope has
     closed, from its verified stage."""
@@ -101,3 +92,96 @@ def test_a_stopped_task_resumes_only_through_its_confirmed_recovery(tmp_path: Pa
         verified == ["execute", "verify after execute"] and dispatcher.failure(task.task_id) is None
     )
     assert task.lifecycle is TaskLifecycle.SUCCEEDED
+
+
+class _Registry:
+    """One Task's registry, whose calls wait for the log; a wait past any use is `starved`."""
+
+    def __init__(self, lifecycle=TaskLifecycle.RUNNING):
+        self.log, self.asked, self.starved, self.tasks = RLock(), Event(), [], tuple
+        self.lifecycle, self.finalized, self.meanwhile = lifecycle, 0, lambda: None
+
+    def _call(self, lifecycle=None):
+        self.asked.set()
+        if not self.log.acquire(timeout=5):
+            self.starved.append(lifecycle)
+            raise TimeoutError
+        self.lifecycle = lifecycle or self.lifecycle
+        self.log.release()
+        return Record(lifecycle=self.lifecycle, task_record_hash="h")
+
+    def safe_projection(self, _):
+        read, meanwhile, self.meanwhile = self._call(), self.meanwhile, lambda: None
+        meanwhile()  # what reaches the Task after this read
+        return read
+
+    def request_cancel(self, **_):
+        self._call(TaskLifecycle.CANCEL_REQUESTED)
+
+    def finalize_cancel_after_writer_stopped(self, **_):
+        self._call(TaskLifecycle.CANCELLED)
+        self.finalized += 1
+
+
+def _run(task_id, runs, held=None):
+    admitted = owner.CommandAdmission(task_id, "QUEUED")
+    execute = lambda _: (runs.append(task_id), held is None or held.wait(10))
+    return Record(command_kind="experiment", admit=lambda: admitted, execute=execute)
+
+
+def _told(_: Path, case: str):
+    """`workspace show` holds the log and asks what runs as the dispatcher ends a Task's place."""
+    registry, held, task_id = _Registry(), Event(), uuid4()
+    dispatcher = owner.LocalBackgroundDispatcher(registry)
+    dispatcher.submit(_run(task_id, [], held))
+    end = Thread(target=held.set, daemon=True)
+    if case == "a waiting Task is cancelled":
+        held.set()
+        dispatcher.drain_for_tests()
+        end = Thread(target=dispatcher.request_cancel, args=(task_id,), daemon=True)
+    with registry.log:
+        registry.asked.clear()
+        end.start()
+        assert registry.asked.wait(10)
+        dispatcher.command_running(task_id)
+    end.join(10)
+    dispatcher.drain_for_tests()
+    assert dispatcher.close(timeout=10) and registry.starved == []
+    assert registry.finalized == (case == "a waiting Task is cancelled")
+
+
+def _acted_on(_: Path, case: str):
+    """A cancel or a run arrives after the end read the registry and before the place goes."""
+    cancelled, runs, task_id = case == "a cancel as it ends", [], uuid4()
+    registry = _Registry(TaskLifecycle.RUNNING if cancelled else TaskLifecycle.RECOVERY_REQUIRED)
+    dispatcher = owner.LocalBackgroundDispatcher(registry)
+
+    def reopened():
+        registry.lifecycle = TaskLifecycle.QUEUED
+        dispatcher.submit(_run(task_id, runs))
+
+    registry.meanwhile = partial(dispatcher.request_cancel, task_id) if cancelled else reopened
+    dispatcher.submit(_run(task_id, runs))
+    dispatcher.drain_for_tests()
+    assert dispatcher.close(timeout=10) and not dispatcher.command_running(task_id)
+    assert (registry.finalized, len(runs)) == ((1, 1) if cancelled else (0, 2))
+
+
+@pytest.mark.proves("local_application.an_interrupted_task_recovers_once_its_one_command_returns")
+@pytest.mark.proves("local_application.the_scheduler_never_waits_for_the_log")
+@pytest.mark.parametrize(
+    ("scenario", "case"),
+    [
+        pytest.param(_resumes, "a second run mid-attempt", id="second-run"),
+        pytest.param(_resumes, "a run after the stop", id="after-the-stop"),
+        pytest.param(_resumes, "a run back without its place", id="no-place"),
+        pytest.param(_resumes, "a run its owner confirmed", id="confirmed"),
+        pytest.param(_told, "a command returns", id="read-at-a-return"),
+        pytest.param(_told, "a waiting Task is cancelled", id="read-at-a-cancel"),
+        pytest.param(_acted_on, "a cancel as it ends", id="cancel-at-the-end"),
+        pytest.param(_acted_on, "a run as it ends", id="run-at-the-end"),
+    ],
+)
+def test_the_dispatcher_ends_one_command_before_the_next(tmp_path: Path, scenario, case: str):
+    """A Task's place ends once, with what reached it acted on, whoever else holds the log."""
+    scenario(tmp_path, case)
