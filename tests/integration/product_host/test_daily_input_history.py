@@ -147,13 +147,28 @@ def _activate(workspace):
     FeatureStateRepository(workspace, installed_catalog=catalog).ensure_current_storage()
 
 
+def _write_again(workspace, head):
+    """One listing's rows of the last kept session and of a closed year under a newer receipt,
+    and their years' seals removed, as the Feature store's writers do it."""
+    from alphalattice.foundation.feature_engine.storage.repositories import FeatureStateRepository
+
+    closed = max(day for day in head.formation_sessions if day.year < FIRST.year)
+    with MarketDataRepository(workspace).database.connect(read_only=False) as connection:
+        connection.execute(
+            "UPDATE feature_daily_current SET action_set_hash = ? "
+            "WHERE listing_id = ? AND session_date IN (?, ?)",
+            [fixture_digest("a later action set"), head.ordered_listing_ids[1], FIRST, closed],
+        )
+        FeatureStateRepository(workspace)._clear_feature_year_seals(connection, [FIRST, closed])
+
+
 @pytest.mark.proves("product_host.score_inputs_read_the_workspace_catalog")
-@pytest.mark.parametrize("catalog", ["shipped", "activated"])
+@pytest.mark.parametrize("catalog", ["shipped", "activated", "written_again"])
 def test_a_fresh_owner_appends_the_same_history_and_publishes_the_same_observations(
     daily_workspace, catalog
 ):
     """requirement: a fresh owner appends the same history and publishes the same observations,
-    under the shipped catalog or one holding a Feature the person activated."""
+    under the shipped catalog, one a person activated a Feature in, or rows written again."""
     features = WIDE[:1] if catalog == "activated" else ()  # a kept Feature reads its catalog
     if catalog == "activated":
         _activate(daily_workspace)
@@ -163,6 +178,8 @@ def test_a_fresh_owner_appends_the_same_history_and_publishes_the_same_observati
     fresh = AlphaCurrentArtifactStore(daily_workspace / "artifacts")
     history = fresh.load_workspace_observation_history(HISTORY_SCOPE)
     assert history is not None
+    if catalog == "written_again":
+        _write_again(daily_workspace, previous)
     try:
         appended = _capture(daily_workspace, LAST, features, history)
     except ValueError as refused:  # the catalog the workspace binds, read as another one
@@ -171,7 +188,7 @@ def test_a_fresh_owner_appends_the_same_history_and_publishes_the_same_observati
     full = _capture(daily_workspace, LAST, features, prepared_backings=prepared_backings)
     assert appended.reused_history_hash == previous.head_hash
     _same_preparation(full, appended)
-    if catalog == "activated":
+    if catalog != "shipped":
         return
     same = _capture(daily_workspace, LAST, features, prepared_backings=prepared_backings)
     assert same.raw_simple is full.raw_simple

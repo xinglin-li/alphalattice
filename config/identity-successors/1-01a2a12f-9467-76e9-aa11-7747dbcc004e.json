@@ -1,0 +1,41 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "product_host.conditional_decision_advancement",
+   "predecessor": "blake3:5d52f7d866740361eaa0fd1657692b8a9d18f07d09fe48391eed52da8c2555fa",
+   "successor": "blake3:c9e54abd24e76898b7b9f3d1ea2d34e7a6e0dbbde148f1c51ee4220fd4c41d67",
+   "change": "A daily update keeps its score inputs when only their record moved",
+   "reason": "No value moves. A stored row written again with the same values, under a newer record of its source, made the next daily update compute ten years of score inputs again. The update now keeps them, since every value they were made from still agrees."
+  },
+  {
+   "role": "product_host.portfolio_updates",
+   "predecessor": "blake3:87e203651a751e06fab617adb5834e12a99909589d418783ba1abdced36cce57",
+   "successor": "blake3:8dc7fa30cd0c625826432879e90056adcbc4d446875259df979a314f0069df38",
+   "change": "A daily update keeps its score inputs when only their record moved",
+   "reason": "No value moves. A stored row written again with the same values, under a newer record of its source, made the next daily update compute ten years of score inputs again. The update now keeps them, since every value they were made from still agrees."
+  },
+  {
+   "role": "product_host.research_component_training_input",
+   "predecessor": "blake3:443b053382833bb37b8c5079095bcca2f04366d786595ef1b727dbb2676a695b",
+   "successor": "blake3:f6cf871e86ec5e67be8b039f798845ad91ac6430a04a34ebe626300f5e9020b2",
+   "change": "A daily update keeps its score inputs when only their record moved",
+   "reason": "No value moves. A stored row written again with the same values, under a newer record of its source, made the next daily update compute ten years of score inputs again. The update now keeps them, since every value they were made from still agrees."
+  },
+  {
+   "role": "product_host.strategy_calibration",
+   "predecessor": "blake3:231da0b041de37a8ce3a4cbf01eccf12d8ce10fad722d085ffb69ca881128141",
+   "successor": "blake3:d351643b99c572d60f48a5540546589c79de6179d0a810a4ef9ec5f0cd7fd1d4",
+   "change": "A daily update keeps its score inputs when only their record moved",
+   "reason": "No value moves. A stored row written again with the same values, under a newer record of its source, made the next daily update compute ten years of score inputs again. The update now keeps them, since every value they were made from still agrees."
+  },
+  {
+   "role": "product_host.strategy_scoring",
+   "predecessor": "blake3:fb0ed242c111aaf503ca694a8c15303f8ba4004218725538db5d65980abbc434",
+   "successor": "blake3:13959dd026914f4aa096cf56e14b3c4ae7142515eeb163576c4ec62f93d240d5",
+   "change": "A daily update keeps its score inputs when only their record moved",
+   "reason": "No value moves. A stored row written again with the same values, under a newer record of its source, made the next daily update compute ten years of score inputs again. The update now keeps them, since every value they were made from still agrees."
+  }
+ ]
+}

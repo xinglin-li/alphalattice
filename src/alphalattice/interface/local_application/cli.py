@@ -2633,13 +2633,18 @@ def _flags(noun: str, name: str) -> tuple[str, ...]:
 
 
 def floor_numbers(arguments: Sequence[str]) -> list[str]:
-    """`--seen M7`, a floor message as the floor names it, read as its number (`--seen 7`)."""
+    """`--seen M7`, a floor message as the floor names it, read as its number (`--seen 7`), and
+    an empty one, from a member that has seen none yet, as 0."""
+
+    def number(name: str) -> str:
+        return name[1:] if _FLOOR_NAME.fullmatch(name) else name or "0"
+
     out = list(arguments)
     for at, word in enumerate(out):
-        if word == "--seen" and at + 1 < len(out) and _FLOOR_NAME.fullmatch(out[at + 1]):
-            out[at + 1] = out[at + 1][1:]
-        elif word.startswith("--seen=") and _FLOOR_NAME.fullmatch(word[7:]):
-            out[at] = "--seen=" + word[8:]
+        if word == "--seen" and at + 1 < len(out):
+            out[at + 1] = number(out[at + 1])
+        elif word.startswith("--seen="):
+            out[at] = "--seen=" + number(word[7:])
     return out
 
 

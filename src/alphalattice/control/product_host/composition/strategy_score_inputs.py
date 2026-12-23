@@ -741,11 +741,12 @@ def _restated(
     proof: _PrefixProof,
     listings: tuple[str, ...],
     feature: Mapping[str, str],
-) -> tuple[int, ...]:
+) -> tuple[int, ...] | None:
     """The listings whose own proof moved while the shared axes held: only they rebuild (a
-    corrected action, a restated history)."""
+    corrected action, a restated history). None of them moved when only lineage did, a row
+    written again with its values; None where the axes moved, or the head holds no such proof."""
     if head.axes_proof != proof.axes or len(head.listing_digests) != len(listings):
-        return ()
+        return None
     digests, current = head.listing_digests, proof.listings(feature)
     return tuple(c for c, name in enumerate(listings) if digests[c] != current[name])
 
@@ -1084,12 +1085,12 @@ def _kept_history_reuse(
 
     The immutable child proves its own bytes. Reuse also needs the source owner to prove the
     *current* old values, not a revision or last date: whole when the prefix proof holds,
-    listing by listing when only listings moved beside the same axes.
+    listing by listing when it moved beside the same axes, whether or not a listing did.
     """
     kept_stored, selected_stored, kept_extensions, selected_extensions = selections
     sessions, listings = world.sessions, world.listings
     restored: Mapping[str, FloatArray] | None = None
-    restated: tuple[int, ...] = ()
+    restated: tuple[int, ...] | None = None
     candidate_sessions = _kept_candidate(history, listings, sessions, points)
     same_columns = kept_stored == selected_stored and kept_extensions == selected_extensions
     ends = (
@@ -1161,9 +1162,9 @@ def _kept_history_reuse(
     if history is not None and kept_prefix is not None:
         head, columns = history
         restated = (
-            _restated(head, kept_prefix, listings, listing_proofs[0]) if listing_ends[1:] else ()
+            _restated(head, kept_prefix, listings, listing_proofs[0]) if listing_ends[1:] else None
         )
-        if whole or restated:
+        if whole or restated is not None:
             restored = rebased(_kept_columns(columns, kept), listings, head.rebases)
     with span("verify", "history_prefix_proof"):
         proved = _workspace_history_prefix_proof(
@@ -1183,7 +1184,7 @@ def _kept_history_reuse(
     closed_of = dict(zip(sorted(listings), closed, strict=True))
     return _Reuse(
         restored,
-        restated,
+        restated or (),
         proved,
         tuple(current[name] for name in listings),
         tuple(closed_of[name] for name in listings),

@@ -1940,6 +1940,8 @@ def test_each_wait_takes_the_reread_its_compact_answer_offers() -> None:
     for given in ("M3", "m3", "3"):
         assert parse(cli.floor_numbers([*committee, "--seen", given])).committee_seen == 3
     assert parse(cli.floor_numbers([*committee, "--seen=M3"])).committee_seen == 3
+    for given in (["--seen", ""], ["--seen="]):  # a member that has seen no message yet
+        assert parse(cli.floor_numbers([*committee, *given])).committee_seen == 0
     # The forms agents try read as the command they mean: the PM's verdict is a submit, and a
     # research update's Task is the update the committee verbs name.
     assert parse(["committee", "verdict", "--update", "u"]).operations == ("COMMITTEE_SUBMIT",)
