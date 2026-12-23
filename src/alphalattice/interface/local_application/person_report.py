@@ -662,20 +662,6 @@ class _Page:
             key=lambda row: (-abs(row.change), row.ticker),
         )
 
-    def _brief(self) -> str:
-        """What the tables say first, in a line each: the largest holding and the largest change."""
-        lines = [("largest", row) for row in self.held[:1]]
-        lines += [("changes", row) for row in self._moved()[:1]]
-        return (
-            '<ul class="brief">'
-            + "".join(
-                f"<li>{self.word(key)} <span>{self.name(row.ticker)} {self._share(row.ticker)}"
-                "</span></li>"
-                for key, row in lines
-            )
-            + "</ul>"
-        )
-
     def _covered(self) -> list[tuple[str, float]]:
         """The book's weight by what the review could do with it, in percent."""
         if self.review is None:
@@ -865,7 +851,6 @@ class _Page:
             f"<title>{self.word('title', date=self._date())}</title>"
             f"<style>{_STYLE}</style></head><body><main>"
             + self._head()
-            + self._brief()
             + self._answers()
             + self._book()
             + self._coverage()
@@ -1004,25 +989,9 @@ header .review-notice+.review-notice{margin-top:-3px}
 .tag.late{font-style:normal;font-weight:520;color:var(--amber);white-space:nowrap}
 .filing+.tag.late{display:inline-block;vertical-align:baseline;font-size:13px;margin-inline:6px 0}
 time{margin-left:auto;letter-spacing:.012em}
-.two,.cards,.brief{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));
- column-gap:var(--gap);align-items:start}
-.brief{grid-row:3;margin:38px 0 34px;color:var(--muted);font-size:14px}
-.brief li{display:flex;align-items:baseline;flex-wrap:wrap;gap:0 13px;min-width:0}
-.brief li>span{display:contents}
-.brief .co{font-size:18px;font-weight:560;letter-spacing:-.02em;color:var(--ink)}
-.brief small{font-size:13px;margin-left:-6px}
-.brief .share{flex-basis:100%;margin:8px 0 0;letter-spacing:-.04em;word-spacing:.13em;font:350
- 29px/1.25 "Segoe UI Variable Display","Segoe UI",system-ui,sans-serif;color:var(--muted);
- font-variant-numeric:tabular-nums}
-.brief .share b{font-weight:400;font-size:44px;letter-spacing:-.034em;color:var(--ink)}
-/* In a long-name pair, keep both figures on the same baseline. */
-@media screen and (min-width:801px),screen and (max-width:560px){
- .brief{align-items:stretch}
- .brief li{display:grid;justify-content:start;grid-template-columns:max-content minmax(0,
-  max-content) max-content minmax(0,1fr);grid-template-rows:1fr auto}
- .brief .share{grid-column:1/-1;grid-row:2}
-}
-.answers{grid-row:4;border-top:1px solid var(--line);padding-top:28px}
+.two,.cards{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:var(--gap);
+ align-items:start}
+.answers{grid-row:3;margin-top:24px;border-top:1px solid var(--line);padding-top:24px}
 h2,caption,.cover>b{font-size:18px;letter-spacing:-.018em;line-height:1.45}
 .answers h2{margin-bottom:12px;font-weight:550;display:flex;align-items:center;gap:10px}
 .key.pin,.answers h2::before{content:"";display:inline-block;flex:none;width:10px;height:10px;
@@ -1089,8 +1058,7 @@ main .answers section:where(.disputes) details:not([open]) .why{display:none}
  var(--soft)}
 /* A single checkbox and the count labels already belong to each list. */
 @media screen{
- main:not(:has(.cover)) .book{grid-column:1/-1;margin-bottom:24px}
- main:not(:has(.answers)) .book{margin-top:0}
+ main:not(:has(.cover)) .book{grid-column:1/-1;margin-bottom:16px}
  .answers>section{position:relative;min-width:0}
  .answers>section:only-child{grid-column:1/-1}
  .answers>section:only-child li{max-width:78ch}
@@ -1109,10 +1077,12 @@ main .answers section:where(.disputes) details:not([open]) .why{display:none}
  .answers input.over:not(:checked)~ul>li.over{display:none}
  .answers input.over:not(:checked)~label.over{display:inline-flex}
 }
-@media screen and (min-width:741px){
+@media screen{
  /* One empty side is a quiet note beside the populated list's heading. */
  .answers:has(.none):has(details)>section{grid-column:1/-1;grid-row:1}
- .answers:has(.none):has(details)>section:has(.none){justify-self:end;z-index:1}
+ .answers:has(.none):has(details)>section:has(.none){justify-self:end;z-index:1;gap:10px}
+ .answers:has(.none):has(details)>section:has(.none) h2{font-size:14px;font-weight:400;
+  line-height:1.85;letter-spacing:0;color:var(--muted)}
  .answers:has(.none)>section:has(details)>h2{padding-right:46%}
  .answers:has(.none) .why{max-width:82ch}
 }
@@ -1134,7 +1104,7 @@ main .answers section:where(.disputes) details:not([open]) .why{display:none}
 }
 .book{grid-row:5;grid-column:1;align-self:center}
 .cover{grid-row:5;grid-column:2;align-self:center;display:flex;align-items:baseline;gap:15px}
-.book,.cover{margin-top:28px;margin-bottom:24px}
+.book,.cover{margin-top:20px;margin-bottom:16px}
 .book p,.cover p{display:flex;gap:5px 18px;flex-wrap:wrap;align-items:baseline;color:var(--muted);
  font-size:13px}
 .book b,.cover p b{color:var(--ink);font-size:15px;font-weight:520}
@@ -1200,7 +1170,7 @@ article blockquote+blockquote{margin-top:12px}
  .all th:not(:first-child),.all td{min-width:154px}
  .all td{padding-block:10px}
  .all .same{font-size:13px}
- .two:not(.answers){border-top:1px solid var(--line);padding-top:24px}
+ .two:not(.answers){border-top:1px solid var(--line);padding-top:20px}
  .two:not(.answers) td{font-size:15px}
  .two:not(.answers) th{overflow-wrap:anywhere}
  .two:not(.answers) tbody .co{font-size:15px}
@@ -1229,9 +1199,6 @@ article blockquote+blockquote{margin-top:12px}
  main .answers section:where(.disputes) summary::after{top:14px}
  main .answers section:where(.disputes) .who b{font-size:15px}
  html:lang(en) main .answers section:where(.disputes) li{padding-bottom:2px}
- .brief li{gap:0 9px}
- .brief small{margin-left:-3px}
- .brief .co{font-size:17px}
  .two:not(.answers) thead th:not(:first-child){min-width:86px;white-space:normal;line-height:1.35;
   vertical-align:bottom}
  .two:not(.answers) th:not(:first-child),.two:not(.answers) td{padding-left:12px}
@@ -1242,18 +1209,12 @@ article blockquote+blockquote{margin-top:12px}
  main{padding-block:28px}
  header{gap:6px 12px}
  header .tag+.tag{padding-left:11px}
- .brief{margin:27px 0}
- .brief .share{font-size:25px}
- .brief .share b{font-size:37px}
- .brief .co{font-size:16px}
- .brief li{font-size:13px}
  .book,.cover{grid-column:1/-1;justify-self:start;margin:0}.cover{grid-row:6}
- .book{margin-top:25px}
- .cover{margin:7px 0 23px}
+ .book{margin-top:20px}
+ .cover{margin:7px 0 16px}
  .two:not(.answers){grid-template-columns:1fr;row-gap:36px}
  .two:not(.answers) th:not(:first-child),.two:not(.answers) td,.all th:not(:first-child),.all td{
   min-width:135px}
- .answers{padding-top:22px}
  .answers h2{margin-bottom:9px}
  .answers .who b{font-size:15px}
  .answers summary{column-gap:4px;padding-right:17px}
@@ -1266,10 +1227,6 @@ article blockquote+blockquote{margin-top:12px}
  body{padding:9px}
  :root{--pad:23px;--gap:22px}
  .tag,time{font-size:13px}
- .brief li{row-gap:3px}
- html:lang(en) .brief li>span{display:block;flex-basis:100%}
- html:lang(en) .brief small{margin-left:3px}
- html:lang(en) .brief .share{display:block}
  main .answers section:where(.disputes) summary{padding-block:8px}
  main .answers section:where(.disputes) summary::after{top:16px}
  .answers section.watch .why{font-size:14px}
@@ -1281,24 +1238,17 @@ article blockquote+blockquote{margin-top:12px}
  main{padding-block:24px;border-radius:16px;grid-template-columns:minmax(0,1fr)}
  header h1{flex-basis:100%;margin-bottom:4px;gap:10px}
  header:not(:has(.tag)) h1{flex-basis:auto;margin-bottom:0}
- .answers{grid-template-columns:1fr;row-gap:23px}
- .answers section+section{border-top:1px solid var(--line);padding-top:21px}
+ .answers{grid-template-columns:1fr;row-gap:16px}
+ .answers:not(:has(.none)) section+section{border-top:1px solid var(--line);padding-top:16px}
  main .answers section:where(.disputes) .ruled{flex-basis:auto;order:0}
  main .answers section:where(.disputes) summary{align-items:baseline;gap:2px 10px;min-height:43px}
  .answers .why,.answers section.watch .why{font-size:15px}
  .answers summary{column-gap:10px}
  .answers section.watch li+li{margin-top:5px}
  .answers section.watch li{padding-bottom:6px}
- .brief li>span{display:block;flex-basis:100%}
- .brief .share{display:block}
- .brief small{margin-left:3px}
- .brief .share b{font-size:32px}
- .brief .share{font-size:22px}
- .brief li{font-size:14px}
  .all th:not(:first-child),.all td,.two:not(.answers) th:not(:first-child),.two:not(.answers) td{
   min-width:105px;padding-left:10px}
  thead th{white-space:normal!important;line-height:1.4;vertical-align:bottom;text-wrap:balance}
- .book{margin-top:22px}
  .cover{flex-wrap:wrap;gap:4px 10px}
  .cover p{font-size:13px}
  article{grid-template-columns:minmax(0,1fr);gap:12px;padding-block:21px}
@@ -1321,14 +1271,8 @@ article blockquote+blockquote{margin-top:12px}
  header:not(:has(.tag)) time,header:has(.tag.late+.tag.late) time,
  html:lang(en) header:has(.tag.late) time{flex-basis:100%;margin-left:0}
  .filing+.tag.late{margin-inline-start:3px;font-size:12px}
- .brief{grid-template-columns:1fr;row-gap:17px;margin:20px 0 21px}
- .brief li>span,html:lang(en) .brief li>span{display:contents}
- .brief li{gap:2px 8px;font-size:13px}
- .brief .co{font-size:16px}
- .brief li small,html:lang(en) .brief li small{font-size:11px;margin-left:-3px}
- .brief .share{font-size:20px;line-height:1.22;margin-top:0}
- .brief .share b{font-size:30px}
- .answers{padding-top:18px;row-gap:18px}
+ .answers{margin-top:18px;padding-top:16px}
+ .book{margin-top:16px}
  .answers h2{margin-bottom:6px;font-size:17px}
  main .answers section:where(.disputes) .ruled{order:1;flex-basis:100%}
  main .answers section:where(.disputes) summary{gap:0 5px}
@@ -1356,9 +1300,6 @@ article blockquote+blockquote{margin-top:12px}
  .rest p{overflow-wrap:anywhere}
 }
 @media screen and (max-width:440px){
- html:lang(en) .brief li{font-size:12px}
- html:lang(en) .brief .co{font-size:15px}
- html:lang(en) .brief li small{font-size:11px}
  html:lang(en) .two:not(.answers) th:not(:first-child),html:lang(en) .all th:not(:first-child){
   min-width:69px;max-width:72px}
  html:lang(en) .all td:not(:last-child),html:lang(en) .two:not(.answers) td:not(:last-child){
@@ -1374,9 +1315,8 @@ article blockquote+blockquote{margin-top:12px}
   box-shadow:none;border-radius:0;padding:0}
  main>*{display:block}
  header{order:-4;display:flex;break-after:avoid;gap:4pt 9pt}
- .brief{order:-2;display:grid;margin:12pt 0 14pt;break-inside:avoid}
  .answers{display:contents}
- .answers>section.watch{order:-1;border-top:1px solid var(--line);padding-top:8pt}
+ .answers>section.watch{order:-1;margin-top:12pt;border-top:1px solid var(--line);padding-top:8pt}
  .answers>section+section{order:1;break-before:page}
  .answers>section+section:has(.none){break-before:auto}
  main .answers section:where(.disputes) h2{margin-top:0}
@@ -1393,9 +1333,6 @@ article blockquote+blockquote{margin-top:12px}
  h1{font-size:20pt}
  h2,.all caption,.companies h2{font-size:14pt}
  h2,h3,caption,thead,summary{break-after:avoid}
- .brief li{gap:0 6pt;font-size:10pt}
- .brief .co{font-size:11pt}.brief .share{font-size:15pt;margin-top:3pt}.brief .share b{
-  font-size:20pt}
  .answers summary,main .answers section:where(.disputes) summary{min-height:0;padding:2pt 0}
  .answers h2{margin:9pt 0 4pt}
  .answers .who b,.answers .share,h3,.who b{font-size:11pt}

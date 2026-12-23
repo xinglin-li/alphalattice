@@ -157,13 +157,13 @@ def _without(part):
 
 @pytest.mark.proves("local_application.a_dated_report_answers_on_its_first_screen")
 def test_the_first_screen_answers_in_the_persons_order():
-    """The verdict, the largest holding and change, those to watch, the disputes, how many it holds
-    and what was checked, then the tables: written as shown, which a screen reader follows."""
+    """The verdict, those to watch, the disputes, how many it holds and what was checked, then the
+    tables: written as shown, which a screen reader follows."""
     page = person_page(_snapshot(), RECORD, READING)
     assert _columns(page) == ["watch", "disputes"]
     text = _text(page)
-    parts = ["Passed, 2 disputed", "Largest weight", "Largest change", "To watch", "Disputed\n"]
-    parts += ["3 holdings", "Checked", "Largest weight", "Largest change", "All holdings"]
+    parts = ["Passed, 2 disputed", "To watch", "Disputed\n", "3 holdings", "Checked"]
+    parts += ["Largest weight", "Largest change", "All holdings"]
     at = 0
     for part in (*parts, "What the filings say"):
         at = text.index(part, at) + len(part)
@@ -416,8 +416,7 @@ def test_a_review_made_after_its_day_opened_says_so_and_marks_each_later_filing(
             assert page == person_page(untimed, RECORD, replace(READING, language=language))
             continue
         assert f'<p class="review-notice">{line[at]}</p></header>' in front
-        watched = front.partition('<div class="two answers">')[2].partition('<ul class="brief">')[0]
-        risk = re.search(r"</details>(.*?)</li>", watched)
+        risk = re.search(r"</details>(.*?)</li>", front.partition('<div class="two answers">')[2])
         if marked is None:
             assert 'class="tag late"' not in front
             continue
@@ -503,17 +502,23 @@ def test_a_holding_with_no_price_says_since_when_beside_its_name(language, words
 
 
 @pytest.mark.proves("local_application.a_dated_report_answers_on_its_first_screen")
-def test_the_largest_holding_and_change_stand_first_and_the_coverage_in_one_line():
-    """The brief says the largest holding and the largest change, and leaves out what a date does
-    not have; the coverage is said once. A narrow window folds rows and print shows every one."""
+def test_what_to_watch_stands_first_and_the_largest_and_the_coverage_are_said_once():
+    """What to watch and the disputes stand directly under the verdict. The largest holding and
+    the largest change are their tables' first rows, and a change no date has is left out; the
+    coverage is one line. A narrow window folds rows and print shows every one."""
+
+    def tables(page):
+        after = page.partition('<section class="book">')[2].partition('<section class="all">')[0]
+        return [
+            [" ".join(re.sub(r"<[^>]+>", " ", part).split()) for part in found]
+            for found in re.findall(r"<caption>(.*?)</caption>.*?<tbody>(<tr.*?</tr>)", after)
+        ]
+
     page = person_page(_snapshot(), RECORD, READING)
-    brief = re.search(r'<ul class="brief">(.*?)</ul>', page, re.S)[1]
-    said = [
-        " ".join(re.sub(r"<[^>]+>", " ", line).split()) for line in brief.split("</li>") if line
-    ]
-    assert said == [
-        "Largest weight Marathon Petroleum MPC 2.45% → 2.44%",
-        "Largest change WDC 0.56% → exit",
+    assert page.partition("</header>")[2].startswith('<div class="two answers">')
+    assert tables(page) == [
+        ["Largest weight", "Marathon Petroleum MPC 2.45% 2.44%"],
+        ["Largest change", "WDC 0.56% exit"],
     ]
     assert re.findall(r"Checked 60%|No new filing 40%", " ".join(_text(page).split())) == [
         "Checked 60%",
@@ -524,7 +529,7 @@ def test_the_largest_holding_and_change_stand_first_and_the_coverage_in_one_line
     unmoved = _without("committee and review")
     unmoved["sections"]["positions"]["value"] = bare | still
     alone = person_page(unmoved, RECORD, READING)
-    assert alone.partition('<ul class="brief">')[2].partition("</ul>")[0].count("<li>") == 1
+    assert [name for name, _row in tables(alone)] == ["Largest weight"]
     # Rows are hidden under a screen's own rules alone, the three-row fold under a narrow one's.
     media, kept = "", {}
     for line in page.partition("<style>")[2].partition("</style>")[0].split("\n"):
