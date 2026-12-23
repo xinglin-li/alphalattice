@@ -1316,9 +1316,9 @@ def test_both_guides_start_with_the_editable_leg_and_name_the_installed_leg(
         assert "under the first use's delegation" in words and "not an offline install" in words
     words = " ".join((ROOT / "AGENTS.md").read_text(encoding="utf-8").split())
     assert all(fact in words for fact in ("`--offline` only if", "first reply", "session start"))
-    # A tool still starting costs the person one message, never their first request, and the rule
-    # to look for tools once covers only a tool already found.
-    retry = ("may still be starting", "send any message", "Then look again", "is still absent")
+    # A session without the server gives the person the cause and the whole remedy in one line,
+    # the same each time, and the rule to look for tools once covers only a tool already found.
+    retry = ("only with a session in a trusted folder", "open a new session in it", "the network")
     assert all(fact in owner for fact in retry for owner in (words, " ".join(guide.split())))
     assert "Do not rediscover" in words and "once `serve_workspace` is listed" in guide
     assert "absolute prefix" in guide and "no shell update" in guide

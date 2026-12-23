@@ -140,10 +140,10 @@ the session, before any install, only from verified copies of those files, and i
 start downloads their locked set. A changed or missing file refuses the start.
 First use from a release folder checks the release's own launcher. If the check fails,
 the reply names the launcher and the reason. The project's Codex settings make the first
-turn wait for the server. If Codex still lists no `serve_workspace`, the server may be
-starting: ask the person to send any message, then look again. If it is still absent,
-Codex has not loaded the server, which it does only in a trusted project: tell the
-person so, and stop.
+turn wait for the server. If Codex still lists no `serve_workspace`, it has not started
+the server, which it does only with a session in a trusted folder: trust the folder, open
+a new session in it and send the request there. If you have done both, the server could
+not start: check the network, then open another session.
 
 To run Portfolio research through ordinary MCP tools:
 

@@ -166,9 +166,9 @@ On Claude Code desktop, use `run_in_terminal`; after a refused detach, follow
 `terminal_routes`. Only without a Terminal panel route, offer the command for the person's terminal.
 In other Windows Codex folders, use a serve refusal's
 `mcp_tool` arguments with `serve_workspace` and retry.
-If `serve_workspace` is absent, its server may still be starting: say so and end your turn
-with one line asking the person to send any message. Then look again and do their first
-request; if it is still absent, say so and stop.
+If `serve_workspace` is absent, end your turn with one line: Codex starts the server only with a
+session in a trusted folder; trust this folder, open a new session in it and send the request
+there; having done both, check the network.
 
 Use a new workspace for new research. Read or restore a store this release refuses in its
 original release.
