@@ -579,25 +579,18 @@ def test_unheld_ineligible_coverage_needs_no_price_but_held_exposure_still_does(
         )
     )
 
-    def without(snapshot, missing):
-        return LocalQAMarketSnapshot.create(
-            source_hash=snapshot.source_hash,
-            through=snapshot.through,
-            ordered_listing_ids=snapshot.ordered_listing_ids,
-            schedule=snapshot.schedule,
-            actions=snapshot.actions,
-            bars=tuple(v for v in snapshot.bars if v.listing_id != missing),
-        )
-
+    never = n.first - 2  # the snapshots begin the session after it
     full_close = snapshot_for(n, n.first)
     kwargs = dict(checkpoint=n.checkpoint, book=book, prepared=prepared)
     full = make_proposal(**kwargs, observed=full_close)
-    absent = make_proposal(**kwargs, observed=without(full_close, listing))
+    absent = make_proposal(**kwargs, observed=_stopped_after(n, n.first, listing, never))
     assert absent.estimated_weights == full.estimated_weights
     full_entry = snapshot_for(n, n.first + 1)
     expected = settle_entry(checkpoint=n.checkpoint, proposal=full, observed=full_entry)
     actual = settle_entry(
-        checkpoint=n.checkpoint, proposal=absent, observed=without(full_entry, listing)
+        checkpoint=n.checkpoint,
+        proposal=absent,
+        observed=_stopped_after(n, n.first + 1, listing, never),
     )
     assert actual.entry.weights == expected.entry.weights
     assert actual.turnover == expected.turnover
@@ -605,7 +598,78 @@ def test_unheld_ineligible_coverage_needs_no_price_but_held_exposure_still_does(
     assert actual.entry.weights[index] == 0
     held = n.checkpoint.ordered_listing_ids[next(i for i, v in enumerate(book.weights) if v > 0)]
     with pytest.raises(ValueError, match="close_mark_unavailable"):
-        make_proposal(**kwargs, observed=without(full_close, held))
+        make_proposal(**kwargs, observed=_stopped_after(n, n.first, held, never))
+    # A name the formation chose stops before the entry: nothing of it is bought.
+    unheld = [
+        i for i, row in enumerate(zip(book.weights, *book.sleeves, strict=True)) if not any(row)
+    ]
+    chosen = max(unheld, key=lambda i: full.estimated_weights[i])
+    stopped = n.checkpoint.ordered_listing_ids[chosen]
+    missed = settle_entry(
+        checkpoint=n.checkpoint,
+        proposal=full,
+        observed=_stopped_after(n, n.first + 1, stopped, n.first),
+    )
+    assert expected.entry.weights[chosen] > 0 == missed.entry.weights[chosen]
+    assert missed.missed_executions == expected.missed_executions + 1
+
+
+def _stopped_after(n, index, listing, last, *, back=None):
+    """The snapshot through `index` with no bar of `listing` after `last`, until `back`."""
+    full = snapshot_for(n, index)
+    days = [day for at, day in enumerate(n.sessions) if at <= last or (back and at >= back)]
+    bars = tuple(v for v in full.bars if v.listing_id != listing or v.session_date in days)
+    return LocalQAMarketSnapshot.create(**_fields_without_hash(full, bars=bars))
+
+
+@pytest.mark.proves("portfolio_strategy_lab.a_holding_with_no_price_is_held_at_its_last_close")
+def test_a_held_listing_with_no_price_is_carried_at_its_last_close_until_it_trades(numerical):
+    """No order is made in it, its line says since when, and its return runs from that close."""
+    from alphalattice.control.product_host.composition.portfolio_result_context import (
+        position_rows,
+    )
+
+    n = numerical
+    axis, held = n.checkpoint.ordered_listing_ids, n.checkpoint.initial_book.weights
+    at = max(range(1, len(held)), key=lambda i: held[i])
+    last, back, published = n.first + 1, n.first + 4, None
+    for index in range(n.first, back + 1):
+        base = prepared_for(n, index)
+        gone = last < index < back
+        able = tuple(v and not (gone and i == at) for i, v in enumerate(base.decision_eligible))
+        published = advance_decision_state(
+            checkpoint=n.checkpoint,
+            previous=published,
+            prepared=PreparedPortfolioComponentInput.create(
+                **_fields_without_hash(base, decision_eligible=able)
+            ),
+            observed=_stopped_after(n, index, axis[at], last, back=back),
+            plan_hash=canonical_hash(index),
+            published_at=NOW,
+        )
+        html = render_decision_update(n.checkpoint, (published,))
+        assert html.count(f"No price since {n.sessions[last]}, held at its last close") == gone
+        body = published.model_dump(mode="json")
+        assert ("unpriced_holdings" in body) == gone  # every other publication seals as before
+        if gone:
+            entry = published.active_entry
+            assert entry.entry.weights[at] == entry.pretrade_weights[at] > 0
+            # The estimate is what the book would hold: a listing with no price is not sold in it.
+            proposal = published.pending_proposal
+            assert proposal.estimated_weights[at] == proposal.close_weights[at] > 0
+            labels = dict(zip(axis, n.checkpoint.listing_labels, strict=True))
+            shown = {"publication": body, "listing_labels": labels, "task_id": str(uuid4())}
+            since = {
+                row["listing_id"]: row["no_price_since"]
+                for row in position_rows(shown)["position_rows"]
+                if "no_price_since" in row
+            }
+            assert since == {axis[at]: n.sessions[last].isoformat()}
+    outcome = published.events[0]
+    returns = n.prices[back] / n.prices[back - 1] - 1.0
+    returns[at] = n.prices[back, at] / (n.prices[last, at] * (1 + 0.002 * np.sin(at))) - 1.0
+    expected = float(np.asarray(outcome.entry.weights) @ returns)
+    assert outcome.gross_return == pytest.approx(expected, abs=1e-12)
 
 
 def test_an_update_too_short_for_a_rebalance_is_refused_before_it_proposes(numerical):

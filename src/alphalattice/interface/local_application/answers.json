@@ -10065,7 +10065,7 @@
     "name": "position_rows",
     "kind": "array",
     "required": false,
-    "meaning": "Positive-weight holdings: each listing's id, name, weight, change and basis. Change is in basis points of book weight. change_reference gives the unit and prior_session: the book's formation-session close for estimates or its pre-trade entry-session open for observed positions, or null if no comparison weights are available. Exits are listed separately. Only with a publication."
+    "meaning": "Positive-weight holdings: each listing's id, name, weight, change and basis. Change is in basis points of book weight. change_reference gives the unit and prior_session: the book's formation-session close for estimates or its pre-trade entry-session open for observed positions, or null if no comparison weights are available. Exits are listed separately. A holding with no price on the last session has no_price_since, the session of the last close it is held at; no order is made in it until it trades. Only with a publication."
    },
    {
     "name": "exit_rows",
@@ -10407,7 +10407,7 @@
     "name": "position_rows",
     "kind": "array",
     "required": false,
-    "meaning": "Positive-weight holdings: each listing's id, name, weight, change and basis. Change is in basis points of book weight. change_reference gives the unit and prior_session: the book's formation-session close for estimates or its pre-trade entry-session open for observed positions, or null if no comparison weights are available. Exits are listed separately. Only with a publication."
+    "meaning": "Positive-weight holdings: each listing's id, name, weight, change and basis. Change is in basis points of book weight. change_reference gives the unit and prior_session: the book's formation-session close for estimates or its pre-trade entry-session open for observed positions, or null if no comparison weights are available. Exits are listed separately. A holding with no price on the last session has no_price_since, the session of the last close it is held at; no order is made in it until it trades. Only with a publication."
    },
    {
     "name": "exit_rows",

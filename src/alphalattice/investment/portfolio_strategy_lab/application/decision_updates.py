@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Sequence
+from bisect import bisect_right
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import date, datetime
 from typing import Literal, Self
@@ -11,6 +12,7 @@ from uuid import UUID
 import numpy as np
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from alphalattice.capabilities.data.enums import ExecutionSessionStatus
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
 from alphalattice.capabilities.domain_contracts.sealing import (
     scoped_model_digest,
@@ -37,6 +39,9 @@ from alphalattice.foundation.causal_outcomes.execution.contracts import (
     LocalQAMarketSnapshot,
 )
 from alphalattice.foundation.causal_outcomes.execution.readers import local_qa_point_rows
+from alphalattice.foundation.market_data_ops.returns.execution import (
+    admitted_open_to_open_simple_returns,
+)
 from alphalattice.foundation.market_data_ops.sources.contracts import CorporateActionEvent
 from alphalattice.foundation.market_data_ops.storage.rebase import RawBarRebase
 from alphalattice.investment.portfolio_strategy_lab.application.calibration import (
@@ -448,6 +453,15 @@ class PortfolioSourceRevision(_Sealed):
     late_split: LateSplitDisclosure | None = Field(default=None, exclude_if=lambda v: v is None)
 
 
+@dataclass(frozen=True)
+class UnpricedHolding:
+    """A holding with no price on the publication's last session, held at its last official close:
+    the session of that close. No order is made in it until a bar comes."""
+
+    listing_id: str
+    last_session: date
+
+
 UpdateClaim = Literal["TIMELY_RESEARCH_NOT_TRADE_ADVICE", "POST_OBSERVED_QA_NOT_TIMELY_ADVICE"]
 """What a publication's positions are: research, never trade advice, timely or a replay."""
 
@@ -509,6 +523,7 @@ class PortfolioUpdatePublication(_Sealed):
     continuation_basis: Literal["AS_ISSUED"] = Field(
         default="AS_ISSUED", exclude_if=lambda v: v == "AS_ISSUED"
     )
+    unpriced_holdings: tuple[UnpricedHolding, ...] = Field(default=(), exclude_if=lambda v: not v)
     publication_hash: str | None = Field(
         default=None, pattern=BLAKE3_PATTERN, exclude_if=lambda v: v is None
     )
@@ -896,11 +911,78 @@ def continue_issued_observations(
 
 
 def _holding_returns(
-    snapshot: LocalQAMarketSnapshot, axis: tuple[str, ...], schedule: CausalExecutionSchedulePoint
+    snapshot: LocalQAMarketSnapshot,
+    axis: tuple[str, ...],
+    schedule: CausalExecutionSchedulePoint,
+    weights: Sequence[float],
 ) -> FloatArray:
-    """Each listing's simple return over a holding, on the settlement's axis; NaN where none."""
-    rows = local_qa_point_rows(market_on_axis(snapshot, axis), schedule)
-    return np.asarray(rows.column("simple_return").to_numpy(zero_copy_only=False), dtype=float)
+    """Each listing's simple return over a holding, on the settlement's axis; NaN where none.
+
+    A listing held with no bar at an end of the holding is valued there at its last official
+    close: its return is to that close on the session it stops, zero while no bar comes, and from
+    that close once one does. A dividend dated while it has no price counts once, in that last
+    window. A bar that is there and cannot be read stays without a return.
+    """
+    observed = market_on_axis(snapshot, axis)
+    rows = local_qa_point_rows(observed, schedule)
+    returns = np.array(rows.column("simple_return").to_numpy(zero_copy_only=False), dtype=float)
+    unpriced = np.flatnonzero(np.isnan(returns) & (np.asarray(weights) > 0))
+    if not unpriced.size:
+        return returns
+    market = market_on_axis(observed, tuple(axis[index] for index in unpriced))
+    entry = _last_closes(market, schedule.entry_session)
+    end = _last_closes(market, schedule.holding_end_session)
+    for index, row in zip(unpriced, rows.take(unpriced).to_pylist(), strict=True):
+        listing, no_open = axis[index], ExecutionSessionStatus.NO_OFFICIAL_OPEN
+        first, last = row["entry_open_split_adjusted"], row["holding_end_open_split_adjusted"]
+        paid = 0.0
+        if row["entry_status"] == no_open:
+            since, first = entry.get(listing, (None, None))
+            if since is not None and row["holding_end_status"] in _ELIGIBLE:
+                paid = _dividends_after(market, listing, since, schedule.holding_end_session)
+        elif row["entry_status"] not in _ELIGIBLE:
+            continue
+        if row["holding_end_status"] == no_open:
+            _, last = end.get(listing, (None, None))
+        elif row["holding_end_status"] not in _ELIGIBLE:
+            continue
+        if first is not None and last is not None:
+            returns[index] = admitted_open_to_open_simple_returns(
+                *(np.array([value]) for value in (first, last, paid))
+            )[0]
+    return returns
+
+
+def _dividends_after(
+    market: LocalQAMarketSnapshot, listing: str, since: date, through: date
+) -> float:
+    """What a listing paid after `since` through `through`, by the settlement's own windows."""
+    held = market_on_axis(market, (listing,))
+    return float(
+        sum(
+            local_qa_point_rows(held, point).column("period_dividend_split_adjusted")[0].as_py()
+            for point in market.schedule
+            if since < point.holding_end_session <= through
+        )
+    )
+
+
+def _last_closes(observed: LocalQAMarketSnapshot, session: date) -> dict[str, tuple[date, float]]:
+    """The last official close, and its session, of each listing with no bar on `session`.
+
+    The bars are in session order, so the read goes back from `session` only until each such
+    listing's last bar is met.
+    """
+    end = bisect_right(observed.bars, session, key=lambda bar: bar.session_date)
+    missing, closes = set(observed.ordered_listing_ids), {}
+    while end and missing:
+        end -= 1
+        bar = observed.bars[end]
+        if bar.listing_id in missing:
+            missing.remove(bar.listing_id)
+            if bar.session_date < session and np.isfinite(bar.close) and bar.close > 0:
+                closes[bar.listing_id] = (bar.session_date, bar.close)
+    return closes
 
 
 def late_split_disclosure(
@@ -968,8 +1050,9 @@ def late_split_disclosure(
             unheld.extend((event.proposal_hash, v) for v in spanning if v not in spanned)
             if not spanned:
                 continue
-            before = _holding_returns(reads.issued(event.source_snapshot_hash), axis, schedule)
-            after = _holding_returns(continued, axis, schedule)
+            issued = reads.issued(event.source_snapshot_hash)
+            before = _holding_returns(issued, axis, schedule, weights)
+            after = _holding_returns(continued, axis, schedule, weights)
             for listing in spanned:
                 index = axis.index(listing)
                 weight, was, now = weights[index], before[index], after[index]
@@ -1204,11 +1287,13 @@ def make_proposal(
     prepared: PreparedPortfolioComponentInput | PreparedPortfolioBookInput,
     observed: LocalQAMarketSnapshot,
     open_selected_book: ForwardBookProvider | None = None,
+    closes: Mapping[str, tuple[date, float]] | None = None,
 ) -> PortfolioConditionalProposal:
     """Estimate a conditional formation proposal using explicit observed close marks.
 
     The numerical owner retains the executed-open reference carry; the close estimate is separate.
-    Held or eligible listings require finite positive observed opens/closes, while unused
+    An eligible listing requires a finite positive observed open and close. A held one with no bar
+    today stands at its last official close and the estimate makes no order in it, while unused
     unsupported listings can contribute zero marks.
 
     Args:
@@ -1216,6 +1301,7 @@ def make_proposal(
         book: Current issued entry-book carry.
         prepared: Exact formation/component calibration input.
         observed: QA market observations through this formation on the checkpoint axis.
+        closes: The formation's last closes where its caller has read them; read here otherwise.
 
     Returns:
         Sealed conditional proposal with open reference, close estimate and estimated target
@@ -1239,9 +1325,13 @@ def make_proposal(
         raise ValueError("portfolio_update.schedule_missing")
     bars = {(v.session_date, v.listing_id): v for v in observed.bars}
     eligible = _decision_eligible_listings(prepared)
+    closes = _last_closes(observed, day) if closes is None else closes
     marks = []
     for index, listing in enumerate(checkpoint.ordered_listing_ids):
         bar = bars.get((day, listing))
+        if listing in closes and listing not in eligible:
+            marks.append(0.0)  # no price today: it stands at its last official close
+            continue
         if (
             bar is None
             or not np.isfinite((bar.open, bar.close)).all()
@@ -1266,6 +1356,16 @@ def make_proposal(
         pretrade_weights=close,
         decision_mode="REBALANCE",
     )
+    target = estimate.target_weights
+    priced = np.array([v not in closes for v in checkpoint.ordered_listing_ids], dtype=np.bool_)
+    if bool(np.any(close[~priced] > 0)):
+        # The estimate is what the book would hold: no order is made without a price.
+        target = execute_portfolio_entry(
+            decision=estimate,
+            pretrade_weights=close,
+            pretrade_cash=cash,
+            execution_available=priced,
+        )[0]
     return PortfolioConditionalProposal.create(
         checkpoint_hash=checkpoint.content_hash,
         input=prepared,
@@ -1275,20 +1375,17 @@ def make_proposal(
         reference_weights=book.weights,
         close_weights=_values(close),
         close_cash=cash,
-        estimated_weights=_values(estimate.target_weights),
-        estimated_weight_changes=_values(estimate.target_weights - close),
+        estimated_weights=_values(target),
+        estimated_weight_changes=_values(target - close),
     )
 
 
 def _drift_to_exit(
     book: PortfolioEntryBook, observed: LocalQAMarketSnapshot
 ) -> tuple[FloatArray, float, float]:
-    rows = local_qa_point_rows(observed, book.schedule).to_pylist()
-    returns = np.asarray(
-        [np.nan if r["simple_return"] is None else r["simple_return"] for r in rows]
-    )
     if book.schedule.holding_end_session > observed.through:
         raise ValueError("portfolio_update.holding_observation_pending")
+    returns = _holding_returns(observed, observed.ordered_listing_ids, book.schedule, book.weights)
     return drift_holdings(weights=np.asarray(book.weights), cash=book.cash, returns=returns)
 
 
@@ -1301,6 +1398,9 @@ def settle_entry(
 ) -> PortfolioObservedSettlement:
     """Settle a conditional proposal using observed QA entry prices and eligibility.
 
+    A listing with no bar on the entry session has no order: a holding stays as it is carried and
+    nothing new is bought.
+
     Args:
         checkpoint: Exact policy/component and listing authority.
         proposal: Issued conditional proposal and carry state.
@@ -1311,8 +1411,8 @@ def settle_entry(
         cost fractions.
 
     Raises:
-        ValueError: Checkpoint/source/entry-carry binding differs or required entry price/status is
-            absent/unknown.
+        ValueError: Checkpoint/source/entry-carry binding differs or a present entry bar has no
+            readable price or status.
     """
     if (
         proposal.checkpoint_hash != checkpoint.content_hash
@@ -1333,6 +1433,8 @@ def settle_entry(
     )
     eligible = _decision_eligible_listings(proposal.input)
     for index, row in enumerate(rows):
+        if row["entry_status"] == ExecutionSessionStatus.NO_OFFICIAL_OPEN:
+            continue  # no order is made in it: a holding stays, and nothing new is bought
         if (
             checkpoint.ordered_listing_ids[index] in eligible
             or pretrade[index] > 0
@@ -1502,6 +1604,7 @@ def advance_decision_state(
                 ),
             }
         )
+    closes = _last_closes(observed, observed.through)
     if prepared is not None:
         if pending is not None:
             raise ValueError("portfolio_update.previous_entry_pending")
@@ -1511,9 +1614,11 @@ def advance_decision_state(
             prepared=prepared,
             observed=observed,
             open_selected_book=open_selected_book,
+            closes=closes,
         )
     if not events and prepared is None and source_revision is None:
         raise ValueError("portfolio_update.no_new_observations")
+    shown = book.weights if pending is None else pending.estimated_weights
     return PortfolioUpdatePublication.create(
         plan_hash=plan_hash,
         checkpoint_hash=checkpoint.history_hash,
@@ -1531,4 +1636,9 @@ def advance_decision_state(
         claim=update_claim(pending, published_at),
         revised_source_hash=revised_source_hash,
         source_revision=source_revision,
+        unpriced_holdings=tuple(
+            UnpricedHolding(listing, closes[listing][0])
+            for listing, weight in zip(checkpoint.ordered_listing_ids, shown, strict=True)
+            if weight > TOLERANCE and listing in closes
+        ),
     )

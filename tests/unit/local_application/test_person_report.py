@@ -354,6 +354,23 @@ def test_a_holding_without_a_recorded_name_is_its_ticker_alone():
     assert '<b class="co">Oracle Corporation</b> <small>ORCL</small></th>' in page
 
 
+@pytest.mark.proves("local_application.a_holding_with_no_price_says_since_when")
+@pytest.mark.parametrize(("language", "words"), [("en", "en"), ("zh", "zh-CN")])
+def test_a_holding_with_no_price_says_since_when_beside_its_name(language, words):
+    """The holding's own line says since when it has no price and what it is held at."""
+    said = catalog_words()["report.no_price"][words].format(date="12-22")
+    assert (said == "No price since 12-22, held at its last close") is (language == "en")
+    snapshot = _snapshot()
+    held = snapshot["sections"]["positions"]["value"]["position_rows"]
+    before = _text(person_page(snapshot, RECORD, replace(READING, language=language)))
+    held[-1]["no_price_since"] = "2026-12-22"
+    text = _text(person_page(snapshot, RECORD, replace(READING, language=language)))
+    lines = [line for line in text.split("\n") if line]
+    ticker = held[-1]["name"]
+    assert said in lines and said not in before
+    assert {lines[at - 1] for at, line in enumerate(lines) if line == said} == {ticker}
+
+
 @pytest.mark.proves("local_application.a_dated_report_answers_on_its_first_screen")
 def test_a_narrow_window_reads_the_tables_and_the_coverage_first_in_a_line_each():
     """The brief says the largest holding, the largest change and the coverage; it is shown on a

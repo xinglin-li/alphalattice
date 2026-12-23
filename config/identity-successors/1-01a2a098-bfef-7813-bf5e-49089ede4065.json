@@ -1,0 +1,34 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "portfolio_strategy_lab.public_path",
+   "predecessor": "blake3:3276ffb8676ed87814fac51b5395e5ecbdc2e3abb2df39c61f197b1306b08571",
+   "successor": "blake3:217d23bd0105c426fcac5e023ba89d3411d7f3333c825744575f46f007e4a7f0",
+   "change": "A held listing with no price is carried at its last official close",
+   "reason": "Only a book that holds, or would buy, a listing with no bar on a session reads differently: the listing is valued at its last official close, has no order, and a dividend dated meanwhile counts once when it trades again, where the update was refused before. Every book whose listings all have their bars keeps its returns, orders, weights and sealed publications equal."
+  },
+  {
+   "role": "product_host.conditional_decision_advancement",
+   "predecessor": "blake3:adf04ba1668f0c92f545f33723441514f7c4dfbb0cf59574498ce8f3c4a8b670",
+   "successor": "blake3:6b16ba64b708cf9b6b569624d1262fc6dbde8b16ea19f460c5938b3877ee5aec",
+   "change": "A held listing with no price is carried at its last official close",
+   "reason": "Only a book that holds, or would buy, a listing with no bar on a session reads differently: the listing is valued at its last official close, has no order, and a dividend dated meanwhile counts once when it trades again, where the update was refused before. Every book whose listings all have their bars keeps its returns, orders, weights and sealed publications equal."
+  },
+  {
+   "role": "product_host.portfolio_updates",
+   "predecessor": "blake3:5e1737152a929aeb0aa7ad15d6463a8baa5654522b1df51d4ec026c730cf6b59",
+   "successor": "blake3:ae5d9ad17a88f18811f6d300396328e947a6e0817dc757b6211f357bd142e641",
+   "change": "A held listing with no price is carried at its last official close",
+   "reason": "Only a book that holds, or would buy, a listing with no bar on a session reads differently: the listing is valued at its last official close, has no order, and a dividend dated meanwhile counts once when it trades again, where the update was refused before. Every book whose listings all have their bars keeps its returns, orders, weights and sealed publications equal."
+  },
+  {
+   "role": "product_host.workspace_preparation",
+   "predecessor": "blake3:561e35e157b9375e743507d66f9a59b86a411278ac27794352cf0d9951b02ce2",
+   "successor": "blake3:7266368014f1a76b51857169b557de2087cb68821f7cc17e752e407286436a50",
+   "change": "A held listing with no price is carried at its last official close",
+   "reason": "Only a book that holds, or would buy, a listing with no bar on a session reads differently: the listing is valued at its last official close, has no order, and a dividend dated meanwhile counts once when it trades again, where the update was refused before. Every book whose listings all have their bars keeps its returns, orders, weights and sealed publications equal."
+  }
+ ]
+}

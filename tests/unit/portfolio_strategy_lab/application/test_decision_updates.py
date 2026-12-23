@@ -10,12 +10,16 @@ import pytest
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
 from alphalattice.capabilities.portfolio_backtesting.execution import TOLERANCE
 from alphalattice.foundation.causal_outcomes.execution.contracts import (
+    CapturedMarketBar,
     CausalExecutionSchedulePoint,
+    LocalQAMarketSnapshot,
 )
+from alphalattice.foundation.market_data_ops.sources.contracts import CorporateActionEvent
 from alphalattice.investment.portfolio_strategy_lab.application.decision_updates import (
     PortfolioEntryBook,
     PortfolioObservedSettlement,
     PortfolioUpdatePublication,
+    settle_outcome,
 )
 from tests._support.identity_fixtures import fixture_digest
 
@@ -57,6 +61,22 @@ def _publication(**changes: object) -> PortfolioUpdatePublication:
     return PortfolioUpdatePublication.create(**(fields | changes))
 
 
+def _settlement(entry: PortfolioEntryBook, **changes: object) -> PortfolioObservedSettlement:
+    fields: dict[str, object] = {
+        "phase": "ENTRY_SETTLED",
+        "proposal_hash": fixture_digest("proposal"),
+        "source_snapshot_hash": fixture_digest("snapshot"),
+        "formation_session": entry.schedule.formation_session,
+        "entry": entry,
+        "target_weights": entry.weights,
+        "turnover": 0.0,
+        "missed_executions": 0,
+        "cost_fraction_5bps": 0.0,
+        "cost_fraction_10bps": 0.0,
+    }
+    return PortfolioObservedSettlement.create(**(fields | changes))
+
+
 def _stored_before(value: PortfolioUpdatePublication) -> PortfolioUpdatePublication:
     """The publication as a store holds it from before its rendering-free digest was minted."""
     payload = value.model_dump(mode="json", exclude={"content_hash", "publication_hash"})
@@ -81,19 +101,7 @@ def test_activation_and_settlement_keep_the_executors_weight_bound(
     """Activation and Daily settlement preserve the feasible signed carry."""
     sleeve = (1.0 - residue, residue)
     original = _publication().book
-    settle = partial(
-        PortfolioObservedSettlement.create,
-        phase="ENTRY_SETTLED",
-        proposal_hash=fixture_digest("proposal"),
-        source_snapshot_hash=fixture_digest("snapshot"),
-        formation_session=FORMED,
-        entry=original,
-        target_weights=original.weights,
-        turnover=0.0,
-        missed_executions=0,
-        cost_fraction_5bps=0.0,
-        cost_fraction_10bps=0.0,
-    )
+    settle = partial(_settlement, original)
     book_inputs = original.model_dump(exclude={"schedule"}) | {
         "schedule": original.schedule,
         "sleeves": (sleeve,),
@@ -160,3 +168,57 @@ def test_a_review_names_the_publication_by_its_content_apart_from_its_rendering(
             PortfolioUpdatePublication.model_validate(
                 {**forged, "content_hash": canonical_hash(forged)}
             )
+
+
+@pytest.mark.proves(
+    "portfolio_strategy_lab.a_listing_with_no_bar_returns_to_and_from_its_last_close"
+)
+def test_a_listing_with_no_bar_returns_to_its_last_close_and_from_it_once_a_bar_comes() -> None:
+    """The day it stops counts to its close and a day with no price is zero, whatever is paid then:
+    each dividend dated while it has no price counts once, in the window it trades again."""
+    days = [date(2026, 12, day) for day in (21, 22, 23, 24, 28, 29, 30)]
+    points = tuple(
+        CausalExecutionSchedulePoint(
+            sequence=at + 1,
+            formation_session=formed,
+            formation_close_at=_at(formed, 21),
+            entry_session=entry,
+            entry_open_at=_at(entry, 14),
+            holding_end_session=end,
+            holding_end_open_at=_at(end, 14),
+            actual_session_span=2,
+        )
+        for at, (formed, entry, end) in enumerate(zip(days, days[1:], days[2:], strict=False))
+    )
+    # One has no bar from the 23rd to the 24th; one has none before the 28th; one's bar of the
+    # 23rd is no trade's.
+    bars = ("halted", 22, 100.0, 104.0, 9), ("unread", 22, 10.0, 11.0, 9)
+    bars += ("unread", 23, 11.0, 11.0, 0), ("halted", 28, 130.0, 131.0, 9), ("new", 28, 5.0, 5.0, 9)
+    paid = tuple(
+        CorporateActionEvent("halted", "fixture", day, "CASH_DIVIDEND", cash_amount=cash)
+        for day, cash in ((days[2], 0.4), (days[3], 1.3), (days[4], 2.6))
+    )
+    market = LocalQAMarketSnapshot.create(
+        source_hash=fixture_digest("source"),
+        through=days[4],
+        ordered_listing_ids=("halted", "new", "unread"),
+        schedule=points,
+        bars=tuple(
+            CapturedMarketBar(name, "fixture", date(2026, 12, day), first, 200.0, 1.0, last, traded)
+            for name, day, first, last, traded in bars
+        ),
+        actions=paid,
+    )
+
+    def settled(point: CausalExecutionSchedulePoint, name: str) -> float | None:
+        weights = tuple(float(name == listing) for listing in market.ordered_listing_ids)
+        book = PortfolioEntryBook.create(
+            schedule=point, next_position=1, weights=weights, cash=0.0, sleeves=(weights,)
+        )
+        return settle_outcome(_settlement(book), market).gross_return
+
+    returns = [settled(point, "halted") for point in points[:3]]
+    assert returns == pytest.approx([104 / 100 - 1, 0.0, (130 + 4.3) / 104 - 1], abs=1e-12)
+    for name, point in (("new", points[1]), ("unread", points[0])):
+        with pytest.raises(ValueError, match="held_return_missing"):
+            settled(point, name)

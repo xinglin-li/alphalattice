@@ -148,6 +148,7 @@ def position_rows(
             positions,
             labels,
             basis=position_basis(positions.basis, positions.schedule.entry_open_at, now),
+            unpriced=value.unpriced_holdings,
         )
         session = (
             positions.schedule.formation_session

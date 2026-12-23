@@ -14,7 +14,7 @@ an inline SVG drawn from the report's own rows.
 from __future__ import annotations
 
 import html
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
@@ -51,6 +51,7 @@ if TYPE_CHECKING:
         PortfolioDecisionCheckpoint,
         PortfolioUpdatePositions,
         PortfolioUpdatePublication,
+        UnpricedHolding,
     )
 
 
@@ -66,9 +67,18 @@ DECISION_WORDS = {
 
 
 def position_row_groups(
-    positions: PortfolioUpdatePositions, labels: Mapping[str, str], *, basis: str = ""
+    positions: PortfolioUpdatePositions,
+    labels: Mapping[str, str],
+    *,
+    basis: str = "",
+    unpriced: Sequence[UnpricedHolding] = (),
 ) -> dict[str, list[dict[str, str]]]:
-    """Present held listings and exits separately on the exact source axis."""
+    """Present held listings and exits separately on the exact source axis.
+
+    A holding with no price on the last session names the session of the close it is held at in
+    `no_price_since`; no other row has that field.
+    """
+    since = {item.listing_id: item.last_session.isoformat() for item in unpriced}
     groups: dict[str, list[dict[str, str]]] = {"position_rows": [], "exit_rows": []}
     previous, changes = positions.preceding or positions.weights, positions.changes
     for i, (listing, name) in enumerate(labels.items()):
@@ -83,6 +93,7 @@ def position_row_groups(
                     if changes is None
                     else format_book_change(changes[i]),
                     "basis": basis,
+                    **({"no_price_since": since[listing]} if listing in since else {}),
                 }
             )
     return groups
@@ -100,14 +111,22 @@ def render_decision_update(
     proposal = current.pending_proposal
     facts = portfolio_update_positions(current, history)
     groups = position_row_groups(
-        facts, dict(zip(checkpoint.ordered_listing_ids, checkpoint.listing_labels, strict=True))
+        facts,
+        dict(zip(checkpoint.ordered_listing_ids, checkpoint.listing_labels, strict=True)),
+        unpriced=current.unpriced_holdings,
     )
     unavailable = "Not available in this historical artifact"
     tables = "".join(
         f'<h2>{heading}</h2><div class="scroll"><table><thead><tr><th>Name</th><th>Listing</th>'
         "<th>Weight (%)</th><th>Change (bps)</th></tr></thead><tbody>"
         + "".join(
-            f"<tr><td>{html.escape(r['name'])}</td><td>{html.escape(r['listing_id'])}</td>"
+            f"<tr><td>{html.escape(r['name'])}"
+            + (
+                f"<br>No price since {r['no_price_since']}, held at its last close"
+                if "no_price_since" in r
+                else ""
+            )
+            + f"</td><td>{html.escape(r['listing_id'])}</td>"
             f"<td>{r['weight'].removesuffix('%')}</td><td>"
             + html.escape(r["change"] if facts.preceding is not None else unavailable)
             + "</td></tr>"

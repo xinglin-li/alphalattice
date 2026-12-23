@@ -471,6 +471,13 @@ class FeatureInputAgentCase:
 
 
 QUARANTINE_CONTINUATION_RULE = "recoverable_quarantine.unchanged_unexplained_move.v1"
+WITHOUT_BARS_RULE = "recoverable_quarantine.source_still_without_bars.v1"
+WITHOUT_BARS_CODES: frozenset[str] = frozenset(
+    {"data.maintenance_stale_payload", "data.empty_payload", "data.provider_fetch_failed"}
+)
+"""How a source answers for a listing it has no bar of on the session: rows that stop before it,
+no rows, or no answer for the name (a delisted one). It says nothing new of the listing."""
+_WITHOUT_BARS_REASONS = frozenset((code.upper().replace(".", "_"),) for code in WITHOUT_BARS_CODES)
 CONTINUABLE_OPTION_IDS: frozenset[str] = frozenset({"recoverable_quarantine"})
 
 
@@ -514,7 +521,12 @@ class QuarantineContinuation:
         # record says; and the row's own identity recomputes from its fields.
         row, evidence = self.quarantine, self.evidence
         if (
-            self.rule != QUARANTINE_CONTINUATION_RULE
+            self.rule
+            != (
+                WITHOUT_BARS_RULE
+                if evidence.failure_code in WITHOUT_BARS_CODES
+                else QUARANTINE_CONTINUATION_RULE
+            )
             or row.continued_from_quarantine_hash != self.continued_from_quarantine_hash
             or row.execution_receipt_hash != self.original_execution_receipt_hash
             or row.listing_id != self.listing_id
@@ -1024,7 +1036,9 @@ class FeatureInputGateway:
         reasons and failure code -- compared by value, not by the signature
         alone), nothing new was observed (no correction, no new reason), the
         policies are the ones the decision was made under, and the listing
-        still fails. A decision recorded before evidence carried the anomaly
+        still fails. A listing whose source still has no bar for the session is
+        continued whatever it was set aside for: there is nothing new to judge
+        until one comes. A decision recorded before evidence carried the anomaly
         signature cannot be judged and is re-confirmed on the existing path.
         Every refusal names its reasons. Continuing never widens the
         disposition: same listing, same reasons, one more recheck period.
@@ -1080,13 +1094,20 @@ class FeatureInputGateway:
             reasons.append("HISTORY_RANGE_START_CHANGED")
         if current.provider_correction_observed:
             reasons.append("PROVIDER_CORRECTION_OBSERVED")
-        if current.failure_code != original.failure_code:
+        without_bars = current.failure_code in WITHOUT_BARS_CODES
+        if not without_bars and current.failure_code != original.failure_code:
             reasons.append("FAILURE_CODE_CHANGED")
-        if current.reason_codes != original.reason_codes or current.reason_codes != tuple(
-            quarantine.reason_codes
+        if not without_bars and (
+            current.reason_codes != original.reason_codes
+            or (
+                current.reason_codes != tuple(quarantine.reason_codes)
+                and tuple(quarantine.reason_codes) not in _WITHOUT_BARS_REASONS
+            )
         ):
             reasons.append("REASON_CODES_CHANGED")
-        if original.anomaly_signature_hash is None or not original.unexplained_moves:
+        if without_bars:
+            pass
+        elif original.anomaly_signature_hash is None or not original.unexplained_moves:
             reasons.append("ORIGINAL_ANOMALY_SIGNATURE_ABSENT")
         elif current.anomaly_signature_hash is None or not current.unexplained_moves:
             reasons.append("CURRENT_ANOMALY_SIGNATURE_ABSENT")
@@ -1115,7 +1136,7 @@ class FeatureInputGateway:
             continued_from_quarantine_hash=quarantine.quarantine_hash,
         )
         return QuarantineContinuation(
-            rule=QUARANTINE_CONTINUATION_RULE,
+            rule=WITHOUT_BARS_RULE if without_bars else QUARANTINE_CONTINUATION_RULE,
             listing_id=quarantine.listing_id,
             original_case_token=original_case.case_token,
             original_option_id=original_option_id,

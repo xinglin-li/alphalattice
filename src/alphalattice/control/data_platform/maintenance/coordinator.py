@@ -5,7 +5,7 @@ from __future__ import annotations
 import gc
 from collections.abc import Callable, Mapping, Sequence
 from contextlib import ExitStack, closing
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 from datetime import UTC, date, datetime, timedelta
 from itertools import pairwise
 from typing import Any, Protocol
@@ -39,6 +39,9 @@ from alphalattice.control.data_platform.maintenance.contracts import (
 )
 from alphalattice.control.data_platform.maintenance.invalidation import FeatureInvalidationTopology
 from alphalattice.control.data_platform.maintenance.rebase_reach import rebase_reach
+from alphalattice.control.data_platform.maintenance.waiting_candidates import (
+    leave_out_waiting_candidates,
+)
 from alphalattice.control.data_platform.preflight import (
     resolve_trading_session_authority,
 )
@@ -872,6 +875,15 @@ class WorkspaceMaintenanceCoordinator:
             if approval_required:
                 return self._audit_stop(
                     cycle.cycle_id, request, approval_required, now, maintenance_change_set
+                )
+            if leave_out_waiting_candidates(self, request, maintenance.maintenance_id, now):
+                return self._finish(
+                    cycle.cycle_id,
+                    phase=MaintenancePhase.MARKET_DATA,
+                    status=MaintenanceStatus.RUNNING,
+                    observed_at=now,
+                    failure_code="sector.recoverable_exclusion_applied",
+                    change_set=maintenance_change_set,
                 )
             governance = (
                 self._govern_quality(
@@ -2639,6 +2651,27 @@ class WorkspaceMaintenanceCoordinator:
                 observed_workers=observed_workers,
             )
 
+    def failed_listing_evidence(
+        self,
+        listing_id: str,
+        failure_code: str | None,
+        request: WorkspaceMaintenanceRequest,
+        *,
+        since: date | None = None,
+    ) -> ListingQualityEvidence:
+        """What a request's failed refresh of one listing says of it, from its first bar on."""
+        code = failure_code or "data.quality_evidence_missing"
+        return ListingQualityEvidence(
+            listing_id=listing_id,
+            provider=self.provider.name,
+            range_start=since or request.target_market_session,
+            range_end=request.target_market_session,
+            evidence_hash=canonical_hash([listing_id, failure_code, request.request_hash]),
+            failure_code=code,
+            reason_codes=(code.upper().replace(".", "_"),),
+            retry_exhausted=True,
+        )
+
     def _quality_evidence(
         self,
         maintenance_id: str | None,
@@ -2714,36 +2747,17 @@ class WorkspaceMaintenanceCoordinator:
             admission = inputs.admissions.get(listing.listing_id)
             closes = raw_closes.get(listing.listing_id)
             if admission is None or closes is None or not len(closes):
-                evidence.append(
-                    ListingQualityEvidence(
-                        listing_id=listing.listing_id,
-                        provider=self.provider.name,
-                        range_start=request.target_market_session,
-                        range_end=request.target_market_session,
-                        evidence_hash=canonical_hash(
-                            [listing.listing_id, observed_failure_code, request.request_hash]
-                        ),
-                        failure_code=observed_failure_code or "data.quality_evidence_missing",
-                        reason_codes=("QUALITY_EVIDENCE_MISSING",),
-                        retry_exhausted=True,
-                    )
+                unread = self.failed_listing_evidence(
+                    listing.listing_id, observed_failure_code, request
                 )
+                evidence.append(replace(unread, reason_codes=("QUALITY_EVIDENCE_MISSING",)))
                 continue
             change = (item.change_document if item is not None else None) or {}
             failure_code = observed_failure_code
             if failure_code is not None:
                 evidence.append(
-                    ListingQualityEvidence(
-                        listing_id=listing.listing_id,
-                        provider=self.provider.name,
-                        range_start=closes.session(0),
-                        range_end=request.target_market_session,
-                        evidence_hash=canonical_hash(
-                            [listing.listing_id, failure_code, request.request_hash]
-                        ),
-                        failure_code=failure_code,
-                        reason_codes=(failure_code.upper().replace(".", "_"),),
-                        retry_exhausted=True,
+                    self.failed_listing_evidence(
+                        listing.listing_id, failure_code, request, since=closes.session(0)
                     )
                 )
                 continue

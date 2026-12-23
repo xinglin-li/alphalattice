@@ -1150,7 +1150,7 @@ def standing_quarantine_seed(quarantine_scale_seed, tmp_path_factory):
     return session_workspace(tmp_path_factory, "standing_quarantine", build)
 
 
-@pytest.mark.parametrize("day_two", ["unchanged", "new_anomaly", "explained"])
+@pytest.mark.parametrize("day_two", ["unchanged", "new_anomaly", "explained", "without_bars"])
 def test_a_standing_quarantine_is_continued_across_an_unchanged_anomaly_and_not_otherwise(
     standing_quarantine_seed, tmp_path, monkeypatch, day_two
 ):
@@ -1193,6 +1193,18 @@ def test_a_standing_quarantine_is_continued_across_an_unchanged_anomaly_and_not_
             ]
 
         monkeypatch.setattr(provider, "bars_for", with_second_jump)
+    elif day_two == "without_bars":
+        # The set-aside listing's source has no bar of the new session.
+        every = provider.bars_for
+        monkeypatch.setattr(
+            provider,
+            "bars_for",
+            lambda symbol: [
+                row
+                for row in every(symbol)
+                if symbol != QUARANTINE_SYMBOLS[0] or row.session < day_two_clock.date()
+            ],
+        )
     elif day_two == "explained":
         # The provider now reports the split behind the jump.
         fetch_actions = provider.fetch_action_history
@@ -1278,9 +1290,16 @@ def test_a_standing_quarantine_is_continued_across_an_unchanged_anomaly_and_not_
         ]
         latest = chain["continuations"][-1]
         assert latest["continued_from_quarantine_hash"] == original.quarantine_hash
-        assert latest["rule"] == "recoverable_quarantine.unchanged_unexplained_move.v1"
+        rule = (
+            "source_still_without_bars"
+            if day_two == "without_bars"
+            else "unchanged_unexplained_move"
+        )
+        assert latest["rule"] == f"recoverable_quarantine.{rule}.v1"
         assert latest["current_evidence_hash"] != original.evidence_hash
-        assert latest["unexplained_sessions"] == [day_one.date().isoformat()]
+        assert latest["unexplained_sessions"] == (
+            [] if day_two == "without_bars" else [day_one.date().isoformat()]
+        )
         assert len(live.session.task_control_registry.tasks()) == 2
         # The CLI operation and the page's route read the same disposition object.
         from alphalattice.interface.local_application.client import LocalResearchClient

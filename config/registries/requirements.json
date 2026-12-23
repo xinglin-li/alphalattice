@@ -3167,6 +3167,12 @@
       "seconds": 30,
       "lower_layer": "It runs real Feature builds over a fixture workspace's genesis closure, its ledger and its stored rows."
     },
+    "feature_engine.a_set_aside_listing_without_bars_stays_set_aside": {
+      "description": "A listing set aside stays so under its first decision while its source has no bar of the session, since asking again would stop every Daily on a name that no longer trades.",
+      "owner": "alphalattice.foundation.feature_engine",
+      "layer": "unit",
+      "seconds": 1
+    },
     "feature_engine.aligned_gap_names_missing_observation": {
       "description": "An unavailable formula names an aligned missing observation within its declared source window, retaining the formula's calendar horizon and economic skip.",
       "owner": "alphalattice.foundation.feature_engine",
@@ -3514,6 +3520,12 @@
     },
     "local_application.a_goal_or_floor_read_takes_its_wait_and_its_mark": {
       "description": "A goal's narrative takes the Host's wait and the mark last read, and a floor read takes the wait, each refused by name outside its bounds; no other goal read waits.",
+      "owner": "alphalattice.interface.local_application",
+      "layer": "unit",
+      "seconds": 1
+    },
+    "local_application.a_holding_with_no_price_says_since_when": {
+      "description": "A dated delivery's page says beside a holding with no price since when it has none and that it is held at its last close, in the page's language.",
       "owner": "alphalattice.interface.local_application",
       "layer": "unit",
       "seconds": 1
@@ -4980,6 +4992,19 @@
     },
     "portfolio_strategy_lab.a_book_drafted_from_a_study_holds_its_own_model": {
       "description": "If a study's book held another model's recipe, or evidence for a study's component were admitted without its own recipe, a second strategy would run on a model nobody chose.",
+      "owner": "alphalattice.investment.portfolio_strategy_lab",
+      "layer": "unit",
+      "seconds": 1
+    },
+    "portfolio_strategy_lab.a_holding_with_no_price_is_held_at_its_last_close": {
+      "description": "A holding with no bar is valued at its last official close, has no order made in it and says since when, and its return runs from that close once a bar comes.",
+      "owner": "alphalattice.investment.portfolio_strategy_lab",
+      "layer": "integration",
+      "seconds": 20,
+      "lower_layer": "The book is advanced through the real component engine over the file's numerical fixture."
+    },
+    "portfolio_strategy_lab.a_listing_with_no_bar_returns_to_and_from_its_last_close": {
+      "description": "A listing's return over a session with no bar runs to its last official close, is zero while none comes and runs from that close after, dividends counted; one with no earlier close or an unread bar has none.",
       "owner": "alphalattice.investment.portfolio_strategy_lab",
       "layer": "unit",
       "seconds": 1

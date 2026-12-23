@@ -1421,6 +1421,9 @@ def test_partial_sector_result_quarantines_missing_listing_and_activates_safe_su
         == "workspace_maintenance.derived_manifest_evidence_incomplete"
     )
     assert coordinator.manifest is manifest and len(coordinator.manifest.listings) == 50
+    from alphalattice.control.data_platform.maintenance.waiting_candidates import (
+        leave_out_waiting_candidates,
+    )
     from alphalattice.foundation.market_data_ops.runtime.universe_maintenance import (
         current_universe_maintenance_id,
     )
@@ -1514,6 +1517,40 @@ def test_partial_sector_result_quarantines_missing_listing_and_activates_safe_su
     assert coordinator._candidate_only_sector_recheck(recheck, observed_at=NOW) == (False, None)
     assert asked == []
     assert feature_foundation.rechecked_sectors == ((), ())  # an earlier answer never outlives it
+
+    # A candidate whose source has no bar of the session leaves the day's membership, whatever its
+    # Sector; one whose bars came back stays in it, and so does a member that failed the same way.
+    core = coordinator._sector_reduced_manifest(
+        manifest, tuple(item.listing_id for item in listings[:-2])
+    )
+    market_data.bootstrap(core)
+    pair = tuple(item.listing_id for item in listings[-2:])
+    both = recheck.with_changes(
+        membership_revision=core.revision_sha256,
+        candidate_recheck=FeatureCandidateRecheck(fixture_digest("feature-parent"), pair),
+    )
+    receipts, later = {}, NOW + timedelta(days=1)
+    assert not leave_out_waiting_candidates(coordinator, both, maintenance_id, later)
+    for waits, left in ((pair[1], members), (pair[0], core)):
+        market_data.update_current_universe_maintenance_listing(
+            maintenance_id=maintenance_id,
+            listing_id=waits,
+            state="FAILED",
+            failure_code="data.empty_payload",
+            observed_at=later,
+        )
+        coordinator.manifest = manifest
+        assert leave_out_waiting_candidates(coordinator, both, maintenance_id, later)
+        assert coordinator.manifest.revision_sha256 == left.revision_sha256
+        assert not leave_out_waiting_candidates(coordinator, both, maintenance_id, later)
+        held = panel_state.active_listing_quarantines(manifest.revision_sha256)
+        (kept,) = [item for item in held if item.listing_id == waits]
+        assert kept.recheck_after_at > later
+        receipts[waits] = kept.execution_receipt_hash, kept.evidence_hash
+    # The one a decision had set aside stays under it, over the day's own failed observation.
+    assert receipts[pair[1]][0] == quarantines[0].execution_receipt_hash
+    assert receipts[pair[1]][1] != quarantines[0].evidence_hash
+    assert len({value for row in receipts.values() for value in row}) == 4
 
     # Once these names are U0 members, the same partial Sector evidence must
     # not derive a smaller active manifest that a later bind could journal.

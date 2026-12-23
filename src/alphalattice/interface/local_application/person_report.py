@@ -81,12 +81,14 @@ class Reading:
 @dataclass(frozen=True)
 class _Row:
     """One holding or exit: its shares before and now, as they print, and its change in basis
-    points; no share before when the date compares with none."""
+    points; no share before when the date compares with none. A holding with no price on the
+    date names the session of the close it is held at."""
 
     ticker: str
     before: str | None
     now: str
     change: float
+    since: str | None = None
 
     @property
     def same(self) -> bool:
@@ -290,7 +292,13 @@ class _Page:
         for row in self.positions.get(table) or ():
             ticker, change = str(row["name"]), str(row["change"])
             moved = float(change) if re.fullmatch(r"[+-]?[\d.]+", change) else 0.0
-            yield _Row(ticker, self.reading.before.get(ticker), str(row["weight"]), moved)
+            yield _Row(
+                ticker,
+                self.reading.before.get(ticker),
+                str(row["weight"]),
+                moved,
+                row.get("no_price_since"),
+            )
 
     def _disputes(self) -> list[tuple[str, list[_Objection]]]:
         """Each holding a member objects to, the largest first, with each objection once."""
@@ -578,8 +586,11 @@ class _Page:
         """One holding: its share now, what was cut from it, and both in words."""
         held, cut = 100 * row.held / self.widest, 100 * max(0.0, row.was - row.held) / self.widest
         before, now = self._shares(row)
+        note = self.word("no_price", date=row.since[5:]) if row.since else ""
+        priced = f"<br><small>{note}</small>" if note else ""
         return (
-            f'<tr><th scope=row>{self.name(row.ticker)}</th><td class="bars">'
+            f"<tr><th scope=row>{self.name(row.ticker)}{priced}</th>"
+            '<td class="bars">'
             f'<i class="{"still" if row.same else "now"}" style="width:{held:.1f}%"></i>'
             f'<i class="cut" style="width:{cut:.1f}%"></i></td>'
             + (f"<td>{before}</td>" if self.reading.before else "")

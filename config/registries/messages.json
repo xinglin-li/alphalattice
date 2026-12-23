@@ -248,8 +248,8 @@
       "kind": "MESSAGE",
       "arguments": [],
       "words": {
-        "en": "Positive-weight holdings: each listing's id, name, weight, change and basis. Change is in basis points of book weight. change_reference gives the unit and prior_session: the book's formation-session close for estimates or its pre-trade entry-session open for observed positions, or null if no comparison weights are available. Exits are listed separately. Only with a publication.",
-        "zh-CN": "正权重持仓列出各上市标的的标识、名称、权重、变化和依据。变化以组合权重的基点表示。变化基准给出单位和交易日。估算值以组合形成交易日的收盘权重为基准，实测持仓以入场交易日开盘交易前的权重为基准。无可比权重时，基准交易日为空。退出项另列。仅在存在发布记录时提供。"
+        "en": "Positive-weight holdings: each listing's id, name, weight, change and basis. Change is in basis points of book weight. change_reference gives the unit and prior_session: the book's formation-session close for estimates or its pre-trade entry-session open for observed positions, or null if no comparison weights are available. Exits are listed separately. A holding with no price on the last session has no_price_since, the session of the last close it is held at; no order is made in it until it trades. Only with a publication.",
+        "zh-CN": "正权重持仓列出各上市标的的标识、名称、权重、变化和依据。变化以组合权重的基点表示。变化基准给出单位和交易日。估算值以组合形成交易日的收盘权重为基准，实测持仓以入场交易日开盘交易前的权重为基准。无可比权重时，基准交易日为空。退出项另列。最近交易日没有报价的持仓带有 no_price_since，即其所按最后收盘价的交易日；恢复交易前不对其下单。仅在存在发布记录时提供。"
       }
     },
     "portfolio_update.exit_rows": {
@@ -3739,6 +3739,15 @@
       "words": {
         "en": "Last close {date}",
         "zh-CN": "上次收盘 {date}"
+      }
+    },
+    "report.no_price": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": ["date"],
+      "words": {
+        "en": "No price since {date}, held at its last close",
+        "zh-CN": "{date} 之后没有报价，按最后收盘价持有"
       }
     },
     "report.before_open": {
