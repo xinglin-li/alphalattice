@@ -5399,7 +5399,7 @@
       "lower_layer": "The plan and its refusal are product-host composition contracts over a real workspace manifest; a unit test may not import product-host composition."
     },
     "product_host.a_restore_stands_whole_or_not_at_all": {
-      "description": "A restore stopped at any step leaves its target absent or empty as it was, and the next try removes only what it can prove a restore left and is whole.",
+      "description": "A restore stopped at any step leaves its target absent or empty, never half filled, and the next try removes only what it can prove a restore left and is whole.",
       "lower_layer": "The files, the databases and the folder's rename are the operating system's; only a real restore on disk shows what a stop leaves.",
       "owner": "alphalattice.control.product_host",
       "layer": "integration",

@@ -459,7 +459,8 @@ def backup_data_root(root: Path, repository: Path) -> Path:
                 json.dumps(manifest, indent=2) + "\n", encoding="utf-8"
             )
             publish_body(partial, generation, manifest="manifest.json")
-            _prune(repository, GENERATIONS_KEPT)
+            with suppress(OSError):  # the generation stands; the next prune removes the rest
+                _prune(repository, GENERATIONS_KEPT)
             return generation
         except (OSError, sqlite3.Error) as error:
             raise _refuse(
@@ -486,7 +487,7 @@ def keep_generations(repository: Path, kept: int = GENERATIONS_KEPT) -> list[Pat
     """Keep the newest `kept` generations and remove the rest, then each pooled body no kept
     generation names; return the kept ones, newest first. Each path it opens, reads or removes is
     admitted first (`_prune`). It holds the repository's lock, and a repository another Host is
-    writing is left for the next one."""
+    writing is left for the next one. A removal that fails is raised."""
     repository = repository.resolve()
     if not (repository / "generations").is_dir():
         return []
@@ -503,8 +504,8 @@ def _prune(repository: Path, kept: int) -> None:
     one names. Every path it reads or removes is admitted first, as the writer admits it (`_real`,
     `_walk`): the generations folder before it is listed, each generation and all it holds, each
     kept manifest and the pool. An aliased or unreadable one, or a kept manifest that cannot be
-    read, refuses by name with nothing removed; a removal that fails stops there, keeping the
-    rest for the next one."""
+    read, refuses by name with nothing removed; a removal that fails is raised there, keeping
+    the rest for the next one."""
     root = _real(repository)
     _real(root / "generations")
     named = [_real(path) for path in machine_generations(root)]
@@ -517,11 +518,10 @@ def _prune(repository: Path, kept: int) -> None:
         for path in (_walk(pool) if pool.is_dir() else ())
         if path.relative_to(pool).as_posix() not in handles
     ]
-    with suppress(OSError):
-        for old in named[kept:]:
-            shutil.rmtree(old)
-        for path in unnamed:
-            path.unlink()
+    for old in named[kept:]:
+        shutil.rmtree(old)
+    for path in unnamed:
+        path.unlink()
 
 
 def relocate_catalog(catalog: Path, data: Path) -> None:

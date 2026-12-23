@@ -106,6 +106,19 @@ class WorkspaceLock:
         self._file = handle
         return self
 
+    def stands(self) -> bool:
+        """Whether the held file is still the one at its path: macOS and Linux lock a removed one.
+
+        Returns:
+            False when the lock is not held, or its owner before removed or replaced the file.
+        """
+        if self._file is None:
+            return False
+        try:
+            return os.path.samestat(os.fstat(self._file.fileno()), self.path.stat())
+        except FileNotFoundError:
+            return False
+
     def release(self) -> None:
         """Release the held OS lock and close its file handle; absence is a no-op."""
         if self._file is None:

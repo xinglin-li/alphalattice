@@ -29,7 +29,7 @@ import shutil
 import sqlite3
 import tempfile
 from collections.abc import Callable, Iterable, Iterator
-from contextlib import ExitStack, closing, contextmanager, nullcontext
+from contextlib import ExitStack, closing, contextmanager, nullcontext, suppress
 from datetime import UTC, datetime
 from itertools import chain, pairwise
 from pathlib import Path
@@ -377,8 +377,12 @@ def _read_block(stream: BinaryIO, kind: _ReadKind) -> bytes:
         raise _unreadable(kind) from error
 
 
-def _copy_file(source: Path, destination: Path, *, kind: _ReadKind = "source") -> None:
-    """Classify source reads; destination open/write failures keep their own cause."""
+def _copy_file(source: Path, destination: Path, *, kind: _ReadKind = "source") -> str:
+    """Copy a file and answer the digest of the bytes written, taken as each block is.
+
+    Source reads are classified; destination open and write failures keep their own cause.
+    """
+    digest = integrity_blake3()
     with ExitStack() as stack:
         try:
             reader = stack.enter_context(open(source, "rb"))
@@ -387,6 +391,8 @@ def _copy_file(source: Path, destination: Path, *, kind: _ReadKind = "source") -
         with destination.open("wb") as writer:
             for block in iter(lambda: _read_block(reader, kind), b""):
                 writer.write(block)
+                digest.update(block)
+    return tagged_blake3(digest)
 
 
 def _digest_file(
@@ -453,8 +459,7 @@ class _Objects:
                 replace_durably(source, target)
                 return digest, target.stat().st_size
             staged = target.with_suffix(".partial")
-            _copy_file(source, staged)
-            if _digest_file(staged, kind="object") != digest:
+            if _copy_file(source, staged) != digest:
                 staged.unlink()
                 raise WorkspaceBackupError("workspace_backup.object_changed_while_copied")
             replace_durably(staged, target)
@@ -582,6 +587,7 @@ class WorkspaceBackups:
         self.clock = clock
         self.objects = _Objects(self.root)
         self.pruning_failure: str | None = None  # why the last backup could not prune older ones
+        self.pruning_words: dict[str, Any] = {}  # that reason in words
 
     def create(
         self,
@@ -639,9 +645,17 @@ class WorkspaceBackups:
         try:  # the generation stands, whatever becomes of the older ones
             self._keep(generations_kept)
         except (OSError, ValueError) as error:
+            self.note_pruning_failure(error)
+        return generation
+
+    def note_pruning_failure(self, error: BaseException) -> None:
+        """Keep why older backups could not be pruned, the first of a request's reasons."""
+        if self.pruning_failure is None:
             code = public_failure(error, "workspace_backup.pruning_failed")
             self.pruning_failure = code.split(":")[0]
-        return generation
+            self.pruning_words = refusal_words(self.pruning_failure)
+            if not self.pruning_words and isinstance(error, DataError):
+                self.pruning_words = {"detail": str(error)}  # the machine's owner names the file
 
     def _capture(
         self,
@@ -1125,11 +1139,10 @@ class WorkspaceBackups:
             raise WorkspaceBackupError("workspace_backup.restore_target_invalid")
         if target.is_mount():  # a volume's own root is replaced by no rename
             raise WorkspaceBackupError("workspace_backup.restore_target_is_volume")
-        occupied = target.exists() and any(target.iterdir())
-        if occupied and not _beside(target).exists():
+        if _occupied(target) and not _beside(target).exists():
             raise WorkspaceBackupError("workspace_backup.restore_target_not_empty")
-        with _restoring(target) as built:
-            if occupied:  # what a stopped restore left beside it is gone now
+        with _restoring(target) as built:  # what a stopped restore left beside it is gone now
+            if _occupied(target):  # read under the lock: another restore may just have ended
                 raise WorkspaceBackupError("workspace_backup.restore_target_not_empty")
             chosen = self._generation(generation_hash)
             # A whole hash selects a generation from any folder: it must be this workspace's.
@@ -1191,15 +1204,15 @@ class WorkspaceBackups:
                 self._restore_file(entry, target / entry.path)
                 files += 1
                 continue
-            source = self._verified_object(entry)
             held_tables.add(entry.path)
             store, table = entry.path.split("/", 1)
             if store == "task-control":
+                self._verified_object(entry)  # its rows are read from the backup itself
                 task_control.append(entry)
             else:
                 written = target / "held-state" / store / f"{table}.parquet"
                 written.parent.mkdir(parents=True, exist_ok=True)
-                self._restore_body(source, written, entry)
+                self._restore_body(written, entry)
             tables += 1
         if task_control:
             self._restore_task_control(target, task_control)
@@ -1255,9 +1268,13 @@ class WorkspaceBackups:
             )
         except OSError:
             share = False
-        expected = bytearray() if share else None
-        source = self._verified_object(entry, retained=expected)
-        if expected is not None and link_body(
+        if not share:
+            target.parent.mkdir(parents=True, exist_ok=True)
+            self._restore_body(target, entry)
+            return
+        expected = bytearray()
+        self._verified_object(entry, retained=expected)
+        if link_body(
             live,
             target,
             equal_to=memoryview(expected),
@@ -1266,16 +1283,14 @@ class WorkspaceBackups:
         ):
             return
         target.parent.mkdir(parents=True, exist_ok=True)
-        if expected is None:
-            self._restore_body(source, target, entry)
-        else:
-            target.write_bytes(expected)
+        target.write_bytes(expected)
 
-    @staticmethod
-    def _restore_body(source: Path, target: Path, entry: BackupEntry) -> None:
-        """Copy one proved object, and prove the copy."""
-        _copy_file(source, target, kind="object")
-        if _digest_file(target) != entry.digest:
+    def _restore_body(self, target: Path, entry: BackupEntry) -> None:
+        """Copy one object, and prove it by the bytes written."""
+        source = self.objects.path(entry.digest)
+        if not source.is_file():
+            raise WorkspaceBackupError("workspace_backup.object_invalid")
+        if _copy_file(source, target, kind="object") != entry.digest:
             raise WorkspaceBackupError("workspace_backup.object_invalid")
 
     def _restore_task_control(self, target: Path, entries: list[BackupEntry]) -> None:
@@ -1314,6 +1329,10 @@ class WorkspaceBackups:
             connection.close()
 
 
+def _occupied(target: Path) -> bool:
+    return target.exists() and any(target.iterdir())
+
+
 def _beside(target: Path) -> Path:
     """Where a restore onto `target` is built: a folder next to it, so on its volume, that holds no
     workspace's own files at its top and so reads as none."""
@@ -1325,7 +1344,8 @@ def _restoring(target: Path) -> Iterator[Path]:
     """The empty folder a restore onto `target` fills before it is renamed there. Its own folder
     beside the target holds a lock, which one restore at a time takes, and a mark that names the
     target, written before anything else; what a stopped restore left is removed by that mark, and
-    a folder without it is no restore's and is left alone."""
+    a folder without it is no restore's and is left alone. What it built, then its mark, go while
+    it still holds the lock, whose own file goes last."""
     beside = _beside(target)
     lock, mark = beside / f"restore{LOCK_SUFFIX}", beside / "restore.json"
     named = json.dumps({"kind": "WorkspaceRestore", "target": str(target)})
@@ -1336,14 +1356,18 @@ def _restoring(target: Path) -> Iterator[Path]:
     ours = False
     try:
         with ExitStack() as holding:
+            owner = WorkspaceLock(lock)
             try:
-                holding.enter_context(WorkspaceLock(lock))
+                holding.enter_context(owner)
             except WorkspaceConflictError as error:
                 raise WorkspaceBackupError("workspace_backup.restore_running") from error
+            if not owner.stands():  # the restore that held it was just ending
+                raise WorkspaceBackupError("workspace_backup.restore_running")
             others = {path.name for path in beside.iterdir()} - {lock.name, "restore.partial"}
             if others and (not mark.is_file() or mark.read_text(encoding="utf-8") != named):
                 raise WorkspaceBackupError("workspace_backup.restore_leftover_unknown")
             ours = True
+            holding.callback(_clear_restore, beside, lock, mark)
             staged = mark.with_suffix(".partial")
             staged.write_text(named, encoding="utf-8")
             replace_durably(staged, mark)
@@ -1352,9 +1376,32 @@ def _restoring(target: Path) -> Iterator[Path]:
                 shutil.rmtree(built)
             built.mkdir()
             yield built
-    finally:  # the lock's own file is closed by now
-        if ours:
-            shutil.rmtree(beside, ignore_errors=True)
+    finally:  # Windows removes no open file, so there the lock's goes once it is closed
+        if ours and os.name == "nt":
+            _remove_lock(beside, lock)
+
+
+def _clear_restore(beside: Path, lock: Path, mark: Path) -> None:
+    """Under a restore's lock, remove what it built, then the mark by which the next one would;
+    a file that will not go keeps the mark, and so the folder."""
+    built = beside / "workspace"
+    shutil.rmtree(built, ignore_errors=True)
+    if built.exists():
+        return
+    with suppress(OSError):
+        mark.with_suffix(".partial").unlink(missing_ok=True)
+        mark.unlink(missing_ok=True)
+    if os.name != "nt":
+        _remove_lock(beside, lock)
+
+
+def _remove_lock(beside: Path, lock: Path) -> None:
+    """Remove a restore's lock and folder once nothing else is there. Windows refuses to remove
+    a lock file another restore has opened since, and the folder is then that one's."""
+    with suppress(OSError):
+        if [path.name for path in beside.iterdir()] == [lock.name]:
+            lock.unlink()
+            beside.rmdir()
 
 
 def _flush(folder: Path) -> None:
@@ -1426,9 +1473,14 @@ def root_bytes(root: Path) -> int:
     return sum(path.stat().st_size for path in _files(root)) if root.is_dir() else 0
 
 
-def keep_machine_backups() -> None:
-    """Hold the machine's data-root backups to their bound, as each new one does."""
-    keep_generations(default_backup_root("machine"))
+def keep_machine_backups(backups: WorkspaceBackups) -> None:
+    """Hold the machine's data-root backups to their bound, as each new one does. The generation
+    `backups` has just made stands whatever becomes of them: a failure is named beside it, unless
+    its own older ones could not be pruned either, which is named first."""
+    try:
+        keep_generations(default_backup_root("machine"))
+    except (DataError, OSError, ValueError) as error:
+        backups.note_pruning_failure(error)
 
 
 def machine_backups() -> dict[str, Any]:
@@ -1811,7 +1863,7 @@ def backup_answer(backups: WorkspaceBackups, generation: BackupGeneration | None
     }
     if backups.pruning_failure is not None:  # beside the generation it was made with
         code = backups.pruning_failure
-        body["pruning"] = {"status": "FAILED", "failure_code": code, **refusal_words(code)}
+        body["pruning"] = {"status": "FAILED", "failure_code": code, **backups.pruning_words}
     if refusals:
         body["refusals"] = [
             {
