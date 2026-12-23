@@ -13152,7 +13152,7 @@
 "src/alphalattice/foundation/data_layer/governance.py::days::30": {
 "class": "METHOD",
 "count": 1,
-"description": "A missing workspace keeps its live references and backups for thirty days while its folder may return."
+"description": "A missing workspace keeps its live references and backups; after thirty days the person is asked whether it may go."
 },
 "src/alphalattice/foundation/data_layer/governance.py::days::7": {
 "class": "METHOD",

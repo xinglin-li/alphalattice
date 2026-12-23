@@ -3735,6 +3735,12 @@
     "kind": "array",
     "required": true,
     "meaning": "The approved clean-ups waiting to be resumed, by plan hash; empty when none."
+   },
+   {
+    "name": "missing_workspaces",
+    "kind": "array",
+    "required": true,
+    "meaning": "The machine's workspaces whose folder has been missing for over thirty days, each kept whole until the person says: its `workspace_id`, `name`, `missing_since`, `last_folder`, how many results it holds (`results`), the bytes of those only it holds (`results_bytes`) and of its backups (`backup_bytes`, null while they cannot be read); empty when none."
    }
   ]
  },
@@ -3801,6 +3807,12 @@
     "meaning": "Retained model copies to link to the machine's model store, by path and bytes; never deleted; absent when none."
    },
    {
+    "name": "missing_workspaces",
+    "kind": "array",
+    "required": true,
+    "meaning": "The workspaces whose folder has been missing for over thirty days, each a plan of its own, asked on its own: its `workspace_id`, `name`, `missing_since`, `last_folder`, how many results it holds (`results`), the bytes of those only it holds (`results_bytes`) and of its backups (`backup_bytes`, null while they cannot be read), with its `plan_hash`, `ask_now` and confirmation in `next_requests`. Unconfirmed, all of it stays; empty when none."
+   },
+   {
     "name": "refusals",
     "kind": "array",
     "required": true,
@@ -3845,6 +3857,12 @@
     "kind": "object",
     "required": false,
     "meaning": "The model copies linked to the model store, by path and bytes; absent when none were."
+   },
+   {
+    "name": "deleted_workspace",
+    "kind": "string",
+    "required": false,
+    "meaning": "The missing workspace the plan named, now deleted, by its id: the Host removes its results at its next start and its backups when idle."
    },
    {
     "name": "attributed_goal_id",

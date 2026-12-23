@@ -337,7 +337,12 @@ person approves that plan, apply it with
 using the full saved `plan_hash`, the question as asked, and the person's own
 words that answer that question. If the person has not answered that question,
 leave it open and ask it again. The Host checks that the plan is still eligible before removing
-anything. The answer's `deleted_paths` counts the paths removed. See [storage and workspace care](data-and-care.md#storage).
+anything. The answer's `deleted_paths` counts the paths removed. The plan's
+`missing_workspaces` lists each workspace whose folder has been missing for over thirty
+days, with its own `plan_hash` and question; ask about each one on its own, and confirm it
+the same way. In a terminal the command asks about each one itself, and its answer's
+`missing_workspaces` says what each question came to. Unconfirmed, a workspace keeps its results
+and backups. See [storage and workspace care](data-and-care.md#storage).
 
 ## Dates and network permission
 

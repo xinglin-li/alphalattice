@@ -4875,7 +4875,7 @@
       "consumers": [
         "cli:storage confirm"
       ],
-      "description": "Applies a storage clean-up plan, deleting the Panel chunks it names.",
+      "description": "Applies a storage clean-up plan: deletes the Panel chunks or missing workspace it names.",
       "implementations": [
         "alphalattice.control.product_host.composition.data_operations:route"
       ],
@@ -4954,7 +4954,7 @@
       "consumers": [
         "cli:storage plan"
       ],
-      "description": "Plans a storage clean-up of Panel chunks and saves it for confirmation.",
+      "description": "Plans a storage clean-up of Panel chunks, and one of each missing workspace, to confirm.",
       "implementations": [
         "alphalattice.control.product_host.composition.data_operations:route"
       ],
@@ -4975,7 +4975,7 @@
       "consumers": [
         "cli:storage show"
       ],
-      "description": "Shows storage use, evidence bytes and pending clean-up; inputs: `input list`.",
+      "description": "Shows storage use, evidence bytes, pending clean-up and missing workspaces.",
       "implementations": [
         "alphalattice.control.product_host.composition.data_operations:route"
       ],

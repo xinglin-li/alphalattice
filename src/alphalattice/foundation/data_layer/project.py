@@ -81,6 +81,11 @@ PROJECTED: Final = (
     "knowledge_snapshot_revision",
 )
 """Every table replay rebuilds from the events alone."""
+UNCONFIRMED_DELETION: Final = (
+    "w.status = 'deleted' AND (SELECT json_extract(d.attrs, '$.plan_hash') FROM event d"
+    " WHERE d.seq = w.status_seq) IS NULL"
+)
+"""A workspace (`w`) deleted with no plan a person confirmed: an earlier release's, by age alone."""
 MACHINE_TEXT: Final = frozenset(
     {
         "definition.registered",
@@ -519,6 +524,7 @@ def _folder_moves(con: Con, workspace: str, folder: str | None) -> None:
 def _workspace_status(con: Con, e: Row, a: Attrs, text: str | None) -> None:
     """A deleted workspace holds nothing: its live references go, and what no other root holds is
     collected by the age rule (data_layer.governance)."""
+    _withdraw_deletion(con, e)
     moved = con.execute(
         "UPDATE workspace SET status = ?, status_seq = ? WHERE workspace_id = ?"
         " AND status NOT IN (?, 'deleted')",
@@ -528,6 +534,42 @@ def _workspace_status(con: Con, e: Row, a: Attrs, text: str | None) -> None:
         con.execute(
             "DELETE FROM live_ref WHERE root_kind = 'workspace' AND root_id = ?", (e["subject_id"],)
         )
+
+
+def _withdraw_deletion(con: Con, e: Row) -> None:
+    """A deletion no person confirmed is withdrawn by the workspace's next event: its row is written
+    again as it stood before, missing since its folder went, and it holds again each body it held
+    that is still present. The table's own moves keep a confirmed deletion terminal."""
+    row = con.execute(
+        "SELECT w.workspace_id, w.name, w.folder, w.created_seq, w.opened_seq, w.status_seq"
+        f" FROM workspace w WHERE w.workspace_id = ? AND {UNCONFIRMED_DELETION}",
+        (e["subject_id"],),
+    ).fetchone()
+    if row is None:
+        return
+    missing = con.execute(
+        "SELECT max(seq) FROM event WHERE type = 'workspace.status_changed' AND subject_id = ?"
+        " AND subject_kind = 'workspace' AND json_extract(attrs, '$.status') = 'missing'"
+        " AND seq < ?",
+        (e["subject_id"], row["status_seq"]),
+    ).fetchone()[0]
+    con.execute("PRAGMA defer_foreign_keys = ON")  # its goals and tasks name the row written again
+    con.execute("DELETE FROM workspace WHERE workspace_id = ?", (e["subject_id"],))
+    con.execute(
+        "INSERT INTO workspace (workspace_id, name, folder, created_seq, opened_seq, status,"
+        " status_seq) VALUES (?, ?, ?, ?, ?, 'missing', ?)",
+        (*row[:5], missing or row[5]),
+    )
+    con.execute("PRAGMA defer_foreign_keys = OFF")
+    con.execute(
+        "INSERT OR IGNORE INTO live_ref"
+        " SELECT h.subject_id, 'workspace', h.workspace_id, max(h.seq)"
+        " FROM event h JOIN artifact a ON a.artifact_id = h.subject_id AND a.body_state = 'present'"
+        " WHERE h.workspace_id = ? AND (h.type IN ('artifact.held', 'artifact.restored')"
+        " OR h.type = 'artifact.produced' AND json_extract(h.attrs, '$.held'))"
+        " GROUP BY h.subject_id",
+        (e["subject_id"],),
+    )
 
 
 @on("setting.changed")

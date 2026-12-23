@@ -295,6 +295,17 @@
     "data.health.check_id": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Check ID", "zh-CN": "检查编号"}},
     "data.health.failure_count": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Failure count", "zh-CN": "失败数"}},
     "storage.backup_bytes": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Size on disk", "zh-CN": "占用磁盘"}},
+    "storage.missing_title": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Workspaces whose folder is missing", "zh-CN": "找不到文件夹的工作区"}},
+    "storage.missing_kept": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Each is kept whole until you delete it here. Reconnect its drive, open its folder again or restore a backup to go on with it.", "zh-CN": "在你于此删除之前，每一个都完整保留。接回硬盘、重新打开文件夹或恢复备份，即可继续使用。"}},
+    "storage.missing_since": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Missing since", "zh-CN": "失联自"}},
+    "storage.missing_folder": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Last folder", "zh-CN": "最后所在文件夹"}},
+    "storage.missing_results": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Results only it holds", "zh-CN": "仅它持有的结果"}},
+    "storage.missing_backups_unread": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Cannot be read now", "zh-CN": "现在无法读取"}},
+    "storage.missing_delete": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Delete for good", "zh-CN": "永久删除"}},
+    "storage.missing_confirm": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Delete this missing workspace for good", "zh-CN": "永久删除这个失联的工作区"}},
+    "storage.missing_consequence": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Its results and every backup of it go for good. If you do not confirm, all of it stays, however long its folder is away.", "zh-CN": "它的结果和全部备份会被永久删除。不确认则全部保留，无论文件夹离开多久。"}},
+    "storage.missing_deleted": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "The workspace is deleted. Its results go when the Host next starts, its backups when the Host is idle.", "zh-CN": "工作区已删除。结果在 Host 下次启动时移除，备份在 Host 空闲时移除。"}},
+    "storage.missing_returned": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "This workspace is no longer missing. Nothing was deleted.", "zh-CN": "这个工作区已经找回，没有删除任何内容。"}},
     "storage.evidence_kept": {
       "owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [],
       "words": {"en": "What the evidence data layer keeps, physical bytes each object once; the index and vector files earlier builds left are counted, never released.", "zh-CN": "证据数据层保有的内容，按物理字节计，每个对象只计一次；早先构建留下的索引和向量文件只计入，从不释放。"}

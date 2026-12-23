@@ -24,6 +24,7 @@ for the market store's rebuild to take; the listed entries are named, not writte
 from __future__ import annotations
 
 import json
+import os
 import shutil
 import sqlite3
 import tempfile
@@ -32,6 +33,7 @@ from contextlib import ExitStack, closing, nullcontext
 from datetime import UTC, datetime
 from itertools import chain, pairwise
 from pathlib import Path
+from stat import S_ISDIR
 from typing import Any, BinaryIO, Final, Literal, Self, cast
 
 import duckdb
@@ -213,7 +215,7 @@ without reading it again; one it does not hold yet is read and stored as any oth
 GENERATIONS_KEPT: Final = 7
 """How many generations a backup keeps unless a request keeps another count."""
 PRUNED: Final = "workspace.backups_pruned"
-"""The receipt of a removed workspace's pruned backups: how many generations and bytes went, and
+"""The receipt of a deleted workspace's pruned backups: how many generations and bytes went, and
 the backup root they went from; a retry resumes only that root."""
 _PRUNED_SPEC: Final = {
     "work": False,
@@ -1351,27 +1353,75 @@ def machine_backups() -> dict[str, Any]:
     }
 
 
-def collect_removed_backups(*, now_us: int | None = None) -> list[str]:
-    """The backup owner's collection, in the Host's idle time: each workspace whose last folder
-    is gone is recorded missing, and one whose folder is back active (`history.mark_missing`);
-    then the backups of every workspace missing or deleted for longer than REMOVED_GRACE go.
-    Each try is admitted in the log unit that re-reads the workspace's status and folder, before
-    any file goes; a first try records its `workspace.backups_pruned` receipt there, durably, with
-    the generations and bytes it removes and the backup root they are in. A removal that fails
-    stops the collection; a later one resumes each root under that root's own receipt from the
-    same removal, and a root without one is a removal of its own. Only workspaces this data
-    root's log knows are read, each as one confined folder of the backup root: a backup folder of
-    another data root's workspace, or a file at a backup path, is never touched.
+def missing_workspaces() -> list[dict[str, Any]]:
+    """The missing workspaces the person may let go (`history.missing_workspaces`), each with the
+    bytes its backups hold (`_backup_bytes`). One whose every result another workspace holds too is
+    among them, though its deletion releases none; one with no result and no backup has nothing to
+    let go."""
+    rows = history.missing_workspaces()
+    found = [row | {"backup_bytes": _backup_bytes(row["workspace_id"])} for row in rows]
+    return [row for row in found if row["results"] or row["backup_bytes"] != 0]
 
-    Args:
-        now_us: The log time to measure the grace at; the log's clock by default.
+
+def delete_missing(offered: dict[str, Any], plan_hash: str) -> bool:
+    """Record a missing workspace deleted on the person's yes to what they were `offered`, a row of
+    `missing_workspaces`. False when its backups are no longer as they were told, as on a drive
+    that was away and is back, or when the log or the folder says otherwise
+    (`history.delete_missing`)."""
+    workspace_id = offered["workspace_id"]
+    waits = any(row["workspace_id"] == workspace_id for row in history.missing_workspaces())
+    if waits and _backup_bytes(workspace_id) != offered["backup_bytes"]:
+        return False
+    recorded: bool = history.delete_missing(offered, plan_hash)
+    return recorded
+
+
+def _backup_bytes(workspace_id: str) -> int | None:
+    """The bytes a workspace's backups hold, 0 without any. None when they cannot be read now: the
+    backup root is on a drive that is away, or it or a folder in it refuses the read."""
+
+    def refused(error: OSError) -> None:
+        raise error
+
+    try:
+        base = backup_root()
+        if workspace_id not in os.listdir(base):
+            return 0
+        try:
+            root: Path = resolve_confined(base, workspace_id, reject_existing_hardlink=False)
+        except (WorkspaceSecurityError, ValueError):
+            return 0  # a link at its place, which a removal never follows
+        if not S_ISDIR(root.stat().st_mode):
+            return 0
+        return sum(
+            (Path(folder) / name).stat().st_size
+            for folder, _, names in os.walk(root, onerror=refused)
+            for name in names
+            if not name.endswith(LOCK_SUFFIX)
+        )
+    except OSError:
+        return None
+
+
+def collect_removed_backups() -> list[str]:
+    """The backup owner's collection, in the Host's idle time: each workspace whose last folder
+    is gone is recorded missing, and one whose folder is back within REMOVED_GRACE active
+    (`history.mark_missing`); then the backups of every workspace a person had deleted go. A
+    missing one keeps them. Each try is admitted in the log unit that re-reads the workspace's
+    status and folder, before any file goes; a first try records its `workspace.backups_pruned`
+    receipt there, durably, with the generations and bytes it removes and the backup root they
+    are in. A removal that fails stops the collection; a later one resumes each root under that
+    root's own receipt from the same deletion, and a root without one is a removal of its own.
+    Only workspaces this data root's log knows are read, each as one confined folder of the
+    backup root: a backup folder of another data root's workspace, or a file at a backup path, is
+    never touched.
 
     Returns:
         The workspaces whose backups went.
     """
     history.mark_missing()
     pruned = []
-    for workspace_id, receipts in history.removed_since(REMOVED_GRACE, PRUNED, now_us=now_us):
+    for workspace_id, receipts in history.deleted_workspaces(PRUNED):
         root = _removal_root(workspace_id)
         if root is None or not root.is_dir():
             continue  # an id that names no folder of the backup root, or nothing left to remove
@@ -1396,7 +1446,7 @@ def collect_removed_backups(*, now_us: int | None = None) -> list[str]:
 
 
 def _removal_root(workspace_id: str) -> Path | None:
-    """A removed workspace's backup root as one confined child of the backup root, through the
+    """A workspace's backup root as one confined child of the backup root, through the
     workspace path authority (no `.`, `..`, separator or link); None for an id that names none."""
     if len(Path(workspace_id).parts) != 1:
         return None
@@ -1686,8 +1736,10 @@ __all__ = [
     "collect_removed_backups",
     "default_backup_root",
     "defer_automatic_backup",
+    "delete_missing",
     "keep_machine_backups",
     "last_automatic_attempt",
+    "missing_workspaces",
     "record_backup_failure",
     "root_bytes",
     "settle_automatic_backup",

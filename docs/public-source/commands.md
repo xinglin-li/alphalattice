@@ -1145,7 +1145,7 @@ This command has no command-specific arguments.
 
 ### storage confirm
 
-Applies a storage clean-up plan, deleting the Panel chunks it names.
+Applies a storage clean-up plan: deletes the Panel chunks or missing workspace it names.
 
 - Required `--plan`.
 - Optional `--person-said`.
@@ -1159,7 +1159,7 @@ Refuses: a research input takes no pin and the retrieval store keeps no evidence
 
 ### storage plan
 
-Plans a storage clean-up of Panel chunks and saves it for confirmation.
+Plans a storage clean-up of Panel chunks, and one of each missing workspace, to confirm.
 
 This command has no command-specific arguments.
 
@@ -1177,7 +1177,7 @@ Sets the workspace storage cap to auto or a positive whole byte count; preserves
 
 ### storage show
 
-Shows storage use, evidence bytes and pending clean-up; inputs: `input list`.
+Shows storage use, evidence bytes, pending clean-up and missing workspaces.
 
 This command has no command-specific arguments.
 

@@ -13,7 +13,7 @@ from pathlib import Path
 import pytest
 
 from alphalattice.capabilities.data.errors import DataError
-from alphalattice.foundation.data_layer import create_data_root, experiences, recall
+from alphalattice.foundation.data_layer import create_data_root, experiences, governance, recall
 from alphalattice.foundation.data_layer.chain import digest
 from alphalattice.foundation.data_layer.log import HostLog, replay, uuid7
 from alphalattice.foundation.data_layer.project import differences, recipe_key
@@ -694,12 +694,13 @@ def _collected(log: HostLog) -> str:
     return "kept"
 
 
-def _status(*statuses: str):
-    """Each status of w1 in turn, as its own change."""
+def _status(*statuses: str, **confirmed: str):
+    """Each status of w1 in turn, as its own change; a deletion names the plan it was confirmed by,
+    or none, as an earlier release's by age alone."""
 
     def change(log: HostLog, _root: Path) -> None:
         for status in statuses:
-            log.record("workspace.status_changed", ("workspace", "w1"), {"status": status})
+            governance.record_workspace_status(log, "w1", status, **confirmed)
 
     return change
 
@@ -719,7 +720,12 @@ STALE_CASES = {  # plant; the change after the experience is made; its mark now;
         "fact_collected",
         "fact_collected",
     ),
-    "deleted": (_cited, _status("deleted", "active"), "workspace_deleted", "workspace_deleted"),
+    "deleted": (
+        _cited,
+        _status("deleted", "active", plan_hash="confirmed"),
+        *("workspace_deleted", "workspace_deleted"),
+    ),
+    "deleted-unasked": (_cited, _status("missing", "deleted", "active"), None, "workspace_missing"),
     "missing": (_cited, _status("missing"), "workspace_missing", "workspace_missing"),
     "found-again": (_cited, _status("missing", "active"), None, "workspace_missing"),
     "replaced": (_cited, _replaced, "experience_replaced", None),

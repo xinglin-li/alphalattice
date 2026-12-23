@@ -2,9 +2,10 @@
 
 - **Live references** (`live_ref`): what holds an artifact's body, written only by the projection
   (project.py) from its root's own events. Today: the workspace that keeps it (`artifact.held`,
-  or an artifact produced `held`: arrays and execution outcomes), released when the workspace is
-  deleted (`workspace.status_changed`); a person's pin. The book, kept-trial and publication
-  roots are declared and projected; their emitters land with the rows that first put their
+  or an artifact produced `held`: arrays and execution outcomes), released when a person has the
+  workspace deleted (`delete_missing`), never by a missing folder; a person's pin. The book,
+  kept-trial and publication roots are declared and projected; their emitters land with the rows
+  that first put their
   objects on the log (a book's holdings with row 8a, a trial's keep with row 9a, a publication
   when its outputs go on the log); a Task holds nothing its workspace does not.
 - **Pins**: a `pin` root, held by `artifact.pinned` and let go by `artifact.unpinned`, both
@@ -26,10 +27,12 @@ from __future__ import annotations
 
 import threading
 from collections.abc import Callable
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from stat import S_ISDIR
 from typing import TYPE_CHECKING, Any, Final
+
+from alphalattice.foundation.data_layer.project import UNCONFIRMED_DELETION
 
 if TYPE_CHECKING:
     from alphalattice.foundation.data_layer.log import HostLog
@@ -38,8 +41,8 @@ UNHELD: Final = timedelta(days=7)
 """How long after its production a body no live reference holds is kept: log.sql's rule, so a
 result a caller has not yet rooted survives its producer's next steps."""
 REMOVED_GRACE: Final = timedelta(days=30)
-"""The interval a missing workspace keeps its live references and backups while its folder
-may return, as on a disconnected drive."""
+"""How long a workspace is missing before the person is asked whether it may go. Until they say
+so it keeps its live references and backups, however long its folder is away."""
 COPYING: Final = threading.RLock()
 """Held by a backup while it copies the data root and by every collection: a collection waits
 for the copy, and a copy for the collection. The Host is the one process that writes its data
@@ -52,12 +55,13 @@ artifact's storage: its handle's folder and the queue's kind. An inline body goe
 type Read = Callable[[str, tuple[Any, ...]], list[Any]]
 
 
-def record_workspace_status(log: HostLog, workspace_id: str, status: str) -> None:
-    """Record a workspace's folder lifecycle on its own event stream."""
+def record_workspace_status(log: HostLog, workspace_id: str, status: str, **confirmed: str) -> None:
+    """Record a workspace's folder lifecycle on its own event stream; a deletion names the plan
+    the person confirmed (`plan_hash`)."""
     log.record(
         "workspace.status_changed",
         ("workspace", workspace_id),
-        {"status": status},
+        {"status": status, **confirmed},
         workspace=workspace_id,
     )
 
@@ -74,34 +78,104 @@ def folder_present(folder: str | None) -> bool | None:
         return None
 
 
-def reconcile_workspaces(log: HostLog, *, expire: bool = False) -> list[str]:
-    """Reconcile folder presence and return the IDs first marked missing. The body collector
-    also records still-missing workspaces deleted after their grace on the log clock."""
-    gone: list[str] = []
-    deleted = False
+def withdraw_deletions(log: HostLog) -> None:
+    """Withdraw each deletion no person confirmed, before a collection reads what is held: the
+    workspace stands missing since its folder went, holding again every body still kept
+    (project._withdraw_deletion). It reads the log alone, so a start never waits for a folder."""
     with log.unit():
-        before = log.clock() - REMOVED_GRACE // timedelta(microseconds=1) if expire else None
-        rows = log.read(
-            "SELECT w.workspace_id, w.folder, w.status, e.recorded_us FROM workspace w"
-            " JOIN event e ON e.seq = w.status_seq"
-            " WHERE w.status IN ('active', 'archived', 'missing') ORDER BY w.workspace_id"
-        )
-        for workspace_id, folder, status, since in rows:
-            present = folder_present(folder)
-            if present is None:
+        for (workspace_id,) in log.read(
+            f"SELECT w.workspace_id FROM workspace w WHERE {UNCONFIRMED_DELETION}"
+            " ORDER BY w.workspace_id"
+        ):
+            record_workspace_status(log, workspace_id, "missing")
+
+
+def reconcile_workspaces(log: HostLog, *, long_missing: bool = False) -> list[str]:
+    """Reconcile folder presence and return the IDs first marked missing. An absent folder is only
+    ever missing. The folders are read before the log's unit, since one on a share that is away
+    answers only after seconds; a workspace that moved meanwhile waits for the next read. One
+    missing past REMOVED_GRACE is read only where the person looks at storage (`long_missing`):
+    the Host's start and idle time never wait again for a share that is gone for good."""
+    withdraw_deletions(log)
+    since = 0 if long_missing else log.clock() - REMOVED_GRACE // timedelta(microseconds=1)
+    standing = (
+        "SELECT w.workspace_id, w.folder, w.status FROM workspace w"
+        " JOIN event e ON e.seq = w.status_seq WHERE w.status IN ('active', 'archived')"
+        " OR w.status = 'missing' AND e.recorded_us >= ? ORDER BY w.workspace_id",
+        (since,),
+    )
+    seen = [(row, folder_present(row[1])) for row in log.read(*standing)]
+    gone: list[str] = []
+    with log.unit():
+        unmoved = set(log.read(*standing))
+        for row, present in seen:
+            workspace_id, _, status = row
+            if present is None or row not in unmoved or present == (status != "missing"):
                 continue
-            if status == "missing":
-                if present:
-                    record_workspace_status(log, workspace_id, "active")
-                elif before is not None and since < before:
-                    record_workspace_status(log, workspace_id, "deleted")
-                    deleted = True
-            elif not present:
-                record_workspace_status(log, workspace_id, "missing")
+            record_workspace_status(log, workspace_id, "active" if present else "missing")
+            if not present:
                 gone.append(workspace_id)
-    if deleted:
-        log.flush()  # Persist the reference release before the age rule can collect a body.
     return gone
+
+
+def missing_workspaces(log: HostLog) -> list[dict[str, Any]]:
+    """The workspaces recorded missing for longer than REMOVED_GRACE, longest first: each one's id,
+    name, when it went missing, last folder, how many results it holds, and the bytes of those no
+    other root holds, which its deletion would release. The log alone is read: whether a folder is
+    back is the caller's to settle, and `delete_missing` reads it after the person said yes."""
+    before = log.clock() - REMOVED_GRACE // timedelta(microseconds=1)
+    rows = log.read(
+        "SELECT w.workspace_id, w.name, e.recorded_us, w.folder,"
+        " (SELECT count(*) FROM live_ref r"
+        " WHERE r.root_kind = 'workspace' AND r.root_id = w.workspace_id),"
+        " (SELECT coalesce(sum(a.size_bytes), 0) FROM live_ref r JOIN artifact a"
+        " ON a.artifact_id = r.artifact_id WHERE r.root_kind = 'workspace'"
+        " AND r.root_id = w.workspace_id AND NOT EXISTS"
+        " (SELECT 1 FROM live_ref o WHERE o.artifact_id = r.artifact_id"
+        " AND (o.root_kind, o.root_id) <> (r.root_kind, r.root_id)))"
+        " FROM workspace w JOIN event e ON e.seq = w.status_seq"
+        " WHERE w.status = 'missing' AND e.recorded_us < ? ORDER BY e.recorded_us, w.workspace_id",
+        (before,),
+    )
+    return [
+        {
+            "workspace_id": workspace_id,
+            "name": name,
+            "missing_since": _instant(since),
+            "last_folder": folder,
+            "results": results,
+            "results_bytes": released,
+        }
+        for workspace_id, name, since, folder, results, released in rows
+    ]
+
+
+def delete_missing(log: HostLog, offered: dict[str, Any], plan_hash: str) -> bool:
+    """Record a missing workspace deleted on the person's word, durably, before anything of it is
+    collected. False when it is no longer what the person was `offered` (a row of
+    `missing_workspaces`): found since, missing since another day, or holding other results, as
+    when the last other holder of a shared one went; or when its folder is not confirmed absent.
+    A deletion this plan already recorded stands."""
+    workspace_id = offered["workspace_id"]
+    with log.unit():
+        if log.read(
+            "SELECT 1 FROM workspace w JOIN event e ON e.seq = w.status_seq"
+            " WHERE w.workspace_id = ? AND w.status = 'deleted'"
+            " AND json_extract(e.attrs, '$.plan_hash') = ?",
+            (workspace_id, plan_hash),
+        ):
+            return True
+        stands = any(offered.items() >= row.items() for row in missing_workspaces(log))
+        if not stands or folder_present(offered["last_folder"]) is not False:
+            return False
+        record_workspace_status(log, workspace_id, "deleted", plan_hash=plan_hash)
+    log.flush()
+    return True
+
+
+def _instant(recorded_us: int) -> str:
+    """A log time in ISO 8601, exact to its microsecond."""
+    return (datetime.fromtimestamp(0, UTC) + timedelta(microseconds=recorded_us)).isoformat()
 
 
 def unheld(read: Read, before_us: int) -> list[tuple[str, str]]:
@@ -124,8 +198,11 @@ __all__ = [
     "COPYING",
     "REMOVED_GRACE",
     "UNHELD",
+    "delete_missing",
     "folder_present",
+    "missing_workspaces",
     "reconcile_workspaces",
     "record_workspace_status",
     "unheld",
+    "withdraw_deletions",
 ]

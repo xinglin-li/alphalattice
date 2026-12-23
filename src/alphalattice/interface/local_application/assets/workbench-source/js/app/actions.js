@@ -103,6 +103,7 @@ const PRODUCT_ACTIONS = {
     'workspace-revoke-delegation':key=>LiveWorkspace.preview('revoke-delegation',key),
     'workspace-continue':key=>LiveWorkspace.preview('continue',key),
     'workspace-resume-cleanup':key=>LiveWorkspace.preview('resume-cleanup',key),
+    'workspace-delete-missing':key=>LiveWorkspace.preview('delete-missing',key),
     'workspace-backups-page':way=>LiveWorkspace.turnBackups(way), // the kept generations' pages
     'workspace-input':key=>LiveWorkspace.selectInput(key),
     'workspace-task':key=>LiveWorkspace.task(key),

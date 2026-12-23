@@ -5242,6 +5242,13 @@
       "seconds": 10,
       "lower_layer": "The HTTP reply, admission count, cooperative drain, and release of the real workspace writer lease are only observable together through a live Host."
     },
+    "product_host.a_missing_workspace_keeps_all_until_the_person_says": {
+      "description": "A workspace whose folder is gone keeps its results and backups however long, is offered to the person after thirty days, and loses them, with a receipt, on their word alone.",
+      "lower_layer": "The absence, the word and both removals are a real data root's log, stored bodies and backup root on disk; only together do they show what stands.",
+      "owner": "alphalattice.control.product_host",
+      "layer": "integration",
+      "seconds": 20
+    },
     "product_host.a_moved_update_binding_refuses_its_start_for_good": {
       "description": "If a queued update whose sealed binding moved were refused before Task Control's start, it would sit queued forever with nothing to run or end it.",
       "owner": "alphalattice.control.product_host",
@@ -5666,7 +5673,8 @@
       "lower_layer": "The removal is read from a real data root's log over a real backup root on disk; only both together show the grace.",
       "owner": "alphalattice.control.product_host",
       "layer": "integration",
-      "seconds": 2
+      "seconds": 2,
+      "retired": "2026-12-22: no time alone removes a backup; product_host.a_missing_workspace_keeps_all_until_the_person_says proves what does"
     },
     "product_host.research_input_copies_listed_as_kept": {
       "description": "Each 0.2.7 binding copy is listed as the door keeps it, and a copy whose manifest names another binding is refused.",

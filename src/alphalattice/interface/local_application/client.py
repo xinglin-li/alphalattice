@@ -5450,7 +5450,8 @@ AGENT_STEPS: Final[dict[str, AgentStep]] = {
 def reclaim_storage(
     client: LocalResearchClient, confirmation: tuple[str, str, str] | None
 ) -> dict[str, Any]:
-    """Present the Host's exact plan and relay consent only for that offered request."""
+    """Present the Host's exact plan, then each missing workspace's own, and relay consent only for
+    the request each one offered."""
     from alphalattice.interface.local_application.portfolio_research import (  # lazy: consent
         decision_hash,
     )
@@ -5472,41 +5473,58 @@ def reclaim_storage(
         # The person already saw this retained plan. Confirming it lets the Host
         # recheck eligibility without replacing the approved plan with a new one.
         return confirm(*confirmation)
-    plan = client.request({"operation": "STORAGE_PLAN"})
-    plan_hash = plan.get("plan_hash")
-    if plan.get("status") == "NOTHING_TO_CLEAN":  # nothing to delete, so nothing to ask
-        return {"status": "NOTHING_TO_CLEAN", "plan_hash": plan_hash, "deleted_paths": 0}
-    if plan.get("status") != "CONFIRMATION_REQUIRED" or not isinstance(plan_hash, str):
+
+    def ask(offered: dict[str, Any]) -> dict[str, Any] | None:
+        """One offered plan, asked in the terminal; None when it offers no exact confirmation."""
+        plan_hash, question = offered.get("plan_hash"), offered.get("ask_now")
+        offer = {"operation": "STORAGE_CONFIRM", "storage_plan_hash": plan_hash}
+        if offered_requests(offered).get("confirm") != offer or not isinstance(question, str):
+            return None
+        stderr = cli_invocation.stream(error=True)
+        print(
+            answer_json(
+                {field: offered[field] for field in _RECLAIM_FIELDS if field in offered},
+                default=_json_value,
+            ),
+            file=stderr,
+        )
+        print(f"{question} [y/N] ", end="", file=stderr, flush=True)
+        words = sys.stdin.readline().rstrip("\r\n")
+        if words.strip().casefold() not in {"y", "yes", "是", "同意"}:
+            return {"status": "DECLINED", "plan_hash": plan_hash, "deleted_paths": 0}
+        return confirm(str(plan_hash), question, words)
+
+    plan: dict[str, Any] = client.request({"operation": "STORAGE_PLAN"})
+    missing, status = plan.get("missing_workspaces") or [], plan.get("status")
+    # Nothing to delete, so nothing to ask.
+    clean = {"status": status, "plan_hash": plan.get("plan_hash"), "deleted_paths": 0}
+    if status == "NOTHING_TO_CLEAN" and not missing:
+        return clean
+    if status not in {"NOTHING_TO_CLEAN", "CONFIRMATION_REQUIRED"} or (
+        not cli_invocation.interactive()
+    ):
         return plan
-    offer = {"operation": "STORAGE_CONFIRM", "storage_plan_hash": plan_hash}
-    question = plan.get("ask_now")
-    if offered_requests(plan).get("confirm") != offer or not isinstance(question, str):
+    files = clean if status == "NOTHING_TO_CLEAN" else ask(plan)
+    if files is None:
         return plan
-    if not cli_invocation.interactive():
-        return plan
-    stderr = cli_invocation.stream(error=True)
-    print(
-        answer_json(
-            {
-                field: plan[field]
-                for field in (
-                    "plan_hash",
-                    "targets",
-                    "relinks",
-                    "reclaimable_bytes",
-                    "retained_bytes",
-                )
-                if field in plan
-            },
-            default=_json_value,
-        ),
-        file=stderr,
-    )
-    print(f"{question} [y/N] ", end="", file=stderr, flush=True)
-    words = sys.stdin.readline().rstrip("\r\n")
-    if words.strip().casefold() not in {"y", "yes", "是", "同意"}:
-        return {"status": "DECLINED", "plan_hash": plan_hash, "deleted_paths": 0}
-    return confirm(plan_hash, question, words)
+    if not missing:
+        return files
+    decided = {
+        row["workspace_id"]: {"plan_hash": row.get("plan_hash")} | (ask(row) or row)
+        for row in missing
+    }
+    asked = [*([] if files is clean else [files]), *decided.values()]
+    # The command's own outcome: a yes the Host refused, with its way on, before what was done.
+    first = min(asked, key=lambda a: (not refused(a), a.get("status") != "COMPLETED"))
+    return files | first | {"missing_workspaces": decided}
+
+
+_RECLAIM_FIELDS: Final = (
+    *("plan_hash", "targets", "relinks", "reclaimable_bytes", "retained_bytes"),
+    *("workspace_id", "name", "missing_since", "last_folder"),
+    *("results", "results_bytes", "backup_bytes"),
+)
+"""What the terminal shows of a plan before its question."""
 
 
 def run(

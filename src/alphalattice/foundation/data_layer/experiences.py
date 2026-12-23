@@ -107,7 +107,8 @@ _STANDING: Final = (
     " (SELECT json_extract(m.attrs, '$.status') FROM event m"
     " WHERE m.type = 'workspace.status_changed' AND m.subject_kind = 'workspace'"
     " AND m.subject_id = w.workspace AND m.recorded_us <= ?2"
-    " ORDER BY json_extract(m.attrs, '$.status') = 'deleted' DESC, m.seq DESC LIMIT 1) FROM w"
+    " ORDER BY json_extract(m.attrs, '$.status') = 'deleted' AND json_extract(m.attrs,"
+    " '$.plan_hash') IS NOT NULL DESC, m.seq DESC LIMIT 1) FROM w"
 )
 """The facts and their workspace and collection status as they stood at the cutoff."""
 

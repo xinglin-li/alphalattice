@@ -458,15 +458,17 @@ def workspace_on_log(
             workspace_id = uuid7()
         subject, place = ("workspace", workspace_id), {"folder": where}
         status = con.execute(
-            "SELECT status FROM workspace WHERE workspace_id = ?", (workspace_id,)
+            f"SELECT w.status, {project.UNCONFIRMED_DELETION} FROM workspace w"
+            " WHERE w.workspace_id = ?",
+            (workspace_id,),
         ).fetchone()
         if status is not None:
-            if status[0] == "deleted":
+            if status[0] == "deleted" and not status[1]:
                 raise DataError(
                     f"Workspace {workspace_id} was deleted. Create a new workspace to continue.",
                     code="data_layer.workspace_deleted",
                 )
-            if status[0] == "missing":
+            if status[0] in ("missing", "deleted"):
                 governance.record_workspace_status(log, workspace_id, "active")
             log.record("workspace.opened", subject, place, workspace=workspace_id)
         else:
@@ -474,53 +476,51 @@ def workspace_on_log(
     return workspace_id
 
 
-def mark_missing() -> list[str]:
+def mark_missing(*, long_missing: bool = False) -> list[str]:
     """Reconcile workspace folders on the serving Host and return the IDs first marked missing."""
-    opened = opened_log()
-    return governance.reconcile_workspaces(opened[0]) if opened is not None else []
-
-
-def removed_since(
-    age: timedelta, receipt: str, *, now_us: int | None = None
-) -> list[tuple[str, list[dict[str, Any]]]]:
-    """The workspaces missing or deleted for longer than `age` on the log's clock (or at `now_us`),
-    each with the receipts from its current removal episode. Deletion preserves the episode's
-    earlier missing timestamp and receipts. None outside a recording Host."""
     opened = opened_log()
     if opened is None:
         return []
-    log = opened[0]
-    before = (log.clock() if now_us is None else now_us) - age // timedelta(microseconds=1)
-    rows = log.read(
-        """WITH removed AS (
-             SELECT w.workspace_id, coalesce(
-               (SELECT CASE WHEN json_extract(prev.attrs, '$.status') = 'missing'
-                            THEN prev.seq END
-                FROM event prev
-                WHERE w.status = 'deleted' AND prev.subject_kind = 'workspace'
-                  AND prev.subject_id = w.workspace_id AND prev.type = 'workspace.status_changed'
-                  AND prev.seq < w.status_seq ORDER BY prev.seq DESC LIMIT 1),
-               w.status_seq) AS missing_seq
-             FROM workspace w WHERE w.status IN ('missing', 'deleted')
-           )
-           SELECT w.workspace_id, r.attrs FROM removed w JOIN event e ON e.seq = w.missing_seq
-           LEFT JOIN event r ON r.type = ? AND r.subject_kind = 'workspace'
-             AND r.subject_id = w.workspace_id AND r.seq > w.missing_seq
-           WHERE e.recorded_us < ? ORDER BY w.workspace_id, r.seq""",
-        (receipt, before),
+    return governance.reconcile_workspaces(opened[0], long_missing=long_missing)
+
+
+def missing_workspaces() -> list[dict[str, Any]]:
+    """The workspaces missing for so long that the person is asked about them
+    (`governance.missing_workspaces`). None outside a recording Host."""
+    opened = opened_log()
+    return governance.missing_workspaces(opened[0]) if opened is not None else []
+
+
+def delete_missing(offered: dict[str, Any], plan_hash: str) -> bool:
+    """Record a missing workspace deleted on the person's word (`governance.delete_missing`)."""
+    opened = opened_log()
+    return opened is not None and governance.delete_missing(opened[0], offered, plan_hash)
+
+
+def deleted_workspaces(receipt: str) -> list[tuple[str, list[dict[str, Any]]]]:
+    """The deleted workspaces, each with the receipts recorded since its deletion. None outside a
+    recording Host."""
+    opened = opened_log()
+    if opened is None:
+        return []
+    rows = opened[0].read(
+        "SELECT w.workspace_id, r.attrs FROM workspace w LEFT JOIN event r ON r.type = ?"
+        " AND r.subject_kind = 'workspace' AND r.subject_id = w.workspace_id"
+        " AND r.seq > w.status_seq WHERE w.status = 'deleted' ORDER BY w.workspace_id, r.seq",
+        (receipt,),
     )
-    removed: dict[str, list[dict[str, Any]]] = {}
+    deleted: dict[str, list[dict[str, Any]]] = {}
     for workspace_id, attrs in rows:
-        receipts = removed.setdefault(str(workspace_id), [])
+        receipts = deleted.setdefault(str(workspace_id), [])
         if attrs is not None:
             receipts.append(json.loads(attrs))
-    return list(removed.items())
+    return list(deleted.items())
 
 
 def admit_removal(
     workspace_id: str, receipt: str, attrs: Mapping[str, Any], *, resumed: bool = False
 ) -> bool:
-    """Admit a removed workspace's files to go when its folder is confirmed absent.
+    """Admit a deleted workspace's files to go when its folder is confirmed absent.
 
     Record the receipt durably on the first try. A resumed try already has its receipt.
     Return False outside a recording Host."""
@@ -532,7 +532,7 @@ def admit_removal(
         row = con.execute(
             "SELECT status, folder FROM workspace WHERE workspace_id = ?", (workspace_id,)
         ).fetchone()
-        if row is None or row[0] not in ("missing", "deleted"):
+        if row is None or row[0] != "deleted":
             return False
         if governance.folder_present(row[1]) is not False:
             return False
