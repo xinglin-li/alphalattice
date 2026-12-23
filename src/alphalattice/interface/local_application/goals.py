@@ -124,16 +124,13 @@ DAILY_NETWORK_RELAY: Final = tuple(
 Each names its question's code, so the Host records the answer as that question's."""
 
 FIRST_USE_ANALYST_BUNDLES: Final = 512
-"""The bundle ceiling shown in the opening, equal to one Evidence run's unit limit."""
+"""The bundle ceiling the opening's answer covers, equal to one Evidence run's unit limit."""
 _ANALYST_ASK: Final = catalog_words()["first_use.analyst_reads_ask"]
 FIRST_USE_ANALYST_MINUTES: Final = analyst_subagent_minutes(FIRST_USE_ANALYST_BUNDLES * 150_000)
 """The opening estimates 150,000 bytes per bundle before the review prepares its actual files."""
-_FIRST_USE_ANALYST_LIMITS = {
-    "bundles": FIRST_USE_ANALYST_BUNDLES,
-    "minutes": FIRST_USE_ANALYST_MINUTES,
-}
-FIRST_USE_ANALYST_ASK: Final = _ANALYST_ASK["en"].format(**_FIRST_USE_ANALYST_LIMITS)
-"""Who reads this first-use review, with the bundle and time limits the relay records."""
+FIRST_USE_ANALYST_ASK: Final = _ANALYST_ASK["en"]
+"""Who reads this first-use review. It names no ceiling: a person took 220 minutes, the limit an
+answer covers, for the time their first use would take. The question carries both limits."""
 FIRST_USE_ANALYST_RELAY: Final = (
     *("analyst-reads", "set", "--mode", "<SUBAGENTS or IN_SESSION>"),
     *("--bundles", str(FIRST_USE_ANALYST_BUNDLES), "--person-said", "<their words>"),
@@ -151,7 +148,7 @@ def first_use_analyst_question() -> dict[str, Any]:
         "first_use_analyst_question": True,
         "analyst_reads_standing": True,  # its words say the answer stands within its limits
         "words": FIRST_USE_ANALYST_ASK,
-        "words_zh": _ANALYST_ASK["zh-CN"].format(**_FIRST_USE_ANALYST_LIMITS),
+        "words_zh": _ANALYST_ASK["zh-CN"],
     }
 
 
