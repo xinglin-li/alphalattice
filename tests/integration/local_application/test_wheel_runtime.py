@@ -1004,6 +1004,7 @@ def _build_identity(changed: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatc
     "case",
     [
         "metadata",
+        "version",
         "build-child",
         pytest.param(
             "client-imports",
@@ -1056,6 +1057,42 @@ def test_the_console_entry_and_runtime_exceptions_are_explicit(
         return
     if case.startswith("agent-session:"):
         _agent_session(case.removeprefix("agent-session:"), request, monkeypatch, tmp_path)
+        return
+    if case == "version":
+        with monkeypatch.context() as patch:
+            patch.setattr(
+                metadata_module, "distribution", lambda _: SimpleNamespace(version="2.3.4")
+            )
+
+            def no_client() -> None:
+                pytest.fail("the version command began normal client dispatch")
+
+            patch.setattr(entry, "hand_on_launch", no_client)
+            for option in ("--version", "-V"):
+                assert entry.main([option]) == 0
+                assert capsys.readouterr() == ("alphalattice 2.3.4\n", "")
+
+            def missing(name: str) -> None:
+                raise metadata_module.PackageNotFoundError(name)
+
+            patch.setattr(metadata_module, "distribution", missing)
+            assert entry.main(["--version"]) == 1
+            out, err = capsys.readouterr()
+            assert not out and "installed distribution metadata is unavailable" in err
+
+        output = tmp_path / "answer.json"
+        with pytest.raises(SystemExit) as refused:
+            entry.main(["--version", "--output", str(output)])
+        assert refused.value.code == 1
+        assert json.loads(capsys.readouterr().out)["failure_code"] == "local_client.usage_invalid"
+        assert not output.exists()
+
+        with pytest.raises(SystemExit) as empty:
+            entry.main([])
+        assert empty.value.code == 1
+        out, err = capsys.readouterr()
+        assert "--version or -V" in err
+        assert json.loads(out)["failure_code"] == "local_client.usage_invalid"
         return
     if case == "smoke-diagnostics":
         key = "workbench-session-key"

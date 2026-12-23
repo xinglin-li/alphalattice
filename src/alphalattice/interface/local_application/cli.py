@@ -189,6 +189,9 @@ def _value(field: str, text: str) -> object:
     return text
 
 
+_VERSION_HELP = "Run alphalattice --version or -V to show the installed version."
+
+
 _PARSER_LINE: ContextVar[tuple[argparse.ArgumentParser, list[str], bool] | None] = ContextVar(
     "parser_line", default=None
 )
@@ -225,6 +228,8 @@ class _Parser(argparse.ArgumentParser):
         if (line := _PARSER_LINE.get()) is not None and line[2]:
             raise ValueError(message)
         self.print_usage(sys.stderr)  # noqa: TID251  # argparse usage
+        if line is not None and not line[1] and self.prog == "alphalattice":
+            self._print_message(_VERSION_HELP + "\n", sys.stderr)  # noqa: TID251
         print(f"{self.prog}: error: {message}", file=sys.stderr)  # noqa: TID251  # CLI stderr
         code = "local_client.usage_invalid"
         refusal = client_refusal(code)
@@ -809,7 +814,7 @@ def command_parser(named: frozenset[str] | None = None) -> _Parser:
     parser = _Parser(
         prog="alphalattice",
         description="Every AlphaLattice operation by name:\n"
-        "  alphalattice [global options] <object> <action> [<id>] [--flag ...]",
+        "  alphalattice [global options] <object> <action> [<id>] [--flag ...]\n\n" + _VERSION_HELP,
         epilog=_epilog(),
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )

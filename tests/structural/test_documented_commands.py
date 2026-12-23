@@ -519,6 +519,9 @@ def test_every_documented_command_line_parses(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """Every documented invocation parses through the CLI command grammar."""
+    from alphalattice.interface.local_application.cli import command_parser
+
+    assert "alphalattice --version or -V" in command_parser(frozenset()).format_help()
     repository = SCRIPT.parents[1]
     guide = (repository / "AGENTS.md").read_text(encoding="utf-8")
     references = [

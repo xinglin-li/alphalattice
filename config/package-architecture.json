@@ -916,6 +916,7 @@
     "alphalattice.interface.local_application.questions": "Load the registered person questions for a relayed or requested decision.",
     "alphalattice.interface.local_application.request_offers": "Quote the data-root repair option only on a conflicting workspace invocation.",
     "alphalattice.interface.local_application.retrieval_environment": "Read the declared retrieval interpreter only when starting the Host.",
+    "alphalattice.interface.local_application.thin_cli": "Load the thin client only for ordinary commands, after the console entry answers version flags.",
     "alphalattice.investment.alpha_research.experiments.authoring": "Defer this numerical or optional implementation until its owner requests it; dependencies: pyarrow.",
     "alphalattice.investment.alpha_research.experiments.comparison": "Defer this numerical or optional implementation until its owner requests it; dependencies: pyarrow.",
     "alphalattice.investment.alpha_research.experiments.development_artifacts": "Defer this numerical or optional implementation until its owner requests it; dependencies: numpy.",

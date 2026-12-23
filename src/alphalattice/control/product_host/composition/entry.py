@@ -21,7 +21,6 @@ from alphalattice.capabilities.domain_contracts.project_layout import (
     resolve_playpen_root,
     resolve_workspace_data_root,
 )
-from alphalattice.interface.local_application import thin_cli
 from alphalattice.kernel import storage
 from alphalattice.kernel.config import DATA_ROOT_ENV, Change, declare, override
 from alphalattice.kernel.config import current as process_config
@@ -118,6 +117,21 @@ def _bound_module(*names: str) -> None:
 def main(argv: list[str] | None = None) -> int:
     """Run the declared command and return its exit status: one command, which makes one Host
     start attempt whichever path reaches it (`thin_cli.one_command`)."""
+    line = sys.argv[1:] if argv is None else argv
+    if line in (["--version"], ["-V"]):
+        from importlib import metadata  # lazy: version flags
+
+        try:
+            version = metadata.distribution("alphalattice").version
+        except metadata.PackageNotFoundError:
+            stderr = sys.stderr  # noqa: TID251  # standalone version has no client streams
+            print("alphalattice: installed distribution metadata is unavailable", file=stderr)
+            return 1
+        print(f"alphalattice {version}")
+        return 0
+
+    from alphalattice.interface.local_application import thin_cli  # lazy: version needs no client
+
     with thin_cli.one_command():
         return _run(argv)
 
@@ -190,6 +204,8 @@ def workspace_read_binding(workspace: Path) -> Iterator[None]:
 
 
 def _run(argv: list[str] | None) -> int:
+    from alphalattice.interface.local_application import thin_cli  # lazy: command dispatch
+
     line = sys.argv[1:] if argv is None else argv
     try:
         arguments = apply_data_root_option(line)
