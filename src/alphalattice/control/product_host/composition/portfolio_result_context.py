@@ -149,6 +149,7 @@ def position_rows(
             labels,
             basis=position_basis(positions.basis, positions.schedule.entry_open_at, now),
             unpriced=value.unpriced_holdings,
+            left=value.left_holdings,
         )
         session = (
             positions.schedule.formation_session
@@ -165,6 +166,8 @@ def position_rows(
         if before is not None and positions.preceding is not None:
             shares = (format_book_weight(share, precision=2) for share in positions.preceding)
             before.update(zip(labels.values(), shares, strict=True))
+            for item in value.left_holdings:  # gone before the date's comparison began
+                before[labels[item.listing_id]] = format_book_weight(item.weight, precision=2)
         body.update(groups)
         body["summary"] = position_summary(positions, labels, rows)
         body["review_selector"] = {

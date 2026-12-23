@@ -22,6 +22,7 @@ from alphalattice.foundation.feature_engine.inputs.gateway import (
     FeatureInputAssessment,
     FeatureInputGatewayResult,
     QuarantineContinuation,
+    QuarantineContinuationRefusal,
 )
 from alphalattice.foundation.market_data_ops.storage.duckdb import (
     CurrentUniverseMaintenanceListing,
@@ -119,8 +120,8 @@ def _still_set_aside(
     """Each waiting listing's quarantine, carried on over this session's failed observation.
 
     The governance that owns a standing quarantine judges it over that observation and records
-    what it carries on, under the first decision's receipt. One it cannot carry on (a
-    Sector exclusion has a rule of the Host, no decision) is dated again under its receipt.
+    what it carries on, under the first decision's receipt. Any other is dated again under the
+    receipt `waiting_receipt` names.
     """
     market, panel, working = coordinator.market_data, coordinator.panel_state, coordinator.manifest
     standing = {
@@ -156,13 +157,28 @@ def _still_set_aside(
                 listing_id=listing_id,
                 reason_codes=("BASE_MARKET_OBSERVATION_UNAVAILABLE",),
                 evidence_hash=evidence.evidence_hash,
-                execution_receipt_hash=held.execution_receipt_hash
-                if held
-                else canonical_hash(
-                    ["host-policy", "recoverable-missing-bars", evidence.evidence_hash]
-                ),
-                agent_proposal_hash=held.agent_proposal_hash if held else None,
+                execution_receipt_hash=waiting_receipt(held, judged, evidence.evidence_hash),
                 recheck_after_at=next_us_session_day_start(observed_at),
             )
         )
     return tuple(quarantines)
+
+
+def waiting_receipt(
+    held: ListingQuarantine | None,
+    refused: QuarantineContinuationRefusal | None,
+    evidence_hash: str,
+) -> str:
+    """The receipt a listing left out for want of a bar waits under.
+
+    An exclusion by a rule of the Host (a Sector's), which no decision made, keeps its receipt. A
+    decision its owner declines to carry on is not cited again: its listing waits, as one set
+    aside for the first time does, under the Host's own rule for a missing bar.
+    """
+    no_decision = refused is not None and refused.reasons == ("ORIGINAL_DECISION_UNAVAILABLE",)
+    receipt: str = (
+        held.execution_receipt_hash
+        if held is not None and held.agent_proposal_hash is None and no_decision
+        else canonical_hash(["host-policy", "recoverable-missing-bars", evidence_hash])
+    )
+    return receipt

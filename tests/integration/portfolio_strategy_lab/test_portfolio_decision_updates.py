@@ -623,8 +623,24 @@ def _stopped_after(n, index, listing, last, *, back=None):
 
 
 @pytest.mark.proves("portfolio_strategy_lab.a_holding_with_no_price_is_held_at_its_last_close")
-def test_a_held_listing_with_no_price_is_carried_at_its_last_close_until_it_trades(numerical):
-    """No order is made in it, its line says since when, and its return runs from that close."""
+@pytest.mark.parametrize(
+    "sessions",
+    [
+        pytest.param(4, id="back-on-the-fifth"),
+        pytest.param(
+            6,
+            id="gone-on-the-fifth",
+            marks=pytest.mark.proves(
+                "portfolio_strategy_lab.a_holding_with_no_bar_for_five_sessions_leaves_the_book"
+            ),
+        ),
+    ],
+)
+def test_a_held_listing_with_no_price_is_carried_at_its_last_close_until_it_trades(
+    numerical, sessions
+):
+    """No order is made in it, its line says since when, and its return runs from that close; after
+    five sessions in a row it leaves the book at that close, and a later bar buys nothing back."""
     from alphalattice.control.product_host.composition.portfolio_result_context import (
         position_rows,
     )
@@ -632,11 +648,14 @@ def test_a_held_listing_with_no_price_is_carried_at_its_last_close_until_it_trad
     n = numerical
     axis, held = n.checkpoint.ordered_listing_ids, n.checkpoint.initial_book.weights
     at = max(range(1, len(held)), key=lambda i: held[i])
-    last, back, published = n.first + 1, n.first + 4, None
+    last, published = n.first + 1, None
+    back = last + sessions + 1
+    leaves = last + 5 if sessions >= 5 else back + 1  # a bar on the fifth session keeps it
     for index in range(n.first, back + 1):
         base = prepared_for(n, index)
-        gone = last < index < back
-        able = tuple(v and not (gone and i == at) for i, v in enumerate(base.decision_eligible))
+        gone, held_on = last < index < back, index < min(back, leaves)
+        unable = gone or index >= leaves  # a bar alone is no new formation of it
+        able = tuple(v and not (unable and i == at) for i, v in enumerate(base.decision_eligible))
         published = advance_decision_state(
             checkpoint=n.checkpoint,
             previous=published,
@@ -648,23 +667,42 @@ def test_a_held_listing_with_no_price_is_carried_at_its_last_close_until_it_trad
             published_at=NOW,
         )
         html = render_decision_update(n.checkpoint, (published,))
-        assert html.count(f"No price since {n.sessions[last]}, held at its last close") == gone
+        carried = gone and held_on
+        assert html.count(f"No price since {n.sessions[last]}, held at its last close") == carried
+        assert html.count(f"left the book at its last close, {n.sessions[last]}") == (
+            index == leaves
+        )
         body = published.model_dump(mode="json")
-        assert ("unpriced_holdings" in body) == gone  # every other publication seals as before
-        if gone:
+        # Every other publication seals as before.
+        assert ("unpriced_holdings" in body, "left_holdings" in body) == (carried, index == leaves)
+        labels = dict(zip(axis, n.checkpoint.listing_labels, strict=True))
+        shown = {"publication": body, "listing_labels": labels, "task_id": str(uuid4())}
+        if index == leaves:
+            entry = published.active_entry
+            weight = entry.pretrade_weights[at]
+            assert weight > 0 == entry.entry.weights[at] and entry.entry.cash >= weight
+            (left,) = published.left_holdings
+            assert (left.listing_id, left.weight) == (axis[at], weight)
+            (row,) = [v for v in position_rows(shown)["exit_rows"] if "left_at_close_of" in v]
+            assert (row["listing_id"], row["left_at_close_of"]) == (axis[at], str(n.sessions[last]))
+        if index >= leaves:
+            assert (
+                published.book.weights[at] == published.pending_proposal.estimated_weights[at] == 0
+            )
+        if carried:
             entry = published.active_entry
             assert entry.entry.weights[at] == entry.pretrade_weights[at] > 0
             # The estimate is what the book would hold: a listing with no price is not sold in it.
             proposal = published.pending_proposal
             assert proposal.estimated_weights[at] == proposal.close_weights[at] > 0
-            labels = dict(zip(axis, n.checkpoint.listing_labels, strict=True))
-            shown = {"publication": body, "listing_labels": labels, "task_id": str(uuid4())}
             since = {
                 row["listing_id"]: row["no_price_since"]
                 for row in position_rows(shown)["position_rows"]
                 if "no_price_since" in row
             }
             assert since == {axis[at]: n.sessions[last].isoformat()}
+    if back > leaves:
+        return
     outcome = published.events[0]
     returns = n.prices[back] / n.prices[back - 1] - 1.0
     returns[at] = n.prices[back, at] / (n.prices[last, at] * (1 + 0.002 * np.sin(at))) - 1.0

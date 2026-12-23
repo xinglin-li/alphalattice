@@ -53,7 +53,7 @@ def test_prior_positions_keep_the_updates_own_next_requests(
     expiry_offset = {"PROPOSAL_PUBLISHED": -8400, "BLOCKED": 0, "DEFERRED": 3600}
     expiry = entry_open + timedelta(seconds=expiry_offset[status])
     publication = SimpleNamespace(
-        content_hash="a" * 64, review_name="a" * 64, unpriced_holdings=()
+        content_hash="a" * 64, review_name="a" * 64, unpriced_holdings=(), left_holdings=()
     )  # a pre-digest publication is named by its content hash
     monkeypatch.setattr(ops.PortfolioUpdatePublication, "model_validate", lambda _doc: publication)
     monkeypatch.setattr(

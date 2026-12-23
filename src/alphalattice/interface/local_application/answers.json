@@ -10071,7 +10071,7 @@
     "name": "exit_rows",
     "kind": "array",
     "required": false,
-    "meaning": "Listings exited in this update: zero ending weight, with their id, name, change and basis. Change is in basis points of book weight. change_reference gives the unit and prior_session on the same basis as the holdings. They are not held. Only with a publication."
+    "meaning": "Listings exited in this update: zero ending weight, with their id, name, change and basis. Change is in basis points of book weight. change_reference gives the unit and prior_session on the same basis as the holdings. They are not held. One that left for want of a price, after five sessions without a bar, has left_at_close_of, the session of the last close it left at; what it pays may differ, and its weight is cash until the next formation. Only with a publication."
    },
    {
     "name": "review_selector",
@@ -10413,7 +10413,7 @@
     "name": "exit_rows",
     "kind": "array",
     "required": false,
-    "meaning": "Listings exited in this update: zero ending weight, with their id, name, change and basis. Change is in basis points of book weight. change_reference gives the unit and prior_session on the same basis as the holdings. They are not held. Only with a publication."
+    "meaning": "Listings exited in this update: zero ending weight, with their id, name, change and basis. Change is in basis points of book weight. change_reference gives the unit and prior_session on the same basis as the holdings. They are not held. One that left for want of a price, after five sessions without a bar, has left_at_close_of, the session of the last close it left at; what it pays may differ, and its weight is cash until the next formation. Only with a publication."
    },
    {
     "name": "review_selector",

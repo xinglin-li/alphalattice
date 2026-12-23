@@ -175,8 +175,10 @@ def test_a_review_names_the_publication_by_its_content_apart_from_its_rendering(
 )
 def test_a_listing_with_no_bar_returns_to_its_last_close_and_from_it_once_a_bar_comes() -> None:
     """The day it stops counts to its close and a day with no price is zero, whatever is paid then:
-    each dividend dated while it has no price counts once, in the window it trades again."""
-    days = [date(2026, 12, day) for day in (21, 22, 23, 24, 28, 29, 30)]
+    each dividend dated while it has no price counts once, in the window it trades again or, after
+    five sessions with none, leaves the book."""
+    days = [date(2026, 12, day) for day in (21, 22, 23, 24, 28, 29, 30, 31)]
+    days.append(date(2027, 1, 4))
     points = tuple(
         CausalExecutionSchedulePoint(
             sequence=at + 1,
@@ -194,18 +196,24 @@ def test_a_listing_with_no_bar_returns_to_its_last_close_and_from_it_once_a_bar_
     # 23rd is no trade's.
     bars = ("halted", 22, 100.0, 104.0, 9), ("unread", 22, 10.0, 11.0, 9)
     bars += ("unread", 23, 11.0, 11.0, 0), ("halted", 28, 130.0, 131.0, 9), ("new", 28, 5.0, 5.0, 9)
+    bars += (("ended", 22, 40.0, 50.0, 9),)
     paid = tuple(
-        CorporateActionEvent("halted", "fixture", day, "CASH_DIVIDEND", cash_amount=cash)
-        for day, cash in ((days[2], 0.4), (days[3], 1.3), (days[4], 2.6))
+        CorporateActionEvent(name, "fixture", day, "CASH_DIVIDEND", cash_amount=cash)
+        for name, day, cash in (
+            ("ended", days[3], 1.0),
+            ("halted", days[2], 0.4),
+            ("halted", days[3], 1.3),
+            ("halted", days[4], 2.6),
+        )
     )
     market = LocalQAMarketSnapshot.create(
         source_hash=fixture_digest("source"),
-        through=days[4],
-        ordered_listing_ids=("halted", "new", "unread"),
+        through=days[6],
+        ordered_listing_ids=("ended", "halted", "new", "unread"),
         schedule=points,
         bars=tuple(
             CapturedMarketBar(name, "fixture", date(2026, 12, day), first, 200.0, 1.0, last, traded)
-            for name, day, first, last, traded in bars
+            for name, day, first, last, traded in sorted(bars, key=lambda bar: (bar[1], bar[0]))
         ),
         actions=paid,
     )
@@ -219,6 +227,8 @@ def test_a_listing_with_no_bar_returns_to_its_last_close_and_from_it_once_a_bar_
 
     returns = [settled(point, "halted") for point in points[:3]]
     assert returns == pytest.approx([104 / 100 - 1, 0.0, (130 + 4.3) / 104 - 1], abs=1e-12)
+    returns = [settled(point, "ended") for point in points[:5]]
+    assert returns == pytest.approx([50 / 40 - 1, 0.0, 0.0, 0.0, 1 / 50], abs=1e-12)
     for name, point in (("new", points[1]), ("unread", points[0])):
         with pytest.raises(ValueError, match="held_return_missing"):
             settled(point, name)

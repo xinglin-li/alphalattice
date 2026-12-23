@@ -458,6 +458,14 @@ def test_a_holding_with_no_price_says_since_when_beside_its_name(language, words
     ticker = held[-1]["name"]
     assert said in lines and said not in before
     assert {lines[at - 1] for at, line in enumerate(lines) if line == said} == {ticker}
+    # One that left the book is an exit that says at which close it left.
+    gone = {**held.pop(), "weight": "0.00%", "left_at_close_of": "2026-12-22"}
+    del gone["no_price_since"]
+    snapshot["sections"]["positions"]["value"]["exit_rows"].append(gone)
+    text = _text(person_page(snapshot, RECORD, replace(READING, language=language)))
+    left = catalog_words()["report.left_book"][words].format(date="12-22")
+    assert left in text.split("\n") and said not in text
+    assert catalog_words()["report.left"][words] in text.split("\n")
 
 
 @pytest.mark.proves("local_application.a_dated_report_answers_on_its_first_screen")

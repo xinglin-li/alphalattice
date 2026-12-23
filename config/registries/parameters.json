@@ -8214,6 +8214,11 @@
 "class": "METHOD",
 "count": 1
 },
+"src/alphalattice/investment/portfolio_strategy_lab/application/decision_updates.py::SESSIONS_WITHOUT_A_BAR::5": {
+"class": "LIMIT",
+"count": 1,
+"description": "A holding with no bar for five sessions in a row, one trading week, leaves the book at its last official close."
+},
 "src/alphalattice/investment/portfolio_strategy_lab/application/decision_updates.py::book_effect_bps::10000": {
 "class": "METHOD",
 "count": 1,

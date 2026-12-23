@@ -87,13 +87,15 @@ class Reading:
 class _Row:
     """One holding or exit: its shares before and now, as they print, and its change in basis
     points; no share before when the date compares with none. A holding with no price on the
-    date names the session of the close it is held at."""
+    date names the session of the close it is held at, and one that left the book for want of a
+    price that of the close it left at."""
 
     ticker: str
     before: str | None
     now: str
     change: float
     since: str | None = None
+    left: str | None = None
 
     @property
     def same(self) -> bool:
@@ -312,6 +314,7 @@ class _Page:
                 str(row["weight"]),
                 moved,
                 row.get("no_price_since"),
+                row.get("left_at_close_of"),
             )
 
     def _disputes(self) -> list[tuple[str, list[_Objection]]]:
@@ -476,6 +479,8 @@ class _Page:
             before = f'<i class="same">{self.word("same")}</i>'
         elif before == NO_SHARE:
             before = self.word("new")
+        if row.left:
+            return before, self.word("left")
         return before, self.word("sold") if row in self.exits else row.now
 
     def _filing(self, span: Mapping[str, Any]) -> str:
@@ -642,6 +647,8 @@ class _Page:
         held, cut = 100 * row.held / self.widest, 100 * max(0.0, row.was - row.held) / self.widest
         before, now = self._shares(row)
         note = self.word("no_price", date=row.since[5:]) if row.since else ""
+        if row.left:
+            note = self.word("left_book", date=row.left[5:])
         priced = f"<br><small>{note}</small>" if note else ""
         return (
             f"<tr><th scope=row>{self.name(row.ticker)}{priced}</th>"

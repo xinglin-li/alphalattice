@@ -257,8 +257,8 @@
       "kind": "MESSAGE",
       "arguments": [],
       "words": {
-        "en": "Listings exited in this update: zero ending weight, with their id, name, change and basis. Change is in basis points of book weight. change_reference gives the unit and prior_session on the same basis as the holdings. They are not held. Only with a publication.",
-        "zh-CN": "本次更新中退出的上市标的期末权重为零。退出项列出标识、名称、变化和依据。变化以组合权重的基点表示，变化基准中的单位和交易日与持仓采用相同的口径。仅在存在发布记录时提供。"
+        "en": "Listings exited in this update: zero ending weight, with their id, name, change and basis. Change is in basis points of book weight. change_reference gives the unit and prior_session on the same basis as the holdings. They are not held. One that left for want of a price, after five sessions without a bar, has left_at_close_of, the session of the last close it left at; what it pays may differ, and its weight is cash until the next formation. Only with a publication.",
+        "zh-CN": "本次更新中退出的上市标的期末权重为零。退出项列出标识、名称、变化和依据。变化以组合权重的基点表示，变化基准中的单位和交易日与持仓采用相同的口径。连续五个交易日没有报价而移出的标的带有 left_at_close_of，即移出时所按最后收盘价的交易日；实际所得可能不同，这部分权重在下一次组合形成前为现金。仅在存在发布记录时提供。"
       }
     },
     "native_bridge.project_declaration_missing": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "No configured AlphaLattice project declares this host for this Session: neither the agent project this command runs from nor a folder above the workspace. Run this answer's `commands` in order: this host's configure of your agent project (the checkout, or the folder the installed product configured), then `serve --no-browser --detach` and `session bind` from it, each naming your workspace, which may be kept anywhere. A workspace or data folder is never the agent project.", "zh-CN": "没有已配置的 AlphaLattice 项目为此会话声明这个宿主：本命令运行所在的代理项目和工作区之上的文件夹都没有。请依次运行此回答的 `commands`：先由这个宿主配置你的代理项目（检出目录，或已安装产品所配置的文件夹），再从该项目运行 `serve --no-browser --detach` 和 `session bind`，各自指明你的工作区，工作区可以放在任何位置。工作区或数据文件夹从来不是代理项目。"}},
@@ -3811,6 +3811,24 @@
       "words": {
         "en": "No price since {date}, held at its last close",
         "zh-CN": "{date} 之后没有报价，按最后收盘价持有"
+      }
+    },
+    "report.left": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "left the book",
+        "zh-CN": "已移出"
+      }
+    },
+    "report.left_book": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": ["date"],
+      "words": {
+        "en": "No price for five sessions: left the book at its last close, {date}. What it pays may differ; its weight is cash until the next formation",
+        "zh-CN": "连续五个交易日没有报价，已按 {date} 的收盘价移出组合。实际所得可能不同；这部分权重在下一次组合形成前为现金"
       }
     },
     "report.before_open": {

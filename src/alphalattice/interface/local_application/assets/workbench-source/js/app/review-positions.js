@@ -8,9 +8,9 @@ const ReviewPositions = (() => {
       : [['Positions and changes','positions',p.position_rows]];
     const columns = [{label:t('Listing'),type:'text',absorb:true},
       {label:t('Weight'),unit:'%',type:'num'}, {label:t('Change'),unit:'bps',type:'num'}];
-    const named = r => r.no_price_since
-      ? html`${r.name || r.listing_id} <small>${t('report.no_price',{date:r.no_price_since})}</small>`
-      : r.name || r.listing_id;
+    const priced = r => r.no_price_since ? t('report.no_price',{date:r.no_price_since})
+      : r.left_at_close_of ? t('report.left_book',{date:r.left_at_close_of}) : '';
+    const named = r => priced(r) ? html`${r.name || r.listing_id} <small>${priced(r)}</small>` : r.name || r.listing_id;
     const cells = r => [named(r),
       num(percent(r.weight).replace(/%$/,'') || null,'ratio',2),
       Number.isFinite(Number(r.change)) ? signed(r.change,'ratio',2) : t(r.change || '')];

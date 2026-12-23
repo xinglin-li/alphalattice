@@ -1,0 +1,27 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "portfolio_strategy_lab.public_path",
+   "predecessor": "blake3:217d23bd0105c426fcac5e023ba89d3411d7f3333c825744575f46f007e4a7f0",
+   "successor": "blake3:f16311c014e283d0a5289b540160038c0ed42e9a20264e902bfaa28737cf1fde",
+   "change": "The dividends of a listing that trades again are read in one pass",
+   "reason": "Every value stays equal: the same dividend windows, bounds and completeness check are read once for all the sessions a held listing had no price, where each session was read apart. Only which record a listing left out for want of a bar cites changes, and no book, return, order, weight or sealed publication reads it."
+  },
+  {
+   "role": "product_host.conditional_decision_advancement",
+   "predecessor": "blake3:6b16ba64b708cf9b6b569624d1262fc6dbde8b16ea19f460c5938b3877ee5aec",
+   "successor": "blake3:171d35e315833d0470e9b7d3a64a19e7429aa47a30ececb87d9f1cf4fea99439",
+   "change": "The dividends of a listing that trades again are read in one pass",
+   "reason": "Every value stays equal: the same dividend windows, bounds and completeness check are read once for all the sessions a held listing had no price, where each session was read apart. Only which record a listing left out for want of a bar cites changes, and no book, return, order, weight or sealed publication reads it."
+  },
+  {
+   "role": "product_host.portfolio_updates",
+   "predecessor": "blake3:ae5d9ad17a88f18811f6d300396328e947a6e0817dc757b6211f357bd142e641",
+   "successor": "blake3:d43bdeed365c872657e2b35dd717398770efc1effb3a2b73bc8264e726403c38",
+   "change": "The dividends of a listing that trades again are read in one pass",
+   "reason": "Every value stays equal: the same dividend windows, bounds and completeness check are read once for all the sessions a held listing had no price, where each session was read apart. Only which record a listing left out for want of a bar cites changes, and no book, return, order, weight or sealed publication reads it."
+  }
+ ]
+}

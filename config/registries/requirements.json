@@ -2158,6 +2158,12 @@
       "layer": "unit",
       "seconds": 1
     },
+    "data_platform.a_declined_quarantine_decision_is_not_cited_again": {
+      "description": "A listing set aside by a decision its owner declines to carry on waits under the day's own missing bar: no later record cites the declined receipt, and a rule of the Host, which no decision made, keeps its own.",
+      "owner": "alphalattice.control.data_platform",
+      "layer": "unit",
+      "seconds": 1
+    },
     "data_platform.a_deferred_update_resumes_once_due_on_its_own_universe": {
       "description": "If an update the provider deferred did not resume once due on the universe its own data stage moved, or another writer's bind did not change its binding, the Daily would publish on the wrong universe or never.",
       "lower_layer": "It crosses the data update, the Host's dispatch and the research update on an installed book's real stores, which no unit of one function holds.",
@@ -4995,6 +5001,13 @@
       "owner": "alphalattice.investment.portfolio_strategy_lab",
       "layer": "unit",
       "seconds": 1
+    },
+    "portfolio_strategy_lab.a_holding_with_no_bar_for_five_sessions_leaves_the_book": {
+      "description": "A holding with no bar for five sessions in a row leaves the book at its last close, its weight is cash, the report says which close, and a later bar alone buys nothing back.",
+      "owner": "alphalattice.investment.portfolio_strategy_lab",
+      "layer": "integration",
+      "seconds": 25,
+      "lower_layer": "The book is advanced through the real component engine over the file's numerical fixture."
     },
     "portfolio_strategy_lab.a_holding_with_no_price_is_held_at_its_last_close": {
       "description": "A holding with no bar is valued at its last official close, has no order made in it and says since when, and its return runs from that close once a bar comes.",

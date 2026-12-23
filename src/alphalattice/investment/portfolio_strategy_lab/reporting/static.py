@@ -48,6 +48,7 @@ class PortfolioReportContext:
 
 if TYPE_CHECKING:
     from alphalattice.investment.portfolio_strategy_lab.application.decision_updates import (
+        LeftHolding,
         PortfolioDecisionCheckpoint,
         PortfolioUpdatePositions,
         PortfolioUpdatePublication,
@@ -72,31 +73,49 @@ def position_row_groups(
     *,
     basis: str = "",
     unpriced: Sequence[UnpricedHolding] = (),
+    left: Sequence[LeftHolding] = (),
 ) -> dict[str, list[dict[str, str]]]:
     """Present held listings and exits separately on the exact source axis.
 
     A holding with no price on the last session names the session of the close it is held at in
-    `no_price_since`; no other row has that field.
+    `no_price_since`; no other row has that field. One that left the book for want of a price is an
+    exit whose row names that session in `left_at_close_of`.
     """
     since = {item.listing_id: item.last_session.isoformat() for item in unpriced}
+    gone = {item.listing_id: item for item in left}
     groups: dict[str, list[dict[str, str]]] = {"position_rows": [], "exit_rows": []}
     previous, changes = positions.preceding or positions.weights, positions.changes
     for i, (listing, name) in enumerate(labels.items()):
-        weight = positions.weights[i]
-        if weight > HELD_WEIGHT_EPSILON or previous[i] > HELD_WEIGHT_EPSILON:
+        weight, change = positions.weights[i], None if changes is None else changes[i]
+        said = {"no_price_since": since[listing]} if listing in since else {}
+        if listing in gone:  # it left at the entry, before the change the other rows show
+            change = -gone[listing].weight
+            said = {"left_at_close_of": gone[listing].last_session.isoformat()}
+        if said or weight > HELD_WEIGHT_EPSILON or previous[i] > HELD_WEIGHT_EPSILON:
             groups["position_rows" if weight > HELD_WEIGHT_EPSILON else "exit_rows"].append(
                 {
                     "listing_id": listing,
                     "name": name,
                     "weight": format_book_weight(weight, precision=2),
-                    "change": "Not an estimate"
-                    if changes is None
-                    else format_book_change(changes[i]),
+                    "change": "Not an estimate" if change is None else format_book_change(change),
                     "basis": basis,
-                    **({"no_price_since": since[listing]} if listing in since else {}),
+                    **said,
                 }
             )
     return groups
+
+
+def _priced_words(row: Mapping[str, str]) -> str:
+    """What a row with no price says beside its name; nothing for any other."""
+    if "left_at_close_of" in row:
+        return (
+            f"<br>No price for five sessions: left the book at its last close, "
+            f"{row['left_at_close_of']}. What it pays may differ; its weight is cash until the "
+            "next formation"
+        )
+    if "no_price_since" in row:
+        return f"<br>No price since {row['no_price_since']}, held at its last close"
+    return ""
 
 
 def render_decision_update(
@@ -114,6 +133,7 @@ def render_decision_update(
         facts,
         dict(zip(checkpoint.ordered_listing_ids, checkpoint.listing_labels, strict=True)),
         unpriced=current.unpriced_holdings,
+        left=current.left_holdings,
     )
     unavailable = "Not available in this historical artifact"
     tables = "".join(
@@ -121,11 +141,7 @@ def render_decision_update(
         "<th>Weight (%)</th><th>Change (bps)</th></tr></thead><tbody>"
         + "".join(
             f"<tr><td>{html.escape(r['name'])}"
-            + (
-                f"<br>No price since {r['no_price_since']}, held at its last close"
-                if "no_price_since" in r
-                else ""
-            )
+            + _priced_words(r)
             + f"</td><td>{html.escape(r['listing_id'])}</td>"
             f"<td>{r['weight'].removesuffix('%')}</td><td>"
             + html.escape(r["change"] if facts.preceding is not None else unavailable)

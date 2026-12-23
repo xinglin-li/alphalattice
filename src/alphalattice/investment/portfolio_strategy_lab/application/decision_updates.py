@@ -38,6 +38,10 @@ from alphalattice.foundation.causal_outcomes.execution.contracts import (
     CausalExecutionSchedulePoint,
     LocalQAMarketSnapshot,
 )
+from alphalattice.foundation.causal_outcomes.execution.methods import (
+    ExecutionDividendWindows,
+    build_one_session_recipe,
+)
 from alphalattice.foundation.causal_outcomes.execution.readers import local_qa_point_rows
 from alphalattice.foundation.market_data_ops.returns.execution import (
     admitted_open_to_open_simple_returns,
@@ -462,6 +466,21 @@ class UnpricedHolding:
     last_session: date
 
 
+SESSIONS_WITHOUT_A_BAR = 5
+"""After this many sessions in a row without a bar a holding leaves the book."""
+
+
+@dataclass(frozen=True)
+class LeftHolding:
+    """A holding that left the book at its last official close, that close's session and the weight
+    it left with, which stands as cash until the next formation. No sale was observed: what it pays
+    may differ. It comes back only when a new formation selects it."""
+
+    listing_id: str
+    last_session: date
+    weight: float
+
+
 UpdateClaim = Literal["TIMELY_RESEARCH_NOT_TRADE_ADVICE", "POST_OBSERVED_QA_NOT_TIMELY_ADVICE"]
 """What a publication's positions are: research, never trade advice, timely or a replay."""
 
@@ -524,6 +543,7 @@ class PortfolioUpdatePublication(_Sealed):
         default="AS_ISSUED", exclude_if=lambda v: v == "AS_ISSUED"
     )
     unpriced_holdings: tuple[UnpricedHolding, ...] = Field(default=(), exclude_if=lambda v: not v)
+    left_holdings: tuple[LeftHolding, ...] = Field(default=(), exclude_if=lambda v: not v)
     publication_hash: str | None = Field(
         default=None, pattern=BLAKE3_PATTERN, exclude_if=lambda v: v is None
     )
@@ -920,8 +940,9 @@ def _holding_returns(
 
     A listing held with no bar at an end of the holding is valued there at its last official
     close: its return is to that close on the session it stops, zero while no bar comes, and from
-    that close once one does. A dividend dated while it has no price counts once, in that last
-    window. A bar that is there and cannot be read stays without a return.
+    that close once one does. A dividend dated while it has no price counts once, in the window
+    it trades again or leaves the book. A bar that is there and cannot be read stays without a
+    return.
     """
     observed = market_on_axis(snapshot, axis)
     rows = local_qa_point_rows(observed, schedule)
@@ -932,13 +953,14 @@ def _holding_returns(
     market = market_on_axis(observed, tuple(axis[index] for index in unpriced))
     entry = _last_closes(market, schedule.entry_session)
     end = _last_closes(market, schedule.holding_end_session)
+    leaving = _leaving(market, end, schedule.holding_end_session)
     for index, row in zip(unpriced, rows.take(unpriced).to_pylist(), strict=True):
         listing, no_open = axis[index], ExecutionSessionStatus.NO_OFFICIAL_OPEN
         first, last = row["entry_open_split_adjusted"], row["holding_end_open_split_adjusted"]
         paid = 0.0
         if row["entry_status"] == no_open:
             since, first = entry.get(listing, (None, None))
-            if since is not None and row["holding_end_status"] in _ELIGIBLE:
+            if since is not None and (row["holding_end_status"] in _ELIGIBLE or listing in leaving):
                 paid = _dividends_after(market, listing, since, schedule.holding_end_session)
         elif row["entry_status"] not in _ELIGIBLE:
             continue
@@ -956,15 +978,27 @@ def _holding_returns(
 def _dividends_after(
     market: LocalQAMarketSnapshot, listing: str, since: date, through: date
 ) -> float:
-    """What a listing paid after `since` through `through`, by the settlement's own windows."""
-    held = market_on_axis(market, (listing,))
-    return float(
-        sum(
-            local_qa_point_rows(held, point).column("period_dividend_split_adjusted")[0].as_py()
-            for point in market.schedule
-            if since < point.holding_end_session <= through
-        )
-    )
+    """What a listing paid after `since` through `through`, by the settlement's own windows.
+
+    Its actions are the ones the settlement's rows of the same snapshot have admitted.
+    """
+    sessions = {
+        day
+        for point in market.schedule
+        for day in (point.formation_session, point.entry_session, point.holding_end_session)
+    }
+    cash: dict[date, float] = {}
+    for action in market.actions:
+        if action.listing_id == listing and action.action_kind == "CASH_DIVIDEND":
+            day = action.effective_date
+            cash[day] = cash.get(day, 0.0) + float(action.cash_amount or 0.0)
+    paid = ExecutionDividendWindows(
+        recipe=build_one_session_recipe(),
+        ordered_sessions=tuple(sorted(sessions)),
+        points=tuple(p for p in market.schedule if since < p.holding_end_session <= through),
+    ).read(cash)
+    paid.require_complete()
+    return float(sum(paid.values.tolist()))
 
 
 def _last_closes(observed: LocalQAMarketSnapshot, session: date) -> dict[str, tuple[date, float]]:
@@ -983,6 +1017,27 @@ def _last_closes(observed: LocalQAMarketSnapshot, session: date) -> dict[str, tu
             if bar.session_date < session and np.isfinite(bar.close) and bar.close > 0:
                 closes[bar.listing_id] = (bar.session_date, bar.close)
     return closes
+
+
+def _leaving(
+    observed: LocalQAMarketSnapshot, closes: Mapping[str, tuple[date, float]], session: date
+) -> dict[str, date]:
+    """Of the listings with no bar on `session`, those with none on enough sessions in a row that
+    a holding of them leaves the book there, and the session of their last official close."""
+    sessions = [v.formation_session for v in observed.schedule if v.formation_session <= session]
+    since = sessions[-SESSIONS_WITHOUT_A_BAR:][0]
+    return {listing: last for listing, (last, _) in closes.items() if last < since}
+
+
+def _left_holdings(
+    active: PortfolioObservedSettlement, axis: tuple[str, ...], leaving: Mapping[str, date]
+) -> tuple[LeftHolding, ...]:
+    """What the entry's book held, on its axis, and left at its last close."""
+    return tuple(
+        LeftHolding(listing, leaving[listing], weight)
+        for listing, weight in zip(axis, active.pretrade_weights or (), strict=True)
+        if listing in leaving and weight > TOLERANCE
+    )
 
 
 def late_split_disclosure(
@@ -1395,11 +1450,12 @@ def settle_entry(
     proposal: PortfolioConditionalProposal,
     observed: LocalQAMarketSnapshot,
     open_selected_book: ForwardBookProvider | None = None,
+    leaving: Mapping[str, date] | None = None,
 ) -> PortfolioObservedSettlement:
     """Settle a conditional proposal using observed QA entry prices and eligibility.
 
-    A listing with no bar on the entry session has no order: a holding stays as it is carried and
-    nothing new is bought.
+    A listing with no bar on the entry session has no order: a holding stays as it is carried, or
+    after SESSIONS_WITHOUT_A_BAR such sessions in a row leaves for cash, and nothing new is bought.
 
     Args:
         checkpoint: Exact policy/component and listing authority.
@@ -1453,6 +1509,14 @@ def settle_entry(
         pretrade_cash=cash,
         execution_available=available,
     )
+    if leaving is None:
+        session = proposal.schedule.entry_session
+        leaving = _leaving(observed, _last_closes(observed, session), session)
+    if leaving:
+        # The next formation projects its sleeves onto this book, so it leaves them there too.
+        stays = np.array([v not in leaving for v in checkpoint.ordered_listing_ids], dtype=np.bool_)
+        executed_cash += float(executed[~stays].sum())
+        executed = np.where(stays, executed, 0.0)
     sleeves = provider.sleeve_state
     assert sleeves is not None
     book = PortfolioEntryBook.create(
@@ -1557,17 +1621,22 @@ def advance_decision_state(
     prior_checkpoint = previous_checkpoint or checkpoint
     prior_market = market_on_axis(observed, prior_checkpoint.ordered_listing_ids)
     events = []
+    left: tuple[LeftHolding, ...] = ()
     if active is not None and active.entry.schedule.holding_end_session <= observed.through:
         events.append(settle_outcome(active, prior_market))
         active = None
     if pending is not None and pending.schedule.entry_session <= observed.through:
+        session = pending.schedule.entry_session
+        leaving = _leaving(prior_market, _last_closes(prior_market, session), session)
         active = settle_entry(
             checkpoint=prior_checkpoint,
             proposal=pending,
             observed=prior_market,
             open_selected_book=open_selected_book,
+            leaving=leaving,
         )
         events.append(active)
+        left = _left_holdings(active, prior_checkpoint.ordered_listing_ids, leaving)
         book, pending = active.entry, None
         if active.entry.schedule.holding_end_session <= observed.through:
             events.append(settle_outcome(active, prior_market))
@@ -1641,4 +1710,5 @@ def advance_decision_state(
             for listing, weight in zip(checkpoint.ordered_listing_ids, shown, strict=True)
             if weight > TOLERANCE and listing in closes
         ),
+        left_holdings=left,
     )
