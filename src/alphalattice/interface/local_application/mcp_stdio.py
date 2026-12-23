@@ -29,6 +29,7 @@ from alphalattice.capabilities.domain_contracts.environment import package_versi
 from alphalattice.capabilities.domain_contracts.project_layout import (
     WorkspaceDataRootRefusal,
     held_serve_data_root,
+    keep_release_files,
     recorded_research_workspace,
     workspace_in_project,
 )
@@ -881,6 +882,7 @@ def run(protocol: TextIO, bind: Callable[[Path], AbstractContextManager[None]]) 
         "--workspace", type=Path, help="Workspace to serve. Defaults to the current agent binding."
     )
     named = parser.parse_args().workspace
+    keep_release_files(Path.cwd())  # an upgraded release's own, before the next session
     with TemporaryDirectory(prefix="alphalattice-mcp-") as scratch:
         work = execution_port().open_threads("mcp-stdio", workers=CONNECTION_WIDTH + 1)
         try:

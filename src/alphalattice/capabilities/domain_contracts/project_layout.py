@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import functools
 import importlib.metadata
 import json
@@ -422,6 +423,30 @@ def record_research_workspace(project: Path, workspace: Path) -> None:
     named = workspace.relative_to(project).as_posix()
     staged.write_text(json.dumps({"schema": _RECORD_SCHEMA, "workspace": named}), "utf-8")
     replace_with_retry(staged, path)  # whole or absent; each reader checks its completion
+    keep_release_files(project)
+
+
+def keep_release_files(project: Path) -> None:
+    """Keep the running release's two runtime files beside the project's record, where the
+    hosts' server start finds them by sha256, so a later session starts with the network away.
+
+    Only a project with a record gets them, only from an installed wheel (a checkout holds
+    none), and never through a link out of its metadata folder. A file that cannot be kept
+    costs the next session a download, never this one its server.
+    """
+    project, root = project.resolve(), resolve_playpen_root(Path(__file__))
+    if root.name != "_runtime":
+        return
+    for name in ("runtime-requirements.txt", "runtime-overrides.txt"):
+        kept = (project / RESEARCH_WORKSPACE_RECORD).with_name(f"alphalattice-{name}")
+        staged = kept.with_name(f".{kept.name}.{os.getpid()}.tmp")
+        with contextlib.suppress(OSError, ValueError):
+            if not _record_path(project, kept, staged).is_file():
+                return
+            data = (root / "config/release" / name).read_bytes()
+            if not kept.is_file() or kept.read_bytes() != data:
+                staged.write_bytes(data)
+                replace_with_retry(staged, kept)
 
 
 def recorded_research_workspace(project: Path) -> Path | None:

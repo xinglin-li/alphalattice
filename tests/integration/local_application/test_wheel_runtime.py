@@ -1274,6 +1274,8 @@ def test_both_guides_start_with_the_editable_leg_and_name_the_installed_leg(
     monkeypatch.setenv("UV_INDEX", "https://other.invalid/simple")
 
     def call(command: list[str], **options: object) -> int:
+        if options["stdout"] is subprocess.DEVNULL:
+            return 1  # uv's cache holds nothing yet
         launched.append((command, Path.cwd(), sorted(p.name for p in Path.cwd().iterdir())))
         environment = options.get("env") or {}
         assert isinstance(environment, dict)

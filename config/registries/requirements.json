@@ -4603,6 +4603,13 @@
       "layer": "unit",
       "seconds": 1
     },
+    "pipeline.a_later_session_starts_with_the_network_away": {
+      "description": "If the release boot fetched its two runtime files at every session start, a day the network fell away would leave a Codex session without its server and the person without their positions.",
+      "owner": "devtools.pipeline",
+      "layer": "integration",
+      "seconds": 5,
+      "lower_layer": "The case runs the boot's own text, whose child-process import the unit layer refuses."
+    },
     "pipeline.a_merge_commit_judges_what_it_settled": {
       "description": "A merge of develop into a card branch checks the files the merge settled and leaves the ones only develop changed to develop's own checks; any other commit is checked whole.",
       "owner": "devtools.pipeline",
