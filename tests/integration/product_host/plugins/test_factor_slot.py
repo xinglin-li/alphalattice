@@ -4,11 +4,13 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import shutil
 from collections.abc import Callable
 from datetime import date, timedelta
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
+from uuid import uuid4
 
 import numpy as np
 import pandas as pd
@@ -25,6 +27,7 @@ from alphalattice.control.product_host.plugins.registry import workspace_plugin
 from alphalattice.control.task_control.plugin_child import GuardedPlugin
 from alphalattice.control.task_control.plugin_guard import read_slice
 from alphalattice.control.task_control.plugin_staging import read_slice_arrays
+from alphalattice.control.task_control.scratch import own_task_scratch, task_scratch_directory
 from alphalattice.foundation.feature_engine.catalog.contracts import desktop_core_feature_bundle
 from alphalattice.foundation.feature_engine.producers.factors.catalog import (
     default_extension_kernel_registry,
@@ -158,6 +161,35 @@ def test_each_custom_factor_fault_is_refused_by_name_before_a_value(
 
     with pytest.raises(ValueError, match=f"^{code}$"):
         values()
+
+
+@pytest.mark.proves("product_host.custom_factor_refuses_each_fault_by_name")
+def test_a_held_temporary_folder_is_a_note_on_the_refusal_and_goes_with_its_task(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """regression (the public Verify, 2026-12-15): a slice another program held kept its folder
+    from being removed, and that error replaced the factor's own refusal."""
+    change, _confirmed, code = FAULTS["input-outside-schema"]
+    _enable(tmp_path, change)
+    _confirm(tmp_path)
+    factor = workspace_kernel_registry(tmp_path).custom_factor_of(_spec())
+
+    def held(folder: str, **_options: object) -> None:
+        raise PermissionError(13, "held by another program", folder)
+
+    with own_task_scratch(tmp_path, uuid4(), str(uuid4())):
+        scratch = task_scratch_directory()
+        assert scratch is not None
+        with monkeypatch.context() as program:
+            program.setattr(shutil, "rmtree", held)
+            with pytest.raises(ValueError, match=code) as refused:
+                custom_factor_values(
+                    tmp_path, factor, sessions=SESSIONS, listings=LISTINGS, columns=dict(COLUMNS)
+                )
+        (left,) = scratch.glob("custom-factor-*")
+        assert str(refused.value) == code
+        assert [str(left) in note for note in refused.value.__notes__] == [True]
+    assert not scratch.exists()
 
 
 @pytest.mark.proves("product_host.custom_factor_moves_no_built_in_identity")

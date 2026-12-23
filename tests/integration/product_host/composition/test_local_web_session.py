@@ -24,7 +24,6 @@ from types import SimpleNamespace
 from urllib.parse import urlsplit
 from uuid import UUID, uuid4
 
-import psutil
 import pytest
 
 from alphalattice.capabilities.domain_contracts import host_stop
@@ -46,6 +45,7 @@ from alphalattice.kernel.resources import (
     task_resource_lifetime,
     use_resource_lease,
 )
+from tests._support.process_end import has_ended
 from tests.portfolio_strategy_lab.local_web_support import _manifest, _resolved, _Resolver
 
 TEST_SOURCE = "src/alphalattice/control/product_host/composition/local_web_session.py"
@@ -343,7 +343,7 @@ def test_a_served_host_whose_task_never_stops_ends_its_tree_and_itself(tmp_path)
     assert set(tree) <= {int(pid) for pid in ended.group(1).split(", ")}
     assert "unreached" not in output
     for pid in tree:
-        assert not psutil.pid_exists(pid) or psutil.Process(pid).status() == psutil.STATUS_ZOMBIE
+        assert has_ended(pid)
 
 
 _REFUSED_CLOSE = textwrap.dedent(

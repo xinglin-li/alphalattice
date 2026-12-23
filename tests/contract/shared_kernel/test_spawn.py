@@ -1,7 +1,9 @@
 """The process owner gives real children bounded, isolated streams and lifetimes."""
 
+import ctypes
 import gc
 import importlib.util
+import itertools
 import json
 import logging
 import multiprocessing
@@ -47,6 +49,7 @@ from alphalattice.kernel.resources import (
     use_resource_lease,
 )
 from tests._support.module_view import module_view
+from tests._support.process_end import process_end
 
 TEST_SOURCE = "src/alphalattice/capabilities/domain_contracts/spawn.py"
 
@@ -450,13 +453,14 @@ if sys.argv[1] == "live":
                 assert os.getsid(descendant.pid) == descendant.pid
             if parent_returns:
                 assert child.wait(timeout=5) == 0
-            cancel_execution(execution_id)
-            assert session._finished.wait(timeout=5)  # The cancellation, not the test, stops it.
-            session.stop()
+            with process_end(descendant.pid) as ended:
+                cancel_execution(execution_id)
+                # The cancellation, not the test, stops it.
+                assert session._finished.wait(timeout=5)
+                session.stop()
+                assert ended()
             with pytest.raises(ExecutionStopped, match=CANCELLED.replace(".", r"\.")):
                 session.check()
-            with suppress(psutil.NoSuchProcess):
-                assert descendant.status() == psutil.STATUS_ZOMBIE
         finally:
             with suppress(psutil.NoSuchProcess):
                 descendant.kill()
@@ -1256,6 +1260,60 @@ def test_a_job_stop_is_proved_when_a_member_joined_and_exited_after_its_capture(
         if held.poll() is None:
             held.kill()
         execution_spawn.ChildJob.close(job)
+
+
+@pytest.mark.proves("domain_contracts.child_processes_are_bounded_and_isolated")
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows Job accounting")
+@pytest.mark.parametrize("member", ["opens", "refuses-then-ends", "refuses-and-lives"])
+def test_a_job_stop_is_proved_by_the_active_count_when_a_member_refuses_its_open(
+    member, monkeypatch
+):
+    """regression (the public Verify, 2026-12-19): a member Windows would not open failed the
+    stop of a command that had ended. Its refusal is named only if it outlives the deadline."""
+    import _winapi
+
+    active = {"opens": [1, 0], "refuses-then-ends": [1, 1, 1, 0], "refuses-and-lives": [1] * 99}
+    counts, calls, clock = iter(active[member]), [], itertools.count()
+
+    def query(_job, kind, output, *_sizes):
+        calls.append(kind)
+        if kind == 1:
+            output._obj.ActiveProcesses = next(counts)
+        elif kind == 3:  # the member list: its length, then each PID
+            ctypes.c_uint32.from_buffer(output, 4).value = 1
+            ctypes.c_size_t.from_buffer(output, 8).value = 77
+        return True
+
+    def opened(*_arguments):
+        ctypes.set_last_error(5)
+        return int(_winapi.OpenProcess(0x100000, False, os.getpid())) if member == "opens" else None
+
+    def called(name, answer):
+        return lambda *_arguments: calls.append(name) or answer
+
+    job = object.__new__(execution_spawn.ChildJob)
+    job.handle = 1
+    job.kernel = SimpleNamespace(
+        QueryInformationJobObject=query,
+        OpenProcess=opened,
+        SetInformationJobObject=called("limit", True),
+        TerminateJobObject=called("stop", True),
+        WaitForMultipleObjects=called("wait", 0),
+    )
+    # Each read of the clock is a second later, so the deadline comes after a few reads.
+    monkeypatch.setattr(
+        execution_spawn, "time", module_view(time, monotonic=lambda: float(next(clock)))
+    )
+    if member == "refuses-and-lives":
+        with pytest.raises(execution_spawn.TreeNotStopped, match=r"cannot open .* 77 \(error 5\)$"):
+            job._terminate(1)
+        return
+    job._terminate(1)
+    stop = [1, 3, 9, "limit", "stop"]
+    if member == "opens":  # a stop that opens every member makes no call more
+        assert calls == [*stop, "wait", 1]
+    else:
+        assert calls == [*stop, 1, 3, 1, 3, 1]
 
 
 @pytest.mark.proves("domain_contracts.child_processes_are_bounded_and_isolated")

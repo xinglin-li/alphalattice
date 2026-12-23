@@ -10,6 +10,7 @@ from contextlib import contextmanager, suppress
 from contextvars import ContextVar
 from dataclasses import dataclass, field
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from threading import Lock
 from uuid import UUID
 
@@ -40,6 +41,26 @@ def retain_task_scratch_until(settled: Callable[[], bool]) -> None:
 def task_scratch_directory() -> Path | None:
     """Return the current Task's admitted directory for its temporary child calls."""
     return _CURRENT.get()
+
+
+@contextmanager
+def scratch_folder(prefix: str) -> Iterator[Path]:
+    """Open a folder in the current Task's directory, removed when its use ends.
+
+    A folder that another program still holds open is left for the Task's own removal, and is a
+    note on the use's refusal, never raised in its place.
+    """
+    folder = TemporaryDirectory(prefix=prefix, dir=task_scratch_directory())
+    try:
+        yield Path(folder.name)
+    except BaseException as refusal:
+        try:
+            folder.cleanup()
+        except OSError as held:
+            refusal.add_note(f"Removing {folder.name}: {held}")
+        raise
+    with suppress(OSError):
+        folder.cleanup()
 
 
 def carry_task_scratch[T](call: Callable[[], T]) -> Callable[[], T]:

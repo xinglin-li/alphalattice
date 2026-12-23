@@ -2481,6 +2481,12 @@ class ChildJob:
             return
         deadline = time.monotonic() + REAP_TIMEOUT
         held: dict[int, int] = {}
+        refused: dict[int, int] = {}  # each listed member Windows would not open, with its error
+
+        def unproved(reason: str) -> TreeNotStopped:
+            members = ", ".join(f"{pid} (error {code})" for pid, code in refused.items())
+            named = f"; cannot open member {members}" if members else ""
+            return TreeNotStopped(f"spawn.tree_not_stopped: {reason}{named}")
 
         def accounting() -> _Accounting:
             value = _Accounting()
@@ -2499,6 +2505,7 @@ class ChildJob:
             length = wintypes.DWORD.from_buffer(members, 4).value
             pids = (ctypes.c_size_t * length).from_buffer(members, 8)
             acquired = set()
+            refused.clear()
             for pid in pids:
                 if pid in held:
                     continue
@@ -2506,8 +2513,8 @@ class ChildJob:
                 if handle:
                     held[pid] = handle
                     acquired.add(pid)
-                elif ctypes.get_last_error() != 87:
-                    raise TreeNotStopped(f"spawn.tree_not_stopped: cannot open member {pid}")
+                elif (code := ctypes.get_last_error()) != 87:
+                    refused[pid] = code  # it may be ending: the active count proves the stop
             return acquired
 
         try:
@@ -2534,7 +2541,7 @@ class ChildJob:
                 for start in range(0, len(handles), 64):
                     remaining = deadline - time.monotonic()
                     if remaining <= 0:
-                        raise TreeNotStopped("spawn.tree_not_stopped: Job deadline")
+                        raise unproved("Job deadline")
                     batch = handles[start : start + 64]
                     result = self.kernel.WaitForMultipleObjects(
                         len(batch),
@@ -2543,7 +2550,7 @@ class ChildJob:
                         max(1, int(remaining * 1000)),
                     )
                     if result != 0:
-                        raise TreeNotStopped(f"spawn.tree_not_stopped: Job wait {result}")
+                        raise unproved(f"Job wait {result}")
 
             wait_held()
             # The Job's active count proves the stop. A member that joined after the first
@@ -2551,7 +2558,7 @@ class ChildJob:
             # TotalProcesses but never captured, so only an active member is waited for.
             while (after := accounting()).ActiveProcesses:
                 if not capture(after.ActiveProcesses) and time.monotonic() >= deadline:
-                    raise TreeNotStopped("spawn.tree_not_stopped: uncaptured Job members")
+                    raise unproved("uncaptured Job members")
                 wait_held()
         finally:
             for handle in held.values():

@@ -20,7 +20,6 @@ whose sessions or length differ from its slice, and a value outside its output s
 
 from __future__ import annotations
 
-import tempfile
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date
@@ -305,7 +304,7 @@ def custom_factor_values(
         read_slice_arrays,
         write_slice,
     )
-    from alphalattice.control.task_control.scratch import task_scratch_directory  # lazy: its run
+    from alphalattice.control.task_control.scratch import scratch_folder  # lazy: its run
 
     name = factor.name
     try:
@@ -319,8 +318,8 @@ def custom_factor_values(
         snapshot_id="custom-factor", input_versions=dict.fromkeys(verified.spec.inputs, 0)
     )
     invocation = verified.spec.invoke({}, read)
-    with tempfile.TemporaryDirectory(prefix="custom-factor-", dir=task_scratch_directory()) as run:
-        staging, data = Path(run) / "staging", Path(run) / "data"
+    with scratch_folder("custom-factor-") as run:
+        staging, data = run / "staging", run / "data"
         staging.mkdir()
         data.mkdir()
         slice_path = staging / "slice.parquet"

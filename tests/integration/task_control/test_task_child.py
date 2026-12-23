@@ -79,6 +79,7 @@ from alphalattice.protocols.plugin_contract import (
     ReceiptStatus,
 )
 from tests._support.identity_fixtures import fixture_digest
+from tests._support.process_end import has_ended
 
 HERE = __spec__.name if __spec__ else __name__
 
@@ -748,9 +749,9 @@ def _check_cancel_ends_tree(request) -> None:
         elapsed = time.monotonic() - began
         request.node.user_properties.append(("trusted_cancel_seconds", elapsed))
         assert 0 < elapsed < 1.0
-        assert not psutil.pid_exists(first)
+        assert has_ended(first, reaped=True)
         # The OS can keep the exited leaf's PID visible until its adoptive parent reaps it.
-        assert not (leaf_process.is_running() and child_process._running(leaf_process, psutil)), (
+        assert not leaf_process.is_running() or has_ended(leaf), (
             f"worker leaf {leaf} is still running"
         )
         assert not worker.is_alive()
@@ -1123,7 +1124,7 @@ def _check_cancel_at_commit_gate(tmp_path, monkeypatch) -> None:
         "cancelled artifact published"
     )
     assert completed.lifecycle is TaskLifecycle.CANCELLED
-    assert not process.is_running()
+    assert not process.is_running() or has_ended(process.pid, reaped=True)
     assert not list((tmp_path / "staging/plugin-runs").iterdir())
     assert registry.state("test.stage") is plugins.PluginState.EVICTED
 
