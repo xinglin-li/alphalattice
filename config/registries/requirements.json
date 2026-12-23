@@ -3160,6 +3160,12 @@
       "seconds": 20,
       "lower_layer": "It runs real Feature builds over a fixture workspace, two passes in one Market update, against a cold second pass's stored rows."
     },
+    "feature_engine.a_catalog_states_a_known_price_method": {
+      "description": "If a catalog stating an unknown price method were admitted, its features would be read as one of the two shipped methods.",
+      "owner": "alphalattice.foundation.feature_engine",
+      "layer": "unit",
+      "seconds": 1
+    },
     "feature_engine.a_composition_opens_each_part_once": {
       "description": "If a day's Panel composition admitted a part again for each read, a reused year would pay its catalog admission three or four times in every Daily; its axis, identity rows and schema share one open.",
       "owner": "alphalattice.foundation.feature_engine",
@@ -5197,6 +5203,13 @@
       "seconds": 25,
       "lower_layer": "The read, the plan and the refusal are the Host's answers over the activation record it serves; the CLI and the served Host are the units a Daily reads."
     },
+    "product_host.a_damaged_backup_record_stops_no_later_backup": {
+      "description": "A backup generation, attempt or object a power cut left empty or short is named or written again; what it may name is kept, and later backups are made, pruned and reported as made.",
+      "lower_layer": "The records, the objects and their pruning are real files under a real backup root; only they show what a later backup keeps and removes.",
+      "owner": "alphalattice.control.product_host",
+      "layer": "integration",
+      "seconds": 4
+    },
     "product_host.a_dates_road_names_the_road_that_files_its_carry": {
       "description": "A date-only review road whose preparation carries another road's unfiled book briefs is refused by its own code, naming the update's first use run, before any Analyst reads.",
       "owner": "alphalattice.control.product_host",
@@ -5385,6 +5398,13 @@
       "seconds": 1,
       "lower_layer": "The plan and its refusal are product-host composition contracts over a real workspace manifest; a unit test may not import product-host composition."
     },
+    "product_host.a_restore_stands_whole_or_not_at_all": {
+      "description": "A restore stopped at any step leaves its target absent or empty as it was, and the next try removes only what it can prove a restore left and is whole.",
+      "lower_layer": "The files, the databases and the folder's rename are the operating system's; only a real restore on disk shows what a stop leaves.",
+      "owner": "alphalattice.control.product_host",
+      "layer": "integration",
+      "seconds": 20
+    },
     "product_host.a_resumed_update_follows_every_bind_of_its_own_data_stage": {
       "description": "If an update resumed after a provider's rate limit read its own data stage's later bind as another writer's, its finished data would strand it: its resume and the replan its answer offers would both be refused.",
       "owner": "alphalattice.control.product_host",
@@ -5489,6 +5509,13 @@
       "owner": "alphalattice.control.product_host",
       "layer": "integration",
       "seconds": 20
+    },
+    "product_host.a_stopped_update_holding_the_list_offers_its_cancel": {
+      "description": "If a stopped update still held the stock list and no answer named it, the next day's plan would send the person to a new workspace, though its cancel gives the list back.",
+      "owner": "alphalattice.control.product_host",
+      "layer": "integration",
+      "seconds": 30,
+      "lower_layer": "It needs a real update stopped at its review after its recheck moved the list."
     },
     "product_host.a_stopped_update_offers_only_a_plan_its_inputs_admit": {
       "description": "A stopped research update offers the data update while the workspace's inputs are not ready, read where its plan's refusal reads them, and its own plan once they are.",

@@ -9,9 +9,11 @@ import shutil
 import sqlite3
 import statistics
 import uuid
+import weakref
 from contextlib import closing
 from copy import deepcopy
 from datetime import UTC, date, datetime, timedelta
+from functools import partial
 from types import SimpleNamespace
 from unittest.mock import patch
 
@@ -754,12 +756,16 @@ def test_a_markets_condition_is_measured_from_what_world_knew_at_the_cutoff(
     }
     history.close_history()  # the process's own root, if a test before this one took it
     monkeypatch.setenv(history.DATA_ROOT_ENV, str(root))
-    history.open_history("w1", "one", tmp_path / "workspace", root, provider_series=lambda: older)
+    asks = partial(bool, older)
+    released = weakref.ref(asks)
+    history.open_history("w1", "one", tmp_path / "workspace", root, provider_series=asks)
+    del asks
     try:
         made = history.selection({"cutoff_us": cutoff, "universe": "sp500"}, actor=AGENT["actor"])
         history.flush()
     finally:
         history.close_history()
+    assert released() is None  # a closed workspace's reader goes with its history
     with closing(sqlite3.connect(root / "machine" / "log.sqlite")) as con:
         recorded = dict(
             con.execute(

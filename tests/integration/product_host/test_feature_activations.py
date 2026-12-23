@@ -498,6 +498,9 @@ def test_an_older_workspace_keeps_the_catalog_it_was_made_with(tmp_path: Path) -
         return binding
 
     shipped, earlier = FeatureCatalog.load(), FeatureCatalog.earlier()
+    for catalog in (shipped, earlier):  # both built and hashed once a process
+        assert FeatureCatalog.shipped(catalog.binding.catalog_hash) is catalog
+        assert catalog.shipped_base() is catalog
     older, new = tmp_path / "older", tmp_path / "new"
     bound = bind(older, earlier.binding.catalog_hash)
     assert workspace_feature_catalog(older) == earlier

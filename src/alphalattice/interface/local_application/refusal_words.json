@@ -1601,6 +1601,30 @@
   "message_id": "workspace_backup.generation_before_blake3.detail",
   "next_action": "RESTORE_WITH_THE_ORIGINAL_RELEASE"
  },
+ "workspace_backup.attempt_unreadable": {
+  "detail": "The record of the last automatic backup cannot be read, as after a power cut, so what it came to is unknown. The next data update takes a backup and writes the record again; `alphalattice backup run` makes one now.",
+  "next_action": "MAKE_A_BACKUP_OR_WAIT_FOR_THE_NEXT_UPDATE"
+ },
+ "workspace_backup.pruning_failed": {
+  "detail": "The backup was made and can be restored; older ones could not be removed, so they stay and take space. Close what holds a file under the backup root; the next backup removes them.",
+  "next_action": "CLOSE_WHAT_HOLDS_THE_BACKUP_ROOT"
+ },
+ "workspace_backup.restore_blocked": {
+  "detail": "The workspace was restored whole beside the target, and another program held one of its files, so it could not be given its name. Nothing was left behind and the target is as it was. Close what reads that folder (a virus scan, an open Explorer window), then restore again.",
+  "next_action": "CLOSE_WHAT_HOLDS_THE_FOLDER_AND_RESTORE_AGAIN"
+ },
+ "workspace_backup.restore_leftover_unknown": {
+  "detail": "A restore builds the workspace in the folder `.<name>.restoring` beside its target, and a folder of that name already holds files no restore is known to have written. Nothing was changed. Move that folder away, or name another target in --dir.",
+  "next_action": "MOVE_THAT_FOLDER_OR_NAME_ANOTHER_TARGET"
+ },
+ "workspace_backup.restore_running": {
+  "detail": "Another restore onto this folder is running. Wait for it to end, or name another target in --dir.",
+  "next_action": "WAIT_FOR_THE_OTHER_RESTORE"
+ },
+ "workspace_backup.restore_target_is_volume": {
+  "detail": "The target is a volume's own root, which a finished restore cannot replace in one step. Name a new folder on that volume in --dir.",
+  "next_action": "NAME_A_FOLDER_ON_THE_VOLUME"
+ },
  "workspace_backup.generation_unreadable": {
   "detail": "A backup-root record could not be verified. Its sealed identity, workspace association and suitability for restore are unknown. Read workspace show and backup list; restore an appropriate verified full generation hash through the backup command's restore action, using the new directory in --dir, the verified generation hash in --generation, the workspace ID in --workspace-id and the backup root in --root. Do not select an unverified filename prefix.",
   "next_action": "READ_BACKUPS_AND_RESTORE_A_VERIFIED_FULL_GENERATION_HASH"

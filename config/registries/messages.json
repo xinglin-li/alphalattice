@@ -3058,6 +3058,60 @@
         "zh-CN": "数据更新的记录所指的某个文件在工作区中缺失；请从保有它的备份恢复工作区（先 `alphalattice backup list`，再 `alphalattice backup restore`，通过 --dir 指定新目录、--generation 指定已验证的代次哈希、--workspace-id 指定工作区 ID、--root 指定备份根目录 到一个新文件夹），并在那里更新。"
       }
     },
+    "workspace_backup.attempt_unreadable": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "The record of the last automatic backup cannot be read, as after a power cut, so what it came to is unknown. The next data update takes a backup and writes the record again; `alphalattice backup run` makes one now.",
+        "zh-CN": "上一次自动备份的记录无法读取（例如断电之后），因此不知道它的结果。下一次数据更新会再备份并重写该记录；也可以用 `alphalattice backup run` 立即备份。"
+      }
+    },
+    "workspace_backup.pruning_failed": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "The backup was made and can be restored; older ones could not be removed, so they stay and take space. Close what holds a file under the backup root; the next backup removes them.",
+        "zh-CN": "备份已经做好，可以恢复；较旧的备份未能移除，仍占用空间。请关闭正在占用备份根目录中文件的程序，下一次备份会移除它们。"
+      }
+    },
+    "workspace_backup.restore_blocked": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "The workspace was restored whole beside the target, and another program held one of its files, so it could not be given its name. Nothing was left behind and the target is as it was. Close what reads that folder (a virus scan, an open Explorer window), then restore again.",
+        "zh-CN": "工作区已在目标旁边完整恢复，但另一个程序占用了其中的文件，因此无法把它改为目标的名称。没有留下任何文件，目标保持原样。请关闭正在读取该文件夹的程序（例如病毒扫描或打开的资源管理器窗口），然后重新恢复。"
+      }
+    },
+    "workspace_backup.restore_leftover_unknown": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "A restore builds the workspace in the folder `.<name>.restoring` beside its target, and a folder of that name already holds files no restore is known to have written. Nothing was changed. Move that folder away, or name another target in --dir.",
+        "zh-CN": "恢复会先在目标旁边的 `.<name>.restoring` 文件夹中重建工作区，而同名文件夹里已有不属于任何一次恢复的文件。没有改动任何内容。请移走该文件夹，或用 --dir 指定另一个目标。"
+      }
+    },
+    "workspace_backup.restore_running": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "Another restore onto this folder is running. Wait for it to end, or name another target in --dir.",
+        "zh-CN": "另一次恢复正在写入这个文件夹。请等它结束，或用 --dir 指定另一个目标。"
+      }
+    },
+    "workspace_backup.restore_target_is_volume": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "The target is a volume's own root, which a finished restore cannot replace in one step. Name a new folder on that volume in --dir.",
+        "zh-CN": "目标是一个卷的根目录，恢复完成后无法一步替换它。请用 --dir 指定该卷上的一个新文件夹。"
+      }
+    },
     "workspace_backup.generation_unreadable": {
       "owner": "alphalattice.interface.local_application",
       "kind": "MESSAGE",

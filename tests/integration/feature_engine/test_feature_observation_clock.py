@@ -342,11 +342,15 @@ def _assert_catalog_derived_digests(monkeypatch):
 
     monkeypatch.setattr(contracts, "canonical_hash", count)
     monkeypatch.setattr(observation_clock, "canonical_hash", count)
+    payload = (
+        FeatureCatalog.load().to_payload()
+    )  # a shipped catalog is kept; this one is built anew
+    hashes.clear()
     with stage_digests():
-        first = FeatureCatalog.load()
-        assert FeatureCatalog.load() == first
+        first = FeatureCatalog.from_payload(payload)
+        assert FeatureCatalog.from_payload(payload) == first
         assert hashes == ["catalog", "implementation", "materializer", "observation"]
-    assert FeatureCatalog.load() == first
+    assert FeatureCatalog.from_payload(payload) == first
     assert len(hashes) == 8
 
 

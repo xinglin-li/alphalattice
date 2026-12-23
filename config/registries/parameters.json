@@ -145,6 +145,11 @@
 "count": 1,
 "description": "Keep the installed Factor review policy and seven checkout fingerprints warm."
 },
+"src/alphalattice/foundation/feature_engine/catalog/contracts.py::maxsize::2": {
+"class": "LIMIT",
+"count": 1,
+"description": "Keep the installed Feature catalog and the earlier releases' one, all there are, for the process."
+},
 "src/alphalattice/foundation/feature_engine/producers/arithmetic_identity.py::maxsize::64": {
 "class": "LIMIT",
 "count": 2,

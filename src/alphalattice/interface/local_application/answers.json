@@ -11558,6 +11558,12 @@
     "meaning": "The machine's data-root backups an upgrade makes, outside every workspace: their root, bytes, the generations kept (`kept`, newest first) and each generation's name and time. A backup run holds them to `kept` too."
    },
    {
+    "name": "pruning",
+    "kind": "object",
+    "required": false,
+    "meaning": "Why older generations could not be removed after this backup, as `status` `FAILED` with its `failure_code` and words; the backup itself was made. Absent when they were."
+   },
+   {
     "name": "attributed_goal_id",
     "kind": "string",
     "required": false,

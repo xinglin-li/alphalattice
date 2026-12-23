@@ -349,7 +349,7 @@ class FeatureCatalog:
         Raises:
             ValueError: Resource, clock, factor axis, or maintenance policy is invalid.
         """
-        return cls.from_payload(_resource_payload())
+        return _shipped_catalog(earlier=False)
 
     @classmethod
     def earlier(cls) -> FeatureCatalog:
@@ -359,12 +359,7 @@ class FeatureCatalog:
         contract: removed with the last release that opens a workspace 0.2.15.2 or earlier made,
         and with it `reads_provider_series` and each read that asks it.
         """
-        payload = {
-            key: value
-            for key, value in _resource_payload().items()
-            if key != "adjusted_close_method"
-        }
-        return cls.from_payload(payload)
+        return _shipped_catalog(earlier=True)
 
     @classmethod
     def shipped(cls, catalog_hash: str) -> FeatureCatalog | None:
@@ -587,6 +582,16 @@ class FeatureCatalog:
         """Return catalog recipes whose maintenance needs no market reference."""
         market_ids = {factor.factor_id for factor in self.market_dependent}
         return tuple(factor for factor in self.factors if factor.factor_id not in market_ids)
+
+
+@lru_cache(maxsize=2)
+def _shipped_catalog(*, earlier: bool) -> FeatureCatalog:
+    """The two shipped catalogs, each qualified and hashed once a process: both come from the one
+    installed resource, and no reader changes a catalog it was handed."""
+    payload = _resource_payload()
+    if earlier:
+        payload = {key: value for key, value in payload.items() if key != "adjusted_close_method"}
+    return FeatureCatalog.from_payload(payload)
 
 
 def source_availability_binding(catalog_hash: str) -> str:

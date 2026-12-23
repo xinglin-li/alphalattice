@@ -3490,7 +3490,8 @@
         "product_host.storage.backup:_Objects",
         "product_host.storage.backup:_copy_file",
         "product_host.storage.backup:_export_table",
-        "product_host.storage.backup:_record_attempt"
+        "product_host.storage.backup:_record_attempt",
+        "product_host.storage.backup:_restoring"
       ],
       "readers": [
         "product_host.composition.entry",
@@ -3983,6 +3984,7 @@
     "domain_contracts.persistence:replace_with_retry": "the shared atomic replace; each caller is a family's writer",
     "files:replace_with_retry": "the kernel's one file replacement, retried past a reader's brief hold; each caller is a family's writer",
     "files:replace_durably": "the kernel's durable file replacement; each caller is a family's writer",
+    "files:rename_folder": "the kernel's rename of a finished folder onto its name; each caller is a family's writer",
     "identity.file_facts:SealingOutput": "the shared sealing write: a writer's new private file, hashed as each byte is written; each caller is a family's writer",
     "identity.file_facts:seal_bytes": "the shared sealing write of bytes in hand into a new private file; each caller is a family's writer",
     "identity.file_facts:seal_file": "the shared seal of a private file its publisher staged: hashed and synced off one open; each caller is a family's writer",

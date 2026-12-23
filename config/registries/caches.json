@@ -274,6 +274,26 @@
       "source_commit": "4e29de787036643360b3448d9cddba114f06d739",
       "description": "Caches the installed desktop feature catalog document until process restart."
     },
+    "src/alphalattice/foundation/feature_engine/catalog/contracts.py::_shipped_catalog::the-two-shipped-catalogs": {
+      "owner": "alphalattice.foundation.feature_engine",
+      "defined_by": [
+        "src/alphalattice/foundation/feature_engine/catalog/contracts.py::_shipped_catalog"
+      ],
+      "definition_line": 588,
+      "key": "whether the earlier releases' catalog is asked for",
+      "dependency_coverage": "Both catalogs come from the one installed resource, fixed for the process",
+      "invalidation_rule": "none; restart or explicit cache_clear (no production cache_clear caller found)",
+      "size_bound": "2 entries",
+      "bound_scope": "2 entries",
+      "eviction": "LRU; its yes-or-no key admits two",
+      "safe_to_drop": "Yes: built again from the installed resource",
+      "location": {
+        "scope": "process",
+        "path_expression": "In-memory _shipped_catalog in its module"
+      },
+      "source_commit": "e87980f17",
+      "description": "Keeps the two shipped Feature catalogs, each built and hashed once, until process restart."
+    },
     "src/alphalattice/foundation/feature_engine/producers/arithmetic_identity.py::control_arithmetic_content_hash::module-control-arithmetic-content-hash": {
       "owner": "alphalattice.foundation.feature_engine",
       "defined_by": [

@@ -5788,7 +5788,8 @@
         "domain_contracts",
         "execution",
         "identity",
-        "kernel_resources"
+        "kernel_resources",
+        "product_host"
       ],
       "description": "File replacement through the kernel files port: a replace a reader briefly holds is retried, then refused by name.",
       "implementations": [

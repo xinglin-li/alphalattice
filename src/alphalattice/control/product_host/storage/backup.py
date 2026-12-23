@@ -29,7 +29,7 @@ import shutil
 import sqlite3
 import tempfile
 from collections.abc import Callable, Iterable, Iterator
-from contextlib import ExitStack, closing, nullcontext
+from contextlib import ExitStack, closing, contextmanager, nullcontext
 from datetime import UTC, datetime
 from itertools import chain, pairwise
 from pathlib import Path
@@ -44,9 +44,12 @@ import pyarrow.parquet as pq
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from alphalattice.capabilities.data.errors import DataError
-from alphalattice.capabilities.domain_contracts.domain.errors import WorkspaceSecurityError
+from alphalattice.capabilities.domain_contracts.domain.errors import (
+    WorkspaceConflictError,
+    WorkspaceSecurityError,
+)
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
-from alphalattice.capabilities.domain_contracts.persistence import replace_with_retry
+from alphalattice.capabilities.domain_contracts.persistence import replace_durably
 from alphalattice.capabilities.domain_contracts.project_layout import (
     WorkspaceDataRootRefusal,
     recorded_data_root,
@@ -76,7 +79,7 @@ from alphalattice.control.workspace_runtime.database import (
     hold_workspace_database,
     open_workspace_database,
 )
-from alphalattice.control.workspace_runtime.lock import LOCK_SUFFIX
+from alphalattice.control.workspace_runtime.lock import LOCK_SUFFIX, WorkspaceLock
 from alphalattice.control.workspace_runtime.mutation_gate import WorkspaceMutationGate, gate_subject
 from alphalattice.control.workspace_runtime.paths import resolve_confined
 from alphalattice.evidence.alternative_evidence.runtime.execution import below_normal_thread
@@ -85,7 +88,7 @@ from alphalattice.foundation.data_layer import arrays, history
 from alphalattice.foundation.data_layer.backup import GENERATIONS_KEPT as MACHINE_KEPT
 from alphalattice.foundation.data_layer.backup import keep_generations, machine_generations
 from alphalattice.foundation.data_layer.governance import REMOVED_GRACE as REMOVED_GRACE
-from alphalattice.foundation.data_layer.root import link_body
+from alphalattice.foundation.data_layer.root import link_body, sync_body
 from alphalattice.foundation.market_data_ops.storage import world as market_world
 from alphalattice.foundation.market_data_ops.storage.duckdb import (
     create_market_profile,
@@ -100,6 +103,12 @@ from alphalattice.kernel import storage
 from alphalattice.kernel.clock import utc_now
 from alphalattice.kernel.config import backup_root
 from alphalattice.kernel.door import DECISIONS_DATABASE
+from alphalattice.kernel.files import (
+    DURABLE_REPLACE_DELAYS,
+    ReplaceBlocked,
+    fsync_directory,
+    rename_folder,
+)
 from alphalattice.kernel.identity import (
     BLAKE3_PATTERN,
     BLAKE3_TAG,
@@ -423,11 +432,14 @@ class _Objects:
             or digest is None
         ):
             return None
-        target = self.path(digest)
         size = source.stat().st_size
-        if not target.is_file() or target.stat().st_size != size:
-            return None
-        return digest, size
+        return (digest, size) if self._whole(digest, size) else None
+
+    def _whole(self, digest: str, size: int) -> bool:
+        """Whether the store holds this object at its size; one a power cut left short is not held,
+        so the next backup writes it again."""
+        target = self.path(digest)
+        return target.is_file() and target.stat().st_size == size
 
     def put_file(self, source: Path, *, exported: bool = False) -> tuple[str, int]:
         """Store a file's bytes under their digest, once. A file the backup `exported` into its
@@ -435,27 +447,27 @@ class _Objects:
         bytes hashed are the bytes kept, with no copy and no second read."""
         digest = _digest_file(source)
         target = self.path(digest)
-        if not target.is_file():
+        if not self._whole(digest, source.stat().st_size):
             target.parent.mkdir(parents=True, exist_ok=True)
             if exported and source.stat().st_nlink == 1:
-                replace_with_retry(source, target)
+                replace_durably(source, target)
                 return digest, target.stat().st_size
             staged = target.with_suffix(".partial")
             _copy_file(source, staged)
             if _digest_file(staged, kind="object") != digest:
                 staged.unlink()
                 raise WorkspaceBackupError("workspace_backup.object_changed_while_copied")
-            replace_with_retry(staged, target)
+            replace_durably(staged, target)
         return digest, target.stat().st_size
 
     def put_part(self, staging: Path, body: memoryview) -> tuple[str, int]:
         """Write only a part whose encoded bytes the object store does not hold."""
         digest, size = _part_identity(staging, body)
         target = self.path(digest)
-        if not target.is_file():
+        if not self._whole(digest, size):
             target.parent.mkdir(parents=True, exist_ok=True)
             staging.write_bytes(body)
-            replace_with_retry(staging, target)
+            replace_durably(staging, target)
             record_sealed(target, digest)
         return digest, size
 
@@ -569,6 +581,7 @@ class WorkspaceBackups:
             raise WorkspaceBackupError("workspace_backup.root_inside_workspace")
         self.clock = clock
         self.objects = _Objects(self.root)
+        self.pruning_failure: str | None = None  # why the last backup could not prune older ones
 
     def create(
         self,
@@ -622,8 +635,12 @@ class WorkspaceBackups:
         path = generations / f"{stamp}-{blake3_hex(generation.generation_hash)[:16]}.json"
         staged = path.with_suffix(".partial")
         staged.write_text(generation.model_dump_json(indent=1), encoding="utf-8")
-        replace_with_retry(staged, path)
-        self._keep(generations_kept)
+        replace_durably(staged, path)
+        try:  # the generation stands, whatever becomes of the older ones
+            self._keep(generations_kept)
+        except (OSError, ValueError) as error:
+            code = public_failure(error, "workspace_backup.pruning_failed")
+            self.pruning_failure = code.split(":")[0]
         return generation
 
     def _capture(
@@ -854,8 +871,8 @@ class WorkspaceBackups:
         """Read the backup-list collection without hiding one unreadable record.
 
         This partial scan is only for the person-facing backup listing. Restore without an exact
-        selector and pruning continue to use the strict `_all` path, so an unreadable generation
-        cannot be treated as absent when choosing the newest generation or deciding what to keep.
+        selector continues to use the strict `_all` path, so an unreadable generation cannot be
+        treated as absent when choosing the newest; pruning keeps every object while one stands.
 
         Returns:
             This workspace directory's readable generations newest first, and one refusal per
@@ -946,13 +963,29 @@ class WorkspaceBackups:
         return sorted(found, key=lambda pair: pair[1].created_at, reverse=True)
 
     def _keep(self, generations_kept: int) -> None:
+        """Prune this folder's generations past the newest `generations_kept`, then every object no
+        generation names. One that cannot be read may name any object, so while it stands the
+        objects all stay; `generation_collection` lists it with its reason."""
+        readable, unread = [], False
+        for path in (self.root / "generations").iterdir():  # glob would hide a folder unread
+            if path.suffix != ".json":
+                continue
+            try:
+                readable.append((path, self._read_generation(path)))
+            except (OSError, ValueError, TypeError):
+                unread = True
         # Only this directory's generations are pruned: a copy never evicts the original's.
-        mine = [pair for pair in self._all() if pair[1].workspace_path == str(self.workspace)]
+        mine = [pair for pair in readable if pair[1].workspace_path == str(self.workspace)]
+        mine.sort(key=lambda pair: pair[1].created_at, reverse=True)
         for path, _ in mine[generations_kept:]:
             path.unlink()
+        if unread:
+            return
+        pruned = {path for path, _ in mine[generations_kept:]}
         named = {
             blake3_filename(entry.digest)
-            for _, generation in self._all()
+            for path, generation in readable
+            if path not in pruned
             for entry in generation.entries
             if entry.kind != "LISTED"
         }
@@ -1088,30 +1121,31 @@ class WorkspaceBackups:
                 target holds files or lies in the backup root, or an object's bytes changed.
         """
         target = target.resolve()
-        if target.exists() and any(target.iterdir()):
-            raise WorkspaceBackupError("workspace_backup.restore_target_not_empty")
         if target.is_relative_to(self.root) or target == self.workspace:
             raise WorkspaceBackupError("workspace_backup.restore_target_invalid")
-        chosen = self._generation(generation_hash)
-        # A whole hash selects a generation from any folder, so it must still be this workspace's.
-        if chosen.workspace_id != self.workspace_id:
-            raise WorkspaceBackupError("workspace_backup.generation_invalid")
-        if chosen.monthly_tables:
-            # An existing target can be writable and mounted separately from its parent.
-            parent = next(
-                (path for path in (target, *target.parents) if path.is_dir()), target.parent
-            )
-            with staging_directory(parent, ".restore-") as scratch:
-                monthly = self._stage_monthly_tables(chosen, scratch)
-                return self._restore_generation(target, chosen, monthly)
-        return self._restore_generation(target, chosen, {})
+        if target.is_mount():  # a volume's own root is replaced by no rename
+            raise WorkspaceBackupError("workspace_backup.restore_target_is_volume")
+        occupied = target.exists() and any(target.iterdir())
+        if occupied and not _beside(target).exists():
+            raise WorkspaceBackupError("workspace_backup.restore_target_not_empty")
+        with _restoring(target) as built:
+            if occupied:  # what a stopped restore left beside it is gone now
+                raise WorkspaceBackupError("workspace_backup.restore_target_not_empty")
+            chosen = self._generation(generation_hash)
+            # A whole hash selects a generation from any folder: it must be this workspace's.
+            if chosen.workspace_id != self.workspace_id:
+                raise WorkspaceBackupError("workspace_backup.generation_invalid")
+            answer = self._restore_generation(built, chosen)
+            _flush(built)
+            _publish_folder(built, target)
+        return answer | {"target": str(target)}
 
-    def _stage_monthly_tables(self, chosen: BackupGeneration, staging: Path) -> dict[str, Path]:
+    def _restore_monthly_tables(self, chosen: BackupGeneration, market: Path) -> set[str]:
+        """Write each monthly table's parts back as the one table they were; their names."""
         groups: dict[str, list[BackupEntry]] = {}
         for entry in chosen.entries:
             if entry.kind == "TABLE_PART":
                 groups.setdefault(entry.path, []).append(entry)
-        written = {}
         for path, entries in groups.items():
             table = path.removeprefix("market/")
             column = MARKET_TIME_COLUMNS[table]
@@ -1126,10 +1160,9 @@ class WorkspaceBackups:
                     )
             except (pa.ArrowException, KeyError) as error:
                 raise WorkspaceBackupError("workspace_backup.object_invalid") from error
-            destination = staging / f"{table}.parquet"
-            _export_table(combined, destination)
-            written[path] = destination
-        return written
+            market.mkdir(parents=True, exist_ok=True)
+            _export_table(combined, market / f"{table}.parquet")
+        return set(groups)
 
     def _read_month_part(self, entry: BackupEntry, column: str) -> pa.Table:
         body = bytearray()
@@ -1146,18 +1179,11 @@ class WorkspaceBackups:
             raise WorkspaceBackupError("workspace_backup.object_invalid")
         return table
 
-    def _restore_generation(
-        self, target: Path, chosen: BackupGeneration, monthly: dict[str, Path]
-    ) -> dict[str, object]:
-        target.mkdir(parents=True, exist_ok=True)
-        files, tables = 0, len(monthly)
+    def _restore_generation(self, target: Path, chosen: BackupGeneration) -> dict[str, object]:
+        """Write the generation whole into the empty folder `target`, each body proved there."""
+        held_tables = self._restore_monthly_tables(chosen, target / "held-state" / "market")
+        files, tables = 0, len(held_tables)
         task_control: list[BackupEntry] = []
-        held_tables = set(monthly)
-        if monthly:
-            market = target / "held-state" / "market"
-            market.mkdir(parents=True, exist_ok=True)
-            for source in monthly.values():
-                replace_with_retry(source, market / source.name)
         for entry in chosen.entries:
             if entry.kind in {"LISTED", "TABLE_PART"}:
                 continue
@@ -1173,7 +1199,7 @@ class WorkspaceBackups:
             else:
                 written = target / "held-state" / store / f"{table}.parquet"
                 written.parent.mkdir(parents=True, exist_ok=True)
-                _copy_file(source, written, kind="object")
+                self._restore_body(source, written, entry)
             tables += 1
         if task_control:
             self._restore_task_control(target, task_control)
@@ -1186,7 +1212,6 @@ class WorkspaceBackups:
             "status": "RESTORED",
             "generation_hash": chosen.generation_hash,
             "created_at": chosen.created_at.isoformat(),
-            "target": str(target),
             "files": files,
             "tables": tables,
             "absent": sorted(
@@ -1242,9 +1267,16 @@ class WorkspaceBackups:
             return
         target.parent.mkdir(parents=True, exist_ok=True)
         if expected is None:
-            _copy_file(source, target, kind="object")
+            self._restore_body(source, target, entry)
         else:
             target.write_bytes(expected)
+
+    @staticmethod
+    def _restore_body(source: Path, target: Path, entry: BackupEntry) -> None:
+        """Copy one proved object, and prove the copy."""
+        _copy_file(source, target, kind="object")
+        if _digest_file(target) != entry.digest:
+            raise WorkspaceBackupError("workspace_backup.object_invalid")
 
     def _restore_task_control(self, target: Path, entries: list[BackupEntry]) -> None:
         """Write the Tasks back as a 0.2.7 Task Control store, each table filled by name; the
@@ -1280,6 +1312,70 @@ class WorkspaceBackups:
                 )
         finally:
             connection.close()
+
+
+def _beside(target: Path) -> Path:
+    """Where a restore onto `target` is built: a folder next to it, so on its volume, that holds no
+    workspace's own files at its top and so reads as none."""
+    return target.with_name(f".{target.name}.restoring")
+
+
+@contextmanager
+def _restoring(target: Path) -> Iterator[Path]:
+    """The empty folder a restore onto `target` fills before it is renamed there. Its own folder
+    beside the target holds a lock, which one restore at a time takes, and a mark that names the
+    target, written before anything else; what a stopped restore left is removed by that mark, and
+    a folder without it is no restore's and is left alone."""
+    beside = _beside(target)
+    lock, mark = beside / f"restore{LOCK_SUFFIX}", beside / "restore.json"
+    named = json.dumps({"kind": "WorkspaceRestore", "target": str(target)})
+    beside.mkdir(parents=True, exist_ok=True)
+    found = {path.name for path in beside.iterdir()}
+    if found and lock.name not in found:
+        raise WorkspaceBackupError("workspace_backup.restore_leftover_unknown")
+    ours = False
+    try:
+        with ExitStack() as holding:
+            try:
+                holding.enter_context(WorkspaceLock(lock))
+            except WorkspaceConflictError as error:
+                raise WorkspaceBackupError("workspace_backup.restore_running") from error
+            others = {path.name for path in beside.iterdir()} - {lock.name, "restore.partial"}
+            if others and (not mark.is_file() or mark.read_text(encoding="utf-8") != named):
+                raise WorkspaceBackupError("workspace_backup.restore_leftover_unknown")
+            ours = True
+            staged = mark.with_suffix(".partial")
+            staged.write_text(named, encoding="utf-8")
+            replace_durably(staged, mark)
+            built = beside / "workspace"
+            if built.exists():
+                shutil.rmtree(built)
+            built.mkdir()
+            yield built
+    finally:  # the lock's own file is closed by now
+        if ours:
+            shutil.rmtree(beside, ignore_errors=True)
+
+
+def _flush(folder: Path) -> None:
+    """Make every file a restore wrote, and its name, durable. A body it linked is already."""
+    for directory, _, names in folder.walk(top_down=False):
+        for name in names:
+            path = directory / name
+            if path.stat().st_nlink == 1:
+                sync_body(path)
+        fsync_directory(directory)
+
+
+def _publish_folder(built: Path, target: Path) -> None:
+    """Give the built folder its target's name, over the empty folder that may stand there."""
+    empty = target.is_dir()
+    try:
+        rename_folder(built, target, delays=DURABLE_REPLACE_DELAYS)
+    except ReplaceBlocked as error:
+        if empty:
+            target.mkdir(exist_ok=True)
+        raise WorkspaceBackupError("workspace_backup.restore_blocked") from error
 
 
 ATTEMPT: Final = Path("runtime") / "backup" / "last-automatic-attempt.json"
@@ -1457,13 +1553,16 @@ def _removal_root(workspace_id: str) -> Path | None:
     return root
 
 
-def record_backup_failure(workspace: Path, error: BaseException | None, *, at: datetime) -> None:
+def record_backup_failure(
+    workspace: Path, error: BaseException | None, *, at: datetime, pruning: str | None = None
+) -> None:
     """Record the last automatic backup's outcome in the workspace.
 
     Args:
         workspace: The workspace directory.
-        error: What refused the backup; None when it succeeded.
+        error: What refused the backup; None when it was made.
         at: When it was attempted.
+        pruning: Why a backup that was made could not prune the older ones, if so.
     """
     code = None if error is None else str(getattr(error, "failure_code", "") or error)
     _record_attempt(
@@ -1471,6 +1570,7 @@ def record_backup_failure(workspace: Path, error: BaseException | None, *, at: d
         "BACKED_UP" if error is None else "FAILED",
         None if code is None else code.split(":")[0][:200],
         at,
+        pruning,
     )
 
 
@@ -1617,29 +1717,34 @@ def _take(
                         return None
                     if tasks_waiting is not None and tasks_waiting():
                         return None
-                    WorkspaceBackups(
+                    backups = WorkspaceBackups(
                         workspace,
                         workspace_id=read_research_workspace_manifest(workspace).workspace_id,
                         clock=clock,
-                    ).create(reason="DATA_UPDATE", stop=stop, stored=stored)
+                    )
+                    backups.create(reason="DATA_UPDATE", stop=stop, stored=stored)
             except (_Stopped, TimeoutError):
                 raise
             except Exception as error:
                 record_backup_failure(workspace, error, at=clock())
                 return str((last_automatic_attempt(workspace) or {}).get("failure_code"))
-            record_backup_failure(workspace, None, at=clock())
+            record_backup_failure(workspace, None, at=clock(), pruning=backups.pruning_failure)
             return None
     except (_Stopped, TimeoutError):
         return _YIELDED
 
 
-def _record_attempt(workspace: Path, status: str, code: str | None, at: datetime) -> None:
+def _record_attempt(
+    workspace: Path, status: str, code: str | None, at: datetime, pruning: str | None = None
+) -> None:
     path = workspace / ATTEMPT
     path.parent.mkdir(parents=True, exist_ok=True)
     payload = {"status": status, "failure_code": code, "at": at.isoformat()}
+    if pruning is not None:
+        payload["pruning_failure_code"] = pruning
     staged = path.with_suffix(".partial")
     staged.write_text(json.dumps(payload, sort_keys=True), encoding="utf-8")
-    replace_with_retry(staged, path)
+    replace_durably(staged, path)
 
 
 def last_automatic_attempt(workspace: Path) -> dict[str, object] | None:
@@ -1649,13 +1754,22 @@ def last_automatic_attempt(workspace: Path) -> dict[str, object] | None:
         workspace: The workspace directory.
 
     Returns:
-        Its status, failure code and time; None when none was attempted.
+        Its status, failure code and time, and why older generations were not pruned, if so; None
+        when none was attempted.
     """
     path = workspace / ATTEMPT
     if not path.is_file():
         return None
-    value = json.loads(path.read_text(encoding="utf-8"))
-    return value if isinstance(value, dict) else None
+    try:
+        value = json.loads(path.read_text(encoding="utf-8"))
+        if isinstance(value, dict):
+            return value
+    except (OSError, ValueError):
+        pass
+    # What that attempt came to is unknown, so it reads as failed: the next update takes one.
+    written = datetime.fromtimestamp(path.stat().st_mtime, UTC)
+    code = "workspace_backup.attempt_unreadable"
+    return {"status": "FAILED", "failure_code": code, "at": written.isoformat()}
 
 
 def backup_answer(backups: WorkspaceBackups, generation: BackupGeneration | None) -> dict[str, Any]:
@@ -1695,6 +1809,9 @@ def backup_answer(backups: WorkspaceBackups, generation: BackupGeneration | None
         ],
         "machine_backups": machine_backups(),
     }
+    if backups.pruning_failure is not None:  # beside the generation it was made with
+        code = backups.pruning_failure
+        body["pruning"] = {"status": "FAILED", "failure_code": code, **refusal_words(code)}
     if refusals:
         body["refusals"] = [
             {

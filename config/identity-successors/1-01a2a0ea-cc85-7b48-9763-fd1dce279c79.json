@@ -1,0 +1,118 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "alpha_research.model_lifecycle_replay",
+   "predecessor": "blake3:348514b5153b98053b08a100d8e0899f453a578861ba09402272a90dc511d539",
+   "successor": "blake3:543bb0e5d9ca3531a3f3f850a5b8afecd2055e55e8a35e2d8d5c08129d463578",
+   "change": "A backup restore is whole or absent, never half done",
+   "reason": "No value moves: these roles rotate with their source. The two shipped Feature catalogs are built once a process instead of at every lookup, a closed history keeps no reader of its workspace, and an older workspace's refresh derives no dates it will not use"
+  },
+  {
+   "role": "product_host.conditional_decision_advancement",
+   "predecessor": "blake3:171d35e315833d0470e9b7d3a64a19e7429aa47a30ececb87d9f1cf4fea99439",
+   "successor": "blake3:5d52f7d866740361eaa0fd1657692b8a9d18f07d09fe48391eed52da8c2555fa",
+   "change": "A backup restore is whole or absent, never half done",
+   "reason": "No value moves: these roles rotate with their source. The two shipped Feature catalogs are built once a process instead of at every lookup, a closed history keeps no reader of its workspace, and an older workspace's refresh derives no dates it will not use"
+  },
+  {
+   "role": "product_host.portfolio_updates",
+   "predecessor": "blake3:d43bdeed365c872657e2b35dd717398770efc1effb3a2b73bc8264e726403c38",
+   "successor": "blake3:87e203651a751e06fab617adb5834e12a99909589d418783ba1abdced36cce57",
+   "change": "A backup restore is whole or absent, never half done",
+   "reason": "No value moves: these roles rotate with their source. The two shipped Feature catalogs are built once a process instead of at every lookup, a closed history keeps no reader of its workspace, and an older workspace's refresh derives no dates it will not use"
+  },
+  {
+   "role": "product_host.research_component_training_input",
+   "predecessor": "blake3:9835e7eaa6401a16ec6fc78acebb51a8d0083d6e66e7f324ea2524979675e5db",
+   "successor": "blake3:443b053382833bb37b8c5079095bcca2f04366d786595ef1b727dbb2676a695b",
+   "change": "A backup restore is whole or absent, never half done",
+   "reason": "No value moves: these roles rotate with their source. The two shipped Feature catalogs are built once a process instead of at every lookup, a closed history keeps no reader of its workspace, and an older workspace's refresh derives no dates it will not use"
+  },
+  {
+   "role": "product_host.research_feature_materialization",
+   "predecessor": "blake3:48f79bdc894379ab06ff74ad8fe00a48520fe464fe48aad5931742c0f378be8e",
+   "successor": "blake3:2bbec0435511db3eecbad2c43c08d17fd5ea6ba31f2184d292bad763f444cb8a",
+   "change": "A backup restore is whole or absent, never half done",
+   "reason": "No value moves: these roles rotate with their source. The two shipped Feature catalogs are built once a process instead of at every lookup, a closed history keeps no reader of its workspace, and an older workspace's refresh derives no dates it will not use"
+  },
+  {
+   "role": "product_host.research_feature_materialization.prepared",
+   "predecessor": "blake3:9203edc483fc3682089455654553eb03ad3b8d4465278e1a984d8e44c5177b8b",
+   "successor": "blake3:6261412b79bbfeaa925c99a2fa41a649f8393159f214b3a18c915c21a7a0879d",
+   "change": "A backup restore is whole or absent, never half done",
+   "reason": "No value moves: these roles rotate with their source. The two shipped Feature catalogs are built once a process instead of at every lookup, a closed history keeps no reader of its workspace, and an older workspace's refresh derives no dates it will not use"
+  },
+  {
+   "role": "product_host.research_feature_source_projection",
+   "predecessor": "blake3:4b8b999b5f1eca7b1fb41d9cd0b94839a3c59e5fc941864370045ee79ad990af",
+   "successor": "blake3:3af727d28de185c85d0cd72d6688ae3536b11dae23af4f243b3d9ad198116445",
+   "change": "A backup restore is whole or absent, never half done",
+   "reason": "No value moves: these roles rotate with their source. The two shipped Feature catalogs are built once a process instead of at every lookup, a closed history keeps no reader of its workspace, and an older workspace's refresh derives no dates it will not use"
+  },
+  {
+   "role": "product_host.research_input_materializer",
+   "predecessor": "blake3:9cb33fbf9aa0fe9104e6406c671e32ef9a191bfd9a70513805128a3ec5f6cd52",
+   "successor": "blake3:7ec4457ac5492f56872f38a1caf74f8d5189ec1fc5965f16d03f93c5dbf34c62",
+   "change": "A backup restore is whole or absent, never half done",
+   "reason": "No value moves: these roles rotate with their source. The two shipped Feature catalogs are built once a process instead of at every lookup, a closed history keeps no reader of its workspace, and an older workspace's refresh derives no dates it will not use"
+  },
+  {
+   "role": "product_host.research_strategy_preparation",
+   "predecessor": "blake3:afecedcdf437676e190b9bc033bf7b669f80eea467add23cfd79212caffaa4df",
+   "successor": "blake3:0bb7499d27ee7611ebefbfdd5db1478cd75a5b4f056bd9da1510dc404265f6f2",
+   "change": "A backup restore is whole or absent, never half done",
+   "reason": "No value moves: these roles rotate with their source. The two shipped Feature catalogs are built once a process instead of at every lookup, a closed history keeps no reader of its workspace, and an older workspace's refresh derives no dates it will not use"
+  },
+  {
+   "role": "product_host.strategy_calibration",
+   "predecessor": "blake3:ef1867492d2655dd8267f8c3791772f2e538eb621665a155ebcd6b3bc1f01334",
+   "successor": "blake3:231da0b041de37a8ce3a4cbf01eccf12d8ce10fad722d085ffb69ca881128141",
+   "change": "A backup restore is whole or absent, never half done",
+   "reason": "No value moves: these roles rotate with their source. The two shipped Feature catalogs are built once a process instead of at every lookup, a closed history keeps no reader of its workspace, and an older workspace's refresh derives no dates it will not use"
+  },
+  {
+   "role": "product_host.strategy_scoring",
+   "predecessor": "blake3:ce1697c8dce119d985bfb2d2ad8814dd7e13cfa2994d4b1fdd8dd3bcc4027341",
+   "successor": "blake3:fb0ed242c111aaf503ca694a8c15303f8ba4004218725538db5d65980abbc434",
+   "change": "A backup restore is whole or absent, never half done",
+   "reason": "No value moves: these roles rotate with their source. The two shipped Feature catalogs are built once a process instead of at every lookup, a closed history keeps no reader of its workspace, and an older workspace's refresh derives no dates it will not use"
+  },
+  {
+   "role": "product_host.workspace_preparation",
+   "predecessor": "blake3:7266368014f1a76b51857169b557de2087cb68821f7cc17e752e407286436a50",
+   "successor": "blake3:c04ca0f1b359d9398841d5b106ebc9116f3979c2716f11a5c67357fb5337ca68",
+   "change": "A backup restore is whole or absent, never half done",
+   "reason": "No value moves: these roles rotate with their source. The two shipped Feature catalogs are built once a process instead of at every lookup, a closed history keeps no reader of its workspace, and an older workspace's refresh derives no dates it will not use"
+  },
+  {
+   "role": "research_experiment.alpha.model-development.implementation",
+   "predecessor": "blake3:20339144657661920467dbda9fe366ebbe505e14475fdd4a97025fc2840623f8",
+   "successor": "blake3:be848ae67279bc0bbcd72322dd93177350becaa869ce6546534c7412b3123d86",
+   "change": "A backup restore is whole or absent, never half done",
+   "reason": "No value moves: these roles rotate with their source. The two shipped Feature catalogs are built once a process instead of at every lookup, a closed history keeps no reader of its workspace, and an older workspace's refresh derives no dates it will not use"
+  },
+  {
+   "role": "research_experiment.alpha.model-development.lifecycle.implementation",
+   "predecessor": "blake3:20339144657661920467dbda9fe366ebbe505e14475fdd4a97025fc2840623f8",
+   "successor": "blake3:be848ae67279bc0bbcd72322dd93177350becaa869ce6546534c7412b3123d86",
+   "change": "A backup restore is whole or absent, never half done",
+   "reason": "No value moves: these roles rotate with their source. The two shipped Feature catalogs are built once a process instead of at every lookup, a closed history keeps no reader of its workspace, and an older workspace's refresh derives no dates it will not use"
+  },
+  {
+   "role": "research_experiment.alpha.qualification.implementation",
+   "predecessor": "blake3:862ef344994ea8cacde143f6fc89a7ebc03368fbdcfc380a129242c30d64b2d9",
+   "successor": "blake3:5925d388c2d094d83ed4fefdc2e6713d074f85d0018f3f53a34059f2761c29fc",
+   "change": "A backup restore is whole or absent, never half done",
+   "reason": "No value moves: these roles rotate with their source. The two shipped Feature catalogs are built once a process instead of at every lookup, a closed history keeps no reader of its workspace, and an older workspace's refresh derives no dates it will not use"
+  },
+  {
+   "role": "research_experiment.portfolio.policy-development.implementation",
+   "predecessor": "blake3:a199a253c3e4868179ff186d872599344f447fdfd238f55e8576c82cbf2a9dba",
+   "successor": "blake3:6f9e9ae32476c40d3881e03f31bdb95000639329063edddceaf17309d10c220c",
+   "change": "A backup restore is whole or absent, never half done",
+   "reason": "No value moves: these roles rotate with their source. The two shipped Feature catalogs are built once a process instead of at every lookup, a closed history keeps no reader of its workspace, and an older workspace's refresh derives no dates it will not use"
+  }
+ ]
+}

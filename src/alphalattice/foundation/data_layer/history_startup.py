@@ -151,10 +151,13 @@ def open_history(
                 close_history()
             raise
         with _lock:
-            bound = _open.get("workspace")  # an open Host's, kept if this opening is refused
-            _open.update(workspace=workspace, hosts=_open.get("hosts", 0) + 1)
-            if provider_series is not None:
-                _open.setdefault("provider_series", {})[workspace] = provider_series
+            # an open Host's, kept if this opening is refused
+            bound = {name: _open.get(name) for name in ("workspace", "provider_series")}
+            _open.update(
+                workspace=workspace,
+                provider_series=provider_series,
+                hosts=_open.get("hosts", 0) + 1,
+            )
         try:
             import alphalattice.foundation.data_layer.arrays as arrays  # lazy: array storage
 
@@ -234,11 +237,11 @@ def recover_open_reviews() -> None:
             _open["experience_recovery_failed"] = failed
 
 
-def _release_failed_opening(workspace: str, bound: str | None, error: BaseException) -> None:
+def _release_failed_opening(workspace: str, bound: Mapping[str, Any], error: BaseException) -> None:
     with _lifecycle:
         with _lock:
             if _open.get("hosts", 0) > 1 and _open.get("workspace") == workspace:
-                _open["workspace"] = bound
+                _open.update(bound)
         try:
             release_history()  # this opening's reference alone
         except BaseException as cleanup:

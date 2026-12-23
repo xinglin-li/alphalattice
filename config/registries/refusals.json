@@ -19228,6 +19228,10 @@
 "owner": "workspace_backup",
 "category": "INVALID_ARGUMENT"
 },
+"workspace_backup.attempt_unreadable": {
+"owner": "workspace_backup",
+"category": "FAILED_PRECONDITION"
+},
 "workspace_backup.generation_not_found": {
 "owner": "workspace_backup",
 "category": "NOT_FOUND",
@@ -19249,9 +19253,29 @@
 "owner": "workspace_backup",
 "category": "FAILED_PRECONDITION"
 },
+"workspace_backup.pruning_failed": {
+"owner": "workspace_backup",
+"category": "FAILED_PRECONDITION"
+},
+"workspace_backup.restore_blocked": {
+"owner": "workspace_backup",
+"category": "FAILED_PRECONDITION"
+},
+"workspace_backup.restore_leftover_unknown": {
+"owner": "workspace_backup",
+"category": "FAILED_PRECONDITION"
+},
+"workspace_backup.restore_running": {
+"owner": "workspace_backup",
+"category": "ABORTED"
+},
 "workspace_backup.restore_target_invalid": {
 "owner": "workspace_backup",
 "category": "PERMISSION_DENIED"
+},
+"workspace_backup.restore_target_is_volume": {
+"owner": "workspace_backup",
+"category": "INVALID_ARGUMENT"
 },
 "workspace_backup.restore_target_not_empty": {
 "owner": "workspace_backup",

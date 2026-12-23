@@ -1608,7 +1608,6 @@ class CurrentUniverseMaintenance:
         columns = ("session_date", "volume", *PRICES)
         previous = before_tail.select(columns).take(pc.drop_null(prior))
         shared = after_tail.select(columns).filter(pc.invert(missing))
-        closes_moved = pc.not_equal(previous["close"], shared["close"])
         different = pc.not_equal(previous["volume"], shared["volume"])
         for price in PRICES:
             different = pc.or_(different, pc.not_equal(previous[price], shared[price]))
@@ -1630,16 +1629,19 @@ class CurrentUniverseMaintenance:
         )
         # The returns the stored rows moved: a new session's, a corrected close's own and the one
         # after it, and a changed action's. The provider's adjusted series is the audit's alone,
-        # unless the workspace's features read it (`provider_series`).
-        held = after_sessions.to_numpy()
-        restated = set(corrected) & set(
-            pc.filter(shared["session_date"], closes_moved).to_numpy().tolist()
-        )
-        starts = [np.datetime64(day, "D") for day in sorted(restated)]
-        after_close = np.searchsorted(held, np.array(starts, "datetime64[D]"), side="right")
-        at_action = np.searchsorted(held, np.array(action_dates, "datetime64[D]"))
-        reached = np.union1d(after_close, at_action)
-        moved = set(held[reached[reached < len(held)]].tolist()) | restated | set(new_sessions)
+        # unless the workspace's features read it (`provider_series`): its own dates then stand.
+        moved = provider_moved
+        if moved is None:
+            closes_moved = pc.not_equal(previous["close"], shared["close"])
+            held = after_sessions.to_numpy()
+            restated = set(corrected) & set(
+                pc.filter(shared["session_date"], closes_moved).to_numpy().tolist()
+            )
+            starts = [np.datetime64(day, "D") for day in sorted(restated)]
+            after_close = np.searchsorted(held, np.array(starts, "datetime64[D]"), side="right")
+            at_action = np.searchsorted(held, np.array(action_dates, "datetime64[D]"))
+            reached = np.union1d(after_close, at_action)
+            moved = set(held[reached[reached < len(held)]].tolist()) | restated | set(new_sessions)
         return {
             "listing_id": listing_id,
             "new_session_start": new_sessions[0].isoformat() if new_sessions else None,
@@ -1647,10 +1649,7 @@ class CurrentUniverseMaintenance:
             "raw_correction_start": corrected[0].isoformat() if corrected else None,
             "raw_correction_sessions": [item.isoformat() for item in corrected],
             "action_correction_start": action_dates[0].isoformat() if action_dates else None,
-            "adjusted_return_change_sessions": [
-                item.isoformat()
-                for item in sorted(moved if provider_moved is None else provider_moved)
-            ],
+            "adjusted_return_change_sessions": [item.isoformat() for item in sorted(moved)],
             # Stored adjusted closes the provider sent again within the data rule's precision, and a
             # back-adjustment's segments kept in the adjustment-factor form.
             **{

@@ -788,6 +788,7 @@ def _close_history() -> None:
             catalog_wal = _open.pop("catalog_wal", None)
             _open.pop("log", None)
             _open.pop("workspace", None)
+            _open.pop("provider_series", None)
             _open.pop("portfolio_catalog_workspaces", None)
             _open.pop("root", None)
             provider = _open.pop("tracer", None)
@@ -1527,7 +1528,7 @@ def _record_condition(selection: str, window: Mapping[str, Any], actor: tuple[st
     if reading is None or universe is None:
         return
     cutoff = int(window["cutoff_us"])
-    older = _open.get("provider_series", {}).get(_open["workspace"])
+    older = _open.get("provider_series")
     measured = 1 if older is not None and older() else CONDITION_METRIC_VERSION
     try:
         with _held_log() as opened:

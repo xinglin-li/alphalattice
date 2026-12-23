@@ -236,14 +236,23 @@ class PreparationInputAfterDate(ValueError):
 
 
 def owner_answer(owner: TaskRecord) -> dict[str, object]:
-    """The named-owner answer for the Task a refusal waits on: its id, its read and a wait."""
+    """The named-owner answer for the Task a refusal waits on: its id, its read, and a wait, or for
+    a stopped one, which no wait ends, its cancel."""
     task = str(owner.task_id)
+    after = (
+        {
+            "cancel": {
+                "operation": "CANCEL",
+                "task_id": task,
+                "expected_task_hash": owner.record_hash,
+            }
+        }
+        if owner.lifecycle is TaskLifecycle.BLOCKED
+        else {"wait": {"operation": "STATUS", "task_id": task, "wait_seconds": 20}}
+    )
     return {
         "blocking_task_id": task,
-        "next_requests": {
-            "read": {"operation": "STATUS", "task_id": task},
-            "wait": {"operation": "STATUS", "task_id": task, "wait_seconds": 20},
-        },
+        "next_requests": {"read": {"operation": "STATUS", "task_id": task}, **after},
     }
 
 
@@ -1016,22 +1025,21 @@ class WorkspaceDataUpdateApplication:
             self.last_plan = planned
             return self._plan_answer(planned, now, admitted=True)
         if state.panel_manifest_revision is not None and audit_parent is None:
-            raise ValueError("workspace_data_update.transition_not_verified")
+            from ...data_platform.maintenance.orphaned_bind import (  # lazy: not at start
+                stopped_holder,
+            )
+
+            holder = stopped_holder(self._registry(), self.session.task_control_registry)
+            if holder is None:
+                raise ValueError("workspace_data_update.transition_not_verified")
+            return self._owner_action(state, holder)
         target = (
             latest_settled_us_session(now)
             if audit_parent is None
             else audit_parent.request.target_market_session
         )
         if state.readiness_status == "ONBOARDING_IN_PROGRESS":
-            self.last_plan = None
-            owner = self.transition_owner()
-            return {
-                "status": "BLOCKED",
-                "inputs": state.model_dump(mode="json"),
-                "failure_code": "workspace_data_update.existing_owner_action_required",
-                "next_action": "RESOLVE_EXISTING_WORKSPACE_TRANSITION",
-                **({} if owner is None else owner_answer(owner)),
-            }
+            return self._owner_action(state, self.transition_owner())
         obligations = self._obligations()
         grants = self.changes.active_grants(self._approved_plans(), obligations)
         change = self.changes.proposal(
@@ -1045,13 +1053,7 @@ class WorkspaceDataUpdateApplication:
         if audit_parent is not None and (change is None or change.action != "FULL_HISTORY_AUDIT"):
             raise ValueError("workspace_data_update.audit_requirement_unverified")
         if state.readiness_status == "MANIFEST_UPDATE_PENDING" and change is None:
-            self.last_plan = None
-            return {
-                "status": "BLOCKED",
-                "inputs": state.model_dump(mode="json"),
-                "failure_code": "workspace_data_update.existing_owner_action_required",
-                "next_action": "RESOLVE_EXISTING_WORKSPACE_TRANSITION",
-            }
+            return self._owner_action(state, None)
         readiness = self._readiness(MarketDataRepository(self.session.workspace))
         # Two kinds of due work, planned apart: the raw retry of failed candidates and the
         # Feature/Sector recheck of quarantined parent members. A day may carry both; a retry
@@ -1169,6 +1171,19 @@ class WorkspaceDataUpdateApplication:
         ):
             raise ValueError("workspace_data_update.execution_binding_invalid")
         return True
+
+    def _owner_action(
+        self, state: WorkspaceInputStatus, owner: TaskRecord | None
+    ) -> dict[str, object]:
+        """No plan: another change holds the workspace's inputs, its Task named where one does."""
+        self.last_plan = None
+        return {
+            "status": "BLOCKED",
+            "inputs": state.model_dump(mode="json"),
+            "failure_code": "workspace_data_update.existing_owner_action_required",
+            "next_action": "RESOLVE_EXISTING_WORKSPACE_TRANSITION",
+            **({} if owner is None else owner_answer(owner)),
+        }
 
     def transition_owner(self) -> TaskRecord | None:
         """The unfinished update that owns the approved membership transition whose onboarding
