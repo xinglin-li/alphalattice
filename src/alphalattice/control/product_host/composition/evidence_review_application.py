@@ -8,7 +8,9 @@ three-stage Task. All Tasks use the existing dispatcher and retained authority.
 
 from __future__ import annotations
 
+import logging
 import math
+import re
 import threading
 from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager, suppress
@@ -417,6 +419,39 @@ class ResolvedEvidenceQuestion:
 
     resolved: ResolvedBookScope
     obligation: AlternativeEvidenceResearchObligation
+
+
+_LOG = logging.getLogger(__name__)
+_REFUSAL_CODE = re.compile(r"[a-z][a-z0-9_]*(?:\.[a-z0-9_]+)+")
+"""A product refusal code (`alternative_evidence.sec_response_too_large`): it holds no source
+text, so an unread issuer's warning may name it."""
+
+
+def _unread_reason(reason: str) -> str:
+    """An inventory failure (`<class>: <message>`) as the warning may name it: the exception's
+    class, and its message only when that is a product refusal code. A message that may carry
+    what a source sent (a header, a body, a path) is never logged."""
+    kind, _, message = reason.partition(": ")
+    kind = kind if kind.isidentifier() else "unreadable"
+    return f"{kind}: {message}" if _REFUSAL_CODE.fullmatch(message) else kind
+
+
+def _log_unread_inventory(unread: Mapping[str, str], issuers: int) -> None:
+    """Name, in the Host log, every issuer whose filing index could not be read, grouped by its
+    projected reason (`_unread_reason`, cut to the detail's length): names and reasons only."""
+    by_reason: dict[str, list[str]] = {}
+    for issuer, reason in sorted(unread.items()):
+        by_reason.setdefault(_unread_reason(reason)[:500], []).append(issuer)
+    groups = "; ".join(
+        f"{reason} ({len(names)}): {', '.join(names)}"
+        for reason, names in sorted(by_reason.items())
+    )
+    _LOG.warning(
+        "evidence.inventory_unread: %d of %d issuers' filing indexes not read: %s",
+        len(unread),
+        issuers,
+        groups,
+    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -1446,13 +1481,15 @@ class EvidenceReviewApplication:
             if refusal is not None:
                 assert refusal.failure_code is not None
                 raise PortfolioEvidenceReviewError(refusal.failure_code)
-            adapter.read_inventory(
+            unread = adapter.read_inventory(
                 entities=resolved.scope.ordered_entity_ids,
                 evidence_as_of=evidence_as_of,
                 request_for=lambda entities: self.evidence_policy.request(
                     ordered_entity_ids=entities, evidence_as_of=evidence_as_of
                 ),
             )
+            if unread:
+                _log_unread_inventory(unread, len(resolved.scope.ordered_entity_ids))
         self._unit_obligation_cache.clear()  # a fresh run outdates any view's units
         with span("compute", "coverage"):
             counted = self._source_counts(resolved.scope, evidence_as_of=evidence_as_of)

@@ -404,12 +404,25 @@ class _Cancelled(Exception):
     pass
 
 
-class _Deferred(Exception):
-    """The provider asked the data stage to wait: the update waits with it."""
+class _DataStopped(Exception):
+    """The data stage waits for its provider or blocks: the update stops with its result, the
+    stage's own retry time or the cause its owner saw beside its code."""
 
     def __init__(self, result: StageExecutionResult) -> None:
         super().__init__(result.failure_code)
         self.result = result
+
+
+def _blocked_by(result: StageExecutionResult) -> _DataStopped:
+    """A data step that did not finish, as the update's block: its code, fitted as a caught
+    refusal's (`failure_code_from`), and the cause its owner saw beside it."""
+    code = ValueError(result.failure_code or "research_update.inputs_incomplete")
+    blocked = StageExecutionResult(
+        StageDisposition.BLOCKED,
+        failure_code=failure_code_from(code),
+        failure_cause=result.failure_cause,
+    )
+    return _DataStopped(blocked)
 
 
 _DECISION_STAGES = CommittedKind(
@@ -1352,8 +1365,8 @@ class DecisionAdvancementApplication:
             return StageExecutionResult(StageDisposition.READY, evidence=self._evidence(value))
         except _Cancelled:
             return StageExecutionResult(StageDisposition.CANCELLED)
-        except _Deferred as deferred:
-            return deferred.result
+        except _DataStopped as stopped:
+            return stopped.result
         except ValueError as error:
             return StageExecutionResult(
                 StageDisposition.BLOCKED, failure_code=failure_code_from(error)
@@ -1375,7 +1388,7 @@ class DecisionAdvancementApplication:
             self._fresh(plan)
             result = self.data.execute_step(plan.data_plan, DATA_STAGES[0], cancelled=lambda: False)
             if result.disposition is not StageDisposition.READY:
-                raise ValueError(result.failure_code or "research_update.inputs_incomplete")
+                raise _blocked_by(result)
             self.data.verify_step(plan.data_plan, DATA_STAGES[0], result.evidence)
             return self._commit(plan, stage, (), plan.data_plan.content_hash)
         if stage == STAGES[1]:
@@ -1406,7 +1419,7 @@ class DecisionAdvancementApplication:
                 if result.disposition is StageDisposition.DEFERRED:
                     # The provider asked to wait: the update defers with the data stage's own
                     # retry time, and its plan run again once due resumes it.
-                    raise _Deferred(result)
+                    raise _DataStopped(result)
                 if result.disposition is not StageDisposition.READY:
                     if result.failure_code == "workspace_data_update.source_access_not_admitted":
                         raise ValueError(
@@ -1415,7 +1428,7 @@ class DecisionAdvancementApplication:
                             + ","
                             + ",".join(self.data.network_work(plan.data_plan))
                         )
-                    raise ValueError(result.failure_code or "research_update.inputs_incomplete")
+                    raise _blocked_by(result)
                 self.data.verify_step(plan.data_plan, s, result.evidence)
             completed = self.data._receipt(plan.data_plan.content_hash)
             if (

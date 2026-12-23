@@ -38,9 +38,9 @@ EXCLUDED_POSITIVE = {
         "authoring.py:230,329; private verify control flow, caught in verify_plugin and "
         "answered as its FAILED check, never raised past it"
     ),
-    "alphalattice.control.product_host.composition.decision_advancement._Deferred": (
-        "decision_advancement.py:290-293; internal WAIT carries StageExecutionResult, "
-        "not a public failure"
+    "alphalattice.control.product_host.composition.decision_advancement._DataStopped": (
+        "decision_advancement.py:1322-1323; internal WAIT or BLOCK carries the data stage's "
+        "StageExecutionResult, its code and cause, not a public failure"
     ),
     "alphalattice.capabilities.knowledge.model_store._RetryableStatus": (
         "model_store.py:464-465,482; numeric HTTP status controls transfer retry, not an owner code"
