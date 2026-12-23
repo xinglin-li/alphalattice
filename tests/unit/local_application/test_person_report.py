@@ -927,14 +927,26 @@ def test_a_chinese_persons_first_screen_is_chinese_whole():
 
 
 @pytest.mark.proves("local_application.a_dated_report_keeps_codes_to_its_full_record")
-def test_no_code_or_alias_stands_outside_the_record():
-    """What names a record or a message by code is in the full record alone."""
+@pytest.mark.parametrize(
+    ("said", "kept"),
+    [
+        ("H1, T4, T6, T9 and M7 rest on S24 and ISSUE-002: noted.", ["noted."]),
+        (
+            "对H1的担忧见ISSUE-002的说明、S22、S23有负面事项、维持OBJECT立场。FIND-7收入下降。",
+            ["的担忧见的说明", "记录有负面事项", "立场。收入下降"],
+        ),
+    ],
+    ids=["english", "chinese-beside-a-code"],
+)
+def test_no_code_or_alias_stands_outside_the_record(said, kept):
+    """What names a record or a message by code is in the full record alone; Chinese stands
+    against a code with no space, and every word of it stays."""
     snapshot = _snapshot()
-    snapshot["commentary"][0]["text"] += " H1, T4, T6, T9 and M7 rest on S24 and ISSUE-002: noted."
+    snapshot["commentary"][0]["text"] = said
     page = person_page(snapshot, RECORD, READING)
     text = _text(page)
     codes = r"\b[HTSM]\d+\b|\b(?:ISSUE|FIND|SPAN)-|blake3|[A-Z]+_[A-Z]+|\b(?:OBJECT|HIGH|RESERVE)\b"
-    assert re.findall(codes, text) == []
+    assert re.findall(codes, text, re.ASCII) == [] and all(words in text for words in kept)
     assert "update_publication_hash blake3:0a1b" in page and "Sealed positions" in page
     assert page.index("Sealed positions") > page.index('<details class="record">')
 

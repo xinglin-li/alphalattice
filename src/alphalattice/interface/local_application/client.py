@@ -1667,6 +1667,9 @@ BOUNDED_READ_BYTES = 12_000
 """What the compact and summary answers of `BOUNDED_READS` print at most: the parts their next
 command reads, their offered commands and the --section path of each part left to the full
 answer, which --view full and --output keep."""
+_FIRST_USE_QUESTIONS_ROOM = PRINTED_BYTES - BOUNDED_READ_BYTES - 2 * 1024
+"""What a first use may have printed once its opening questions stand: the answer keeps its
+bound, and the steps still to come 2 KB."""
 BOUNDED_READS: Final = frozenset(
     {("first-use", "prepare"), ("research-update", "show"), ("strategy-book", "controls")}
 )
@@ -1685,8 +1688,10 @@ def read_bound(args: argparse.Namespace) -> int:
 class _PrintAllowance:
     """One command's shared print allowance, including the timer's progress.
 
-    First use reserves room for the flow's own short steps and exact road offer. The optional
-    lines can use only their share. Other commands retain their existing progress cut.
+    First use reserves room for the flow's own short steps and exact road offer. Its questions
+    print past the optional lines' share, up to the answer's own bound: left out, the person is
+    asked only when the review stops for them. The other optional lines take what they leave.
+    Other commands retain their existing progress cut.
     """
 
     def __init__(self, bound: int = PRINTED_BYTES, *, first_use: bool = False) -> None:
@@ -1703,7 +1708,11 @@ class _PrintAllowance:
                 if kind == "step":
                     if size > available:
                         raise LocalResearchClientError("local_client.first_use_progress_full")
-                elif size > available or self.detail_spent + size > _FIRST_USE_DETAIL_ROOM:
+                elif (
+                    self.spent + size > _FIRST_USE_QUESTIONS_ROOM
+                    if kind == "prompt"
+                    else size > available or self.detail_spent + size > _FIRST_USE_DETAIL_ROOM
+                ):
                     self.withheld[kind] = self.withheld.get(kind, 0) + 1
                     return
                 else:
@@ -4451,6 +4460,17 @@ _FIRST_USE_ELSEWHERE: Final = frozenset(
 """Goal openings answered with the project's own first use: that answer is the whole way on."""
 
 
+def _opening_questions(flow: str, asks: Mapping[str, Any]) -> dict[str, Any]:
+    """The opening's progress line: each question's prompt and relay once; the final answer
+    keeps the questions' own records beside them."""
+    return {
+        "flow": flow,
+        "step": "ask_now",
+        "ask_now": asks["ask_now"],
+        "before_first_use": asks["before_first_use"],
+    }
+
+
 def _first_use_steps(client: LocalResearchClient, args: argparse.Namespace) -> dict[str, Any]:
     """Run first use."""
     from alphalattice.interface.local_application.goals import (  # lazy: first-use orchestration
@@ -4514,15 +4534,7 @@ def _first_use_steps(client: LocalResearchClient, args: argparse.Namespace) -> d
         if not opened.get("goal_id"):
             return
         asks.update(opening_asks(_entry_of(client)))
-        _write_progress(
-            {
-                "flow": chain.name,
-                "step": "ask_now",
-                "ask_now": asks["ask_now"],
-                "before_first_use": asks["before_first_use"],
-                "person_questions": asks["person_questions"],
-            }
-        )
+        _write_progress(_opening_questions(chain.name, asks))
 
     def continue_at_cap(answer: dict[str, Any]) -> dict[str, Any]:
         if not _at_wait_cap(answer) or outcome_of(answer) != "PENDING":

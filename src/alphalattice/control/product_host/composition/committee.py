@@ -183,8 +183,9 @@ OUTCOMES: Final = {
 """Each kind's outcomes; a kind not named takes none (SHAPE, with what it answers)."""
 _VIEWS: Final = frozenset({"STANCE", "CHALLENGE", "REPLY"})
 """The kinds that carry a member's own view; a ruling, the verdict and a relay do not."""
-ALIAS: Final = re.compile(r"\b[CHMST][0-9]{1,4}\b")
-"""A floor alias: a component (C), a holding (H3), a message (M4), a fact (S) or a point (T2)."""
+ALIAS: Final = re.compile(r"\b[CHMST][0-9]{1,4}\b", re.ASCII)
+"""A floor alias: a component (C), a holding (H3), a message (M4), a fact (S) or a point (T2).
+It stands whole beside Chinese words, which are written with no space around it."""
 
 
 @dataclass(frozen=True)
@@ -2106,10 +2107,11 @@ def set_apart(text: str, positions: Mapping[str, str]) -> dict[Any, str]:
     """
     apart: dict[Any, str] = {h: p for h, p in positions.items() if h.startswith("H")}
     point = ""
-    for sentence in re.split(r"[.;!?]", text):
-        point = ([point, *re.findall(r"\bT\d+\b", sentence)])[-1]
-        said = set(re.findall(r"\b(?:SUPPORT|OBJECT|RESERVE)\b", sentence))
-        for holding in re.findall(r"\bH\d+\b", sentence) if len(said) == 1 else ():
+    for sentence in re.split(r"[.;!?\u3002\uff1b\uff01\uff1f]", text):
+        named = ALIAS.findall(sentence)
+        point = [point, *(alias for alias in named if alias[0] == "T")][-1]
+        said = set(re.findall(r"\b(?:SUPPORT|OBJECT|RESERVE)\b", sentence, re.ASCII))
+        for holding in (a for a in named if a[0] == "H") if len(said) == 1 else ():
             apart[(point, holding)] = next(iter(said))
     return apart
 

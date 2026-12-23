@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import html
 import re
-from collections.abc import Iterable, Iterator, Mapping, Sequence, Set
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence, Set
 from dataclasses import dataclass, field
 from datetime import datetime
 from decimal import Decimal
@@ -138,8 +138,12 @@ _ROUTE_NOTICES: Final = {
     "MATERIAL_OBJECTION": "review_objected",
 }
 
+_EDGE: Final = r"(?a:\b)"
+"""Where an alias, a code or a position word ends: Chinese beside it is no part of it."""
+
 _STANCE_ONLY: Final = re.compile(
-    r"\b[HTM]\d+\b(?: \((?:[^()]|\([^()]*\))*\))?|\b(?:ALPHA|RISK|CRO|PM)\b|(?i:\b(?:(?:support|"
+    rf"{_EDGE}[HTM]\d+{_EDGE}"
+    r"(?: \((?:[^()]|\([^()]*\))*\))?|\b(?:ALPHA|RISK|CRO|PM)\b|(?i:\b(?:(?:support|"
     r"object|reserv|challeng|suggest|consider|recommend|avoid|reduc|trim|stance|position|view|final"
     r"|blind|holding|point|question|name|record)\w*|stands?|still|here|see|per|from|both|all|i|we|my|"
     r"our|its?|on|to|and|or|for|of|the|an?|this|that|these|those|at|in|is|are|as|with)\b)|反对|支持|"
@@ -150,10 +154,11 @@ _STANCE_ONLY: Final = re.compile(
 
 _DIRECTIONS: Final = {"ADVERSE": "hurts", "MITIGATING": "helps", "MIXED": "mixed"}
 _SEVERITIES: Final = ("HIGH", "MODERATE", "LOW")
-_HOLDING: Final = re.compile(r"\b(H\d+) \(([A-Z][A-Z0-9.\-]*), [\d.]+%\)")
-_CODES: Final = re.compile(r"\b(?:ISSUE|FIND|SPAN|DOC)-[A-Z0-9][\w\-]*:?\s?")
+_HOLDING: Final = re.compile(rf"{_EDGE}(H\d+) \(([A-Z][A-Z0-9.\-]*), [\d.]+%\)")
+_CODES: Final = re.compile(rf"{_EDGE}(?:ISSUE|FIND|SPAN|DOC)-[A-Z0-9][A-Za-z0-9_\-]*:?\s?")
 _STANCES: Final = re.compile(
-    r"\b(?:SUPPORT|OBJECT|RESERVE|ADOPT|REJECT|HIGH|MEDIUM|MODERATE|LOW|[A-Z]+(?:_[A-Z]+)+)\b"
+    rf"{_EDGE}(?:SUPPORT|OBJECT|RESERVE|ADOPT|REJECT|HIGH|MEDIUM|MODERATE|LOW|[A-Z]+(?:_[A-Z]+)+)"
+    + _EDGE
 )
 
 
@@ -276,15 +281,20 @@ class _Page:
         """An author's words with every alias as what it names, and no code."""
         chinese = language_of(text) == "zh"
         text = _HOLDING.sub(lambda m: self._called(m[2]), _CODES.sub("", _without_facts(text)))
-        text = re.sub(r"\bH\d+\b", lambda m: self._called(self.aliases.get(m[0], m[0])), text)
-        text = re.sub(r"\bT\d+\b", lambda m: self._question(m[0], chinese), text)
-        text = re.sub(
-            r"\bM\d+\b", lambda m: self._words(self.members.get(m[0], "earlier"), chinese), text
+        text = self._named("H", text, lambda m: self._called(self.aliases.get(m[0], m[0])))
+        text = self._named("T", text, lambda m: self._question(m[0], chinese))
+        text = self._named(
+            "M", text, lambda m: self._words(self.members.get(m[0], "earlier"), chinese)
         )
         text = _STANCES.sub(lambda m: m[0].replace("_", " ").lower(), text)
         text = re.sub(r"(\b[^().;:]{2,60}?) \(\1\)", r"\1", " ".join(text.split()))
         text = re.sub(r"\s+([,.;:)])", r"\1", text)
         return html.escape(text[:1].upper() + text[1:])
+
+    @staticmethod
+    def _named(kind: str, text: str, word: Callable[[re.Match[str]], str]) -> str:
+        """The text with each alias of one kind as what it names."""
+        return re.sub(rf"{_EDGE}{kind}\d+{_EDGE}", word, text)
 
     def _question(self, alias: str, chinese: bool) -> str:
         """A question as what it asks about: the holding under evidence, else its subject."""
@@ -890,12 +900,12 @@ def _sentences(text: str) -> list[str]:
 
 def _aliases(sentence: str) -> set[str]:
     """The holdings and questions a sentence names."""
-    return set(re.findall(r"\b[HT]\d+\b", sentence))
+    return set(re.findall(rf"{_EDGE}[HT]\d+{_EDGE}", sentence))
 
 
 def _objects(sentence: str) -> bool:
     """Whether a sentence can be an objection's: it holds that stance, or none."""
-    stances = re.findall(r"\b(?:SUPPORT|OBJECT|RESERVE)\b", sentence)
+    stances = re.findall(rf"{_EDGE}(?:SUPPORT|OBJECT|RESERVE){_EDGE}", sentence)
     return not stances or "OBJECT" in stances
 
 
@@ -905,17 +915,21 @@ def _first(text: str) -> str:
 
 def _without_facts(text: str) -> str:
     """The text without a fact's alias and the words the floor set beside it, however nested."""
+    record = "记录" if language_of(text) == "zh" else "the record"
     out, at = [], 0
-    for found in re.finditer(r"\bS\d+ \(", text):
+    for found in re.finditer(rf"{_EDGE}S\d+ \(", text):
         if found.start() < at:
             continue
         depth, end = 1, found.end()
         while end < len(text) and depth:
             depth += {"(": 1, ")": -1}.get(text[end], 0)
             end += 1
-        out.append(text[at : found.start()] + "the record")
+        out.append(text[at : found.start()] + record)
         at = end
-    text = re.sub(r"\bS\d+\b", "the record", "".join(out) + text[at:])
+    text = re.sub(rf"{_EDGE}S\d+{_EDGE}", record, "".join(out) + text[at:])
+    if record == "记录":
+        text = re.sub(r"记录(?:[\u3001\uff0c, 和与及]+记录)+", record, text)
+        return re.sub(r" ?[(\uff08]记录[)\uff09]", "", text)
     text = re.sub(r"the record(?:,? (?:and )?the record)+", "the records", text)
     return re.sub(r" ?\(the records?\)", "", text)
 

@@ -1544,10 +1544,18 @@ def test_a_specialist_speaks_three_times_after_its_stance_and_only_the_pm_rules(
         _say(store, now, "PM", "CHALLENGE", targets=("T1",))
     with pytest.raises(ValueError, match=r"message_refused:TARGET"):
         _say(store, now, "CRO", "CHALLENGE", targets=("T1",), text="H999 is weak.")
-    challenge = _say(store, now, "CRO", "CHALLENGE", targets=("T1",))
+    # Chinese stands against an alias with no space: it is still an alias, a typed figure is not.
+    with pytest.raises(ValueError, match=r"message_refused:NUMBER"):
+        _say(store, now, "CRO", "CHALLENGE", targets=("T1",), text="对H1减持6%。")
+    said = "对H1的异议有依据、T1维持OBJECT。其余见M1的说明。"
+    challenge = _say(store, now, "CRO", "CHALLENGE", targets=("T1",), text=said)
+    named = _read(store, now, "CRO", 0)["messages"][-1]["text"]
+    assert named.startswith("对H1 (") and named.endswith("其余见M1的说明。")
+    apart = committee.set_apart("T1对H2维持OBJECT。对H1为SUPPORT。", {})
+    assert apart == {("T1", "H2"): "OBJECT", ("T1", "H1"): "SUPPORT"}
     assert challenge in _read(store, now, "PM", 4)["for_you"]
     # Resent as it stands, it answers with its first admission and spends none of the three.
-    assert _say(store, now, "CRO", "CHALLENGE", targets=("T1",)) == challenge
+    assert _say(store, now, "CRO", "CHALLENGE", targets=("T1",), text=said) == challenge
     reply = "Keep the 5% cap."
     _say(
         store,

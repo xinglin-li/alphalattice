@@ -2916,7 +2916,7 @@ def test_one_first_use_call_carries_the_road_to_the_reviews_preparation(
     assert answer["first_use"]["other_packages"] == [{"strategy_package_id": "pkg-2", "book": book}]
     said = [*before_wait, *map(json.loads, capsys.readouterr().err.splitlines())]
     asks = [line for line in said if line.get("step") == "ask_now"]
-    assert len(asks) == 1 and asks[0]["person_questions"][0]["code"] == "network.daily_updates"
+    assert len(asks) == 1 and [ask["kind"] for ask in asks[0]["ask_now"]] == codes
     assert said.index(asks[0]) < next(
         i for i, line in enumerate(said) if line.get("operation") == "DATA_ISSUES"
     )
