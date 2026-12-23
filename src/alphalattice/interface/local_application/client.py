@@ -575,6 +575,7 @@ def lead_readings(
     session = agent_session(environ)
     if session is None:
         return []
+    workspace = workspace and workspace.resolve()  # the Host takes no relative binding folder
     # The project's binding, else the one the Host kept in the workspace (sandboxed).
     found = session_binding(project, workspace, session)
     if found is None:
@@ -585,7 +586,7 @@ def lead_readings(
     # The session as every reader of it reads it: an agent inside another names none.
     if agent_session(environ) != (binding.host, binding.session_id):
         return []
-    if workspace is not None and workspace.resolve() != binding.workspace.resolve():
+    if workspace is not None and workspace != binding.workspace.resolve():
         return [{"status": "UNAVAILABLE", "reason": "native_bridge.workspace_mismatch"}]
 
     return [
