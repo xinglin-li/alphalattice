@@ -11,8 +11,10 @@ import html
 import re
 from collections.abc import Iterable, Iterator, Mapping, Sequence, Set
 from dataclasses import dataclass, field
+from datetime import datetime
 from decimal import Decimal
 from typing import Any, Final, Literal
+from zoneinfo import ZoneInfo
 
 from alphalattice.interface.local_application.cli_contract import ANSWER_LANGUAGE, worded
 from alphalattice.interface.local_application.message_catalog import catalog_words, language_of
@@ -28,6 +30,9 @@ FIRST: Final = 3
 
 CHANGED: Final = 10.0
 """A change under this many basis points of the book is no change a person reads."""
+
+MARKET: Final = ZoneInfo("America/New_York")
+"""The clock a holding day and its open are told by."""
 
 NO_SHARE: Final = "0.00%"
 """A share as it prints when nothing readable is held."""
@@ -238,6 +243,15 @@ class _Page:
         }
         committee = snapshot.get("committee_context") or {}
         self.outcome: str | None = (committee.get("verdict") or {}).get("outcome")
+        self.available = {
+            one["span_handle"]: at
+            for one in (
+                *(() if self.review is None else self.review["dossier"].get("citations", ())),
+                *self.spans.values(),
+            )
+            if (at := _market_time(one.get("available_at"))) is not None
+        }
+        self.hindsight = self._hindsight()
         self.disputes = self._disputes()
         self.risks = self._risks()
 
@@ -385,8 +399,42 @@ class _Page:
             f'<header><h1><i class="mark {tone}" aria-hidden="true"></i>{words}</h1>'
             + "".join(f'<span class="tag">{t}</span>' for t in kept)
             + "".join(f'<span class="tag late">{t}</span>' for t in late)
-            + f"<time>{self.word('day', date=self._date())}</time>{notice}</header>"
+            + f"<time>{self.word('day', date=self._date())}</time>{notice}{self._made_later()}"
+            "</header>"
         )
+
+    def _hindsight(self) -> tuple[datetime, datetime] | None:
+        """The day's open and the review's cutoff, when the cutoff came after it; None where a
+        time the page would tell by is not held."""
+        if self.review is None:
+            return None
+        dossier = self.review["dossier"]
+        opened = _market_time((self.positions.get("schedule") or {}).get("entry_open_at"))
+        cutoff = _market_time(dossier.get("evidence_as_of"))
+        cited = {h for f in dossier["findings"] for h in f["supporting_span_handles"]}
+        if opened is None or cutoff is None or cutoff <= opened or cited - self.available.keys():
+            return None
+        return opened, cutoff
+
+    def _came_later(self, handle: str) -> bool:
+        """Whether a passage's filing could not be known when its day opened."""
+        return self.hindsight is not None and self.available[handle] > self.hindsight[0]
+
+    def _made_later(self) -> str:
+        """That the review was made after its day opened, and how many findings rest on filings
+        that came after it: nothing here was known to who held the positions from the open."""
+        if self.hindsight is None or self.review is None:
+            return ""
+        opened, cutoff = self.hindsight
+        shown = [f for f in self.review["dossier"]["findings"] if f["affected_entities"]]
+        later = sum(any(map(self._came_later, f["supporting_span_handles"])) for f in shown)
+        key = {0: "later_none", 1: "later_one"}.get(later, "later_some")
+        counted = self._words(key, self.chinese, count=later, total=len(shown))
+        if cutoff.date() == opened.date():
+            words = self.word("reviewed_after_open", counted=counted)
+        else:
+            words = self.word("reviewed_after_day", date=cutoff.date(), counted=counted)
+        return f'<p class="review-notice">{words}</p>'
 
     def _date(self) -> str:
         return str((self.positions.get("schedule") or {}).get("entry_session", ""))
@@ -431,17 +479,24 @@ class _Page:
         return before, self.word("sold") if row in self.exits else row.now
 
     def _filing(self, span: Mapping[str, Any]) -> str:
-        """A passage's filing, as a link where its address is recorded."""
-        address = self.reading.filings.get(span["revision_label"])
+        """A passage's filing, as a link where its address is recorded, and that it came after
+        the day opened."""
+        address, later = self.reading.filings.get(span["revision_label"]), ""
         words = html.escape(f"{span['document_type']} · {str(span['published_at'] or '')[:10]}")
+        if self.hindsight is not None and self._came_later(span["span_handle"]):
+            same = self.available[span["span_handle"]].date() == self.hindsight[0].date()
+            key = "filed_after_open" if same else "filed_after_day"
+            later = f' <span class="tag late">{self.word(key)}</span>'
         if address is None:
-            return f'<span class="filing">{words}</span>'
-        return f'<a class="filing" href="{html.escape(address, quote=True)}">{words}</a>'
+            return f'<span class="filing">{words}</span>{later}'
+        return f'<a class="filing" href="{html.escape(address, quote=True)}">{words}</a>{later}'
 
     def _risk(self, issue: Mapping[str, Any], fold: str) -> str:
         tickers, spans = issue["affected_entities"], self._cited(issue["cited_finding_handles"])
         lines = (self.review or {}).get("lines") or {}  # as the reviewer wrote each issue's
         short = lines.get(issue["issue_handle"]) or _first(str(issue["causal_channel"]))
+        # One filing stands beside a risk: a later one, where the risk rests on any.
+        spans.sort(key=lambda span: not self._came_later(span["span_handle"]))
         filings = list(dict.fromkeys(self._filing(span) for span in spans))
         return (
             f"<li{fold}><details><summary>"
@@ -834,6 +889,11 @@ class _Page:
             f'<div lang="en">{_body(record)}</div></details>'
             "</body></html>"
         )
+
+
+def _market_time(value: object) -> datetime | None:
+    """A recorded time by the market's clock; None when none is recorded."""
+    return datetime.fromisoformat(str(value)).astimezone(MARKET) if value else None
 
 
 def _body(document: str) -> str:

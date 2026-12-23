@@ -307,6 +307,95 @@ def test_a_dossier_only_claims_the_review_it_records(case, english, chinese):
             assert FILING in page
 
 
+OPENED = "2026-12-18T14:30:00Z"
+EARLY, THAT_EVENING, LATER = "2026-12-15T21:00:00Z", "2026-12-19T02:00:00Z", "2026-12-21T21:05:00Z"
+
+
+def _reviewed(cutoff, findings, opened=OPENED):
+    """The fixture's date, its review's cutoff and each finding's passages at these times."""
+    snapshot = _snapshot()
+    snapshot["sections"]["positions"]["value"]["schedule"]["entry_open_at"] = opened
+    evidence = snapshot["sections"]["evidence_cro"]["value"]
+    dossier, [span] = evidence["review"]["dossier"], evidence["evidence"]["verified_spans"]
+    dossier["evidence_as_of"], [finding] = cutoff, dossier["findings"]
+    spans = {f"SPAN-{n}-{m}": at for n, f in enumerate(findings, 1) for m, at in enumerate(f)}
+    dossier["findings"] = [
+        finding
+        | {
+            "finding_handle": f"FIND-{n}",
+            "supporting_span_handles": [h for h in spans if h.startswith(f"SPAN-{n}-")],
+        }
+        for n in range(1, len(findings) + 1)
+    ]
+    evidence["evidence"]["verified_spans"] = [
+        span | {"span_handle": h, "available_at": at, "published_at": at} for h, at in spans.items()
+    ]
+    return snapshot
+
+
+@pytest.mark.proves("local_application.a_dated_report_answers_on_its_first_screen")
+@pytest.mark.parametrize(
+    ("snapshot", "line", "marked"),
+    [
+        (_reviewed("2026-12-18T14:30:00Z", [[EARLY]]), None, None),
+        (
+            _reviewed("2026-12-19T03:00:00Z", [[THAT_EVENING]]),
+            (
+                "Reviewed after the market opened on the holding day: "
+                "1 of 1 findings uses a later filing.",
+                "复核做于持仓日开盘之后\uff1a1 条发现中有 1 条用到更晚的文件。",
+            ),
+            ("2026-12-19", "after the open", "开盘之后"),
+        ),
+        (
+            _reviewed("2026-12-23T03:00:00Z", [[EARLY, LATER], [LATER], [EARLY]]),
+            (
+                "Reviewed on 2026-12-22, after the holding day: 2 of 3 findings use later filings.",
+                "复核做于 2026-12-22\uff0c晚于持仓日\uff1a3 条发现中有 2 条用到更晚的文件。",
+            ),
+            ("2026-12-21", "after the holding day", "晚于持仓日"),
+        ),
+        (
+            _reviewed("2026-12-22T20:03:00Z", [[EARLY]]),
+            (
+                "Reviewed on 2026-12-22, after the holding day: no finding uses a later filing.",
+                "复核做于 2026-12-22\uff0c晚于持仓日\uff1a所有发现都没有用到更晚的文件。",
+            ),
+            None,
+        ),
+        (_reviewed(None, [[LATER]]), None, None),
+        (_reviewed("2026-12-22T20:03:00Z", [[LATER]], opened=None), None, None),
+        (_reviewed("2026-12-22T20:03:00Z", [[LATER], [None]]), None, None),
+    ],
+    ids=["before", "that-day", "later-day", "none-later", "no-cutoff", "no-open", "no-filed"],
+)
+def test_a_review_made_after_its_day_opened_says_so_and_marks_each_later_filing(
+    snapshot, line, marked
+):
+    """By the market's clock; a delivery that lacks one of the times says nothing new."""
+    for at, language in enumerate(("en", "zh")):
+        page = person_page(snapshot, RECORD, replace(READING, language=language))
+        front = page.partition('<details class="record">')[0]
+        if line is None:
+            untimed = deepcopy(snapshot)
+            del untimed["sections"]["positions"]["value"]["schedule"]["entry_open_at"]
+            assert page == person_page(untimed, RECORD, replace(READING, language=language))
+            continue
+        assert f'<p class="review-notice">{line[at]}</p></header>' in front
+        watched = front.partition('<div class="two answers">')[2].partition('<ul class="brief">')[0]
+        risk = re.search(r"</details>(.*?)</li>", watched)
+        if marked is None:
+            assert 'class="tag late"' not in front
+            continue
+        # The one filing beside the risk is a later one, and no earlier filing carries the mark.
+        assert risk and marked[0] in risk[1] and marked[1 + at] in risk[1]
+        times = [
+            s["available_at"]
+            for s in snapshot["sections"]["evidence_cro"]["value"]["evidence"]["verified_spans"]
+        ]
+        assert front.count(f">{marked[1 + at]}</span>") == 1 + sum(t != EARLY for t in times)
+
+
 @pytest.mark.proves("local_application.a_dated_report_answers_on_its_first_screen")
 def test_the_labels_speak_chinese_and_an_authors_words_stay_as_written():
     page = person_page(_snapshot(), RECORD, replace(READING, language="zh"))

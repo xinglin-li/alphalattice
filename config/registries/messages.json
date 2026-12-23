@@ -3705,6 +3705,69 @@
         "zh-CN": "无法确认该引文。"
       }
     },
+    "report.reviewed_after_day": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": ["counted", "date"],
+      "words": {
+        "en": "Reviewed on {date}, after the holding day: {counted}.",
+        "zh-CN": "复核做于 {date}，晚于持仓日：{counted}。"
+      }
+    },
+    "report.reviewed_after_open": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": ["counted"],
+      "words": {
+        "en": "Reviewed after the market opened on the holding day: {counted}.",
+        "zh-CN": "复核做于持仓日开盘之后：{counted}。"
+      }
+    },
+    "report.later_none": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "no finding uses a later filing",
+        "zh-CN": "所有发现都没有用到更晚的文件"
+      }
+    },
+    "report.later_one": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": ["count", "total"],
+      "words": {
+        "en": "{count} of {total} findings uses a later filing",
+        "zh-CN": "{total} 条发现中有 {count} 条用到更晚的文件"
+      }
+    },
+    "report.later_some": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": ["count", "total"],
+      "words": {
+        "en": "{count} of {total} findings use later filings",
+        "zh-CN": "{total} 条发现中有 {count} 条用到更晚的文件"
+      }
+    },
+    "report.filed_after_day": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "after the holding day",
+        "zh-CN": "晚于持仓日"
+      }
+    },
+    "report.filed_after_open": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "after the open",
+        "zh-CN": "开盘之后"
+      }
+    },
     "report.review_absent": {
       "owner": "alphalattice.interface.local_application",
       "kind": "MESSAGE",
