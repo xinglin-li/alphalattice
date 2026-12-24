@@ -99,7 +99,7 @@ function readRoute() {
     q.set('desk', '1');
     history.replaceState(history.state, '', '#' + q);
   }
-  if (page === 'advanced') page = 'settings'; // the Advanced page is a section of Settings
+  if (page === 'advanced') page = 'settings'; // an old address
   if (page === 'welcome') page = 'overview'; // first use is the Home with one run; old links land there
   if (page === 'issues' && !q.get('issue')) page = 'data'; // Data issues is Data maintenance's section; an issue keeps its page
   if (page === 'team-members') page = 'team'; // C4 (2026-09-24): Participants folded into the conversation's filter

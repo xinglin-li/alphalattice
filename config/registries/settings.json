@@ -5056,32 +5056,6 @@
       },
       "reader_basis": "Public static key/attribute references, including declarations, writes and tests; same-named fields may belong to other contracts. Private maintainer references are tracked separately. This is not runtime or type-flow proof."
     },
-    "viewer:opaqueControls": {
-      "key": "viewer:opaqueControls",
-      "description": "Sets a boolean that makes controls opaque so the viewer can reduce transparent control surfaces.",
-      "owner": "alphalattice.interface.local_application",
-      "source_commit": "4e29de787036643360b3448d9cddba114f06d739",
-      "type": "bool",
-      "default": {
-        "value": false,
-        "resolution": "Only a truthy saved preference adds the opaque-controls class.",
-        "source": "src/alphalattice/interface/local_application/assets/workbench-source/js/app/actions.js:408"
-      },
-      "defined_by": [
-        "src/alphalattice/interface/local_application/assets/workbench-source/js/app/actions.js::<module>"
-      ],
-      "definition_line": 408,
-      "identity_bearing": false,
-      "identity_scope": "viewer presentation/draft state",
-      "identity_basis": "Viewer preferences do not select scientific methods or change a sealed result; drafts require a separate submitted answer.",
-      "readers": {
-        "literal": [
-          "src/alphalattice/interface/local_application/assets/workbench-source/js/app/actions.js:408",
-          "src/alphalattice/interface/local_application/assets/workbench-source/js/app/boot.js:7"
-        ]
-      },
-      "reader_basis": "Public static key/attribute references, including declarations, writes and tests; same-named fields may belong to other contracts. Private maintainer references are tracked separately. This is not runtime or type-flow proof."
-    },
     "viewer:preparationScene": {
       "key": "viewer:preparationScene",
       "description": "Reads a legacy Task-keyed scene object as a fallback so the viewer's preparation fold, inspection and follow choices survive migration to the shared work area.",
@@ -5103,32 +5077,6 @@
       "readers": {
         "literal": [
           "src/alphalattice/interface/local_application/assets/workbench-source/js/app/live-workarea.js:45"
-        ]
-      },
-      "reader_basis": "Public static key/attribute references, including declarations, writes and tests; same-named fields may belong to other contracts. Private maintainer references are tracked separately. This is not runtime or type-flow proof."
-    },
-    "viewer:reduceFocusEffects": {
-      "key": "viewer:reduceFocusEffects",
-      "description": "Sets a boolean that removes page dimming and fog behind dialogs so the viewer can reduce focus effects.",
-      "owner": "alphalattice.interface.local_application",
-      "source_commit": "4e29de787036643360b3448d9cddba114f06d739",
-      "type": "bool",
-      "default": {
-        "value": false,
-        "resolution": "Only a truthy saved preference adds the reduced-focus class.",
-        "source": "src/alphalattice/interface/local_application/assets/workbench-source/js/app/actions.js:417"
-      },
-      "defined_by": [
-        "src/alphalattice/interface/local_application/assets/workbench-source/js/app/actions.js::<module>"
-      ],
-      "definition_line": 417,
-      "identity_bearing": false,
-      "identity_scope": "viewer presentation/draft state",
-      "identity_basis": "Viewer preferences do not select scientific methods or change a sealed result; drafts require a separate submitted answer.",
-      "readers": {
-        "literal": [
-          "src/alphalattice/interface/local_application/assets/workbench-source/js/app/actions.js:417",
-          "src/alphalattice/interface/local_application/assets/workbench-source/js/app/boot.js:9"
         ]
       },
       "reader_basis": "Public static key/attribute references, including declarations, writes and tests; same-named fields may belong to other contracts. Private maintainer references are tracked separately. This is not runtime or type-flow proof."
@@ -5190,32 +5138,6 @@
         "src/alphalattice/interface/local_application/assets/workbench-source/js/app/live-review.js:260"
       ]
     },
-    "viewer:taskNotices": {
-      "key": "viewer:taskNotices",
-      "description": "Sets a boolean requesting browser notifications for Task endings so a viewer who grants notification permission can hear about changes while the page is in the background.",
-      "owner": "alphalattice.interface.local_application",
-      "source_commit": "4e29de787036643360b3448d9cddba114f06d739",
-      "type": "bool",
-      "default": {
-        "value": false,
-        "resolution": "Only saved true requests notices; unavailable Notification remains separately unavailable.",
-        "source": "src/alphalattice/interface/local_application/assets/workbench-source/js/app/live-activity.js:146"
-      },
-      "defined_by": [
-        "src/alphalattice/interface/local_application/assets/workbench-source/js/app/live-activity.js::<module>"
-      ],
-      "definition_line": 146,
-      "identity_bearing": false,
-      "identity_scope": "viewer presentation/draft state",
-      "identity_basis": "Viewer preferences do not select scientific methods or change a sealed result; drafts require a separate submitted answer.",
-      "readers": {
-        "literal": [
-          "src/alphalattice/interface/local_application/assets/workbench-source/js/app/live-activity.js:146",
-          "src/alphalattice/interface/local_application/assets/workbench-source/js/app/live-activity.js:163"
-        ]
-      },
-      "reader_basis": "Public static key/attribute references, including declarations, writes and tests; same-named fields may belong to other contracts. Private maintainer references are tracked separately. This is not runtime or type-flow proof."
-    },
     "viewer:theme": {
       "key": "viewer:theme",
       "description": "Selects a supported theme-name enum, including following the host color scheme, so the viewer can choose the Workbench's appearance.",
@@ -5238,32 +5160,6 @@
         "literal": [
           "src/alphalattice/interface/local_application/assets/workbench-source/js/app/boot.js:10",
           "src/alphalattice/interface/local_application/assets/workbench-source/js/app/router.js:212"
-        ]
-      },
-      "reader_basis": "Public static key/attribute references, including declarations, writes and tests; same-named fields may belong to other contracts. Private maintainer references are tracked separately. This is not runtime or type-flow proof."
-    },
-    "viewer:wideScrollbars": {
-      "key": "viewer:wideScrollbars",
-      "description": "Sets a boolean that widens scrollbars so the viewer can make scrolling controls easier to target.",
-      "owner": "alphalattice.interface.local_application",
-      "source_commit": "4e29de787036643360b3448d9cddba114f06d739",
-      "type": "bool",
-      "default": {
-        "value": false,
-        "resolution": "Only a truthy saved preference adds the wide-scrollbars class.",
-        "source": "src/alphalattice/interface/local_application/assets/workbench-source/js/app/actions.js:413"
-      },
-      "defined_by": [
-        "src/alphalattice/interface/local_application/assets/workbench-source/js/app/actions.js::<module>"
-      ],
-      "definition_line": 413,
-      "identity_bearing": false,
-      "identity_scope": "viewer presentation/draft state",
-      "identity_basis": "Viewer preferences do not select scientific methods or change a sealed result; drafts require a separate submitted answer.",
-      "readers": {
-        "literal": [
-          "src/alphalattice/interface/local_application/assets/workbench-source/js/app/actions.js:413",
-          "src/alphalattice/interface/local_application/assets/workbench-source/js/app/boot.js:8"
         ]
       },
       "reader_basis": "Public static key/attribute references, including declarations, writes and tests; same-named fields may belong to other contracts. Private maintainer references are tracked separately. This is not runtime or type-flow proof."

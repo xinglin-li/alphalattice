@@ -1,34 +1,18 @@
-/* Settings and the frame use the same preference owners so their controls cannot become separate implementations. */
+/* Settings: the workspace by its folder, the daily update, the network, and how the pages look. The frame uses the same preference
+ * owners, so a control has one implementation. Every other setting opens by its own address (`row`). */
 const Settings = (() => {
-  const THEME_WORDS = {follow: 'Follow the host', light: 'Light', dark: 'Dark'}, THEME_GLYPHS = {follow: 'auto', light: 'sun', dark: 'moon'};
+  const THEME_WORDS = {follow: 'workbench.page.settings_theme_system', light: 'Light', dark: 'Dark'}, THEME_GLYPHS = {follow: 'auto', light: 'sun', dark: 'moon'};
   const say = (key, slots) => t('workbench.page.settings_' + key, slots);
-  // how the pages look and answer: the choices a person makes for themselves, then the keys
-  function general() {
-    const z = Window.zoomLevel();
-    return plainRows(say('interface'), html`${formRow({title: t('Appearance'), line: t('Light or dark; following the host takes its choice.'), control: picker('themePick', THEMES.map((theme) => ({value: theme, title: t(THEME_WORDS[theme]), word: t(THEME_WORDS[theme]), glyph: THEME_GLYPHS[theme]})), {action: 'theme-select', selected: app.theme, label: t('Appearance')})})}${formRow({title: t('Text size'), line: t('The product scales itself; the host\'s pane may not.'), control: stepper(html`<span class="zoom-note">${z} %</span>`, 'zoom-step', {label: t('Text size'), reset: z === 100 ? '' : t('Reset'), resetAction: 'zoom-set', resetValue: '100'})})}${formRow({title: t('Language'), line: t('The interface language; machine identifiers, YAML and JSON stay as they are.'), control: picker('localePick', [['en', 'English'], ['zh-CN', '中文']], {action: 'locale-set', selected: I18N.locale, label: t('Language')})})}${plainRow({id: 'settingsSight', name: say('sight'), body: html`${switchRow('opaqueControls', document.body.classList.contains('opaque-controls'), t('Opaque controls'), t('Floating panels and warnings are solid, not frosted glass.'))}${switchRow('wideScrollbars', document.body.classList.contains('wide-scrollbars'), t('Wider scrollbars'), t('Easier to reach with a pointer.'))}${switchRow('reduceFocusEffects', document.body.classList.contains('reduced-focus'), t('Reduce focus effects'), t('No dimming or fog on the page behind a dialog.'))}${formRow({title: t('Reduced motion'), line: t("Your system's reduced-motion preference is respected."), detail: t('follows your system')})}`})}${plainRow({name: t('Keyboard'), body: Inspect.shortcutsBody()})}`);
-  }
-  /* A Task that ends while this page is in the background (the user, 2026-09-25): the viewer's own
-   * choice, off until turned on; the browser asks once, and its refusal is said here. */
-  function noticeRow() {
-    const s = LiveActivity.noticesState();
-    const line = s === 'unsupported' ? t('This browser does not offer notifications.') : s === 'denied' ? t("The browser blocks this page's notifications; allow them in its site settings.") : t('In the background, a system notification says a Task ended; the browser asks once.');
-    return switchRow('taskNotices', s === 'on', t('Notify when a Task ends'), line, {disabled: s === 'unsupported' || s === 'denied'});
-  }
-  let budget = {value: null, refused: ''}, budgetRead = false;
   const repaint = () => (typeof patchMain === 'function' ? patchMain : render)();
-  async function readBudget() {
-    if (budgetRead) return; budgetRead = true;
-    try { budget = {value: await Data.readShared('/api/workspace/cpu-budget', true), refused: ''}; }
-    catch (e) { budget = {...budget, refused: String(e?.message || e)}; }
-    finally { repaint(); }
+  /* How the pages look. */
+  function look() {
+    const z = Window.zoomLevel();
+    const theme = picker('themePick', THEMES.map((one) => ({value: one, title: t(THEME_WORDS[one]), word: t(THEME_WORDS[one]), glyph: THEME_GLYPHS[one]})), {action: 'theme-select', selected: app.theme, label: t('Appearance')});
+    const language = picker('localePick', [['en', 'English'], ['zh-CN', '中文']], {action: 'locale-set', selected: I18N.locale, label: t('Language')});
+    const size = stepper(html`<span class="zoom-note">${z} %</span>`, 'zoom-step', {label: t('Text size'), reset: z === 100 ? '' : t('Reset'), resetAction: 'zoom-set', resetValue: '100'});
+    return html`${formRow({title: t('Appearance'), control: theme})}${formRow({title: t('Language'), control: language})}${formRow({title: t('Text size'), control: size})}`;
   }
-  async function setBudget(value, field = 'cpu_budget') {
-    try { budget = {value: await Data.post('/api/workspace/cpu-budget', {[field]: value === 'auto' ? 'auto' : Number(value)}), refused: '', field: ''}; }
-    catch (e) { budget = {...budget, refused: String(e?.message || e), field}; }
-    repaint();
-  }
-  const setWaiting = (value) => setBudget(value, 'tasks_waiting');
-  const setRunning = (value) => setBudget(value, 'tasks_running');
+  const asks = (row) => app.page === 'settings' && hashParams().get('row') === row; // only a page that shows a setting reads it
   let storageCap = {value: null, refused: ''}, storageCapRead = false, storageCapDraft = null;
   let storageCapReading = null, storageCapBusy = false, storageCapTicket = 0;
   const editStorageCap = value => { storageCapDraft = value; };
@@ -55,7 +39,7 @@ const Settings = (() => {
     catch (e) { storageCap = {...storageCap, refused: String(e?.message || e)}; }
     finally { storageCapBusy = false; repaint(); }
   }
-  const observeStorageCap = () => app.page === 'settings' ? readStorageCap(true) : undefined;
+  const observeStorageCap = () => asks('storageCap') ? readStorageCap(true) : undefined;
   function storageCapRow() {
     if (!storageCapRead && typeof queueMicrotask === 'function') queueMicrotask(() => void readStorageCap());
     const v = storageCap.value, c = v?.capacity;
@@ -66,52 +50,8 @@ const Settings = (() => {
     const reading = c && c.cap_bytes < 1024 ? html`${count(c.cap_bytes)} ${t('Bytes')}` : v?.display?.cap?.split(' (')[0] || '';
     return formRow({title: hint(t('Storage cap'), about), line: cause ? html`${t('Not set')} · ${cause}` : '', detail: reading, control});
   }
-  function budgetRow() {
-    const about = t('How much of the machine a book\'s preparation, a Task\'s reads and an Alpha study\'s fits use; never what they compute.');
-    if (!budgetRead && typeof queueMicrotask === 'function') queueMicrotask(() => void readBudget());
-    const v = budget.value || {}, m = v.machine || {}, n = Number(m.processors) || 0;
-    const cause = budget.refused && budget.field !== 'tasks_waiting' ? codeWords(budget.refused.split(':')[0]) : '';
-    if (!n) return formRow({title: t('CPU budget'), line: cause ? html`${t('Not read')} · ${cause}` : about}); // reading: the value's slot stays empty (ST7)
-    const sizes = [...new Set([1, 2, 4, 8, 12, 16, 24, 32, 48, 64, n])].filter((c) => c <= n).sort((a, b) => a - b);
-    const choices = [{value: 'auto', title: t('Auto')}, ...sizes.map((c) => ({value: String(c), title: countText(c, '{n} core', '{n} cores')}))];
-    // what the last runs took, each as its owner recorded it (R12); the owner's guidance on choosing is its own words
-    const last = v.last_preparation, lastTask = v.last_task, lastFits = v.last_model_fits;
-    const ran = [last ? t('The last book ran {u} units at once, {th} threads each.', {u: count(last.units_at_once), th: count(last.threads_per_session)}) : '', lastTask ? t('The last Task read with {n} threads.', {n: count(lastTask.reader_threads)}) : '', lastFits ? t('The last Alpha study fitted with {n} LightGBM threads.', {n: count(lastFits.lightgbm_threads)}) : ''].filter(Boolean).join(' ');
-    const title = ran ? hint(t('CPU budget'), ran) : t('CPU budget');
-    const load = m.busy_processors == null ? '' : t('{busy} / {n} in use', {busy: count(Math.round(m.busy_processors)), n: count(n)});
-    const now = v.a_task_now?.cores ? ` ${t('A Task starting now gets {n}.', {n: countText(v.a_task_now.cores, '{n} core', '{n} cores')})}` : '';
-    return formRow({title, line: cause ? html`${t('Not set')} · ${cause}` : html`${now ? now.trim() : about}${infoMark([now ? about : '', v.guidance ? t(v.guidance) : ''].filter(Boolean).join(' '))}`, /* the machine's figure in the line, what the budget is in its (i) (WD4: the first screen of Settings, the phase 6 reading) */ detail: load, control: picker('cpuBudgetPick', choices, {action: 'cpu-budget-set', selected: String(v.cpu_budget), label: t('CPU budget')})});
-  }
-  const WAITING = [1, 2, 4, 8, 16, 32, 64]; // the choices offered; the owner holds the bound (MAXIMUM_TASKS_WAITING)
-  const RUNNING = [1, 2, 3, 4]; // the owner holds the bound (MAXIMUM_TASKS_RUNNING)
-  function queueRow(field = 'tasks_waiting') {
-    const waiting = field === 'tasks_waiting', q = budget.value?.task_queue, cause = budget.refused && budget.field === field ? codeWords(budget.refused.split(':')[0]) : '';
-    const title = waiting ? t('Tasks that may wait') : t('Tasks that run at once');
-    const line = waiting ? t('How many Tasks may wait behind the running one; a request past the last place is refused before any work.') : t('How many Risk and Factor studies and Evidence installs run at once; they share the CPU budget and compute the same results.');
-    if (!q) return formRow({title: hint(title, line), line: cause ? html`${t('Not read')} · ${cause}` : ''}); // reading: the value's slot stays empty (ST7); what it is, on its title (WD4)
-    const sizes = [...new Set([...(waiting ? WAITING : RUNNING), ...(q[field] === 'auto' ? [] : [Number(q[field])])])].sort((a, b) => a - b);
-    const choices = [{value: 'auto', title: t('Auto')}, ...sizes.map((c) => ({value: String(c), title: countText(c, '{n} Task', '{n} Tasks')}))];
-    const detail = waiting ? t('{n} waiting of {places}', {n: count(q.waiting_now), places: count(q.places)}) : countText(q.running_places, '{n} Task', '{n} Tasks');
-    const reason = waiting ? q.reason : q.running_reason;
-    return formRow({title: hint(title, [line, reason ? t(reason) : ''].filter(Boolean).join(' ')), line: cause ? html`${t('Not set')} · ${cause}` : '', detail, control: picker(waiting ? 'tasksWaitingPick' : 'tasksRunningPick', choices, {action: waiting ? 'tasks-waiting-set' : 'tasks-running-set', selected: String(q[field]), label: title})});
-  }
-  let sweep = null;
-  async function verifyAll() {
-    if (sweep?.sending) return;
-    sweep = {sending: true}; repaint();
-    try { sweep = {answer: await Data.post('/api/experiments/verify-all', {})}; }
-    catch (e) { sweep = {refused: String(e?.message || e)}; }
-    repaint();
-  }
-  function sweepRow() {
-    const a = sweep?.answer;
-    const said = a?.task_id ? html`${t('Admitted as Task {id}', {id: short(a.task_id)})}${a.saved_studies == null ? '' : html` · ${countText(a.saved_studies, '{n} saved study to verify', '{n} saved studies to verify')}`}` : sweep?.refused ? html`${t('Not admitted')} · ${codeWords(sweep.refused.split(':')[0])}` : '';
-    const control = a?.task_id ? btn(t('Follow the Task'), 'task', a.task_id, 'button compact') : btn(t(sweep?.sending ? 'Asking' : 'Verify all'), 'studies-verify-all', '', 'button compact');
-    return formRow({title: hint(t('Verify saved studies'), t('One Task reads every saved study\'s sealed evidence in full; a study that does not verify says so where it is read.')), line: said || '', control}); // what it does, on its title (WD4: Settings' first screen)
-  }
-  /* The workspace's network control (CLI-15): whether its sources may be reached and what decides it, read
-   * from its owner when the page opens; a person's switch writes it (NETWORK_ACCESS_SET, a person's only),
-   * and the row says what the owner answered. The operator's offline switch holds it; its line says why. */
+  /* Whether this workspace may reach anything outside the machine, the person's own switch (CLI-15): read from its owner
+   * as the page opens, written by a press, and the row says what the owner answered. */
   let network = {value: null, refused: ''}, networkRead = false;
   async function readNetwork() {
     if (networkRead) return; networkRead = true;
@@ -127,10 +67,10 @@ const Settings = (() => {
   function networkRow() {
     if (!networkRead && typeof queueMicrotask === 'function') queueMicrotask(() => void readNetwork());
     const v = network.value, cause = network.refused ? codeWords(network.refused.split(':')[0]) : '';
-    if (!v) return formRow({title: t('Network access'), line: cause ? html`${t('Not read')} · ${cause}` : t('Whether this workspace may reach its data sources.')}); // reading: no switch until the owner answers (ST7)
-    // held for the whole process, the workspace's own choice decides nothing: the row says so in place of a switch, the owner's words folded
-    if (v.decided_by === 'OPERATOR_OFFLINE_SWITCH') return plainRow({id: 'networkAccess', name: t('Network access'), line: say('network_held'), end: say('network_locked'), body: html`<p class="settings-why">${LiveWorkspace.networkWords(v)}</p>`});
-    return switchRow('networkAccess', v.network_allowed === true, t('Network access'), cause ? html`${t('Not set')} · ${cause}` : LiveWorkspace.networkWords(v));
+    if (!v) return formRow({title: t('Network access'), line: cause ? html`${t('Not read')} · ${cause}` : ''}); // reading: no switch until the owner answers (ST7)
+    // held for the whole process, the workspace's own choice decides nothing: the switch is held too, and says why (CT7)
+    const held = v.decided_by === 'OPERATOR_OFFLINE_SWITCH';
+    return switchRow('networkAccess', v.network_allowed === true, t('Network access'), cause ? html`${t('Not set')} · ${cause}` : held ? say('network_held') : '', {disabled: held});
   }
   let usage = {value: null, error: null, read: false}, usageReading = null, usageTicket = 0, usageBusy = false;
   const repaintUsage = () => { if (app.page === 'settings') repaint(); };
@@ -158,7 +98,7 @@ const Settings = (() => {
     finally { usageBusy = false; repaintUsage(); }
   }
   const rereadUsage = () => usageReading ? usageReading.then(() => readUsage(true)) : readUsage(true);
-  const observeUsage = () => app.page === 'settings' && !usageReading && !usageBusy ? readUsage(true) : undefined;
+  const observeUsage = () => asks('usageReading') && !usageReading && !usageBusy ? readUsage(true) : undefined;
   function usageRow() {
     if (!usage.read && typeof queueMicrotask === 'function') queueMicrotask(() => void readUsage());
     const title = t('Usage reading'), v = usage.value;
@@ -166,7 +106,7 @@ const Settings = (() => {
     if (!['READ', 'OFF'].includes(v?.usage_reading)) return html`${failed}${formRow({title, line: t('Not read')})}`;
     return html`${failed}${switchRow('usageReading', v.usage_reading === 'READ', title, t(v.detail), {disabled: usageBusy || !Data.offers(v.next_requests?.set?.operation)})}`;
   }
-  const UPDATE_STATES = {DISABLED: 'Off', ENABLED_SERVICE_LIFETIME: 'On while this service runs', AUTOMATION_CHECK_FAILED: 'Its last check failed'};
+  const UPDATE_STATES = {DISABLED: '', ENABLED_SERVICE_LIFETIME: '', AUTOMATION_CHECK_FAILED: 'Its last check failed'};
   let update = {value: null, refused: '', read: false};
   let updateReading = null, updateTicket = 0, updateBusy = false;
   function readUpdate(again = false) {
@@ -200,59 +140,37 @@ const Settings = (() => {
   const dailyUpdate = () => { if (!update.read && typeof queueMicrotask === 'function') queueMicrotask(() => void readUpdate()); return update; };
   // a schedule stops when what it was set for changed: the strategies by name, or the workspace itself
   const changedWords = (v) => v.changed.some((c) => c.rows.includes('manifest')) ? t('workbench.settings.daily_update_unproved') : t('workbench.settings.daily_update_changed', {what: v.changed.map((c) => c.strategy_package_id ? codeWords(c.strategy_package_id) : t('Workspace')).join(' · ')});
-  const updateState = (v) => v.changed ? changedWords(v) : html`${t(UPDATE_STATES[v.status] || '') || codeWords(v.status)}${v.status === 'ENABLED_SERVICE_LIFETIME' && v.next_due_at ? html` · ${t('next {t}', {t: whenText(v.next_due_at)})}` : ''}`;
+  const updateState = (v) => v.changed ? changedWords(v) : v.status === 'ENABLED_SERVICE_LIFETIME' && v.next_due_at ? t('next {t}', {t: whenText(v.next_due_at)}) : v.status in UPDATE_STATES ? t(UPDATE_STATES[v.status]) : codeWords(v.status);
   function updateRow() {
     dailyUpdate();
     const v = update.value;
-    const title = hint(say('daily'), t('workbench.settings.daily_update_hint'));
+    const title = say('daily');
     const failed = update.refused ? notRead(t('Daily research update'), update.error || update.refused, '', btn(t('Read again'), 'research-update-read', '', 'button compact')) : '';
     if (!v) return failed || formRow({title, line: ''});
     // on is running (a check that failed is still on); a setting whose own strategies changed since reads off and is turned
     // on again. Only a strategy whose activation is ACTIVE runs forward.
     const forward = (v.runs_forward || []).filter((f) => f.status === 'ACTIVE'), on = ['ENABLED_SERVICE_LIFETIME', 'AUTOMATION_CHECK_FAILED'].includes(v.status);
     const way = on ? v.next_requests?.disable : forward.length ? v.next_requests?.enable : null;
-    const state = updateState(v);
-    const words = forward.length ? html`${forward.map((f) => codeWords(f.strategy_package_id)).join(' · ')} · ${state}` : t('No strategy runs forward: a person activates a reviewed book first.');
+    const words = forward.length ? updateState(v) : say('daily_held');
     // on, while a strategy it does not cover runs forward too: the Host offers `enable` for them all
     const covered = new Set(v.settings?.package_ids || []), added = on && v.next_requests?.enable ? forward.filter((f) => !covered.has(f.strategy_package_id)) : [];
     return html`${failed}${switchRow('researchUpdate', on, title, words, {disabled: !way})}${added.length ? formRow({title: t('Also running forward'), line: added.map((f) => codeWords(f.strategy_package_id)).join(' · '), control: btn(t('Include them'), 'research-update-enable', '', 'button compact')}) : ''}`;
   }
   /* A link to one row (`row=<control id>`, the preparation's refusal names the network switch): once the row
    * is drawn it is brought into view and focused, and the address lets the key go */
-  let landing = '';
+  let landing = '', landed = '';
   function land() {
     const el = landing && document.getElementById(landing);
     if (!el) return;
     landing = '';
-    el.closest('.form-row')?.scrollIntoView({block: 'center'});
-    el.focus({preventScroll: true});
+    if (el.tagName === 'DETAILS') el.open = true;
+    (el.closest('.form-row') || el).scrollIntoView({block: 'center'});
+    (el.querySelector(':scope > summary') || el).focus({preventScroll: true});
   }
-  function capitalRows() {
-    const view = update.value;
-    const capitals = view?.settings?.capital_usd_by_package || {};
-    return (view?.runs_forward || []).map(({strategy_package_id: book}) => {
-      const capital = capitals[book];
-      return formRow({title: t('workbench.settings.declared_book_capital'), line: book,
-        detail: capital == null ? t('Not set') : new Intl.NumberFormat(undefined, {style: 'currency', currency: 'USD'}).format(capital)});
-    });
-  }
-  /* What runs by itself and whether it may reach out (the approved picture of 2026-12-23): each switch says what is in
-   * force, and one that is held says why beside it. */
-  const running = () => plainRows(say('workspace'), html`${updateRow()}${networkRow()}`);
-  /* The rest, a row each: what a person seldom changes, and the facts behind the workspace. */
-  function more() {
-    if (!upgrade.read && typeof queueMicrotask === 'function') queueMicrotask(() => void readUpgrade());
-    const store = storageCap.value?.display?.managed?.split(' (')[0] || '', asks = upgrade.value?.show;
-    return plainRows(say('more'), html`${noticeRow()}${plainRow({id: 'settingsResources', name: say('resources'), line: say('resources_line'), body: html`${budgetRow()}${queueRow('tasks_running')}${queueRow()}${sweepRow()}${usageRow()}`})}${plainRow({id: 'settingsStorage', name: say('storage'), end: store, body: html`${storageCapRow()}${plainRow({name: say('storage_open'), to: 'storage'})}`})}${plainRow({id: 'settingsVersion', name: say('version'), end: asks ? html`<b class="settings-asks">${say('to_confirm')}</b>` : '', open: Boolean(asks), body: html`${plainRow({name: say('version_open'), to: 'upgrade'})}${workspace()}${advanced()}`})}`);
-  }
-  function workspace() {
-    const w = Data.workspaceFacts() || {};
-    return formGroup(t('Workspace'), html`${formRow({title: t('Workspace'), detail: Data.workspace()})}${formRow({title: t('Operated by'), detail: t('You and the agent alike')})}${formRow({title: t('Scope'), detail: t('Research only')})}${formRow({title: t('Execution mode'), detail: codeWords(w.execution_mode || '')})}${capitalRows()}${formRow({title: t('Manifest'), detail: w.workspace_manifest_hash ? short(w.workspace_manifest_hash, SHORT.hash) : '', mono: true})}${formRow({title: t('Research input'), detail: app.input || ''})}${formRow({title: t('Where you are'), line: t('The workspace popover: its clocks, versions and ways.'), action: 'workspace'})}${formRow({title: t('Create or open a workspace'), action: 'workspace-how', value: 'create'})}`, {note: t('The local research space this window reads; switching never changes it.')});
-  }
-  function advanced() {
-    const {facts, governed} = LiveViews.governanceBody();
-    return html`${formGroup(t('Advanced'), facts, {note: t('Governance and validation: what governs this workspace, apart from everyday research; read, never inferred.'), id: 'governance'})}${formGroup(t('Governed actions'), governed)}`;
-  }
+  /* The workspace by its folder's name, and the two ways to another. */
+  const workspaceRow = () => html`<div class="form-row" id="settingsWorkspace" tabindex="-1"><span class="form-words"><span class="form-title">${app.empty ? t('No workspace') : Data.workspaceName()}</span></span><span class="form-control">${btn(say('workspace_open'), 'workspace-how', 'open', 'button compact')}${btn(say('workspace_new'), 'workspace-how', 'create', 'button compact')}</span></div>`;
+  /* A setting that is not on the page opens by its own address, from what asks for it. */
+  const ASKED = {storageCap: storageCapRow, usageReading: usageRow};
   let upgrade = {value: null, refused: '', read: false, sending: false};
   async function readUpgrade(again = false) {
     if (upgrade.read && !again) return; upgrade.read = true;
@@ -331,11 +249,14 @@ const Settings = (() => {
     return html`${objectHead(t('Upgrade'), html`<p class="lede">${lede}</p>`)}${refused}${unread}${taskRefusals}${answer}<section class="home-groups settings-moved" aria-label="${t('Upgrade')}">${body}</section>${primary ? html`<div class="flow settings-read">${primary}</div>` : ''}${codeRef(t('Installed identities (JSON)'), v.installed || {})}`;
   }
   function page() {
-    const tools = typeof ACTIONS['design-tools'] === 'function' ? formGroup(t('Design tools'), formRow({title: t('Open Design tools'), line: t('Design mode only.'), action: 'design-tools'})) : '';
-    const row = hashParams().get('row');
-    if (row) { landing = row; replaceHash({row: ''}); }
+    const tools = typeof ACTIONS['design-tools'] === 'function' ? formRow({title: t('Open Design tools'), action: 'design-tools'}) : '';
+    const row = hashParams().get('row'), asked = ASKED[row];
+    if (row && landed !== row) { landing = landed = row; if (!asked) replaceHash({row: ''}); }
+    if (!row) landed = '';
     if (landing && typeof requestAnimationFrame === 'function') requestAnimationFrame(land);
-    return html`${objectHead(t('Settings'), t('What you set once: the appearance, the language, the keys, the workspace.'))}${running()}${general()}${more()}${tools}`;
+    // each group is a section of the page, so an answer that arrives redraws its own and an open menu in another stays open
+    const groups = [asked ? asked() : '', html`${workspaceRow()}${updateRow()}${networkRow()}`, html`${look()}${tools}`].filter(Boolean);
+    return html`${objectHead(t('Settings'), '', '', '', [], {day: ''})}${groups.map((rows) => html`<div class="page-column">${plainRows('', rows)}</div>`)}`;
   }
-  return {page, setBudget, setWaiting, setRunning, setStorageCap, editStorageCap, observeStorageCap, verifyAll, setNetwork, setUsage, rereadUsage, observeUsage, setUpdate, upgrade: upgradePage, readUpgrade, acknowledge, dailyUpdate, rereadUpdate, observeUpdate, updateState};
+  return {page, setStorageCap, editStorageCap, observeStorageCap, setNetwork, setUsage, rereadUsage, observeUsage, setUpdate, upgrade: upgradePage, readUpgrade, acknowledge, dailyUpdate, rereadUpdate, observeUpdate, updateState};
 })();

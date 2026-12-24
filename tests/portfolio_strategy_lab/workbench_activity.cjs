@@ -362,24 +362,6 @@ library.context(c, root);vm.runInContext(fs.readFileSync(path.join(root,'status.
   knownTasks=[];A.setFollowing('task-33');await settled();
   A.taskSettled(ended('task-33','FAILED'));assert.equal(toasts.length,quiet,'the followed Task says its own ending');
   A.setFollowing(null);
-  const shown=[],pressed=[];let pref=false;
-  c.Notification=function(title,o){const n={title,body:o.body,tag:o.tag,close(){}};shown.push(n);return n;};c.Notification.permission='granted';
-  c.readPreference=(k)=>k==='taskNotices'?pref:null;c.ACTIONS={task:(id)=>pressed.push(id)};c.window.focus=()=>{};
-  c.document.hidden=true;A.taskSettled(ended('task-34','FAILED'));
-  assert.equal(shown.length,0,'not turned on: the toast and the title say it');assert.equal(toasts.at(-1),'Task failed');
-  pref=true;c.Notification.permission='denied';A.taskSettled(ended('task-35','FAILED'));assert.equal(shown.length,0,'refused by the browser');
-  c.Notification.permission='granted';A.taskSettled(ended('task-36','SUCCEEDED'));
-  assert.deepEqual([shown[0].title,shown[0].body,shown[0].tag],['Study task-36','Task completed','alphalattice-task-task-36']);
-  shown[0].onclick();assert.deepEqual(pressed,['task-36'],'pressing the notification opens its Task');
-  c.document.hidden=false;A.taskSettled(ended('task-37','SUCCEEDED'));assert.equal(shown.length,1,'a page in view: the toast alone');
-  const kept=[];c.savePreference=(k,v)=>kept.push([k,v]);let prompts=0;
-  c.Notification.permission='default';c.Notification.requestPermission=async()=>{prompts+=1;c.Notification.permission='denied';return 'denied';};
-  await A.setNotices(true);assert.deepEqual(kept.at(-1),['taskNotices',false]);assert.equal(prompts,1);assert.equal(A.noticesState(),'denied');
-  await A.setNotices(true);assert.equal(prompts,1,'a refusal is never prompts again behind the viewer');
-  c.Notification.permission='default';c.Notification.requestPermission=async()=>{prompts+=1;c.Notification.permission='granted';return 'granted';};
-  await A.setNotices(true);assert.deepEqual(kept.at(-1),['taskNotices',true]);assert.equal(A.noticesState(),'on');
-  await A.setNotices(false);assert.deepEqual(kept.at(-1),['taskNotices',false]);
-  delete c.Notification;assert.equal(A.noticesState(),'unsupported');
   const words631=library.words(root),codes631=library.codes();
   Object.assign(c,{t:words631.t,codeWords:words631.codeWords,notify:(key,vars)=>toasts.push(words631.t(key,vars))});
   for(const lang of ['en','zh']) {

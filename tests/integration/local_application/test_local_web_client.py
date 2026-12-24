@@ -331,7 +331,7 @@ def _assert_goal_list_continuation_authority(live, monkeypatch):
         _json(live, "/api/goals?history_limit=1")["next_cursor"] == first["goals"][0]["goal_hash"]
     )
     for query in (f"page_token={token}", "page_size=1"):
-        status, _headers, body = _request(live, f"/api/goals?{query}", cookie=None, token=None)
+        status, _headers, body = _request(live, f"/api/goals?{query}")
         assert status == 400 and json.loads(body)["refused"] == "local_web.operation_fields_invalid"
 
     task = str(uuid4())

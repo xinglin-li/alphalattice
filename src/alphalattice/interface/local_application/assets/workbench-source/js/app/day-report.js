@@ -18,7 +18,7 @@ const DayReport = (() => {
   /* That update and the review read with it: the one the address names, else the newest its history records. */
   function subject() {
     const selector = named();
-    return selector && {selector, publication: hashParams().get('review_publication') || Data.reviewOf(selector)?.publication || ''};
+    return selector && {selector, publication: hashParams().get('review_publication') || Data.reviewOf(selector)};
   }
   /* The address of a day's report, or of another page that reads the same day and review. */
   const at = (selector, publication = '', page = 'report', extra = {}) => ({page, extra: {review_selector: JSON.stringify(selector), review_publication: publication, ...extra}});

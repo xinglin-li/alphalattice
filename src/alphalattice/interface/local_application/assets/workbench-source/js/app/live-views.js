@@ -1,31 +1,12 @@
 /* Backend-connected content in the supplied presentation components. No execution owner. */
 const LiveViews = (() => {
-  const mapped = new Set(['overview', 'settings', 'advanced', 'requests', 'history', 'portfolio', 'compare', 'alpha-compare', 'models', 'plugins', 'feature-research', 'goals', 'goal', 'goal-conversation', 'goal-results', 'cases', 'books', 'inputs', 'tasks', 'lab', 'evidence', 'evidence-stream', 'evidence-reading', 'report', 'handoff','factor','foundation','alpha','risk', 'advanced', 'kit', 'features', 'upgrade', 'performance', 'portfolio-studies']);
+  const mapped = new Set(['overview', 'settings', 'advanced', 'requests', 'strategies', 'history', 'portfolio', 'compare', 'alpha-compare', 'models', 'plugins', 'feature-research', 'goals', 'goal', 'goal-conversation', 'goal-results', 'cases', 'books', 'inputs', 'tasks', 'lab', 'evidence', 'evidence-stream', 'evidence-reading', 'report', 'handoff','factor','foundation','alpha','risk', 'advanced', 'kit', 'features', 'upgrade', 'performance', 'portfolio-studies']);
   /* The two execution modes the service states, and its one verification policy, in words. */
   const MODES = {RESEARCH_PREPARATION: 'Research preparation: no strategy package is installed; inputs, Features and research are maintained without activation.', DEVELOPMENT_REPLAY: 'Development replay: an installed strategy package is replayed for development; nothing is activated or traded.'};
   const VERIFICATION = {DISCOVERY_ONLY_SELECTED_OPERATIONS_REVALIDATE: 'Discovery reads are not re-validated; the selected operations re-validate what they use before running.'};
   /* Governance & validation: the workspace's governing facts as the service states them, and
    * the bridge to the original product for what is not integrated here (freeze, finalization
    * and validation access). Read from the session envelope; nothing is fetched or changed. */
-  /* The governance facts and the governed actions, as the Settings page's Advanced section. */
-  function governanceBody() {
-    const w = Data.workspaceFacts() || {}, rc = w.research_context || {}, strategies = w.installed_strategies || [];
-    // the rows are form rows (a title, its line, the state at the right, one pill); no glyph
-    const row = (ic, name, desc, state, action = '') => formRow({title: name, line: desc, detail: state, control: action});
-    const held = (words) => html`${icon('lock')} ${words}`;
-    const facts = html`
-      ${row('advanced', t('Execution mode'), t(MODES[w.execution_mode] || 'The mode the service states for this workspace.'), html`<span data-tip="${w.execution_mode || ''}">${codeWords(w.execution_mode)}</span>`)}
-      ${row('checkcircle', t('Verification policy'), t(VERIFICATION[rc.verification] || 'The verification policy the service states.'), html`<span data-tip="${rc.verification || ''}">${codeWords(rc.verification)}</span>`)}
-      ${row('cube', t('Workspace manifest'), t('The verified manifest that binds this workspace\'s identity; every saved object names it.'), html`<span class="mono">${w.workspace_manifest_hash ? short(w.workspace_manifest_hash, SHORT.hash) : ''}</span>`, w.workspace_manifest_hash ? btn(t('Copy hash'), 'copy-text', w.workspace_manifest_hash, 'button compact') : '')}
-      ${row('task', t('Service capacity'), t('Tasks the service runs and holds at once; anything beyond waits in order.'), w.capacity ? html`${w.capacity.active} ${t('active')} · ${w.capacity.queued} ${t('queued')}` : '')}
-      ${row('archive', t('Installed strategies'), t('An installed strategy replays its research; a person activates a reviewed book to run it forward. Nothing is traded.'), strategies.length ? html`${strategies.map((v) => html`<span data-tip="${v.strategy_id}" tabindex="0">${codeWords(v.strategy_id)}</span> · ${(v.score_source_modes || []).map(codeWords).join(', ') || ''}<br>`)}` : held(t('none installed · research only')))}`;
-    const governed = html`
-      ${row('archive', t('Freeze candidate'), t('Records one exact installed development result as a candidate. No training, activation or change to current/default.'), held(t(strategies.length ? 'An operation of the Agent tool and the automation API' : 'Needs an installed strategy result')))}
-      ${row('file', t('Finalization status'), t('Validation status for one frozen candidate; in a development workspace the ordinary answer is a wait, not a recommendation.'), held(t('No frozen candidate here')))}
-      ${row('lock', t('Protected Validation'), t('Protected data access and an authorized identity are required; this workbench holds neither and infers no permit.'), held(t('Not admitted here')))}`;
-    return {facts, governed};
-  }
-
   /* A saved object's way in, inside the workbench (the original UI's entry was retired on
    * 2026-09-19): a Task opens in Task Center, an object History has discovered opens as itself,
    * anything else is looked for in History by its reference. */
@@ -139,17 +120,7 @@ const LiveViews = (() => {
    * to another one -- an empty folder the product is started on (its first page prepares it),
    * or an existing one, opened the same way. This service holds one workspace; nothing here
    * copies, migrates or switches one behind the reader's back. Facts come from the session. */
-  /* The workspace popover (Codex's Environment and account menu in one): the head,
-   * the facts as rows -- short values only: the manifest by its hash; the installed strategies'
-   * names are Settings' (the user, 2026-09-23: a name here overflowed the menu) -- the ways (create / open keep their dialogs: they take input), Settings.
-   * One service holds one workspace; nothing here switches one behind the person's back. */
-  function workspacePopover() {
-    const w = Data.workspaceFacts() || {}, clocks = Data.clocks(), prep = Data.preparation(), unprepared = Boolean(prep) && !prep.inputs?.length;
-    const fact = (word, value) => html`<div class="menu-row menu-fact" role="presentation"><span class="menu-word">${word}</span><span class="menu-note">${value}</span></div>`;
-    return html`<div class="menu-head"><span class="menu-tile">${icon('cube')}</span><div><strong>${Data.workspaceName()}</strong><small>${t(unprepared ? 'local · not prepared yet' : 'local')}</small></div></div>${fact(t('Data through'), clocks.data)}${fact(t('Features through'), clocks.feature)}${fact(t('Input versions'), count(Data.inputs().length))}${fact(t('Execution mode'), codeWords(w.execution_mode))}${fact(t('Manifest'), mono(w.workspace_manifest_hash, SHORT.hash))}${fact(t('Tasks needing a decision'), count(openTaskCount()))}<hr class="menu-divider">${menuRow({ic: 'plus', action: 'workspace-how', value: 'create', word: t('Create a workspace'), note: '›'})}${menuRow({ic: 'archive', action: 'workspace-how', value: 'open', word: t('Open an existing workspace'), note: '›'})}${menuRow({ic: 'copy', action: 'copy-text', value: Data.workspace(), word: t('Copy the workspace id')})}<hr class="menu-divider">${menuRow({ic: 'refresh', action: 'go', value: 'upgrade', word: t('What the upgrade changed')})}${menuRow({ic: 'sliders', action: 'go', value: 'settings', word: t('Settings'), note: 'Ctrl ,'})}`;
-  }
   function workspaceDialog(view = 'create') {
-    if (view === 'choose') return Window.toggleWorkspace();
     const prep = Data.preparation();
     const unprepared = Boolean(prep) && !prep.inputs?.length;
     const command = Data.workspaceFacts()?.workspace_serve_command;
@@ -255,29 +226,6 @@ const LiveViews = (() => {
   const KIND_OPENERS = {'portfolio.policy-development': 'Open the book', 'alpha.model-development': 'Open the study', 'factor.screening-development': 'Open the study', 'risk.covariance-development': 'Read the diagnostic', CRO_REVIEW: 'Read the review'};
   const latestCutoff = () => Data.inputs().map((v) => v.cutoff).filter(Boolean).sort().at(-1) || null;
   const actionableTasks = () => Data.actionableTasks();
-  /* The head's state and its one primary, as facts: the preparation, a held Task, the latest
-   * saved object, or the first study. */
-  function resumeFacts(prep, unprepared) {
-    if (unprepared) {
-      const run = prep.task_id ? Data.tasks().find((v) => v.task_id === prep.task_id) : null;
-      const state = run ? stateLine(run, {word: stateMoving(run.lifecycle) ? t('Preparing the workspace') : undefined, until: prep.progress?.retry_after_at || null}) : stateLine('draft', {word: t('Not prepared')});
-      return {state, primary: '', secondary: ''}; // the Needs-a-decision row is the way to prepare (one way)
-    }
-    if (Data.tasksPending) return {state: stateLine('draft', {word: t('decisions.tasks_reading')}), primary: link(html`${t('New experiment')}${icon('arrow')}`, 'lab', 'button primary'), secondary: ''};
-    const tasks = actionableTasks();
-    const heldTask = tasks.find((v) => stateHeld(v.status)) || Data.tasks().find((v) => stateMoving(v.lifecycle));
-    // the one primary starts work; a held Task and the latest object are rows below
-    const primary = link(html`${t('New experiment')}${icon('arrow')}`, 'lab', 'button primary');
-    if (heldTask) return {state: stateLine(heldTask, {duration: ''}), primary, secondary: ''};
-    if (!Data.history()[0]) return {state: stateLine('ready', {word: t('inputs published')}), primary, secondary: link(t('Input versions'), 'inputs', 'button')};
-    return {state: stateLine('ready', {word: t('Research-ready')}), primary, secondary: ''};
-  }
-  /* The data facts as chips: the working store's clock, the published input, the universe. */
-  function homeChips() {
-    const clocks = Data.clocks(), w = Data.workspaceFacts() || {}, du = w.research_context?.data_update || {};
-    const cohort = du.membership?.bootstrap?.cohort_size, cutoff = latestCutoff(), versions = Data.inputs().length;
-    return [[t('Data through'), clocks.data || '', t('Working store · Features through {d}', {d: clocks.feature})], [t('Input'), cutoff || '', versions ? countText(versions, '{n} published version · immutable', '{n} published versions · immutable') : t('none published yet')], cohort ? [t('Listings'), count(cohort), t('the research universe')] : null];
-  }
   /* What waits on a person (U5): the Host's one answer (`/api/decisions`), in its order, each
    * decision a row whose way on is its object's. The page adds only what the reader's own
    * address holds (their PLAN previewed since the read). A data issue's case is a token, so the cases are one row with
@@ -357,7 +305,7 @@ const LiveViews = (() => {
    * one whose turn ended is told by the person, with the words the page gives them. */
   const CHOICE = {approve: 'person_answer.button.yes', decline: 'person_answer.button.no', SUBAGENTS: 'person_answer.button.subagents', IN_SESSION: 'person_answer.button.in_session'};
   let tell = false, answering = '';
-  const questionNotice = ({question: d, name}) => banner(name, t('person_answer.asked_by_agent'), 'review', html`${Object.keys(d.next_requests || {}).map((choice) => btn(t(CHOICE[choice]), 'question-answer', d.decision_id + ':' + choice, 'button compact', true))}`);
+  const questionNotice = ({question: d, name}) => banner(name, '', 'review', html`${Object.keys(d.next_requests || {}).map((choice) => btn(t(CHOICE[choice]), 'question-answer', d.decision_id + ':' + choice, 'button compact', true))}`);
   const tellNotice = () => tell ? banner(t('person_answer.recorded'), t('person_answer.tell_agent', {words: t('person_answer.go_on')}), 'neutral', btn(t('person_answer.copy_words'), 'question-told', '', 'button compact'), 'check') : '';
   async function answerQuestion(value) {
     const [id, choice] = value.split(':');
@@ -375,8 +323,11 @@ const LiveViews = (() => {
     }
   }
   function questionTold() { copyText(t('person_answer.go_on')); tell = false; render(); }
-  function decisionRows(apart = false) { // apart: each row says its own cause and way, none shared above them
-    const all = waiting(), shared = apart ? '' : sharedWay(all), cause = apart ? {} : sharedCause(all);
+  /* An agent's questions, in the open above the day with their choices; what else waits is one press. */
+  const asked = () => { const rows = waiting().filter((w) => w.question).map(questionNotice), told = tellNotice(); return rows.length || told ? html`<div class="page-column">${told}${rows}</div>` : ''; };
+  const others = () => waiting().filter((w) => !w.question);
+  function decisionRows(all = waiting()) {
+    const shared = sharedWay(all), cause = sharedCause(all);
     const items = all.map((w) => {
       if (w.question) return questionNotice(w);
       // ST6: structured recovery keeps the refusal's wrapping action area, never a clipped sentence.
@@ -386,13 +337,19 @@ const LiveViews = (() => {
     });
     return items;
   }
-  /* Home counts running work, never a queued Task or retained session. Object pages keep their detailed moving rows. */
-  function runningRows(tasksOnly=false) {
+  /* What waits, as one list: a cause or a way that several stopped Tasks share is said once above them (ST6). */
+  function decisionList() {
+    const all = others(), shared = sharedWay(all), cause = sharedCause(all), each = shared ? t('For each: {way}', {way: shared}) : '';
+    const note = cause.words ? noteLine(t('{n} Tasks: {reason}', {n: cause.count, reason: t(cause.words)}), each, 'warning') : each ? html`<p class="caption group-note">${each}</p>` : '';
+    return html`${note}<div class="card-list lines slotted">${decisionRows(all)}</div>`;
+  }
+  /* The Tasks that run or are on their way, as the Tasks page lists them. */
+  function runningRows() {
     const prep = Data.preparation();
-    const rows = Data.runsOf('task').filter((r) => tasksOnly ? stateMoving(r.state) : r.state === 'RUNNING').slice(0,LOBBY.shown).map((r) => {
+    const rows = Data.runsOf('task').filter((r) => stateMoving(r.state)).slice(0,LOBBY.shown).map((r) => {
       const subject=LiveTasks.subjectContext?.(r.id);
       const name=I18N.zh && subject?.name_zh || (subject?.name ? t(subject.name) : bookWords(subject?.policy));
-      return runRow(name ? {...r,name,markup:null} : r, tasksOnly ? {pinned:true,until:r.id===prep?.task_id ? prep.progress?.retry_after_at || null : null,word:r.id===prep?.task_id ? t('Preparing the workspace') : undefined,columns:['id','kind','date','verified'],props:['',codeWords(r.kind),subject?.date || '',html`${count(r.verified[0])} / ${count(r.verified[1])} ${t('verified')}`]} : {pinned:true,columns:['date'],props:[subject?.date || ''],to:{page:'tasks',extra:{task:r.id}}});
+      return runRow(name ? {...r,name,markup:null} : r, {pinned:true,until:r.id===prep?.task_id ? prep.progress?.retry_after_at || null : null,word:r.id===prep?.task_id ? t('Preparing the workspace') : undefined,columns:['id','kind','date','verified'],props:['',codeWords(r.kind),subject?.date || '',html`${count(r.verified[0])} / ${count(r.verified[1])} ${t('verified')}`]});
     });
     return rows;
   }
@@ -401,76 +358,20 @@ const LiveViews = (() => {
    * (the user, 2026-09-25: what waits on you apart from what merely runs); Data's share of it on Data. */
   const choices = () => waiting().filter((w) => !w.unread).length; // a read that failed is a row that says so, and no decision
   const needs = () => { try { return Data.workspaceStatus === 'ready' ? choices() : 0; } catch { return 0; } };
-  const dataNeeds = () => { try { return Data.workspaceStatus === 'ready' ? waiting().filter((w) => w.place === 'data').length : 0; } catch { return 0; } };
   const group = (title, rows, cls = 'card-list lines slotted', total = rows.length, more = '', note = '', shown = rows.length) => {
     const rest = rows.slice(shown);
     const reveal = rest.length ? html`<details class="reveal-details home-more"><summary>${countText(rest.length, 'Show {n} more', 'Show {n} more')}</summary><div class="${cls}">${rest}</div></details>` : '';
     return rows.length ? html`${groupHead(title, total)}${note}<div class="${cls}">${rows.slice(0, shown)}</div>${more}${reveal}` : ''; // law 81: an empty group is not drawn
   };
-  const runningGroup=(tasksOnly=false)=>{
-    const total=Data.tasks().filter(v=>tasksOnly ? stateMoving(v.lifecycle) : v.lifecycle==='RUNNING').length, rows=runningRows(tasksOnly);
-    return group(t('Running'),rows,'card-list lines slotted',total,!tasksOnly || total>LOBBY.shown ? link(t('All Tasks'),'tasks','text-btn') : '');
+  const runningGroup=()=>{
+    const total=Data.tasks().filter(v=>stateMoving(v.lifecycle)).length;
+    return group(t('Running'),runningRows(),'card-list lines slotted',total,total>LOBBY.shown ? link(t('All Tasks'),'tasks','text-btn') : '');
   };
-  /* Home keeps WD4's first screen at any count -- the first decisions in the Host's order, the rest folded behind
-   * one way that counts them (a person can pile up a dozen). */
-  const HOME_DECISIONS = 5;
-  const decisionGroup = (rows) => { const rest = rows.slice(HOME_DECISIONS), all = waiting(), shared = sharedWay(all), cause = sharedCause(all); return group(t('Needs a decision'), rows.slice(0, HOME_DECISIONS), 'card-list lines slotted', choices(), rest.length ? html`<details class="reveal-details home-more"><summary>${countText(rest.length, '{n} more decision', '{n} more decisions')}</summary><div class="card-list lines slotted">${rest}</div></details>` : '', cause.words ? noteLine(t('{n} Tasks: {reason}', {n: cause.count, reason: t(cause.words)}), shared ? t('For each: {way}', {way: shared}) : '', 'warning') : shared ? html`<p class="caption group-note">${t('For each: {way}', {way: shared})}</p>` : ''); };
-  /* Home painted before the Host answered keeps the decisions' place at one height until the next
-   * navigation: a row says they are being read, and the answer -- its first decision, that none
-   * waits, or that it was not read -- takes that row, the others behind the one way that counts
-   * them. Nothing under the place moves when they come; the next visit draws the whole group. */
-  let placeAt = null;
-  function placeHeld() {
-    if (Data.decisionsPending) placeAt = Data.navigationIntent();
-    return Boolean(placeAt && Data.navigationCurrent(placeAt));
-  }
-  function decisionPlace() {
-    const pending = Data.decisionsPending, rows = decisionRows(true);
-    if (pending || !rows.length) rows.unshift(objectRow({lead: tile(pending ? 'clock' : 'checkcircle', 'info'), name: t(pending ? 'decisions.reading' : 'decisions.none')}, {key: 'decisions-place', columns: ['state', 'by', 'next'], props: ['', '', '']}));
-    const rest = rows.slice(1), cls = 'card-list lines slotted';
-    return html`${group(t('Needs a decision'), rows.slice(0, 1), cls, pending ? null : choices())}${rest.length ? html`<details class="reveal-details home-more"><summary>${countText(rest.length, '{n} more decision', '{n} more decisions')}</summary><div class="${cls}">${rest}</div></details>` : html`<details class="reveal-details home-more home-more-held" inert aria-hidden="true"><summary>${countText(2, '{n} more decision', '{n} more decisions')}</summary></details>`}`;
-  }
-  const HOME_TOOLS = () => [{ic: 'data', action: 'go', value: 'data', word: t('Update data'), why: t('The working store; one explicit update at a time')}, {ic: 'evidence', action: 'review-step', value: 'evidence-stream', word: t('Prepare evidence'), why: t('Sources for the review desk')}, {ic: 'archive', action: 'go', value: 'storage', word: t('Storage cleanup'), why: t('Retention and reclaimable space')}];
-  /* The day's own pages, each at its address: its positions, its review, its committee and its report. */
-  function homeDayRows(v) {
-    if (v?.status !== 'TODAY') return [];
-    const extra = {review_selector: JSON.stringify(v.selector)}, publication = v.reviewed?.publication || '';
-    // the one reader's state: the same date and review every page names for these positions
-    const p = Data.positionsState(v.selector, v.date, Data.dayStanding(v));
-    const rows = [objectRow({lead: 'portfolio', name: positionsName(p), to: LiveToday.positionsAt(v)}, {key: 'positions:' + v.selector.update_publication_hash})];
-    if (p?.review) rows.push(objectRow({lead: 'review', name: t('Review'), why: positionsReview(p), to: {page: 'evidence', extra: {...extra, review_publication: publication}}}, {key: 'review:' + (publication || v.selector.update_task_id)}));
-    if (v.committee) rows.push(objectRow({lead: 'team', name: t('Committee'), why: v.review === 'COMMITTEE_OPEN' ? t('workbench.page.today_committee_open') : v.verdict?.words || '', to: {page: 'team-committee', extra: {team: v.committee.native_session_id, committee: v.committee.update_task_id}}}, {key: 'committee:' + v.committee.update_task_id}));
-    if (publication) rows.push(objectRow({lead: 'file', name: t('Report'), to: {page: 'report', extra: {...extra, review_publication: publication}}}, {key: 'report:' + publication}));
-    return rows;
-  }
-  function homeDeliveries(v) {
-    const seen=new Set([v?.selector?.update_publication_hash,v?.reviewed?.publication].filter(Boolean));
-    return Data.history().filter(row=>{
-      const r=row.raw, study=r.kind.endsWith('-development') && r.status==='SUCCEEDED', review=r.kind==='CRO_REVIEW' && r.review_publication_hash, positions=r.kind==='CONTINUOUS_UPDATE' && r.status==='SUCCEEDED' && r.book && r.final_delivery===true;
-      if(!study && !review && !positions)return false;
-      const key=r.review_publication_hash || r.book?.update_publication_hash || r.book?.result_hash || r.kind+':'+r.task_id;
-      if(seen.has(key))return false;
-      seen.add(key); return true;
-    }).map(row=>row.raw.kind==='CONTINUOUS_UPDATE' && row.raw.positions_session ? recordRow(row,{name:t('Positions for {date}',{date:row.raw.positions_session}),columns:['book'],props:[row.words]}) : recordRow(row,{columns:['book'],props:['']}));
-  }
-  /* Outcome first, then the person's decisions and moving work; the audit stays in History. */
-  function homeGroups(unprepared) {
-    const {value,loading}=Data.today(), outcome=homeDayRows(value), told=tellNotice(), held=placeHeld(), decide=held ? [] : decisionRows(), decisions=held ? decisionPlace() : decisionGroup(decide), running=runningGroup(), deliveries=homeDeliveries(value);
-    if(!loading && !outcome.length && !told && !decide.length && isBlank(running) && !deliveries.length)return html`${decisions}${stackSlot('homeRunning','')}${emptyState(t('No saved research yet.'), unprepared ? '' : link(t('New experiment'),'lab','button primary'),'page-empty')}`;
-    return html`${told}${decisions}${group(t('workbench.page.today_this_day'),outcome,undefined,null)}${stackSlot('homeRunning',running)}${group(t('Latest deliveries'),deliveries,undefined,deliveries.length,'','',LOBBY.shown)}`;
-  }
   function overview() {
     const prep = Data.preparation(), unprepared = Boolean(prep) && !prep.inputs?.length;
-    const f = resumeFacts(prep, unprepared);
-    const meta = html`<span>${icon('task')}${Data.tasksPending ? t('{n} Tasks need a decision', {n: '…'}) : countText(openTaskCount(), '{n} Task needs a decision', '{n} Tasks need a decision')}</span><span>${icon('lock')}${t('Local workspace')}</span>`;
-    const {value} = Data.today(), runs = Data.tasks().filter((v) => v.lifecycle === 'RUNNING').length;
-    const goal = Data.currentGoal(), date = goal?.target_date || goal?.declaration?.target_date, question = goal?.state !== 'COMPLETE' && goal?.question;
-    const facts = homeChips().filter(Boolean);
-    // the goal the day was made for, by its question while it is open, else by its title and what it came to
-    if (goal) facts.unshift([t('Current goal'), html`${btn(question || t(goal.title || goal.declaration?.title || 'Goal'), 'goal-open', goal.goal_id || goal.goal_hash, 'text-btn')}${date ? html` · ${date}` : ''}${goal.state === 'COMPLETE' && goal.outcome ? html` · ${LiveGoals.outcomeWord(goal.outcome)}` : ''}`]);
+    const {value} = Data.today(), goal = Data.currentGoal();
     const first = unprepared || LiveWorkspace.selectedTask('welcome') ? html`<section class="first-use" aria-label="${t('First use')}">${LiveWorkspace.firstUse()}</section>` : '';
-    return html`${objectHead(t('workbench.page.today'), '', html`${LiveToday.needs(needs())}${LiveToday.verdict(value)}${LiveToday.whole(value)}`, LiveToday.dayPicker(value), HOME_TOOLS())}${first}${LiveToday.answer(runs, unprepared, question && btn(question, 'goal-open', goal.goal_id || goal.goal_hash, 'text-btn'))}<section class="home-groups" id="homeGroups" aria-label="${t('workbench.page.today')}">${homeGroups(unprepared)}</section>
-      <section class="home-workspace" aria-label="${t('workbench.page.today_workspace')}">${groupHead(t('workbench.page.today_workspace'), null)}<div class="object-context">${f.state}<div class="object-meta">${meta}</div>${contextFacts(facts, t('Object facts'))}</div><div class="flow">${f.primary}${f.secondary}</div></section>`;
+    return html`${objectHead(t('workbench.page.today'), '', '', '', [], {day: value?.result?.day || value?.date})}${first}${asked()}${LiveToday.answer({count: others().filter((w) => !w.unread).length, unread: others().some((w) => w.unread), list: decisionList}, unprepared, Boolean(goal?.question) && goal.state !== 'COMPLETE')}`;
   }
   function tasks() {
     return LiveTasks.page();
@@ -492,6 +393,7 @@ const LiveViews = (() => {
     if(typeof DayReport!=='undefined'&&DayReport.on())return DayReport.page();
     if (LiveVerdict.shows()) return LiveVerdict.page();
     if (LiveHistory.shows()) return LiveHistory.page();
+    if (LiveStrategies.shows()) return LiveStrategies.page();
     if(LiveReview.pages.has(app.page))return LiveReview.page();
     if(LiveStudy.pages.has(app.page))return LiveStudy.page();
     if (app.page === 'portfolio-studies' || DATA_PAGES.has(app.page) && !app.book && LiveHoldings.noneRuns()) return bookless();
@@ -748,7 +650,7 @@ const LiveViews = (() => {
   /* Quick Open names each page by what it holds, in the flyouts' own words where a flyout
    * lists it; the prototype-only routes are not offered. */
   // (rule 4): every route in ROUTES has its one line; a route without one says nothing, never a placeholder
-  const QUICK_WORDS = {overview: 'The workspace, its facts and saved objects', requests: 'workbench.page.requests_line', history: 'Every saved object, exact readback', tasks: 'Recorded Task states and the activity feed',
+  const QUICK_WORDS = {overview: 'The workspace, its facts and saved objects', requests: 'workbench.page.requests_line', strategies: 'workbench.page.strategies_line', history: 'Every saved object, exact readback', tasks: 'Recorded Task states and the activity feed',
     data: 'The working store: update, membership, receipts', issues: 'The decisions the data owner asks for', inputs: 'Immutable input versions: publish and select', storage: 'Managed roots, retention and cleanup',
     lab: 'A new declaration, or saved work continued', factor: 'Saved Factor studies and curation', foundation: 'Sealed Foundations and their previews', alpha: 'Saved Alpha studies and candidates', 'alpha-compare': 'Two saved Alpha candidates, compared', risk: 'Saved Risk studies', cases: 'Research questions kept as records',
     portfolio: 'workbench.page.holdings_line', performance: 'workbench.page.holdings_performance_line', 'portfolio-studies': 'workbench.page.portfolio_studies_line', compare: 'Two saved books at one holdings date',
@@ -776,6 +678,6 @@ const LiveViews = (() => {
     new MutationObserver((changes) => changes.forEach((change) => change.addedNodes.forEach(apply))).observe(document.body, {childList: true, subtree: true});
     apply(document.body);
   }
-  return {temporalRow, temporalAll, page, existing, bookTitle, studyLobby, savedObjectLink, studyRow, workspaceDialog, workspacePopover, holdingDetail, bookTools, portfolioDetails, bookFactsSections, collaborationRows, comparePage, proofBody, chartData, quickEntries, bind, researchTiming,
-    studyFacts, bookWords, metricAbsence, declaredFromReadback, cutoffText, inputState, shortRef, openerWords: (kind) => t(KIND_OPENERS[kind] || 'Open saved object'), recordRow, taskSuccessor, taskStopFacts, taskAttentionFacts, governanceBody, nameOf, truthOf, waiting, answerQuestion, tellNotice, questionTold, needs, dataNeeds, runningRows, runningGroup, decisionRow, decisionRows, decisionGroup, reviewWay, realizationWords};
+  return {temporalRow, temporalAll, page, existing, bookTitle, studyLobby, savedObjectLink, studyRow, workspaceDialog, holdingDetail, bookTools, portfolioDetails, bookFactsSections, collaborationRows, comparePage, proofBody, chartData, quickEntries, bind, researchTiming,
+    studyFacts, bookWords, metricAbsence, declaredFromReadback, cutoffText, inputState, shortRef, openerWords: (kind) => t(KIND_OPENERS[kind] || 'Open saved object'), recordRow, taskSuccessor, taskStopFacts, taskAttentionFacts, nameOf, truthOf, waiting, answerQuestion, tellNotice, questionTold, needs, runningRows, runningGroup, decisionRow, decisionRows, decisionList, reviewWay, realizationWords};
 })();

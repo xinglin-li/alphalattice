@@ -40,6 +40,7 @@ from alphalattice.interface.local_application.portfolio_research import (
     OperationCaller,
     PortfolioResearchOperationRequest,
 )
+from alphalattice.interface.local_application.today_page import today_page
 
 if TYPE_CHECKING:
     from alphalattice.control.product_host.composition.committee import Floor
@@ -462,6 +463,7 @@ class PortfolioOperationsViews(_PortfolioOperationsCore):
         from .company_name_display import page_companies, position_names  # lazy: on a day's read
         from .portfolio_result_context import position_rows  # lazy: positions read
         from .research_delivery import update_delivery  # lazy: numpy, for a delivery only
+        from .workbench_review import workbench_review  # lazy: the review's own records
 
         selector, delivered = entry["book"], standing == "DELIVERED"
         review = reviewed["review_publication_hash"] if reviewed and delivered else None
@@ -486,10 +488,19 @@ class PortfolioOperationsViews(_PortfolioOperationsCore):
                     parts |= {"committee": None, "floor": None}
                 snapshot, reading = update_delivery(**parts)
                 ahead = [at for at in _moments(snapshot) if at > now]
+                facts = self._day_facts(parts["readback"])
                 rows = position_names(parts["readback"])
                 names = page_companies(rows, parts["review"], reading.companies, language)
-                reading = replace(reading, language=language, companies=names)
-                shown = first_screen(snapshot, reading).answer()
+                said = replace(reading, language=language, companies=names)
+                shown = first_screen(snapshot, said).answer()
+                read = None  # the review's own value, whose companies to watch Today lists
+                if delivered:
+                    read = workbench_review(
+                        self, book_evidence.BookSelector(**selected), review, language
+                    )
+                else:
+                    shown["verdict"] = None
+                shown |= today_page(shown, facts["result"], facts["first"], read, language)
                 # the saved book this day extends, as its own reading names it
                 shown["book_task_id"] = parts["readback"]["realized_performance"][
                     "source_book_task_id"
@@ -518,6 +529,15 @@ class PortfolioOperationsViews(_PortfolioOperationsCore):
             **cast(dict[str, object], held["shown"]),
             **({} if delivered else {"verdict": None}),
         }
+
+    def _day_facts(self, readback: dict[str, Any]) -> dict[str, Any]:
+        """What an update says alike in every language, read once a Host."""
+        from .day_facts import day_facts  # lazy: the index's prices and the book's own sources
+
+        key = ("facts", readback["realized_performance"]["publication_hash"])
+        if (held := self.todays.get(key)) is None:
+            held = self.todays[key] = day_facts(self, readback)
+        return held
 
     def _strategy_task(
         self, request: PortfolioResearchOperationRequest

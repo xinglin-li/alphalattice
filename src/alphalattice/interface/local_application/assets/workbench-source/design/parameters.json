@@ -72,10 +72,6 @@
    "selector": "html body.opaque-controls"
   },
   {
-   "name": "reduced-focus",
-   "selector": "html body.reduced-focus"
-  },
-  {
    "name": "glass-parts",
    "selector": "body:not(.opaque-controls) :is([data-layer=detail], dialog, .menu)"
   }
@@ -363,10 +359,6 @@
      "base": "400",
      "about": "an identifier and a time"
     },
-    "weight-path": {
-     "base": "400",
-     "about": "the path above a page's name"
-    },
     "section-size": {
      "root": "15px",
      "root-narrow": "15px",
@@ -550,18 +542,6 @@
     "side-tabs-height": {
      "base": "53px",
      "about": "the navigation's height where it is the page's tabs"
-    },
-    "more-width": {
-     "base": "720px",
-     "about": "the panel that holds every other page"
-    },
-    "more-column": {
-     "base": "200px",
-     "about": "one group's column in it; two stand in a window of 600 px, three from 720"
-    },
-    "more-row": {
-     "base": "30px",
-     "about": "one page's row in it"
     },
     "viewport-inset": {
      "base": "16px",
@@ -847,11 +827,6 @@
      "opaque": "none",
      "contrast": "none",
      "about": "the light from above on that chip"
-    },
-    "mark-current": {
-     "light": "var(--accent)",
-     "dark": "var(--accent)",
-     "about": "the current place's dot in the navigation"
     }
    }
   },
@@ -988,19 +963,17 @@
      "light": "rgba(18,25,38,.12)",
      "dark": "rgba(0,0,0,.22)",
      "opaque": "var(--backdrop-solid)",
-     "reduced-focus": "transparent",
-     "about": "Backdrop for modal dialogs such as the research map, confirmations and Quick Open. Glass uses half the opaque configuration's dimming with backdrop-blur to separate the dialog from underlying content (2026-09-24). Opaque controls retains the full dimming; Reduce focus effects disables both dimming and blur. Read-only sheets such as Keyboard shortcuts use neither."
+     "about": "Backdrop for modal dialogs such as the research map, confirmations and Quick Open. Glass uses half the opaque configuration's dimming with backdrop-blur to separate the dialog from underlying content (2026-09-24). With less transparency the full dimming stands and the blur is off. Read-only sheets such as Keyboard shortcuts use neither."
     },
     "backdrop-solid": {
      "light": "rgba(18,25,38,.24)",
      "dark": "rgba(0,0,0,.42)",
-     "about": "Full modal-backdrop dimming used by the Opaque controls configuration."
+     "about": "Full modal-backdrop dimming, with less transparency."
     },
     "backdrop-blur": {
      "base": "blur(10px) saturate(115%)",
      "opaque": "none",
-     "reduced-focus": "none",
-     "about": "Background blur behind a modal dialog, preserving page structure while obscuring underlying text. Disabled by Opaque controls and Reduce focus effects."
+     "about": "Background blur behind a modal dialog, preserving page structure while obscuring underlying text. Off with less transparency."
     }
    }
   },
@@ -1217,10 +1190,6 @@
     "sheet-bar-ends": {
      "base": "14px",
      "about": "clear of the sheet's rounded corners"
-    },
-    "scrollbar-wide": {
-     "base": "14px",
-     "about": "the wide scrollbar a reader chose in Settings"
     }
    }
   },
@@ -1264,10 +1233,6 @@
     "grid-side-props": {
      "base": "fit-content(60%) minmax(0, 1fr)",
      "about": "a side column's properties: the label up to three fifths (a state's words, `Checked, with findings`), the value the rest"
-    },
-    "share-crumb": {
-     "base": "40%",
-     "about": "a crumb's segment before the last: the last (the object) keeps the rest"
     },
     "share-field": {
      "base": "60%",
@@ -1591,10 +1556,6 @@
      "base": "2",
      "about": "Maximum object-title line count, with the full title available on hover. It limits excessive vertical space from titles derived from complete assignments (2026-09-23)."
     },
-    "crumb-object": {
-     "base": "320px",
-     "about": "an object's name in the path is cut at this width, whole on hover, so the path never runs the width of the screen"
-    },
     "table-rows": {
      "base": "50",
      "about": "Shared default of 50 rows for paged lists and tables; pages use this parameter instead of independent row counts (law 92)."
@@ -1827,20 +1788,10 @@
      "root": "27px",
      "below-pane": "24px"
     },
-    "side-find-height": {
-     "base": "35px"
-    },
     "side-row-height": {
      "root": "38px",
      "below-pane": "32px",
      "about": "one entry, beside the page and as a tab"
-    },
-    "side-foot-height": {
-     "base": "40px"
-    },
-    "side-dot": {
-     "base": "6px",
-     "about": "the current place's dot"
     },
     "switch-width": {
      "base": "36px"
@@ -2127,63 +2078,83 @@
     }
    }
   },
-  "component.today": {
-   "about": "Today (the approved Workbench picture of 2026-12-21): two answers in large light figures, every holding as a column on one scale, and two lists. A column is a face, a roof and a side; what was added is a green piece on it, what was taken away a hatched one, a holding to watch is amber.",
+  "component.page": {
+   "about": "The pieces the four places share (2026-12-24): one column, a first line, a picture of two lines, rows, and the card a press brings in place.",
    "tokens": {
-    "today-figure": {
+    "page-top": {
+     "base": "28px",
+     "about": "from the head to the first sentence"
+    },
+    "page-held": {
+     "base": "480px",
+     "about": "the day's own height, kept while it is first read"
+    },
+    "page-plot": {
+     "base": "clamp(170px, calc(var(--vh) * .27), 260px)",
+     "about": "the picture's height, so that half of the sheet stays empty"
+    },
+    "page-stroke": {
+     "base": "2.25px",
+     "about": "our line"
+    },
+    "page-stroke-index": {
+     "base": "1.5px",
+     "about": "the index's line, and a company's month"
+    },
+    "page-draw": {
+     "base": "610ms",
+     "about": "the picture is drawn once"
+    },
+    "page-press": {
      "base": "38px",
-     "about": "the share now, in the two answers"
+     "about": "a thing to press"
     },
-    "today-figure-mid": {
-     "base": "38px"
+    "page-figure": {
+     "base": "76px",
+     "about": "a row's figure"
     },
-    "today-figure-small": {
+    "page-day": {
+     "base": "108px",
+     "about": "a day's date, the first word of its line"
+    },
+    "page-said": {
+     "base": "15px",
+     "about": "the sentences under the first"
+    },
+    "page-said-leading": {
      "base": "24px"
     },
-    "today-percent": {
-     "base": ".5em",
-     "about": "the sign beside a large figure"
+    "page-fill": {
+     "base": "color-mix(in srgb,var(--series-1) 7%,transparent)",
+     "about": "the ground under our line"
     },
-    "today-figure-leading": {
-     "base": "1.12"
+    "page-board": {
+     "base": "300px",
+     "about": "the least width of a strategy's card on the board"
     },
-    "today-was-scale": {
-     "base": ".62em",
-     "about": "the share before, beside the share now"
+    "page-small": {
+     "base": "88px",
+     "about": "a closed card's picture"
     },
-    "today-figure-weight": {
-     "light": "400",
-     "dark": "400"
-    },
+    "page-total": {
+     "base": "60px",
+     "about": "where a line ends, the room for what it came to"
+    }
+   }
+  },
+  "component.today": {
+   "about": "Holdings: a row's two shares on one scale, what was added green, what was taken away hatched.",
+   "tokens": {
     "today-gem": {
      "base": "11px",
      "about": "the amber mark of what needs the person"
-    },
-    "today-held": {
-     "base": "750px",
-     "about": "the day's own height, kept while it is first read"
-    },
-    "today-held-small": {
-     "base": "970px"
     },
     "today-row": {
      "base": "44px",
      "about": "a holding's row, in every list of them"
     },
-    "today-row-small": {
-     "base": "36px"
-    },
-    "today-share-col": {
-     "base": "80px"
-    },
     "today-share-col-small": {
      "base": "60px"
-    },
-    "today-company-min": {
-     "base": "158px"
-    },
-    "today-company-min-small": {
-     "base": "124px"
     },
     "today-dot": {
      "base": "8px",
@@ -2208,42 +2179,6 @@
      "dark": "400",
      "about": "a word beside the figures: a sector, a state, a caption"
     },
-    "relief-height": {
-     "base": "204px"
-    },
-    "relief-height-small": {
-     "base": "153px"
-    },
-    "relief-sky": {
-     "base": "34px",
-     "about": "room above the tallest column for the names"
-    },
-    "relief-lift": {
-     "base": "5px",
-     "about": "how far a column's roof goes back"
-    },
-    "relief-lift-small": {
-     "base": "3px"
-    },
-    "relief-shift": {
-     "base": "2px"
-    },
-    "relief-shift-small": {
-     "base": "1px"
-    },
-    "relief-gap": {
-     "base": "3px"
-    },
-    "relief-gap-small": {
-     "base": "1px"
-    },
-    "relief-break": {
-     "base": "21px",
-     "about": "between the book and what left it"
-    },
-    "relief-break-small": {
-     "base": "11px"
-    },
     "today-track": {
      "base": "color-mix(in srgb,currentColor 48%,transparent)",
      "about": "a row's move, from the share before to the share now"
@@ -2259,11 +2194,6 @@
      "dark": "#4a5162",
      "about": "a holding"
     },
-    "relief-top": {
-     "light": "#5b6479",
-     "dark": "#aab2c5",
-     "about": "one of the ten largest"
-    },
     "relief-add": {
      "light": "#22283a",
      "dark": "#eef0f7",
@@ -2274,32 +2204,13 @@
      "dark": "#9da3ae",
      "about": "what was taken away: grey and hatched, since a smaller weight is no loss"
     },
-    "relief-watch": {
-     "light": "#e07b1f",
-     "dark": "#ff9956",
-     "about": "a holding to watch or disputed"
-    },
-    "relief-face": {
-     "light": "linear-gradient(to right,rgba(255,255,255,.25),rgba(255,255,255,.06) 33%,transparent 66%,rgba(0,0,0,.1)),linear-gradient(to bottom,rgba(255,255,255,.14),rgba(0,0,0,.16))",
-     "dark": "linear-gradient(to right,rgba(255,255,255,.2),rgba(255,255,255,.05) 33%,transparent 66%,rgba(0,0,0,.12)),linear-gradient(to bottom,rgba(255,255,255,.12),rgba(0,0,0,.24))",
-     "about": "light from the left and above on a column's face"
-    },
-    "relief-roof": {
-     "light": "rgba(255,255,255,.52)",
-     "dark": "rgba(255,255,255,.4)"
-    },
-    "relief-side": {
-     "light": "rgba(16,20,44,.34)",
-     "dark": "rgba(0,0,0,.52)"
-    },
     "relief-hatching": {
      "base": "repeating-linear-gradient(135deg,var(--relief-less) 0 1px,color-mix(in srgb,var(--relief-less) 14%,transparent) 1px var(--relief-hatch))",
      "about": "what was taken away"
     },
-    "relief-floor": {
-     "light": "rgba(28,36,78,.14)",
-     "dark": "rgba(0,0,0,.4)",
-     "about": "the shadow the columns stand in"
+    "today-figure-weight": {
+     "light": "400",
+     "dark": "400"
     }
    }
   },
@@ -2415,44 +2326,8 @@
     "verdict-word-leading": {
      "base": "48px"
     },
-    "verdict-word-mid": {
-     "base": "38px"
-    },
-    "verdict-word-mid-leading": {
-     "base": "48px"
-    },
-    "verdict-word-small": {
-     "base": "24px"
-    },
-    "verdict-word-small-leading": {
-     "base": "32px"
-    },
     "verdict-word-weight": {
      "base": "400"
-    },
-    "verdict-title": {
-     "base": "24px",
-     "about": "the first risk to watch, and a sheet's own risk"
-    },
-    "verdict-title-leading": {
-     "base": "32px"
-    },
-    "verdict-title-small": {
-     "base": "15px"
-    },
-    "verdict-title-small-leading": {
-     "base": "24px"
-    },
-    "verdict-title-weight": {
-     "base": "400"
-    },
-    "verdict-answer": {
-     "base": "120px",
-     "about": "the answer's height, so the risks start above the fold"
-    },
-    "verdict-break": {
-     "base": "76px",
-     "about": "between the word and the first risk"
     },
     "verdict-company": {
      "base": "268px"
@@ -2475,96 +2350,8 @@
     "verdict-row-small": {
      "base": "60px"
     },
-    "verdict-seat": {
-     "base": "64px"
-    },
     "verdict-held": {
      "base": "750px",
-     "about": "the page's own height, kept while it is first read"
-    },
-    "reach-height": {
-     "base": "112px",
-     "about": "the tallest holding"
-    },
-    "reach-height-small": {
-     "base": "96px"
-    },
-    "reach-gap": {
-     "base": "2px"
-    },
-    "reach-gap-small": {
-     "base": "1px"
-    },
-    "reach-break": {
-     "base": "24px",
-     "about": "between two groups of holdings"
-    },
-    "reach-break-small": {
-     "base": "9px"
-    },
-    "reach-bar-most": {
-     "base": "16px",
-     "about": "a column of a book with few holdings"
-    },
-    "reach-bar-small": {
-     "base": "3px"
-    },
-    "reach-read": {
-     "light": "linear-gradient(90deg,#8d98ad,#6c778e)",
-     "dark": "linear-gradient(90deg,#9aa5ba,#75809a)",
-     "about": "a company the review read"
-    },
-    "reach-watch": {
-     "base": "linear-gradient(90deg,#f09a4e,#d2691a)",
-     "about": "a holding with a serious risk"
-    },
-    "reach-quiet": {
-     "light": "linear-gradient(90deg,#dde1ea,#cbd1dd)",
-     "dark": "linear-gradient(90deg,#434a5a,#373d4b)",
-     "about": "a company that filed nothing"
-    },
-    "reach-missed": {
-     "base": "repeating-linear-gradient(135deg,transparent 0 3px,var(--text) 3px 4px)",
-     "about": "a company the review could not read"
-    },
-    "reach-missed-small": {
-     "base": "linear-gradient(var(--text) 0 calc(50% - 1px),transparent calc(50% - 1px) calc(50% + 1px),var(--text) calc(50% + 1px))",
-     "about": "the same at two pixels wide, as a broken column"
-    },
-    "reach-shine": {
-     "light": "inset 0 1px 0 rgba(255,255,255,.5)",
-     "dark": "inset 0 1px 0 rgba(255,255,255,.33)"
-    }
-   }
-  },
-  "component.history": {
-   "about": "History (the approved picture of 2026-12-22): each request a row -- its day, what it gave, how long it took and when it was done.",
-   "tokens": {
-    "asked-for": {
-     "base": "220px",
-     "about": "the day and the kind of a request"
-    },
-    "asked-for-mid": {
-     "base": "176px"
-    },
-    "asked-took": {
-     "base": "96px"
-    },
-    "asked-took-mid": {
-     "base": "72px"
-    },
-    "asked-end": {
-     "base": "64px"
-    },
-    "asked-end-dated": {
-     "base": "116px",
-     "about": "the clock with its date, where the list spans days"
-    },
-    "asked-row-small": {
-     "base": "76px"
-    },
-    "asked-held": {
-     "base": "420px",
      "about": "the page's own height, kept while it is first read"
     }
    }
@@ -2584,17 +2371,8 @@
      "base": "52px"
     },
     "data-ask": {
-     "light": "#f7efe4",
-     "dark": "#3a3123",
+     "base": "color-mix(in srgb, var(--warning) 12%, transparent)",
      "about": "a price that waits for the person"
-    },
-    "answer-good": {
-     "light": "#2f8f6f",
-     "dark": "#79c6aa"
-    },
-    "answer-stopped": {
-     "light": "#c0533a",
-     "dark": "#e08a72"
     }
    }
   },
@@ -2612,8 +2390,6 @@
   }
  },
  "arguments": {
-  "relief-up": "how far back Today's columns go at this width (06-pages.css)",
-  "relief-over": "how far aside Today's columns go at this width (06-pages.css)",
   "reach-count": "How many holdings a group of the reach chart holds: its share of the chart's width.",
   "relief-peak": "a named column's height (live-today.js)",
   "move-from": "where a row's move starts on its scale (live-today.js)",
@@ -2656,7 +2432,8 @@
   "rail": "a row's rail colour (04-surfaces.css, the rail): none unless the row sets it",
   "exchange-pad": "a conversation's space above and below each comment (07-tasks.css): the Display's density sets it, the hairlines and the axis read it (law 142)",
   "fade-above": "the navigation tree's upper edge, transparent while rows stand above it",
-  "fade-below": "its lower edge, transparent while rows stand below it"
+  "fade-below": "its lower edge, transparent while rows stand below it",
+  "plot-at": "the day under the pointer, as a share of the picture's width (live-today.js)"
  },
  "overrides": {
   "muted": {

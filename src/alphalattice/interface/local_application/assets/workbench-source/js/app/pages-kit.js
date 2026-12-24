@@ -60,7 +60,7 @@ const Kit = (() => {
     const input = (type) => (state) => html`<input type="${type}" class="${type === 'search' ? 'search-input' : 'ui-field'}" value="${type === 'search' ? '' : 'AAPL'}" placeholder="${t('Find an issuer…')}" aria-label="${t('Name')}"${state === 'off' ? ' disabled' : ''}>`;
     const well = (state) => html`<div class="search-field">${icon('search')}${input('search')(state)}</div>`;
     const toggle = (cls) => (state) => html`<input type="checkbox" class="${cls}" aria-label="${t('Current')}"${state === 'off' ? ' disabled' : ''}${state === 'on' ? ' checked' : ''}>`;
-    const place = (state) => html`<a class="side-row" href="${rowUrl('tasks')}"${state === 'on' ? raw(' aria-current="page"') : ''}><span>${t(dockWord('tasks'))}</span></a>`;
+    const place = (state) => html`<a class="side-row" href="${railUrl('tasks')}"${state === 'on' ? raw(' aria-current="page"') : ''}><span>${t(dockWord('tasks'))}</span></a>`;
     const option = (state) => menuRow({ic: 'link', word: t('Copy link'), action: NOOP, checked: state === 'on' ? true : null, disabled: state === 'off'});
     const controls = [['button · primary', button('button primary')], ['button', button('button')], ['button · critical', button('button critical')], ['text button', button('text-btn')], ['icon button', glyph, true], ['segment', segment, true], ['field', input('text')], ['search', well], ['switch', toggle('switch'), true], ['checkbox', toggle(''), true], ['menu row', option, true], ['navigation row', place, true, true]];
     const rows = controls.map(([name, draw, chosen, always]) => tr([html`<strong>${name}</strong>`, ...CONTROL_STATES.map(([state]) => (state === 'on' && !chosen) || (state === 'off' && always) ? '' : html`<span class="kit-state" data-kit-host="${state}">${draw(state)}</span>`)]));
@@ -101,7 +101,7 @@ const Kit = (() => {
     ]);
   }
   function formSection() {
-    const rows = html`${formRow({title: t('Appearance'), line: t('Light or dark; following the host takes its choice.'), control: picker('kitTheme', [['light', t('Light')], ['dark', t('Dark')]], {selected: 'light', label: t('Appearance'), action: NOOP})})}${formRow({title: t('Workspace'), detail: 'qa-evidence-integrated', mono: true})}${formRow({title: t('Keyboard shortcuts'), line: t('Every key the page answers'), action: NOOP})}${switchRow('kitSwitch', true, t('Wide scrollbars'))}`;
+    const rows = html`${formRow({title: t('Appearance'), line: t('workbench.page.settings_theme_system'), control: picker('kitTheme', [['light', t('Light')], ['dark', t('Dark')]], {selected: 'light', label: t('Appearance'), action: NOOP})})}${formRow({title: t('Workspace'), detail: 'qa-evidence-integrated', mono: true})}${formRow({title: t('Keyboard shortcuts'), line: t('Every key the page answers'), action: NOOP})}${switchRow('kitSwitch', true, t('Wide scrollbars'))}`;
     return section('forms', t('Forms'), [specimen('form group', formGroup(t('General'), rows), {wide: true, measure: 'rows', stackCaption: true})]);
   }
   function tableSection() {

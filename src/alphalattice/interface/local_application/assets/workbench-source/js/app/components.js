@@ -85,10 +85,6 @@ function stateLine(x, o = {}) {
   const wait = html`${o.since ? html`<span class="state-time">· ${t('since')} ${when(o.since)}</span>` : ''}${o.until ? html`<span class="state-time">· ${t('retries at')} ${when(o.until)}</span>` : ''}`;
   return html`<span class="state ${a.tone}" data-status="${a.key}"${o.live ? ' data-live="true"' : ''}${STATUS_ATTR}>${o.dot === false ? '' : html`<i aria-hidden="true"></i>`}<span class="state-word">${word}</span>${time || at ? html`<span class="state-time">· ${time || at}</span>` : ''}${wait}${next ? html`<span class="state-next">· ${next}</span>` : ''}</span>`;
 }
-/* A book's positions as every page names them, from their one reader (Data.positionsState): their
- * date, then their review -- published (with its day), in review, or not reviewed. */
-const positionsName = (p) => p?.date ? t(p.basis === 'CONDITIONAL_ESTIMATE' ? 'positions.proposed' : 'Positions for {date}', {date: p.date}) : t('Positions not stated'); // a pending proposal is named as one, never as saved holdings
-const positionsReview = (p) => p?.review ? stateLine('positions_' + p.review, {word: p.review === 'reviewed' && p.at ? t('Reviewed {date}', {date: p.at}) : undefined, next: ''}) : '';
 /* The shape before the content: rows, a head or a body in the face's grey, shown
  * after the 400 ms hold, never a spinner and never a word; a slow shimmer where motion is allowed. */
 function skeleton(shape = 'rows', n = 3) {
@@ -104,7 +100,7 @@ function panel(title, sub, content, action = '', attrs = '') {
 /* A banner: attention that blocks the page's primary, in two tones; a refusal is
  * `refusal`, a note is `noteLine`, an unanswered owner is `notRead`. */
 function banner(title, text, tone = 'warning', action = '', ic = 'info', decision = tone !== 'neutral') { // law 148: a notice with a tone is a decision; a neutral one is a line unless it blocks (`decision`)
-  return html`<div class="banner ${tone}"${decision ? ' data-box="decision"' : ''} role="status">${icon(ic)}<div class="grow"><strong>${title}</strong><p>${text}</p></div>${action}</div>`;
+  return html`<div class="banner ${tone}"${decision ? ' data-box="decision"' : ''} role="status">${icon(ic)}<div class="grow"><strong>${title}</strong>${text ? html`<p>${text}</p>` : ''}</div>${action}</div>`;
 }
 /* One owner for "the owner did not answer": the error as the exact token, the words that say what stays unaffected, an optional way to read again. */
 // Legacy Error.message retains a machine prefix; translate only its owner's sentence.
@@ -1158,7 +1154,7 @@ function objectHead(name, meta, actions = '', state = '', tools = [], details = 
   if (details.views === undefined && typeof Window !== 'undefined' && Window.pageTabs) details = {...details, views: Window.pageTabs()};
   const m = /^<p class="lede">([\s\S]*?)<\/p>/.exec(String(meta));
   const lede = m ? raw(m[1]) : typeof meta === 'string' ? meta : '';
-  const top = html`<template class="page-menu">${railTools(tools)}</template><template class="page-actions">${actions}</template>${lede ? html`<template class="page-info">${lede}</template>` : ''}${state && !details.object ? html`<template class="page-state">${state}</template>` : ''}`;
+  const top = html`<template class="page-menu">${'day' in details ? '' : railTools(tools)}</template><template class="page-actions">${actions}</template>${lede ? html`<template class="page-info">${lede}</template>` : ''}${state && !details.object ? html`<template class="page-state">${state}</template>` : ''}${details.day ? html`<template class="page-day">${LiveToday.headDay(details.day)}</template>` : ''}`;
   const chosen = details.object ? details.top : html`${details.top || ''}${details.subject || ''}`;
   const controls = !isBlank(chosen) ? html`<div class="page-controls" role="group" aria-label="${t('What this page shows')}">${chosen}</div>` : '';
   // laws 122-123: the chosen object this page reads (`details.scope`: {name, href, self}) opens

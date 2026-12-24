@@ -209,6 +209,7 @@ PUBLIC_SEAMS = frozenset(
         "today",
         "day_report",
         "token_urlsafe",
+        "read_workbench_strategies",
         "workbench_history",
         "workbench_review",
         "open_html",
@@ -347,6 +348,7 @@ def registered_route_probes(live: Any) -> tuple[RouteProbe, ...]:
                 "PORTFOLIO_READBACK",
             ),
             ("GET", "/api/workbench/today"): ({}, "today", None),
+            ("GET", "/api/workbench/strategies"): ({}, "read_workbench_strategies", None),
             ("GET", "/api/workbench/history"): ({}, "workbench_history", None),
             ("GET", "/api/workbench/review"): ({}, "workbench_review", None),
             ("GET", "/api/session"): ({}, "session_projection", None),
@@ -431,6 +433,10 @@ def public_seam(live: Any, seam: str) -> tuple[Any, str, Any | None]:
         return native_setup, seam, None
     if seam == "record":  # a CLI call's end, recorded in the Host's history
         return call_span, seam, None
+    if seam == "read_workbench_strategies":
+        from alphalattice.control.product_host.composition import strategy_board
+
+        return strategy_board, seam, None
     if seam == "workbench_history":
         from alphalattice.control.product_host.composition import workbench_history
 

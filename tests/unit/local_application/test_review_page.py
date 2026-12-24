@@ -7,6 +7,7 @@ from alphalattice.interface.local_application.review_page import (
     ReviewReading,
     Stance,
     review_page,
+    review_says,
     verdict_words,
 )
 
@@ -122,17 +123,17 @@ def test_every_holding_is_in_one_group_and_one_total():
         "ADI": ("watch", "read"),
         "HUM": ("read", "read"),
         "KO": ("quiet", "quiet"),
-        "DE": ("missed", "missed"),  # its risk stands from before; its new filing was not read
+        "DE": ("watch", "missed"),  # its risk stands from before; its new filing was not read
         "GOOG": ("watch", "read"),
         "GOOGL": ("watch", "read"),
         "NEW": ("missed", "missed"),
     }
     parts = [(part["kind"], part["count"], part["share"]) for part in page["groups"]]
     assert parts == [
-        ("watch", 3, "45.00%"),
+        ("watch", 4, "57.00%"),
         ("read", 1, "20.00%"),
         ("quiet", 1, "15.00%"),
-        ("missed", 2, "20.00%"),
+        ("missed", 1, "8.00%"),
     ]
     totals = [(part["reached"], part["count"], part["share"]) for part in page["totals"]]
     assert totals == [("read", 4, "65.00%"), ("quiet", 1, "15.00%"), ("missed", 2, "20.00%")]
@@ -249,3 +250,32 @@ def test_a_company_read_in_part_says_what_is_missing():
     assert page["partly"] == {"count": 3, "share": "45.00%"}
     assert [filing["missing"] for filing in page["filings"]["ADI"]] == [3]
     assert [filing["missing"] for filing in page["filings"]["GOOG"]] == [None, None]
+
+
+@pytest.mark.proves("local_application.a_review_says_its_result_in_one_line")
+@pytest.mark.parametrize(
+    ("route", "decided", "stale", "said"),
+    [
+        (
+            "ACCEPT_WITH_LIMITS",
+            True,
+            False,
+            ("Passed \u00b7 4 to watch", "\u901a\u8fc7 \u00b7 \u7559\u610f 4 \u5bb6"),
+        ),
+        ("ACCEPT_WITH_LIMITS", False, False, ("Not finished \u00b7 4 to watch", None)),
+        ("ACCEPT_WITH_LIMITS", True, True, ("Review again \u00b7 4 to watch", None)),
+    ],
+    ids=["passed", "the committee is still out", "its evidence ran out"],
+)
+def test_the_first_line_says_the_result_and_counts_the_rows(route, decided, stale, said):
+    shown = _shown(_review(route=route))
+    english, chinese = said
+    assert review_says(shown, "en", decided=decided, stale=stale) == english
+    assert chinese in (None, review_says(shown, "zh", decided=decided, stale=stale))
+    assert sum(row["kind"] == "watch" for row in shown["holdings"]) == 4
+
+
+@pytest.mark.proves("local_application.a_review_says_its_result_in_one_line")
+def test_a_review_with_nothing_to_watch_says_its_result_alone():
+    shown = _shown(_review(issues=[], route="NO_MATERIAL_OBJECTION"))
+    assert review_says(shown, "en", decided=True, stale=False) == "Passed"

@@ -26,6 +26,7 @@ from alphalattice.interface.local_application.review_page import (
     Filing,
     ReviewReading,
     review_page,
+    review_says,
     verdict_words,
 )
 from alphalattice.interface.local_application.web import LocalWebError
@@ -43,8 +44,8 @@ if TYPE_CHECKING:
     from alphalattice.control.product_host.composition.evidence_review_application import (
         EvidenceReviewApplication,
     )
-    from alphalattice.control.product_host.composition.portfolio_research_operations import (
-        PortfolioResearchOperations,
+    from alphalattice.control.product_host.composition.portfolio_operations_core import (
+        _PortfolioOperationsCore,
     )
     from alphalattice.control.product_host.composition.published_day import (
         PublishedDay,
@@ -65,7 +66,7 @@ _NOT_ADMITTED: Final = frozenset(
 
 
 def read_workbench_review(
-    operations: PortfolioResearchOperations, query: Mapping[str, list[str]]
+    operations: _PortfolioOperationsCore, query: Mapping[str, list[str]]
 ) -> dict[str, object]:
     """The review pages' one read: the review named, its book's newest, or the latest day's."""
     fields = [field.name for field in dataclasses.fields(BookSelector)]
@@ -79,7 +80,7 @@ def read_workbench_review(
 
 
 def workbench_review(
-    operations: PortfolioResearchOperations,
+    operations: _PortfolioOperationsCore,
     selector: BookSelector | None,
     publication_hash: str | None,
     language: Language,
@@ -143,6 +144,8 @@ def workbench_review(
         if language == "zh":
             shown = _named_in_chinese(shown, application)
         opens = cast(datetime | None, held["opens"])
+        passed = opens is not None and opens <= now
+        expired = view.recommendation.evidence_expires_at < now
         return {
             "status": "REVIEW",
             "selector": chosen.request_fields(),
@@ -154,10 +157,16 @@ def workbench_review(
                 "native_session_id": floor.opened["session"][1],
                 "open": decided is None,
             },
-            "entry_passed": opens is not None and opens <= now,
-            "expired": view.recommendation.evidence_expires_at < now,
+            "entry_passed": passed,
+            "expired": expired,
             **shown,
             "verdict": verdict_words(shown["verdict"], language),
+            "says": review_says(
+                shown,
+                language,
+                decided=floor is None or decided is not None,
+                stale=expired and not passed,
+            ),
         }
 
 
@@ -181,7 +190,7 @@ def _named_in_chinese(
     }
 
 
-def _floor(operations: PortfolioResearchOperations, view: PortfolioReviewView) -> Floor | None:
+def _floor(operations: _PortfolioOperationsCore, view: PortfolioReviewView) -> Floor | None:
     """The committee that sat on this review's exact positions, if one did."""
     subject = view.dossier.update_subject
     if subject is None:
@@ -190,7 +199,7 @@ def _floor(operations: PortfolioResearchOperations, view: PortfolioReviewView) -
     return committee.published_floor(operations.goals.store, task, named)
 
 
-def _newest(operations: PortfolioResearchOperations, selector: BookSelector | None) -> str | None:
+def _newest(operations: _PortfolioOperationsCore, selector: BookSelector | None) -> str | None:
     """The newest review of a book, or with none named the review of the latest holding day, as
     History lists them, the newest first. A record that could have been the one asked for and
     cannot be read refuses by its own code."""

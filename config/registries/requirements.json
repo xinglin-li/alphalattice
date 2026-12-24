@@ -3747,12 +3747,24 @@
       "layer": "unit",
       "seconds": 1
     },
+    "local_application.a_day_opens_on_its_result_against_the_index": {
+      "description": "Today opens on two figures, our result and the S&P 500's over the same days, or on the day the first result comes.",
+      "owner": "alphalattice.interface.local_application",
+      "layer": "unit",
+      "seconds": 1
+    },
     "local_application.a_days_report_opens_in_the_workbench": {
       "description": "A day's report opens in the Workbench as the page its export gives: its link signs in one browser alone, and a completed goal opens the report only on the page that follows that goal.",
       "owner": "alphalattice.interface.local_application",
       "layer": "integration",
       "lower_layer": "The link and the session cookie are given by the served Host's own web application.",
       "seconds": 4
+    },
+    "local_application.a_days_three_lists_name_companies_and_weights": {
+      "description": "Each of Today's three lists, what was bought and sold, the companies to watch and the holdings, names a company with its weight and carries its own count.",
+      "owner": "alphalattice.interface.local_application",
+      "layer": "unit",
+      "seconds": 1
     },
     "local_application.a_disconnected_waiter_reports_the_task_continues": {
       "description": "An interrupted saved wait preserves the original admission document, the full Task identifier, and a recovery read in its JSON output.",
@@ -3912,6 +3924,12 @@
       "layer": "unit",
       "seconds": 1
     },
+    "local_application.a_review_says_its_result_in_one_line": {
+      "description": "Review's first line says what the review came to in one word, and counts exactly the companies its rows list to watch.",
+      "owner": "alphalattice.interface.local_application",
+      "layer": "unit",
+      "seconds": 1
+    },
     "local_application.a_session_reads_its_own_subagent_tool": {
       "description": "A guess in place of the tool Codex gave the session would take our roles from a session that has them, or offer one it refuses.",
       "owner": "alphalattice.interface.local_application",
@@ -3930,6 +3948,13 @@
       "owner": "alphalattice.interface.local_application",
       "layer": "unit",
       "seconds": 1
+    },
+    "local_application.a_strategys_card_says_its_figures_by_their_own_names": {
+      "description": "A strategy's card names its recorded figures by their standard terms in both languages, leaves out one its record does not hold, and offers only the spans its backtest covers.",
+      "owner": "alphalattice.interface.local_application",
+      "layer": "integration",
+      "seconds": 1,
+      "lower_layer": "A strategy's name is read from the shipped table of labels, a file outside a unit's own folder."
     },
     "local_application.a_summary_leads_with_the_road_decision": {
       "description": "A road or first-use summary prints its status, next action and offered command before the summary preamble and within the first 2 KiB when present.",
@@ -4531,6 +4556,13 @@
       "owner": "alphalattice.interface.local_application",
       "layer": "contract",
       "seconds": 1
+    },
+    "local_application.workspace_reads_require_session": {
+      "description": "An answer that holds anything of a workspace needs the browser's session cookie or the client's credential; every other answer, the page's own shell and each asset included, says nothing of the workspace.",
+      "owner": "alphalattice.interface.local_application",
+      "layer": "integration",
+      "seconds": 5,
+      "lower_layer": "The proof walks the real Host's composed route table and uses the installed refusal catalog."
     },
     "market_data_ops.a_chunk_gives_each_unit_its_own_quality_verdict": {
       "description": "Units read together as one table each get the quality verdict and refusal code they get alone, whatever form their rows take.",
@@ -5790,6 +5822,13 @@
       "seconds": 10,
       "lower_layer": "The refusal is the road owner's walk over the evidence road's steps and its ledger of open roads together, which no unit holds."
     },
+    "product_host.a_day_says_its_result_against_the_index": {
+      "description": "A day's result is the book's own settled days at its own cost beside the index over the same days; before the first settles, the day it comes is told.",
+      "owner": "alphalattice.control.product_host",
+      "layer": "integration",
+      "lower_layer": "The index's return is read from a workspace's own market store, which the unit layer may not open.",
+      "seconds": 10
+    },
     "product_host.a_detached_launch_hears_its_host_on_its_ready_pipe": {
       "description": "A detached launch's readiness wait ends on its Host's ready byte or the Host's end, and at its bound only when the Host does neither.",
       "owner": "alphalattice.control.product_host",
@@ -6174,6 +6213,13 @@
       "layer": "contract",
       "seconds": 1
     },
+    "product_host.a_strategy_stands_beside_the_index": {
+      "description": "Each strategy the workspace holds stands once, what runs first, with its recorded figures and its backtest beside the S&P 500 over the same days.",
+      "owner": "alphalattice.control.product_host",
+      "layer": "integration",
+      "seconds": 2,
+      "lower_layer": "It joins the saved books' ledgers, the studies' records and the index's prices, which only the Host holds together."
+    },
     "product_host.a_trial_goes_from_an_empty_folder_to_its_report": {
       "description": "A five-minute trial goes from an empty folder to its closed goal by sending only what the Host offered at each step, over the shipped stocks in their real sectors.",
       "lower_layer": "Each step has its own test; only the whole road shows that one step's result is what the next one reads.",
@@ -6357,21 +6403,28 @@
       "lower_layer": "The maintenance owner imports Host facilities that the unit layer cannot load."
     },
     "product_host.history_names_a_record_it_cannot_read": {
-      "description": "If one lost goal or a review that fails its own proof hid the page, a person would lose every other request; History lists it and says so.",
+      "description": "If one lost goal or a day's publication that fails its own proof hid the page, a person would lose every other request; Record lists it and says so.",
       "owner": "alphalattice.control.product_host",
       "layer": "integration",
       "lower_layer": "The requests are read by the Host's own operations, and the unit layer may not import product_host.composition.",
       "seconds": 1
     },
     "product_host.history_opens_only_the_page_it_shows": {
-      "description": "If History opened the records of requests it does not show, its first paint would slow with every day the workspace is used.",
+      "description": "If Record opened the records of requests it does not show, its first paint would slow with every day the workspace is used.",
+      "owner": "alphalattice.control.product_host",
+      "layer": "integration",
+      "lower_layer": "The requests are read by the Host's own operations, and the unit layer may not import product_host.composition.",
+      "seconds": 1
+    },
+    "product_host.history_says_what_a_days_holdings_came_to": {
+      "description": "If Record took a day's result from another proposal's settlement, or at another cost than its book's, a person would read money that day never made.",
       "owner": "alphalattice.control.product_host",
       "layer": "integration",
       "lower_layer": "The requests are read by the Host's own operations, and the unit layer may not import product_host.composition.",
       "seconds": 1
     },
     "product_host.history_says_what_each_request_gave": {
-      "description": "If History's day, positions or verdict differed from the review's own word, a person would read one day two ways.",
+      "description": "If Record's day, or how many it bought and sold, differed from the day's own publication, a person would read one day two ways.",
       "owner": "alphalattice.control.product_host",
       "layer": "integration",
       "lower_layer": "The requests are read by the Host's own operations, and the unit layer may not import product_host.composition.",

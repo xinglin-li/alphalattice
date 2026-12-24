@@ -23,8 +23,9 @@ of those failing refuses before a single owner is called.
 **The session is the person's.** The cookie is issued only at the launch URL, which
 carries a key the Host holds in memory and prints and opens for the person; the
 token is read back only by a request that already holds the cookie. A local
-program that knows the port reads the projections, as any reader may, but cannot
-take an operation only a person may take (HB).
+program that knows the port learns that a Host is here and nothing of its
+workspace: every other answer needs the cookie or the client's token, and the
+client's token never takes an operation only a person may take (HB).
 
 **Nothing leaves the machine.** Assets are inlined from local files, the CSP
 forbids every remote origin including `connect-src`, and there is no font,
@@ -147,6 +148,8 @@ SESSION_COOKIE = "alphalattice_local_session"
 SESSION_HEADER = "X-Alphalattice-Session"
 LAUNCH_PATH = "/launch"
 """The one route that issues the session cookie, with the Host's launch key."""
+LIVENESS_PATH: Final = "/api/liveness"
+"""A loopback probe answers only for this Host instance."""
 REOPEN_FROM_LAUNCH_URL = "REOPEN_FROM_LAUNCH_URL"
 """The way on from a refused session: open the launch URL the Host printed."""
 OPEN_THE_WORKBENCH: Final = catalog_words()["host.open_the_workbench"]["en"]
@@ -229,7 +232,7 @@ class Route:
     mutates: bool = False
     external_client: bool = False
     session: bool = False
-    """A read that answers only the browser holding the session cookie."""
+    """A browser-only read, such as the one that hands the Workbench its session token."""
     otlp: tuple[str, str] | None = None
     """Native signal and catalog workspace id, supplied together by the serving Host."""
     traced: bool = True
@@ -441,8 +444,8 @@ class LocalWebApplication:
             path: The exact route path.
             mutates: Whether the handler may write product state.
             external_client: Whether the external client may call it.
-            session: Whether a read answers only the browser holding the session
-                cookie (the session read, which hands that browser its token).
+            session: Whether a read is browser-only and accepts the session cookie
+                alone as its credential (the session read hands that browser its token).
             otlp: Native signal and the Host's catalog workspace id, separate from its header key.
             traced: Whether a client's call opens a step span (a call's own end does not).
             workspace_admission: Whether the transport handles workspace admission for the route.
@@ -524,7 +527,9 @@ class LocalWebApplication:
             ):
                 return "local_web.external_workspace_or_instance_mismatch"
             token = headers.get(CLIENT_HEADER, "")
-            if not token or not secrets.compare_digest(token, self.external_token):
+            if not token or not secrets.compare_digest(
+                token.encode(), self.external_token.encode()
+            ):
                 return "local_web.external_token_invalid"
             if mutates and headers.get("Content-Type", "").split(";")[0].strip().lower() not in (
                 {"application/json", "application/x-protobuf"} if otlp else {"application/json"}
@@ -569,6 +574,19 @@ class LocalWebApplication:
             return "local_web.session_token_invalid"
         return None
 
+    def _signed_in(self, headers: Mapping[str, str]) -> bool:
+        """Whether the request holds the cookie the launch URL set."""
+        held = headers.get("Cookie")
+        cookie = _cookie(held, self.cookie_name) or _cookie(held, SESSION_COOKIE) or ""
+        return secrets.compare_digest(cookie.encode(), self.session_token.encode())
+
+    def knows(self, headers: Mapping[str, str]) -> bool:
+        """Whether an answer may speak of the workspace: to its own browser, or its client."""
+        token = headers.get(CLIENT_HEADER, "")
+        return self._signed_in(headers) or secrets.compare_digest(
+            token.encode(), self.external_token.encode()
+        )
+
     # -------------------------------------------------------------- serving
 
     def preflight(
@@ -586,15 +604,28 @@ class LocalWebApplication:
         if method == "GET" and path == LAUNCH_PATH:
             return self._launch(parsed.query, headers)
         asset = self.assets.get(path) if method == "GET" else None
+        liveness = method == "GET" and path == LIVENESS_PATH
         route = self.routes.get((method, path))
-        if asset is None and route is None and self.withheld is None:
+        signed_in = self._signed_in(headers)
+        if asset is not None and route is not None:
+            # The shell: its route says which workspace this is, to the signed-in browser alone.
+            asset, route = (None, route) if signed_in else (asset, None)
+        if asset is None and not liveness and route is None and self.withheld is None:
             return self._refuse(HTTPStatus.NOT_FOUND, "local_web.route_unknown")
+        mutates = bool(route and route.mutates)
+        # Anonymous GETs are the static Workbench shell and assets, plus the instance probe.
+        # Even the temporary upgrade Host's withheld reply may describe workspace progress.
+        read_needs_session = asset is None and not liveness and not mutates
+        external = bool(route and route.external_client)
+        client_read = (
+            read_needs_session and not (route and route.session) and CLIENT_HEADER in headers
+        )
         refusal = self._authorised(
             method=method,
             headers=headers,
-            mutates=bool(route and route.mutates),
-            external_client=bool(route and route.external_client),
-            session=bool(route and route.session),
+            mutates=mutates,
+            external_client=external or client_read,
+            session=read_needs_session,
             otlp=bool(route and route.otlp),
         )
         if refusal is not None:
@@ -602,11 +633,15 @@ class LocalWebApplication:
             return self._refuse(
                 HTTPStatus.FORBIDDEN,
                 refusal,
-                next_action=REOPEN_FROM_LAUNCH_URL if route and route.session else None,
+                next_action=REOPEN_FROM_LAUNCH_URL if read_needs_session and not external else None,
             )
-        held = headers.get("Cookie")
-        cookie = _cookie(held, self.cookie_name) or _cookie(held, SESSION_COOKIE) or ""
-        if secrets.compare_digest(cookie.encode(), self.session_token.encode()):
+        if liveness:
+            return LocalWebResponse(
+                HTTPStatus.OK,
+                json.dumps({"status": "HOST_HERE", "instance": self.external_instance}).encode(),
+                "application/json; charset=utf-8",
+            )
+        if signed_in:
             self.page_seen = time.monotonic()
         if asset is None and route is None and self.withheld is not None:
             withheld = self.withheld()
@@ -628,7 +663,6 @@ class LocalWebApplication:
             )
         try:
             # An external client may name its agent session and a goal (OP13).
-            external = route is not None and route.external_client
             provenance = request_provenance(headers) if external else None
             call = request_call(headers) if external else None
         except ValueError as error:
@@ -1203,8 +1237,11 @@ class _Handler(BaseHTTPRequestHandler):
         separate request-log sink.
         """
 
-    def _respond(self, response: LocalWebResponse, *, set_session: bool) -> None:
+    def _respond(
+        self, response: LocalWebResponse, *, set_session: bool, asset: bool = False
+    ) -> None:
         self.close_connection |= cast(_Server, self.server).stopping.is_set()
+        headers = cast(Mapping[str, str], self.headers)
         if _accepts_problem(self.headers.get_all("Accept", [])):
             response = _problem_response(response)
         try:
@@ -1216,7 +1253,9 @@ class _Handler(BaseHTTPRequestHandler):
                 response.content_security_policy or CONTENT_SECURITY_POLICY,
             )
             self.send_header("X-Content-Type-Options", "nosniff")
-            if (purpose := self.application.workspace_purpose) is not None:
+            # A cache may keep an asset for the next reader, so it never names the workspace.
+            purpose = None if asset else self.application.workspace_purpose
+            if purpose is not None and self.application.knows(headers):
                 self.send_header(WORKSPACE_PURPOSE_HEADER, purpose)
             self.send_header("X-Frame-Options", "SAMEORIGIN" if response.framed else "DENY")
             self.send_header("Referrer-Policy", "no-referrer")
@@ -1304,7 +1343,11 @@ class _Handler(BaseHTTPRequestHandler):
         application = self.application
         with application.request_scope():
             body = self.rfile.read(outcome.content_length) if outcome.content_length else b""
-            self._respond(application.dispatch(outcome, body), set_session=outcome.issues_session)
+            self._respond(
+                application.dispatch(outcome, body),
+                set_session=outcome.issues_session,
+                asset=outcome.asset is not None,
+            )
 
     def do_GET(self) -> None:
         self._serve("GET")
@@ -1582,7 +1625,14 @@ class LocalWebService:
         """Answer on this socket with `application` from the next request on, keeping its session:
         the browser and launch key the first one admitted stay admitted, on the same port."""
         current = self.application
-        for name in ("session_token", "launch_key", "allowed_hosts", "cookie_name", "offer_keys"):
+        for name in (
+            "session_token",
+            "launch_key",
+            "allowed_hosts",
+            "cookie_name",
+            "offer_keys",
+            "used_keys",
+        ):
             setattr(application, name, getattr(current, name))
         self.application = application
         if self._server is not None:

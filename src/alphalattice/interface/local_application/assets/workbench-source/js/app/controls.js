@@ -274,7 +274,6 @@ const Controls = (() => {
     {group: 'General', keys: '?', single: '?', words: 'Keyboard shortcuts', run: () => Inspect.openShortcuts()},
     {group: 'General', keys: '/', single: '/', words: 'Search this page', run: () => focusSearch()},
     {group: 'General', keys: 'Esc', words: 'Back one layer'},
-    {group: 'General', keys: 'Ctrl \\', words: 'workbench.nav.every_page'},
     {group: 'General', keys: 'Ctrl ]', words: 'Show or hide the inspector'},
     {group: 'General', keys: 'Ctrl =', words: 'Larger text'},
     {group: 'General', keys: 'Ctrl −', words: 'Smaller text'},
@@ -322,7 +321,7 @@ const Controls = (() => {
     {group: 'Menus', keys: 'Enter', words: 'Choose'},
     {group: 'Menus', keys: 'Esc', words: 'Close the menu'},
   ];
-  for (const row of KEYMAP) if (row.page) row.run = () => { if (typeof LiveActivity !== 'undefined') LiveActivity.pauseFollowing?.(); navigate(row.page); };
+  for (const row of KEYMAP) if (row.page) row.run = () => { if (typeof LiveActivity !== 'undefined') { if (row.page === 'overview') LiveActivity.comeBack(); else LiveActivity.pauseFollowing?.(); } navigate(row.page); };
   const keymap = () => KEYMAP;
   const chordFor = (page) => KEYMAP.find((r) => r.page === page)?.keys || '';
   const SEARCH = '#inspector input[type="search"], #main input.search-input, #main input[type="search"], #main .es-search input, #main .search-wrap input';
@@ -337,7 +336,7 @@ const Controls = (() => {
   let chord = '', chordTimer = 0;
   const clearChord = () => { chord = ''; clearTimeout(chordTimer); delete document.body.dataset.chord; };
   function keys(e) {
-    if (typeof LiveToday !== 'undefined' && (LiveToday.keys(e) || LiveVerdict.keys(e))) { e.preventDefault(); return; }
+    if (typeof LiveToday !== 'undefined' && (Cards.keys(e) || LiveVerdict.keys(e))) { e.preventDefault(); return; }
     if (e.altKey || e.ctrlKey || e.metaKey) return false;
     if (inField()) {
       // Esc leaves the page's search field (the walk and the chords never read inside a field)

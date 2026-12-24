@@ -3,9 +3,11 @@
   const initial = hashParams();
 
   // Viewer preferences are independent of the route.
-  if (readPreference('opaqueControls')) document.body.classList.add('opaque-controls'); // law 150: the glass off (the parameters' `opaque` mode)
-  if (readPreference('wideScrollbars')) document.body.classList.add('wide-scrollbars');
-  if (readPreference('reduceFocusEffects')) document.body.classList.add('reduced-focus');
+  // law 150: the glass is off (the parameters' `opaque` mode) while the system asks for less transparency
+  if (typeof matchMedia === 'function') {
+    const plain = matchMedia('(prefers-reduced-transparency: reduce)'), follow = () => document.body.classList.toggle('opaque-controls', plain.matches);
+    follow(); plain.addEventListener('change', follow);
+  }
   const theme = initial.get('theme') || readPreference('theme') || app.theme;
   app.theme = THEMES.includes(THEME_ALIASES[theme] || theme) ? (THEME_ALIASES[theme] || theme) : 'follow';
   if (typeof matchMedia === 'function') matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => { if (app.theme === 'follow') { applyTheme(); Window.renderTop(); } }); // following the host, live
@@ -19,8 +21,7 @@
 
   if (!initial.has('page')) { // no address: the entry last left
     const left = readPreference('entry');
-    app.page = Data.entryPage(initial) || {holdings: 'portfolio', changes: 'portfolio'}[left] || 'overview';
-    if (app.page === 'portfolio' && left === 'changes') replaceHash({list: 'changes'});
+    app.page = Data.entryPage(initial) || {strategies: 'strategies', record: 'requests'}[left] || 'overview';
     if (app.page === 'overview' && left === 'review') replaceHash({open: 'review'}); // no page named: what the workspace waits for still decides
   }
   readRoute();

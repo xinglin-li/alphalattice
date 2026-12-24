@@ -160,9 +160,9 @@ async function aBookKeepsItsOwnDays(lang) {
 }
 async function performanceSaysHowItDid(lang) {
  const {c,D,state,word,q,go,page,press,text}=await groupPages(lang);await connect(c);await go('#page=portfolio');
- // The group's rows keep the book in view and its day.
- vm.runInContext('globalThis.route=routeUrl;globalThis.row=rowUrl;',c);
- await press('session-prev');const carried=new URLSearchParams(c.row('performance').slice(1));
+ // A page of the same group keeps the book in view and its day.
+ vm.runInContext('globalThis.route=routeUrl;',c);
+ await press('session-prev');const carried=new URLSearchParams(c.route('performance').slice(1));
  assert.deepEqual([carried.get('book'),carried.get('date'),carried.get('performance'),carried.get('forward_update')],[BOOK,'2026-12-18','forward','update-18']);
  let markup=await go('#page=performance&book='+BOOK+'&performance=forward');await D.openPortfolio(BOOK,null,'performance',null,null,'forward');markup=await page();
  assert.equal(D.raw().notice,NOTICE);assert.equal(D.notice(),word(NOTICE));assert.equal(D.notice()===NOTICE,lang==='en','the report\'s fixed sentence reads in the page\'s language, its record as written');

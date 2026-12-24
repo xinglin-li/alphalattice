@@ -178,8 +178,7 @@ def test_words_are_drawn_in_three_weights_and_five_sizes():
         for mode, value in tokens[name].items()
         if mode != "about" and value not in scales[kind] and not value.startswith("var(")
     }
-    assert {name for _, name in off} == {"today-was-scale", "today-percent"}
-    assert all(".today-figures > " in selector for selector, _ in off), "Today's own figure alone"
+    assert off == set()
     for face, first in {"font-ui": '"Inter"', "font-mono": '"Geist Mono"'}.items():
         shipped = f'{first},"Noto Sans SC",'
         assert tokens[face]["base"].startswith(shipped), "a machine's face stands after the shipped"

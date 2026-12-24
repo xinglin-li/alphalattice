@@ -187,14 +187,12 @@ RULES = [
             "tests/integration/product_host/test_ui_qa_launch_session.py",
             "tests/integration/product_host/test_ui_goal_composer.py",
             "tests/integration/task_control/test_workbench_recovery_stack.py",
-            "tests/integration/portfolio_strategy_lab/test_workbench_home_recent.py",
             "tests/integration/portfolio_strategy_lab/test_workbench_hover_witness.py",
             "tests/integration/portfolio_strategy_lab/test_workbench_pointer_and_copy.py",
             "tests/integration/testing/test_workbench_review_publication.py",
             "tests/integration/testing/test_workbench_shared_readers.py",
             "tests/portfolio_strategy_lab/workbench_dom.cjs",
             "tests/portfolio_strategy_lab/workbench_handoffs.cjs",
-            "tests/portfolio_strategy_lab/workbench_home_recent.cjs",
             "tests/portfolio_strategy_lab/workbench_hover_witness.cjs",
             "tests/portfolio_strategy_lab/workbench_minor_ui.cjs",
             "tests/portfolio_strategy_lab/workbench_pointer_and_copy.cjs",
@@ -335,9 +333,6 @@ RULES = [
                 "needs the private UI QA kit"
             ),
             "tests/portfolio_strategy_lab/workbench_handoffs.cjs": "needs the private UI QA kit",
-            "tests/portfolio_strategy_lab/workbench_home_recent.cjs": (
-                "reads the private UI QA pinned-browser runtime for native disclosure"
-            ),
             "tests/portfolio_strategy_lab/workbench_hover_witness.cjs": (
                 "requires the private UI QA painted-ink and hover witness checks"
             ),
@@ -368,9 +363,6 @@ RULES = [
             ),
             "tests/portfolio_strategy_lab/workbench_recovery_stack.cjs": (
                 "requires the private UI QA stack census and pinned-browser runtime"
-            ),
-            "tests/integration/portfolio_strategy_lab/test_workbench_home_recent.py": (
-                "runs the private Home disclosure harness and pinned-browser runtime"
             ),
             "tests/integration/portfolio_strategy_lab/test_workbench_hover_witness.py": (
                 "runs the private UI QA painted-ink and hover witness harness"

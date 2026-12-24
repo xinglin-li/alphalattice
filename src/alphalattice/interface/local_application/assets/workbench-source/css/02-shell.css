@@ -89,12 +89,12 @@ html[data-drawn] .lane-frame { background-image: var(--ground-sheet); }
 }
 /* The scrollbar of the page and of the detail beside it stands inside its sheet: a thin thumb, no track and no arrows, clear of the round corners. */
 @supports selector(::-webkit-scrollbar) {
-  body:not(.wide-scrollbars) :is(.lane, [data-layer="detail"] > .reading-pane-body) { scrollbar-width: auto; scrollbar-color: auto; }
-  body:not(.wide-scrollbars) :is(.lane, [data-layer="detail"] > .reading-pane-body)::-webkit-scrollbar { width: var(--sheet-bar); }
-  body:not(.wide-scrollbars) :is(.lane, [data-layer="detail"] > .reading-pane-body)::-webkit-scrollbar-button { display: none; }
-  body:not(.wide-scrollbars) :is(.lane, [data-layer="detail"] > .reading-pane-body)::-webkit-scrollbar-track { margin-block: var(--sheet-bar-ends); background: transparent; }
-  body:not(.wide-scrollbars) :is(.lane, [data-layer="detail"] > .reading-pane-body)::-webkit-scrollbar-thumb { border: solid transparent; border-width: 0 var(--sheet-bar-inset) 0 0; border-radius: calc(var(--sheet-bar) - var(--sheet-bar-inset)); background: var(--sheet-thumb) padding-box; }
-  body:not(.wide-scrollbars) :is(.lane, [data-layer="detail"] > .reading-pane-body)::-webkit-scrollbar-thumb:hover { background-color: var(--sheet-thumb-hover); }
+  body[data-page] :is(.lane, [data-layer="detail"] > .reading-pane-body) { scrollbar-width: auto; scrollbar-color: auto; }
+  body[data-page] :is(.lane, [data-layer="detail"] > .reading-pane-body)::-webkit-scrollbar { width: var(--sheet-bar); }
+  body[data-page] :is(.lane, [data-layer="detail"] > .reading-pane-body)::-webkit-scrollbar-button { display: none; }
+  body[data-page] :is(.lane, [data-layer="detail"] > .reading-pane-body)::-webkit-scrollbar-track { margin-block: var(--sheet-bar-ends); background: transparent; }
+  body[data-page] :is(.lane, [data-layer="detail"] > .reading-pane-body)::-webkit-scrollbar-thumb { border: solid transparent; border-width: 0 var(--sheet-bar-inset) 0 0; border-radius: calc(var(--sheet-bar) - var(--sheet-bar-inset)); background: var(--sheet-thumb) padding-box; }
+  body[data-page] :is(.lane, [data-layer="detail"] > .reading-pane-body)::-webkit-scrollbar-thumb:hover { background-color: var(--sheet-thumb-hover); }
 }
 .top {
   position: relative;
@@ -102,106 +102,56 @@ html[data-drawn] .lane-frame { background-image: var(--ground-sheet); }
   flex: none;
   display: flex;
   align-items: center;
-  gap: var(--space-2);
-  height: var(--shell-top-height);
+  gap: var(--space-3);
+  min-height: var(--shell-top-height);
   padding: 0 var(--layout-pad);
 }
-/* The path takes the row's free room and pushes the tools to the end: no spacer element, whose own gap a
-   narrow row cannot spare (F3) */
-.top-where {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
+/* The page's name and its day, and after them what an older page still puts there: its state, its words and its verbs. */
+.top-title {
+  flex: 0 1 auto;
   min-width: 0;
-  margin-inline-end: auto;
-  font-size: var(--style-callout-size);
-  line-height: var(--style-callout-leading);
-}
-.top-where a {
-  text-decoration: none;
-}
-.top-where .top-sep {
-  color: var(--ink-quiet);
-}
-.top-where > :not(:last-child) {
-  flex: none;
-}
-.top-where > .top-page:not([aria-current]) {
-  flex: 0 10 auto;
-  min-width: 0;
-  max-width: var(--share-crumb);
-}
-.top-where > .top-page[aria-current] {
-  flex: 0 1 auto; /* the marks follow it now, so it is not the last child; it gives way last */
-  min-width: 0;
-}
-/* An object's name in the path (a book, a session, a study, a case) is cut at one width, whole on hover */
-.top-where > :is(.top-group, .top-page).top-object {
-  max-width: var(--crumb-object);
+  margin: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  color: var(--title-ink);
+  font-size: var(--shell-title-size);
+  line-height: var(--shell-title-leading);
+  letter-spacing: var(--shell-title-tracking);
+  font-weight: var(--weight-title);
 }
-#top[data-fold~=verbs] .top-actions,
-#top[data-fold~=tools] :is(.top-recent-wrap, .top-appearance),
-.top-where > [data-folded],
-#top:not([data-fold~=path]) .top-where > .top-fold-wrap,
-.menu-row.menu-verb {
+.top-day {
+  flex: none;
+  color: var(--muted);
+  font-size: var(--style-callout-size);
+  line-height: var(--style-callout-leading);
+}
+.top-day:empty,
+.top-actions:empty {
   display: none;
 }
-.top-where > .top-fold-wrap {
+.top-actions {
+  display: flex;
+  flex: 1 1 auto;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-1) var(--space-2);
+}
+.top-info {
+  display: inline-flex;
+  flex: none;
+  color: var(--muted);
+}
+.top-info .icon {
+  width: var(--icon-sm);
+  height: var(--icon-sm);
+}
+:is(.top-state, .top-menu) {
   position: relative;
   display: inline-flex;
   flex: none;
   align-items: center;
-  gap: var(--space-1);
-}
-.top-fold {
-  padding: 0 var(--space-1);
-  border-radius: var(--radius-control);
-  color: var(--muted);
-}
-.top-fold:hover {
-  color: var(--text);
-  background: var(--ds-control-hover);
-}
-#top[data-fold~=verbs] .menu-row.menu-verb {
-  display: flex;
-}
-#top[data-fold~=state] .top-state :is(.state-word, :not(:has(.state-word)) > :not(i, .icon, [class*=dot])) {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip-path: inset(50%);
-  white-space: nowrap;
-}
-.top-where > .top-group {
-  flex: 0 10 auto;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.top-where .top-info {
-  display: inline-flex;
-  flex: none;
-  color: var(--muted);
-}
-.top-where .top-info .icon {
-  width: var(--icon-sm);
-  height: var(--icon-sm);
-}
-.top-where .top-state {
-  display: inline-flex;
-  flex: none;
-  align-items: center;
-}
-.top-actions {
-  display: inline-flex;
-  flex: none;
-  align-items: center;
-  gap: var(--space-2);
 }
 #top .top-actions :is(.button, .text-btn, a.button) {
   height: var(--control-sm);
@@ -216,57 +166,6 @@ html[data-drawn] .lane-frame { background-image: var(--ground-sheet); }
 #top .top-actions :is(.button, .text-btn, a.button):is(:hover, :focus-visible):not(:disabled):not([aria-disabled=true]) {
   background: var(--ds-control-hover);
   color: var(--text);
-}
-.top-where .top-menu {
-  position: relative; /* its menu drops from the ··· beside the path, not from the row's right end (the user, 2026-09-24: 点击左上角的 ..., 东西出现在右侧) */
-  display: inline-flex;
-  flex: none;
-  align-items: center;
-}
-.top-where .top-menu .menu {
-  right: auto;
-  left: 0;
-  transform-origin: top left;
-}
-.top-where .top-menu .menu.menu-align-end {
-  left: auto;
-  right: 0;
-  transform-origin: top right;
-}
-.top-actions:not(:empty)::after {
-  content: '';
-  align-self: stretch;
-  width: 1px;
-  margin: var(--space-2) var(--space-1) var(--space-2) var(--space-2);
-  background: var(--edge-strong);
-}
-.top-where .top-page {
-  color: var(--text);
-  font-weight: var(--weight-label);
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-/* What stands above the page's name is its quiet path */
-.top-where > :is(.top-group, .top-page):not([aria-current]) {
-  color: var(--ink-quiet);
-  font-weight: var(--weight-path);
-}
-.top-where > a:is(.top-group, .top-page):not([aria-current]):hover {
-  color: var(--text);
-}
-/* The page's name is the row's title, on every page */
-.top-where > .top-page[aria-current] {
-  font-size: var(--shell-title-size);
-  line-height: var(--shell-title-leading);
-  letter-spacing: var(--shell-title-tracking);
-  font-weight: var(--weight-title);
-  color: var(--title-ink);
-}
-/* An empty verbs slot takes no gap of the row (F3, 375: the place kept 8 px less) */
-.top-actions:empty {
-  display: none;
 }
 .top .icon-btn {
   width: var(--shell-tool-size);
@@ -343,8 +242,7 @@ main {
   min-width: 0;
 }
 .side-foot { margin-top: auto; }
-.side-anchor-wrap,
-.side-more {
+.side-anchor-wrap {
   position: relative;
   display: grid;
   min-width: 0;
@@ -366,53 +264,7 @@ main {
 .side-anchor:is(:hover, [aria-expanded=true]) {
   background: var(--ds-control-hover);
 }
-.side-foot .side-anchor {
-  height: var(--side-foot-height);
-  color: var(--muted);
-  font-size: var(--style-callout-size);
-  line-height: var(--style-callout-leading);
-  font-weight: var(--weight-label);
-  letter-spacing: normal;
-}
-.side-foot .icon {
-  width: var(--icon-size);
-  height: var(--icon-size);
-  flex-shrink: 0;
-}
-.side-foot .icon:last-child { margin-inline-start: auto; }
 /* The search is a field's shape that opens Quick Open: a well in the window's ground, its chord at its end. */
-.side-find {
-  display: flex;
-  align-items: center;
-  flex: none;
-  gap: var(--space-2);
-  height: var(--side-find-height);
-  padding: 0 var(--space-2);
-  border-radius: var(--radius-block);
-  background: var(--surface-well);
-  box-shadow: var(--shadow-well);
-  color: var(--muted);
-  font-size: var(--style-callout-size);
-  line-height: var(--style-callout-leading);
-}
-.side-find:hover {
-  color: var(--text);
-  background: var(--ds-control-hover);
-}
-.side-find > .icon {
-  width: var(--icon-size);
-  height: var(--icon-size);
-  flex: none;
-}
-.side-find > span {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.side-find > kbd {
-  margin-inline-start: auto;
-  flex: none;
-}
 .side-mark {
   display: inline-grid;
   place-items: center;
@@ -463,25 +315,10 @@ main {
   box-shadow: var(--shadow-raised);
   font-weight: var(--weight-label);
 }
-.side-row[aria-current=page]:not(:has(> :is(.side-badge, small)))::after {
-  content: '';
-  flex: none;
-  width: var(--side-dot);
-  height: var(--side-dot);
-  margin-inline-start: auto;
-  border-radius: 50%;
-  background: var(--mark-current);
-}
 .side-row > .icon {
   width: var(--icon-lg);
   height: var(--icon-lg);
   flex-shrink: 0;
-}
-.side-row > small {
-  margin-inline-start: auto;
-  color: var(--muted);
-  font-size: var(--style-callout-size);
-  line-height: var(--style-callout-leading);
 }
 /* A count is a counter (CO2; Primer's Counter): a pill in caption type, its number centred and tabular. What merely
    runs is the muted number on a faint wash of the text; what needs you is the warning mark itself, solid, its number
@@ -505,30 +342,7 @@ main {
   color: var(--counter-ink);
   background: var(--warning);
 }
-/* Every other page, by its group, in as many columns as the panel holds */
-.more-menu {
-  width: min(var(--more-width), calc(var(--vw) - 2 * var(--viewport-inset)));
-  max-height: calc(var(--vh) - var(--side-head-height) - 2 * var(--viewport-inset));
-  overflow: hidden auto;
-  overscroll-behavior: contain;
-  scrollbar-width: thin;
-}
-.more-groups { columns: var(--more-column); column-gap: var(--space-2); }
-.more-group { break-inside: avoid; padding-block: var(--space-2); }
-.more-group > .menu-section { display: flex; align-items: center; gap: var(--space-2); margin: 0 var(--space-2) var(--space-1); }
-.more-group > .menu-section > .icon { width: var(--icon-size); height: var(--icon-size); }
-.more-group > .menu-row { height: var(--more-row); min-height: 0; font-weight: var(--weight-body); }
-.more-group > .menu-row[aria-current=page] { background: var(--fill-selected); }
-.more-group .side-key { display: none; flex: none; }
-.more-group .menu-row:is(:hover, :focus-visible) > .side-key { display: inline-flex; }
-/* Beside the page the search and the workspace have their own rows */
-@media (width >= 900px) {
-.menu-row.more-find,
-  .side-head .menu-row[data-action=workspace] {
-    display: none;
-  }
-}
-/* Below the pane step the same entries are the page's tabs: More holds the search, the product's menu the workspace */
+/* Below the pane step the same entries are the page's tabs, the search and Settings each a glyph beside them */
 @media (width < 900px) {
 .window {
     grid-template: var(--side-tabs-height) minmax(0, 1fr) / minmax(0, 1fr);
@@ -543,29 +357,23 @@ main {
 .rest { grid-area: 2 / 1; }
 .side-head { flex: 0 1 auto; }
 .side-entries { flex: 1 0 auto; flex-direction: row; justify-content: flex-end; }
-.side-more { flex: none; }
 .side-row > .icon { width: var(--icon-size); height: var(--icon-size); }
-.side-find,
-  .side-foot,
-  .side-row > small,
-  .side-row[aria-current=page]::after {
-    display: none;
-  }
+.side-foot { margin-top: 0; }
 }
 @media (width < 768px) {
 .side-row { padding-inline: var(--space-2); }
 }
 @media (width < 640px) {
+.side { gap: var(--space-1); }
 .side-row > .icon { display: none; }
 }
-/* A phone's top row is the five entries': the brand keeps its mark and its menu, and gives them its word's room; a count stands
-   on its entry's corner, so none of them moves for it. */
-@media (width < 640px) {
+/* A narrow top row is the entries': the brand keeps its mark and its menu, and gives them its word's room, so the word is
+   whole or absent; a count stands on its entry's corner, so none of them moves for it. */
+@media (width < 768px) {
 .side-anchor-wrap[data-anchor=product] .side-anchor-name { display: none; }
 #side .side-row { position: relative; }
 #side .side-row > .side-badge { position: absolute; top: calc(-1 * var(--space-1)); right: calc(-1 * var(--space-2)); margin: 0; }
 }
-.top-language { flex: none; white-space: nowrap; }
 [data-layer="detail"] {
   min-width: 0;
   display: flex;
@@ -665,14 +473,6 @@ main {
 }
 .focus-mode .lane {
   border-radius: var(--panel-radius);
-}
-/* A phone's top row (F3): the path's levels fold into `…` and the place keeps the room -- the row's and
-   the path's gaps close to 4 px, so a folder's word ("Report & delivery") is not cut beside its marks. */
-@media (width < 640px) {
-.top,
-  .top-where {
-    gap: var(--space-1);
-  }
 }
 @media (prefers-reduced-motion:reduce) {
 .inspector[data-open] {

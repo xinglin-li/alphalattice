@@ -25,7 +25,7 @@ from alphalattice.investment.portfolio_strategy_lab.reporting.static import form
 
 Reached = Literal["read", "quiet", "missed"]
 KINDS: Final = ("watch", "read", "quiet", "missed")
-"""A holding's groups, as the page draws them: one with a serious risk or an objection, one read
+"""A holding's groups: one with a serious risk or an objection, whatever was read of it, one read
 with none, one whose company filed nothing in the window, and one the review could not read."""
 
 READ_STATES: Final = frozenset({"EXECUTED_WITH_FINDINGS", "EXECUTED_NO_FINDINGS", "UNSTATED"})
@@ -39,6 +39,21 @@ _ROUTES: Final = (
     "ACCEPT_WITH_LIMITS",
 )
 """The routes a serious risk asks for, the strictest first; a risk that asks for none is minor."""
+
+
+_STANDS: Final = {
+    "passed": "passed",
+    "passed_disputed": "passed",
+    "passed_limited": "passed",
+    "review_passed": "passed",
+    "declined": "declined",
+    "declined_disputed": "declined",
+    "review_failed": "declined",
+    "yours": "yours",
+    "yours_disputed": "yours",
+    "review_stale": "again",
+}
+"""A review's one word (`headline`) as its first line says it: its rows say what limits it."""
 
 
 @dataclass(frozen=True)
@@ -130,6 +145,24 @@ def verdict_words(verdict: Mapping[str, Any], language: Language) -> dict[str, s
     return {"words": words.format(**verdict["slots"]), "tone": verdict["tone"]}
 
 
+def review_says(shown: Mapping[str, Any], language: Language, *, decided: bool, stale: bool) -> str:
+    """The review's first line: what it came to, and how many companies to watch.
+
+    Args:
+        shown: The pages' value (`review_page`).
+        language: The language of the words.
+        decided: Whether its committee has decided, or none sat.
+        stale: Whether its evidence ran out before the entry it was made for.
+    """
+    catalog, spoken = catalog_words(), "zh-CN" if language == "zh" else "en"
+    stands = "again" if stale else _STANDS[shown["verdict"]["word"]] if decided else "open"
+    watched = sum(row["kind"] == "watch" for row in shown["holdings"])
+    said = [catalog[f"report.stands.{stands}"][spoken]]
+    if watched:
+        said.append(catalog["report.stands.watch"][spoken].format(n=watched))
+    return " \u00b7 ".join(said)
+
+
 class _Page:
     def __init__(self, review: Mapping[str, Any], reading: ReviewReading) -> None:
         self.review, self.reading = review, reading
@@ -200,7 +233,7 @@ class _Page:
             "share": _share(weight),
             "weight": round(100 * weight, 4),
             "reached": reached,
-            "kind": "watch" if ticker in self.marked and reached != "missed" else reached,
+            "kind": "watch" if ticker in self.marked else reached,
             "findings": self.found[entity],
             "unread": unread,
             "missing": missing,

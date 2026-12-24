@@ -47,19 +47,16 @@ async function screenshot(page, name) {
 }
 
 async function badgeCount(page, expected) {
-  // Tasks stands in More, whose open panel follows its counts.
-  if (!await page.locator('#side .more-menu:visible').count())
-    await page.locator('#side [data-action="more-menu"]').click();
+  // what waits for the person is counted on Today's row alone
   try {
     await page.waitForFunction(n => {
-      const badge = document.querySelector('#side .more-menu [data-page="tasks"] .side-badge');
+      const badge = document.querySelector('#side [data-entry="today"] .side-badge');
       return n ? badge?.textContent.trim() === String(n) : !badge;
     }, expected, {timeout: 15000});
-    await page.keyboard.press('Escape');
   } catch (error) {
     const diagnostic = await page.evaluate(() => ({
       tasks: window.AlphaLattice.data.tasks(), decisions: window.AlphaLattice.data.decisions(),
-      actionable: window.AlphaLattice.data.actionableTasks(), side: document.querySelector('#side')?.outerHTML
+      actionable: window.AlphaLattice.data.actionableTasks(), main: document.querySelector('#main')?.innerText, side: document.querySelector('#side')?.outerHTML
     }));
     fs.writeFileSync(path.join(ids.out, 'badge-diagnostic.json'), JSON.stringify(diagnostic, null, 2));
     throw error;
@@ -124,7 +121,7 @@ async function groupedPair(page, place) {
       }
   } else {
     await reading(page, 'overview');
-    await badgeCount(page, 0);
+    await badgeCount(page, 1); // a new workspace waits to be prepared
     assert.equal(await page.evaluate(() => window.AlphaLattice.data.actionableTasks().length), 0,
       'agent-owned stops do not count as a person decision');
     const tasks = await page.evaluate(() => window.AlphaLattice.data.read('/api/tasks'));
@@ -155,10 +152,13 @@ async function groupedPair(page, place) {
       const peerDecision = decisions.decisions.find(row => row.kind === 'STOPPED_TASK' && row.task_id === ids.peer);
       assert.equal(peerDecision?.waits_on, 'AGENT');
       assert.ok(!decisions.decisions.some(row => row.task_id === ids.rebuilt));
-      const needs = page.locator('#main .home-groups .group-head').filter({hasText: 'Needs a decision'});
-      assert.equal(await needs.locator('.num').innerText(), '1', 'a new workspace waits to be prepared, and no stop waits on the person');
-      assert.equal(await page.locator(`#main .home-groups [data-key="${ids.peer}"]`).count(), 0);
-      assert.equal(await page.locator(`#main .home-groups [data-key="${ids.rebuilt}"]`).count(), 0);
+      const needs = page.locator('#main [data-action="card"][data-value="needs"]');
+      assert.equal(await needs.locator('.num').innerText(), '1', 'no stop waits on the person');
+      await needs.click();
+      const waits = page.locator('#main .page-card[data-card="needs"]');
+      await waits.locator('.list-row').first().waitFor({state: 'visible'});
+      assert.equal(await waits.locator('.list-row').count(), 1);
+      assert.equal(await waits.locator(`[data-key="${ids.peer}"], [data-key="${ids.rebuilt}"]`).count(), 0);
     }
     await screenshot(page, 'overview-900');
     await groupedPair(page, 'tasks');
@@ -189,7 +189,7 @@ async function groupedPair(page, place) {
       assert.equal(writes.at(-1).expected_task_hash, ids.rebuilt_hash);
       await page.waitForFunction(() => !document.querySelector('#main [data-action="task-close-unrecoverable"]'),
         null, {timeout: 15000});
-      await badgeCount(page, 0);
+      await badgeCount(page, 1);
       await screenshot(page, 'tasks-closed-900');
     }
   }

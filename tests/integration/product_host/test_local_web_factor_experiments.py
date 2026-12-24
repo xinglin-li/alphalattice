@@ -221,6 +221,13 @@ def test_completed_alpha_hands_off_to_portfolio_without_refitting(
         )
         assert body["portfolio_source"]["alpha_task_id"] == parent_id
         assert "risk_surface_hash" not in body["portfolio_source"]  # no Risk study is linked
+        [card] = _json(live, "/api/workbench/strategies")["strategies"]
+        assert (card["key"], card["state"]) == (
+            task_id,
+            "saved",
+        )  # a policy of one's own stands too
+        annual = next(one["value"] for one in card["opened"] if one["name"] == "Annual")
+        assert annual.lstrip("\u2212") == f"{abs(100 * body['result']['annualized_return']):.1f}%"
         holds = [r for r in body["series"] if r["decision_mode"] == "HOLD"]
         assert len(holds) == body["execution_preview"]["hold_session_count"] > 0
         assert all(r["one_way_turnover"] == 0 for r in holds)
@@ -1140,6 +1147,10 @@ def test_a_foreground_launch_trains_and_publishes_a_lightgbm_study(
         data_root=data["ALPHALATTICE_DATA_ROOT"],
     )
     (root / "research-workspace.json").write_text(alone.model_dump_json(), encoding="utf-8")
+    history.close_history()  # the seed's, which this process may hold
+    with history.own_root(served_root(root)):  # its log last saw the seed's own folder
+        history.open_history(manifest.workspace_id, "study", root)
+        history.release_history()
     light = _lightgbm_parameters() | {"num_leaves": 7, "max_depth": 3, "fixed_iterations": 5}
     declaration = tmp_path / "study.json"
     declaration.write_text(

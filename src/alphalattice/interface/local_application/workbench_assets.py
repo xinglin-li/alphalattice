@@ -54,8 +54,11 @@ def serve_assets(web: LocalWebApplication, root: Path, *, workspace: Path) -> No
             HTTPStatus.OK, page_frame(workspace, shell).encode("utf-8"), TYPES["workbench.html"]
         )
 
+    # What anyone else gets at the same addresses: the page that says how to open the Workbench.
+    built["workbench.html"] = page_frame(None, shell).encode("utf-8")
+    web.add_asset("/", built["workbench.html"], TYPES["workbench.html"])
     for name, content_type in TYPES.items():
-        if name == "workbench.html" or name not in built:
+        if name not in built:
             continue
         web.add_asset(f"/{name}", built[name], content_type)
         hashed = manifest.get(name) if isinstance(manifest, dict) else None

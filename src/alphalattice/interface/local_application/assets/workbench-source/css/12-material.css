@@ -17,7 +17,7 @@ html {
    dialog. A face -- the host's own fill, filter and inner light -- where it holds none and
    fades in (a glass layer under a fading host frosts nothing until the fade ends): the menus and pickers,
    the toast, the peek, the tooltips, the thread's new-posts pill, a warning on the page. Both wear the
-   ring (`::before`). Opaque controls (Settings) is the parameters' `opaque` mode: the overlay material. A
+   ring (`::before`). Less transparency, as the system asks, is the parameters' `opaque` mode: the overlay material. A
    control on the canvas is never glass (the user, 2026-09-20); one floating over the words is a layer. */
 [data-layer="detail"],
 dialog {

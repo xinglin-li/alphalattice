@@ -8,7 +8,7 @@ const HISTORY=[entry(BOOK,'2026-12-21','review-late','2026-12-21T21:00:00Z'),ent
 const holding=(ticker,name,share,reached,kind,findings=0,gaps={})=>({ticker,name,entity:ticker,share:share.toFixed(2)+'%',weight:share,reached,kind,findings,unread:0,missing:reached==='read'?0:null,uncounted:0,partly:false,...gaps});
 const passage=(id,text)=>({id,text}),filing=(form,filed,passages=[],unread=null)=>({accession:form+filed,form,filed,address:'https://www.sec.gov/'+form,passages,unread,missing:unread?null:0});
 const risk=(id,ticker,name,share,extra={})=>({id,tickers:[ticker],names:[name],share,weight:parseFloat(share)||0,stances:[],against:0,reserved:0,title:'Worry '+id,why:'Because '+id,next:'Look at '+id,serious:true,basis:'LIMITED',structure:'SINGLE_SOURCE',passages:[],...extra});
-const REVIEW={status:'REVIEW',selector:BOOK,publication:'review-late',committee:null,entry_passed:false,expired:false,date:'2026-12-21',strategy:'PACKAGE',verdict:{words:'Passed, with limits',tone:'good'},said:'Two holdings need a look.',window:30,
+const REVIEW={status:'REVIEW',selector:BOOK,publication:'review-late',committee:null,entry_passed:false,expired:false,date:'2026-12-21',strategy:'PACKAGE',verdict:{words:'Passed, with limits',tone:'good'},says:'Passed · 1 to watch',said:'Two holdings need a look.',window:30,
   times:{published:'2026-12-21T21:00:00Z',as_of:'2026-12-21T20:30:00Z',expires:'2026-12-22T13:00:00Z'},
   groups:[{kind:'watch',count:1,share:'4.00%'},{kind:'read',count:2,share:'5.00%'},{kind:'quiet',count:1,share:'1.50%'},{kind:'missed',count:1,share:'1.00%'}],
   totals:[{reached:'read',count:3,share:'9.00%'},{reached:'quiet',count:1,share:'1.50%'},{reached:'missed',count:1,share:'1.00%'}],
@@ -16,8 +16,8 @@ const REVIEW={status:'REVIEW',selector:BOOK,publication:'review-late',committee:
   holdings:[holding('AAA','Alpha Works',4,'read','watch',2),holding('BBB','Beta Mills',3,'read','read',1),holding('CCC','Gamma Foods',2,'read','read'),holding('DDD','Delta Rail',1.5,'quiet','quiet'),holding('EEE','Epsilon Bank',1,'missed','missed')],
   risks:[risk('ISSUE-1','AAA','Alpha Works','4.00%',{passages:['TAX']}),risk('ISSUE-2','ZZZ','Zeta Oil',''),risk('ISSUE-3','BBB','Beta Mills','3.00%',{serious:false,passages:['NOTES']})],
   filings:{AAA:[filing('10-K','2026-12-01',[passage('TAX','The tax claim may be upheld.')])],BBB:[filing('8-K','2026-12-03',[passage('NOTES','Notes were issued.')])],CCC:[filing('10-Q','2026-12-05')],EEE:[filing('10-K','2026-12-10',[],'size')]}};
-const SEATED={...REVIEW,selector:EARLY,publication:'review-early',date:'2026-12-14',committee:{update_task_id:EARLY.update_task_id,native_session_id:'session',open:false},
-  risks:[risk('ISSUE-1','AAA','Alpha Works','4.00%',{against:1,reserved:2,stances:[{member:'ALPHA',position:'OBJECT',line:'Held on an old batch'},{member:'PM',position:'SUPPORT',line:''}]}),REVIEW.risks[2]]};
+const SEATED={...REVIEW,selector:EARLY,publication:'review-early',date:'2026-12-14',says:'Passed · 1 to watch',committee:{update_task_id:EARLY.update_task_id,native_session_id:'session',open:false},
+  risks:[risk('ISSUE-1','AAA','Alpha Works','4.00%',{passages:['TAX'],against:1,reserved:2,stances:[{ticker:'AAA',member:'ALPHA',position:'OBJECT',line:'Held on an old batch'},{ticker:'AAA',member:'PM',position:'SUPPORT'},{ticker:'ZZZ',member:'RISK',position:'OBJECT',line:'Of another company'}]}),{...REVIEW.risks[2]}]};
 
 /* One reader at one address: its answers, the reads it made, and what its side panel shows. */
 function reader({hash='#page=evidence',answer=()=>REVIEW,history=HISTORY}={}) {
@@ -30,54 +30,60 @@ function reader({hash='#page=evidence',answer=()=>REVIEW,history=HISTORY}={}) {
     open:async()=>{page();await settle();return page();},press:async(action,value='')=>{await (p.PRODUCT_ACTIONS[action]||p.ACTIONS[action])(value);await settle();page();await settle();return page();},
     rows:()=>nodes().filter(n=>hasClass(n,'verdict-row')).map(n=>n.attrs['data-value']),to:cls=>new URLSearchParams(nodes().find(n=>n.tag==='a'&&hasClass(n,cls)).attrs.href.split('#')[1])};
 }
+/* What a reader meets as the page opens: a Chinese character is one, a word or a figure in Latin letters is one; a company's name is not counted. */
+const opens=markup=>(text(markup.slice(markup.indexOf('class="page-column')).replace(/<span class="page-name">[\s\S]*?<\/span>/g,' ')).match(/[\u3400-\u9fff]|[A-Za-z0-9+\u2212-][\w.,%’'-]*/g)||[]).length;
 const text=markup=>decode(String(markup).replace(/<[^>]+>/g,' ')).replace(/\s+/g,' ').trim();
 
 run('workbench_verdict',async()=>{
-  await check('the verdict stands beside its limit, and every holding is in one of the four groups',async()=>{
-    const r=reader(),shown=text(await r.open());
-    assert.match(shown,/Passed, with limits 1 not read · 1\.00%/);
-    const missed=r.to('verdict-limit');assert.equal(missed.get('page'),'evidence-stream');assert.equal(missed.get('reach'),'missed');
-    assert.equal(missed.get('review_selector'),JSON.stringify(BOOK));assert.equal(missed.get('review_publication'),'review-late','the sources open at the review on screen');
-    const bars=r.nodes().filter(n=>hasClass(n,'reach-bar'));
-    assert.deepEqual(bars.map(n=>n.attrs['data-value']),['AAA','BBB','CCC','DDD','EEE'],'one bar for each holding');
-    assert.deepEqual(['is-read','is-quiet','is-missed'].map(k=>new URLSearchParams(r.nodes().find(n=>hasClass(n,'reach-key')&&hasClass(n,k)).attrs.href.split('#')[1]).get('reach')),['calm','quiet','missed']);
-    assert.equal(r.nodes().find(n=>hasClass(n,'verdict-lead')).attrs['data-value'],'ISSUE-1','the first risk is one the book still holds');
+  const watched=r=>r.nodes().filter(n=>hasClass(n,'page-row')).map(n=>n.attrs['data-value']);
+  await check('the review says one line, then one row a company to watch: its name, its risk and its weight',async()=>{
+    const r=reader(),shown=text(await r.open());assert.match(shown,/Passed · 1 to watch Alpha Works AAA Worry ISSUE-1 4\.00%$/,'and nothing else: no totals, no list of the minor ones, no note');
+    assert.deepEqual(watched(r),['AAA']);assert.equal(r.nodes().filter(n=>n.attrs.role==='tab'||hasClass(n,'verdict-cols')||n.attrs['data-action']==='verdict-day').length,0,'no tabs, no column heads, no other day');
+    const calm=reader({answer:()=>({...REVIEW,says:'Passed',risks:[],holdings:REVIEW.holdings.filter(h=>h.kind!=='watch')})});assert.match(text(await calm.open()),/ Passed$/);assert.deepEqual(watched(calm),[]);
   });
-  await check('a verdict with nothing unread and nothing to watch says so',async()=>{
-    const calm={...REVIEW,verdict:{words:'Passed',tone:'good'},risks:[],groups:REVIEW.groups.map(g=>g.kind==='missed'?{...g,count:0}:g),totals:REVIEW.totals.map(g=>g.reached==='missed'?{...g,count:0}:g)},r=reader({answer:()=>calm});
-    const shown=text(await r.open());assert.match(shown,/^.*Passed .*Nothing to watch/);assert.ok(!r.nodes().some(n=>hasClass(n,'verdict-limit')||hasClass(n,'verdict-cols')));
+  await check('a risk stands whole in its row, and once on its card',async()=>{
+    const row=async(risk,card='')=>{const r=reader({hash:'#page=evidence'+card,answer:()=>({...SEATED,risks:[{...SEATED.risks[0],...risk}]})});return text(await r.open());};
+    const long='税收优惠若被推翻，税负可能大幅上升';assert.ok((await row({title:long})).endsWith(`AAA ${long} 4.00%`),'only its room cuts it');
+    const own='Held on an old batch',card=await row({title:own,passages:[]},'&card=AAA');assert.equal(card.split(own).length,2,'a title that is a reviewer’s own line is said once');
   });
-  await check('the risks: those still held, then those of a holding that left, and the minor ones on their own',async()=>{
-    const r=reader();const shown=text(await r.open());assert.deepEqual(r.rows(),['ISSUE-1','ISSUE-2']);assert.match(shown,/Worry ISSUE-1.*Exited 1.*Worry ISSUE-2/);
-    await r.press('verdict-list','minor');assert.deepEqual(r.rows(),['ISSUE-3']);
-    await r.press('verdict-watch');assert.deepEqual(r.rows(),['ISSUE-1','ISSUE-2'],'the group to watch brings its list back');
+  await check('a card quotes a passage of prose before a table',async()=>{
+    const table=passage('TABLE','Columns: Three Months Ended'),filings={AAA:[filing('10-K','2026-12-01',[table,passage('TAX','The tax claim may be upheld.')])]};
+    const quoted=async passages=>{const r=reader({hash:'#page=evidence&card=AAA',answer:()=>({...REVIEW,filings,risks:[{...REVIEW.risks[0],passages}]})});return text(await r.open());};
+    assert.match(await quoted(['TABLE','TAX']),/The tax claim/);assert.match(await quoted(['TABLE']),/Columns: Three Months/,'a table where nothing else is cited');
   });
-  await check('a committee day adds its column and says an objection before the weight',async()=>{
-    const r=reader({answer:()=>SEATED});await r.open();
-    assert.ok(r.nodes().some(n=>hasClass(n,'has-floor')));const row=r.page().match(/<button[^>]*verdict-row[\s\S]*?<\/button>/)[0];
-    assert.match(text(row),/Committee 1 against · 2 reserved 1 against 4\.00%/);
-    await r.press('verdict-risk','ISSUE-1');assert.match(text(r.panel.body),/What the committee said Signal Against Held on an old batch Manager For No further word/);
-    assert.ok(!(await reader().open()).includes('verdict-votes'),'another day has no such column');
+  await check('a company opens on the filing’s own words, their source, and one line for each who objects',async()=>{
+    const say=(member,position,line)=>({ticker:'AAA',member,position,...(line?{line}:{})}),spoke=stances=>()=>({...SEATED,risks:[{...SEATED.risks[0],stances:[...stances,{ticker:'ZZZ',member:'RISK',position:'OBJECT',line:'Of another company'}]}]});
+    const four=[say('ALPHA','OBJECT','Its score is the lowest'),say('RISK','RESERVE','No figure'),say('CRO','RESERVE','The amount is open'),say('PM','SUPPORT','Fine as it is')],r=reader({hash:'#page=evidence&card=AAA',answer:spoke(four)}),shown=text(await r.open());
+    assert.match(shown,/Alpha Works AAA 4\.00% Worry ISSUE-1 The tax claim may be upheld\. .*10-K · 2026-12-01 Signal less Its score is the lowest 2 unsure$/,'the unsure are one line and one who holds is not there');
+    await r.press('verdict-unsure','AAA');assert.match(text(r.page()),/2 unsure Risk No figure Reviewer The amount is open$/);await r.press('verdict-unsure','AAA');assert.match(text(r.page()),/2 unsure$/);
+    assert.equal(r.nodes().find(n=>n.tag==='a'&&ancestors(n).some(a=>hasClass(a,'page-quote'))).attrs.href,'https://www.sec.gov/10-K');
+    const calm=reader({hash:'#page=evidence&card=AAA',answer:spoke(four.slice(1))});assert.match(text(await calm.open()),/10-K · 2026-12-01$/,'with no objection the card ends after the quote');
+    assert.equal(r.nodes().find(n=>hasClass(n,'page-row')).attrs['aria-expanded'],'true');assert.match(await reader().open(),/data-action="card" data-value="AAA"/,'a press on the row opens it');
   });
-  await check('a risk opens with its reasons and passage, and steps through its own list',async()=>{
-    const r=reader();await r.open();await r.press('verdict-risk','ISSUE-1');
-    assert.deepEqual([r.panel.title,r.panel.kind,r.panel.by[0]],['Alpha Works AAA','Weight 4.00%','verdict-risk']);
-    assert.match(text(r.panel.body),/Worry ISSUE-1 Rests on one filing Why Because ISSUE-1 What to check next Look at ISSUE-1 Source · 10-K of 12-01 The tax claim may be upheld\./);
+  await check('four companies stand first, the rest one press away or already there for the one that is open',async()=>{
+    const held=[...'ABCDEF'].map((k,i)=>holding(k+k,k+' Works',6-i,'read','watch')),many=()=>({...REVIEW,holdings:held,risks:held.map(h=>risk('R-'+h.ticker,h.ticker,h.name,h.share))});
+    const r=reader({answer:many});assert.match(text(await r.open()),/ 2 more$/);assert.deepEqual(watched(r),['AA','BB','CC','DD'],'the largest first');
+    await r.press('verdict-all');assert.equal(watched(r).length,6);assert.doesNotMatch(text(r.page()),/more$/);
+    const bare=reader({answer:()=>({...many(),risks:many().risks.map(r=>({...r,...({AA:{title:'',why:''},CC:{title:'',why:''},BB:{why:''}})[r.tickers[0]]}))})});await bare.open();
+    assert.deepEqual(watched(bare),['DD','EE','FF','BB'],'what the filings hold first, then a reviewer’s own reason, each group the largest first');assert.match(text(await bare.press('verdict-all')),/A Works AA Disputed 6\.00% C Works CC Disputed 4\.00%$/,'and one a reviewer only objects to says so');
+    const linked=reader({hash:'#page=evidence&card=FF',answer:many});await linked.open();assert.equal(watched(linked).length,6);
+  });
+  await check('the page opens within its count in both languages, on a day with every row full',async()=>{
+    const names={en:'Class actions over product claims',zh:'所得税争议及债务增加'},most={en:35,zh:70},line={en:'Passed · 12 to watch',zh:'通过 · 留意 12 家'};
+    for(const lang of ['en','zh']){
+      const held=[...Array(12)].map((_,i)=>holding('T'+i,'Company '+i,12.25-i/2,'read','watch')),r=reader({answer:()=>({...REVIEW,says:line[lang],holdings:held,risks:held.map(h=>risk('R-'+h.ticker,h.ticker,h.name,h.share,{title:names[lang]}))})});
+      if(lang==='zh')vm.runInContext("I18N.set('zh-CN');",r.c);
+      await r.open();const n=opens(r.page());assert.ok(n>20&&n<=most[lang],`${lang}: ${n}`);}
+  });
+  await check('a company’s filings open beside the sources, and step through its own list',async()=>{
+    const r=reader({hash:'#page=evidence-stream&reach=read'});await r.open();await r.press('verdict-holding','AAA');
+    assert.deepEqual([r.panel.title,r.panel.kind,r.panel.by],['Alpha Works AAA','Weight 4.00%',['verdict-holding','AAA']]);assert.match(text(r.panel.body),/10-K of 12-01 The tax claim may be upheld\./);
     const ends=()=>[...r.panel.tools.matchAll(/<button[^>]*>/g)].map(([b])=>/ disabled/.test(b));
     assert.deepEqual(ends(),[true,false],'the first has none before it');
-    await r.press('verdict-step','1');assert.equal(r.panel.by[1],'ISSUE-2');assert.deepEqual(ends(),[false,true],'the last has none after it');
-    await r.press('verdict-step','1');assert.equal(r.panel.by[1],'ISSUE-2','a step past the end stays');
+    await r.press('verdict-step','1');assert.equal(r.panel.by[1],'BBB');assert.deepEqual(ends(),[false,true],'the last has none after it');
+    await r.press('verdict-step','1');assert.equal(r.panel.by[1],'BBB','a step past the end stays');
     r.panel.close();r.panel.by=null;await r.press('verdict-step','-1');assert.equal(r.panel.by,null,'a closed sheet does not step');
-  });
-  await check('a bar opens the risk of a holding to watch, and the filings of any other',async()=>{
-    const r=reader();await r.open();await r.press('verdict-holding','AAA');assert.deepEqual(r.panel.by,['verdict-risk','ISSUE-1']);
-    await r.press('verdict-holding','CCC');assert.deepEqual(r.panel.by,['verdict-holding','CCC']);assert.match(text(r.panel.body),/10-Q of 12-05 Read, nothing found\./);
-    await r.press('verdict-holding','EEE');assert.match(text(r.panel.body),/10-K of 12-10 10-K of 12-10: over the size limit/);
-    await r.press('verdict-holding','DDD');assert.match(text(r.panel.body),/No filing in 30 days.*No new filing does not mean no risk\./);
-  });
-  await check('the verdict itself opens the reviewer’s words, what was not reached and its times',async()=>{
-    const r=reader();await r.open();await r.press('verdict-told');const said=text(r.panel.body);
-    assert.match(said,/Two holdings need a look\./);assert.match(said,/What it did not reach.*1\.00%.*1\.50%/);assert.match(said,/Entry 2026-12-21.*Sources as of.*Valid until/);assert.equal(r.panel.tools,'');
+    for(const [ticker,said] of [['CCC',/10-Q of 12-05 Read, nothing found\./],['EEE',/10-K of 12-10 10-K of 12-10: over the size limit/],['DDD',/No filing in 30 days.*No new filing does not mean no risk\./]]){await r.press('verdict-holding',ticker);assert.match(text(r.panel.body),said);}
   });
   await check('the sources open on what was not read, and three totals choose the list',async()=>{
     const r=reader({hash:'#page=evidence-stream'});assert.match(text(await r.open()),/Epsilon Bank EEE 10-K of 12-10: over the size limit/);assert.deepEqual(r.rows(),['EEE']);
@@ -87,25 +93,22 @@ run('workbench_verdict',async()=>{
     const calm=reader({hash:'#page=evidence-stream&reach=calm'});await calm.open();assert.deepEqual(calm.rows(),['BBB'],'the group read with nothing major leaves out a holding to watch');
     const all={...REVIEW,totals:REVIEW.totals.map(g=>g.reached==='missed'?{...g,count:0}:g)},done=reader({hash:'#page=evidence-stream',answer:()=>all});await done.open();assert.deepEqual(done.rows(),['AAA','BBB'],'with nothing missed the page opens on what was read');
   });
-  await check('a company read in part says so on both pages, and a review with no count says that',async()=>{
+  await check('a company read in part says so among the sources, and a review with no count says that',async()=>{
     const gap={unread:1,missing:3,partly:true},filings={...REVIEW.filings,CCC:[{...filing('10-Q','2026-12-05'),missing:3},filing('8-K','2026-12-04',[],'text')]};
-    const part={...REVIEW,partly:{count:1,share:'2.00%'},filings,holdings:REVIEW.holdings.map(h=>h.ticker==='CCC'?{...h,...gap}:h)},r=reader({answer:()=>part});
-    assert.match(text(await r.open()),/1 not read · 1\.00% 1 read in part · 2\.00%/,'both limits stand beside the word');
-    await r.press('verdict-told');assert.match(text(r.panel.body),/What it did not reach.*1 company, 2\.00% of the holdings, was read only in part\./);assert.doesNotMatch(text(r.panel.body),/not recorded/);
-    const link=r.nodes().filter(n=>n.tag==='a'&&hasClass(n,'verdict-limit')).map(n=>new URLSearchParams(n.attrs.href.split('#')[1]))[1];assert.equal(link.get('reach'),'partly');
+    const part={...REVIEW,partly:{count:1,share:'2.00%'},filings,holdings:REVIEW.holdings.map(h=>h.ticker==='CCC'?{...h,...gap}:h)};
     const sources=reader({hash:'#page=evidence-stream&reach=partly',answer:()=>part});assert.match(text(await sources.open()),/Gamma Foods CCC 10-Q 12-05 1 filing not read · 3 passages missing/);
     assert.doesNotMatch(text(sources.page()),/not recorded/);assert.deepEqual(sources.rows(),['CCC'],'one press leads to the companies it counts, with findings or without');
     await sources.press('verdict-holding','CCC');assert.match(text(sources.panel.body),/10-Q of 12-05 3 passages missing Read, nothing found\..*8-K of 12-04: downloaded, its text could not be read/);
     await sources.press('verdict-reach','read');assert.deepEqual(sources.rows(),['AAA','BBB'],'the filter clears');
     const kept={...part,filings:{...filings,BBB:[...filings.BBB,{...filing('10-Q','2026-11-02'),missing:null}]},holdings:part.holdings.map(h=>h.ticker==='BBB'?{...h,uncounted:1}:h)};
-    const some=reader({answer:()=>kept});await some.open();await some.press('verdict-told');assert.match(text(some.panel.body),/Missing passages: not recorded for some filings of 1 company\./,'one text kept from before the count');
+    const some=reader({hash:'#page=evidence-stream',answer:()=>kept});await some.open();
     await some.press('verdict-holding','BBB');assert.match(text(some.panel.body),/8-K of 12-03 Notes were issued\..*10-Q of 11-02 Missing passages: not recorded\. Read, nothing found\./);
-    await some.press('go','evidence-stream');await some.press('verdict-reach','read');assert.match(text(some.page()),/Beta Mills BBB .*missing passages not recorded for 1 filing(?!s)/);
+    await some.press('verdict-reach','read');assert.match(text(some.page()),/Beta Mills BBB .*missing passages not recorded for 1 filing(?!s)/);
     const uncounted={...REVIEW,filings:Object.fromEntries(Object.entries(REVIEW.filings).map(([k,fs])=>[k,fs.map(f=>({...f,missing:null}))])),holdings:REVIEW.holdings.map(h=>({...h,missing:null}))};
-    const old=reader({answer:()=>uncounted});await old.open();await old.press('verdict-told');assert.match(text(old.panel.body),/What it did not reach.*Missing passages: not recorded\./);
+    const old=reader({hash:'#page=evidence-stream',answer:()=>uncounted});await old.open();
     await old.press('verdict-holding','CCC');assert.match(text(old.panel.body),/10-Q of 12-05 Missing passages: not recorded\. Read, nothing found\./);
     await old.press('verdict-holding','EEE');assert.doesNotMatch(text(old.panel.body),/not recorded/,'a company never read has none to miss');
-    await old.press('go','evidence-stream');await old.press('verdict-reach','read');assert.match(text(old.page()),/Without 1 Missing passages: not recorded\. Company/,'its list of what was read says so once');
+    await old.press('verdict-reach','read');assert.match(text(old.page()),/Without 1 Missing passages: not recorded\. Company/,'its list of what was read says so once');
   });
   await check('the search finds a company by name or ticker',async()=>{
     const r=reader({hash:'#page=evidence-stream&reach=read'});await r.open();
@@ -119,7 +122,7 @@ run('workbench_verdict',async()=>{
     r.c.setRoute('#page=evidence');await r.open();assert.equal(r.reads().length,2,'an address naming no review asks for the newest');
     history.unshift(entry(EARLY,'2026-12-14','review-early','2026-12-22T01:00:00Z'));await r.open();assert.equal(r.reads().length,3,'a review recorded since may be the newest');
     await r.press('verdict-again');assert.equal(r.reads().length,4);
-    vm.runInContext("I18N.set('zh-CN');",r.c);assert.match(text(await r.open()),/没读到/);assert.deepEqual([r.reads().length,r.reads().at(-1).get('language')],[5,'zh'],'its words are written by the Host, so a language is its own read');
+    vm.runInContext("I18N.set('zh-CN');",r.c);await r.open();assert.deepEqual([r.reads().length,r.reads().at(-1).get('language')],[5,'zh'],'its words are written by the Host, so a language is its own read');
     const named=reader({history,hash:'#page=evidence&'+new URLSearchParams({review_selector:JSON.stringify(BOOK),review_publication:'review-first'})});await named.open();
     assert.equal(named.reads()[0].get('review_publication_hash'),'review-first');assert.equal(named.reads()[0].get('update_task_id'),BOOK.update_task_id);
     history.unshift(entry(EARLY,'2026-12-14','review-again','2026-12-22T02:00:00Z'));await named.open();assert.equal(named.reads().length,1,'a review named by its publication never changes');
@@ -130,19 +133,20 @@ run('workbench_verdict',async()=>{
     release();await settle();r.page();assert.equal(r.p.LiveVerdict.context().review_publication_hash,'review-early');
   });
   await check('the day: every saved book with each of its reviews, and the day before and after',async()=>{
-    const r=reader();await r.open();
+    const r=reader({hash:'#page=evidence-stream&reach=read'});await r.open();
     const options=r.nodes().filter(n=>n.attrs['data-action']==='picker-choose').map(n=>JSON.parse(n.attrs['data-value']));
     assert.deepEqual(options.map(o=>[JSON.parse(o.review_selector).update_task_id,o.review_publication]),[['book-late','review-late'],['book-late','review-first'],['book-early','']]);
     const steps=()=>r.nodes().filter(n=>n.attrs['data-action']==='verdict-day');assert.equal(JSON.parse(JSON.parse(steps()[0].attrs['data-value']).review_selector).update_task_id,'book-early');assert.equal(steps()[1].attrs['data-value'],'','the newest day has none after it');
-    await r.press('verdict-risk','ISSUE-1');assert.ok(r.panel.by);
+    await r.press('verdict-holding','AAA');assert.ok(r.panel.by);
     await r.press('verdict-day',steps()[0].attrs['data-value']);assert.equal(r.panel.by,null,'a sheet closes with the review it was opened from');assert.equal(JSON.parse(q(r.c).get('review_selector')).update_task_id,'book-early');assert.equal(r.reads().at(-1).get('update_task_id'),'book-early');
   });
   await check('a day with no review offers one, and a failed read says so and can be tried again',async()=>{
-    const none=reader({answer:()=>({status:'NOT_REVIEWED',selector:EARLY,date:'2026-12-14'})});assert.match(text(await none.open()),/Not reviewed yet This day's holdings have no review yet\..*Start the review/);
+    assert.match(text(await reader({answer:()=>({status:'NOT_REVIEWED',selector:EARLY,date:'2026-12-14'})}).open()),/Not reviewed yet$/,'one line, and nothing to press');
+    const none=reader({hash:'#page=evidence-stream',answer:()=>({status:'NOT_REVIEWED',selector:EARLY,date:'2026-12-14'})});assert.match(text(await none.open()),/Not reviewed yet This day's holdings have no review yet\..*Start the review/);
     await none.press('verdict-desk','again');assert.equal(q(none.c).get('desk'),'1');assert.equal(q(none.c).get('review_selector'),JSON.stringify(EARLY));
     let works=false;const broken=reader({answer:()=>{if(!works)throw Error('store closed');return REVIEW;}});assert.match(text(await broken.open()),/The review was not read.*Try again/);
-    works=true;assert.match(text(await broken.press('verdict-again')),/Passed, with limits/);
-    assert.match(text(await reader({history:[],answer:()=>({status:'NOT_REVIEWED',selector:null})}).open()),/No saved book yet/);
+    works=true;assert.match(text(await broken.press('verdict-again')),/Passed · 1 to watch/);
+    assert.match(text(await reader({hash:'#page=evidence-stream',history:[],answer:()=>({status:'NOT_REVIEWED',selector:null})}).open()),/No saved book yet/);
   });
   await check('the menu opens the desk on this book, and exports the publication on screen',async()=>{
     for(const [way,page,desk,publication] of [['again','evidence','1',null],['runs','evidence','1',null],['hand','handoff',null,null],['export','report',null,'review-late']]){
@@ -151,7 +155,6 @@ run('workbench_verdict',async()=>{
     }
   });
   /* The navigation as it is painted on one page, where Today last read the newest day. */
-  const NEWEST={status:'TODAY',date:'2026-12-21',selector:BOOK,book_task_id:'strategy',earlier_update:'',reviewed:{publication:'review-late'},counts:{held:5}};
   const at=(page,book,publication='')=>`#page=${page}&review_selector=${encodeURIComponent(JSON.stringify(book))}${publication?'&review_publication='+publication:''}`;
   const swap=(r,nodes)=>{const known=r.c.document.querySelector;r.c.document.querySelector=s=>nodes[s]||known(s);return r;};
   /* Every page by every entry: an entry carries what the address on the screen names of a day, and leaves the rest to the
@@ -161,7 +164,7 @@ run('workbench_verdict',async()=>{
     swap(r,{'#side':side});r.p.Data.today=()=>({value:kept});r.p.Window.renderSide();
     return Object.fromEntries(markupNodes(side.innerHTML).filter(n=>n.attrs['data-entry']).map(n=>[n.attrs['data-entry'],Object.fromEntries(new URLSearchParams(n.attrs.href.split('#')[1]))]));};
   const review=(selector,publication)=>({review_selector:JSON.stringify(selector),review_publication:publication}),TRIAL={experiment_task_id:'trial',experiment_receipt_hash:'receipt',portfolio_session:'2024-08-12'};
-  const waits=day=>({page:'overview',...day,open:'review'}),list=day=>({page:'portfolio',...day});
+  const waits=day=>({page:'overview',...day,open:'review'});
   const TABLE=[
     ...['report','evidence','evidence-stream','evidence-reading','handoff'].map(page=>[page+' of a day',{page,...review(EARLY,'review-early')},NAMED,{page:'evidence',...review(EARLY,'review-early')}]),
     ['an earlier review of the newest day',{page:'report',...review(BOOK,LATE)},{date:'2026-12-21',forward_update:'book-late',performance:'forward'},{page:'evidence',...review(BOOK,LATE)}],
@@ -173,14 +176,14 @@ run('workbench_verdict',async()=>{
     ['Holdings',{page:'portfolio'},{}],
     ['Holdings on one book\'s day',{page:'portfolio',...OWN},OWN],
     ['Performance on one book\'s day',{page:'performance',...OWN},OWN],
-    ['Holdings of a saved book, a replay',{page:'portfolio',book:'saved'},{},undefined,{book:'saved'}],
+    ['Holdings of a saved book, a replay',{page:'portfolio',book:'saved'},{}],
     ['Settings, reached from a saved book',{page:'settings',book:'saved'},{}],
   ];
   const KEPT={'nothing read yet':undefined,'the same day, with a committee':{status:'TODAY',date:'2026-12-14',selector:EARLY,book_task_id:'strategy',counts:{held:5},earlier_update:'book-early',reviewed:{publication:'review-other'},committee:{native_session_id:'session',update_task_id:'book-early'}},
     'another strategy\'s book of that day':{status:'TODAY',date:'2026-12-14',selector:{...EARLY,update_task_id:'book-other',update_publication_hash:'positions-other'},book_task_id:'other',counts:{held:7},earlier_update:null,reviewed:null,committee:null}};
   await check('every page by every entry: what the address names is carried, and what Today read before is never taken for it',async()=>{
-    for(const [name,address,day,to=waits(day),own=day] of TABLE)for(const [before,kept] of Object.entries(KEPT))
-      assert.deepEqual(entries(address,kept),{today:{page:'overview',...day},holdings:list(own),changes:{...list(own),list:'changes'},review:to},name+', '+before);
+    for(const [name,address,day,to=waits(day)] of TABLE)for(const [before,kept] of Object.entries(KEPT)){
+      const {today,review:opens}=entries(address,kept);assert.deepEqual({today,review:opens},{today:{page:'overview',...day},review:to},name+', '+before);}
   });
   /* One day's report in its frame: what was asked of the Host, and the files it saved. */
   const report=()=>{const r=reader({hash:at('report',EARLY,'review-early')}),frames=[],asked=[],files=[],waits=[],host={hidden:true,firstElementChild:null,replaceChildren(){this.firstElementChild=null;},append(v){this.firstElementChild=v;frames.push(v);}};

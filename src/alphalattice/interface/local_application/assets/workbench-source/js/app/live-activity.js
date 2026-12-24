@@ -146,32 +146,16 @@ const LiveActivity = (() => {
     throw Error('Nothing to follow in this entry.');
   }
   /* A Task that stopped moving (Data reports the move): said once, as a toast with one press to open
-   * it, and -- while the page is in the background and the viewer turned it on in Settings -- as a
-   * system notification (the user, 2026-09-25: 任何任务结束都提示 / 切走时也能知道). The followed Task
-   * says its own ending (its result opens) and is not said twice. The words are the state's. */
+   * it (the user, 2026-09-25: 任何任务结束都提示). The followed Task says its own ending (its result
+   * opens) and is not said twice. The words are the state's. */
   const ENDED_WORDS = {succeeded: 'Task completed', failed: 'Task failed', cancelled: 'Task cancelled', refused: 'Task refused', blocked: 'Task blocked', review_pending: 'Task needs a decision', recovery_required: 'Task needs recovery', deferred: 'Task deferred'};
-  const noticesOffered = () => typeof Notification !== 'undefined';
-  const noticesWanted = () => { try { return readPreference('taskNotices') === true; } catch { return false; } };
   function taskSettled(v) {
     if (!v || v.task_id === S.following) return;
     const word = ENDED_WORDS[String(v.lifecycle || '').toLowerCase()];
     if (!word) return;
     const name = (typeof LiveViews !== 'undefined' && LiveViews.nameOf ? LiveViews.nameOf(v)?.name : '') || (v.goal_summary ? t(v.goal_summary) : '') || codeWords(v.task_kind || v.kind || '');
     notify(word, {name}, {action: 'task', value: v.task_id, word: t('Open')});
-    if (typeof document === 'undefined' || !document.hidden || !noticesWanted() || !noticesOffered() || Notification.permission !== 'granted') return;
-    try {
-      const n = new Notification(String(name), {body: t(word), tag: 'alphalattice-task-' + v.task_id});
-      n.onclick = () => { try { window.focus(); } catch { /* the host may refuse */ } n.close(); if (typeof ACTIONS !== 'undefined' && ACTIONS.task) ACTIONS.task(v.task_id); };
-    } catch { /* a browser that refuses the notification leaves the toast and the title to say it */ }
   }
-  /* The viewer's choice (Settings): the browser asks once; a refusal is said on the row, never asked
-   * again behind the viewer's back. */
-  async function setNotices(on) {
-    if (on && noticesOffered() && Notification.permission === 'default') { try { await Notification.requestPermission(); } catch { /* unanswered is not granted */ } }
-    try { savePreference('taskNotices', Boolean(on) && noticesOffered() && Notification.permission === 'granted'); } catch { /* per viewer, best effort */ }
-    if (app.page === 'settings') render();
-  }
-  const noticesState = () => !noticesOffered() ? 'unsupported' : Notification.permission === 'denied' ? 'denied' : noticesWanted() && Notification.permission === 'granted' ? 'on' : 'off';
   /* Following is one choice at a time: each change bumps a generation, and an automatic open
    * decided under an older generation, or on another page, is abandoned at the point where it
    * would actually move the reader. The hash records the choice so a reload restores it. */
@@ -197,7 +181,16 @@ const LiveActivity = (() => {
   /* A scroll or a typed word makes the page the reader's, as choosing one does: the latest work no longer
    * moves it, and following pauses once some would have. */
   const acted = () => { S.acted = true; };
-  function followAgain() { const scope = S.paused; if (scope) { Object.assign(G, {stamp: '', moved: '', told: '', report: null}); G.shown.clear(); setFollowing(scope); } }
+  /* What the page was moved to, once for each state of it; the latest work's Task once for all its states. */
+  const decisionKey = (d) => JSON.stringify(['decision', d.kind, d.decision_id, d.task_id, d.task_record_hash, d.plan_hash, d.review_publication_hash, d.case_token]);
+  const taskKey = (v) => scopeOf() === 'latest' ? v.task_id : v.task_id + ':' + v.state;
+  /* Today pressed: the latest work moves the page again, from what comes next. What stands as the reader comes back
+   * stays Today's to say. */
+  function comeBack() {
+    if (!S.paused || !goalScope()) return;
+    for (const key of [...(G.body?.record?.tasks || []).map(taskKey), ...(Data.decisions() || []).map(decisionKey)]) G.shown.add(key);
+    setFollowing(S.paused);
+  }
   const SETTLED = new Set(['SUCCEEDED', 'FAILED', 'BLOCKED', 'CANCELLED']);
   const busy = () => Boolean((typeof LiveResearch !== 'undefined' && LiveResearch.dirty && LiveResearch.dirty()) || document.querySelector('#dialog')?.open || document.activeElement?.matches?.('input, textarea, select, [contenteditable="true"]'));
   const route = () => app.page + '|' + (app.book || '') + '|' + (typeof location !== 'undefined' ? location.hash.replace(/([#&])follow(?:_paused)?=[^&]*/g, '$1') : '');
@@ -298,7 +291,7 @@ const LiveActivity = (() => {
         }
         const report = delivered(G.body);
         tellReport(report, scope === 'latest');
-        if(S.paused || report) return;
+        if (S.paused || report) return;
         // Decisions can finish their own bounded read after this Goal's last Task event.
         await Data.refreshDecisions();
         if (!wanted()) return;
@@ -307,7 +300,7 @@ const LiveActivity = (() => {
         const latest = scope === 'latest', tasks = G.body.record?.tasks || [], runs = v => latest ? v.state === 'RUNNING' : stateMoving(v.state);
         const decision = (!latest || tasks.some(runs) || G.moved === G.id ? Data.decisions() || [] : []).find(v => v.waits_on !== 'AGENT' && v.kind !== 'FIRST_USE' && (v.goal_ids || [v.goal_id]).includes(G.id));
         const task = [...tasks].reverse().find(v => runs(v) || !latest && v.state === 'SUCCEEDED');
-        const key = decision ? JSON.stringify(['decision', decision.kind, decision.decision_id, decision.task_id, decision.task_record_hash, decision.plan_hash, decision.review_publication_hash, decision.case_token]) : task ? latest ? task.task_id : task.task_id + ':' + task.state : '';
+        const key = decision ? decisionKey(decision) : task ? taskKey(task) : '';
         if (!key || G.shown.has(key) || !wanted()) return;
         if (latest && S.acted) { pauseFollowing(); return; }
         const free = () => wanted() && !(latest && S.acted); // through the opening's own last read
@@ -565,6 +558,7 @@ const LiveActivity = (() => {
     if (typeof LiveTeam !== 'undefined' && LiveTeam.refresh) LiveTeam.refresh();
     if (typeof LiveGoals !== 'undefined' && LiveGoals.observe) void LiveGoals.observe();
     if (typeof LiveHistory !== 'undefined') LiveHistory.observe();
+    if (typeof LiveStrategies !== 'undefined') LiveStrategies.observe();
     if (typeof LiveWorkspace !== 'undefined' && LiveWorkspace.observe) LiveWorkspace.observe();
     if (typeof LiveResearch !== 'undefined' && LiveResearch.observe) LiveResearch.observe(); // the experiment Task read on the Lab page
     if (typeof LiveReview !== 'undefined' && LiveReview.observe) LiveReview.observe(); // the evidence or review Task read on the review pages
@@ -614,9 +608,9 @@ const LiveActivity = (() => {
     document.querySelector('#lane')?.addEventListener('scroll', (event) => { if (event.target.scrollTop > 0) acted(); }, {passive: true});
     document.addEventListener('input', (event) => { if (event.isTrusted) acted(); }, true);
   }
-  return {currentGoal: () => G.body ? {...G.body.goal, question: G.body.record?.question} : null, section, logLines, starterOf, recordOf, refresh, markSeen, bind, facts, nextRead, absorbPage, open, openSavedResult, cadence, stop, resume, follow, pin, acted, setFollowing, pauseFollowing, followAgain, followWord, followPaused: () => S.paused, reportReady: () => Boolean(G.report), openReport, taskSettled, setNotices, noticesState, readSessionUsage,
+  return {currentGoal: () => G.body ? {...G.body.goal, question: G.body.record?.question} : null, section, logLines, starterOf, recordOf, refresh, markSeen, bind, facts, nextRead, absorbPage, open, openSavedResult, cadence, stop, resume, follow, pin, acted, setFollowing, pauseFollowing, comeBack, followWord, reportReady: () => Boolean(G.report), openReport, taskSettled, readSessionUsage,
     retained: () => [...S.groups.values()],
     nativeUsageState: usageOf, usageNote,
-    state: () => ({cursor: S.cursor, epoch: S.epoch, groups: S.groups.size, unseen: S.unseen, error: S.error, notice: S.notice, tasks: Object.keys(S.tasks).length, watermark: S.watermark, disposition: S.disposition, stale: S.stale, stopped: S.stopped, fetching: Boolean(S.fetching), timer: S.timer !== null, following: S.following, pendingOpen: S.pendingOpen, opening: Boolean(S.opening), generation: S.followGeneration}),
+    state: () => ({cursor: S.cursor, epoch: S.epoch, groups: S.groups.size, unseen: S.unseen, error: S.error, notice: S.notice, tasks: Object.keys(S.tasks).length, watermark: S.watermark, disposition: S.disposition, stale: S.stale, stopped: S.stopped, fetching: Boolean(S.fetching), timer: S.timer !== null, following: S.following, paused: S.paused, pendingOpen: S.pendingOpen, opening: Boolean(S.opening), generation: S.followGeneration}),
     groups: ordered, unseen: () => S.unseen};
 })();

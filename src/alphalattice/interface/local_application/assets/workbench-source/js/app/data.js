@@ -542,6 +542,9 @@ const Data = (() => {
       void refreshDecisions().then(() => { if (ticket === connectionGeneration && workspaceStatus === 'ready') refresh(); });
       const [session] = await first;
       if (ticket !== connectionGeneration) return;
+      // Pressed on another site's page, the launch link opens the page without the cookie it has just set (SameSite=Strict),
+      // so as the Host serves it to anyone: a trial's is asked for once more, and comes with its label.
+      if (session.workspace_purpose === 'TRYOUT' && !document.getElementById('tryout-banner') && performance.getEntriesByType('navigation')[0]?.type !== 'reload') { location.reload(); return; }
       const {session_token: token, ...safe} = session;
       sessionToken = token;
       workspace = safe;
@@ -569,7 +572,7 @@ const Data = (() => {
       // verified research input Home opens preparation; explicit destinations keep their route.
       const bare = bareEntry(h, q);
       const entrance = entryPage(h, q);
-      if (entrance) { app.page = entrance; replaceHash({page: entrance, list: ''}); }
+      if (entrance) { app.page = entrance; replaceHash({page: entrance}); }
       if (bare) navigation = navigationIntent();
       if (bare && !entrance && decisionsPending()) decisionsEntry = navigation;
       if (!h.get('page') && reviewAddress) {
@@ -859,44 +862,8 @@ const Data = (() => {
     if (!exact && home.navigation && navigationCurrent(home.navigation) && home.goal !== undefined) return home.goal;
     return exact ? followed : (followed?.question ? followed : null) || workspace?.research_context?.goals?.current_goal || null;
   };
-  const selectorKey = selector => JSON.stringify(Object.entries(selector || {}).sort(([a], [b]) => a.localeCompare(b)));
-  /* One book's positions and their review, as every page states them (Home, Portfolio, Evidence,
-   * Goals; ST1): the positions an update published, named by their entry session, and their
-   * review -- published when the owner's standing or a CRO review History records names this
-   * exact publication, in review while a CRO review Task admitted for it moves, not reviewed only
-   * where the owner's standing says so; anything else leaves the slot empty. */
-  const REVIEW_TASK = 'chief_risk_officer.portfolio_review';
-  /* A moving CRO review Task admitted for this publication, by the subjects Task Control's recovery
-   * view names (held by LiveTasks, the reader of that view): its id, `null` while a moving review's
-   * subjects are unread or unreadable (the state is then unknown), else ''. */
-  function reviewingTask(hash) {
-    let unknown = false;
-    for (const v of activeTasks) {
-      if (v.task_kind !== REVIEW_TASK || !stateMoving(v.lifecycle)) continue;
-      const named = typeof LiveTasks === 'undefined' ? undefined : LiveTasks.subjectsOf?.(v.task_id);
-      if (named === undefined) unknown = true;
-      else if (named.some((s) => s.update_publication_hash === hash)) return v.task_id;
-    }
-    return unknown ? null : '';
-  }
-  /* The newest review the history records of that exact publication. It reads nothing, so a redraw may ask it. */
-  function reviewOf(selector) {
-    const hash = selector?.update_publication_hash, row = hash && histories.find((r) => r.kind === 'CRO_REVIEW' && r.review_publication_hash && r.book?.update_publication_hash === hash);
-    return row ? {at: row.recorded_at, publication: row.review_publication_hash} : null;
-  }
-  // the owner's standing counts only where it names this exact publication
-  function positionsState(selector, date, standing = null) {
-    const hash = selector?.update_publication_hash;
-    if (!hash && !date) return null;
-    const basis = selector?.position_basis || '';
-    const owned = hash ? (standing?.book_selector?.update_publication_hash === hash ? standing : null) : standing;
-    const recorded = owned?.status === 'REVIEWED' ? {at: owned.published_at, publication: owned.review_publication_hash}
-      : reviewOf(selector);
-    if (recorded) return {date, selector: selector || null, basis, review: 'reviewed', at: String(recorded.at || '').slice(0, 10), publication: recorded.publication || ''};
-    const task = hash ? reviewingTask(hash) : '';
-    if (task) return {date, selector, basis, review: 'in_review', task};
-    return {date, selector: selector || null, basis, review: task === null ? '' : {NOT_REVIEWED: 'not_reviewed', UNREADABLE: 'unreadable'}[owned?.status] || ''};
-  }
+  /* The review History records for exactly these positions, the newest first; '' where it records none. */
+  const reviewOf = (selector) => histories.find((r) => r.kind === 'CRO_REVIEW' && r.review_publication_hash && r.book?.update_publication_hash === selector?.update_publication_hash)?.review_publication_hash || '';
   /* The saved book the day is read of: the one Today's address names, or the group's in view once the day answered is
    * another's -- a second strategy may run on the same dates. */
   const dayOf = () => !DATA_PAGES.has(app.page) ? hashParams().get('performance') === 'forward' && hashParams().get('book') || '' : !app.book ? '' : home.of === app.book || home.value && home.value.book_task_id !== app.book ? app.book : '';
@@ -920,12 +887,10 @@ const Data = (() => {
     }).catch((error) => { if (current() && error.name !== 'AbortError') reading.error = error; }).finally(() => { if (!current()) return; reading.loading = false; if (!LiveToday.land(reading.value)) refresh(); });
   }
   const today = () => { observeToday(); return home; };
-  /* The day's review as a standing names it, from Home's last read. */
-  const dayStanding = (v = home.value) => v?.status !== 'TODAY' ? null : v.reviewed ? {status: 'REVIEWED', book_selector: v.selector, published_at: v.reviewed.at, review_publication_hash: v.reviewed.publication} : {status: 'NOT_REVIEWED', book_selector: v.selector};
   const todayAgain = () => { homeVersion++; refresh(); };
   return {
     read: pageRead, readShared: read, visitPage, leavePage, post, route, offers, posts, navigationIntent, navigationCurrent, beginNavigation, uniqueRows, readDocument:pageDocument, postDocument:(path,payload)=>request(path,payload),
-    currentGoal, today, todayAsked, todayAgain, dayStanding, reviewOf, positionsState, setTasks, mergeTasks, followTasks, setInputs, entryPage, connect, runsOf, kindName, groupByDay, openEntry, openPortfolio, installedResult, refreshHistory, refreshStanding, compare, exportComparison, exportStudy,
+    currentGoal, today, todayAsked, todayAgain, reviewOf, setTasks, mergeTasks, followTasks, setInputs, entryPage, connect, runsOf, kindName, groupByDay, openEntry, openPortfolio, installedResult, refreshHistory, refreshStanding, compare, exportComparison, exportStudy,
     riskLinks: (task) => (task && riskLinks.task === task ? riskLinks.links : null), riskLinkRefusals: (task) => (task && riskLinks.task === task ? riskLinks.refusals || [] : []), get riskLinksError() { return riskLinks.error; },
     discoverRiskLinks: async (task) => { if (await discoverRiskLinks(task)) refresh(); },
     refreshRiskLinks: async (task) => { await discoverRiskLinks(task, true); refresh(); },

@@ -14,8 +14,10 @@ import pytest
 
 from alphalattice.control.product_host.composition import (
     committee,
+    day_facts,
     portfolio_operations_views,
     research_delivery,
+    workbench_review,
 )
 from alphalattice.control.product_host.composition.local_web_session import read_workbench_today
 from alphalattice.control.product_host.composition.portfolio_operations_views import (
@@ -313,7 +315,7 @@ def test_a_day_is_composed_once_until_its_words_change(monkeypatch):
     """Its digests hold it, a language at a time, until its entry opens; a day whose committee
     still talks is composed without what the members have said."""
     composed, opened = [], {**_book("tue", TUE)["book"], "session": ("vendor", "session")}
-    realized = {"source_book_task_id": "book"}
+    realized = {"source_book_task_id": "book", "publication_hash": HASH}
     said = SimpleNamespace(messages=[{"id": "first"}], opened=opened)
     opens = {"schedule": {"entry_open_at": (NOW + timedelta(hours=1)).isoformat()}}
     snapshot = {"sections": {"positions": {"value": opens}, "evidence_cro": {}}}
@@ -324,11 +326,22 @@ def test_a_day_is_composed_once_until_its_words_change(monkeypatch):
 
     views = portfolio_operations_views
     monkeypatch.setattr(research_delivery, "update_delivery", compose)
+    line = [
+        {"date": day, "ours": n / 100, "index": 0.0} for n, day in enumerate(["12-14", "12-15"])
+    ]
+    facts = iter([{"result": {"line": line}, "first": None}])  # and no second read
+    monkeypatch.setattr(workbench_review, "workbench_review", lambda *_: None)
+    monkeypatch.setattr(day_facts, "day_facts", lambda _host, _readback: next(facts))
     monkeypatch.setattr(
         views,
         "first_screen",
         lambda _, reading: SimpleNamespace(
-            answer=lambda: {"verdict": reading.language, "names": reading.companies}
+            answer=lambda: {
+                "verdict": reading.language,
+                "names": reading.companies,
+                "compared": None,
+                "holdings": [],
+            }
         ),
     )
     host = SimpleNamespace(
@@ -343,6 +356,7 @@ def test_a_day_is_composed_once_until_its_words_change(monkeypatch):
             "review": reviewer(),
         },
     )
+    host._day_facts = partial(PortfolioOperationsViews._day_facts, host)
     entry = {**_book("tue", TUE), "strategy_package_id": "BOOK"}
     entry["book"] = {
         "update_task_id": str(UUID(int=1)),
@@ -368,42 +382,54 @@ def test_a_day_is_composed_once_until_its_words_change(monkeypatch):
     assert (composed[-1]["committee"], composed[-1]["floor"]) == (None, None)
     assert ask("DELIVERED", "en", NOW + timedelta(hours=2))["book_task_id"] == "book"
     assert len(composed) == 4, "its entry opened, so its words are composed again"
+    assert ask("DELIVERED", "zh")["result"]["ours"] == "+1.0%", "one result, whatever the language"
 
 
-TODAYS_LINKS = r"""
+TODAYS_LISTS = r"""
 const assert=require('node:assert/strict');const {chromium}=require('playwright-core');
 (async()=>{
  const [launch,books]=process.argv.slice(1),sealed=Object.entries(JSON.parse(books));
  const browser=await chromium.launch({headless:true});
- const ways='.today-title, [data-key^="positions:"] a.list-row-main';
+ const at=(page,address)=>
+  page.goto(new URL('/workbench.html'+address,launch).href).then(()=>page.reload());
+ const named=page=>page.locator('.page-card .page-name').evaluateAll(all=>
+  all.map(one=>(one.querySelector('small')||one).textContent.trim()));
  try {
   const page=await browser.newPage();await page.goto(launch.replace(/#.*/,'')+'#page=overview');
   const failures=[];page.on('pageerror',error=>failures.push(error.message));
-  for (const [day,held] of sealed) for (let way=0;way<4;way++) {
-   // A session a reader left behind stands in the address, as it does after a look at the book.
-   const address='#page=overview&session=2026-08-03&date='+day;
-   if (way) await page.goBack();
-   else {await page.goto(new URL('/workbench.html'+address,launch).href);await page.reload();}
-   await page.waitForSelector('.today-title');
-   assert.equal(await page.locator(ways).count(),4,day+': the chart, both lists and the row');
+  for (const [day,held] of sealed) {
+   const rows=Object.entries(held).map(([ticker,[was,now]])=>({ticker,was,now}));
+  const now=rows.filter(row=>row.now!=='0.00%'),tickers=some=>some.map(row=>row.ticker).sort();
+  const moved=rows.filter(row=>(row.was==='0.00%')!==(row.now==='0.00%'));
+   // Each list of the day is whole on a press, and names what the day's own sealed update records.
+   for (const key of ['holdings','changes']) {
+    await at(page,'#page=overview&card='+key+'&date='+day);
+    await page.waitForSelector('.page-card[data-card="'+key+'"]');
+    const rest=page.locator('[data-action="today-all"]');if (await rest.count()) await rest.click();
+    await rest.waitFor({state:'detached'});
+    const names=(await named(page)).sort();
+    assert.deepEqual(names,tickers(key==='changes'?moved:now),day+': each of '+key);
+    if (key==='changes') continue;
+    const weights=await page.locator('.page-card .page-figure').allTextContents();
+    assert.deepEqual(weights.sort(),now.map(row=>row.now).sort(),day+': at its own weight');
+   }
    const said=await page.evaluate(()=>window.AlphaLattice.data.today().value);
-   assert.deepEqual([said.date,said.review],[day,'REVIEW_UNFINISHED']);
-   await page.locator(ways).nth(way).click();
+   assert.deepEqual([said.date,said.review,said.cards.watch],[day,'REVIEW_UNFINISHED',null]);
+   // The book's own page stands at the same day, each share before and now the update's.
+   await at(page,'#'+new URLSearchParams({page:'portfolio',book:said.book_task_id,
+    performance:'forward',date:day,forward_update:said.earlier_update||''}));
    await page.waitForSelector('.holdings-page:not([aria-busy]) .hold-row');
    const read=await page.evaluate(()=>({day:window.AlphaLattice.data.today().value.date,
-    session:new URLSearchParams(location.hash.slice(1)).get('session'),
     rows:[...document.querySelectorAll('.hold-row')].map(row=>
      [row.dataset.value,...['.today-was','.today-share'].map(share=>
       row.querySelector(share).textContent.trim())])}));
-   assert.deepEqual([read.day,read.session],[day,null],'the day it was opened from');
+   assert.equal(read.day,day);
    assert.ok(read.rows.length>9,'its holdings are listed: '+JSON.stringify(read.rows.slice(0,2)));
    const shown=read.rows.map(([ticker,was,now])=>[ticker,[was,now.endsWith('%')?now:'0.00%']]);
    assert.deepEqual(Object.fromEntries(shown),held,
     day+': each share before and now is the one its own sealed update records');
-   if (way<3) continue;
-   // The group's own rows keep the day, so its next page never shows another.
-   await page.locator('#side [data-action="more-menu"]').click();
-   await page.locator('#side .more-menu a[data-page="performance"]').click();
+   // A page of the same group keeps the day, and never shows another.
+   await page.evaluate(()=>window.AlphaLattice.navigate('performance'));
    await page.waitForSelector('.performance-page:not([aria-busy])');
    const kept=await page.evaluate(()=>[window.AlphaLattice.data.today().value.date,
     window.AlphaLattice.data.raw().forward_holdings.entry_session]);
@@ -416,17 +442,17 @@ const assert=require('node:assert/strict');const {chromium}=require('playwright-
   assert.notEqual(await sector.evaluate(cell=>getComputedStyle(cell).display),'none');
   const order='[data-action="holding-sort"][data-value="sector"]';await page.locator(order).click();
   await page.locator(order+'[aria-pressed="true"]').waitFor();
-  assert.deepEqual(failures,[]);console.log('Each link opens its own day');
+  assert.deepEqual(failures,[]);console.log('Each list tells its own day');
  } finally {await browser.close();}
 })().catch(error=>{console.error(error);process.exitCode=1;});
 """
 
 
 @pytest.mark.proves("product_host.today_is_the_latest_delivered_day")
-def test_each_of_todays_links_opens_an_unreviewed_days_own_shares(tmp_path, monkeypatch):
-    """A saved book run forward for three days, none reviewed: the latest day and an older one,
-    each by its four links, open that day's holdings at the shares, before and now, that its own
-    sealed update records."""
+def test_todays_lists_tell_an_unreviewed_days_own_shares(tmp_path, monkeypatch):
+    """A saved book run forward for three days, none reviewed: the latest day and an older one
+    list what their own sealed updates hold, bought and sold, and the book's page stands at the
+    same day with the shares before and now."""
     with activation_review_host(tmp_path / "workspace") as book:
         live, n = book.live, daily_inputs(book)
         service = SimpleNamespace(
@@ -471,7 +497,7 @@ def test_each_of_todays_links_opens_an_unreviewed_days_own_shares(tmp_path, monk
             live.operations.today(None, "en", str(UUID(int=1)))
         assert reads == Counter(_plan_of=3, load_decision_checkpoint=1)
         run_node(
-            ["-e", TODAYS_LINKS, live.launch_url, json.dumps({d: books[d] for d in days[:0:-1]})],
+            ["-e", TODAYS_LISTS, live.launch_url, json.dumps({d: books[d] for d in days[:0:-1]})],
             required=True,
             check=True,
             text=True,

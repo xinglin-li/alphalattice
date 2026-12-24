@@ -554,6 +554,10 @@ button.status-row:focus-visible { outline-offset: var(--focus-ring-inset); }
 .list-row-props .facts-ref {
   margin: 0;
 }
+.list-row-props .facts-ref > .text-btn {
+  font-size: var(--style-callout-size);
+  line-height: var(--style-callout-leading);
+}
 /* The kind line above a dialog's title, a diff's head and the editor's declaration label; the
    page's lede is the head's one line. */
 .dialog-kind,

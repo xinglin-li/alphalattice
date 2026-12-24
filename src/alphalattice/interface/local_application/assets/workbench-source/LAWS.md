@@ -33,7 +33,7 @@ surfaces. Owners supply research facts and state; the interface does not infer t
 *Why:* The approved look of 2026-12-24 sets one white sheet on a pale cool ground, near black in dark, with one hue of grey through both.
 
 Each page has one ground. Its wash is the ground's own colour, a little lighter where the light
-falls; Opaque controls and increased contrast take the plain colour. No other surface of a page
+falls; less transparency and increased contrast, as the system asks, take the plain colour. No other surface of a page
 carries a gradient, and none a glow, texture or artwork.
 
 *Held by:* `role.ground`, `role.ink`, `edge_contrast_census` (the plain grounds under increased contrast).
@@ -103,8 +103,7 @@ Roles select the shared radius; pages never adjust it.
 
 Every text run uses one shared style of five sizes: 12, 13, 15, 24 and 38 px. A row's name and a
 section's label are 15, the page's name 24 (15 in a narrow window). Nothing is uppercase. A page's
-answer alone is 38, or 24 where the sheet is narrow; on Today the share before is .62 of it and
-each percent sign half its figure.
+answer alone is larger: 38 for a figure, 24 for words.
 
 *Held by:* `scale.type`, `component.today`, `component.holdings`, `pages_walk` R5,
 `ink_census`.
@@ -267,7 +266,7 @@ lists retain size during scrolling, and classic scrollbars widen them without cl
 **CT4. One form shape.**
 
 *Source:* borrowed: Apple HIG\
-*Adapted:* Settings groups have a label over one section; rows have title, one supporting line and a right-hand control; free text uses .field.
+*Adapted:* a form's groups have a label over one section, Settings' none; rows have title, one supporting line and a right-hand control; free text uses .field.
 
 A unit field uses field's inline layout. Its unit, input, readout and actions align to the
 input centre, not a stacked label/input centre.
@@ -446,13 +445,11 @@ create them. A section or box shows only its line.
 *Adapted:* Person decisions alone feed attention; exact successors clear stops.\
 *Why:* Resolved work or stops without a decision must not require clearance.
 
-Home owns `LiveViews.needs`; its count stands on Today, the Data share
-and actual Task decisions on their rows in More, before neutral counts, and the document
+Home owns `LiveViews.needs`; its count stands on Today alone, and the document
 title begins `(n) `. No event or read marker persists attention after the owner clears it.
 Agent-waiting items are excluded; absent owner attribution retains the person default.
-Activity retains attention only for the same canonical Task version. Background Task endings
-become system notifications only with the Settings permission, requested once with any refusal
-on that row. Unrecoverable ledger-rebuilt stops require no decision but keep their reason and
+Activity retains attention only for the same canonical Task version. A Task's ending is said
+once on the page and never as a system notification. Unrecoverable ledger-rebuilt stops require no decision but keep their reason and
 Re-PLAN. Later success of the exact Task kind and sealed plan, or the successor named by an
 exact recovery link, clears a stop. Canonical admission order outranks clock order; changed
 plans require the link. Tasks, History and Home show the successor once with the earlier stop
@@ -499,7 +496,8 @@ choosing one does, and following pauses when work would have moved it. Missing
 decisions retry on the existing cadence without another Task event; exact input family and
 cutoff generation distinguish a state. Typing, unsaved drafts and dialogs hold movement, and
 late answers cannot override newer choices. Manual navigation pauses across Reload and
-Back/Forward with one `Follow again` control. Existing activity and object readers serve
+Back/Forward, and the page says nothing of it: pressing Today comes back to the latest work, from
+what comes next. Existing activity and object readers serve
 following, never another polling or execution path. A completed Goal's dated report opens by itself
 once, on the page that follows that Goal; a reader who went elsewhere, scrolled or typed stays, and
 the top row says that it is ready.
@@ -612,23 +610,23 @@ of the plot. Crosshair and hover give the readings; inline meters remain part of
 **PG1. The frame.**
 
 *Source:* ours\
-*Adapted:* `role.frame` owns the sheet's and the navigation's measures; `ENTRIES` and `MORE_GROUPS` in `js/app/window.js` its rows.\
-*Why:* The approved drawing of 2026-12-23 keeps the page one raised sheet, beside a conversation in the host's in-app browser, with four things to open.
+*Adapted:* `role.frame` owns the sheet's and the navigation's measures; `ENTRIES` and `PAGE_GROUPS` in `js/app/window.js` its rows and what stands under each.\
+*Why:* The page is one raised sheet beside a conversation, with four places to open (2026-12-24: what is not one of them is taken away).
 
 The page is one sheet: its top row, then the lane, which scrolls inside it while the window stays still.
-The navigation holds four entries -- Today, Holdings, Changes, Review, each on the day in view -- then
-More, whose panel lists every other place by its group, never object data; an object's own pages are
-its tabs, reached from its list. It stands at the sheet's right
-from the `pane` width up, with the search above it and the workspace at its foot, and is the page's tabs
-below it, where More holds the search and the product's menu the workspace; nothing folds, resizes or
-moves it. Review asked for before a day is read waits on Today, then opens that day's review and no other.
+The navigation holds four places -- Today, Strategies, Review, Record -- and Settings at its foot; there is no fifth and no
+list of every page. Today and Review open on the day in view. Every other page keeps its address, stands under one of
+the five, which it lights, and is reached from there or by the search; an object's own pages are its tabs. The
+navigation stands at the sheet's right from the `pane` width up, with the search above it, and is the page's tabs below
+it, where the search and Settings are each a glyph. Nothing folds, resizes or moves it. Settings opens on six things
+and no line about them: the workspace by its folder with the two ways to another, the daily update, the network, appearance,
+language and text size. Any other setting stands there only at its own address (`row`). Review asked for before a day is read waits on Today, then opens that day's review and no other.
 A page opened with no address starts at the entry last left. The top row holds path, adjacent page menu and at most one quiet glyph-and-word verb; every page
 is titled there, an entry's page by its entry, any other under a quiet path that folds first. Content
 starts with views/search/filters/display, and the page never scrolls sideways.
 
-*Held by:* `role.frame`, `places_probe`, `tabs_probe` (the entries and More's rows), `workbench_dom.cjs`
-(every route has an entry, a row or its list's row), `overflow_probe`, `KEYMAP` in `js/app/controls.js` (More's
-shortcut), `onKeydown` in `js/app/actions.js`.
+*Held by:* `role.frame`, `places_probe`, `tabs_probe` (the places), `workbench_side_dock.cjs` (every page
+stands under one), `overflow_probe`.
 
 **PG2. Every place has an address.**
 
@@ -767,22 +765,23 @@ portfolio's pages open the running strategy's book on its latest day, and one sw
 day for all of them. Holdings is one list of that day, whether the book ran it or a replay holds
 it: the largest first, what left the book last, then what the day is exposed to. Performance says
 how the book did: its realized days as figures, drawn from the fifth on, and the past replay
-under its own name, never beside them as one record. The top bar says the day's one most useful
-state; every other date, window and state is a fact in the panel. Home is Today: the latest delivered day, or
-the day named, says whether it passed, what to watch and what moved most, then draws every
-holding by its share; the person's decisions, the day's records, running work and the workspace
-with its current Goal follow. Its figures are the Host's one value for the day and the page
-computes none; a day still under review shows its own book and no verdict, and a later one is
-named beside an earlier. No page waits for the decisions: until they
-come their place says they are being read, then holds what came at the same height, and an
-unread answer counts nothing. Research deliveries, positions and reports
+under its own name, never beside them as one record. Today opens on the last settled day's result
+beside the S&P 500's, the line of both since the first day held, and three things to press, each
+with its count: what was bought and sold, the companies to watch, the holdings. A press brings its
+list in the picture's place and the presses never move; what waits on the person is one more press,
+counted only once the Host has answered. Before a day has settled it says when the first result
+comes. Its figures are the Host's one value for the day, and a later day is named beside an earlier.
+Strategies is a card a strategy, what runs first: its line beside the index and three figures;
+pressed, it grows where it stands with six figures, its rules in a line and what the backtest is of.
+A place opens inside its limit of visible characters (`sheet_words`): a number, a picture or a
+standard term before a sentence, a term's meaning on its hover. Research deliveries, positions and reports
 appear once; intermediate Tasks belong in Tasks and History. Authorization or retained
 Sessions do not establish running work. A day's whole report opens in the Workbench as the page its
 export gives, in a frame that runs no script and fills the sheet: from Today, from a day's row in
 History and from the Goal it completed, with Today lit. Save gives that day's export, and the menu
 the review it rests on, that review's parts and their exports.
 
-*Held by:* review, `workbench_portfolio_layout.cjs`, `workbench_home_recent.cjs`,
+*Held by:* review, `sheet_words`, `workbench_portfolio_layout.cjs`, `workbench_today.cjs`, `workbench_strategies.cjs`,
 `workbench_handoffs.cjs` (the person's decisions), `workbench_goal_follow.cjs` (the ways to a report)
 and `test_a_days_report_shows_in_the_workbenchs_own_frame_alone`.
 
@@ -906,7 +905,7 @@ neutral `PM` inset, never resolving an objection by display.
 *Adapted:* Recorded references and native parentage determine membership independently of usage and identity.\
 *Why:* Identity, usage and contribution require distinct evidence.
 
-One Sessions row in More serves role entry. Lobby Roles names specialists and filters by them;
+The Sessions page serves role entry. Lobby Roles names specialists and filters by them;
 the common Main PM is not a filter and two card names for one role stay one role. Facts links
 only sessions whose declared references name the exact study, book, Evidence review or
 analysis, with specialists; missing relationships are stated, never guessed. Native parentage
@@ -979,8 +978,7 @@ stating what it admits. Keep its exact request folded inside.
 
 The shared glass tooltip appears after 400 ms, or immediately within 300 ms of another tooltip
 or on focus, closes on leave, blur, Escape, press or scroll, is at most 320 px wide and uses
-layout coordinates. It does not repeat visible words: a page's row in More
-reveals its shortcut in place.
+layout coordinates. It does not repeat visible words.
 
 *Held by:* `workbench_dom.cjs` (a tip on focus,
 gone on Escape).
@@ -997,7 +995,7 @@ A followed Task announces its own ending. Agent events are unseen counts, never 
 **LY8. Opaque material.**
 
 *Source:* classic: graceful degradation\
-*Adapted:* Glass-dependent values record opaque counterparts, with the gate's declared shape and control-tint exceptions; Opaque controls keeps solid dim without fog, Reduce focus effects removes both.
+*Adapted:* Glass-dependent values record opaque counterparts, with the gate's declared shape and control-tint exceptions; less transparency, as the system asks, keeps the solid dim without fog.
 
 Keep both configurations together and apply the declared reading changes.
 
@@ -1143,9 +1141,9 @@ Use product zoom for text and compensated variables for viewport lengths.
 **AC4. Reading preferences.**
 
 *Source:* classic: Nielsen user control and freedom\
-*Adapted:* Opaque controls restores at boot; Reduce focus effects, Wider scrollbars and reduced motion retain their meanings; contrast deepens inks and edges.
+*Adapted:* The system's own settings decide: less transparency takes the glass and its fog off, less motion the entrances, more contrast deepens inks and edges.
 
-Every reading switch does exactly what its line says.
+No page asks again for what the system already says.
 
 *Held by:* `reading_switches_probe`, the
 `contrast` modes.

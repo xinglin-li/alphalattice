@@ -22,6 +22,7 @@ const ROUTES = {
   issues: ['Data & Workspace', 'Data issues', 'data'],
   inputs: ['Data & Workspace', 'Research inputs', 'data'],
   storage: ['Data & Workspace', 'Storage & retention', 'data'],
+  strategies: ['Portfolio', 'workbench.nav.strategies', 'portfolio'], // a card a strategy
   lab: ['Research Lab', 'New experiment', 'lab'],
   factor: ['Research Lab', 'Factor screening', 'lab'],
   foundation: ['Research Lab', 'Research Foundation', 'lab'],
@@ -67,7 +68,7 @@ const HIDDEN_ROUTES = new Set(['kit', 'features', 'upgrade', 'cases', 'books']);
 /* Reading profile per page: interior typography and rhythm only; the outer frame is shared. */
 const READING_ROLES = {
   overview: 'operations', data: 'operations', issues: 'operations', inputs: 'operations', storage: 'operations',
-  lab: 'analysis', factor: 'analysis', foundation: 'analysis', alpha: 'analysis', risk: 'analysis', portfolio: 'analysis', performance: 'analysis', compare: 'analysis', 'portfolio-studies': 'analysis',
+  strategies: 'analysis', lab: 'analysis', factor: 'analysis', foundation: 'analysis', alpha: 'analysis', risk: 'analysis', portfolio: 'analysis', performance: 'analysis', compare: 'analysis', 'portfolio-studies': 'analysis',
   'alpha-compare': 'analysis', models: 'analysis', 'feature-research': 'analysis', goals: 'analysis', goal: 'analysis', 'goal-conversation': 'analysis', 'goal-results': 'analysis', cases: 'analysis', books: 'analysis', features: 'analysis',
   evidence: 'analysis', 'evidence-stream': 'analysis', 'evidence-reading': 'analysis', report: 'analysis', requests: 'analysis', history: 'analysis', handoff: 'analysis',
   tasks: 'operations', advanced: 'operations', settings: 'operations', upgrade: 'operations',
@@ -149,7 +150,6 @@ function input() {
 const viewBook = () => Data.subject()?.task_id || '';
 const viewSession = () => Data.subject()?.session || '';
 const openTaskCount = () => Data.actionableTasks().length;
-const runningTaskCount = () => Data.tasks().filter((x) => stateMoving(x.lifecycle)).length;
 
 function currentContext() {
   if (LiveStudy.pages.has(app.page))return {page:app.page,workspace:Data.workspace(),study:LiveStudy.context(),claim:'SAVED_RESEARCH_NOT_CURRENT_AUTHORITY'};

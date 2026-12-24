@@ -71,7 +71,7 @@ totals are not combined as if their non-overlap had been proved.
 
 Reading starts enabled. Either control disables it:
 
-- **Settings** controls all Sessions bound to this workspace. `alphalattice usage-reading show` reads this setting. Only a person changes it; an unreadable or invalid switch record reads as off.
+- The workspace's switch controls all Sessions bound to it. Add `#page=settings&row=usageReading` to the Workbench's address to open it. `alphalattice usage-reading show` reads this setting. Only a person changes it; an unreadable or invalid switch record reads as off.
 - `alphalattice session bind --usage off` disables ingest matching that Session and its usage reading. Another Session cannot enable it. Automatic binding uses `--usage read`.
 
 To change your Session's workspace, usage or roles, run `alphalattice session unbind`, then bind again with the explicit workspace. Unbind removes only your own record and keeps workspace history. See [native sessions](../../.agents/skills/alphalattice-research/references/native-visibility.md) for the binding contract. Earlier readings and product records remain, and neither control changes the native host's storage.

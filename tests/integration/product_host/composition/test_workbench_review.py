@@ -145,7 +145,9 @@ def composed(monkeypatch):
     verdict = {"word": "passed_limited", "slots": {}, "tone": "good"}
     page = {
         "verdict": verdict,
-        "holdings": [{"ticker": ticker, "name": name} for ticker, name in ENGLISH.items()],
+        "holdings": [
+            {"ticker": ticker, "name": name, "kind": "quiet"} for ticker, name in ENGLISH.items()
+        ],
         "risks": [{"tickers": [*ENGLISH], "names": [*ENGLISH.values()]}],
     }
     monkeypatch.setattr(workbench_review, "review_page", lambda _review, _reading: page)

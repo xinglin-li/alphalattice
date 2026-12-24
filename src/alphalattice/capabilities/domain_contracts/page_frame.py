@@ -52,9 +52,12 @@ def matches_research_page(document: str, template: str) -> bool:
     return document == "".join(_document_title(template))
 
 
-def page_frame(workspace: Path, document: str) -> str:
-    """Label the output from its manifest, including historical pages embedded in new exports."""
-    purpose = read_workspace_purpose(workspace)
+def page_frame(workspace: Path | None, document: str) -> str:
+    """Label the output from its manifest, including historical pages embedded in new exports.
+
+    A page for a reader the Host does not know names no workspace, and so carries no label.
+    """
+    purpose = "RESEARCH" if workspace is None else read_workspace_purpose(workspace)
     if purpose == "RESEARCH" and _OPEN.match(document) is None:
         return document
     head, opening, title = _document_title(document)

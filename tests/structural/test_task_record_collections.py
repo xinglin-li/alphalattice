@@ -69,6 +69,8 @@ STRICT_READERS = {
         "StrategyActivation",
         "standing offer",
     ),
+    # A strategy shows its newest book: one not read is a refusal, never an older book shown.
+    COMPOSITION + "strategy_board.py": ("", "_saved"),
     COMPOSITION + "strategy_calibration.py": (
         "StrategyCalibrationApplication",
         "prepare published_input reusable admit readback",

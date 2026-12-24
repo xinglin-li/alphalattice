@@ -63,10 +63,6 @@ h3 {
   scrollbar-color: var(--scroll-thumb) var(--scroll-track);
   scrollbar-width: thin;
 }
-body.wide-scrollbars,
-body.wide-scrollbars * {
-  scrollbar-width: auto;
-}
 body h1 {
   letter-spacing: var(--style-large-title-tracking);
 }

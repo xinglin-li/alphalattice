@@ -11,7 +11,7 @@ Object.assign(ACTIONS, {
   'focus-toggle': () => Inspect.toggleFocus(),
   'proof-open': (key) => Inspect.openLens(key),
   'proof-close': () => Inspect.closeLens(true),
-  context: () => Window.toggleWorkspace(), // the popover (Window.bind adds the window's own)
+  context: () => navigate('settings', {row: 'settingsWorkspace'}), // the workspace is named on Settings
   'research-map': () => Inspect.researchMap(),
   'tools-menu': toolsMenu,
   'tab-more': (key) => tabMore(key), // a tab strip's More (2026-09-22)
@@ -52,9 +52,9 @@ const READ_ACTIONS = new Set(['book-controls', 'portfolio-performance', 'tab-mor
 const PRODUCT_ACTIONS = {
     'copy-text':(text)=>copyText(text),
     'copy-link':()=>copyLink(),
-    'today-holding':ticker=>LiveToday.holding(ticker),
+    'card':value=>Cards.press(value),
+    'quote-unfold':()=>Cards.unfold(app.pressed),
     'today-order':value=>LiveToday.order(value),
-    'today-list':value=>LiveToday.show(value),
     'day-report-print':()=>DayReport.print(),
     'day-report-export':what=>DayReport.exported(what),
     'day-report-again':()=>DayReport.again(),
@@ -62,18 +62,15 @@ const PRODUCT_ACTIONS = {
     'day-report-parts':()=>DayReport.parts(),
     'day-report-ready':()=>LiveActivity.openReport(),
     'today-again':()=>Data.todayAgain(),
-    'today-needs':()=>document.getElementById('homeGroups')?.scrollIntoView({block:'start'}),
+    'today-all':key=>LiveToday.whole(key),
+    'strategies-again':()=>LiveStrategies.again(),
+    'strategy-span':name=>LiveStrategies.span(name),
     'history-earlier':()=>LiveHistory.more(),
     'history-again':()=>LiveHistory.again(),
-    'history-only':()=>LiveHistory.only(),
-    'history-go':to=>LiveHistory.go(to),
-    'verdict-told':()=>LiveVerdict.sheet('told'),
-    'verdict-risk':id=>LiveVerdict.sheet('risk',id),
-    'verdict-holding':ticker=>LiveVerdict.holding(ticker),
-    'verdict-unfold':()=>LiveVerdict.unfold(app.pressed),
+    'verdict-holding':ticker=>LiveVerdict.sheet(ticker),
     'verdict-step':by=>LiveVerdict.step(by),
-    'verdict-watch':()=>LiveVerdict.watch(),
-    'verdict-list':list=>LiveVerdict.show(list),
+    'verdict-all':()=>LiveVerdict.whole(),
+    'verdict-unsure':ticker=>LiveVerdict.unsure(ticker),
     'verdict-found':kind=>LiveVerdict.find(kind),
     'verdict-reach':kind=>LiveVerdict.reach(kind),
     'verdict-day':value=>LiveVerdict.choose(value),
@@ -203,7 +200,7 @@ const PRODUCT_ACTIONS = {
     'review-finding-more':v=>LiveReview.findingMore(v),
     'review-name-risk':v=>LiveReview.nameRisk(v),
     'upgrade-acknowledge':()=>Settings.acknowledge(), 'upgrade-read':()=>Settings.readUpgrade(true), // R1: the upgrade overview, acknowledged by a person
-    'storage-cap-set':(value)=>Settings.setStorageCap(value), 'cpu-budget-set':(value)=>Settings.setBudget(value), 'tasks-waiting-set':(value)=>Settings.setWaiting(value), 'tasks-running-set':(value)=>Settings.setRunning(value), 'studies-verify-all':()=>Settings.verifyAll(), // the operator's CPU budget (Settings, Workspace) // the CRO's turn names a risk citing a finding's alias (contract 10.7)
+    'storage-cap-set':(value)=>Settings.setStorageCap(value), // the CRO's turn names a risk citing a finding's alias (contract 10.7)
     'review-run-page':v=>LiveReview.runPage(v), // the evidence pages' Runs lists
     'review-runs-all':()=>LiveReview.runsAll(), // the Overview's Activity past its latest three (E1)
     'review-packet-page':v=>LiveReview.packetPage(v), // the Review page's packet groups (a wide book)
@@ -291,7 +288,6 @@ const PRODUCT_ACTIONS = {
     'research-replan-shared': () => LiveResearch.replanShared(),
     'research-shared-dismiss': () => LiveResearch.dismissShared(),
     'activity-follow': (key) => LiveActivity.follow(key),
-    'activity-follow-again': () => LiveActivity.followAgain(),
     'activity-pin': () => LiveActivity.pin(),
     'team-open': (session) => LiveTeam.open(session),
     'team-select': (session) => LiveTeam.select(session),
@@ -330,8 +326,8 @@ const PRODUCT_ACTIONS = {
     'research-work-dismiss': () => LiveResearch.dismissWork(),
     'research-work-refresh': () => LiveResearch.readWork(),
     'research-guide-foundations': () => LiveResearch.guideRead(true),
-    workspace: () => Window.toggleWorkspace(),
-    'workspace-how': (view) => LiveViews.workspaceDialog(view === 'choose' ? 'choose' : view),
+    workspace: () => navigate('settings', {row: 'settingsWorkspace'}),
+    'workspace-how': (view) => LiveViews.workspaceDialog(view),
     'export-html': () => Data.exportStudy('html'),
     'export-json': () => Data.exportStudy('json'),
     'export-series': () => Data.exportStudy('json'),
@@ -347,7 +343,7 @@ const NAVIGATION_ACTIONS = new Set([
   'workspace-input', 'workspace-task', 'workspace-issue-open', 'workspace-version-open', 'workspace-current', 'workspace-stage',
   'study-catalog', 'study-open', 'alpha-compare-open', 'study-foundations', 'study-foundation-open', 'study-factor-detail', 'study-risk-links', 'study-alpha-draft', 'study-portfolio-draft', 'study-foundation-draft',
   'day-report-review', 'day-report-parts', 'review-current', 'review-pin', 'review-live-item', 'review-source', 'review-step', 'review-next', 'review-use-task', 'review-role', 'review-read-cell', 'review-read-part', 'review-read-excerpts', 'review-questions', 'review-runs-all', 'review-use-packet',
-  'verdict-day', 'verdict-desk', 'verdict-watch', 'history-go',
+  'verdict-day', 'verdict-desk',
   'tasks', 'task', 'task-result', 'task-page', 'task-scene', 'task-update-scene', 'task-review-scene', 'feature-definitions', 'feature-open-plan', 'activity-open',
   'team-open', 'team-select', 'team-actor', 'team-member-open', 'team-event', 'team-reveal', 'history-open', 'holding', 'portfolio-tab', 'portfolio-performance', 'session-prev', 'session-next', 'exact',
   'research-inspect-shared', 'research-continue', 'research-portfolio-redraft',
@@ -382,7 +378,12 @@ const Events = (() => {
       Window.notePress(b); // inside an open detail or not: a level down, or a new detail
       e.preventDefault(); dispatchAction(b.dataset.action, b.dataset.value); return;
     }
-    if (e.target.closest('a[href^="#page="]')) { if (typeof LiveActivity !== 'undefined') LiveActivity.pauseFollowing?.(); closeDialog(); }
+    const link = e.target.closest('a[href^="#page="]');
+    if (link) {
+      if (link.dataset.entry === 'today') { LiveActivity.comeBack(); link.href = Window.entryUrlOf('today'); } // the address drawn before kept the pause
+      else if (typeof LiveActivity !== 'undefined') LiveActivity.pauseFollowing?.();
+      closeDialog();
+    }
   }
   function onInput(e) {
     if(e.target.id==='storageCap')return Settings.editStorageCap(e.target.value);
@@ -422,7 +423,6 @@ const Events = (() => {
     if (e.target.id==='workspaceInputFamily')return LiveWorkspace.changed('family',e.target.value);
     if (e.target.dataset.workspaceOption)return LiveWorkspace.changed(e.target.dataset.workspaceOption,e.target.value);
     const el = e.target;
-    if (el.id==='todayDate')return navigate('overview',{date:el.value});
     if (el.id==='verdictDay')return LiveVerdict.choose(el.value);
     if (el.id==='studyDecision')return LiveStudy.chooseDecision(el.value);
     if (el.id==='studyHandoffInput')return LiveStudy.target(el.value);
@@ -440,21 +440,7 @@ const Events = (() => {
     if (['guideStudy','guideDecision','guideInput','guideFoundation','guideAlpha','guideCandidate'].includes(el.id)) return LiveResearch.guideChange(el.id,el.value);
     const handler = ['holdingsSession', 'compareSelect'].includes(el.id) ? ON_CHANGE[el.id] : null;
     if (handler) handler(e);
-    if (el.id === 'opaqueControls') {
-      document.body.classList.toggle('opaque-controls', el.checked);
-      savePreference('opaqueControls', el.checked);
-    }
     if (el.id === 'focusSetting' && el.checked !== Inspect.focus) Inspect.toggleFocus();
-    if (el.id === 'wideScrollbars') {
-      document.body.classList.toggle('wide-scrollbars', el.checked);
-      savePreference('wideScrollbars', el.checked);
-    }
-    if (el.id === 'reduceFocusEffects') {
-      document.body.classList.toggle('reduced-focus', el.checked);
-      savePreference('reduceFocusEffects', el.checked);
-    }
-    if (['opaqueControls', 'wideScrollbars', 'reduceFocusEffects'].includes(el.id)) patchMain();
-    if (el.id === 'taskNotices') LiveActivity.setNotices(el.checked);
     if (el.id === 'networkAccess') Settings.setNetwork(el.checked); // the workspace's network control (CLI-15): the owner answers in the row
     if (el.id === 'usageReading') Settings.setUsage(el.checked);
     if (el.id === 'researchUpdate') Settings.setUpdate(el.checked); // the daily research update, for the strategies that run forward
@@ -470,11 +456,6 @@ const Events = (() => {
       e.preventDefault();
       if (Inspect.quickOpenActive()) closeDialog();
       else Inspect.openQuick();
-      return;
-    }
-    if ((e.ctrlKey || e.metaKey) && e.key === '\\' && !dialog.open) { // every other page
-      e.preventDefault();
-      Window.toggleMore();
       return;
     }
     if (!dialog.open && Window.hotkeys(e)) return;
@@ -529,6 +510,7 @@ const Events = (() => {
       }
     });
     document.addEventListener('input', onInput);
+    document.addEventListener('pointermove', Cards.trace, {passive: true});
     document.addEventListener('change', onChange);
     // a code editor's numbers and painted copy keep its scroll (the scroll does not bubble: captured once here)
     document.addEventListener('scroll', (e) => { if (e.target instanceof Element && e.target.matches('.code-editor > textarea')) CodeEditor.scroll(e.target); }, true);

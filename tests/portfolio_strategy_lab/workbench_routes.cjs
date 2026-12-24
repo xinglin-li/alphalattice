@@ -173,13 +173,14 @@ run('workbench_routes', async () => {
     const item={schema_kind:'ExternalActivityObserved',observation_id:H,ordinal:1,occurred_at:new Date().toISOString(),availability:'AVAILABLE',authority:'ACTOR_DECLARED',source_id:'fixture',source_sequence:1,payload:{event_kind:'NATIVE_COORDINATION_MESSAGE',producer_id:'fixture',producer_session:H,summary:'Routing fixture assignment',subject:{native_session_id:ID,native_agent_id:'fixture-pm',role:'research_lead',input_channel:'ACTOR_DECLARED',message_kind:'assignment'}}};
     const c=makeContext({hash:'#page=team-sessions',body:{items:[item],epoch:'fixture',more:false}});c.probe.readRoute();c.probe.LiveViews.page();await settle();resetHistory(c);followAnchor(c,c.probe.LiveViews.page(),p=>p.get('page')==='team'&&p.get('team')===ID);await settle();assert.equal(c.records.pushes.length,1);assert.equal(q(c).get('team'),ID);nonempty(c.probe.LiveViews.page(),'offered Team');counts.offered_rows++;
   });
-  await check('the old list of books opens the verdict, and its day picker offers each book',async()=>{
+  await check('the old list of books opens the review, and the day picker of its sources offers each book',async()=>{
     const selector={result_hash:H},entry={id:'result:'+H,kind:'INSTALLED_RESULT',name:'Fixture book',words:'Fixture book',raw:{entry_id:'result:'+H,book:selector}};
     const none={status:'NOT_REVIEWED',selector:null},answer=endpoint=>endpoint.startsWith('/api/workbench/review?')?{...none,selector:endpoint.includes('result_hash')?selector:null}:reviewBody();
     const c=makeContext({hash:'#page=books',body:answer,historyRows:[entry]}),asked=path=>c.records.requests.filter(p=>p.startsWith(path));
     c.queueMicrotask=fn=>Promise.resolve().then(fn); // let any collection hydration actually start
-    c.probe.readRoute();c.probe.LiveViews.page();await settle();const markup=String(c.probe.LiveViews.page());
+    c.probe.readRoute();c.probe.LiveViews.page();await settle();
     assert.equal(c.probe.app.page,'evidence');assert.equal(q(c).get('page'),'evidence');
+    c.probe.navigate('evidence-stream');c.probe.LiveViews.page();await settle();const markup=String(c.probe.LiveViews.page());
     const options=[...markup.matchAll(/data-action="picker-choose" data-value="([^"]*)"/g)].map(m=>decode(m[1]));
     assert.deepEqual(options.map(o=>JSON.parse(o).review_selector),[JSON.stringify(selector)],'the picker offers the book by its exact selector');
     c.probe.LiveVerdict.choose(options[0]);await settle();c.probe.LiveViews.page();await settle();

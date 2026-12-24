@@ -1,0 +1,140 @@
+"""The result since the first day held, ours against the S&P 500's over the same days."""
+
+from datetime import date, timedelta
+from types import SimpleNamespace
+from uuid import UUID
+
+import pytest
+
+from alphalattice.control.product_host.composition import day_facts
+from alphalattice.control.product_host.composition.day_facts import (
+    index_returns,
+    replayed_days,
+    result_beside_index,
+)
+from alphalattice.foundation.feature_engine.storage.repositories import FeatureStateRepository
+from alphalattice.foundation.market_data_ops.storage.duckdb import MarketDataRepository
+
+TEST_SOURCE = "src/alphalattice/control/product_host/composition/day_facts.py"
+
+
+def _index_opens(workspace):
+    """The index fund's own last stored opens by session: what a reader checks the page with."""
+    market = MarketDataRepository(workspace)
+    reference = FeatureStateRepository(workspace, market_data=market).market_reference("SPY")
+    listing = reference["listing_id"]
+    bars = market.raw_bar_tables({listing: None})[listing].to_pylist()[-5:]
+    assert not [a for a in market.actions(listing) if a.effective_date >= bars[0]["session_date"]]
+    return {bar["session_date"]: bar["open"] for bar in bars}
+
+
+def _settled(sessions, returns):
+    """Settled days as an update's record lists them: each opens where the one before ended."""
+    days = zip(sessions, sessions[1:], sessions[2:], returns, strict=False)
+    return [
+        {
+            "formation_session": formed.isoformat(),
+            "entry_session": entered.isoformat(),
+            "holding_end_session": ended.isoformat(),
+            "net_simple_return": ours,
+        }
+        for formed, entered, ended, ours in days
+    ]
+
+
+@pytest.mark.proves("product_host.a_day_says_its_result_against_the_index")
+def test_our_result_stands_against_the_index_over_the_same_settled_days(qualified):
+    """Both start at the first open held and are compounded to the last open settled, each day's
+    under the day it was held, as Record names it. A day the index holds no closing open for
+    counts for neither."""
+    opens = _index_opens(qualified)
+    days = list(opens)
+    unpriced = days[-1] + timedelta(days=40)
+    settled = _settled([*days, unpriced], (0.01, -0.02, 0.03, 0.5))
+    said = result_beside_index(settled, index_returns(qualified, settled))
+    index = [opens[day] / opens[days[1]] - 1 for day in days[1:]]
+    ours = [0.0, 0.01, 1.01 * 0.98 - 1, 1.01 * 0.98 * 1.03 - 1]
+    assert [point["date"] for point in said["line"]] == [day.isoformat() for day in days[:-1]]
+    assert [point["index"] for point in said["line"]] == pytest.approx(index, abs=1e-6)
+    assert [point["ours"] for point in said["line"]] == pytest.approx(ours, abs=1e-6)
+
+
+@pytest.mark.proves("product_host.a_day_says_its_result_against_the_index")
+def test_a_first_day_has_no_result_and_asks_for_no_price(tmp_path):
+    assert index_returns(tmp_path / "no workspace", []) == {}
+    assert result_beside_index([], {}) is None
+
+
+def _operations(cost, tmp_path):
+    """One saved book, run at a cost a side."""
+    ledger = SimpleNamespace(
+        load_result=lambda name: SimpleNamespace(economic_ledger_hash=f"{name} economics"),
+        load_economics={"result economics": SimpleNamespace(cost_bps_per_side=cost)}.get,
+    )
+    manifests = {UUID(int=7): SimpleNamespace(result_hash="result")}
+    return SimpleNamespace(
+        application=SimpleNamespace(
+            ledger=ledger, pipeline=SimpleNamespace(find_for_task=manifests.get)
+        ),
+        workspace_session=SimpleNamespace(workspace=tmp_path),
+    )
+
+
+@pytest.mark.proves("product_host.a_day_says_its_result_against_the_index")
+@pytest.mark.parametrize(
+    ("cost", "said"), [("5", 0.02), ("10.0", 0.01), ("7.5", None)], ids=["5", "10", "not kept"]
+)
+def test_a_days_result_is_read_at_its_own_books_cost(monkeypatch, tmp_path, cost, said):
+    """The record keeps two costs a side; a book run at another has no result to show."""
+    lanes = {"5": {"series": [0.02]}, "10": {"series": [0.01]}}
+    performance = {"source_book_task_id": str(UUID(int=7)), "cost_lanes": lanes}
+    monkeypatch.setattr(day_facts, "index_returns", lambda *_: "the index")
+    monkeypatch.setattr(day_facts, "result_beside_index", lambda days, index: (days[0], index))
+    answer = day_facts.day_result(_operations(cost, tmp_path), performance)
+    assert answer == (None if said is None else (said, "the index"))
+
+
+@pytest.mark.proves("product_host.a_day_says_its_result_against_the_index")
+def test_the_first_result_comes_when_the_holding_entered_before_this_day_ends():
+    """The day's own holding brings it only where none was entered before."""
+    schedule = {"holding_end_session": "2026-12-24"}
+    entered = {"entry": {"schedule": {"holding_end_session": "2026-12-23"}}}
+    first = {"schedule": schedule, "publication": {"active_entry": None}}
+    assert day_facts.first_result(first) == "2026-12-24"
+    assert day_facts.first_result(first | {"publication": {"active_entry": entered}}) == (
+        "2026-12-23"
+    )
+
+
+@pytest.mark.proves("product_host.a_day_says_its_result_against_the_index")
+def test_a_replays_last_two_sessions_have_not_ended():
+    """Each session's holding opens at the next one and ends at the one after."""
+    sessions = [date(2026, 12, day) for day in (17, 18, 21, 22)]
+    rows = [{"session": day.isoformat(), "net_simple_return": 0.01} for day in sessions]
+    assert replayed_days(rows, sessions) == _settled(sessions, (0.01, 0.01))
+
+
+@pytest.mark.proves("product_host.a_day_says_its_result_against_the_index")
+def test_an_update_of_no_saved_book_has_no_result(tmp_path):
+    """A day is still told when its first result comes."""
+    settled = {"5": {"series": [{"net_simple_return": 0.01}]}}
+    readback = {
+        "realized_performance": {"source_book_task_id": None, "cost_lanes": settled},
+        "schedule": {"holding_end_session": "2026-12-24"},
+        "publication": {"active_entry": None},
+    }
+    said = day_facts.day_facts(_operations("5", tmp_path), readback)
+    assert said == {"result": None, "first": "2026-12-24"}
+
+
+@pytest.mark.proves("product_host.a_day_says_its_result_against_the_index")
+def test_a_workspace_without_a_price_store_has_no_index(tmp_path):
+    """Nothing is made there either: a page that only reads leaves the folder as it was."""
+    settled = {
+        "formation_session": "2026-12-14",
+        "entry_session": "2026-12-15",
+        "holding_end_session": "2026-12-16",
+    }
+    assert day_facts.index_sessions(tmp_path) == ()
+    assert day_facts.index_returns(tmp_path, [settled]) == {}
+    assert list(tmp_path.iterdir()) == []
