@@ -192,6 +192,16 @@ PRICES = ("open", "high", "low", "close")
         ("unsettled-in-the-session", datetime(2026, 7, 30, 21, 8, tzinfo=UTC), True),
         ("unsettled-on-a-half-day", datetime(2025, 11, 28, 19, 0, tzinfo=UTC), True),
         ("unsettled-on-its-own-ex-day", datetime(2026, 7, 30, 21, 8, tzinfo=UTC), True),
+        (
+            "unsettled-on-its-own-ex-day-corrected",
+            datetime(2026, 7, 30, 21, 8, tzinfo=UTC),
+            True,
+        ),
+        (
+            "unsettled-on-its-own-ex-day-corrected-to-none",
+            datetime(2026, 7, 30, 21, 8, tzinfo=UTC),
+            True,
+        ),
         ("unsettled-with-an-ex-day", datetime(2026, 7, 30, 16, 0, tzinfo=UTC), True),
         ("unsettled-with-its-quote-refused", datetime(2026, 7, 30, 16, 0, tzinfo=UTC), True),
     ],
@@ -201,6 +211,8 @@ PRICES = ("open", "high", "low", "close")
         "after-the-next-close",
         "an-hour-after-a-half-day",
         "its-own-ex-day",
+        "its-own-dividend-corrected",
+        "its-own-dividend-withdrawn",
         "ex-day",
         "quote-refused",
     ),
@@ -236,9 +248,12 @@ def test_a_row_read_before_it_settled_is_stored_true_and_settled_by_the_next_upd
         assert provisional_session(workspace.market, market) == unsettled
     assert (read["volume"] == true["volume"]) is not provisional
     requested = len(replay.requests)
-    settled = workspace.daily(following)
+    # A dividend corrected by the morning after is there for an update run then.
+    told = replay.days[3] if "corrected" in case else following
+    morning = datetime(told.year, told.month, told.day, 12, tzinfo=UTC)
+    settled = workspace.daily(following, observed_at=None if told == following else morning)
     assert (settled.state, settled.failure_code) == ("UPDATED", None)
-    whole = replay.history("AAPL", following)
+    whole = replay.history("AAPL", told)
     assert stored(asked)["volume"] == true["volume"]
     assert [stored(asked)[name] for name in PRICES] == pytest.approx(
         [true[name] for name in PRICES], rel=1e-12
@@ -260,7 +275,8 @@ def test_a_row_read_before_it_settled_is_stored_true_and_settled_by_the_next_upd
     )
     cash = [item[:3] for item in _actions(workspace)]
     paid = asked if "own" in case else following
-    assert cash == ([(paid, "CASH_DIVIDEND", 0.26)] if "ex-day" in case else [])
+    dividend = "ex-day" in case and "none" not in case
+    assert cash == ([(paid, "CASH_DIVIDEND", 0.26)] if dividend else [])
 
 
 @pytest.mark.proves("market_data_ops.a_newest_row_settles_as_an_ordinary_revision")
@@ -269,13 +285,20 @@ def test_a_row_read_before_it_settled_is_stored_true_and_settled_by_the_next_upd
     [
         ("unsettled-before-a-split", datetime(2026, 7, 30, 12, 40, tzinfo=UTC), 2, 4),
         ("unsettled-with-a-late-older-close", datetime(2026, 7, 30, 21, 8, tzinfo=UTC), 3, 1),
+        (
+            "unsettled-with-an-older-dividend-corrected-too",
+            datetime(2026, 7, 30, 21, 8, tzinfo=UTC),
+            3,
+            1,
+        ),
     ],
-    ids=("split", "late-older-close"),
+    ids=("split", "late-older-close", "older-dividend"),
 )
 def test_an_unsettled_row_hides_no_other_change_of_the_stored_history(
     tmp_path, request, case, asked_at, changed_on, ratio
 ):
-    """A split moves every stored row and a late print an older one: the whole history is read."""
+    """A split moves every stored row, and a late print or a corrected dividend an older one: the
+    whole history is read."""
     replay = WireReplay.load(case)
     replay.days = (date(2026, 7, 28), *replay.days)
     install(request, replay, tmp_path)

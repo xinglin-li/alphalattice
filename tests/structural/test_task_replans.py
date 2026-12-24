@@ -11,11 +11,12 @@ import ast
 import importlib
 import inspect
 import re
+import sys
 from dataclasses import dataclass, fields
-from datetime import date
+from datetime import UTC, date, datetime
 from pathlib import Path
 from types import SimpleNamespace
-from typing import get_args, get_type_hints
+from typing import Any, get_args, get_type_hints
 from uuid import UUID
 
 import pytest
@@ -25,6 +26,8 @@ from alphalattice.control.product_host.composition import (
     research_experiments,
     task_recovery,
 )
+from alphalattice.control.product_host.composition.first_use_journey import FirstUseJourney
+from alphalattice.control.product_host.composition.goal_check import GoalJourney, journey_for
 from alphalattice.control.product_host.composition.goals import GoalApplication
 from alphalattice.control.product_host.composition.local_web_session import (
     HANDLED_OPERATION_ROUTES,
@@ -39,6 +42,7 @@ from alphalattice.control.product_host.composition.research_experiment_blocks im
     RETRYABLE_ARTIFACT_BLOCKS,
 )
 from alphalattice.control.product_host.composition.task_kinds import DECISION_ADVANCEMENT_SCHEMA
+from alphalattice.control.product_host.composition.tryout_journey import TryoutJourney
 from alphalattice.control.product_host.data_preparation.remediation import (
     preparation_replan_refusal,
 )
@@ -550,22 +554,23 @@ def test_an_activation_a_held_file_stopped_offers_the_first_use_again(
     """The first use sent again admits the activation anew, so its stop names that command."""
     monkeypatch.setenv("ALPHALATTICE_SHELL", "posix")
     declared = SimpleNamespace(
-        objective="Positions, please.", target_date=date(2026, 8, 6), scope=None
+        kind="FIRST_USE",
+        objective="Positions, please.",
+        target_date=date(2026, 8, 6),
+        scope=None,
     )
-
-    open_once = iter([SimpleNamespace(declaration=declared, goal_id=UUID(int=2))])
-
-    class Goals(GoalApplication):
-        def first_use(self):
-            return next(open_once, None)  # it closes once it was read
-
-        def first_use_open(self, goal):
-            return True
-
-    goals = object.__new__(Goals)
-    goals.workspace = tmp_path
+    now = datetime(2026, 8, 5, tzinfo=UTC)
+    first = SimpleNamespace(
+        declaration=declared, goal_id=UUID(int=2), state="OPEN", intent_registered_at=now
+    )
+    open_once = iter([first])
     followed = [{"task_id": str(UUID(int=1))}] if held else []
-    goals.store = SimpleNamespace(first_use_attributed=lambda _goal: followed)
+    store: Any = SimpleNamespace(
+        first_use=lambda: next(open_once, None),  # it closes once it was read
+        first_use_attributed=lambda _goal: followed,
+    )
+    unread: Any = None
+    goals = GoalApplication(store, lambda: now, unread, unread, unread, workspace=tmp_path)
     way = goals.held_file_way(
         SimpleNamespace(task_id=UUID(int=1), task_kind=kind, failure_code=code)
     )
@@ -574,3 +579,30 @@ def test_an_activation_a_held_file_stopped_offers_the_first_use_again(
         assert way["next_command"].endswith(
             "first-use prepare --sentence 'Positions, please.' --date 2026-08-06"
         )
+
+
+@pytest.mark.proves("product_host.a_journey_is_added_by_its_own_module")
+def test_a_new_kind_of_goal_brings_its_rules_in_its_own_module(tmp_path: Path, monkeypatch) -> None:
+    """The goal owner asks the module its kind names, so a third journey changes no owner."""
+
+    class Finding(GoalJourney):
+        steps = frozenset({"WORKSPACE_PREPARE_CONFIRM"})
+        revision_refusal = "goal.already_open_revise_it"
+
+    module = f"{GoalJourney.__module__.rpartition('.')[0]}.finding_journey"
+    monkeypatch.setitem(sys.modules, module, SimpleNamespace(JOURNEY=Finding))
+    now = datetime(2026, 8, 5, tzinfo=UTC)
+    unread: Any = None
+    goals = GoalApplication(unread, lambda: now, unread, unread, unread, workspace=tmp_path)
+    offered = {}
+    for kind in ("RESEARCH", "FINDING"):
+        goal: Any = SimpleNamespace(
+            declaration=SimpleNamespace(kind=kind),
+            goal_id=UUID(int=2),
+            goal_hash="hash",
+            state="OPEN",
+            intent_registered_at=now,
+        )
+        offered[kind] = goals.delegated_steps(goal), "revise" in goals._next(goal)
+    assert offered == {"RESEARCH": (frozenset(), True), "FINDING": (Finding.steps, False)}
+    assert (journey_for("FIRST_USE"), journey_for("TRYOUT")) == (FirstUseJourney, TryoutJourney)

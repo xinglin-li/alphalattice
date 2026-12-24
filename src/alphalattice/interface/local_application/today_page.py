@@ -50,13 +50,6 @@ def today_page(
     }
 
 
-def companies_to_watch(review: Mapping[str, Any] | None) -> list[Mapping[str, Any]]:
-    """The holdings with a serious finding or an objection, the largest first: the group the
-    review's own page counts, so the two never name another number."""
-    held = () if review is None else review["holdings"]
-    return [row for row in held if row["kind"] == "watch"]
-
-
 def _said(key: str, language: Language) -> str:
     return catalog_words()[key]["zh-CN" if language == "zh" else "en"]
 
@@ -113,23 +106,13 @@ def _changes(day: Mapping[str, Any], language: Language) -> dict[str, Any] | Non
 
 
 def _watch(review: Mapping[str, Any] | None, language: Language) -> dict[str, Any] | None:
-    """Each company with its risk: one a filing holds first, then a reviewer's own reason, then a
-    bare objection."""
+    """The companies to watch as the review's own page lists them."""
     if review is None:
         return None
-    risks: dict[str, str] = {}
-    filed = set[str]()  # a risk of the reviewer's reading says why; an objection's own does not
-    for risk in review["risks"]:
-        for ticker in risk["tickers"]:
-            risks[ticker] = risks.get(ticker) or risk["title"]
-            filed |= {ticker} if risk["why"] else set()
     rows = [
         _row(row, row["share"])
-        | {"line": risks.get(row["ticker"]) or _said("report.disputes", language)}
-        for row in sorted(
-            companies_to_watch(review),
-            key=lambda row: (row["ticker"] not in filed, not risks.get(row["ticker"])),
-        )
+        | {"tickers": row["tickers"], "line": row["line"] or _said("report.disputes", language)}
+        for row in review["watch"]
     ]
     return {"count": len(rows), "lists": [{"title": "", "rows": rows}]}
 

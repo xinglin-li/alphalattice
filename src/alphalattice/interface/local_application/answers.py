@@ -152,6 +152,9 @@ class TaskStatusAnswer(_Answer):
     """A succeeded strategy activation's verified result: the reviewed book and bound models,
     calibration seed and decision checkpoint, the first dated update's plan and run or hold,
     and the update, deactivation and review offers the activation supplied."""
+    scorecard: dict[str, Any] | None = None
+    """A strategy file's scorecard once its judging has ended, as `strategy judge` answers with
+    it."""
     timing: dict[str, Any] | None = None
     """Task Control's recorded queued/running spans and stage timings at this read."""
     preview: dict[str, Any] | None = None
@@ -641,6 +644,37 @@ class ExperienceClassAnswer(_Answer):
     completed and failed."""
 
 
+class ExperienceResearchAnswer(_Answer):
+    """A research from its question to its last try, as the history knew it at a time."""
+
+    model_config = ConfigDict(extra="forbid")
+    goal_id: str | None
+    """The goal whose research it is; null for the tries made for no goal."""
+    title: str | None
+    """The goal's title."""
+    question: str | None
+    """What the goal was opened to find out."""
+    began_at: str | None
+    """When the goal was opened; for no goal, when the first try was asked."""
+    known_at: str | None
+    """The known time read; null for now."""
+    tried: int
+    """How many files this research asked."""
+    passed: int
+    """How many of them were better than their list when they were judged."""
+    files_tried_in_all: int
+    """How many files this machine had tried by then, for every research: the count a bar rises
+    with."""
+    tries: list[dict[str, Any]]
+    """Each file, in the order this research asked it: its number here and among every file this
+    machine tried; its trial, its label and its idea; the trial it was changed from; when it was
+    asked, and whether another research had tried it before; and its state. One that ended has its
+    word, its lead with the error and the lead it needed to be better, and its deepest fall, or
+    what stopped it. `t` is its lead in errors, `mark` what that had to pass when it was judged
+    and `mark_today` what it would now. A span too short to tell has none of the three, and a lead
+    whose error is zero, as a file that holds its list has, no `t`."""
+
+
 class ExperienceSqlAnswer(_Answer):
     """One read-only SELECT's answer over the history: its columns and rows, times in ISO form."""
 
@@ -673,6 +707,82 @@ class StrategyDaysAnswer(_Answer):
     """How many names were on the list on any of them."""
     factors: int
     """How many factors each name has."""
+    attributed_goal_id: str | None = None
+    """The open goal this request counted toward."""
+
+
+class StrategyJudgeAnswer(_Answer):
+    """A judged file's scorecard, or the Task that judges it."""
+
+    model_config = ConfigDict(extra="forbid")
+    status: str
+    """`JUDGED` with the scorecard, else how the Task was admitted."""
+    trial: str
+    """The try, by its id: a file changed from this one names it."""
+    attributed_goal_id: str | None = None
+    """The open goal whose research the try is one of."""
+    task_id: str | None = None
+    """The Task to follow while the file is judged."""
+    lifecycle: str | None = None
+    """That Task's state."""
+    next_requests: dict[str, Any] | None = None
+    """The read that follows it."""
+    word: str | None = None
+    """What the result means for the number of files tried when it was judged: `better`, `worse`,
+    `cannot be told from luck`, `the span is too short to tell` or `did not run`."""
+    in_words: list[str] | None = None
+    """The scorecard in a few sentences, for the person who asked."""
+    only: str | None = None
+    """What limits a `better`."""
+    word_today: str | None = None
+    """The word its lead would get now that more files were tried."""
+    lead: dict[str, float] | None = None
+    """Its yearly return less holding its list, after costs; that number's error; and the lead it
+    needed to be called better, then and today. A span too short to tell has the first alone."""
+    chance: dict[str, Any] | None = None
+    """The chance it was given before it ran to beat holding its list, and whether it came true:
+    its lead is above zero, whatever the word. Its score is the square of how far it stood from
+    what came, so 0 is best; `not_scored` says why it has none."""
+    sessions_missing: int | None = None
+    """How many more sessions a span too short to tell needs before its lead gets a word."""
+    files_tried: dict[str, Any] | None = None
+    """How many files this machine had tried when it was judged and has now, and since when."""
+    kept_shut: dict[str, str] | None = None
+    """The last year, which it was not judged on, and whether its writer may have known it."""
+    opened_outside: str | None = None
+    """Said when a day of the span was exported for research."""
+    span: dict[str, Any] | None = None
+    """The first and the last session it was judged on, and `prices_through`, the session its last
+    holding ended on: the last whose prices were used."""
+    prices_begin: str | None = None
+    """The workspace's first prices: a file is shown a year of returns, so its span starts a year
+    later."""
+    strategy: dict[str, Any] | None = None
+    """The file's book: return, roughness, deepest fall, trading, costs and what it held."""
+    held_list: dict[str, Any] | None = None
+    """The same of holding its list in equal shares."""
+    years: list[dict[str, Any]] | None = None
+    """Both returns in each calendar year."""
+    days_cut: int | None = None
+    """On how many days the limit on one name cut what it asked for."""
+    days_asked_again: int | None = None
+    """How many days were asked again in another order and answered the same."""
+    costs: dict[str, int] | None = None
+    """What a trade cost."""
+    members_without_a_price: dict[str, int] | None = None
+    """Each member that could not be bought on some of its days, and on how many."""
+    not_measured: list[str] | None = None
+    """What this scorecard does not say."""
+    market: str | None = None
+    """The market side it was filled on, by its hash."""
+    read_from: dict[str, Any] | None = None
+    """Which version of each input its days were read from."""
+    file: str | None = None
+    """The file's exact bytes, by their hash."""
+    judge: int | None = None
+    """The judge's version."""
+    failed: dict[str, str] | None = None
+    """What the file did wrong and what to change, when it did not run."""
 
 
 class ExperienceRecallAnswer(_Answer):
@@ -920,7 +1030,9 @@ ANSWERS: Final[dict[str, type[BaseModel]]] = {
     "EXPERIENCE_RECALL": ExperienceRecallAnswer,
     "EXPERIENCE_SQL": ExperienceSqlAnswer,
     "EXPERIENCE_RECORD": ExperienceRecordAnswer,
+    "EXPERIENCE_RESEARCH": ExperienceResearchAnswer,
     "STRATEGY_DAYS": StrategyDaysAnswer,
+    "STRATEGY_JUDGE": StrategyJudgeAnswer,
     "UPGRADE_OVERVIEW": UpgradeOverviewAnswer,
     **_declared_answers(),
 }

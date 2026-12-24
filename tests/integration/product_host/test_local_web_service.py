@@ -796,7 +796,7 @@ def test_read_routes_and_registered_read_requests_do_not_refresh_activity(live, 
     floor = {"private_bytes": 7, "kinds": {"host": 7}, "unlabelled": [], "unread": []}
 
     def reading() -> dict:  # taken while the dispatcher still holds admission
-        read_in_transition.append(live.dispatcher._lock._is_owned())
+        read_in_transition.append(live.dispatcher._handing_over)
         return floor
 
     with monkeypatch.context() as patch:
@@ -828,7 +828,7 @@ def test_read_routes_and_registered_read_requests_do_not_refresh_activity(live, 
     close_reader, admit = LogReader.close, PortfolioRunCommand.admit
 
     def close_while_idle(reader):
-        assert dispatcher._lock._is_owned()
+        assert dispatcher._handing_over
         releasing.set_result(None)
         assert finish_release.wait(20)
         close_reader(reader)

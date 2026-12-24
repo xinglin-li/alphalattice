@@ -486,6 +486,20 @@ def test_a_name_without_later_returns_is_uncovered_and_left_out(risk_source: Any
     }
 
 
+def _held(store: GoalStore, roads: Any, workspace: Path, goal: Any, task: str) -> Any:
+    """What the goal owner still holds back of this goal's completion."""
+    app = GoalApplication(
+        store,
+        lambda: NOW,
+        lambda *_: {},
+        lambda _: NOW,
+        {}.get,
+        workspace=workspace,
+        roads=lambda: roads,
+    )
+    return app._review_completion_hold(goal, task)
+
+
 def _trial_floor_inputs() -> tuple[dict[str, Any], dict[str, Any]]:
     """A publication and holdings projection for the trial floor."""
     return (
@@ -1587,6 +1601,7 @@ def test_the_line_a_bundle_gives_runs_from_a_fresh_shell(
             artifacts=artifacts,
             _answer_turns_lock=Lock(),
             _answer_turns={},
+            _bundle_turns={},
         ),
         dispatcher=SimpleNamespace(
             clock=lambda: now,
@@ -2257,6 +2272,10 @@ def test_an_objection_without_its_reason_is_asked_for_by_name(
     }
 
 
+_APART = {
+    **{"kind": "CHALLENGE", "targets": ("T6",), "positions": {"T6": "OBJECT"}},
+    "text": "T6 should stand as an objection. H2 is set apart as SUPPORT.",
+}
 _AGAINST_H1 = {"kind": "STANCE", "positions": {"T5": "OBJECT"}}
 
 
@@ -2271,6 +2290,7 @@ _AGAINST_H1 = {"kind": "STANCE", "positions": {"T5": "OBJECT"}}
         ("CRO", {"kind": "CHALLENGE", "targets": ("T6",)}, ["H1", "H2"]),
         ("CRO", {"kind": "REPLY", "positions": {"T5": "OBJECT"}, "reply_to": "M1"}, []),
         ("CRO", {"kind": "CHALLENGE", "targets": ("H1",)}, ["H1"]),
+        ("RISK", _APART, ["H1"]),
         ("RISK", {**_AGAINST_H1, "lines": {"H1": "No cap breach shown for H1"}}, ["H1"]),
         ("RISK", {**_AGAINST_H1, "lines": {"H1": "Hold less: its debt falls due"}}, []),
         ("RISK", {"kind": "STANCE", "positions": {"T5": "RESERVE"}}, []),
@@ -2286,6 +2306,7 @@ _AGAINST_H1 = {"kind": "STANCE", "positions": {"T5": "OBJECT"}}
         "a-challenge-on-several-companies",
         "a-reply-that-repeats-its-stance",
         "objected-to-by-name-since",
+        "a-company-a-challenge-sets-apart",
         "a-line-that-names-an-alias",
         "a-line-that-says-why",
         "a-reserve",
@@ -2307,13 +2328,54 @@ def test_the_companies_an_objection_must_explain(role, said, owed) -> None:
     apart = {"id": "M2", "role": "CRO", "kind": "STANCE", "text": "T5.", "targets": []}
     apart |= {"positions": {"T5": "OBJECT", "H1": "SUPPORT"}, "lines": {}}
     floor = committee.Floor(UUID(int=7), "seed", opened, [stance, apart], frozenset())
-    message = CommitteeMessage(text="As the points say.", **said)
+    message = CommitteeMessage(**{"text": "As the points say.", **said})
     assert committee._unexplained(floor, role, message) == owed
     sent = {"id": "M3", "role": role, **message.model_dump(mode="json")}
     shown = committee.stances_on_holdings(replace(floor, messages=[*floor.messages, sent]))
     mine = {h: s for h, held in shown.items() for s in held if s.member == role}
     unsaid = [h for h, s in mine.items() if s.position in AGAINST and (not s.line or h in s.line)]
     assert unsaid == owed
+
+
+@pytest.mark.proves("composition.the_review_counts_the_objections_the_record_files")
+@pytest.mark.parametrize("ruling", ["ADOPT", "REJECT", "FOR_THE_PERSON", None])
+@pytest.mark.parametrize("by", ["RISK", "CRO"])
+def test_the_review_and_the_report_name_the_same_objections(by: str, ruling: str | None) -> None:
+    """RISK objects to a point on two holdings, then it or another member challenges the point and
+    sets one of the two apart. Whatever became of the challenge, Review counts an objection on just
+    the holdings the filed record names, and a member who set a holding apart is not against it."""
+    points = [{"alias": "T6", "targets": ["H1", "H2"], "kind": "KEPT_BY_RULE"}]
+    held = [{"alias": a, "name": a, "weight": 0.04} for a in ("H1", "H2")]
+    said = {"targets": [], "lines": {}, "positions": {"T6": "OBJECT"}}
+    messages = [
+        said | {"id": "M1", "role": "RISK", "kind": "STANCE", "text": "T6 is wrong."},
+        said | _APART | {"id": "M2", "role": by},
+    ]
+    if ruling is not None:
+        ruled = {"id": "M3", "role": "PM", "kind": "RULING", "text": "Ruled.", "positions": {}}
+        messages.append(said | ruled | {"reply_to": "M2", "outcome": ruling})
+    opened = {"holdings": held, "tension_points": points}
+    floor = committee.Floor(UUID(int=7), "seed", opened, messages, frozenset())
+
+    filed = {
+        (words["member"], alias)
+        for _word, words, _text, details in committee._suggestions(floor)
+        if details.get("position") == "OBJECT"
+        for alias in details["holding_aliases"]
+    }
+    for item in committee.other_objections(floor):
+        words = item["attribution_words"]
+        filed |= {(words["member"], h) for h in ("H1", "H2") if h in words["holdings"]}
+    shown = {
+        (stance.member, holding)
+        for holding, stances in committee.stances_on_holdings(floor).items()
+        for stance in stances
+        if stance.position in AGAINST
+    }
+
+    assert shown == filed
+    assert ("RISK", "H1") in filed
+    assert (("RISK", "H2") in filed) is (by == "CRO" or ruling in {"REJECT", None})
 
 
 def test_the_pm_keeps_its_stance_and_its_verdict_when_a_member_falls_silent(
@@ -2637,13 +2699,12 @@ def test_the_update_follows_the_recorded_road(
                 store=store,
                 first_use=lambda: first,
                 attributed_goal=lambda _: None,
-                roads=lambda: ledger,
             ),
             _date_risk=lambda *_: {},
         )
 
         def completion_view(goal, caller, *, delivery_task):
-            hold = GoalApplication._review_completion_hold(app.goals, goal, delivery_task)
+            hold = _held(store, ledger, tmp_path, goal, delivery_task)
             return None if hold else {"next_requests": {}}
 
         app.goals.completion_view = completion_view
@@ -2754,7 +2815,7 @@ def test_the_daily_committee_is_the_persons_and_the_first_use_asks_it_once(
         return {"next_requests": {"show": {}, "complete": complete}}
 
     def completion_view(goal, caller, *, delivery_task):
-        hold = GoalApplication._review_completion_hold(goals, goal, delivery_task)
+        hold = _held(store, roads, tmp_path, goal, delivery_task)
         if hold:
             return None
         return goals.operate(Request(operation="GOAL_SHOW", goal_id=goal.goal_id), caller)
@@ -2764,7 +2825,6 @@ def test_the_daily_committee_is_the_persons_and_the_first_use_asks_it_once(
         first_use=lambda: first,
         attributed_goal=lambda _: None,
         operate=operate,
-        roads=lambda: roads,
         completion_view=completion_view,
     )
     assert committee.delivery_completed(goals, TASK, {}, _CALLER) == {}

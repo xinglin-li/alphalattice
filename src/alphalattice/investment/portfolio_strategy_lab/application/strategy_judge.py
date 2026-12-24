@@ -230,6 +230,7 @@ def facts(judged: JudgedFile, *, bps_per_side: int) -> dict[str, Any]:
         "span": {
             "first": sessions[0].isoformat(),
             "last": sessions[-1].isoformat(),
+            "prices_through": judged.market.points[-1].holding_end_session.isoformat(),
             "sessions": len(sessions),
         },
         "strategy": _book(judged.path, earned, judged.if_worthless, judged.exits, bps_per_side),
@@ -266,7 +267,7 @@ def _book(
     return {
         "yearly_return": measured.annualized_return,
         "yearly_volatility": measured.annualized_volatility,
-        "deepest_fall": measured.maximum_drawdown,
+        "deepest_fall": -measured.maximum_drawdown,
         "traded_a_year": float(path.one_way_turnovers.mean() * TRADING_SESSIONS_PER_YEAR),
         "costs_a_year": float((path.gross_simple_returns - net).mean() * TRADING_SESSIONS_PER_YEAR),
         "names_held": float(np.count_nonzero(held > TOLERANCE, axis=1).mean()),

@@ -155,12 +155,8 @@ class StrategyActivationCommand:
 
     def compatibility(self, task: TaskRecord) -> TaskExecutionCompatibility:
         """Retain the workflow and its result contract across worker recovery."""
-        return TaskExecutionCompatibility.create(
-            task_contract_hash=_CONTRACT_ID,
-            workflow_definition_hash=task.plan.workflow_definition_hash,
-            input_schema_id=task.input.input_schema_id,
-            domain_policy_hash=_WORKFLOW_ID,
-            framework_identity_hash=self.session.execution_identity(_WORKFLOW_ID),
+        return self.session.workflow_compatibility(
+            task, contract=_CONTRACT_ID, workflow=_WORKFLOW_ID
         )
 
     def execute_stage(

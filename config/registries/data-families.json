@@ -2911,6 +2911,26 @@
         "portfolio_strategy_lab.application.strategy_run"
       ]
     },
+    "strategy-scorecards": {
+      "summary": "the scorecard each judged strategy file ended with: its measures beside its list's, and each day's return of both",
+      "class": "sealed-result",
+      "tier": 4,
+      "home": "Content-addressed documents named by their try's result on the log",
+      "location": "workspace-artifacts",
+      "bytes": null,
+      "covers": [
+        "artifacts:artifacts/strategy-judge"
+      ],
+      "authority_owners": [
+        "product_host.composition.strategy_judge_task.StrategyJudgeCommand"
+      ],
+      "writers": [
+        "workspace_runtime.content_store:ContentAddressedStore"
+      ],
+      "readers": [
+        "product_host.composition.strategy_judge_task"
+      ]
+    },
     "strategy-activation": {
       "summary": "Verified activation and first-update answers for Strategy Activation Tasks",
       "class": "backup-install",

@@ -1359,7 +1359,9 @@ def test_the_recovery_catalog_keys_capture_and_data_update_without_their_modules
         "alphalattice.control.product_host.data_preparation.input_capture",
     ):
         monkeypatch.setitem(sys.modules, name, _Unloaded(name))
-    operations = SimpleNamespace(has_portfolio=False, has_data_update=True, manifests=None)
+    operations = SimpleNamespace(
+        has_portfolio=False, has_data_update=True, manifests=None, file_recoveries={}
+    )
     owner = SimpleNamespace(
         operations=operations,
         workspace_manifest=SimpleNamespace(data_update=object()),

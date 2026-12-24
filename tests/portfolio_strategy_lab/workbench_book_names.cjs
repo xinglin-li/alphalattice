@@ -105,7 +105,7 @@ async function historyNames() {
 async function evidenceBookChoices() {
   const f = fixture(); await f.c.D.connect();
   for (const lang of ['en', 'zh-CN']) {
-    f.c.locale.set(lang); f.c.app.page = 'books'; f.route.delete('desk'); f.c.F.page();
+    f.c.locale.set(lang); f.c.app.page = 'evidence-stream'; f.route.delete('desk'); f.c.F.page();
     const days = pickerChoices(f.heads.at(-1).days), nameOf = entry => words(f.c.D.history().find(row => row.id === entry.entry_id).words);
     assert.equal(days.length, entries.length, 'the day picker lists every saved book');
     for (const entry of entries) {
@@ -137,7 +137,7 @@ async function evidenceBookChoices() {
         'Compare names the installed kind once, including absent package names');
     }
   }
-  const old = fixture(priorViews()); await old.c.D.connect(); old.c.app.page = 'books'; old.c.F.page();
+  const old = fixture(priorViews()); await old.c.D.connect(); old.c.app.page = 'evidence-stream'; old.c.F.page();
   assert.equal(pickerChoices(old.heads.at(-1).days)[0].title, 'Word not declared', 'the actual day picker reproduces the retired fallback');
   const current = read('live-views'), former = current.replace(
     'return `${nameOf(row).name} · ${row.reference}${row.holdingsSession',

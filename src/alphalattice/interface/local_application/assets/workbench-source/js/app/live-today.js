@@ -97,7 +97,7 @@ const LiveToday = (() => {
     const ticker = row.ticker, compared = v.compared && row.before !== null, figure = (words) => html`<span class="num">${words}</span>`;
     const facts = kv([...(compared ? [[v.compared.words || v.compared.session, figure(row.before)]] : []), [day(v.date), figure(shareNow(row))], ...(compared && row.move !== 'kept' ? [[say('change'), html`<span class="num">${points(row)}</span> ${say('points')}`]] : [])]);
     const rank = held(v).indexOf(row) + 1, extra = {review_selector: JSON.stringify(v.selector), review_publication: v.reviewed?.publication || ''};
-    const why = row.why ? html`<h3>${say(v.disputes.includes(ticker) && !v.watch.includes(ticker) ? 'disputed' : 'watch')}</h3><p class="today-reason">${row.why}</p>${row.line === row.why ? '' : html`<p class="caption">${say('as_written')}</p>`}` : '';
+    const why = row.why ? html`<h3>${say(row.disputed ? 'disputed' : 'watch')}</h3><p class="today-reason">${row.why}</p>${row.line === row.why ? '' : html`<p class="caption">${say('as_written')}</p>`}` : '';
     const body = html`<section class="inspector-section">${facts}${row.unpriced ? html`<p class="caption">${row.unpriced}</p>` : ''}${rank ? html`<p class="caption">${say('rank', {n: count(rank), total: count(v.counts.held)})}</p>` : ''}${why}${row.why ? html`<div class="flow">${link(say('read_review'), 'evidence', 'text-btn', extra)}</div>` : ''}</section>${more}`;
     const id = named(row) ? `${row.name} ${row.ticker}` : row.ticker;
     return {title: id, kind: say('holding'), body};

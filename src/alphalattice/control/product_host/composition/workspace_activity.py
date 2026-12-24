@@ -361,7 +361,7 @@ class WorkspaceActivity:
         on the wake thread (Task Control's start hook)."""
         with self._wake_lock:
             if self._wake_sender is not None and (operations := self._operations) is not None:
-                self._wake_sender.submit(self._wake_step, operations.roads.place_freed)
+                self._wake_sender.submit(self._wake_step, lambda: operations.roads.place_freed())
 
     def queue_road_advance(self, road_id: str) -> None:
         """Walk a road on the wake thread, one advance at a time, never on a caller's thread:

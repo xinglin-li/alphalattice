@@ -1,0 +1,41 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "product_host.conditional_decision_advancement",
+   "predecessor": "blake3:c382b75d10776e5a3fdb943189ec21fd08e28f913fc48cdf004b0ab549f8b38b",
+   "successor": "blake3:b8e69d22d8b75d4a92af32e34c3937ea0bfcc1361cd0c0a79b2a4923a1bb5275",
+   "change": "Locks are taken in one stated order, and a last day fetched before its close is settled in one place",
+   "reason": "Each change's recorded research replays equal in every value"
+  },
+  {
+   "role": "product_host.portfolio_updates",
+   "predecessor": "blake3:d286e85d92253aa4636e5e47dfe3ca5be9e01873a60639a182ddef3d1fd35234",
+   "successor": "blake3:750e6dca27f5e183734afee02edf394a98d4dca1c23e2662302167fa097b6507",
+   "change": "Locks are taken in one stated order, and a last day fetched before its close is settled in one place",
+   "reason": "Each change's recorded research replays equal in every value"
+  },
+  {
+   "role": "product_host.research_feature_source_projection",
+   "predecessor": "blake3:571d6b5cebbee6aa3240cff6c1781df588204974519f684af767ab6122ad66b4",
+   "successor": "blake3:a91207010db8b1038c32d1221b955466683481f125726b4051b9080a681bfe99",
+   "change": "Locks are taken in one stated order, and a last day fetched before its close is settled in one place",
+   "reason": "Each change's recorded research replays equal in every value"
+  },
+  {
+   "role": "product_host.strategy_calibration",
+   "predecessor": "blake3:602329b9318d31b6b7efa849c8a331374dcc615f4a6a93e8226583614269451d",
+   "successor": "blake3:f2fd8b3e2ec7db3e6937e21fc83e03706d934ecec2a6c9fb8994fa0e80ed5c74",
+   "change": "Locks are taken in one stated order, and a last day fetched before its close is settled in one place",
+   "reason": "Each change's recorded research replays equal in every value"
+  },
+  {
+   "role": "product_host.strategy_scoring",
+   "predecessor": "blake3:dd50e31fd83f09dad6fc6c38c8be53d526832973cc037d6faa2d0aa12b5ee6a9",
+   "successor": "blake3:7226ec48c4ddf0b043fe7e1a1480bbaaab888c9e975443af4bd73e7334e7261e",
+   "change": "Locks are taken in one stated order, and a last day fetched before its close is settled in one place",
+   "reason": "Each change's recorded research replays equal in every value"
+  }
+ ]
+}

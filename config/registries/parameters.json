@@ -75,10 +75,45 @@
 "count": 1,
 "description": "Days of a run asked again in another order, which finds a file that answers one day in twenty differently 96 times in a hundred."
 },
+"src/alphalattice/investment/portfolio_strategy_lab/application/strategy_trial.py::JUDGE::1": {
+"class": "METHOD",
+"count": 1,
+"description": "The judge's version: one that would say something else of the same file takes the next."
+},
+"src/alphalattice/investment/portfolio_strategy_lab/application/strategy_trial.py::COST_BPS_PER_SIDE::5": {
+"class": "METHOD",
+"count": 1,
+"description": "What a trade costs a judged file and its list, the platform's own default."
+},
 "src/alphalattice/investment/portfolio_strategy_lab/application/strategy_judge.py::keep::4": {
 "class": "METHOD",
 "count": 1,
 "description": "A day's row for one name: its place on the axis, and what was held, asked and got."
+},
+"src/alphalattice/investment/portfolio_strategy_lab/application/strategy_trial.py::judged_span::1000000": {
+"class": "METHOD",
+"count": 1,
+"description": "Microseconds in a second."
+},
+"src/alphalattice/investment/portfolio_strategy_lab/application/strategy_trial.py::days::3": {
+"class": "METHOD",
+"count": 1,
+"description": "Calendar days read for each session wanted, which holds that many sessions whatever the holidays."
+},
+"src/alphalattice/investment/portfolio_strategy_lab/reporting/strategy_scorecard.py::_in_words::2": {
+"class": "METHOD",
+"count": 1,
+"description": "The place, after the lead's, of the sentence on the word the lead would get today."
+},
+"src/alphalattice/investment/portfolio_strategy_lab/reporting/strategy_scorecard.py::_points::100": {
+"class": "METHOD",
+"count": 1,
+"description": "Points in a whole return."
+},
+"src/alphalattice/investment/portfolio_strategy_lab/reporting/strategy_scorecard.py::tried::1000000.0": {
+"class": "METHOD",
+"count": 1,
+"description": "Microseconds in a second."
 },
 "src/alphalattice/investment/portfolio_strategy_lab/reporting/strategy_lead.py::TOGETHER::21": {
 "class": "METHOD",

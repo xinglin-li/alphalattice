@@ -14,3 +14,7 @@ if sys.platform == "win32" and hasattr(platform, "_wmi_query"):
 
     platform._wmi_query = _without_wmi
     platform._syscmd_ver = _without_version_shell
+
+from devtools.testing import lock_order
+
+lock_order.install()  # before a product module makes a lock

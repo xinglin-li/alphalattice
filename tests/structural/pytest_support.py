@@ -82,7 +82,8 @@ def pytest_checkout(tmp_path: Path, source: Path) -> tuple[Path, dict[str, str]]
         newline="\n",
     )
     (checkout / "pyproject.toml").write_text(
-        "[tool.pytest.ini_options]\naddopts = '-p no:cacheprovider'\n"
+        # `tests` first, as in the suite itself: it names the product's locks before one is made.
+        "[tool.pytest.ini_options]\naddopts = '-p no:cacheprovider -p tests'\n"
         "testpaths = ['tests']\njunit_family = 'xunit1'\n",
         encoding="utf-8",
         newline="\n",

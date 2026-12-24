@@ -16,6 +16,7 @@ from alphalattice.foundation.data_layer.history_runtime import (
     _query,
     held,
     holding,
+    open_first,
     workspace_folder_key,
 )
 from alphalattice.foundation.data_layer.log import read_committed_log
@@ -74,6 +75,7 @@ def keep_research_input(
     (data_layer.inputs.keep_binding), held by the Host's workspace."""
     import alphalattice.foundation.data_layer.inputs as inputs  # lazy: BLAKE3
 
+    open_first()
     with _once:
         with _held_log() as found:
             current = found

@@ -33,15 +33,8 @@ DAY = {
 
 
 def _review(**risks):
-    held = [{"ticker": t, "name": f"{t} Inc.", "kind": "watch", "share": "0.57%"} for t in risks]
-    return {
-        "holdings": [*held, {"ticker": "HAS", "name": "Hasbro", "kind": "read", "share": "1.99%"}],
-        "risks": [
-            {"tickers": [t], "title": title, "why": "A filing" if title[:2] == "A " else ""}
-            for t, titles in risks.items()
-            for title in titles
-        ],
-    }
+    rows = [{"ticker": t, "tickers": [t], "name": f"{t} Inc.", "share": "0.57%"} for t in risks]
+    return {"watch": [{**row, "line": risks[row["ticker"]]} for row in rows]}
 
 
 def _page(language="zh", *, day=None, result=None, first="2026-12-24", review=None):
@@ -85,14 +78,14 @@ def test_the_changes_are_what_was_bought_and_what_was_sold():
 
 
 @pytest.mark.proves("local_application.a_days_three_lists_name_companies_and_weights")
-def test_the_companies_to_watch_are_the_reviews_own_with_their_first_named_risk():
-    """A risk from a filing comes first, then a reviewer's own reason, then a bare objection."""
-    review = _review(KO=[""], PWR=["Its score is low"], ACN=["", "A probe"], MU=["A ban", "A suit"])
-    card = _page("en", review=review)["cards"]["watch"]
-    assert card["count"] == 4
+def test_the_companies_to_watch_are_the_reviews_own_in_its_order():
+    """One that is only objected to, with no reason said, says that it is disputed."""
+    card = _page("en", review=_review(ACN="A probe", PWR="Its score is low", KO=""))["cards"][
+        "watch"
+    ]
+    assert card["count"] == 3
     told = [(row["ticker"], row["line"]) for row in card["lists"][0]["rows"]]
-    filed, own = [("ACN", "A probe"), ("MU", "A ban")], ("PWR", "Its score is low")
-    assert told == [*filed, own, ("KO", "Disputed")]
+    assert told == [("ACN", "A probe"), ("PWR", "Its score is low"), ("KO", "Disputed")]
     assert _rows(card)[0] == ("ACN", "0.57%")
     assert _page()["cards"]["watch"] is None, "no list before the review is delivered"
 

@@ -56,6 +56,10 @@ _STANDING: Final = (
     " WHERE t.recipe_key = ? AND s.universe_id = ? AND s.workspace_id = ?"
     " AND t.state <> 'cancelled' ORDER BY t.registered_seq DESC LIMIT 1"
 )
+_IDEA: Final = (
+    "SELECT x.text FROM trial t JOIN hypothesis h ON h.hypothesis_id = t.hypothesis_id"
+    " JOIN event_text x ON x.seq = h.stated_seq WHERE t.trial_id = ?"
+)
 _ENTERED: Final = (
     "SELECT s.workspace_id, t.state, r.params, t.selection_id, t.recipe_key,"
     " u.name, s.valid_from, s.valid_to FROM trial t"
@@ -71,15 +75,22 @@ _STARTED: Final = (
     "SELECT seq, span_id, trace_id, occurred_us FROM event"
     " WHERE type = 'trial' AND subject_id = ? AND phase = 'started'"
 )
-_COUNTED: Final = (
-    "SELECT count(*), min(e.recorded_us), max(e.recorded_us) FROM event e JOIN ("
+FIRST_STARTS: Final = (
     "SELECT min(b.seq) AS seq FROM recipe r JOIN trial t ON t.recipe_key = r.recipe_key"
     " JOIN selection s ON s.selection_id = t.selection_id"
     " JOIN event b ON b.type = 'trial' AND b.subject_id = t.trial_id AND b.phase = 'started'"
     " WHERE r.method_id = ? GROUP BY json_extract(r.params, '$.file'), s.universe_id"
-    ") begun ON begun.seq = e.seq WHERE ? IS NULL OR e.seq <= ?"
 )
-"""Each file once on each list, at its first start."""
+"""Each file once on each list, at its first start: what a bar counts, whatever research asked."""
+_COUNTED: Final = (
+    "SELECT count(*), min(e.recorded_us), max(e.recorded_us) FROM event e"
+    f" JOIN ({FIRST_STARTS}) begun ON begun.seq = e.seq WHERE ? IS NULL OR e.seq <= ?"
+)
+_WORKS_FOR: Final = (
+    "SELECT 1 FROM hypothesis h JOIN event e ON e.seq = h.stated_seq"
+    " LEFT JOIN trial t ON t.hypothesis_id = h.hypothesis_id"
+    " WHERE h.goal_id = ? AND coalesce(t.trial_id, json_extract(e.attrs, '$.trial_id')) = ?"
+)
 
 
 class FileFault(StrEnum):
@@ -174,6 +185,9 @@ class FileEntry:
     parent: str | None = None
     answers: tuple[BriefAnswer, ...] = ()
     model: str | None = None
+    goal: str | None = None
+    """The research it is entered for: a goal of the workspace. It is no part of what makes two
+    tries the same; a try entered for none stands among the workspace's loose ones."""
 
     def __post_init__(self) -> None:
         """Refuse an entry the ledger could not read back as it was meant."""
@@ -206,9 +220,11 @@ def enter(log: HostLog, workspace: str, entry: FileEntry, *, actor: tuple[str, s
 
     A judged try is renewed, as a try of its own, once the span asked for ends a month later; one
     still open goes on. One a person cancelled never stands. An entry too long for the log is
-    refused by name, and so is one inside an open unit of the log, before anything is written."""
+    refused by name, and so is one inside an open unit of the log, before anything is written.
+    A try that stands joins the research the entry names, under the entry's idea (`join`)."""
     require_room(entry)
     with log.unit(durable=True) as con:  # a try that stands may be one whose own sync failed
+        require_goal(con, workspace, entry.goal)
         name = str(entry.window["universe"])
         universe = define_in(log, con, "universe", name, project.UNIVERSE_TEXT, workspace=workspace)
         define_in(log, con, "method", METHOD, _METHOD_TEXT, workspace=workspace)
@@ -220,10 +236,61 @@ def enter(log: HostLog, workspace: str, entry: FileEntry, *, actor: tuple[str, s
             stands["state"], stands["valid_to"], entry.window["valid_to"]
         ):
             made = FileTry(str(stands["trial_id"]), str(stands["state"]))
+            _join(log, con, workspace, made.trial_id, entry.goal, entry.idea, actor=actor)
         else:
             renews = None if stands is None else str(stands["trial_id"])
             made = _write(log, con, workspace, entry, recipe, renews, actor=actor)
     return made
+
+
+def join(
+    log: HostLog, workspace: str, trial: str, goal: str | None, *, actor: tuple[str, str]
+) -> None:
+    """Make a standing try one of `goal`'s, under the idea it was entered with. Once it is, or for
+    no goal, nothing is written; the entry never changes."""
+    with log.unit() as con:
+        require_goal(con, workspace, goal)
+        idea = con.execute(_IDEA, (trial,)).fetchone()["text"]
+        _join(log, con, workspace, trial, goal, idea, actor=actor)
+    log.flush()
+
+
+def _join(
+    log: HostLog,
+    con: sqlite3.Connection,
+    workspace: str,
+    trial: str,
+    goal: str | None,
+    idea: str,
+    *,
+    actor: tuple[str, str],
+) -> None:
+    """State `idea` on `goal` as one this try already answers, unless the try works for it."""
+    if goal is None or con.execute(_WORKS_FOR, (goal, trial)).fetchone() is not None:
+        return
+    log.record(
+        "hypothesis.stated",
+        ("hypothesis", uuid7()),
+        {"goal_id": goal, "trial_id": trial},
+        text=idea,
+        workspace=workspace,
+        actor=actor,
+    )
+
+
+def require_goal(
+    con: sqlite3.Connection, workspace: str, goal: str | None, until: int | None = None
+) -> None:
+    """Refuse a goal the log does not hold in `workspace`, or did not at the event `until`."""
+    held = (
+        "SELECT 1 FROM goal WHERE goal_id = ? AND workspace_id = ?"
+        " AND set_seq <= ifnull(?, set_seq)"
+    )
+    if goal is not None and con.execute(held, (goal, workspace, until)).fetchone() is None:
+        raise DataError(
+            f"goal {goal!r} is not in the Host's history as known then",
+            code="experience.goal_unknown",
+        )
 
 
 def _write(
@@ -243,6 +310,7 @@ def _write(
     log.record(
         "hypothesis.stated",
         ("hypothesis", idea),
+        None if entry.goal is None else {"goal_id": entry.goal},
         text=entry.idea,
         workspace=workspace,
         actor=actor,

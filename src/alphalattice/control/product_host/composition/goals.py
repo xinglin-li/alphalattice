@@ -11,7 +11,7 @@ from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from contextlib import AbstractContextManager, ExitStack, contextmanager, nullcontext, suppress
 from dataclasses import dataclass, fields, replace
 from dataclasses import field as dataclass_field
-from datetime import date, datetime, timedelta
+from datetime import date, datetime
 from functools import partial
 from pathlib import Path
 from secrets import token_hex
@@ -42,25 +42,20 @@ from alphalattice.control.data_platform.data_decision_rule import (
 )
 from alphalattice.control.data_platform.data_decision_rule import attach as attach_rule
 from alphalattice.control.product_host.composition.first_use_road import (
-    daily_road,
-    first_use_again,
-    first_use_update_road,
     record_first_use,
     record_open_first_use,
-    undated,
-    unfinished_road,
 )
 from alphalattice.control.product_host.composition.goal_check import (
     READING_GOAL_REFERENCE,
-    first_use_answered,
+    GoalJourney,
+    JourneyFacts,
     goal_schema,
+    journey_for,
     missing_items,
     offer_completion,
     offered_attach,
     reference_request,
     resubmit,
-    trial_criteria,
-    unproved_trial_items,
 )
 from alphalattice.control.product_host.composition.plain_refusals import explain
 from alphalattice.control.product_host.composition.research_workspace import (
@@ -71,7 +66,6 @@ from alphalattice.control.product_host.publication.goals import (
     SCHEDULE,
     GoalRefusal,
     GoalStore,
-    first_use_review_road,
     session_work_operation,
     sessions_of,
 )
@@ -95,37 +89,27 @@ from alphalattice.interface.local_application.failure_codes import (
     public_failure,
 )
 from alphalattice.interface.local_application.goals import (
-    FIRST_USE_ANALYST_BUNDLES,
-    FIRST_USE_ANALYST_MINUTES,
-    FIRST_USE_HOURS,
-    GOAL_DELEGATIONS,
     SETTING_QUESTIONS,
     Goal,
     GoalAcceptedAnswerContext,
     GoalAcceptedAnswerReceipt,
     GoalCompletion,
     GoalDeclaration,
+    GoalKind,
     GoalReference,
     GoalReferenceRequest,
     GoalSession,
     GoalStatement,
     GoalSubmission,
     GoalTaskFact,
-    asks_for_a_trial,
     declaration_hash,
-    first_use_command,
-    goal_delegation,
-    is_first_use,
     one_answer_requests,
-    opened_goal,
     relayed_choice,
     relayed_decision,
     target_sessions,
 )
 from alphalattice.interface.local_application.native_bridge import joined_members
-from alphalattice.interface.local_application.operations import FIRST_USE_STEPS
 from alphalattice.interface.local_application.portfolio_research import (
-    TRYOUT_STEPS,
     PortfolioResearchOperationRequest,
     validate_request_document,
 )
@@ -133,7 +117,6 @@ from alphalattice.interface.local_application.questions import (
     ANALYST_READS_QUESTION,
     CODED_ONLY,
     FIRST_USE_ANALYST_SCOPE,
-    AnalystReadLimit,
     PersonConfirmation,
     analyst_question_scope,
     person_question,
@@ -147,7 +130,6 @@ from alphalattice.protocols.actor_execution import ActorKind
 from alphalattice.protocols.actor_execution.bundles import (
     bundle_directory_key,
     bundle_slot,
-    moment_text,
 )
 
 GOAL_NAMESPACE = UUID("8f1d6c63-3c3e-4f5f-9f0e-5c4b2a7e8d10")
@@ -648,9 +630,6 @@ if TYPE_CHECKING:
     from .roads import RoadLedger
 
 
-_FIRST_USE_REVIEW_PENDING = "goal.first_use_review_pending"
-
-
 class GoalApplication:
     """The goal ledger's owner: its operations, its record and its check (LAWS OP13)."""
 
@@ -682,6 +661,21 @@ class GoalApplication:
             "failure_code": "activity.storage_unavailable",
         }
 
+    def _journey(self, kind: GoalKind) -> GoalJourney:
+        """The journey of a declaration's kind, bound to what it may read."""
+        return journey_for(kind)(
+            JourneyFacts(
+                self.workspace,
+                self.store,
+                self.clock,
+                self.task_facts,
+                self._settles_data,
+                self.preparation_completed,
+                self.roads,
+                self.tryout,
+            )
+        )
+
     # ------------------------------------------------------------------ attribution
 
     def attributed_goal(
@@ -712,7 +706,7 @@ class GoalApplication:
             if head is None:
                 raise ValueError("goal.not_found")
             if head.state != "OPEN" and not (
-                head.state == "COMPLETE" and is_first_use(head.declaration.kind) and daily
+                daily and self._journey(head.declaration.kind).keeps_daily_question(head)
             ):
                 raise ValueError("goal.closed_open_a_follow_up")
             return head
@@ -787,81 +781,29 @@ class GoalApplication:
     ) -> dict[str, Any]:
         """Keep the original Goal, or explicitly choose a different date in a new workspace."""
         code = code or answer.get("failure_code") or answer.get("latest_failure_code")
-        if code not in _SOURCE_DATE_REFUSALS:
+        if code is None or code not in _SOURCE_DATE_REFUSALS:
             return answer
         subject = subject or self.first_use()
         try:
             subject = self.attributed_goal(subject)
         except ValueError:
             return answer
-        if (
-            subject is None
-            or not is_first_use(subject.declaration.kind)
-            or subject.state != "OPEN"
-            or subject.declaration.target_date is None
-        ):
+        if subject is None:
             return answer
-        nearest = None
-        source = answer.get("source_inputs") or {}
-        if source.get("readiness_status") == "RESEARCH_READY" and source.get(
-            "panel_through"
-        ) == answer.get("source_through"):
-            through = date.fromisoformat(source["panel_through"])
-            nearest = target_sessions(through + timedelta(days=1))["entry_session"]
-        gid = str(subject.goal_id)
-        objective, named = subject.declaration.objective, str(nearest or "<supported-date>")
-        requests = dict(answer.get("next_requests") or {})
-        if code == "data.current_universe_no_feature_ready_listings":
-            requests.clear()
-        requests.setdefault("readback", {"operation": "WORKSPACE_PREPARE_READBACK"})
-        requests["goal"] = {"operation": "GOAL_SHOW", "goal_id": gid}
-        requests["abandon"] = {"operation": "GOAL_ABANDON", "goal_id": gid, "change_reason": code}
-        return {
-            **answer,
-            **refusal_words(code),
-            **(
-                {
-                    "detail": "The acquired source admits no listing with sufficient research "
-                    "history and quality for the requested date. Features and fits did not begin. "
-                    "Source qualification is terminal; read the offered preparation state. "
-                    "This acquired source supports no lawful date nearby. Any existing Goal keeps "
-                    "its original date, and each workspace has one first use; after any offered "
-                    "abandonment, ask the person to choose a new workspace and a supported date "
-                    "for its first-use command.",
-                    "next_action": "READ_THE_SOURCE_SUPPORT_AND_KEEP_THE_GOAL_DATE",
-                }
-                if code == "data.current_universe_no_feature_ready_listings"
-                else {}
-            ),
-            "nearest_date": nearest,
-            "nearest_date_support": "QUALIFIED_LOCAL_INPUTS" if nearest else "UNAVAILABLE",
-            "new_workspace": {
-                "choose": ["workspace", *([] if nearest else ["supported_date"])],
-                "command_template": first_use_command("<new-workspace>", objective, named),
-            },
-            "next_requests": requests,
-        }
+        return self._journey(subject.declaration.kind).preparation_recovery(answer, subject, code)
 
-    @staticmethod
-    def delegation_ends(goal: Goal) -> datetime:
-        """When a goal's delegation ends: its hours from its opening."""
-        return goal.intent_registered_at + timedelta(hours=FIRST_USE_HOURS)
+    def delegation_ends(self, goal: Goal) -> datetime:
+        """When a goal's delegation ends."""
+        return self._journey(goal.declaration.kind).delegation_ends(goal)
 
     def delegated_steps(self, goal: Goal) -> frozenset[str]:
         """The steps the goal's sentence delegates to its agent now; none once it is over or past
-        its hours. A trial's are its downloads, in the trial's own workspace, and only when the
-        sentence asks for the trial."""
-        if goal.state != "OPEN" or self.clock() >= self.delegation_ends(goal):
-            return frozenset()
-        if is_first_use(goal.declaration.kind):
-            return FIRST_USE_STEPS
-        trial = self.tryout and goal.declaration.kind == "TRYOUT"
-        asked = trial and asks_for_a_trial(goal.declaration.objective)
-        return TRYOUT_STEPS if asked else frozenset()
+        its hours."""
+        return self._journey(goal.declaration.kind).delegated_steps(goal)
 
     def first_use_open(self, goal: Goal) -> bool:
-        """Whether a first-use goal still delegates: open, and within its hours."""
-        return is_first_use(goal.declaration.kind) and bool(self.delegated_steps(goal))
+        """Whether the goal still delegates the data decisions of its own preparation."""
+        return "DATA_ISSUE_CONFIRM" in self.delegated_steps(goal)
 
     def held_file_way(self, task: TaskRecord) -> dict[str, Any]:
         """The way on of an activation another program's open file stopped: the open first use
@@ -877,15 +819,7 @@ class GoalApplication:
         """The open first use as the workspace's intent, its own command sent again; empty when
         none is open, or when it neither started nor followed the Task named."""
         goal = self.first_use()
-        if goal is None or not self.first_use_open(goal):
-            return {}
-        if task_id is not None and not any(
-            entry.get("task_id") == str(task_id)
-            for entry in self.store.first_use_attributed(goal.goal_id)
-        ):
-            return {}
-        command = first_use_again(self.workspace, goal)
-        return {"flow": "FIRST_USE", "status": "OPEN", "next_command": command}
+        return {} if goal is None else self._journey(goal.declaration.kind).intent(goal, task_id)
 
     def offer_first_use_recovery(
         self, answer: dict[str, object], *, goal: Goal | None = None, goal_id: str | None = None
@@ -904,9 +838,9 @@ class GoalApplication:
                 goal = self.first_use() if goal_id is None else self.store.head(UUID(goal_id))
             except (OSError, RecursionError, ValueError):
                 return
-        if goal is None or not self.first_use_open(goal):
+        if goal is None or not (intent := self._journey(goal.declaration.kind).intent(goal)):
             return
-        answer["next_command"] = first_use_again(self.workspace, goal)
+        answer["next_command"] = intent["next_command"]
         if unattributed:
             note = worded("local_client.workspace_first_use_resume")
             detail = answer.get("detail")
@@ -914,49 +848,11 @@ class GoalApplication:
 
     def first_use_delegation(self, goal: Goal) -> dict[str, Any]:
         """A first use's or a trial's delegation: its authority and readable deadline."""
-        end = self.delegation_ends(goal)
-        return {
-            "steps": sorted(TRYOUT_STEPS if goal.declaration.kind == "TRYOUT" else FIRST_USE_STEPS),
-            "ends_at": end.isoformat(),
-            "ends_at_reading": moment_text(end),
-            "active": bool(self.delegated_steps(goal)),
-        }
-
-    def _trials_delegation(self, goal: Goal, caller: str) -> dict[str, Any]:
-        """What a trial's opening answers its agent while its sentence still delegates the trial's
-        steps to it; nothing to the person, whose steps they are."""
-        if goal.declaration.kind != "TRYOUT" or caller == "HUMAN" or not self.delegated_steps(goal):
-            return {}
-        return {"delegation": self.first_use_delegation(goal)}
+        return self._journey(goal.declaration.kind).delegation(goal)
 
     def delegation(self, goal: Goal, operation: str, caller: str) -> str | None:
-        """The person's delegation one of the goal's requests acts under, if any (OP19).
-
-        An open goal within its hours delegates its steps (`delegated_steps`) to its agent;
-        every other step, and every step after, stays the person's. A data case the rule left is
-        the agent's under any other open goal its session holds, unless another goal's run stopped
-        on it; the case's own owner refuses it one on a holding.
-
-        Args:
-            goal: The goal the request works for.
-            operation: The request's operation.
-            caller: Who sent it.
-
-        Returns:
-            The delegation's name, or None when the step is not delegated.
-        """
-        if caller == "HUMAN":
-            return None
-        if operation == "DATA_ISSUE_CONFIRM" and goal.declaration.kind not in GOAL_DELEGATIONS:
-            own = goal.state == "OPEN" and self._held_by_caller(goal)
-            if not own or self._stopped_run_goal() not in {None, goal.goal_id}:
-                return None
-            return f"{AGENT_CHOICE}:{goal.goal_id}"
-        if operation not in self.delegated_steps(goal):
-            return None
-        if operation == "DATA_ISSUE_CONFIRM" and not self._own_preparation_stopped(goal):
-            return None
-        return goal_delegation(goal.declaration.kind, goal.goal_id)
+        """The person's delegation one of the goal's requests acts under, if any (OP19)."""
+        return self._journey(goal.declaration.kind).delegated(goal, operation, caller)
 
     def data_decisions(self, goal: Goal | None, caller: str) -> str | None:
         """The authority under which this caller decides data issues itself, if any.
@@ -1196,45 +1092,38 @@ class GoalApplication:
         run or wait turn. Any other answer passes as it is.
         """
         requests = body.get("next_requests")
-        if (
-            request.operation != "DATA_ISSUE_CONFIRM"
-            or body.get("decisions_complete") is not True
-            or not self.first_use_open(goal)
-            or not isinstance(requests, dict)
-        ):
+        if request.operation != "DATA_ISSUE_CONFIRM" or body.get("decisions_complete") is not True:
             return body
-        own = {e.get("task_id") for e in self.store.attributed(goal.goal_id)}
-        for key, value in requests.items():
-            task = key.removeprefix("continue:")
-            facts = self.task_facts(UUID(task)) if key != task and task in own else None
-            if facts is not None and facts[:2] == ("workspace_preparation", "BLOCKED"):
-                try:
-                    continued = send(PortfolioResearchOperationRequest(**value))
-                except ValueError as error:
-                    code = public_failure(error, "workspace_preparation.refused")
-                    continued = {"failure_code": code, **refusal_words(code), **explain(code)}
-                if not continued.get("task_id"):
-                    return {
-                        **body,
-                        "continuation_problem": {
-                            k: v
-                            for k, v in continued.items()
-                            if k not in {"status", "outcome", "next_requests"}
-                        },
-                        "next_requests": continued.get("next_requests") or requests,
-                    }
-                return {
-                    **body,
-                    "continued": continued,
-                    "task_id": continued["task_id"],
-                    "lifecycle": continued.get("lifecycle"),
-                    "next_action": "WAIT_FOR_TASK",
-                    "next_requests": {
-                        "issues": {"operation": "DATA_ISSUES"},
-                        "status": {"operation": "STATUS", "task_id": continued["task_id"]},
-                    },
-                }
-        return body
+        key = self._journey(goal.declaration.kind).continuation_key(goal, requests)
+        if key is None:
+            return body
+        assert isinstance(requests, dict)
+        try:
+            continued = send(PortfolioResearchOperationRequest(**requests[key]))
+        except ValueError as error:
+            code = public_failure(error, "workspace_preparation.refused")
+            continued = {"failure_code": code, **refusal_words(code), **explain(code)}
+        if not continued.get("task_id"):
+            return {
+                **body,
+                "continuation_problem": {
+                    k: v
+                    for k, v in continued.items()
+                    if k not in {"status", "outcome", "next_requests"}
+                },
+                "next_requests": continued.get("next_requests") or requests,
+            }
+        return {
+            **body,
+            "continued": continued,
+            "task_id": continued["task_id"],
+            "lifecycle": continued.get("lifecycle"),
+            "next_action": "WAIT_FOR_TASK",
+            "next_requests": {
+                "issues": {"operation": "DATA_ISSUES"},
+                "status": {"operation": "STATUS", "task_id": continued["task_id"]},
+            },
+        }
 
     @staticmethod
     def _recorded_data_actor(
@@ -1325,7 +1214,8 @@ class GoalApplication:
                 return False
             if not all(
                 (
-                    not first_use or is_first_use(goal.declaration.kind),
+                    not first_use
+                    or "DATA_ISSUE_CONFIRM" in journey_for(goal.declaration.kind).steps,
                     rationale == f"{name}:{goal.goal_id}",
                 )
             ):
@@ -1383,6 +1273,11 @@ class GoalApplication:
             for entry in kept.get((proposal.case_token, proposal.option_id, rule), ())
         )
 
+    def _settles_data(self, goal: Goal) -> bool:
+        """Whether the calling session settles, under this goal it holds, the case the
+        workspace's data stopped on: not one another goal's run stopped on."""
+        return self._held_by_caller(goal) and self._stopped_run_goal() in {None, goal.goal_id}
+
     def _held_by_caller(self, goal: Goal) -> bool:
         """Whether the calling session holds this goal: it opened or took it. Naming a goal is no
         such hold."""
@@ -1430,21 +1325,9 @@ class GoalApplication:
         if (goal_id := self._stopped_run_goal()) is None:
             return None
         goal = self.store.head(goal_id)
-        if goal is None or goal.declaration.kind not in GOAL_DELEGATIONS:
+        if goal is None or not (journey := self._journey(goal.declaration.kind)).steps:
             return str(goal_id), True
-        return str(goal_id), "DATA_ISSUE_CONFIRM" in self.delegated_steps(goal)
-
-    def _own_preparation_stopped(self, goal: Goal) -> bool:
-        """Whether a preparation this first use admitted is stopped, its data decisions owed.
-
-        The delegation decides only its own preparation's issues, and none once it ends (OP19).
-        """
-        for entry in self.store.attributed(goal.goal_id):
-            task = entry.get("task_id")
-            facts = self.task_facts(UUID(str(task))) if task else None
-            if facts is not None and facts[:2] == ("workspace_preparation", "BLOCKED"):
-                return True
-        return False
+        return str(goal_id), "DATA_ISSUE_CONFIRM" in journey.delegated_steps(goal)
 
     def network_left_open(self, goal: Goal) -> bool:
         """Whether a goal that has ended left open the network its delegation opened.
@@ -1455,13 +1338,7 @@ class GoalApplication:
         Returns:
             True when its delegation's last network step opened it and the goal is over.
         """
-        if goal.declaration.kind not in GOAL_DELEGATIONS or self.delegated_steps(goal):
-            return False
-        opened = False
-        for entry in self.store.attributed(goal.goal_id):
-            if entry.get("operation") == "NETWORK_ACCESS_SET" and entry.get("delegation"):
-                opened = entry.get("network_enabled") is True
-        return opened
+        return self._journey(goal.declaration.kind).left_network_open(goal)
 
     def identify_relay(
         self,
@@ -1551,7 +1428,7 @@ class GoalApplication:
         workspace_daily = (
             request.operation == "COMMITTEE_DAILY_SET"
             and confirmation.question_code == CODED_ONLY["COMMITTEE_DAILY_SET"]
-            and (goal is None or (goal.state == "COMPLETE" and is_first_use(goal.declaration.kind)))
+            and (goal is None or self._journey(goal.declaration.kind).keeps_daily_question(goal))
         )
         if not workspace_daily:
             held = self.store.bound(session)
@@ -1837,7 +1714,7 @@ class GoalApplication:
             session,
         ) or head is None:
             return None
-        return head if is_first_use(head.declaration.kind) and head.state == "COMPLETE" else None
+        return head if self._journey(head.declaration.kind).keeps_daily_question(head) else None
 
     @staticmethod
     def _issued_question(
@@ -2117,8 +1994,10 @@ class GoalApplication:
         """The Host's facts; a waiter reads every message, never only the shown tail. Each
         Task's record version, and one for a successor that continued its stop, goes to
         ``versions`` from the same read its row shows."""
-        first_use = is_first_use(goal.declaration.kind)
-        recorded = self.store.first_use_attributed if first_use else self.store.attributed
+        journey = self._journey(goal.declaration.kind)
+        recorded = (
+            self.store.first_use_attributed if journey.keeps_earlier_work else self.store.attributed
+        )
         entries = joined_members(recorded(goal.goal_id))
         requests = [e for e in entries if "operation" in e]
         messages = conversation_entries(entries)
@@ -2167,11 +2046,7 @@ class GoalApplication:
             "question": self.store.question(goal, entries),
             "tasks": [t.model_dump(mode="json") for t in tasks],
             # The person's delegation and each step it took, as the ledger keeps it.
-            **(
-                {"delegation": self.first_use_delegation(goal)}
-                if goal.declaration.kind in GOAL_DELEGATIONS
-                else {}
-            ),
+            **({"delegation": journey.delegation(goal)} if journey.steps else {}),
             **({"delegated_steps": delegated} if delegated else {}),
             "request_count": len(requests),
             "event_count": len(entries) - len(requests),
@@ -2217,13 +2092,10 @@ class GoalApplication:
             assert request.goal_declaration is not None
             prior = self._selected(request)
             declaration = GoalDeclaration.model_validate(request.goal_declaration)
-            self._admit_kind(declaration)
-            if "TRYOUT" in (prior.declaration.kind, declaration.kind):
-                # Its sentence is the person's yes to its downloads, for a day from its opening.
-                raise ValueError("tryout.goal_is_not_revised")
-            if is_first_use(prior.declaration.kind) or is_first_use(declaration.kind):
-                # A first use keeps its sentence, kind and opening time.
-                raise ValueError("goal.first_use_is_not_revised")
+            self._journey(declaration.kind).belongs()
+            for kind in (prior.declaration.kind, declaration.kind):
+                if (fixed := journey_for(kind).revision_refusal) is not None:
+                    raise ValueError(fixed)
             if prior.declaration.intent() != declaration.intent():
                 # The previous objective's pre-execution timing must not be attributed
                 # to a newly worded one. Its original revision remains intact.
@@ -2329,12 +2201,6 @@ class GoalApplication:
                     self._verified(ref, caller, scope=scope)
         return self._save(request, caller, goal, statements=(*goal.statements, statement))
 
-    def _admit_kind(self, declaration: GoalDeclaration) -> None:
-        if self.tryout and is_first_use(declaration.kind):
-            raise ValueError("tryout.not_first_use")
-        if not self.tryout and declaration.kind == "TRYOUT":
-            raise ValueError("tryout.first_use_workspace")
-
     def _open(
         self,
         request: PortfolioResearchOperationRequest,
@@ -2343,14 +2209,14 @@ class GoalApplication:
     ) -> dict[str, Any]:
         assert request.goal_declaration is not None
         declaration = GoalDeclaration.model_validate(request.goal_declaration)
-        self._admit_kind(declaration)
-        if declaration.kind == "TRYOUT":
-            declaration = trial_criteria(declaration)
+        journey = self._journey(declaration.kind)
+        journey.belongs()
+        declaration = journey.declared(declaration)
         purpose = getattr(declaration.research, "purpose", None)
         if purpose == "CONTINUATION" and not declaration.parent_goal_id:
             raise ValueError("goal.continuation_requires_parent_goal")
-        if (road := daily_road(self.workspace, declaration)) is not None:
-            return dict(road)  # a completed first use: its daily road, never a second one
+        if (road := journey.route(declaration)) is not None:
+            return road
         session = self._session(provenance)
         opener = session.model_dump(mode="json") if session else caller
         if request.goal_id is not None and self.store.head(request.goal_id) is None:
@@ -2360,46 +2226,38 @@ class GoalApplication:
         # opening one declaration both find no index otherwise, and publish two goals.
         with self.store.lock:
             self.store.declare_opened(_opened_id)
-            first = self.first_use() if is_first_use(declaration.kind) else None
             named = request.goal_id is not None  # an existing goal's id is that goal, not another
+            first = None if named else journey.existing()
             ended = None
-            if first and not named and self._resumes_ended(first, declaration, session):
-                # Indexed by what it resumes: a retry, or another session, finds the one successor.
-                ended, opener = first, f"resumes:{first.goal_id}"
+            if first is not None:
+                reason = journey.resume_reason(first, declaration, session)
+                if reason is not None:
+                    # Indexed by the goal it resumes, so every retry finds the same successor.
+                    ended, opener = (first, reason), f"resumes:{first.goal_id}"
             key = declaration_hash(declaration, opener)
             goal_id = request.goal_id or self.store.declared(key) or UUID(uuid7())
             prior = self.store.head(goal_id)
-            if declaration.kind == "TRYOUT":
-                trial = self.store.tryout() if request.goal_id is None else prior
-                if trial is not None and trial.declaration.kind == "TRYOUT":
-                    if trial.state != "OPEN":
-                        raise ValueError("goal.closed_open_a_follow_up")
-                    return {
-                        "status": "REUSED_EXACT",
-                        **self._identity_of(trial),
-                        **self._bind(trial, session),
-                        **self._trials_delegation(trial, caller),
-                    }
-            if first is not None and ended is None and not named:
+            again = prior if named else first
+            if again is not None and ended is None and journey.reopens(again):
+                return {
+                    "status": "REUSED_EXACT",
+                    **self._identity_of(again),
+                    **self._bind(again, session),
+                    **journey.opened(again, caller),
+                }
+            if first is not None and ended is None:
                 prior = first
                 if prior.declaration != declaration:
-                    code = "goal.first_use_already_opened"
-                    if prior.state != "OPEN":
-                        raise ValueError(code)
-                    road = unfinished_road(self.workspace, prior, declaration, code=code)
-                    show = {"operation": "GOAL_SHOW", "goal_id": str(prior.goal_id)}
-                    return {**road, "next_requests": {"goal": show}}
+                    return journey.conflict(prior, declaration)
             if prior is not None:
                 if prior.revision == 1 and prior.declaration == declaration:
-                    self._first_use_opened(request, caller, declaration, prior.goal_id, ended)
+                    self._opened(request, caller, prior.goal_id, ended, journey)
                     answer = {"status": "REUSED_EXACT", **self._identity_of(prior)}
                     bound = {**answer, **self._bind(prior, session)}
-                    return self._opening_questions(bound, request.goal_declaration)
+                    return journey.questions(bound, request.goal_declaration)
                 raise ValueError("goal.already_open_revise_it")
-            if (dated := undated(self.workspace, declaration, self.clock())) is not None:
-                return dict(dated)
-            if first is None and is_first_use(declaration.kind) and self.preparation_completed():
-                raise ValueError("goal.first_use_after_preparation")
+            if (refused := journey.admit(declaration, first)) is not None:
+                return refused
             if (
                 declaration.parent_goal_id is not None
                 and self.store.head(declaration.parent_goal_id) is None
@@ -2407,20 +2265,19 @@ class GoalApplication:
                 raise ValueError("goal.parent_absent")
             goal_id = self.store.declare(key, opener, goal_id)  # first: a crash's retry opens it
             answer = self._save(request, caller, None, declaration=declaration, goal_id=goal_id)
-            self._first_use_opened(request, caller, declaration, goal_id, ended)
+            self._opened(request, caller, goal_id, ended, journey)
         saved = self.store.load(str(answer["goal_hash"]))
         bound = self._bind(saved, session)
-        revise = "" if declaration.kind == "TRYOUT" else "revise and "
         result = {
             **answer,
             **bound,
-            **self._trials_delegation(saved, caller),
+            **journey.opened(saved, caller),
             "goal_prompt": goal_prompt(saved, self.workspace, prefix),
             # The goal's commands take it from the session: no id, no hash.
             **(
                 {
                     "claim": "This session is bound to the goal: every request it sends is "
-                    f"recorded under it, and goal show, attach, note, {revise}submit take it "
+                    f"recorded under it, and goal {journey.session_commands} take it "
                     "from the session, so name neither the goal nor its hash. `goal_prompt` "
                     "hands the goal to another agent."
                 }
@@ -2428,111 +2285,33 @@ class GoalApplication:
                 else {}
             ),
         }
-        return self._opening_questions(result, request.goal_declaration)
+        return journey.questions(result, request.goal_declaration)
 
-    def _resumes_ended(
-        self, first: Goal, declaration: GoalDeclaration, session: GoalSession | None
-    ) -> bool:
-        """Whether a new session's sentence resumes, under a new goal, a first use for the same
-        date whose delegation ended. A session that worked under it never renews it for itself."""
-        if (
-            session is None
-            or first.state != "OPEN"
-            or self.first_use_open(first)
-            or first.declaration.target_date != declaration.target_date
-        ):
-            return False
-        bound = self.store.bound(session)
-        worked = sessions_of(self.store.attributed(first.goal_id))
-        named = {"vendor": session.vendor, "session_id": session.session_id}
-        return named not in worked and (bound is None or bound.goal_id != first.goal_id)
-
-    def _first_use_opened(
+    def _opened(
         self,
         request: PortfolioResearchOperationRequest,
         caller: str,
-        declaration: GoalDeclaration,
         goal_id: UUID,
-        ended: Goal | None,
+        ended: tuple[Goal, str] | None,
+        journey: GoalJourney,
     ) -> None:
         """Close the goal this one resumes, once it is saved and its record names that goal, and
         record the project's workspace."""
         if ended is not None:
-            self.store.resume(goal_id, ended.goal_id)
-            reason = "Its delegation ended; a new session resumed it under a new goal."
-            self._save(request, caller, ended, state="ABANDONED", reason=reason)
-        if is_first_use(declaration.kind):
+            prior, reason = ended
+            self.store.resume(goal_id, prior.goal_id)
+            self._save(request, caller, prior, state="ABANDONED", reason=reason)
+        if journey.names_project_workspace:
             record_open_first_use(self.workspace)
-
-    def _opening_questions(
-        self, answer: dict[str, Any], declaration: Mapping[str, Any] | None
-    ) -> dict[str, Any]:
-        """Read each opening choice from its standing owner."""
-        if not is_first_use((declaration or {}).get("kind")):
-            return answer
-        from .committee import committee_daily  # lazy: a first use's open
-        from .evidence_review_bundles import (  # lazy: first-use settings only
-            analyst_answer_scoped,
-            analyst_consent_changes,
-            analyst_consent_for,
-            analyst_reading_record,
-        )
-        from .person_answers import held_answers  # lazy: a first use's open
-
-        asked_for = f"first-use:{answer['goal_id']}"
-        kept = analyst_consent_for(analyst_reading_record(self.workspace), asked_for)
-        opening = AnalystReadLimit(asked_for, FIRST_USE_ANALYST_BUNDLES, FIRST_USE_ANALYST_MINUTES)
-        return opened_goal(
-            answer,
-            declaration,
-            daily_answered=first_use_answered(self.workspace, self.clock)
-            or bool(held_answers(self.store.decisions, ["network.daily_updates"])),
-            analysts_answered=bool(
-                kept
-                and (
-                    kept["answered_for"] == FIRST_USE_ANALYST_BUNDLES
-                    and analyst_answer_scoped(kept, asked_for)
-                    if kept["mode"] == "IN_SESSION"
-                    else not analyst_consent_changes(kept, opening)
-                )
-            ),
-            committee_answered=committee_daily(self.workspace) is not None,
-        )
 
     def first_use_analyst_reading(
         self, goal_id: UUID, road_id: str, question: dict[str, Any]
     ) -> tuple[str, int] | None:
         """Use the first-use answer when it covers the prepared road's offer."""
-        from .evidence_review_bundles import (  # lazy: a first-use road awaiting consent
-            analyst_answer_scoped,
-            analyst_consent_changes,
-            analyst_consent_for,
-            analyst_reading_record,
-        )
-
         goal = self.store.head(goal_id)
-        if (
-            goal is None
-            or not is_first_use(goal.declaration.kind)
-            or first_use_review_road(self.store.attributed(goal_id)) != road_id
-        ):
+        if goal is None:
             return None
-        scope = f"first-use:{goal_id}"
-        kept = analyst_consent_for(analyst_reading_record(self.workspace), scope)
-        if not kept:
-            return None
-        mode, count = kept["mode"], kept["answered_for"]
-        if mode == "IN_SESSION":
-            scoped = analyst_answer_scoped(kept, scope)
-            return (mode, count) if scoped and count == FIRST_USE_ANALYST_BUNDLES else None
-        if question.get("analyst_review") != f"road:{road_id}":
-            return None
-        # The first use's own road is the review its opening answer was given for.
-        offered = replace(AnalystReadLimit.from_question(question), review=scope)
-        changes = analyst_consent_changes(kept, offered)
-        if not changes:
-            return mode, count
-        return None
+        return self._journey(goal.declaration.kind).analyst_reading(goal, road_id, question)
 
     def _bind(self, goal: Goal, session: GoalSession | None) -> dict[str, Any]:
         if session is None:
@@ -2603,42 +2382,7 @@ class GoalApplication:
         return answer
 
     def _review_completion_hold(self, goal: Goal, task: str | None = None) -> dict[str, Any] | None:
-        if not is_first_use(goal.declaration.kind):
-            return None
-        road = (
-            None
-            if self.roads is None
-            else first_use_update_road(self.store, goal, self.roads, task)
-        )
-        if road is not None and road.review_published:
-            offered = road.committee_request
-            if offered is None:
-                return None
-            from .committee import published_floor  # lazy: the first-use committee owner
-
-            publication = road.update_publication_hash
-            floor = (
-                published_floor(self.store, offered["update_task_id"], publication)
-                if publication is not None
-                else None
-            )
-            if floor is not None and floor.stage(self.clock()) == "CLOSED":
-                return None
-            code = "goal.first_use_committee_pending"
-            return {
-                "failure_code": code,
-                "detail": worded(code),
-                "next_action": "CONVENE_THE_COMMITTEE",
-                "next_requests": {"committee": offered},
-            }
-        hold: dict[str, Any] = {
-            "failure_code": _FIRST_USE_REVIEW_PENDING,
-            "detail": worded(_FIRST_USE_REVIEW_PENDING),
-            "next_action": "CONTINUE_FIRST_USE",
-        }
-        if road is not None and road.ended is None:
-            hold.update(next_action="RUN_THE_ROAD", next_requests={"review": road.run_request()})
-        return hold
+        return self._journey(goal.declaration.kind).hold(goal, task)
 
     def first_use_ready_to_complete(self) -> Goal | None:
         """The first-use Goal, once its review and any offered committee are complete."""
@@ -2658,7 +2402,7 @@ class GoalApplication:
             body = self.readback(goal, caller, scope=scope)
             if goal.state == "OPEN":
                 if hold is None:
-                    if is_first_use(goal.declaration.kind):
+                    if journey_for(goal.declaration.kind).offers_its_submit:
                         body["next_requests"]["submit"] = self._submit_request(goal)
                     offer_completion(goal, body, partial(self._resolve, caller=caller, scope=scope))
                 else:
@@ -2721,7 +2465,9 @@ class GoalApplication:
                                 "failure_code": code,
                             }
                         )
-                missing.extend(unproved_trial_items(goal, submission, checked))
+                missing.extend(
+                    self._journey(goal.declaration.kind).unproved(goal, submission, checked)
+                )
             if missing:
                 named = self.update_names
                 offered = offered_attach(
@@ -2746,7 +2492,7 @@ class GoalApplication:
                     "claim": "Nothing was sealed. Each item names what the record lacks; the "
                     "Host does not judge whether the summary is true.",
                 }
-            if is_first_use(goal.declaration.kind):
+            if journey_for(goal.declaration.kind).names_project_workspace:
                 # Before the seal, which every reader of the record checks: a later session on
                 # either host serves this workspace, never one it names anew.
                 record_first_use(self.workspace)
@@ -3183,11 +2929,10 @@ class GoalApplication:
         if goal.state != "OPEN":
             return {**base, **reflection_offer("goal_id", identity["goal_id"])}
         base["take"] = {"operation": "GOAL_TAKE", **identity}
-        # First use keeps the person's sentence and offers submission from its verified read.
-        if is_first_use(goal.declaration.kind):
-            return base
-        base["submit"] = GoalApplication._submit_request(goal)
-        if goal.declaration.kind == "TRYOUT":  # Its sentence is the person's yes: never revised.
+        journey = journey_for(goal.declaration.kind)
+        if not journey.offers_its_submit:  # else its verified read offers it
+            base["submit"] = GoalApplication._submit_request(goal)
+        if journey.revision_refusal is not None:
             return base
         return {
             **base,

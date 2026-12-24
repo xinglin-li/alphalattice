@@ -1213,6 +1213,21 @@
     },
     {
       "path_prefixes": [
+        "artifacts/strategy-judge",
+        "strategy-judge"
+      ],
+      "roots": [
+        "workspace"
+      ],
+      "semantic_role": "The scorecard each judged strategy file ended with, bound to its try's result on the log and to the Task receipt that names it.",
+      "authority_owner": "product_host.composition.strategy_judge_task.StrategyJudgeCommand",
+      "retention_owner": "product_host",
+      "rebuildability": "PHYSICAL_RETENTION_REQUIRED",
+      "artifact_relationship": "WRITTEN_BY_ITS_OWNER",
+      "eviction_authority": "NONE"
+    },
+    {
+      "path_prefixes": [
         "evidence-install",
         "runtime/evidence-install"
       ],

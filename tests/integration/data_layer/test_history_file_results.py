@@ -1,0 +1,145 @@
+"""A judged strategy file's result on the log: whole with its try's end, and read back with the
+number of files tried."""
+
+from __future__ import annotations
+
+from collections.abc import Iterator
+from dataclasses import replace
+from pathlib import Path
+
+import pytest
+
+from alphalattice.capabilities.data.errors import DataError
+from alphalattice.foundation.data_layer import create_data_root, return_series
+from alphalattice.foundation.data_layer import history_file_tries as tries
+from alphalattice.foundation.data_layer.history_file_results import (
+    BOOK_MEASURES,
+    NOT_RUN,
+    Chance,
+    FileResult,
+    file_result,
+    record_failure,
+    record_result,
+)
+from alphalattice.foundation.data_layer.history_runtime import define_in
+from alphalattice.foundation.data_layer.log import HostLog
+from tests._support.history_fixtures import FILE_ENTRY as ENTRY
+
+TEST_SOURCE = "src/alphalattice/foundation/data_layer/history_file_results.py"
+
+AGENT = ("agent", "claude")
+RESULT = FileResult(
+    scorecard="blake3:" + "a" * 64,
+    lead=0.031,
+    error=0.012,
+    books={
+        "strategy": {name: 0.1 + n / 100 for n, name in enumerate(BOOK_MEASURES)},
+        "list": {name: 0.2 + n / 100 for n, name in enumerate(BOOK_MEASURES)},
+    },
+    years=[(2024, {"strategy": 0.11, "list": 0.09}), (2025, {"strategy": -0.02, "list": 0.01})],
+    months=["2024-12", "2025-01"],
+    monthly_returns=[0.02, -0.01],
+    tells=True,
+)
+
+
+@pytest.fixture
+def log(tmp_path: Path) -> Iterator[HostLog]:
+    """A log as a Host holds it, with one workspace and the types a Host defines at its open."""
+    create_data_root(tmp_path / "data")
+    with HostLog.open(tmp_path / "data") as opened:
+        opened.record("workspace.created", ("workspace", "w1"), {"name": "w1"})
+        kept = {"storage": "inline", "table": None, "measures": [], "keep": "forever"}
+        with opened.unit() as con:
+            text = "A trial's monthly returns."
+            define_in(opened, con, "artifact_type", return_series.TYPE, text, kept, workspace="w1")
+        yield opened
+
+
+def begun(log: HostLog, name: str) -> str:
+    """A file of this name entered and started: its trial."""
+    entry = replace(ENTRY, file=f"blake3:{name}", label=name)
+    trial = tries.enter(log, "w1", entry, actor=AGENT).trial_id
+    under = {"judge": entry.judge, "costs": entry.costs}
+    tries.start(log, "w1", trial, entry.file, **under, actor=AGENT)
+    return trial
+
+
+@pytest.mark.proves(
+    "data_layer.a_judged_file_has_its_measures_when_its_try_ends",
+    "data_layer.an_entrys_chance_is_settled_when_its_try_ends",
+)
+def test_a_result_is_read_back_with_the_files_tried_then_and_now(log: HostLog) -> None:
+    """The second of three files, two of them tried when it began, keeps its measures by book and
+    year, and its first chance and score when its bytes are entered again with another chance."""
+    begun(log, "first")
+    trial = begun(log, "second")
+    assert file_result(log, trial) is None
+
+    record_result(log, "w1", trial, RESULT, actor=AGENT)
+    begun(log, "third")
+    again = replace(ENTRY, file="blake3:second", label="second", chance=0.99)
+    assert tries.enter(log, "w1", again, actor=AGENT).trial_id == trial
+    with pytest.raises(DataError, match="no open entry"):
+        record_result(log, "w1", trial, replace(RESULT, lead=-0.05), actor=AGENT)
+
+    held = file_result(log, trial)
+    assert held is not None
+    assert held[:5] == (RESULT.scorecard, 0.031, 0.012, 2, 3)
+    assert held.chance == Chance(0.3, True, pytest.approx(0.49), None)
+    assert log.read("SELECT count(*) FROM event WHERE type = 'prediction.scored'")[0][0] == 1
+    assert log.read("SELECT state FROM trial WHERE trial_id = ?", (trial,))[0][0] == "completed"
+    years = log.read(
+        "SELECT m.dims, m.value FROM measure m JOIN definition_name n"
+        " ON n.definition_id = m.metric_id WHERE n.name = 'book_yearly_return' ORDER BY m.dims"
+    )
+    assert [tuple(row) for row in years] == [
+        ('{"book":"list","year":2024}', 0.09),
+        ('{"book":"list","year":2025}', 0.01),
+        ('{"book":"list"}', 0.2),
+        ('{"book":"strategy","year":2024}', 0.11),
+        ('{"book":"strategy","year":2025}', -0.02),
+        ('{"book":"strategy"}', 0.1),
+    ]
+
+
+@pytest.mark.proves("data_layer.a_judged_file_has_its_measures_when_its_try_ends")
+def test_a_try_its_file_stopped_has_a_scorecard_and_no_lead(log: HostLog) -> None:
+    """It ends as failed by its cause, still counts among the files tried, and has no number."""
+    trial, digest = begun(log, "file"), "blake3:" + "b" * 64
+
+    record_failure(log, "w1", trial, tries.FileFault.OVER_TIME, digest, actor=AGENT)
+
+    held = file_result(log, trial)
+    assert held is not None and held[:5] == (digest, None, None, 1, 1)
+    assert held.chance == Chance(0.3, None, None, NOT_RUN)
+    due = "SELECT count(*) FROM prediction WHERE outcome_seq IS NULL"
+    assert log.read(due)[0][0] == 0
+    assert log.read("SELECT state FROM trial WHERE trial_id = ?", (trial,))[0][0] == "failed"
+
+
+@pytest.mark.proves("data_layer.a_judged_file_has_its_measures_when_its_try_ends")
+@pytest.mark.parametrize("broken", ["artifact.produced", "result.recorded", "prediction.scored"])
+def test_a_result_that_cannot_be_kept_whole_leaves_the_try_open(
+    log: HostLog, monkeypatch: pytest.MonkeyPatch, broken: str
+) -> None:
+    """A full disk at any of its events: the try still runs, with no measure, and the same
+    result is kept whole once there is room."""
+    trial, record = begun(log, "file"), HostLog.record
+
+    def full(self: HostLog, type_: str, *args: object, **named: object) -> object:
+        if type_ == broken:
+            raise OSError("the disk is full")
+        return record(self, type_, *args, **named)
+
+    with monkeypatch.context() as disk:
+        disk.setattr(HostLog, "record", full)
+        with pytest.raises(OSError, match="the disk is full"):
+            record_result(log, "w1", trial, RESULT, actor=AGENT)
+
+    assert log.read("SELECT state FROM trial WHERE trial_id = ?", (trial,))[0][0] == "running"
+    assert log.read("SELECT count(*) FROM measure")[0][0] == 0
+    record_result(log, "w1", trial, RESULT, actor=AGENT)
+    assert file_result(log, trial) is not None
+    with pytest.raises(DataError, match="no open entry"):
+        record_result(log, "w1", trial, RESULT, actor=AGENT)

@@ -619,6 +619,13 @@ Installs a prepared strategy as non-default research in this workspace; the runn
 
 - Required `--task`.
 
+### strategy judge
+
+Runs a checked strategy file over the past beside holding its own list and shows its scorecard; the same bytes again show the result they had, and a stopped run goes on.
+
+- Required `<strategy-file>`.
+- Optional `--changed-from`, `--chance`, `--idea`, `--label`.
+
 ### strategy plan
 
 Plans a strategy preparation from promoted Alpha and Risk studies; nothing runs.
@@ -929,6 +936,12 @@ Recalls the experiences best by relevance to a query, recency and importance in 
 Records a review's note on an ended trial or Task, or on a goal, with its verdict; the Host renders the note into an experience.
 
 - Required `--file`, `--reviews`, `--verdict`.
+
+### experience research
+
+Reads a goal's research whole, as known at a time: its question, and each strategy file tried for it, in order, with its lead, the bar it had to pass and its deepest fall; without a goal, the tries made for none.
+
+- Optional `--known-at`, `--goal`.
 
 ### experience sql
 

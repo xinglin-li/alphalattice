@@ -43,7 +43,7 @@ from devtools.evaluation.round_trip import (
 from devtools.evaluation.round_trip import (
     plan_admission_problem as observed_plan_admission_problem,
 )
-from devtools.testing import isolation
+from devtools.testing import isolation, lock_order
 from devtools.testing.collection import CONTRACT as LAYER_CONTRACT
 from devtools.testing.collection import LANE_CONTRACT
 from tests import pytest_environment as environment
@@ -105,6 +105,8 @@ pytest_plugins = [
 
 
 _INTERPRETER = pytest.StashKey[isolation.State]()
+_WORKERS_ORDERS: dict[str, list[list[str]] | None] = {}
+"""Each finished xdist worker's lock orders, None when it sent none (`pytest_testnodedown`)."""
 
 
 def _interpreter_leak(item: pytest.Item) -> str:
@@ -451,6 +453,38 @@ def pytest_fixture_setup(fixturedef: Any, request: pytest.FixtureRequest) -> Ite
     return result
 
 
+@pytest.fixture(autouse=True)
+def _one_lock_order(request: pytest.FixtureRequest) -> Iterator[None]:
+    """A test whose locks close a circle fails by the places of each step, though none hung."""
+    orders = lock_order.ORDERS
+    orders.test = request.node.nodeid
+    yield
+    if refused := orders.take_refused():
+        pytest.fail("\n".join(refused), pytrace=False)
+
+
+@pytest.hookimpl(optionalhook=True)
+def pytest_testnodedown(node: Any, error: object) -> None:
+    """xdist, in the main process: keep the lock orders a finished worker saw, or that it said
+    none."""
+    _WORKERS_ORDERS[node.gateway.id] = getattr(node, "workeroutput", {}).get("lock_orders")
+
+
+def _join_lock_orders(session: pytest.Session) -> None:
+    """Hold the whole run to one order, its processes together and what no test's check saw."""
+    own = lock_order.ORDERS.rows()
+    if (sent := getattr(session.config, "workeroutput", None)) is not None:
+        sent["lock_orders"] = own
+        return
+    if silent := sorted(worker for worker, rows in _WORKERS_ORDERS.items() if rows is None):
+        raise RuntimeError(f"lock_order.incomplete: {', '.join(silent)} sent no lock orders")
+    runs = {"main": own, **_WORKERS_ORDERS}
+    kept = session.config._tmp_path_factory.getbasetemp() / "lock-orders.json"
+    kept.write_text(json.dumps(runs), encoding="utf-8")
+    if refused := lock_order.joined(runs.values()):
+        raise RuntimeError("\n".join(refused))
+
+
 @pytest.hookimpl(wrapper=True)
 def pytest_runtest_call(item: pytest.Item) -> Iterator[None]:
     """A Host a test body starts belongs to that test."""
@@ -774,6 +808,8 @@ def pytest_configure(config: pytest.Config) -> None:
         "github: GitHub's public Verify runs this test, so the nightly never does; declared at "
         "collection (release.public_manifest.declare_github)",
     )
+    if not lock_order.installed():
+        raise pytest.UsageError("lock_order.installed_late: a product lock was made first")
     # The test process's DuckDB driver, as each product process's entry installs it.
     from alphalattice.control.workspace_runtime import reader_threads
     from alphalattice.kernel import storage
@@ -1104,6 +1140,7 @@ def pytest_sessionfinish(session: pytest.Session, exitstatus: int) -> None:
             if goldens := getattr(session.config, "_golden_cleanup", None):
                 cleanup.callback(goldens.close)
             cleanup.callback(_verify_session_seeds)
+            cleanup.callback(_join_lock_orders, session)
             if (root := environment.PROCESS_ROOT) is not None and exitstatus == pytest.ExitCode.OK:
                 # A failed session's roots stay for its diagnosis in pytest's basetemp retention.
                 cleanup.callback(_remove_process_root, root)

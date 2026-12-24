@@ -377,6 +377,11 @@ class PortfolioResearchOperationRequest:
     formation_session: str | None = None
     first_day: str | None = None
     last_day: str | None = None
+    strategy_file: str | None = None
+    strategy_idea: str | None = None
+    strategy_label: str | None = None
+    strategy_chance: float | None = None
+    changed_from: str | None = None
     automation_enabled: bool | None = None
     declared_capital_usd: float | None = None
     network_enabled: bool | None = None

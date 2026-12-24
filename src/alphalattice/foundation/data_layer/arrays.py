@@ -148,6 +148,10 @@ _unplaced: dict[Path, Path] = {}
 """This process's bodies whose profiles wait in the log's open batch, by their place: each is
 staged until its profile commits."""
 
+_making: list[Path] = []
+"""The one body the write holding `_writing` makes now: named before its file is made and until
+`_unplaced` names it, so a start's `settle` never takes it for a crash's."""
+
 HELD_BODY_DELAYS: Final = (0.1, 0.2, 0.4, 0.8, 1.5, 2.0, 3.0)
 """The pauses between placements of a committed body another program holds."""
 
@@ -447,41 +451,43 @@ def _saved_column_digest(known: dict[str, Any], content_digest: str, reader: Any
 
 def settle(root: Path, read: Read, collect: Callable[[str], bool]) -> dict[str, list[str]]:
     """Each body a crash left staged under blobs/: moved into place when its profile was committed,
-    else handed to `collect` (StorePort's `delete`, True once gone). StorePort's start calls it;
-    no write of this process runs meanwhile. Returns the handles placed, collected and waiting."""
+    else handed to `collect` (StorePort's `delete`, True once gone). StorePort's start calls it
+    under the log, which a write of this process may be waiting for: it waits for no write, and
+    leaves what this process staged. Returns the handles placed, collected and waiting."""
     report: dict[str, list[str]] = {"placed": [], "collected": [], "waiting": []}
     blobs = root / "blobs"
     if not blobs.is_dir():
         return report
-    with _writing:
-        named = sorted(blobs.iterdir())  # an unreadable blobs/ stops the start: never empty
-        waiting = set(_unplaced.values())  # this process's own, placed when their batch commits
-        staging = (p for p in named if p.name.startswith(".") and p.name.endswith(STAGED))
-        for staged in (p for p in staging if p not in waiting):
-            name = staged.name.removeprefix(".").removesuffix(STAGED).rsplit(".", 1)[0]
-            target = blobs / name
-            rows = read(
-                "SELECT a.body_state, a.content_digest, d.name FROM artifact a"
-                " JOIN definition d ON d.definition_id = a.type_id WHERE a.artifact_id = ?",
-                (name,),
-            )
-            if rows and rows[0][0] == "present" and not target.is_file():
-                _, content_digest, kind = rows[0]
-                if kind == TYPE:
-                    verify(root, read, content_digest, name, body=staged)
-                elif verified_file_digest(staged) != content_digest:
-                    raise DataError(
-                        f"staged research input {staged} differs from {content_digest}; "
-                        "restore the data root",
-                        code="data_layer.input_invalid",
-                    )
-                publish_body(staged, target)
-                if kind != TYPE:  # an array is sealed by its first settled read
-                    record_sealed(target, content_digest)
-                report["placed"].append(f"blobs/{name}")
-            else:
-                handle = f"blobs/{staged.name}"
-                report["collected" if collect(handle) else "waiting"].append(handle)
+    named = sorted(blobs.iterdir())  # an unreadable blobs/ stops the start: never empty
+    # This process's own, read as a write names them: `_making`, then `_unplaced`.
+    waiting = {*_making}
+    waiting.update(list(_unplaced.values()))
+    staging = (p for p in named if p.name.startswith(".") and p.name.endswith(STAGED))
+    for staged in (p for p in staging if p not in waiting):
+        name = staged.name.removeprefix(".").removesuffix(STAGED).rsplit(".", 1)[0]
+        target = blobs / name
+        rows = read(
+            "SELECT a.body_state, a.content_digest, d.name FROM artifact a"
+            " JOIN definition d ON d.definition_id = a.type_id WHERE a.artifact_id = ?",
+            (name,),
+        )
+        if rows and rows[0][0] == "present" and not target.is_file():
+            _, content_digest, kind = rows[0]
+            if kind == TYPE:
+                verify(root, read, content_digest, name, body=staged)
+            elif verified_file_digest(staged) != content_digest:
+                raise DataError(
+                    f"staged research input {staged} differs from {content_digest}; "
+                    "restore the data root",
+                    code="data_layer.input_invalid",
+                )
+            publish_body(staged, target)
+            if kind != TYPE:  # an array is sealed by its first settled read
+                record_sealed(target, content_digest)
+            report["placed"].append(f"blobs/{name}")
+        else:
+            handle = f"blobs/{staged.name}"
+            report["collected" if collect(handle) else "waiting"].append(handle)
     return report
 
 
@@ -664,6 +670,7 @@ def _keep(
         else:
             staged, size, sealed = _write_staged(target, array, capacity)
             _unplaced[target] = staged
+            _making.clear()
             current = log.read(
                 "SELECT version FROM definition_current"
                 " WHERE family = 'artifact_type' AND name = ?",
@@ -720,6 +727,7 @@ def _restore(
                 )
                 staged, _, sealed = _write_staged(target, array, capacity, recorded[0][0])
                 _unplaced[target] = staged
+                _making.clear()
 
                 def publish(done: bool) -> None:
                     _settled(target, staged, seal=sealed, committed=done)
@@ -794,7 +802,7 @@ def _write_staged(
                 )
         if capacity is not None:
             capacity(len(body))
-    staged = _staged(target)
+    _making[:] = [staged := _staged(target)]
     try:
         if body is None:
             size = array.write(staged)

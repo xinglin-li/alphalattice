@@ -46,6 +46,7 @@ from alphalattice.control.product_host.composition.task_kinds import (
     PORTFOLIO_UPDATE_TASK_KIND,
     RESEARCH_EXPERIMENT_TASK_KIND,
     STRATEGY_CALIBRATION_TASK_KIND,
+    STRATEGY_JUDGE_TASK_KIND,
     STRATEGY_SCORE_TASK_KIND,
 )
 from alphalattice.control.product_host.composition.task_recovery import (
@@ -206,6 +207,7 @@ if TYPE_CHECKING:
     from alphalattice.oversight.chief_risk_officer.decision.book_evidence import BookSelector
 
     from .strategy_activation_task import StrategyActivationCommand
+    from .strategy_judge_task import StrategyJudgeCommand
 
 
 PORTFOLIO_RUN_COMMAND = "portfolio_public_development_replay"
@@ -500,6 +502,9 @@ class _PortfolioOperationsCore:
     _first_use_packs: FirstUsePacks | None = field(init=False, default=None, repr=False)
     _activation_task: StrategyActivationCommand | None = field(
         init=False, default=None, repr=False, metadata={"owner": "activation_task"}
+    )
+    _judge_task: StrategyJudgeCommand | None = field(
+        init=False, default=None, repr=False, metadata={"owner": "judge_task"}
     )
     _evidence_install: EvidenceInstall | None = field(
         init=False, default=None, repr=False, metadata={"owner": "evidence_install"}
@@ -991,6 +996,24 @@ class _PortfolioOperationsCore:
         return self._activation_task
 
     @property
+    def file_recoveries(self) -> dict[str, Callable[[], StrategyJudgeCommand]]:
+        """The Task kinds of a strategy's own file, each with what builds the owner that goes on
+        with one."""
+        return {STRATEGY_JUDGE_TASK_KIND: lambda: self.judge_task}
+
+    @property
+    def judge_task(self) -> StrategyJudgeCommand:
+        """Bind the owner of a judged file's Task when a request, a status or a recovery needs
+        it."""
+        if self._judge_task is None:
+            with self._owner_lock:
+                if self._judge_task is None:
+                    from . import strategy_judge_task  # lazy: the judge's owners
+
+                    self._judge_task = strategy_judge_task.StrategyJudgeCommand(self)
+        return self._judge_task
+
+    @property
     def evidence_install(self) -> EvidenceInstall:
         """Open Evidence installation on its first request."""
         if self._evidence_install is None:
@@ -1120,6 +1143,8 @@ class _PortfolioOperationsCore:
     @property
     def roads(self) -> Roads:
         """The workspace's registered roads, composed at the first road call or Host start."""
+        if self._roads is not None:
+            return self._roads
         with self._owner_lock:
             if self._roads is None:
                 from .evidence_review_bundles import (  # lazy: review-road composition

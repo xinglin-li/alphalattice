@@ -54,6 +54,16 @@ class RequestFields(RequestFieldModel):
     """The first day of the span a strategy's days are exported for, as YYYY-MM-DD."""
     last_day: str | None = Field(default=None, pattern=r"^\d{4}-\d{2}-\d{2}$")
     """The span's last day, as YYYY-MM-DD: at the latest a year before the last session held."""
+    strategy_file: str | None = Field(default=None, pattern=r"^[a-z][a-z0-9_-]{0,63}$")
+    """The strategy: its file's name in the workspace's strategies/, without .py."""
+    strategy_idea: str | None = Field(default=None, min_length=1, max_length=300)
+    """The idea a new strategy file tries, in one sentence; written down before its first day."""
+    strategy_label: str | None = Field(default=None, min_length=1, max_length=60)
+    """A few words that name the kind of idea, such as `momentum`."""
+    strategy_chance: float | None = Field(default=None, ge=0, le=1)
+    """The chance, from 0 to 1, that the file beats holding its list after costs."""
+    changed_from: str | None = None
+    """The try this file was changed from, by the id its scorecard shows."""
     automation_enabled: bool | None = Field(default=None, strict=True)
     """true lets the daily research update run by itself; false stops it."""
     automation_package_ids: tuple[str, ...] | None = None

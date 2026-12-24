@@ -140,6 +140,8 @@ def test_every_host_deadline_owner_has_its_wait_or_nonwait_reviewed() -> None:
             # Keyed submission spends one deadline across the bundle, packet and admission turns.
             # The registry lock protects lookup; the per-key wait uses remaining time.
             ("control/product_host/composition/answer_turns.py", "bounded_answer_turn"),
+            ("control/product_host/composition/answer_turns.py", "bundle_turn"),
+            ("control/product_host/composition/answer_turns.py", "_taken"),
             (
                 "control/product_host/composition/evidence_analysis_submit.py",
                 "submit_analyst_analysis",

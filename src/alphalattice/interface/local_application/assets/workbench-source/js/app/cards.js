@@ -29,7 +29,8 @@ const Cards = (() => {
 
   /* ---- a first line, a row and a press with its count ---- */
   const first = (title, rest = '') => html`<div class="page-said"><h2>${title}</h2>${rest}</div>`;
-  const name = (row) => html`<span class="page-name"><b>${row.name || row.ticker}</b>${row.name && row.name !== row.ticker ? html` <small>${row.ticker}</small>` : ''}</span>`;
+  /* a company with several share classes at issue names each */
+  const name = (row) => { const codes = (row.tickers || [row.ticker]).join(', '); return html`<span class="page-name"><b>${row.name || codes}</b>${row.name && row.name !== codes ? html` <small>${codes}</small>` : ''}</span>`; };
   const pill = (key, word, n) => btnAttrs(html`${word}${n === null ? '' : html` <b class="num">${count(n)}</b>`}`, 'card', key, 'page-press', html`${opened() === key ? '' : html`data-card="${key}" `}aria-pressed="${opened().split(':')[0] === key}"`);
 
   /* ---- what stands behind a finding: the filing's own words ---- */

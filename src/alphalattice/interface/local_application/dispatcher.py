@@ -367,6 +367,8 @@ class LocalBackgroundDispatcher:
     )
     _idle_resume: Callable[[], None] | None = field(default=None, init=False, repr=False)
     _deep_trimmed: bool = field(default=False, init=False, repr=False)
+    _handing_over: bool = field(default=False, init=False, repr=False)
+    """The workspace is being suspended, trimmed or reopened (`_hand_over`): new work waits."""
     _generation: int = field(default=0, init=False, repr=False)
     _depth: threading.local = field(default_factory=threading.local, init=False, repr=False)
     _last_needed: float = field(default_factory=lambda: monotonic(), init=False, repr=False)
@@ -391,12 +393,16 @@ class LocalBackgroundDispatcher:
         """Reserve an admitted action through its nested handoffs, outside the state lock. A new
         idle owner's work is refused once the dispatcher closed, whatever stop was asked."""
         depth = getattr(self._depth, "value", 0)
-        with self._lock:
+
+        def refuse_closed() -> None:
             if self._closed and not depth and (activity or idle or not self.stop_requested()):
                 raise _DispatcherClosed("local_application.dispatcher_closed")
-            self._resume_if_suspended()
+
+        def admitted() -> None:
             self._admitting += 1
             self._generation += activity
+
+        self._enter(admitted, check=refuse_closed)
         self._depth.value = depth + 1
         try:
             # An admission hashes each payload once, sharing its caller's digests.
@@ -409,10 +415,11 @@ class LocalBackgroundDispatcher:
     @contextmanager
     def serving_request(self, *, resume_writer: bool = True) -> Iterator[None]:
         """Keep idle work out of the whole served request, including its response."""
-        with self._lock:
-            if resume_writer:
-                self._resume_if_suspended()
+
+        def served() -> None:
             self._serving += 1
+
+        self._enter(served, reopen=resume_writer)
         try:
             with (
                 stage_digests(),
@@ -539,13 +546,14 @@ class LocalBackgroundDispatcher:
             ):
                 return False
             self._idle_resume = reopen
-            try:
-                suspend()
-            except BaseException:
-                # Half suspended: reopened now, or by the next request while that cannot be done.
-                self._resume_if_suspended()
-                raise
-            return True
+            self._claim_workspace()
+        try:
+            self._hand_over(suspend)
+        except BaseException:
+            # Half suspended: reopened now, or by the next request while that cannot be done.
+            self._enter(lambda: None)
+            raise
+        return True
 
     def _let_reads_finish(self, seconds: float, *, suspended: bool) -> None:
         """Under the lock, before a due trim judges idleness: when incidental reads are all that
@@ -577,6 +585,15 @@ class LocalBackgroundDispatcher:
     ) -> bool:
         """Trim reusable resources with no admitted work, including during suspension; `settled`
         runs once they are released, before any work is admitted again."""
+
+        def retire() -> None:
+            release()
+            scope, self._threads = self._threads, None
+            if scope is not None:
+                scope.close()
+            self._deep_trimmed = True
+            settled()
+
         with self._lock:
             if not self._deep_trimmed:
                 self._let_reads_finish(seconds, suspended=True)
@@ -587,13 +604,9 @@ class LocalBackgroundDispatcher:
                 or monotonic() < self._last_needed + seconds
             ):
                 return False
-            release()
-            scope, self._threads = self._threads, None
-            if scope is not None:
-                scope.close()
-            self._deep_trimmed = True
-            settled()
-            return True
+            self._claim_workspace()
+        self._hand_over(retire)
+        return True
 
     def seconds_to_trim(self, light: float, deep: float) -> float | None:
         """Give the resident launcher its next deadline, or wait for an idle signal."""
@@ -608,19 +621,70 @@ class LocalBackgroundDispatcher:
                 return None
             return max(0.0, self._last_needed + seconds - monotonic())
 
-    def _resume_if_suspended(self) -> None:
-        resumed = self._idle_resume is not None or self._deep_trimmed
-        if self._idle_resume is not None:
+    def _claim_workspace(self) -> None:
+        """Under the lock, claim the workspace for the `_hand_over` that follows: admitted work, so
+        nothing finds the Host idle and a close waits for it, while new work waits for its end."""
+        self._handing_over = True
+        self._admitting += 1
+
+    def _hand_over(self, work: Callable[[], None]) -> None:
+        """Suspend, trim or reopen the claimed workspace outside the lock: that work waits for the
+        log, whose reader may be asking this dispatcher what runs."""
+        depth = getattr(self._depth, "value", 0)
+        self._depth.value = depth + 1
+        try:
+            work()
+        finally:
+            self._depth.value = depth
+            with self._lock:
+                self._handing_over = False
+                self._admitting -= 1
+                self._lock.notify_all()
+
+    def _enter(
+        self,
+        admit: Callable[[], None],
+        *,
+        check: Callable[[], None] = lambda: None,
+        reopen: bool = True,
+    ) -> None:
+        """Run `admit` under the lock once no hand-over is under way and, with `reopen`, what a
+        trim closed stands open again. `check` refuses first, and again after a reopening. Work
+        already admitted goes on, the hand-over's own included."""
+
+        def entered() -> bool:
+            """Whether it is admitted, or the reopening it needs is claimed."""
+            with self._lock:
+                if not getattr(self._depth, "value", 0):
+                    self._lock.wait_for(lambda: not self._handing_over)
+                check()
+                if reopen and not self._handing_over:
+                    if self._idle_resume is not None:
+                        self._claim_workspace()
+                        return False
+                    if self._deep_trimmed:
+                        self._reopened()
+                admit()
+                return True
+
+        def resume() -> None:
+            assert self._idle_resume is not None
             self._idle_resume()
-            self._idle_resume = None
-        if resumed:
-            self._deep_trimmed = False
-            self._last_needed = monotonic()
+            self._reopened()
+
+        while not entered():
+            self._hand_over(resume)
+
+    def _reopened(self) -> None:
+        self._idle_resume = None
+        self._deep_trimmed = False
+        self._last_needed = monotonic()
 
     def observe_while_awake(self, action: Callable[[], object]) -> None:
         """Reserve an incidental background read without reopening a suspended workspace."""
         with self._lock:
-            self._lock.wait_for(lambda: not self._trim_waiting)  # a waiting trim goes first
+            # A waiting trim goes first, and one under way ends.
+            self._lock.wait_for(lambda: not (self._trim_waiting or self._handing_over))
             if self._closed or self._idle_resume is not None:
                 return
             self._admitting += 1

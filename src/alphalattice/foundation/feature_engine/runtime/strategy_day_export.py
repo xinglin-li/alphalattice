@@ -123,6 +123,18 @@ def publish_days(
     return {"folder": str(target)} | {name: about[name] for name in counted}
 
 
+def was_exported(first: date, last: date) -> bool:
+    """Whether this machine's log knows a day between the two to have been handed out."""
+    opened = history.opened_log()
+    return opened is not None and bool(
+        opened[0].read(
+            "SELECT 1 FROM event WHERE type = ? AND json_extract(attrs, '$.first') <= ?"
+            " AND json_extract(attrs, '$.last') >= ? LIMIT 1",
+            (EXPORTED, last.isoformat(), first.isoformat()),
+        )
+    )
+
+
 @contextmanager
 def _marked(days: tuple[date, ...], now_us: int) -> Iterator[None]:
     """Record on the machine's log that the span was handed out, unless the block fails."""
@@ -260,4 +272,4 @@ class _Shown:
         )
 
 
-__all__ = ["EXPORTED", "export_days", "open_until", "publish_days"]
+__all__ = ["EXPORTED", "export_days", "open_until", "publish_days", "was_exported"]

@@ -16,6 +16,7 @@ from alphalattice.foundation.data_layer.history_file_tries import (
     RunningTry,
     first_run,
     moved_on_a_month,
+    registration,
     require_room,
     still_stands,
 )
@@ -177,3 +178,13 @@ def test_a_fault_of_ours_never_fails_a_try(ours):
     """Only what a file did can end its try as failed, so nothing else has a way to say so."""
     with pytest.raises(ValueError, match=f"'{ours}' is not a valid FileFault"):
         FileFault(ours)
+
+
+@pytest.mark.proves("data_layer.a_research_is_no_part_of_an_entry")
+def test_an_entry_is_written_the_same_whatever_research_asks_it() -> None:
+    """The research stands on the idea beside the entry, never inside it."""
+    parts = {"selection_id": "s", "recipe_key": "r", "hypothesis_id": "h"}
+
+    asked = registration(replace(ENTRY, goal="g"), renews=None, **parts)
+
+    assert asked == registration(ENTRY, renews=None, **parts)

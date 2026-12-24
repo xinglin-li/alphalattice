@@ -2064,6 +2064,7 @@ const CODE_WORDS = {
   EXPERIENCE_READ: "experience.label.trials",
   EXPERIENCE_CLASS: "experience.label.class",
   EXPERIENCE_RECALL: "experience.label.recall",
+  EXPERIENCE_RESEARCH: "experience.label.research",
   EXPERIENCE_SQL: "experience.label.sql",
   EXPERIENCE_BRIEF: "experience.label.brief",
   EXPERIENCE_RECORD: "experience.label.review",
@@ -2098,6 +2099,7 @@ const CODE_WORDS = {
   STRATEGY_CALIBRATION_RUN: "Run calibration",
   STRATEGY_DAYS: "strategy_days.label.export",
   STRATEGY_DEACTIVATE: "Stop strategy forward",
+  STRATEGY_JUDGE: "strategy_judge.label.judge",
   STRATEGY_SCORE_PLAN: "Scoring PLAN",
   STRATEGY_SCORE_READBACK: "Read scoring",
   STRATEGY_SCORE_RUN: "Run scoring",
@@ -2238,7 +2240,7 @@ const CODE_WORDS = {
   NO_FINDING_IN_SCOPE: 'No finding in scope', CONCERNS_NOT_ADJUDICATED: 'Concerns not adjudicated', NO_ADVERSE_ISSUE: 'No adverse issue', ISSUE_NOTED_WITHIN_LIMITS: 'Issue noted within limits', EVIDENCE_GAP: 'Evidence gap', HUMAN_REVIEW_REQUIRED: 'Human review required', ISSUE_STANDS: 'Issue stands',
   NO_MATERIAL_OBJECTION: 'No material objection', ACCEPT_WITH_LIMITS: 'Accept with limits', REQUEST_EVIDENCE_REFRESH: 'Request an evidence refresh', MATERIAL_OBJECTION: 'Material objection', RECONSIDER_CANDIDATE: 'Reconsider the candidate',
   COMPLETE: 'complete', PARTIAL: 'partial', UNIQUE_CURRENT: 'the one current analysis', DEVELOPMENT_RESULT: 'Development result', INSTALLED_RESULT: 'Installed result',
-  research_experiment: 'Research experiment', study_verification_sweep: 'Verify saved studies', evidence_install: 'Install Evidence', INVERSE_VOLATILITY_FROM_THE_LINKED_RISK_STUDY: 'Inverse volatility from the linked Risk study', COVARIANCE_FROM_THE_LINKED_RISK_STUDY: 'Covariance from the linked Risk study', ALREADY_PROMOTION: 'Already on the whole universe', 'research_lane.sample_scheme_superseded': 'Sampled under an earlier scheme', 'alpha_research.lifecycle_program_scheme_superseded': 'Sealed under an earlier scheme', 'risk_research.program_scheme_superseded': 'Sealed under an earlier scheme', 'portfolio_research.program_scheme_superseded': 'Sealed under an earlier scheme', 'task_control.queue_full': 'The Task queue is full', REFUSED_QUEUE_FULL: 'The Task queue is full', 'study_verification_sweep.not_admitted': 'Not admitted', 'research_input.manifest_missing': 'Its manifest is missing', 'research_input.bundle_unreadable': 'Its files do not read', workspace_data_update: 'Data update', workspace_prepare: 'Workspace preparation', workspace_preparation: 'Workspace preparation', evidence_review: 'Evidence review', alternative_evidence: 'Alternative evidence',
+  research_experiment: 'Research experiment', study_verification_sweep: 'Verify saved studies', strategy_judge: 'strategy_judge.label.judge', evidence_install: 'Install Evidence', INVERSE_VOLATILITY_FROM_THE_LINKED_RISK_STUDY: 'Inverse volatility from the linked Risk study', COVARIANCE_FROM_THE_LINKED_RISK_STUDY: 'Covariance from the linked Risk study', ALREADY_PROMOTION: 'Already on the whole universe', 'research_lane.sample_scheme_superseded': 'Sampled under an earlier scheme', 'alpha_research.lifecycle_program_scheme_superseded': 'Sealed under an earlier scheme', 'risk_research.program_scheme_superseded': 'Sealed under an earlier scheme', 'portfolio_research.program_scheme_superseded': 'Sealed under an earlier scheme', 'task_control.queue_full': 'The Task queue is full', REFUSED_QUEUE_FULL: 'The Task queue is full', 'study_verification_sweep.not_admitted': 'Not admitted', 'research_input.manifest_missing': 'Its manifest is missing', 'research_input.bundle_unreadable': 'Its files do not read', workspace_data_update: 'Data update', workspace_prepare: 'Workspace preparation', workspace_preparation: 'Workspace preparation', evidence_review: 'Evidence review', alternative_evidence: 'Alternative evidence',
   'research_workspace.manifest_from_newer_build': 'Written by a newer build', // R13 (B13)
   'research_authoring.section_key_unknown': 'A key its section does not name', // Owner refusal.
   // a formula factor's packet -- what activation adds and does, a trial's outcome and steps, the Alpha study's change, the refusals

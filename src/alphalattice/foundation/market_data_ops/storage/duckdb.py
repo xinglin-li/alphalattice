@@ -1302,10 +1302,13 @@ def _stored_history(saved: Sequence[pa.RecordBatch]) -> AdjustedHistory:
 
 
 def _implied_factors(
-    actions: Iterable[CorporateActionEvent], bars: _BarColumns
+    actions: Iterable[CorporateActionEvent],
+    bars: _BarColumns,
+    held: Iterable[CorporateActionEvent] = (),
 ) -> dict[date, float]:
     """Each cash dividend's implied adjustment factor, by its ex-date: one minus its amount (a
-    day's dividends together) over the raw close of the session before it, where held."""
+    day's dividends together) over the raw close of the session before it, where held. A day
+    whose ``held`` dividend moved has the factor from the one to the other."""
     paid: dict[date, float] = {}
     for action in actions:
         if action.action_kind == "CASH_DIVIDEND" and action.cash_amount:
@@ -1315,6 +1318,9 @@ def _implied_factors(
         at = int(np.searchsorted(bars.sessions, np.datetime64(day, "D")))
         if at:
             factors[day] = 1.0 - amount / float(bars.closes[at - 1])
+    for day, carried in (_implied_factors(held, bars) if held else {}).items():
+        if carried != factors.get(day):
+            factors[day] = factors.get(day, 1.0) / carried
     return factors
 
 
@@ -7299,7 +7305,9 @@ class MarketDataRepository(WorkspaceRepository):
                             receipt=receipt_for,
                             tolerance=item.adjusted_tolerance,
                             actions={action.effective_date for action in item.actions},
-                            implied=_implied_factors(item.actions, bars[listing]),
+                            implied=_implied_factors(
+                                item.actions, bars[listing], item.settled_actions
+                            ),
                             append_scale=item.append_scale if not any(count.values()) else None,
                             settled=item.settled_session,
                         )

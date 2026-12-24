@@ -1,7 +1,14 @@
 """One published review as the Workbench's two pages read it, from its sealed records in memory."""
 
+import re
+
 import pytest
 
+from alphalattice.interface.local_application.person_report import (
+    Reading,
+    first_screen,
+    person_page,
+)
 from alphalattice.interface.local_application.review_page import (
     Filing,
     ReviewReading,
@@ -10,6 +17,7 @@ from alphalattice.interface.local_application.review_page import (
     review_says,
     verdict_words,
 )
+from alphalattice.interface.local_application.today_page import today_page
 
 TEST_SOURCE = "src/alphalattice/interface/local_application/review_page.py"
 WEIGHTS = {
@@ -35,8 +43,9 @@ FILINGS = {
 }
 
 
-def _issue(handle, entities, why, *findings):
+def _issue(handle, entities, why, *findings, severity="MODERATE"):
     return {
+        "severity_if_true": severity,
         "issue_handle": handle,
         "affected_entities": entities,
         "causal_channel": why,
@@ -47,10 +56,10 @@ def _issue(handle, entities, why, *findings):
 
 
 ISSUES = [
-    (_issue("ISSUE-1", ["HUM"], "A charge may widen the gap."), "NO_MATERIAL_OBJECTION"),
+    (_issue("ISSUE-1", ["HUM"], "A charge.", severity="LOW"), "NO_MATERIAL_OBJECTION"),
     (_issue("ISSUE-2", ["SOLD"], "It raised debt. It pays more."), "ACCEPT_WITH_LIMITS"),
     (_issue("ISSUE-3", ["ADI"], "A tax dispute.", "FIND-1", "FIND-2"), "ACCEPT_WITH_LIMITS"),
-    (_issue("ISSUE-4", ["DE", "GOOG"], "A shared suit."), "HUMAN_REVIEW_REQUIRED"),
+    (_issue("ISSUE-4", ["DE", "GOOG"], "A suit.", severity="HIGH"), "HUMAN_REVIEW_REQUIRED"),
 ]
 
 
@@ -62,6 +71,7 @@ def _review(issues=ISSUES, route="ACCEPT_WITH_LIMITS"):
             "route": route,
             "evidence_as_of": "2026-12-22T22:09:35Z",
             "evidence_expires_at": "2026-12-23T13:00:14Z",
+            "issuer_conclusions": [],
         },
         "dossier": {
             "update_subject": {"entry_session": "2026-12-21", "strategy_package_id": "BALANCED"},
@@ -73,11 +83,15 @@ def _review(issues=ISSUES, route="ACCEPT_WITH_LIMITS"):
                 {
                     "finding_handle": "FIND-1",
                     "affected_entities": ["ADI"],
+                    "direction": "ADVERSE",
+                    "summary": "A tax dispute.",
                     "supporting_span_handles": ["SPAN-1"],
                 },
                 {
                     "finding_handle": "FIND-2",
                     "affected_entities": ["ADI"],
+                    "direction": "ADVERSE",
+                    "summary": "It may pay more.",
                     "supporting_span_handles": ["SPAN-2", "SPAN-1"],
                 },
             ],
@@ -260,10 +274,10 @@ def test_a_company_read_in_part_says_what_is_missing():
             "ACCEPT_WITH_LIMITS",
             True,
             False,
-            ("Passed \u00b7 4 to watch", "\u901a\u8fc7 \u00b7 \u7559\u610f 4 \u5bb6"),
+            ("Passed \u00b7 3 to watch", "\u901a\u8fc7 \u00b7 \u7559\u610f 3 \u5bb6"),
         ),
-        ("ACCEPT_WITH_LIMITS", False, False, ("Not finished \u00b7 4 to watch", None)),
-        ("ACCEPT_WITH_LIMITS", True, True, ("Review again \u00b7 4 to watch", None)),
+        ("ACCEPT_WITH_LIMITS", False, False, ("Not finished \u00b7 3 to watch", None)),
+        ("ACCEPT_WITH_LIMITS", True, True, ("Review again \u00b7 3 to watch", None)),
     ],
     ids=["passed", "the committee is still out", "its evidence ran out"],
 )
@@ -273,6 +287,130 @@ def test_the_first_line_says_the_result_and_counts_the_rows(route, decided, stal
     assert review_says(shown, "en", decided=decided, stale=stale) == english
     assert chinese in (None, review_says(shown, "zh", decided=decided, stale=stale))
     assert sum(row["kind"] == "watch" for row in shown["holdings"]) == 4
+    assert [(row["ticker"], row["share"], row["line"]) for row in shown["watch"]] == [
+        ("GOOG", "15.00%", "A suit."),  # both its share classes; the high risk's, the largest first
+        ("DE", "12.00%", "A suit."),
+        ("ADI", "30.00%", "A tax dispute."),
+    ]
+    assert shown["watch"][0]["tickers"] == ["GOOG", "GOOGL"]
+
+
+def _objection(message, *tickers, words="It is dear."):
+    """One message of the reviewer against these holdings, as a delivery keeps it."""
+    holdings = ", ".join(f"H{at} ({t}, 1.00%)" for at, t in enumerate(tickers, 1))
+    said = {"holdings": holdings, "member": "CRO", "message": message}
+    return {"position": "OBJECT", "text": words, "attribution_words": said}
+
+
+def _delivered(rows, exits, issues, commentary):
+    return {
+        "sections": {
+            "positions": {"value": {"position_rows": rows, "exit_rows": exits}},
+            "evidence_cro": {"value": {"review": _review(issues)}},
+        },
+        "commentary": commentary,
+        "committee_context": {"verdict": {"outcome": "PROCEED"}},
+    }
+
+
+DEAR, RULED = "It is dear.", "A court ruled against it."
+
+
+@pytest.mark.proves("local_application.today_review_and_the_report_watch_one_set")
+@pytest.mark.parametrize(
+    ("issues", "against", "lines", "whys"),
+    [
+        ([], {"GOOG": DEAR, "GOOGL": DEAR}, [("GOOG, GOOGL", DEAR)], [DEAR, DEAR]),
+        (
+            [],
+            {"GOOG": DEAR, "GOOGL": RULED},
+            [("GOOG", DEAR), ("GOOGL", RULED)],
+            [DEAR, RULED],
+        ),
+        ([], {"GOOGL": RULED}, [("", RULED)], ["", RULED]),
+        (ISSUES, {"GOOGL": RULED}, [("GOOGL", RULED)], ["A suit.", "A suit."]),
+    ],
+    ids=[
+        "the same words on both",
+        "different words",
+        "one class alone",
+        "one class alone, of a company with a risk",
+    ],
+)
+def test_a_company_of_two_share_classes_says_each_objection_of_its_own_holdings(
+    issues, against, lines, whys
+):
+    """One row on every page, and one line for both classes only in the same words. Other words
+    are a line of their own, with their own holding's code, and its own reason where it opens."""
+    said = {ticker: [Stance("CRO", "OBJECT", words)] for ticker, words in against.items()}
+    shown = _shown(_review(issues), stances=said, outcome="PROCEED")
+    rows = [{"name": t, "weight": f"{100 * w:.2f}%", "change": "+0.00"} for t, w in WEIGHTS.items()]
+    spoken = [_objection(f"M-{t}", t, words=words) for t, words in against.items()]
+    snapshot = _delivered(rows, [], issues, spoken)
+
+    (page,) = re.findall(
+        r'<div class="two answers">(.*?)</section></div>',
+        person_page(snapshot, "", Reading()),
+        re.S,
+    )
+    page = re.sub(r'<span class="ruled">.*?</span>', "", page)
+    holdings = {
+        row["ticker"]: row for row in first_screen(snapshot, Reading()).answer()["holdings"]
+    }
+    today = today_page({"compared": None, "holdings": []}, None, "", shown, "en")["cards"]["watch"]
+
+    codes = "GOOG, GOOGL" if issues or len(against) == 2 else "GOOGL"
+    assert page.count(f'<b class="co">{codes}</b>') == 1
+    told = re.findall(
+        r"<(?:em|b)>Risk officer</(?:em|b)> (?:<small>(.*?)</small> )?(.*?)</(?:span|p)>", page
+    )
+    assert [on for on, _ in told] == [on for on, _ in lines]
+    assert all(words.endswith(own) for (_, words), (_, own) in zip(told, lines, strict=True))
+    assert [holdings[t]["why"] for t in ("GOOG", "GOOGL")] == whys
+    listed = [row["tickers"] for row in today["lists"][0]["rows"] if "GOOGL" in row["tickers"]]
+    assert listed == [codes.split(", ")]
+    (risk,) = [r for r in shown["risks"] if r["serious"] and "GOOGL" in r["tickers"]]
+    assert {s["ticker"]: s["line"] for s in risk["stances"]} == against
+
+
+@pytest.mark.proves("local_application.today_review_and_the_report_watch_one_set")
+@pytest.mark.parametrize(
+    ("issues", "against", "risky", "disputed"),
+    [
+        (ISSUES, ["KO"], ["GOOG", "DE", "ADI"], ["KO"]),
+        (ISSUES, ["ADI", "GOOGL", "HUM", "KO"], ["GOOG", "DE", "ADI"], ["HUM", "KO"]),
+        (ISSUES[:2], ["SOLD"], [], ["SOLD"]),
+        ([], ["GOOG", "GOOGL"], [], ["GOOG"]),
+        ([], [], [], []),
+    ],
+    ids=[
+        "a dispute alone",
+        "a risk and a dispute",
+        "sold, and disputed",
+        "two share classes disputed",
+        "a day with none",
+    ],
+)
+def test_three_pages_watch_the_same_companies(issues, against, risky, disputed):
+    """One review and one committee, on Today, on Review and in the report: each company once, in
+    one order. A low risk is not to watch, and a sold company is only while its sale is disputed.
+    Alphabet is one company, whichever of its share classes the risk or the objection is on."""
+    said = {ticker: [Stance("CRO", "OBJECT", "Hold less: it is dear")] for ticker in against}
+    shown = _shown(_review(issues), stances=said, outcome="PROCEED")
+    today = today_page({"compared": None, "holdings": []}, None, "", shown, "en")["cards"]["watch"]
+    rows = [{"name": t, "weight": f"{100 * w:.2f}%", "change": "+0.00"} for t, w in WEIGHTS.items()]
+    exits = [{"name": "SOLD", "weight": "0.00%", "change": "-50.00"}]
+    objection = _objection("M1", *against)
+    snapshot = _delivered(rows, exits, issues, [objection] if against else [])
+    report = first_screen(snapshot, Reading()).answer()
+    assert (report["watch"], report["disputes"]) == (risky, disputed)
+    assert [row["ticker"] for row in shown["watch"]] == [*risky, *disputed]
+    assert [row["ticker"] for row in today["lists"][0]["rows"]] == [*risky, *disputed]
+    count = len(risky) + len(disputed)
+    assert today["count"] == count
+    assert (f"{count} to watch" in review_says(shown, "en", decided=True, stale=False)) is bool(
+        count
+    )
 
 
 @pytest.mark.proves("local_application.a_review_says_its_result_in_one_line")

@@ -37,6 +37,7 @@ from alphalattice.control.product_host.composition.review_updates import (
 from alphalattice.control.product_host.composition.task_kinds import (
     RESEARCH_EXPERIMENT_TASK_KIND,
     STRATEGY_ACTIVATION_TASK_KIND,
+    STRATEGY_JUDGE_TASK_KIND,
 )
 from alphalattice.control.product_host.composition.task_recovery import (
     resolved_read,
@@ -345,6 +346,8 @@ class PortfolioOperationsPlans(_PortfolioOperationsCore):
                         "storage": {"operation": "STORAGE_READBACK"},
                         "cleanup": {"operation": "STORAGE_PLAN"},
                     }
+        if projection.task_kind == STRATEGY_JUDGE_TASK_KIND:
+            body |= self.judge_task.status(record, projection)
         if not body.get("next_requests"):
             body.update(self._onward(record))
         return body

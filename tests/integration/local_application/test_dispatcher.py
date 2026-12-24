@@ -167,6 +167,30 @@ def _acted_on(_: Path, case: str):
     assert (registry.finalized, len(runs)) == ((1, 1) if cancelled else (0, 2))
 
 
+def _handed_over(_: Path, case: str):
+    """The log's reader asks what runs while the workspace is suspended, trimmed or reopened, which
+    waits for the log; a request that comes meanwhile is served once that has ended."""
+    dispatcher, order, answered = owner.LocalBackgroundDispatcher(_Registry()), [], Event()
+    asks = lambda: (dispatcher.command_running(uuid4()), answered.set())
+    serves = partial(dispatcher.admit_request, lambda: order.append("a request"))
+    request = Thread(target=serves, daemon=True)
+
+    def work():
+        request.start()
+        Thread(target=asks, daemon=True).start()
+        order.append(answered.wait(10))
+
+    if case == "trimmed":
+        assert dispatcher.deepen_when_idle(0, work, lambda: None)
+    elif case == "suspended":
+        assert dispatcher.suspend_when_idle(0, work, lambda: None)
+    else:
+        assert dispatcher.suspend_when_idle(0, lambda: None, work)
+        dispatcher.admit_request(lambda: None)
+    request.join(10)
+    assert dispatcher.close(timeout=10) and order == [True, "a request"]
+
+
 @pytest.mark.proves("local_application.an_interrupted_task_recovers_once_its_one_command_returns")
 @pytest.mark.proves("local_application.the_scheduler_never_waits_for_the_log")
 @pytest.mark.parametrize(
@@ -180,6 +204,9 @@ def _acted_on(_: Path, case: str):
         pytest.param(_told, "a waiting Task is cancelled", id="read-at-a-cancel"),
         pytest.param(_acted_on, "a cancel as it ends", id="cancel-at-the-end"),
         pytest.param(_acted_on, "a run as it ends", id="run-at-the-end"),
+        pytest.param(_handed_over, "suspended", id="read-at-a-suspension"),
+        pytest.param(_handed_over, "trimmed", id="read-at-a-trim"),
+        pytest.param(_handed_over, "reopened", id="read-at-a-reopening"),
     ],
 )
 def test_the_dispatcher_ends_one_command_before_the_next(tmp_path: Path, scenario, case: str):

@@ -66,7 +66,9 @@ trials and notes. The list shows the reviewed subject, verdict, lessons,
 facts and whether those facts still stand. A Goal's `experience brief`
 reads its experiences before those of other Goals of the same kind and
 counts any left out by the budget. Use the brief's `--known-at` for an
-earlier cutoff. The [command reference](commands.md) also covers read-only
+earlier cutoff. `experience research` reads the strategy files judged for a
+Goal, in order, with what each came to; without `--goal` it reads those
+judged for none. The [command reference](commands.md) also covers read-only
 `experience sql`.
 
 ## Read an installed strategy's book and positions

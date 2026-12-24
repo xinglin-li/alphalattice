@@ -26,11 +26,11 @@ alphalattice --workspace "<dir>" strategy new my-idea
 alphalattice --workspace "<dir>" strategy check my-idea
 ```
 
-`strategy new` writes a file that already works: it holds every name of its list, each the same. Add `--like trend-half` to start from the 35 strongest names by the installed trend model. Then change `positions(day)`, which answers each day with a share for each name to hold from the next open:
+`strategy new` writes a file that already works: it holds every name of its list, each the same. Add `--like momentum` to start from the 35 names that rose most over a year, with half the money in cash while the market is rougher than it was over the year. Then change `positions(day)`, which answers each day with a share for each name to hold from the next open:
 
 ```python
 name = "Calm names"
-universe = "sp-100"
+universe = "us-current-index-research"
 parts = 21
 largest_name = 0.06
 
@@ -41,7 +41,8 @@ def positions(day):
     return weight / weight.sum()
 ```
 
-- **`day`** gives that day's `date`, `names`, `factors`, `ranks`, `sector`, `returns`, `scores` and `held`, as pandas tables. The file you start from says what each one is, and `strategy new` prints the formula of each factor.
+- **`day`** gives that day's `date`, `names`, `factors`, `ranks`, `sector`, `returns`, `scores` and `held`, as pandas tables. The file you start from says what each one is, and `strategy new` prints the formula of each factor. A past day holds no `scores` yet, so `strategy judge` refuses a file that asks for them, before it is entered or counted.
+- **`universe`** is the list whose names the file may hold. `us-current-index-research` is your workspace's own list, and today the only one a file can be judged on.
 - **`parts`** splits the money into equal parts, and one is due each session. `positions` answers for the part that is due.
 - **`largest_name`** is the most one name may be of the whole book. What is above it goes to the part's other names, and what fits nowhere stays cash.
 - **A share** is a number from 0 to 1, and a day's shares add up to at most 1. The rest is cash.
@@ -50,7 +51,7 @@ def positions(day):
 
 `strategy check` runs the file in a process of its own on made-up days, a dozen or one more than its `parts`, asks the same days again in another order, and stops at the first fault with its line, its day and what to change. A strategy has only `day`: it cannot open files, reach the network or keep something between days. Its process has 2 GB of memory, one thread and 10 seconds for a day. This guards against a mistake in your own file or your agent's, not against a file written to do harm, so read a stranger's file before you run it. On macOS the memory is watched, and the answer says so. On Linux the check needs a systemd user session, which is what holds the process to its memory; without one it says so and runs nothing.
 
-The exact bytes that pass are kept under their hash, and an edit makes another strategy. A passed check says that the file runs. It says nothing about returns.
+The exact bytes that pass are kept under their hash, and an edit makes another strategy. A passed check says that the file runs. It says nothing about returns; `strategy judge` does.
 
 ### Research its days with your own tools
 
@@ -63,6 +64,36 @@ alphalattice --workspace "<dir>" strategy days --first-day 2024-01-02 --last-day
 - **`factors`**, **`ranks`** and **`returns`** are the three tables, each a folder of files. `pandas.read_parquet("<folder>/factors")` reads one whole. `about.json` says what each table holds and which version of each input its days were read from. The returns are simple returns with dividends; a factor made from returns, such as `mom_252_21` or `vol_63`, is made from log returns.
 - **A past day is given as it was known at its close.** A day that AlphaLattice lived through with you is read as it stood when its book was made. If it has no book made in time, but its factor values were there by the next open, it is read as it stood at that open. Any other day, an earlier one or one that AlphaLattice was off for, is made from the history as it was fetched later, and `about.json` says so. A value that the store can no longer give back as it was is refused by name, never replaced with today's.
 - **The last year stays shut.** An export ends one year before the last session your workspace holds. That year judges a strategy once, and an idea chosen after seeing it would be judged on what it already knew.
+
+### Judge it beside its own list
+
+`strategy judge` runs a checked file over the past, one day at a time, and shows one scorecard: what the file earned beside simply holding every name of its list, the same amount in each.
+
+```powershell
+alphalattice --workspace "<dir>" strategy judge my-idea --idea "Calm names fall less, and that adds up." --label "low volatility" --chance 0.3
+```
+
+Before the first day you give the idea in a sentence, a short label, and the chance you think it has to beat its list. They are written down with the file, so nobody can change them once the result is known. When the run ends, the scorecard says whether the chance came true, which is when the file ends ahead of its list, whatever the word, and how far off you were: 0 is best and 1 is worst. A span too short to tell, or a file that did not run, scores nothing.
+
+The scorecard opens with one word for the difference between the two, after costs of 5 basis points a side:
+
+| Word | What it means |
+|---|---|
+| better | The lead is larger than luck gives, counting every file you tried. |
+| worse | The file fell behind its list by more than luck gives. |
+| cannot be told from luck | Most files end here, good ideas included. |
+| the span is too short to tell | Fewer than two years were judged. You see the measures, and how many more sessions a verdict needs. |
+| did not run | The file stopped on a day; the scorecard says which and what to change. |
+
+- **Every file you try raises the bar.** Among a hundred ideas a few look good by luck alone. The scorecard shows how many files this computer has tried, the word the file had when it was judged, and the word its lead would get today.
+- **A verdict needs four years of prices in your workspace:** one to show the file on its first day, two to judge it on, since a shorter span cannot tell luck from skill, and the last, which stays shut.
+- **The words assume an edge that holds over the whole span.** One that comes and goes for months is called better by luck two to three times too often.
+- **The same bytes are judged once until a month has passed.** `strategy judge my-idea` alone always shows the newest scorecard they have. With an idea, a label and a chance it shows that scorecard too, unless the span now ends a month or more later than the one they were judged on: then they are judged again, as a new try with the idea and chance you give now. The file still counts once among the files tried. An edit makes another strategy, with its own entry.
+- **A run that stops goes on from the day it reached,** with the same command, and reads every price and list as they stood when it began. It begins again, still as the same try, after an update that changes the factors. If one of those older values can no longer be given back, the run says so and stops, and the try stays open. To judge the idea on what is known now, edit the file and enter it as a new try.
+- **A file is a try of the goal it was judged for.** Judge it while a goal is open in your session, or name one with `--goal`, and `experience research --goal <goal-id>` shows that research whole: its question, each file in order with its lead and the lead it needed, and what each was changed from. A file two goals ask for is judged once and is a try of both. A goal of its own never lowers the bar: it still counts every file this computer has tried.
+- **The last year stays shut here too.** No price of the last year your workspace holds is used, and the scorecard names the last session whose prices were.
+
+A scorecard describes the past on one list. It is no promise, and nothing stops you from running a file whatever its word.
 
 ## Formula extension
 

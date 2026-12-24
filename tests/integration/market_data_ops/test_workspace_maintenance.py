@@ -2922,11 +2922,20 @@ def test_reused_change_document_does_not_advance_action_audit_chain(
     }
     request = _request()
 
-    first = coordinator._record_change_set((document,), request=request, observed_at=NOW)
+    # A routine refresh, or a whole read the person asked for, gives the rule nothing to record.
+    audited: list[dict[str, str]] = []
+    coordinator.diagnose = SimpleNamespace(audit=audited.append)
+    first = coordinator._record_change_set(
+        (document,), request=request, granted=("listing-aapl",), observed_at=NOW
+    )
     first_receipt = registry.latest_action_audit("listing-aapl", "fixture")
     second = coordinator._record_change_set(
-        (document,), request=request, observed_at=NOW + timedelta(minutes=1)
+        (document,),
+        request=request,
+        granted=("listing-aapl",),
+        observed_at=NOW + timedelta(minutes=1),
     )
+    assert audited == []
     second_receipt = registry.latest_action_audit("listing-aapl", "fixture")
 
     assert first == second

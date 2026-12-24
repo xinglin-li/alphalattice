@@ -5,37 +5,225 @@ from __future__ import annotations
 import json
 from collections.abc import Callable, Mapping, Sequence
 from contextvars import ContextVar
-from datetime import datetime
+from datetime import datetime, timedelta
+from importlib import import_module
 from pathlib import Path
-from typing import Any, cast
+from typing import TYPE_CHECKING, Any, NamedTuple, cast
 from uuid import UUID
 
 import yaml  # type: ignore[import-untyped]
 from pydantic import ValidationError
 
+from alphalattice.control.data_platform.data_decision_rule import AGENT_CHOICE
 from alphalattice.control.product_host.composition.plain_refusals import explain
-from alphalattice.control.product_host.publication.goals import GoalRefusal
-from alphalattice.control.workspace_runtime.network_access import network_access
+from alphalattice.control.product_host.publication.goals import GoalRefusal, GoalStore
 from alphalattice.interface.local_application.cli_contract import refusal_words, worded
 from alphalattice.interface.local_application.failure_codes import (
     bind_request_failure,
     located_failure,
 )
 from alphalattice.interface.local_application.goals import (
-    DAILY_NETWORK_ASK,
+    FIRST_USE_HOURS,
     Goal,
     GoalCriterion,
     GoalDeclaration,
+    GoalKind,
     GoalReferenceRequest,
+    GoalSession,
     GoalStatement,
     GoalSubmission,
     GoalTaskFact,
+    goal_delegation,
     is_first_use,
 )
 from alphalattice.interface.local_application.portfolio_research import (
     PortfolioResearchOperationRequest,
     validate_request_document,
 )
+from alphalattice.protocols.actor_execution.bundles import moment_text
+
+if TYPE_CHECKING:
+    from .roads import RoadLedger
+
+
+class JourneyFacts(NamedTuple):
+    """What a journey reads to answer; the goal owner alone writes."""
+
+    workspace: Path
+    store: GoalStore
+    clock: Callable[[], datetime]
+    task_facts: Callable[[UUID], tuple[Any, ...] | None]
+    settles_data: Callable[[Goal], bool]
+    preparation_completed: Callable[[], bool]
+    roads: Callable[[], RoadLedger] | None
+    tryout: bool
+
+
+class GoalJourney:
+    """A plain goal's answers wherever a journey may differ; a journey overrides its own.
+
+    The goal owner keeps its lock, the order of events and every write, and asks here before
+    opening, after opening, for a Task or a road, and before completion.
+    """
+
+    steps: frozenset[str] = frozenset()
+    """The steps the person's sentence delegates to its agent for the journey's hours."""
+    criteria: tuple[GoalCriterion, ...] = ()
+    """What its declaration always asks, beside what the agent declares."""
+    revision_refusal: str | None = None
+    """Why its declaration is never revised; it is then never handed over by a prompt."""
+    session_commands = "show, attach, note, revise and submit"
+    """The goal commands its opening says take the goal from the session."""
+    names_project_workspace = False
+    """The owner records its workspace as the project's when it opens and when it completes."""
+    keeps_earlier_work = False
+    """Its record holds the work of the goals it resumed."""
+    offers_its_submit = False
+    """Once nothing holds it back, its read offers the submission ready to send."""
+
+    def __init__(self, facts: JourneyFacts) -> None:
+        """Bind what the owner lets a journey read."""
+        self.facts = facts
+
+    def belongs(self) -> None:
+        """Before opening or revising: refused in a workspace that holds no goal of its kind."""
+
+    def declared(self, declaration: GoalDeclaration) -> GoalDeclaration:
+        """Before opening: the declaration as the goal keeps it."""
+        return declaration
+
+    def route(self, declaration: GoalDeclaration) -> dict[str, Any] | None:
+        """Before opening: the answer that sends the declaration elsewhere, if any."""
+        return None
+
+    def existing(self) -> Goal | None:
+        """Before opening: the one goal of this journey the workspace already holds, if any."""
+        return None
+
+    def resume_reason(
+        self, first: Goal, declaration: GoalDeclaration, session: GoalSession | None
+    ) -> str | None:
+        """Before opening: why the existing goal ends and this one resumes it, if it does."""
+        return None
+
+    def reopens(self, held: Goal) -> bool:
+        """Before opening: whether the held goal is the one asked for, however it is declared."""
+        return False
+
+    def conflict(self, prior: Goal, declaration: GoalDeclaration) -> dict[str, Any]:
+        """Before opening: the answer where the existing goal was declared otherwise."""
+        raise ValueError("goal.already_open_revise_it")
+
+    def admit(self, declaration: GoalDeclaration, first: Goal | None) -> dict[str, Any] | None:
+        """Before opening: the refusal of a new goal, if any."""
+        return None
+
+    def opened(self, goal: Goal, caller: str) -> dict[str, Any]:
+        """After opening: what the answer says of the goal's own delegation."""
+        return {}
+
+    def questions(
+        self, answer: dict[str, Any], declaration: Mapping[str, Any] | None
+    ) -> dict[str, Any]:
+        """What a journey asks at its opening: the answer with its questions to the person."""
+        return answer
+
+    def keeps_daily_question(self, goal: Goal) -> bool:
+        """Whether the closed goal still answers the committee's Daily question."""
+        return False
+
+    def delegation_ends(self, goal: Goal) -> datetime:
+        """When the goal's delegation ends: its hours from its opening."""
+        return goal.intent_registered_at + timedelta(hours=FIRST_USE_HOURS)
+
+    def grants(self, goal: Goal) -> bool:
+        """Whether the goal's own sentence is the person's yes to the journey's steps."""
+        return True
+
+    def delegated_steps(self, goal: Goal) -> frozenset[str]:
+        """The steps delegated now; none once the goal is over or past its hours."""
+        if goal.state != "OPEN" or self.facts.clock() >= self.delegation_ends(goal):
+            return frozenset()
+        return self.steps if self.grants(goal) else frozenset()
+
+    def active(self, goal: Goal) -> bool:
+        """Whether the goal's delegation stands now."""
+        return bool(self.delegated_steps(goal))
+
+    def delegation(self, goal: Goal) -> dict[str, Any]:
+        """The delegation's steps, its readable end and whether it stands."""
+        end = self.delegation_ends(goal)
+        return {
+            "steps": sorted(self.steps),
+            "ends_at": end.isoformat(),
+            "ends_at_reading": moment_text(end),
+            "active": self.active(goal),
+        }
+
+    def delegated(self, goal: Goal, operation: str, caller: str) -> str | None:
+        """The delegation's name where this step acts under it (OP19); every other step, and
+        every step after, stays the person's. A data case the rule left is the agent's under an
+        open goal that delegates none, where that goal settles it (`settles_data`); the case's own
+        owner refuses it one on a holding."""
+        if caller != "HUMAN" and operation == "DATA_ISSUE_CONFIRM" and not self.steps:
+            settles = goal.state == "OPEN" and self.facts.settles_data(goal)
+            return f"{AGENT_CHOICE}:{goal.goal_id}" if settles else None
+        if caller == "HUMAN" or operation not in self.delegated_steps(goal):
+            return None
+        return goal_delegation(goal.declaration.kind, goal.goal_id)
+
+    def intent(self, goal: Goal, task_id: UUID | None = None) -> dict[str, object]:
+        """The open goal's own command to send again, for the Task named when one is."""
+        return {}
+
+    def continuation_key(self, goal: Goal, requests: object) -> str | None:
+        """The offered request that continues the goal's own stopped Task, if any."""
+        return None
+
+    def analyst_reading(
+        self, goal: Goal, road_id: str, question: dict[str, Any]
+    ) -> tuple[str, int] | None:
+        """The standing answer that covers the road's Analyst question, if any."""
+        return None
+
+    def left_network_open(self, goal: Goal) -> bool:
+        """Whether the goal is over and its delegation's last network step opened it."""
+        if not self.steps or self.active(goal):
+            return False
+        opened = False
+        for entry in self.facts.store.attributed(goal.goal_id):
+            if entry.get("operation") == "NETWORK_ACCESS_SET" and entry.get("delegation"):
+                opened = entry.get("network_enabled") is True
+        return opened
+
+    def preparation_recovery(self, answer: dict[str, Any], goal: Goal, code: str) -> dict[str, Any]:
+        """The answer of a preparation whose source supports no such date, with its way on."""
+        return answer
+
+    def hold(self, goal: Goal, task: str | None) -> dict[str, Any] | None:
+        """Before completion: what the goal still owes, if anything."""
+        return None
+
+    def unproved(
+        self,
+        goal: Goal,
+        submission: GoalSubmission,
+        reads: Mapping[str, tuple[Any, dict[str, Any]]],
+    ) -> list[dict[str, Any]]:
+        """Before completion: each answer the evidence read for it does not carry."""
+        return []
+
+
+_PLAIN_KINDS = frozenset({"RESEARCH", "DATA", "OPERATIONS", "REVIEW"})
+
+
+def journey_for(kind: GoalKind) -> type[GoalJourney]:
+    """The one choice of a declaration's journey: its own module, loaded when first met."""
+    if kind in _PLAIN_KINDS:
+        return GoalJourney
+    module = import_module(f".{kind.lower()}_journey", __package__)
+    return cast(type[GoalJourney], module.JOURNEY)
+
 
 # Task Control's lifecycle: a moving Task must end before a goal completes; one waiting on
 # someone (a recovery, a review, a block, a deferral) is named in the submission's problems,
@@ -46,34 +234,6 @@ COMPLETION_GUIDANCE = "goal.closure.ready"
 READING_GOAL_REFERENCE: ContextVar[bool] = ContextVar("reading_goal_reference", default=False)
 """An owner read that supplies evidence to a Goal, without embedding its completion offer."""
 WAITING = frozenset({"DEFERRED", "REVIEW_PENDING", "BLOCKED", "RECOVERY_REQUIRED"})
-
-_TRYOUT_CRITERIA = (
-    GoalCriterion(
-        criterion_id="evidence-scope",
-        text="One Evidence unit covers the eight highest-weight holdings.",
-    ),
-    GoalCriterion(
-        criterion_id="analyst-bundle", text="One Analyst bundle covers the trial's Evidence unit."
-    ),
-    GoalCriterion(
-        criterion_id="committee-pass",
-        text="The committee completes a single pass with the PM's verdict.",
-    ),
-)
-
-
-def trial_criteria(declaration: GoalDeclaration) -> GoalDeclaration:
-    """Keep the trial's bounds in the Goal's own declaration."""
-    required = {criterion.criterion_id for criterion in _TRYOUT_CRITERIA}
-    extra = tuple(
-        criterion for criterion in declaration.criteria if criterion.criterion_id not in required
-    )
-    return cast(
-        GoalDeclaration,
-        GoalDeclaration.model_validate(
-            declaration.model_dump() | {"criteria": (*extra, *_TRYOUT_CRITERIA)}
-        ),
-    )
 
 
 def missing_items(
@@ -126,48 +286,11 @@ def missing_items(
     }
     for reference_id in sorted(cited - cited_known):
         need("goal.reference_absent", reference_id=reference_id)
-    if goal.declaration.kind == "TRYOUT":
-        for criterion in _TRYOUT_CRITERIA:
-            if criterion.criterion_id not in declared:
-                need("goal.criterion_unanswered", criterion_id=criterion.criterion_id)
+    for criterion in journey_for(goal.declaration.kind).criteria:
+        if criterion.criterion_id not in declared:
+            need("goal.criterion_unanswered", criterion_id=criterion.criterion_id)
     named = {task for p in submission.problems for task in p.task_ids}
     return missing + _task_items(tasks, named), sorted(cited & cited_known)
-
-
-def unproved_trial_items(
-    goal: Goal, submission: GoalSubmission, verified_reads: Mapping[str, tuple[Any, dict[str, Any]]]
-) -> list[dict[str, Any]]:
-    """Each trial criterion answered MET with no closed trial of this Goal in its evidence."""
-    if goal.declaration.kind != "TRYOUT":
-        return []
-    required = {criterion.criterion_id for criterion in _TRYOUT_CRITERIA}
-    return [
-        {"code": "tryout.committee_report_required", "criterion_id": answer.criterion_id}
-        for answer in submission.criteria
-        if answer.criterion_id in required
-        and answer.answer == "MET"
-        and not any(
-            _trial_criterion(goal, answer.criterion_id, verified_reads[ref][1])
-            for ref in answer.evidence
-            if ref in verified_reads
-        )
-    ]
-
-
-def _trial_criterion(goal: Goal, criterion_id: str, body: Mapping[str, Any]) -> bool:
-    """Check the criterion only against the Goal's verified closed trial floor."""
-    review = body.get("tryout_review")
-    if (
-        body.get("goal_id") != str(goal.goal_id)
-        or body.get("stage") != "CLOSED"
-        or not isinstance(review, Mapping)
-    ):
-        return False
-    if criterion_id == "evidence-scope":
-        return bool(review.get("holdings") == 8 and review.get("units") == 1)
-    if criterion_id == "analyst-bundle":
-        return bool(review.get("analyst_bundles") == 1)
-    return bool(review.get("floor_passes") == 1)
 
 
 def _deliverable_items(goal: Goal, submission: GoalSubmission) -> list[dict[str, Any]]:
@@ -188,12 +311,6 @@ def _deliverable_items(goal: Goal, submission: GoalSubmission) -> list[dict[str,
     for slot_id in sorted(delivered - (slots or {"result"})):
         items.append({"code": "goal.deliverable_unknown", "deliverable_id": slot_id})
     return items
-
-
-def first_use_answered(workspace: Path, clock: Callable[[], datetime]) -> bool:
-    """Whether the workspace's daily-network question was answered."""
-    origin = network_access(workspace, now=clock()).set_by or {}
-    return bool(origin.get("asked") == DAILY_NETWORK_ASK)
 
 
 def _task_items(tasks: tuple[GoalTaskFact, ...], named: set[UUID]) -> list[dict[str, Any]]:

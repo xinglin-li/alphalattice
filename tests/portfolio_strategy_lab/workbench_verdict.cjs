@@ -8,12 +8,14 @@ const HISTORY=[entry(BOOK,'2026-12-21','review-late','2026-12-21T21:00:00Z'),ent
 const holding=(ticker,name,share,reached,kind,findings=0,gaps={})=>({ticker,name,entity:ticker,share:share.toFixed(2)+'%',weight:share,reached,kind,findings,unread:0,missing:reached==='read'?0:null,uncounted:0,partly:false,...gaps});
 const passage=(id,text)=>({id,text}),filing=(form,filed,passages=[],unread=null)=>({accession:form+filed,form,filed,address:'https://www.sec.gov/'+form,passages,unread,missing:unread?null:0});
 const risk=(id,ticker,name,share,extra={})=>({id,tickers:[ticker],names:[name],share,weight:parseFloat(share)||0,stances:[],against:0,reserved:0,title:'Worry '+id,why:'Because '+id,next:'Look at '+id,serious:true,basis:'LIMITED',structure:'SINGLE_SOURCE',passages:[],...extra});
+const toWatch=(held,line)=>held.map(h=>({ticker:h.ticker,tickers:[h.ticker],name:h.name,share:h.share,line}));
 const REVIEW={status:'REVIEW',selector:BOOK,publication:'review-late',committee:null,entry_passed:false,expired:false,date:'2026-12-21',strategy:'PACKAGE',verdict:{words:'Passed, with limits',tone:'good'},says:'Passed · 1 to watch',said:'Two holdings need a look.',window:30,
   times:{published:'2026-12-21T21:00:00Z',as_of:'2026-12-21T20:30:00Z',expires:'2026-12-22T13:00:00Z'},
   groups:[{kind:'watch',count:1,share:'4.00%'},{kind:'read',count:2,share:'5.00%'},{kind:'quiet',count:1,share:'1.50%'},{kind:'missed',count:1,share:'1.00%'}],
   totals:[{reached:'read',count:3,share:'9.00%'},{reached:'quiet',count:1,share:'1.50%'},{reached:'missed',count:1,share:'1.00%'}],
   partly:{count:0,share:'0.00%'},
   holdings:[holding('AAA','Alpha Works',4,'read','watch',2),holding('BBB','Beta Mills',3,'read','read',1),holding('CCC','Gamma Foods',2,'read','read'),holding('DDD','Delta Rail',1.5,'quiet','quiet'),holding('EEE','Epsilon Bank',1,'missed','missed')],
+  watch:[{ticker:'AAA',tickers:['AAA'],name:'Alpha Works',share:'4.00%',line:'Worry ISSUE-1'}],
   risks:[risk('ISSUE-1','AAA','Alpha Works','4.00%',{passages:['TAX']}),risk('ISSUE-2','ZZZ','Zeta Oil',''),risk('ISSUE-3','BBB','Beta Mills','3.00%',{serious:false,passages:['NOTES']})],
   filings:{AAA:[filing('10-K','2026-12-01',[passage('TAX','The tax claim may be upheld.')])],BBB:[filing('8-K','2026-12-03',[passage('NOTES','Notes were issued.')])],CCC:[filing('10-Q','2026-12-05')],EEE:[filing('10-K','2026-12-10',[],'size')]}};
 const SEATED={...REVIEW,selector:EARLY,publication:'review-early',date:'2026-12-14',says:'Passed · 1 to watch',committee:{update_task_id:EARLY.update_task_id,native_session_id:'session',open:false},
@@ -39,10 +41,10 @@ run('workbench_verdict',async()=>{
   await check('the review says one line, then one row a company to watch: its name, its risk and its weight',async()=>{
     const r=reader(),shown=text(await r.open());assert.match(shown,/Passed · 1 to watch Alpha Works AAA Worry ISSUE-1 4\.00%$/,'and nothing else: no totals, no list of the minor ones, no note');
     assert.deepEqual(watched(r),['AAA']);assert.equal(r.nodes().filter(n=>n.attrs.role==='tab'||hasClass(n,'verdict-cols')||n.attrs['data-action']==='verdict-day').length,0,'no tabs, no column heads, no other day');
-    const calm=reader({answer:()=>({...REVIEW,says:'Passed',risks:[],holdings:REVIEW.holdings.filter(h=>h.kind!=='watch')})});assert.match(text(await calm.open()),/ Passed$/);assert.deepEqual(watched(calm),[]);
+    const calm=reader({answer:()=>({...REVIEW,says:'Passed',watch:[],risks:[]})});assert.match(text(await calm.open()),/ Passed$/);assert.deepEqual(watched(calm),[]);
   });
   await check('a risk stands whole in its row, and once on its card',async()=>{
-    const row=async(risk,card='')=>{const r=reader({hash:'#page=evidence'+card,answer:()=>({...SEATED,risks:[{...SEATED.risks[0],...risk}]})});return text(await r.open());};
+    const row=async(risk,card='')=>{const r=reader({hash:'#page=evidence'+card,answer:()=>({...SEATED,watch:[{...SEATED.watch[0],line:risk.title}],risks:[{...SEATED.risks[0],...risk}]})});return text(await r.open());};
     const long='税收优惠若被推翻，税负可能大幅上升';assert.ok((await row({title:long})).endsWith(`AAA ${long} 4.00%`),'only its room cuts it');
     const own='Held on an old batch',card=await row({title:own,passages:[]},'&card=AAA');assert.equal(card.split(own).length,2,'a title that is a reviewer’s own line is said once');
   });
@@ -60,18 +62,36 @@ run('workbench_verdict',async()=>{
     const calm=reader({hash:'#page=evidence&card=AAA',answer:spoke(four.slice(1))});assert.match(text(await calm.open()),/10-K · 2026-12-01$/,'with no objection the card ends after the quote');
     assert.equal(r.nodes().find(n=>hasClass(n,'page-row')).attrs['aria-expanded'],'true');assert.match(await reader().open(),/data-action="card" data-value="AAA"/,'a press on the row opens it');
   });
+  await check('a company held in two share classes is one row, and an objection to both is said once',async()=>{
+    const say=(ticker,member,line)=>({ticker,member,position:'OBJECT',line}),both=()=>({...SEATED,watch:[{ticker:'AAA',tickers:['AAA','AAB'],name:'Alpha Works',share:'7.00%',line:'Worry ISSUE-1'}],risks:[{...SEATED.risks[0],tickers:['AAA','AAB'],stances:[say('AAA','ALPHA','Too large'),say('AAB','ALPHA','Too large'),say('AAB','CRO','The amount is open'),say('ZZZ','RISK','Of another company')]}]});
+    const r=reader({hash:'#page=evidence&card=AAA',answer:both}),shown=text(await r.open());assert.equal(watched(r).length,1);
+    assert.match(shown,/Alpha Works AAA, AAB 7\.00% .*Signal less AAA, AAB Too large Reviewer less AAB The amount is open$/,'a line names the codes it is on');
+  });
+  await check('an objection to one share class is its own line, with its own code, unless who, how it was ruled and every word are the same',async()=>{
+    const dear='It is dear',ruled='A court ruled against it',one=(ticker,line,ruling)=>({ticker,member:'CRO',position:'OBJECT',line,...(ruling?{ruling}:{})});
+    for(const [said,tickers,lines] of [
+      [[one('AAA',dear),one('AAB',dear)],['AAA','AAB'],/Reviewer less AAA, AAB It is dear$/],
+      [[one('AAA',dear),one('AAB',ruled)],['AAA','AAB'],/Reviewer less AAA It is dear Reviewer less AAB A court ruled against it$/],
+      [[one('AAA',dear,'ADOPT'),one('AAB',dear,'REJECT')],['AAA','AAB'],/Reviewer less AAA It is dear Reviewer less AAB It is dear$/],
+      [[one('AAB',ruled)],['AAA','AAB'],/Reviewer less AAB A court ruled against it$/],
+      [[one('AAB',ruled)],['AAB'],/Reviewer less A court ruled against it$/],
+    ]){
+      const r=reader({hash:'#page=evidence&card='+tickers[0],answer:()=>({...SEATED,watch:[{ticker:tickers[0],tickers,name:'Alpha Works',share:'7.00%',line:'Worry ISSUE-1'}],risks:[{...SEATED.risks[0],tickers,stances:said}]})}),shown=text(await r.open());
+      assert.equal(watched(r).length,1);assert.match(shown,lines);
+    }
+  });
   await check('four companies stand first, the rest one press away or already there for the one that is open',async()=>{
-    const held=[...'ABCDEF'].map((k,i)=>holding(k+k,k+' Works',6-i,'read','watch')),many=()=>({...REVIEW,holdings:held,risks:held.map(h=>risk('R-'+h.ticker,h.ticker,h.name,h.share))});
-    const r=reader({answer:many});assert.match(text(await r.open()),/ 2 more$/);assert.deepEqual(watched(r),['AA','BB','CC','DD'],'the largest first');
+    const held=[...'ABCDEF'].map((k,i)=>holding(k+k,k+' Works',6-i,'read','watch')),many=()=>({...REVIEW,holdings:held,watch:toWatch(held,'A probe'),risks:held.map(h=>risk('R-'+h.ticker,h.ticker,h.name,h.share))});
+    const r=reader({answer:many});assert.match(text(await r.open()),/ 2 more$/);assert.deepEqual(watched(r),['AA','BB','CC','DD'],'in the order the review gives');
     await r.press('verdict-all');assert.equal(watched(r).length,6);assert.doesNotMatch(text(r.page()),/more$/);
-    const bare=reader({answer:()=>({...many(),risks:many().risks.map(r=>({...r,...({AA:{title:'',why:''},CC:{title:'',why:''},BB:{why:''}})[r.tickers[0]]}))})});await bare.open();
-    assert.deepEqual(watched(bare),['DD','EE','FF','BB'],'what the filings hold first, then a reviewer’s own reason, each group the largest first');assert.match(text(await bare.press('verdict-all')),/A Works AA Disputed 6\.00% C Works CC Disputed 4\.00%$/,'and one a reviewer only objects to says so');
+    const bare=reader({answer:()=>({...many(),watch:[...toWatch(held.slice(1,2),'A probe'),...toWatch(held.slice(0,1),'')]})});
+    assert.match(text(await bare.open()),/B Works BB A probe 5\.00% A Works AA Disputed 6\.00%$/,'one a reviewer only objects to says so');
     const linked=reader({hash:'#page=evidence&card=FF',answer:many});await linked.open();assert.equal(watched(linked).length,6);
   });
   await check('the page opens within its count in both languages, on a day with every row full',async()=>{
     const names={en:'Class actions over product claims',zh:'所得税争议及债务增加'},most={en:35,zh:70},line={en:'Passed · 12 to watch',zh:'通过 · 留意 12 家'};
     for(const lang of ['en','zh']){
-      const held=[...Array(12)].map((_,i)=>holding('T'+i,'Company '+i,12.25-i/2,'read','watch')),r=reader({answer:()=>({...REVIEW,says:line[lang],holdings:held,risks:held.map(h=>risk('R-'+h.ticker,h.ticker,h.name,h.share,{title:names[lang]}))})});
+      const held=[...Array(12)].map((_,i)=>holding('T'+i,'Company '+i,12.25-i/2,'read','watch')),r=reader({answer:()=>({...REVIEW,says:line[lang],holdings:held,watch:toWatch(held,names[lang]),risks:held.map(h=>risk('R-'+h.ticker,h.ticker,h.name,h.share,{title:names[lang]}))})});
       if(lang==='zh')vm.runInContext("I18N.set('zh-CN');",r.c);
       await r.open();const n=opens(r.page());assert.ok(n>20&&n<=most[lang],`${lang}: ${n}`);}
   });

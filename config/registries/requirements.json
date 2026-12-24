@@ -778,12 +778,26 @@
       "seconds": 1,
       "lower_layer": "The records belong to a Host composition module, which the unit layer's import contract keeps out of unit tests; the test runs them in memory."
     },
+    "composition.a_file_is_entered_judged_and_read_back_by_one_command": {
+      "description": "If a file could be judged without an entry, or the same bytes be judged twice, the count that sets the bar would be wrong and luck would be called better.",
+      "owner": "alphalattice.control.product_host.composition",
+      "layer": "integration",
+      "seconds": 30,
+      "lower_layer": "The entry, the Task, the file's guarded process and the machine's ledger must agree over one running Host."
+    },
     "composition.a_first_uses_questions_are_issued_once": {
       "description": "If a stop between a first use's opening and the write that queues its questions counted as asking them, no later call would ask the person.",
       "owner": "alphalattice.control.product_host.composition",
       "layer": "integration",
       "seconds": 10,
       "lower_layer": "The dispatcher queues the offers in the Host's decision log and records them in its goal store; no unit owns that order."
+    },
+    "composition.a_judged_run_goes_on_to_the_last_session": {
+      "description": "If a run could not go on through its shut year from its own last book, a file's first day at work would hold a book nobody had judged.",
+      "owner": "alphalattice.control.product_host.composition",
+      "layer": "integration",
+      "seconds": 30,
+      "lower_layer": "It begins from the last book sealed in a real workspace and reads that workspace's own later sessions."
     },
     "composition.a_network_stopped_update_resumes_by_its_stop": {
       "description": "An activated book's update stopped on the network resumes by the way its stop names, whichever switch holds it.",
@@ -806,6 +820,20 @@
       "layer": "integration",
       "seconds": 3,
       "lower_layer": "The route joins the request, the workspace's catalog and the owner's refusal."
+    },
+    "composition.a_research_is_read_back_whole": {
+      "description": "If a judged file did not stand under the goal it was asked for, or the page and an agent read a research differently, nobody could say what a research tried and what passed.",
+      "lower_layer": "The goal reaches the entry from the request's own headers through a running Host, and its line rests on the scorecard kept in the workspace.",
+      "owner": "alphalattice.control.product_host.composition",
+      "layer": "integration",
+      "seconds": 20
+    },
+    "composition.a_stopped_judgement_goes_on_under_its_own_try": {
+      "description": "If a stop began another try, a file could be run until chance favoured it, and each stop would raise the bar for every later file.",
+      "owner": "alphalattice.control.product_host.composition",
+      "layer": "integration",
+      "seconds": 30,
+      "lower_layer": "A cancel and a Host's end are facts of a running Host and its Task registry, which no double can stop."
     },
     "composition.a_study_row_says_whether_its_score_predicted": {
       "description": "A trial's row says whether its score was measured, could not be, was not, or predicts nothing; a missing measure is never a zero.",
@@ -1008,6 +1036,13 @@
       "layer": "integration",
       "seconds": 30
     },
+    "composition.the_review_counts_the_objections_the_record_files": {
+      "description": "Review counts a member's objection on just the holdings the committee's filed record names, whatever became of the challenge that set one apart.",
+      "owner": "alphalattice.control.product_host.composition",
+      "layer": "integration",
+      "lower_layer": "The committee's floor is the Host's own composition, whose tests stand at integration; the case builds one by hand and opens no store.",
+      "seconds": 1
+    },
     "composition.unstarted_evidence_task_reports_its_requested_cutoff": {
       "description": "An Evidence Task without a run reports the cutoff from its sealed request.",
       "owner": "alphalattice.control.product_host.composition",
@@ -1088,6 +1123,12 @@
     },
     "data_layer.a_carried_binding_names_its_market_selection": {
       "description": "A carried research input derives the market selection its document names only from its own sealed files, refusing another binding's document or files lacking its index or panel.",
+      "owner": "alphalattice.foundation.data_layer",
+      "layer": "unit",
+      "seconds": 1
+    },
+    "data_layer.a_chance_comes_true_by_the_lead_alone": {
+      "description": "If a chance were scored by the word its lead got, a lead lost to a high bar would count against a writer who foresaw it, and a run that never told would count at all.",
       "owner": "alphalattice.foundation.data_layer",
       "layer": "unit",
       "seconds": 1
@@ -1202,12 +1243,25 @@
       "layer": "unit",
       "seconds": 1
     },
+    "data_layer.a_files_measures_say_whose_they_are": {
+      "description": "If a measure lost whose it is, a list's return could be read as the file's, and a year's as the whole span's.",
+      "owner": "alphalattice.foundation.data_layer",
+      "layer": "unit",
+      "seconds": 1
+    },
     "data_layer.a_forward_record_links_only_days_known_before_their_outcome": {
       "description": "If a day whose book or review the log learned after its outcome could be known were linked into the forward return, or a correction took its day's place, the record would claim results chosen after the fact.",
       "lower_layer": "It reads the real log through the reader's DuckDB with its prediction projection and events, which no in-memory unit holds.",
       "owner": "alphalattice.foundation.data_layer",
       "layer": "integration",
       "seconds": 10
+    },
+    "data_layer.a_judged_file_has_its_measures_when_its_try_ends": {
+      "description": "If a try could end without its measures, or its measures stand on a try still open, the count of files tried and what they came to would not be of the same files.",
+      "owner": "alphalattice.foundation.data_layer",
+      "layer": "integration",
+      "seconds": 30,
+      "lower_layer": "The try, its measures and its end are rows of one real SQLite unit that a failed write must roll back."
     },
     "data_layer.a_kept_body_is_used_where_it_stands": {
       "description": "A kept body is used under the name its lookup found, then once in its settled place, and with both gone the research input is refused by name.",
@@ -1299,14 +1353,7 @@
       "owner": "alphalattice.foundation.data_layer",
       "layer": "integration",
       "seconds": 5,
-      "lower_layer": "Two real threads meet on the real log's guard and the real catalog's writer; a stand-in lock would prove its own order.",
-      "exception": {
-        "kinds": [
-          "growth"
-        ],
-        "why": "Two real threads must meet on the log's guard and the catalog's writer; the source it proves got smaller.",
-        "decided": "2026-12-23: granted: two real threads on the real log and catalogue are the only proof of this hang, so the test may outgrow the source it guards."
-      }
+      "lower_layer": "The locks a Panel read takes are the real log's and the real catalog's; a stand-in lock would prove its own order."
     },
     "data_layer.a_panel_seal_is_its_canonical_stream_at_any_read_size": {
       "description": "If a Panel's seal moved with the size of the reads that feed it, a body sealed at admission would fail its verification, or a stored digest would change without its bytes changing.",
@@ -1335,6 +1382,26 @@
     "data_layer.a_rename_moves_no_key": {
       "description": "A renamed method, metric or feature set keeps its lineage's id, so no recipe key, measure, cache entry or derived partition moves, and every old name still finds it.",
       "lower_layer": "A rename is an event projected inside the log's own SQLite transaction; only a real log shows the rows it leaves.",
+      "owner": "alphalattice.foundation.data_layer",
+      "layer": "integration",
+      "seconds": 10
+    },
+    "data_layer.a_research_holds_its_own_tries": {
+      "description": "If a try did not say which research asked it, or a file two researches share were one's alone or counted twice, no research could be read back whole; and the bar would fall.",
+      "lower_layer": "A try reaches its goal through the log's own events and their projected rows; only a real log refuses a goal of another workspace and joins a standing try once.",
+      "owner": "alphalattice.foundation.data_layer",
+      "layer": "integration",
+      "seconds": 10
+    },
+    "data_layer.a_research_is_no_part_of_an_entry": {
+      "description": "If the research a file was asked for were written in its entry, the same bytes asked by two researches would be two entries, and an entry cannot be changed.",
+      "owner": "alphalattice.foundation.data_layer",
+      "layer": "unit",
+      "seconds": 1
+    },
+    "data_layer.a_research_is_read_as_it_was_known": {
+      "description": "If a research read at an earlier moment showed a later try, end or result, what was known when a choice was made could not be told from what came after it.",
+      "lower_layer": "What was known is cut by the log's own order and clock, which only a real log gives.",
       "owner": "alphalattice.foundation.data_layer",
       "layer": "integration",
       "seconds": 10
@@ -1392,6 +1459,12 @@
     },
     "data_layer.a_timed_row_needs_its_source_time": {
       "description": "Staging refuses by name a raw_bar or corporate_action row without its source's own write time, which orders it against a held value.",
+      "owner": "alphalattice.foundation.data_layer",
+      "layer": "unit",
+      "seconds": 1
+    },
+    "data_layer.a_try_stands_as_its_events_had_left_it": {
+      "description": "If a try were shown with a state or a count of files that came after the moment asked for, the bar it had to pass then could not be told.",
       "owner": "alphalattice.foundation.data_layer",
       "layer": "unit",
       "seconds": 1
@@ -1463,6 +1536,13 @@
       "owner": "alphalattice.foundation.data_layer",
       "layer": "integration",
       "seconds": 10
+    },
+    "data_layer.an_entrys_chance_is_settled_when_its_try_ends": {
+      "description": "If a try could end with its chance unsettled, or a chance be scored again or by the word its lead got, how well a writer judges its own files could not be told.",
+      "owner": "alphalattice.foundation.data_layer",
+      "layer": "integration",
+      "seconds": 30,
+      "lower_layer": "The chance, its outcome and its score are rows of the one real SQLite unit that ends the try."
     },
     "data_layer.an_event_names_its_type_version": {
       "description": "A new event is written under version 1 of its type unless its writer names a later registered version.",
@@ -4693,6 +4773,12 @@
       "seconds": 10,
       "lower_layer": "Only real processes show that an install or a server ends with the session that started it."
     },
+    "local_application.today_review_and_the_report_watch_one_set": {
+      "description": "Today, Review and the report name the same companies to watch, each once and in one order: a company with a serious risk from its filings, then one only a reviewer objects to.",
+      "owner": "alphalattice.interface.local_application",
+      "layer": "unit",
+      "seconds": 1
+    },
     "local_application.trial_risk_and_handoff_pages_carry_the_frame": {
       "description": "Trial Risk diagnostics, linked Risk and Factor handoff pages all render the workspace warning.",
       "owner": "alphalattice.interface.local_application",
@@ -5722,6 +5808,13 @@
       "seconds": 30,
       "lower_layer": "The file's guarded process, the kept answers and both books are walked together over real market tables."
     },
+    "portfolio_strategy_lab.a_file_is_judged_where_it_can_be_shown_a_year": {
+      "description": "If a file were judged from the first price, or up to the last one, its first days would be shown too little and the year kept shut would be open.",
+      "owner": "alphalattice.investment.portfolio_strategy_lab",
+      "layer": "integration",
+      "seconds": 10,
+      "lower_layer": "The span is cut from the sessions a real workspace holds, which its market tables alone can say."
+    },
     "portfolio_strategy_lab.a_file_that_remembers_is_refused_by_its_run": {
       "description": "If a file could keep something between days, its past would come from the order it was asked in, which no live day repeats.",
       "owner": "alphalattice.investment.portfolio_strategy_lab",
@@ -5826,6 +5919,12 @@
     },
     "portfolio_strategy_lab.a_run_goes_on_from_its_last_book": {
       "description": "If a book opened on another's last fill did not go on as the one book, a file's first Daily would trade away what the file never asked to change.",
+      "owner": "alphalattice.investment.portfolio_strategy_lab",
+      "layer": "unit",
+      "seconds": 1
+    },
+    "portfolio_strategy_lab.a_scorecard_says_what_its_lead_means_today": {
+      "description": "If a scorecard showed only the word of the day it was judged, a file called better as the first tried would still read so after a hundred more were.",
       "owner": "alphalattice.investment.portfolio_strategy_lab",
       "layer": "unit",
       "seconds": 1
@@ -6224,6 +6323,12 @@
       "layer": "integration",
       "seconds": 1,
       "lower_layer": "The launcher's serving path composes the Host's session, which the unit layer cannot load."
+    },
+    "product_host.a_journey_is_added_by_its_own_module": {
+      "description": "If the goal owner named the kinds it knows, each new journey would add branches to the module that keeps every goal's lock and writes.",
+      "owner": "alphalattice.control.product_host",
+      "layer": "contract",
+      "seconds": 1
     },
     "product_host.a_later_update_ends_an_earlier_ones_stop": {
       "description": "If a stopped daily update stayed open after a later one published its session, its reader would be sent to recover work already done.",
@@ -7258,6 +7363,12 @@
       "layer": "unit",
       "seconds": 1
     },
+    "task_control.a_file_asks_a_past_day_for_what_it_has": {
+      "description": "If a file that reads a model's scores were judged on past days, which hold none, it would stop on its first day and spend its one try on what the product lacks.",
+      "owner": "alphalattice.control.task_control",
+      "layer": "unit",
+      "seconds": 1
+    },
     "task_control.a_guarded_childs_result_counts_only_from_its_clean_exit": {
       "description": "If the Host accepted a guarded child's answer from a failed exit, an unbounded stream or an unregistered refusal, a failed plugin could commit its files or a verbose one exhaust the Host's memory.",
       "owner": "alphalattice.control.task_control",
@@ -7712,6 +7823,12 @@
       "seconds": 30,
       "lower_layer": "Its budget is a mean measured by pytest-benchmark in a serial run of its own, which a unit test under xdist cannot hold."
     },
+    "testing.every_lock_has_a_place_in_the_order": {
+      "description": "If a lock could join the product with no stated place beside the Host's shared locks, the recorder would know nothing of it until two tests met it both ways.",
+      "owner": "devtools.testing",
+      "layer": "contract",
+      "seconds": 3
+    },
     "testing.fast_whole_tree_guard_runs_when_its_tree_changed": {
       "description": "A deferred whole-tree guard runs in the commit stage when the tree it declares it reads changed; one recorded as slow still waits for post-merge, and without the rule nothing moves.",
       "owner": "devtools.testing",
@@ -7794,6 +7911,12 @@
         "why": "The source fell because a 141-line docstring checker became Ruff configuration, which the source count does not see; the goal asks one holder case per changed rule",
         "decided": "2026-11-15: the maintainer: one table-driven case holds the three rule verdicts"
       }
+    },
+    "testing.locks_taken_both_ways_are_found_without_a_hang": {
+      "description": "If two of the Host's locks could be taken in both orders without a test failing, a person would meet the hang first: the recorder refuses the second order by the places of both.",
+      "owner": "devtools.testing",
+      "layer": "unit",
+      "seconds": 1
     },
     "testing.narrow_fixture_scratch_goes_with_it": {
       "description": "A fixture narrower than the session removes the temporary roots it made once its own teardown is done, unless a test failed while it lived; a session fixture keeps its roots to the session's end.",

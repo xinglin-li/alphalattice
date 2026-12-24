@@ -78,7 +78,7 @@ def test_one_half_of_the_pair_as_a_file_holds_what_the_installed_book_holds(
         ),
         ordered_listing_ids=names,
     )
-    strategy = read_strategy(STARTS["trend-half"].encode())
+    strategy = read_strategy(STARTS["momentum"].encode())
     kept: list[PartAnswer] = []
 
     with StrategyChild(strategy.source, tmp_path) as child:
@@ -89,13 +89,13 @@ def test_one_half_of_the_pair_as_a_file_holds_what_the_installed_book_holds(
                 day=days[index],
                 names=names,
                 sectors=(None,) * NAMES,
-                factor_ids=(),
-                factors=nothing,
-                ranks=nothing,
+                factor_ids=("mom_252_21",),
+                factors=scores[index][:, None],
+                ranks=scores[index][:, None],
                 sessions=(),
                 returns=nothing.T,
-                score_ids=("trend",),
-                scores=scores[index][:, None],
+                score_ids=(),
+                scores=nothing,
             )
             return answer(child, table, held)
 

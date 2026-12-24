@@ -73,6 +73,8 @@ class ActionAuditObservation:
     settled_session: date | None = None
     """The newest stored session when its source settled it since it was read: its stored close
     is no evidence of the series' scale, and is replaced as a new session's is written."""
+    settled_actions: Sequence[CorporateActionEvent] = ()
+    """The settled session's actions as the store held them: its closes already carry them."""
 
     @property
     def as_of(self) -> date:

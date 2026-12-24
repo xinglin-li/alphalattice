@@ -104,7 +104,7 @@ class Prices:
 
     def market(self, members: list[set[str]], *, points=None, revision: str = HASH):
         return list_market(
-            universe="sp-100",
+            universe="us-current-index-research",
             points=points or _points(self.days),
             members=dict(zip(self.days, members, strict=False)),
             bars=self.tables(),

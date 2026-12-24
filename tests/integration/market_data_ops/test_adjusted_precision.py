@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import math
-from datetime import date, timedelta
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -11,6 +11,7 @@ from typing import Any
 import pytest
 
 from alphalattice.control.data_platform.data_decision_rule import SHIPPED_PRECISION
+from alphalattice.control.data_platform.preflight import resolve_trading_session_authority
 from alphalattice.control.workspace_runtime.mutation_gate import WorkspaceMutationGate
 from alphalattice.foundation.feature_engine.catalog.contracts import FeatureCatalog
 from alphalattice.foundation.market_data_ops.publication.projection import (
@@ -428,19 +429,23 @@ def test_a_new_dividend_restates_stored_history_alone_only_at_its_implied_factor
 
 
 @pytest.mark.proves("market_data_ops.only_a_restatement_waits_for_its_full_audit")
-@pytest.mark.parametrize("stored", [True, False], ids=("already-stored", "new"))
+@pytest.mark.parametrize("case", ["already-stored", "new", "new-on-the-unsettled-day"])
 def test_a_dividend_the_librarys_repair_changed_is_read_again_before_it_counts(
-    tmp_path: Path, stored: bool
+    tmp_path: Path, case: str
 ) -> None:
     """A library's repair turns a 0.175 dividend into 17.5 on a short window. One the store holds
-    as the source sends it is no change; a new one is taken from the whole history."""
+    as the source sends it is no change, and one on the day still to settle settles with it; any
+    other new one is taken from the whole history."""
     manifest = build_quality_filtered_research_manifest(
         acquisition_manifest(), eligible_listing_ids=("listing-aapl",)
     )
     store = MarketDataRepository(tmp_path / "workspace")
     store.bootstrap(manifest)
-    sessions = [date(2026, 5, 1) + timedelta(n) for n in range(92)]
-    paid, reads = date(2026, 7, 10), []
+    authority = resolve_trading_session_authority(
+        start=date(2026, 5, 1), end=NEW, as_of_timestamp=NOW + timedelta(days=1)
+    )
+    sessions, reads = list(authority.sessions), []
+    paid = sessions[-2] if case == "new-on-the-unsettled-day" else date(2026, 7, 10)
 
     def answer(start: date, end: date, amount: float) -> HydrationEvidence:
         days = [d for d in sessions if start <= d <= end]
@@ -469,9 +474,10 @@ def test_a_dividend_the_librarys_repair_changed_is_read_again_before_it_counts(
             reads.append((start, repair))
             return answer(start, end, 17.5 if repair and start > sessions[0] else 0.175)
 
-    held = answer(sessions[0], sessions[-2], 0.175 if stored else 0.0)
+    read_at = datetime(2026, 7, 31, 16, tzinfo=UTC)  # before the next session closed
+    held = answer(sessions[0], sessions[-2], 0.175 if case == "already-stored" else 0.0)
     batch = sanitize_payload(manifest, "fixture", {"AAPL": held.daily_rows}, ("AAPL",))
-    store.apply_validated_batch(manifest, batch, ingestion_id="held", observed_at=NOW)
+    store.apply_validated_batch(manifest, batch, ingestion_id="held", observed_at=read_at)
     audit_one(
         store,
         manifest,
@@ -482,13 +488,15 @@ def test_a_dividend_the_librarys_repair_changed_is_read_again_before_it_counts(
         history_start=sessions[0],
         history_end=sessions[-2],
         requested_as_of=sessions[-2],
-        observed_at=NOW,
+        observed_at=read_at,
     )
     outcome = CurrentUniverseMaintenance(
         store=store,
         manifest=manifest,
         provider=Repairing(),
         as_of_session=sessions[-1],
+        trading_session_authority=authority,
+        adjusted_tolerance=SHIPPED_PRECISION,
         max_workers=1,
         mutation_gate=WorkspaceMutationGate(),
     ).run(observed_at=NOW + timedelta(days=1))
@@ -496,7 +504,7 @@ def test_a_dividend_the_librarys_repair_changed_is_read_again_before_it_counts(
     kept = store.actions_by_listing(("listing-aapl",))["listing-aapl"]
     assert [(a.effective_date, a.cash_amount) for a in kept] == [(paid, 0.175)]
     window = reads[0][0]
-    whole = [] if stored else [(sessions[0], True)]
+    whole = [(sessions[0], True)] if case == "new" else []
     assert reads == [(window, True), (window, False), *whole]
 
 

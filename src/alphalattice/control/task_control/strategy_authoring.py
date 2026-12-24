@@ -71,7 +71,8 @@ What it does not hand out stays cash. `day` gives:
     day.ranks     the same factors as ranks from 0 to 1 inside the name's sector, 1 the largest
     day.sector    each name's sector: day.sector[name]
     day.returns   the last 252 sessions' returns: a row for a session, a column for a name
-    day.scores    the installed models' scores: day.scores["trend"], day.scores["rebound"]
+    day.scores    the installed models' scores. A past day holds none yet, so `strategy judge`
+                  refuses a file that asks for them
     day.held      what this part holds now, each held name's share of it: `name in day.held`,
                   and `return day.held` leaves it as it is. A name in it may have left the list:
                   day.names no longer has it, and it can be kept or sold but not bought
@@ -84,7 +85,7 @@ and statsmodels can be imported. `alphalattice strategy new` printed what each f
 
 '''
 _TOP = """name = "{title}"
-universe = "sp-100"  # the list whose names it may hold
+universe = "us-current-index-research"  # the list whose names it may hold: the workspace's own
 # The money is in this many equal parts and each session one is due: with 1 the whole book is asked
 # for every day, with 21 a part is asked for about once a month.
 parts = {parts}
@@ -97,24 +98,28 @@ largest_name = {largest_name}
 _HOLD_THE_LIST = """def positions(day):
     return dict.fromkeys(day.names, 1 / len(day.names))
 """
-_TREND_HALF = """HOLD = 35
+_MOMENTUM = """HOLD = 35
 LEAVE = 70  # a held name stays until this many are stronger
 
 
 def positions(day):
-    score = day.scores["trend"].dropna().sort_index()
-    order = list(score.sort_values(ascending=False, kind="stable").index)
+    # What each name rose over the last year, its last month left out.
+    rise = day.factors["mom_252_21"].dropna().sort_index()
+    order = list(rise.sort_values(ascending=False, kind="stable").index)
     stay = [name for name in order[:LEAVE] if name in day.held]
     new = [name for name in order if name not in stay]
-    return dict.fromkeys((stay + new)[:HOLD], 1 / HOLD)
+    # Half stays cash while the list moved more in the last month than it did over the year.
+    market = day.returns.mean(axis=1)
+    invested = 0.5 if market.tail(21).std() > market.std() else 1.0
+    return dict.fromkeys((stay + new)[:HOLD], invested / HOLD)
 """
 STARTS: Final[Mapping[str, str]] = {
     "hold-the-list": _ABOUT.replace("{title}", "Hold the list, every name the same.")
     + _TOP.format(title="Hold the list", parts=1, largest_name=0.05)
     + _HOLD_THE_LIST,
-    "trend-half": _ABOUT.replace("{title}", "Hold the 35 strongest names by the trend model.")
-    + _TOP.format(title="Strongest by trend", parts=3, largest_name=0.06)
-    + _TREND_HALF,
+    "momentum": _ABOUT.replace("{title}", "Hold the 35 names that rose most, less in rough times.")
+    + _TOP.format(title="Momentum", parts=3, largest_name=0.06)
+    + _MOMENTUM,
 }
 """The files `strategy new` can start from, each one that passes its check as it stands."""
 

@@ -28,6 +28,7 @@ from alphalattice.control.task_control.strategy_file import (
     read_strategy,
 )
 from alphalattice.foundation.feature_engine.catalog.contracts import FeatureCatalog
+from alphalattice.foundation.feature_engine.runtime.strategy_days import LIST
 from alphalattice.investment.portfolio_strategy_lab.policies.buffered_equal_weight import (
     whole_book_hysteresis_selection,
 )
@@ -37,7 +38,7 @@ GUIDE = "docs/public-source/extending.md"
 FACTORS = {each.factor_id: each.formula for each in FeatureCatalog.load().factors}
 
 
-class _Here:
+class Here:
     """A strategy's child that runs its file in this process, for a file this test wrote."""
 
     start_seconds, days_seconds, peak_bytes, memory_held = 1.0, 0.012, 70_000_000, True
@@ -60,18 +61,23 @@ class _Here:
 
 
 def _check(workspace: Path, name: str) -> dict[str, Any]:
-    return check_strategy(workspace, name, FACTORS, child=_Here)
+    return check_strategy(workspace, name, FACTORS, child=Here)
 
 
 @pytest.mark.proves("task_control.a_new_strategy_passes_its_check_as_it_stands")
-@pytest.mark.parametrize(("start", "held"), [("hold-the-list", 100), ("trend-half", 35)])
-def test_each_file_to_start_from_passes_its_check(tmp_path: Path, start: str, held: int) -> None:
-    """The written file is checked as it stands, and its exact bytes are what is kept."""
+@pytest.mark.parametrize(
+    ("start", "held", "cash"), [("hold-the-list", 100, 0.0), ("momentum", 35, 0.5)]
+)
+def test_each_file_to_start_from_passes_its_check(
+    tmp_path: Path, start: str, held: int, cash: float
+) -> None:
+    """The written file is checked as it stands, and its exact bytes are what is kept. The last
+    made-up month is rougher than its year, so momentum leaves half in cash."""
     written = new_strategy(tmp_path, "mine", FACTORS, start=start)
     answer = _check(tmp_path, "mine")
 
     assert answer["status"] == "PASSED", answer
-    assert answer["sample"] == {"days": 12, "names_held": held, "cash": 0.0, "days_cut": 0}
+    assert answer["sample"] == {"days": 12, "names_held": held, "cash": cash, "days_cut": 0}
     source = (tmp_path / written["file"]).read_bytes()
     assert kept(tmp_path / CHECKED, answer["hash"]).source == source
     with pytest.raises(ValueError, match=r"strategy_new\.exists:mine"):
@@ -115,14 +121,14 @@ def test_each_part_is_asked_with_what_that_part_holds(
     parts, each has its turn, and the first is asked again."""
     given: list[list[str]] = []
 
-    class Watched(_Here):
+    class Watched(Here):
         def shares(self, day: DayTable, held: Mapping[str, float]) -> list[tuple[object, object]]:
             given.append(sorted(held))
             return super().shares(day, held)
 
     path = tmp_path / "strategies" / "mine.py"
     path.parent.mkdir()
-    top = STARTS["trend-half"].partition("HOLD")[0].replace("parts = 3", f"parts = {parts}")
+    top = STARTS["momentum"].partition("HOLD")[0].replace("parts = 3", f"parts = {parts}")
     path.write_text(top + "def positions(day):\n    return {day.names[50 + day.date.day]: 0.01}\n")
 
     assert check_strategy(tmp_path, "mine", FACTORS, child=Watched)["status"] == "PASSED"
@@ -140,7 +146,7 @@ def test_a_name_the_other_parts_already_fill_is_cut_in_the_sample(
     it and part of the eleventh, and every later first turn is cut."""
     path = tmp_path / "strategies" / "mine.py"
     path.parent.mkdir()
-    top = STARTS["trend-half"].partition("HOLD")[0].replace("parts = 3", f"parts = {parts}")
+    top = STARTS["momentum"].partition("HOLD")[0].replace("parts = 3", f"parts = {parts}")
     top = top.replace("largest_name = 0.06", "largest_name = 0.5")
     path.write_text(top + "def positions(day):\n    return {'NAME050': 1.0}\n")
 
@@ -150,15 +156,16 @@ def test_a_name_the_other_parts_already_fill_is_cut_in_the_sample(
 
 
 @pytest.mark.proves("task_control.a_new_strategy_passes_its_check_as_it_stands")
-def test_the_trend_file_picks_as_half_of_the_shipped_strategy_does() -> None:
-    """On the same scores, with what it held, it names the 35 the shipped half names."""
-    child = _Here(STARTS["trend-half"].encode(), Path())
+def test_the_momentum_file_picks_as_half_of_the_shipped_strategy_does() -> None:
+    """Ranked by the same numbers, with what it held, it names the 35 the shipped half names."""
+    child = Here(STARTS["momentum"].encode(), Path())
+    rise = list(FACTORS).index("mom_252_21")
     rng, held = np.random.default_rng(3), dict[str, float]()
     for day in sample_days(FACTORS):
-        day.scores[:, 0] = np.round(rng.normal(size=100), 1)  # ties, settled by name
+        day.factors[:, rise] = np.round(rng.normal(size=100), 1)  # ties, settled by name
         before = np.array([held.get(name, 0.0) for name in day.names])
         shipped = whole_book_hysteresis_selection(
-            scores=day.scores[:, 0],
+            scores=day.factors[:, rise],
             decision_eligible=np.ones(100, dtype=np.bool_),
             ordered_listing_ids=day.names,
             previous_target_weights=before if held else None,
@@ -167,7 +174,7 @@ def test_the_trend_file_picks_as_half_of_the_shipped_strategy_does() -> None:
         )
         held = checked_shares(child.shares(day, held), day.names, held)
         assert set(held) == {day.names[place] for place in shipped}
-        assert set(held.values()) == {1 / 35}
+        assert set(held.values()) <= {1 / 35, 0.5 / 35} and len(set(held.values())) == 1
 
 
 @pytest.mark.proves("task_control.a_strategy_that_remembers_is_found")
@@ -210,4 +217,4 @@ def test_the_made_up_days_hold_what_trips_a_file() -> None:
     assert all(np.isnan(day.returns).any() for day in days)
     volatility = days[0].factor_ids.index("vol_63")
     assert np.nanmin(np.stack([day.factors[:, volatility] for day in days])) > 0
-    assert {read_strategy(text.encode()).universe for text in STARTS.values()} == {"sp-100"}
+    assert {read_strategy(text.encode()).universe for text in STARTS.values()} == {LIST}

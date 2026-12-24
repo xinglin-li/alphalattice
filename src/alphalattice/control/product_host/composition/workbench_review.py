@@ -175,6 +175,7 @@ def _named_in_chinese(
     holdings, risks = shown["holdings"], shown["risks"]
     names = {row["ticker"]: row["name"] for row in holdings}
     names |= {t: n for risk in risks for t, n in zip(risk["tickers"], risk["names"], strict=True)}
+    names |= {row["ticker"]: row["name"] for row in shown["watch"]}
     authority = application.listing_authority
     listed = {} if authority is None else authority.ticker_by_listing
     rows = [
@@ -183,6 +184,7 @@ def _named_in_chinese(
     names = page_companies(rows, application, names, "zh")
     return {
         **shown,
+        "watch": [{**row, "name": names[row["ticker"]]} for row in shown["watch"]],
         "holdings": [{**row, "name": names[row["ticker"]]} for row in holdings],
         "risks": [{**risk, "names": [names[t] for t in risk["tickers"]]} for risk in risks],
     }

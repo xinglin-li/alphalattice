@@ -692,11 +692,11 @@ def _client_command(child: argparse.ArgumentParser, row: LocalCommand) -> None:
             child.add_argument(
                 "--like",
                 dest="start",
-                choices=("hold-the-list", "trend-half"),
+                choices=("hold-the-list", "momentum"),
                 default="hold-the-list",
                 help="The working file to start from: every name of the list held the same "
-                "(hold-the-list), or the 35 strongest by the installed trend model "
-                "(trend-half).",
+                "(hold-the-list), or the 35 that rose most over a year, half in cash in rough "
+                "times (momentum).",
             )
     elif (noun, verb) == ("model", "sandbox"):
         child.add_argument("model_id", metavar="ID", help="The model, as its declaration names it.")

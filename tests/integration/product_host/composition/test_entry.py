@@ -349,11 +349,11 @@ def test_a_strategy_is_written_checked_and_told_what_to_change(
     create_research_workspace_manifest(workspace, ResearchWorkspaceManifest.research_only("test"))
 
     refused, nowhere = run(bare, "new", "mine")
-    written, new = run(workspace, "new", "mine", "--like", "trend-half")
+    written, new = run(workspace, "new", "mine", "--like", "momentum")
     passed, checked = run(workspace, "check", "mine")
     path = workspace / new["data"]["file"]
     asked = path.read_text(encoding="utf-8")
-    path.write_text(asked.replace('day.scores["trend"]', 'day.scores["trends"]'), encoding="utf-8")
+    path.write_text(asked.replace('"mom_252_21"', '"mom_252"'), encoding="utf-8")
     failed, told = run(workspace, "check", "mine")
 
     assert (refused, nowhere["next_action"]) == (2, "SERVE_A_RESEARCH_WORKSPACE")
@@ -364,7 +364,9 @@ def test_a_strategy_is_written_checked_and_told_what_to_change(
         and "strategy check mine" in new["data"]["next"]
     )
     assert (failed, told["failure_code"]) == (2, "task_control.strategy_failed")
-    line = asked.splitlines().index('    score = day.scores["trend"].dropna().sort_index()') + 1
+    line = (
+        asked.splitlines().index('    rise = day.factors["mom_252_21"].dropna().sort_index()') + 1
+    )
     assert told["detail"].startswith(f"strategies/mine.py line {line}, asked for ")
-    assert "'trends'; the nearest names are trend" in told["detail"]
+    assert "'mom_252'; the nearest names are mom_252_21" in told["detail"]
     assert "\n" not in told["detail"]

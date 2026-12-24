@@ -846,6 +846,13 @@ GRAMMAR: Final[dict[str, Command]] = {
         "fact that no longer stands; until the retrieval models are installed, from its full-text "
         "half alone, naming the missing vector half and its install.",
     ),
+    "EXPERIENCE_RESEARCH": Command(
+        "experience",
+        "research",
+        "Reads a goal's research whole, as known at a time: its question, and each strategy file "
+        "tried for it, in order, with its lead, the bar it had to pass and its deepest fall; "
+        "without a goal, the tries made for none.",
+    ),
     "EXPERIENCE_SQL": Command(
         "experience",
         "sql",
@@ -904,6 +911,13 @@ GRAMMAR: Final[dict[str, Command]] = {
         "days",
         "Writes what a strategy's file is given on each day of a span to a folder of Parquet "
         "files, for your own research; it ends a year before the last session.",
+    ),
+    "STRATEGY_JUDGE": Command(
+        "strategy",
+        "judge",
+        "Runs a checked strategy file over the past beside holding its own list and shows its "
+        "scorecard; the same bytes again show the result they had, and a stopped run goes on.",
+        "strategy_file",
     ),
     "STRATEGY_DEACTIVATE": Command(
         "strategy",
@@ -1153,6 +1167,9 @@ PRIMARY: Final[tuple[str, ...]] = (
 first it allows (a study's declaration as its YAML text)."""
 
 FLAGS: Final[dict[str, str]] = {
+    "strategy_chance": "chance",
+    "strategy_idea": "idea",
+    "strategy_label": "label",
     "agent_role": "role",
     "agent_session": "session-id",
     "analysis_context_hash": "context",

@@ -135,8 +135,9 @@ class PortfolioOperationsInstalls(_PortfolioOperationsCore):
         assert self.manifests is not None
         self.manifests.current = current  # every application reads this one holder
         with self._owner_lock:
-            if self._automation is not None:
-                self._automation.manifest = current
+            automation = self._automation  # one built from here on reads the manifest above
+        if automation is not None:
+            automation.manifest = current  # outside the lock: it waits for a day being decided
 
     def installed(self) -> bool:
         """Read whether a strategy is installed, from the packages this Host holds.

@@ -34,6 +34,7 @@ from alphalattice.control.product_host.composition.research_workspace import (
     read_research_workspace_manifest,
 )
 from alphalattice.control.product_host.storage.backup import WorkspaceBackups
+from alphalattice.control.workspace_runtime.database import WorkspaceDatabase
 from alphalattice.control.workspace_runtime.mutation_gate import WorkspaceMutationGate
 from alphalattice.foundation.data_layer import history, history_execution_outcomes, history_startup
 from alphalattice.foundation.data_layer.upgrade import PROGRESS, Family, UpgradeRunner
@@ -467,6 +468,30 @@ def test_first_start_reuses_only_the_recorded_family_inputs(
                     assert committed == list(
                         first_start.FileDigestTrust.stamp(workspace / "new-store.json")
                     )
+
+
+@pytest.mark.proves("product_host.first_start_asks_a_clean_workspace_once")
+def test_a_first_start_reads_a_store_this_process_keeps_writable(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Windows refuses another handle a store's file while a writable connection to it is kept."""
+    from alphalattice.foundation.data_layer import create_data_root
+    from alphalattice.foundation.data_layer.log import HostLog
+
+    monkeypatch.setattr(
+        first_start,
+        "FAMILIES",
+        (lambda: Family("store", lambda _: None, lambda _: True, trust_paths=("/*.duckdb",)),),
+    )
+    store = WorkspaceDatabase(tmp_path / "workspace")
+    create_data_root(tmp_path / "data")
+
+    with store.hold(), HostLog.open(tmp_path / "data") as log:
+        with store.connect(read_only=False) as kept:
+            kept.execute("CREATE TABLE prices (close DOUBLE)")
+        start = first_start.FirstStart(tmp_path / "data", log, tmp_path / "workspace")
+
+    assert start.plan is None
 
 
 @pytest.mark.proves("product_host.first_start_asks_nothing_of_catalog_held_outcomes")

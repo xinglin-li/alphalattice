@@ -54,6 +54,7 @@ from alphalattice.foundation.data_layer.admit import secrets_in
 from alphalattice.foundation.data_layer.breakdown import goal_trace as traced_goal
 from alphalattice.foundation.data_layer.log import (
     HostLog,
+    _committed_guard,
     await_workers,
     envelope,
     read_committed_log,
@@ -270,6 +271,15 @@ def holding() -> HostLog | None:
         return log if log is not None and Path(_open["root"]) == data_root() else None
 
 
+def open_first() -> None:
+    """Open the log when this process holds none of any root: a first open comes before `_once`,
+    never under it."""
+    with _lock:
+        opened = "log" in _open
+    if not opened:
+        held()
+
+
 def host_duckdb(root: Path) -> Any | None:
     """The loaded DuckDB instance held by this root's open Host history."""
     with _lock:
@@ -364,6 +374,19 @@ def _catalog_surface(root: Path) -> CatalogReader | None:
     return surface
 
 
+@contextmanager
+def _catalog_held(root: Path) -> Iterator[CatalogReader | None]:
+    """The process's one current catalog outside a Host, under the catalog lock. Opening it reads
+    the log, and a reader of the log may ask for the catalog, so the log reader's lock is first."""
+    with _catalog_lock:
+        surface = _catalog_surfaces.get(root)
+        if surface is not None:
+            yield surface
+            return
+    with _committed_guard, _catalog_lock:
+        yield _catalog_surface(root)
+
+
 def _held_cursor(
     where: Path,
 ) -> tuple[Any | None, tuple[object, ...] | None, ResultReceiptFrontier | None]:
@@ -373,8 +396,7 @@ def _held_cursor(
     port = store() if where == catalog_root() else None
     if port is not None:
         return storage.cursor(port.lake), port.catalog_identity, port.receipt_frontier
-    with _catalog_lock:
-        surface = _catalog_surface(where)
+    with _catalog_held(where) as surface:
         if surface is None:
             return None, None, None
         return surface.cursor(), surface.catalog_identity, surface.receipt_frontier
@@ -409,7 +431,8 @@ def _catalog_reader(root: Path | None) -> CatalogReader | None:
                     storage.cursor(port.lake, owner_lifetime=True)
                 )
             return surface
-        return _catalog_surface(where)
+    with _catalog_held(where) as surface:
+        return surface
 
 
 @contextmanager
@@ -1438,9 +1461,11 @@ def record_new(
     **more: Any,
 ) -> int | None:
     """`record`, unless the row `exists` selects is already in the log; the check and the append
-    are one step for this process, the log's one writer. None when it exists or nothing records."""
-    with _once:
-        if not recording() or _open["log"].read(exists, args):
+    are one unit of the log. None when it exists or nothing records."""
+    if not recording():
+        return None
+    with _open["log"].unit() as con:
+        if con.execute(exists, args).fetchone() is not None:
             return None
         return record(type_, subject, attrs, **more)
 
@@ -1450,14 +1475,13 @@ def define(
 ) -> str | None:
     """Register a version of a Host definition once and return its lineage, or None while
     recording defers. A later version is not comparable with the one before it."""
-    with _once:
-        if not recording():
-            return None
-        log: HostLog = _open["log"]
-        with log.unit() as con:
-            return define_in(
-                log, con, family, name, text, spec, workspace=_open["workspace"], version=version
-            )
+    if not recording():
+        return None
+    log: HostLog = _open["log"]
+    with log.unit() as con:
+        return define_in(
+            log, con, family, name, text, spec, workspace=_open["workspace"], version=version
+        )
 
 
 def define_in(
@@ -1511,12 +1535,11 @@ def selection(window: Mapping[str, Any], *, actor: tuple[str, str]) -> str | Non
     a Host, or while deferred."""
     if window.get("universe") is not None:
         define("universe", str(window["universe"]), project.UNIVERSE_TEXT)
-    with _once:
-        if not recording():
-            return None
-        log: HostLog = _open["log"]
-        with log.unit() as con:
-            chosen, made = select_in(log, con, window, workspace=_open["workspace"], actor=actor)
+    if not recording():
+        return None
+    log: HostLog = _open["log"]
+    with log.unit() as con:
+        chosen, made = select_in(log, con, window, workspace=_open["workspace"], actor=actor)
     if made:
         _record_condition(chosen, window, actor)
     return chosen
@@ -1581,14 +1604,11 @@ def recipe(
     """The key of the recipe of `method`, at its registered version, with `params`, reading the
     artifacts `reads` names: the Host fills its upstream from their recipes. Defined, with a
     UUIDv7, at its first use. None outside a Host, or while deferred."""
-    with _once:
-        if not recording():
-            return None
-        log: HostLog = _open["log"]
-        with log.unit() as con:
-            return recipe_in(
-                log, con, method, params, reads, workspace=_open["workspace"], actor=actor
-            )
+    if not recording():
+        return None
+    log: HostLog = _open["log"]
+    with log.unit() as con:
+        return recipe_in(log, con, method, params, reads, workspace=_open["workspace"], actor=actor)
 
 
 def recipe_in(

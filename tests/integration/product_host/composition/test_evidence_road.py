@@ -589,16 +589,25 @@ def test_a_trial_opens_nothing_its_sentence_did_not_ask_for(
             # Nor can the agent say the sentence in the person's place.
             goal = trial.hosts[0].operations.goals.store.tryout()
             declared = goal.declaration.model_dump(mode="json")
-            named = send(
-                {
-                    "operation": "GOAL_REVISE",
-                    "goal_id": opened["goal_id"],
-                    "goal_hash": opened["goal_hash"],
-                    "goal_declaration": {**declared, "objective": "Show me a five-minute trial."},
-                    "change_reason": "Named the trial",
-                }
-            )
-            assert named["failure_code"] == "tryout.goal_is_not_revised", named
+            # Refused as a revision, whatever it declares: a trial's own criteria come at opening.
+            many = [{"criterion_id": f"own-{n}", "text": "Mine."} for n in range(18)]
+            for change in ({"objective": "Show me a five-minute trial."}, {"criteria": many}):
+                named = send(
+                    {
+                        "operation": "GOAL_REVISE",
+                        "goal_id": opened["goal_id"],
+                        "goal_hash": opened["goal_hash"],
+                        "goal_declaration": {**declared, **change},
+                        "change_reason": "Named the trial",
+                    }
+                )
+                assert named["failure_code"] == "tryout.goal_is_not_revised", named
+            # Opened by its id, it is read directly: no other goal of the workspace is searched.
+            again = {"operation": "GOAL_OPEN", "goal_id": opened["goal_id"]}
+            with monkeypatch.context() as direct:
+                direct.setattr(type(trial.hosts[0].operations.goals.store), "tryout", pytest.fail)
+                reopened = send({**again, "goal_declaration": declared})
+            assert reopened["status"] == "REUSED_EXACT", reopened
         said = send({"operation": "NETWORK_ACCESS_SET", "network_enabled": True})
         assert (said.get("failure_code") or said["decided_by"]) == answered, said
         assert not network_access(trial.workspace, now=trial.now[0]).allowed

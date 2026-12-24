@@ -294,6 +294,14 @@ def _with_a_line():
     return snapshot
 
 
+def _disputed_alone():
+    """The fixture's date with no risk on the two holdings its members object to."""
+    snapshot = _snapshot()
+    review = snapshot["sections"]["evidence_cro"]["value"]["review"]
+    review["receipt"]["submission"]["material_issues"] = []
+    return snapshot
+
+
 SENTENCE = "A rule ended contracts."
 LATE = replace(READING, expired=True, open_passed=True)
 
@@ -302,8 +310,8 @@ LATE = replace(READING, expired=True, open_passed=True)
 @pytest.mark.parametrize(
     ("snapshot", "reading", "verdict", "tone", "late", "marked", "disputes", "why"),
     [
-        (_snapshot(), READING, "Passed, 2 disputed", "good", 0, "P ORCL", "P ORCL", SENTENCE),
-        (_declined(), READING, "Not passed, 2 disputed", "bad", 0, "P ORCL", "P ORCL", SENTENCE),
+        (_snapshot(), READING, "Passed, 2 disputed", "good", 0, "P ORCL", "P", SENTENCE),
+        (_declined(), READING, "Not passed, 2 disputed", "bad", 0, "P ORCL", "P", SENTENCE),
         (
             _with_a_line(),
             READING,
@@ -311,12 +319,12 @@ LATE = replace(READING, expired=True, open_passed=True)
             "good",
             0,
             "P ORCL",
-            "P ORCL",
+            "P",
             "Contracts ended",
         ),
         (_without("committee"), READING, "Passed, with limits", "good", 0, "ORCL", "", SENTENCE),
         (_without("committee and review"), READING, "Not reviewed", "warn", 0, "", "", ""),
-        (_snapshot(), LATE, "Passed, 2 disputed", "good", 2, "P ORCL", "P ORCL", SENTENCE),
+        (_snapshot(), LATE, "Passed, 2 disputed", "good", 2, "P ORCL", "P", SENTENCE),
     ],
     ids=["passed", "declined", "its line", "no committee", "undelivered", "expired"],
 )
@@ -825,7 +833,7 @@ def test_each_date_is_named_for_what_it_is():
 def test_a_reason_opens_its_members_words_on_its_own_holding():
     """Each disputed holding opens what that member said of it, never of another holding, and
     never again the sentence its row already shows."""
-    page = person_page(_snapshot(), RECORD, READING)
+    page = person_page(_disputed_alone(), RECORD, READING)
     disputes = page[page.index("<h2>Disputed</h2>") :]
     rows = re.findall(r"<li><details>(.*?)</details></li>", disputes, re.S)
     opened = [
@@ -851,7 +859,7 @@ NEGATIVE = '<span class="on">The review names a major negative.</span>'
 
 def _ruled(**reading):
     """How the page says each member's objection to each holding was ruled."""
-    return disputes_shown(person_page(_snapshot(), RECORD, replace(READING, **reading)))
+    return disputes_shown(person_page(_disputed_alone(), RECORD, replace(READING, **reading)))
 
 
 @pytest.mark.proves("local_application.a_disputed_holding_says_how_it_was_ruled")
@@ -938,10 +946,10 @@ def test_the_largest_disputes_stand_and_the_rest_wait_behind_a_count(disputed, n
 
 
 @pytest.mark.proves("local_application.a_dated_report_answers_on_its_first_screen")
-@pytest.mark.parametrize(("severe", "rest"), [(6, 0), (7, 1)])
+@pytest.mark.parametrize(("severe", "rest"), [(8, 0), (9, 1)])
 def test_the_largest_to_watch_stand_and_the_rest_wait_behind_a_count(severe, rest):
-    """Six stand on every window, a narrow one included, and one count opens the rest."""
-    snapshot, tickers = _snapshot(), [f"AB{letter}" for letter in "ABCDEFGH"[:severe]]
+    """Eight stand on every window, a narrow one included, and one count opens the rest."""
+    snapshot, tickers = _snapshot(), [f"AB{letter}" for letter in "ABCDEFGHI"[:severe]]
     rows = [_row(ticker, f"{9 - at}.00%", "+0.00") for at, ticker in enumerate(tickers)]
     snapshot["sections"]["positions"]["value"]["position_rows"] = rows
     review = snapshot["sections"]["evidence_cro"]["value"]["review"]
@@ -951,7 +959,7 @@ def test_the_largest_to_watch_stand_and_the_rest_wait_behind_a_count(severe, res
     column = page[page.index("<h2>To watch</h2>") :].partition("</section>")[0]
     shown = re.findall(r'<li( class="over")?><details><summary>.*?<b class="co">(.*?)</b>', column)
     assert [ticker for _, ticker in shown] == tickers
-    assert [bool(mark) for mark, _ in shown] == [False] * 6 + [True] * rest
+    assert [bool(mark) for mark, _ in shown] == [False] * 8 + [True] * rest
     counts = re.findall(r'<label for="rest-watch" class="over">(.*?)</label>', column)
     assert counts == [f"{rest} more"] * rest and column.count("<label") == rest
 
@@ -970,7 +978,13 @@ def test_an_authors_short_line_stands_before_their_first_sentence():
     assert not [rule for rule in hides if ".watch" in rule and ".why" in rule]
     lines = _text(page).split("\n")
     assert lines[lines.index("合同被取消") - 1] == "0.53%"  # beside its holding's share
-    assert lines[lines.index("已过卖出线") - 1] == "says reduce"
+    # A company with a risk stands once, and who objects to it opens under the risk.
+    at = next(at for at, line in enumerate(lines) if "已过卖出线" in line)
+    assert [part.strip() for part in lines[at - 3 : at]] == [
+        *("Stock analyst", "says reduce", "Not answered, still open")
+    ]
+    assert lines[lines.index("合同被取消") - 3] == "Disputed"  # then its share before and now
+    assert list(disputes_shown(page)) == ["Everpure"]
     issue = next(
         one
         for one in review["receipt"]["submission"]["material_issues"]
@@ -1291,6 +1305,7 @@ def test_a_chinese_persons_first_screen_is_chinese_whole():
     two stances without a reason. Outside company names and filings no English word is left."""
     snapshot, tickers = _snapshot(), [f"AB{letter}" for letter in "ABCDEFGHIJKL"]
     rows = [_row(ticker, f"{2.4 - at / 10:.2f}%", "+0.00") for at, ticker in enumerate(tickers)]
+    rows.append(_row("ORCL", "0.10%", "+0.00"))
     snapshot["sections"]["positions"]["value"] |= {"position_rows": rows, "exit_rows": []}
     on = {ticker: f"H{at} ({ticker}, 2.00%)" for at, ticker in enumerate(tickers, 1)}
     kept, reasons = tickers[:5], {"H1": CHINESE, "H3": CHINESE, "H4": CHINESE}

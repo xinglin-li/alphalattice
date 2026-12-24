@@ -23,7 +23,7 @@ from alphalattice.control.product_host.composition.answer_turns import (
     SUBMISSION_WAIT_SECONDS,
     AnswerFileUnsent,
     AnswerTurnBusy,
-    bounded_answer_turn,
+    bundle_turn,
     name_gate_holder,
 )
 from alphalattice.control.product_host.composition.committee_answer import (
@@ -124,13 +124,7 @@ def submit_agent_answer(
             and (received := _road_received(self, request, bundle)) is not None
         ):
             return received
-        binding = {"role": "bundle-submit", "bundle_reference": bundle.record_hash}
-        turn = (
-            self.review._answer_turn(binding)
-            if deadline is None
-            else bounded_answer_turn(self.review, binding, deadline)
-        )
-        with turn:
+        with bundle_turn(self.review, bundle.record_hash, deadline):
             # Files it names as read whole are its word, kept as provenance (OP11).
             answer, read = answer_read(request.agent_answer or {})
             agent_run = self._agent_run()

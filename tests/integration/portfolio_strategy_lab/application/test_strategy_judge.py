@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import json
 import re
-from collections.abc import Iterator, Sequence
+from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import replace
 from datetime import date
 from pathlib import Path
@@ -30,6 +30,7 @@ from alphalattice.foundation.data_layer import create_data_root
 from alphalattice.foundation.data_layer.history_file_tries import RunningTry, enter, start
 from alphalattice.foundation.data_layer.log import HostLog
 from alphalattice.foundation.feature_engine.runtime.strategy_days import (
+    LIST,
     DayRevisions,
     ListOver,
     StrategyDay,
@@ -49,6 +50,7 @@ from alphalattice.investment.portfolio_strategy_lab.application.strategy_run imp
     ListDays,
 )
 from tests._support.history_fixtures import FILE_ENTRY
+from tests.integration.portfolio_strategy_lab.application.test_strategy_run import Answer, Child
 from tests.unit.portfolio_strategy_lab.application.test_list_book import Prices, _weekdays
 
 TEST_SOURCE = "src/alphalattice/investment/portfolio_strategy_lab/application/strategy_judge.py"
@@ -106,13 +108,13 @@ def days_of(side: ListMarket) -> ListDays:
 
     names = np.array(side.ordered_listing_ids)
     members = {day: names[side.member[at]].tolist() for day, at in row.items()}
-    return ListDays("sp-100", members, days)
+    return ListDays(LIST, members, days)
 
 
 def entered(folder: Path, side: ListMarket, file: str, **changed: str) -> RunningTry:
     """The try of a file over a market side's span, entered and started in a ledger of its own."""
     window = {
-        "universe": "sp-100",
+        "universe": LIST,
         "valid_from": side.formation_sessions[0].isoformat(),
         "valid_to": side.points[-1].holding_end_session.isoformat(),
     }
@@ -125,13 +127,17 @@ def entered(folder: Path, side: ListMarket, file: str, **changed: str) -> Runnin
         return start(log, "w", trial, file, judge=entry.judge, costs=entry.costs, actor=by)
 
 
-def judged(source: str, folder: Path, rows: int = 168) -> JudgedFile:
-    """A file's whole judgement over the market's first rows."""
+def judged(source: str, folder: Path, rows: int = 168, rule: Answer | None = None) -> JudgedFile:
+    """A file's whole judgement over the market's first rows, answered by `rule` in this process
+    when one stands for the file."""
+    child = StrategyChild if rule is None else lambda *_: Child(rule)
     strategy: StrategyFile = read_strategy(source.encode())
     side = market(rows=rows)
     kept = KeptAnswers(folder / "answers.jsonl", {"file": strategy.hash}, 1)
     try:
-        with FileRun(strategy, side.formation_sessions, days_of(side), kept, folder) as run:
+        with FileRun(
+            strategy, side.formation_sessions, days_of(side), kept, folder, child=child
+        ) as run:
             return judge_file(entered(folder, side, strategy.hash), side, run)
     finally:
         kept.close()
@@ -147,9 +153,14 @@ def test_a_judged_file_goes_on_as_if_its_days_had_never_been_shut(tmp_path: Path
         "        return day.held\n    some = list(day.names)[day.date.day % 4 :: 2]\n"
         "    return dict.fromkeys(some, 1 / len(some))\n"
     )
-    whole = judged(source, tmp_path)
+
+    def same(day: DayTable, held: Mapping[str, float], asked: int) -> dict[str, float]:
+        some = day.names[day.day.day % 4 :: 2]
+        return dict(held) if held and day.day.day % 3 else dict.fromkeys(some, 1 / len(some))
+
+    whole = judged(source, tmp_path, rule=same)
     (tmp_path / "answers.jsonl").unlink()
-    first = judged(source, tmp_path, rows=73)
+    first = judged(source, tmp_path, rows=73, rule=same)
 
     said = json.loads(json.dumps(facts(first, bps_per_side=5)))
     last, strategy, side = (
@@ -190,7 +201,12 @@ def test_a_file_that_holds_the_list_every_day_is_told_from_it_by_its_trading(
     said = facts(result, bps_per_side=5)
 
     strategy, listed = said["strategy"], said["held_list"]
-    assert said["span"] == {"first": "2025-01-06", "last": "2025-08-27", "sessions": 168}
+    assert said["span"] == {
+        "first": "2025-01-06",
+        "last": "2025-08-27",
+        "prices_through": "2025-08-29",
+        "sessions": 168,
+    }
     assert strategy["traded_a_year"] > 1.3 * listed["traded_a_year"] > 1
     assert strategy["costs_a_year"] == pytest.approx(strategy["traded_a_year"] * 2 * 5e-4)
     assert abs(said["lead"]["yearly"]) < 0.03 and 0 < said["lead"]["error"] < 0.02
@@ -307,7 +323,7 @@ def test_no_other_list_over_the_same_days_is_judged(tmp_path: Path, another: str
         fewer = {day: names[1:] for day, names in days.members.items()}
         days = replace(days, members=fewer)
         if another == "what-is-read":
-            side = replace(side, over=ListOver.of("sp-100", fewer, side.formation_sessions))
+            side = replace(side, over=ListOver.of(LIST, fewer, side.formation_sessions))
             days = replace(days, read=days_of(side).read)
     kept = KeptAnswers(tmp_path / "answers.jsonl", {"file": strategy.hash}, 1)
     asked: list[object] = []

@@ -14,6 +14,7 @@ from alphalattice.control.task_control.strategy_file import (
     kept,
     read_strategy,
     refusal_words,
+    require_past_days,
     within_limit,
 )
 from alphalattice.control.task_control.strategy_guard import StrategyRefused
@@ -147,9 +148,9 @@ def test_a_name_that_left_the_list_may_be_kept_or_sold(share: float) -> None:
             *({"A": 0.7, "B": 0.2, "C": 0.1}, {}, {"A": 0.4, "B": 0.4, "C": 0.2}, "A", 0),
             id="to-the-others",
         ),
-        pytest.param({"A": 0.8, "B": 0.2}, {}, {"A": 0.4, "B": 0.4}, "A", 0.2, id="no-more-room"),
+        pytest.param({"A": 0.8, "B": 0.2}, {}, {"A": 0.4, "B": 0.4}, "AB", 0.2, id="no-more-room"),
         pytest.param(
-            *({"A": 0.5, "B": 0.1}, {"A": 0.15}, {"A": 0.1, "B": 0.4}, "A", 0.5),
+            *({"A": 0.5, "B": 0.1}, {"A": 0.15}, {"A": 0.1, "B": 0.4}, "AB", 0.5),
             id="held-in-another-part",
         ),
         pytest.param({"A": 0.3}, {"A": 0.3}, {}, "A", 1.0, id="full-in-the-other-parts"),
@@ -175,7 +176,11 @@ def test_a_name_past_its_limit_is_cut_and_the_rest_goes_to_the_others(
     ("shares", "total", "held", "cut"),
     [
         pytest.param({"A": 0.2, "B": 0.6}, None, {"A": 0.2, "B": 0.4}, ["B"], id="cut-from-b"),
-        pytest.param({"A": 0.1, "B": 0.1}, 0.6, {"A": 0.1, "B": 0.4}, [], id="more-to-share-out"),
+        pytest.param(
+            {"A": 0.1, "B": 0.1}, 0.6, {"A": 0.1, "B": 0.4}, ["B"], id="more-to-share-out"
+        ),
+        pytest.param({"B": 0.1}, 1.0, {"B": 0.4}, ["B"], id="brought-up-to-the-limit"),
+        pytest.param({"B": 0.1}, 0.4, {"B": 0.4}, [], id="brought-up-within-it"),
         pytest.param({"A": 0.2, "B": 0.2}, 0.2, {"A": 0.1, "B": 0.1}, [], id="less-to-share-out"),
         pytest.param({"A": 0.2}, 0.9, {"A": 0.2}, [], id="nobody-to-take-it"),
     ],
@@ -184,7 +189,8 @@ def test_a_name_that_left_the_list_gets_no_more_than_its_own_share(
     shares: dict[str, float], total: float | None, held: dict[str, float], cut: list[str]
 ) -> None:
     """A has left the list. What B gives up, or there is more to share out, never goes to A, and
-    what B cannot take stays cash."""
+    what B cannot take stays cash. B is counted as cut whenever the limit kept something from it,
+    however little it was asked for."""
     part = within_limit(
         shares, largest_name=0.2, part=0.5, elsewhere={}, departed=["A"], total=total
     )
@@ -207,6 +213,21 @@ def test_a_whole_book_is_cut_as_the_shipped_strategies_are() -> None:
         )
         shipped = cap_and_renormalise(raw, ceiling=0.06).weights
         assert [part.shares.get(str(n), 0.0) for n in range(30)] == pytest.approx(shipped)
+
+
+@pytest.mark.proves("task_control.a_file_asks_a_past_day_for_what_it_has")
+def test_a_file_that_asks_for_scores_is_refused_with_its_line() -> None:
+    """No past day holds a model's score, so the file is told which line asks for one; the word in
+    its text is no asking."""
+    said = "# no scores here\n"
+    require_past_days(read_strategy((FILE + said).encode()))
+    source = FILE + said + "\n\ndef best(day):\n    return day.scores['trend'].idxmax()\n"
+
+    with pytest.raises(StrategyRefused, match="no past day has") as refused:
+        require_past_days(read_strategy(source.encode()))
+
+    assert refused.value.code == "strategy_judge.no_past_scores"
+    assert "day.scores" in source.splitlines()[(refused.value.line or 0) - 1]
 
 
 @pytest.mark.proves("task_control.every_refusal_of_a_strategy_says_what_to_change")

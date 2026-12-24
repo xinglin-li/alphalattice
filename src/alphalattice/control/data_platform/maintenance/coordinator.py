@@ -756,12 +756,12 @@ class WorkspaceMaintenanceCoordinator:
         # governance must then run before this maintenance cycle can complete.
         sector_available = self.feature_state.current_sector_state(self.manifest) is not None
         awaiting_transition_quality = needs_feature_initialization or not sector_available
+        requested_full_listing_ids = self._authorized_full_audit_listing_ids(request)
         maintenance_operation_id = current_universe_maintenance_id(
             self.manifest,
             as_of_session=request.target_market_session,
-            authorized_full_history_listing_ids=self._granted_full_audits(request),
+            authorized_full_history_listing_ids=requested_full_listing_ids,
         )
-        requested_full_listing_ids = self._authorized_full_audit_listing_ids(request)
         authorized_full_listing_ids = self._pending_authorized_full_audit_listing_ids(
             request,
             requested_full_listing_ids,
@@ -859,6 +859,7 @@ class WorkspaceMaintenanceCoordinator:
                 self._record_change_set(
                     maintenance_outcome.listing_changes,
                     request=request,
+                    granted=requested_full_listing_ids,
                     observed_at=now,
                 ),
             )
@@ -2168,13 +2169,13 @@ class WorkspaceMaintenanceCoordinator:
         documents: tuple[dict[str, Any], ...],
         *,
         request: WorkspaceMaintenanceRequest,
+        granted: tuple[str, ...],
         observed_at: datetime,
     ) -> MarketDataChangeSet:
         if kept := getattr(self.diagnose, "kept", None):
             kept(documents, self.manifest.listings)
-        if audit := getattr(self.diagnose, "audit", None):
-            whole = {str(item["listing_id"]) for item in documents if item["audit_scope"] == "FULL"}
-            whole -= set(self._granted_full_audits(request))
+        whole = {str(item["listing_id"]) for item in documents if item["audit_scope"] == "FULL"}
+        if (whole := whole - set(granted)) and (audit := getattr(self.diagnose, "audit", None)):
             audit({i.listing_id: i.symbol for i in self.manifest.listings if i.listing_id in whole})
         changes: list[ListingMarketDataChange] = []
         receipts: list[str] = []

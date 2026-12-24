@@ -1,0 +1,103 @@
+"""A strategy's file written, judged and read through a running Host, for the tests of its Task."""
+
+from __future__ import annotations
+
+import json
+from collections.abc import Callable, Iterator
+from datetime import timedelta
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from alphalattice.capabilities.domain_contracts import waits
+from alphalattice.control.product_host.composition.local_web_session import LocalPortfolioWebSession
+from alphalattice.control.product_host.maintenance.data_update import bind_existing_data_workspace
+from alphalattice.control.task_control import strategy_authoring
+from alphalattice.control.task_control.strategy_file import keep, read_strategy
+from alphalattice.foundation.feature_engine.runtime.strategy_days import LIST
+from alphalattice.investment.portfolio_strategy_lab.application import strategy_trial
+from tests.portfolio_strategy_lab.host_requests import _json
+from tests.portfolio_strategy_lab.local_web_support import admit_market_fixture
+from tests.pytest_environment import closure_on_log
+from tests.researcher_methodology_surface.session_workspace import copy_workspace
+from tests.workspace_maintenance.data_update_support import data_update_session
+
+ENTRY = {
+    "strategy_idea": "Equal shares of every name, renewed each day.",
+    "strategy_label": "hold the list",
+    "strategy_chance": 0.4,
+}
+
+
+@pytest.fixture(scope="module")
+def served(
+    qualified: Path, tmp_path_factory: pytest.TempPathFactory
+) -> Iterator[Callable[[str], LocalPortfolioWebSession]]:
+    """Copies of a workspace of two years, each ready to be served. A file needs three, so here
+    only the last seven months are shut and seventy days are enough: `test_strategy_trial` proves
+    the span a person's file gets."""
+
+    def ready(name: str) -> LocalPortfolioWebSession:
+        workspace = copy_workspace(qualified, tmp_path_factory.mktemp(name) / "workspace")
+        manifest = bind_existing_data_workspace(workspace)
+        admit_market_fixture(workspace, manifest.workspace_id)
+        closure_on_log(workspace)
+        return data_update_session(workspace, manifest)
+
+    with pytest.MonkeyPatch.context() as shorter:
+        shorter.setattr(strategy_trial, "LEAST", 70)
+        shorter.setattr(strategy_trial, "open_until", lambda held: held - timedelta(days=210))
+        yield ready
+
+
+def written(live: LocalPortfolioWebSession, name: str, body: str, above: str = "") -> None:
+    """A checked file of the workspace's own list in one part, each name at most a fifth."""
+    top = f'name = "{name}"\nuniverse = "{LIST}"\nparts = 1\nlargest_name = 0.2\n\n'
+    source = f"{above}{top}def positions(day):\n{body}"
+    folder = live.session.workspace / strategy_authoring.FOLDER
+    folder.mkdir(exist_ok=True)
+    (folder / f"{name}.py").write_bytes(source.encode())
+    (live.session.workspace / strategy_authoring.CHECKED).mkdir(exist_ok=True)
+    keep(live.session.workspace / strategy_authoring.CHECKED, read_strategy(source.encode()))
+
+
+def judge(live: LocalPortfolioWebSession, name: str, **entry: Any) -> dict[str, Any]:
+    payload = {"strategy_file": name, **entry}
+    return _json(live, "/api/strategy/judge", method="POST", payload=payload)
+
+
+def finished(live: LocalPortfolioWebSession, admitted: dict[str, Any]) -> dict[str, Any]:
+    """The status of the Task a request was answered with, once it has ended."""
+    assert "task_id" in admitted, admitted
+    live.dispatcher.drain_for_tests(timeout=300)
+    return _json(live, "/api/status?task_id=" + admitted["task_id"])
+
+
+def answered(live: LocalPortfolioWebSession, admitted: dict[str, Any]) -> Path:
+    """A running judgement's kept answers, once they hold a few days."""
+    kept = live.session.workspace / f"strategies/.judging/{admitted['trial']}/answers.jsonl"
+    waits.wait_until(
+        lambda _: kept.is_file() and kept.read_bytes().count(b"\n") > 5,
+        timeout=60,
+        what="the file's first answers",
+    )
+    return kept
+
+
+def began(answers: Path) -> int:
+    """The moment a run's days are read at: its first start's."""
+    first: int = json.loads(answers.read_bytes().splitlines()[0])["known_us"]
+    return first
+
+
+def stopped(status: dict[str, Any]) -> Any:
+    """Why a judging Task did not end with a scorecard, or None when it did."""
+    if status["lifecycle"] == "SUCCEEDED":
+        return None
+    said = ("lifecycle", "failure_code", "latest_failure_code", "failure_cause")
+    return [status.get(name) for name in said]
+
+
+EQUAL = "    return dict.fromkeys(day.names, 1 / len(day.names))\n"
+SLOWLY = "    time.sleep(0.02)\n" + EQUAL

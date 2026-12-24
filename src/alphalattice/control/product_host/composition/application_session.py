@@ -37,7 +37,11 @@ from alphalattice.control.task_control.child import (
     install_memory_check,
     warm_child_workers,
 )
-from alphalattice.control.task_control.contracts import TaskLifecycle, TaskRecord
+from alphalattice.control.task_control.contracts import (
+    TaskExecutionCompatibility,
+    TaskLifecycle,
+    TaskRecord,
+)
 from alphalattice.control.task_control.ledger import SubmittingAgent
 from alphalattice.control.task_control.queue import read_queue_setting, running_places
 from alphalattice.control.task_control.registry import (
@@ -693,6 +697,18 @@ class WorkspaceApplicationSession:
         so every edit here refused the recovery of every waiting Task.
         """
         return str(canonical_hash({"implementation": implementation_hash}))
+
+    def workflow_compatibility(
+        self, task: TaskRecord, *, contract: str, workflow: str
+    ) -> TaskExecutionCompatibility:
+        """What a recovery must still match, for a Task whose policy is its own workflow."""
+        return TaskExecutionCompatibility.create(
+            task_contract_hash=contract,
+            workflow_definition_hash=task.plan.workflow_definition_hash,
+            input_schema_id=task.input.input_schema_id,
+            domain_policy_hash=workflow,
+            framework_identity_hash=self.execution_identity(workflow),
+        )
 
     @classmethod
     def acquire(

@@ -236,11 +236,8 @@ class TaskResource:
             raise ResourceLeftOpen(f"host.resource_left_open: {self._detail}", resource=self.named)
 
     def release(self) -> None:
-        """Discharge the entry after its owner closes or returns the resource."""
-        with self._lock:
-            self._release()
-
-    def _release(self) -> None:
+        """Discharge the entry after its owner closes or returns the resource. It waits for no
+        close in progress, whose own locks its caller may hold."""
         self._close = None
         self._settle_on_success = None
         with self._scope.lock:
@@ -252,10 +249,9 @@ class TaskResource:
 
     def _finish(self, *, succeeded: bool) -> None:
         with self._lock:
-            if self._close is not None:
-                dispose = (self._settle_on_success if succeeded else None) or self._close
-                dispose()
-                self._release()
+            if (close := self._close) is not None:
+                ((self._settle_on_success if succeeded else None) or close)()
+                self.release()
 
 
 _TASK_RESOURCES = ContextVar("task_resources", default=None)

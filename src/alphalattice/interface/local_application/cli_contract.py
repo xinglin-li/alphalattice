@@ -1959,6 +1959,7 @@ READ_OPERATIONS: frozenset[str] = frozenset(
         "EXPERIENCE_BRIEF",
         "EXPERIENCE_CLASS",
         "EXPERIENCE_RECALL",
+        "EXPERIENCE_RESEARCH",
         "EXPERIENCE_SQL",
         "RESEARCH_INPUTS",
         "RESEARCH_INPUT_READBACK",

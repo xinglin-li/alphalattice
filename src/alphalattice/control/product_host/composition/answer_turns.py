@@ -44,8 +44,24 @@ def bounded_answer_turn(
     key = str(canonical_hash(binding))
     with review._answer_turns_lock:
         turn = review._answer_turns.setdefault(key, threading.Lock())
-    remaining = deadline - monotonic()
-    if remaining <= 0 or not turn.acquire(timeout=remaining):
+    with _taken(turn, deadline):
+        yield
+
+
+@contextmanager
+def bundle_turn(review: Any, bundle: str, deadline: float | None) -> Iterator[None]:
+    """One submission of a bundle at a time, taken before its analysis's own answer turn."""
+    with review._answer_turns_lock:
+        turn = review._bundle_turns.setdefault(bundle, threading.Lock())
+    with _taken(turn, deadline):
+        yield
+
+
+@contextmanager
+def _taken(turn: threading.Lock, deadline: float | None) -> Iterator[None]:
+    """Hold a turn, waited for until the request's deadline when it has one."""
+    remaining = -1.0 if deadline is None else deadline - monotonic()
+    if (deadline is not None and remaining <= 0) or not turn.acquire(timeout=remaining):
         raise AnswerTurnBusy
     try:
         yield

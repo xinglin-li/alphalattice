@@ -2091,6 +2091,30 @@
       },
       "stability": "userspace"
     },
+    "operation:EXPERIENCE_RESEARCH": {
+      "conformance_suite": [],
+      "consumers": [
+        "cli:experience research"
+      ],
+      "description": "Reads a goal's research whole, as known at a time: its question, and each strategy file tried for it, in order, with its lead, the bar it had to pass and its deepest fall; without a goal, the tries made for none.",
+      "implementations": [
+        "alphalattice.control.product_host.composition.strategy_judge_task:read_research"
+      ],
+      "kind": "operation",
+      "owner": "alphalattice.control.product_host.composition.strategy_judge_task",
+      "schema": {
+        "answer": "alphalattice.interface.local_application.answers.ExperienceResearchAnswer",
+        "request": {
+          "allowed": [
+            "experience_known_at",
+            "goal_id"
+          ],
+          "model": "alphalattice.interface.local_application.portfolio_research.PortfolioResearchRequestDocument",
+          "required": []
+        }
+      },
+      "stability": "userspace"
+    },
     "operation:EXPERIENCE_SQL": {
       "conformance_suite": [],
       "consumers": [
@@ -5181,6 +5205,35 @@
           "model": "alphalattice.interface.local_application.portfolio_research.PortfolioResearchRequestDocument",
           "required": [
             "strategy_package_id"
+          ]
+        }
+      },
+      "stability": "userspace"
+    },
+    "operation:STRATEGY_JUDGE": {
+      "conformance_suite": [],
+      "consumers": [
+        "cli:strategy judge"
+      ],
+      "description": "Runs a checked strategy file over the past beside holding its own list and shows its scorecard; the same bytes again show the result they had, and a stopped run goes on.",
+      "implementations": [
+        "alphalattice.control.product_host.composition.strategy_judge_task:route"
+      ],
+      "kind": "operation",
+      "owner": "alphalattice.control.product_host.composition.strategy_judge_task",
+      "schema": {
+        "answer": "alphalattice.interface.local_application.answers.StrategyJudgeAnswer",
+        "request": {
+          "allowed": [
+            "changed_from",
+            "strategy_chance",
+            "strategy_file",
+            "strategy_idea",
+            "strategy_label"
+          ],
+          "model": "alphalattice.interface.local_application.portfolio_research.PortfolioResearchRequestDocument",
+          "required": [
+            "strategy_file"
           ]
         }
       },

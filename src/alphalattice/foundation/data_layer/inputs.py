@@ -46,7 +46,14 @@ from alphalattice.control.workspace_runtime.verified_facts import (
     sealed_file_holds,
     verified_file_digest,
 )
-from alphalattice.foundation.data_layer.arrays import STAGED, _settled, _unplaced, _writing
+from alphalattice.foundation.data_layer.arrays import (
+    STAGED,
+    _making,
+    _settled,
+    _staged,
+    _unplaced,
+    _writing,
+)
 from alphalattice.foundation.data_layer.chain import canonical
 from alphalattice.foundation.data_layer.log import drop as drop_lock
 from alphalattice.foundation.data_layer.log import hold as hold_lock
@@ -976,7 +983,7 @@ def _keep(
             target.parent.mkdir(parents=True, exist_ok=True)
             if private is None:
                 source = _near(log.read, kind, digest, source, root)
-        staged = target.with_name(f".{artifact}.{os.getpid()}{STAGED}")
+        _making[:] = [staged := _staged(target)]
         seal: str | Sealed = digest
         try:
             if private is not None:
@@ -1005,6 +1012,7 @@ def _keep(
             staged.unlink(missing_ok=True)
             raise
         _unplaced[target] = staged
+        _making.clear()
         attrs = {
             "type": kind,
             "type_version": version,

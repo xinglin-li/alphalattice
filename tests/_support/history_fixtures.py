@@ -16,6 +16,7 @@ from alphalattice.foundation.data_layer.history_file_tries import FileEntry
 from alphalattice.foundation.data_layer.log import HostLog
 from alphalattice.foundation.data_layer.root import duckdb_session, enable_catalog_wal
 from alphalattice.foundation.data_layer.store import StorePort
+from devtools.testing.lock_order import recorded_apart
 
 FILE_ENTRY = FileEntry(
     file="blake3:momentum",
@@ -106,7 +107,7 @@ def observe_log_open(root: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[No
 @contextmanager
 def log_statements(log: HostLog) -> Iterator[list[str]]:
     """Read the fixture connection's top-level calls with multiplicity."""
-    with log.reading() as connection:
+    with recorded_apart(), log.reading() as connection:  # held over whole writes, as no Host does
         assert isinstance(connection, _StatementConnection)
         statements: list[str] = []
         connection.statements = statements

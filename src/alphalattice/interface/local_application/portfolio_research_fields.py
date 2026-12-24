@@ -126,6 +126,7 @@ requirements = {
             {"experience_query", "experience_workspace", "experience_known_at", "experience_limit"}
         ),
     ),
+    "EXPERIENCE_RESEARCH": (frozenset(), frozenset({"goal_id", "experience_known_at"})),
     "EXPERIENCE_SQL": (
         frozenset({"experience_statement"}),
         frozenset({"experience_statement"}),
@@ -472,6 +473,18 @@ requirements = {
     "STRATEGY_ACTIVATE": (frozenset({"task_id"}), frozenset({"task_id", "bundle_directory"})),
     "STRATEGY_ACTIVATE_RUN": (frozenset({"task_id"}), frozenset({"task_id", "bundle_directory"})),
     "STRATEGY_DAYS": (frozenset({"first_day", "last_day"}),) * 2,
+    "STRATEGY_JUDGE": (
+        frozenset({"strategy_file"}),
+        frozenset(
+            {
+                "strategy_file",
+                "strategy_idea",
+                "strategy_label",
+                "strategy_chance",
+                "changed_from",
+            }
+        ),
+    ),
     "STRATEGY_DEACTIVATE": (
         frozenset({"strategy_package_id"}),
         frozenset({"strategy_package_id"}),

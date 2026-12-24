@@ -1279,6 +1279,8 @@ class EvidenceReviewApplication:
     )
     _answer_turns: dict[str, threading.Lock] = field(default_factory=dict, init=False, repr=False)
     """One lock a binding: its answers are numbered and filed one at a time."""
+    _bundle_turns: dict[str, threading.Lock] = field(default_factory=dict, init=False, repr=False)
+    """One lock a bundle: its submissions are taken one at a time (`answer_turns.bundle_turn`)."""
     _answer_turns_lock: threading.Lock = field(
         default_factory=threading.Lock, init=False, repr=False
     )
@@ -4053,8 +4055,8 @@ class EvidenceReviewApplication:
         judged, lines = take_risk_lines(answer)
         screened = screen_review_answer(judged, dossier=dossier)
         binding = _review_binding(dossier_hash, policy_hash, schema_hash)
-        with self._answer_turn(binding):
-            # Under the answer's turn, before its first write: outside the update's road, none.
+        with self.session.mutation_gate.hold():  # one answer at a time, counted and filed
+            # Before the answer's first write: outside the update's road, none.
             if (outside := self.road_refusal(dossier)) is not None:
                 return outside
             record = self._next_answer(
@@ -4185,7 +4187,7 @@ class EvidenceReviewApplication:
             "task_record_hash": bundle.submission["task_record_hash"],
         }
         screened = screen_specialist_answer(answer, allowed_references=bundle.allowed_references)
-        with self._answer_turn(binding):
+        with self.session.mutation_gate.hold():  # one answer at a time, counted and filed
             record = self._next_answer(
                 binding, answer, screened, read_files=read_files, agent_run=agent_run
             )

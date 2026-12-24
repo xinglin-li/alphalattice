@@ -1409,6 +1409,7 @@ class LocalPortfolioWebSession:
                     },
                     STUDY_VERIFICATION_TASK_KIND: partial(_sweep_recovery, operations),
                     EVIDENCE_INSTALL_TASK_KIND: partial(_evidence_install_recovery, operations),
+                    **operations.file_recoveries,
                 }
             )
             # Read what the workspace binds from the same holder as its owners.
@@ -1769,6 +1770,7 @@ OPERATION_ROUTES: Final[tuple[tuple[str, str, str], ...]] = (
     ("GET", "/api/experience-brief", "EXPERIENCE_BRIEF"),
     ("GET", "/api/experience-class", "EXPERIENCE_CLASS"),
     ("GET", "/api/experience-recall", "EXPERIENCE_RECALL"),
+    ("GET", "/api/experience-research", "EXPERIENCE_RESEARCH"),
     ("GET", "/api/experience-sql", "EXPERIENCE_SQL"),
     ("POST", "/api/experience", "EXPERIENCE_RECORD"),
     ("GET", "/api/upgrade", "UPGRADE_OVERVIEW"),
@@ -1869,6 +1871,7 @@ OPERATION_ROUTES: Final[tuple[tuple[str, str, str], ...]] = (
     ("POST", "/api/strategy/activate/run", "STRATEGY_ACTIVATE_RUN"),
     ("POST", "/api/strategy/deactivate", "STRATEGY_DEACTIVATE"),
     ("POST", "/api/strategy/days", "STRATEGY_DAYS"),
+    ("POST", "/api/strategy/judge", "STRATEGY_JUDGE"),
     ("GET", "/api/feature-research", "FEATURE_EXTENSIONS"),
     ("GET", "/api/feature-research/review", "FEATURE_REVIEW"),
     ("POST", "/api/feature-research/activate", "FEATURE_ACTIVATE"),

@@ -873,15 +873,17 @@ class CurrentUniverseMaintenance:
 
         A library's repair guesses from the window it is given: alone in a short one, a small
         dividend becomes a hundredfold one. Where it touched the window, the source's own answer
-        decides once it brings no action the store lacks. What still disagrees did change: the
-        whole history is read, and the change is written and recorded from it.
+        decides once it brings no action the store lacks, but on a session still to settle. What
+        still disagrees did change: the whole history is read, and the change is written and
+        recorded from it.
         """
         item, listing, existing, audit_start, hydration = job
         try:
             if hydration.repaired_sessions:
                 own = self._read_again(listing, audit_start, repair=False)
                 held = self.store.actions_by_listing((item.listing_id,))[item.listing_id]
-                if _acted(own.actions) <= _acted(held):
+                unsettled = self._unsettled_session(item.listing_id, existing)
+                if all(new[0] == unsettled for new in _acted(own.actions) - _acted(held)):
                     return self._apply_listing(
                         (item, listing, existing, audit_start, own), observed_at=observed_at
                     )
@@ -1195,7 +1197,12 @@ class CurrentUniverseMaintenance:
             session_scope_start=min(candidate_sessions),
             session_scope_end=max(candidate_sessions),
         )
-        settled = self._settled_session(item.listing_id, before_bars, restatement_observation)
+        settled = self._settled_session(
+            item.listing_id,
+            before_bars,
+            restatement_observation,
+            {action[0] for action in _acted(hydration.actions) ^ _acted(before_actions)},
+        )
         # A restated price is known before any write, so its whole history is read first: a
         # current row never changes without the change document and the dependency impact its
         # audit publishes. Action, adjusted-series and audit-scope corrections are not knowable
@@ -1233,27 +1240,42 @@ class CurrentUniverseMaintenance:
             )
         )
 
-    def _settled_session(
-        self, listing_id: str, before: pa.Table, observed: RestatementObservationReceipt
-    ) -> date | None:
-        """The listing's newest stored session when this refresh only settles it: its row is
-        still provisional or was first read before the next session closed, and no other stored
-        row's price moved.
+    def _unsettled_session(self, listing_id: str, before: pa.Table) -> date | None:
+        """The listing's newest stored session while its source may still settle it: its row is
+        provisional, or was first read before the next session closed.
 
-        Newest means newest in the workspace, however long it was closed. The settled row has
-        passed the checks a new one passes; any other price correction keeps the audit it owes.
+        Newest means newest in the workspace, however long it was closed.
         """
         newest: date = before["session_date"][-1].as_py()
         read_at = self._newest_read.get(listing_id)
         if (
             self.trading_session_authority is None
             or read_at is None
-            or newest not in {item.session_date for item in observed.corrections}
-            or any(item.session_date != newest for item in observed.price_corrections)
             or not (
                 self._provisional.get(listing_id) == newest
                 or self.trading_session_authority.unsettled(newest, read_at)
             )
+        ):
+            return None
+        return newest
+
+    def _settled_session(
+        self,
+        listing_id: str,
+        before: pa.Table,
+        observed: RestatementObservationReceipt,
+        acted: set[date],
+    ) -> date | None:
+        """The listing's unsettled session when this refresh settles it: its row or its corporate
+        action moved, and no other stored row's price did. ``acted`` holds each date whose action
+        this refresh and the store say differently.
+
+        The settled row has passed the checks a new one passes; any other price correction keeps
+        the audit it owes.
+        """
+        newest = self._unsettled_session(listing_id, before)
+        if newest not in acted | {item.session_date for item in observed.corrections} or any(
+            item.session_date != newest for item in observed.price_corrections
         ):
             return None
         return newest
@@ -1390,6 +1412,7 @@ class CurrentUniverseMaintenance:
                     or write_counts.get("action_corrected")
                     else self.adjusted_append_scale,
                     settled=settled,
+                    held=before_actions,
                 ),
                 first_session,
             )
@@ -1447,11 +1470,21 @@ class CurrentUniverseMaintenance:
             session <= before_adjusted_through and session != settled
             for session in adjusted_return_change_sessions
         )
+        # A held action the source corrected or withdrew asks for the whole history, but on the
+        # session this refresh settles.
+        restated_actions = write_counts["action_corrected"] + sum(
+            audit_counts[name] for name in ("corrected", "retracted")
+        )
+        restated_on = {
+            action[0]
+            for action in _acted(before_actions) - _acted(hydration.actions)
+            if action[0] >= audit_start
+        }
         needs_full = force_full_audit or (
             audit_start != first_session
             and (
-                prices["corrected"] + write_counts["action_corrected"] > 0
-                or audit_counts["corrected"] + audit_counts["retracted"] > 0
+                prices["corrected"] > 0
+                or (restated_actions > 0 and restated_on != {settled})
                 or historical_adjusted_change
             )
         )
@@ -1634,6 +1667,7 @@ class CurrentUniverseMaintenance:
         *,
         append_scale: AdjustedAppendScale | None = None,
         settled: date | None = None,
+        held: Sequence[Any] = (),
     ) -> ActionAuditObservation:
         """The listing's audit observation from `start`; the data rule's precision may keep
         stored adjusted closes only while this run corrected no raw bar."""
@@ -1648,6 +1682,7 @@ class CurrentUniverseMaintenance:
             adjusted_tolerance=0.0 if write_counts.get("corrected") else self.adjusted_tolerance,
             append_scale=append_scale,
             settled_session=settled,
+            settled_actions=tuple(a for a in held if a.effective_date == settled),
         )
 
     @staticmethod

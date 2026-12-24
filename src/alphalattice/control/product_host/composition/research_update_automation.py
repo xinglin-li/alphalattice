@@ -325,7 +325,7 @@ class ResearchUpdateAutomation:
         self._authority = RLock()
         """Held for a change of what the schedule decides under, or for one decision's record;
         apart from `_lock`, under which a cycle waits for the writer a deciding day may hold."""
-        self.index, self.manifest, self.ledger = index, manifest, ledger
+        self.index, self._manifest, self.ledger = index, manifest, ledger
         self._continues, self.published = continues, published
         self.installed = installed_package_ids
         self.clock, self.execute = clock, execute

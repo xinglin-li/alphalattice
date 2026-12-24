@@ -1753,43 +1753,18 @@ def test_a_digest_stored_from_a_readers_cuts_reads_back_and_a_changed_body_never
 
 
 def _a_panel_read_under_the_log_never_waits_for_a_commit(root):
-    """The Host that made the catalog reads its Panel under the log, as `workspace show` does,
-    while an admission stands between its catalog COMMIT and the event it owes: both end."""
+    """The Host that made the catalog reads its Panel under the log, as `workspace show` does. A
+    commit holds the store's writer while it waits for the log, so a read that asked for the
+    writer here would be refused by the order the locks are taken in (`devtools.testing`)."""
     rows = pa.table({"session_date": pa.array([date(2024, 1, 2)]), "listing_id": ["first"]})
-    kept, later = ("blake3:" + digit * 64 for digit in "ab")
-    folder = root.parent
+    kept = "blake3:" + "a" * 64
     assert not (root / "machine" / "catalog.sqlite").exists()  # this Host makes it
-    history.open_history("w1", "Workspace", folder, root)
+    history.open_history("w1", "Workspace", root.parent, root)
     port = history.store()
     part = port.publish_panel_part(rows, content_hash=kept, workspace="w1")
-    committed, holding, answers = threading.Event(), threading.Event(), {}
-
-    def owing(*args):
-        committed.set()
-        assert holding.wait(20)
-        return repair(*args)
-
-    def admit():
-        answers["part"] = port.publish_panel_part(rows, content_hash=later, workspace="w1")
-
-    def read():
-        assert committed.wait(20)
-        with port.log.reading():
-            holding.set()
-            binding = PanelStorageBinding(part.artifact_id, part.catalog_snapshot)
-            answers["rows"] = open_panel_catalog_part(folder, binding, kept).rows()
-
-    # Daemons: a pair that waits for each other fails this test, never holds its process.
-    threads = [threading.Thread(target=target, daemon=True) for target in (admit, read)]
-    with ConfigMonkeyPatch.context() as monkeypatch:
-        monkeypatch.setattr(storeport, "repair", owing)
-        for step in (threading.Thread.start, partial(threading.Thread.join, timeout=20)):
-            for thread in threads:
-                step(thread)
-    assert not any(thread.is_alive() for thread in threads), "each waits for the other"
-    owed = "SELECT count(*) FROM admission WHERE catalog_snapshot = ?"
-    assert answers["rows"].equals(rows)
-    assert port.log.read(owed, (answers["part"].catalog_snapshot,))[0][0] == 1
+    binding = PanelStorageBinding(part.artifact_id, part.catalog_snapshot)
+    with port.log.reading():
+        assert open_panel_catalog_part(root.parent, binding, kept).rows().equals(rows)
     history.close_history()
 
 

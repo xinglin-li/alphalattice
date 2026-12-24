@@ -18,15 +18,20 @@ from typing import Any, Final, Literal
 from alphalattice.interface.local_application.message_catalog import catalog_words
 from alphalattice.interface.local_application.person_report import (
     Language,
+    Watched,
+    companies_to_watch,
     first_sentence,
     headline,
+    is_serious,
+    risk_tickers,
 )
 from alphalattice.investment.portfolio_strategy_lab.reporting.static import format_book_weight
 
 Reached = Literal["read", "quiet", "missed"]
 KINDS: Final = ("watch", "read", "quiet", "missed")
-"""A holding's groups: one with a serious risk or an objection, whatever was read of it, one read
-with none, one whose company filed nothing in the window, and one the review could not read."""
+"""A holding's groups: one to watch (`companies_to_watch`), whatever was read of it, one read with
+nothing to watch, one whose company filed nothing in the window, and one the review could not
+read."""
 
 READ_STATES: Final = frozenset({"EXECUTED_WITH_FINDINGS", "EXECUTED_NO_FINDINGS", "UNSTATED"})
 """The states of a company the review read; an older review states none and read what it lists."""
@@ -38,7 +43,7 @@ _ROUTES: Final = (
     "REQUEST_EVIDENCE_REFRESH",
     "ACCEPT_WITH_LIMITS",
 )
-"""The routes a serious risk asks for, the strictest first; a risk that asks for none is minor."""
+"""The routes a risk asks for, the strictest first."""
 
 
 _STANDS: Final = {
@@ -83,11 +88,13 @@ class Filing:
 
 @dataclass(frozen=True)
 class Stance:
-    """What one committee member holds of one holding, and why in the member's own short line."""
+    """What one committee member holds of one holding, why in the member's own short line, and how
+    the chair ruled on the message that says so, where it was ruled on."""
 
     member: str
     position: str
     line: str = ""
+    ruling: str = ""
 
 
 @dataclass(frozen=True)
@@ -120,7 +127,8 @@ def review_page(review: Mapping[str, Any], reading: ReviewReading) -> dict[str, 
 
     Returns:
         The value both pages read: the verdict, the four groups and three totals, how many of the
-        holdings read were read only in part, every holding, every risk and every filing.
+        holdings read were read only in part, the companies to watch in their one order with a
+        line on each, every holding, every risk and every filing.
     """
     return _Page(review, reading).value()
 
@@ -156,7 +164,7 @@ def review_says(shown: Mapping[str, Any], language: Language, *, decided: bool, 
     """
     catalog, spoken = catalog_words(), "zh-CN" if language == "zh" else "en"
     stands = "again" if stale else _STANDS[shown["verdict"]["word"]] if decided else "open"
-    watched = sum(row["kind"] == "watch" for row in shown["holdings"])
+    watched = len(shown["watch"])
     said = [catalog[f"report.stands.{stands}"][spoken]]
     if watched:
         said.append(catalog["report.stands.watch"][spoken].format(n=watched))
@@ -168,7 +176,6 @@ class _Page:
         self.review, self.reading = review, reading
         self.dossier: Mapping[str, Any] = review["dossier"]
         self.issuers = {t: i for i in self.dossier["issuers"] for t in i["tickers"]}
-        self.tickers = {i["entity_id"]: tuple(i["tickers"]) for i in self.dossier["issuers"]}
         self.held = sorted(
             ((t, w) for t, w in reading.weights.items() if w > 0), key=lambda row: (-row[1], row[0])
         )
@@ -178,8 +185,12 @@ class _Page:
             for finding in self.dossier["findings"]
             for entity in finding["affected_entities"]
         )
+        self.watched = companies_to_watch(
+            review,
+            [ticker for ticker, said in reading.stances.items() if _against(said)],
+            {ticker: _share(weight) for ticker, weight in self.held},
+        )
         self.risks = self._risks()
-        self.marked = {t for risk in self.risks if risk["serious"] for t in risk["tickers"]}
 
     def value(self) -> dict[str, Any]:
         """The pages' value; `review_page` says what it holds."""
@@ -200,6 +211,7 @@ class _Page:
             "groups": self._parts(holdings, "kind", KINDS),
             "totals": self._parts(holdings, "reached", KINDS[1:]),
             "partly": self._part([row["partly"] for row in holdings]),
+            "watch": [self._watch(one) for one in self.watched],
             "holdings": holdings,
             "risks": self.risks,
             "filings": {
@@ -233,7 +245,7 @@ class _Page:
             "share": _share(weight),
             "weight": round(100 * weight, 4),
             "reached": reached,
-            "kind": "watch" if ticker in self.marked else reached,
+            "kind": "watch" if any(ticker in one.tickers for one in self.watched) else reached,
             "findings": self.found[entity],
             "unread": unread,
             "missing": missing,
@@ -242,27 +254,35 @@ class _Page:
             "state": None if issuer is None else issuer.get("review_state"),
         }
 
+    def _watch(self, one: Watched) -> dict[str, Any]:
+        """A company to watch: its holdings at issue, their share together, and the first line said
+        of why; none where a member only objects."""
+        said = (r["title"] for r in self.risks if r["serious"] and one.ticker in r["tickers"])
+        return {
+            "ticker": one.ticker,
+            "tickers": list(one.tickers),
+            "name": self.reading.companies.get(one.ticker, ""),
+            "share": _share(math.fsum(self.reading.weights.get(t, 0.0) for t in one.tickers)),
+            "line": next(filter(None, said), ""),
+        }
+
     def _risks(self) -> list[dict[str, Any]]:
-        """Every risk the reviewer named, then each holding only the committee objects to: the
-        strictest route first, then the largest holding."""
+        """Every risk the reviewer named, and each company to watch that only the committee objects
+        to: the strictest route first, then the largest holding."""
         receipt = self.review["receipt"]
         evaluated = {v["issue_handle"]: v for v in receipt["outcome"]["issue_evaluations"]}
         ranked = [
             self._risk(issue, evaluated.get(issue["issue_handle"]) or {})
             for issue in receipt["submission"]["material_issues"]
         ]
-        named = {t for _, risk in ranked for t in risk["tickers"]}
-        for ticker, said in self.reading.stances.items():
-            if ticker not in named and _against(said):
-                ranked.append((len(_ROUTES) - 1, self._objected(ticker, said)))
+        ranked += [(len(_ROUTES) - 1, self._objected(one)) for one in self.watched if not one.risks]
         ranked.sort(key=lambda row: (row[0], -row[1]["weight"], row[1]["id"]))
         return [risk for _, risk in ranked]
 
     def _risk(
         self, issue: Mapping[str, Any], evaluated: Mapping[str, Any]
     ) -> tuple[int, dict[str, Any]]:
-        entities = issue["affected_entities"]
-        tickers = [t for entity in entities for t in self.tickers.get(entity, (entity,))]
+        tickers = risk_tickers(self.review, issue)
         route = evaluated.get("route")
         rank = _ROUTES.index(route) if route in _ROUTES else len(_ROUTES)
         findings = {f["finding_handle"]: f for f in self.dossier["findings"]}
@@ -276,20 +296,21 @@ class _Page:
         why = issue["causal_channel"]
         return rank, {
             **self._subject(issue["issue_handle"], tickers),
-            "entities": list(entities),
+            "entities": list(issue["affected_entities"]),
             "title": _without_ticker(line, tickers) or first_sentence(why),
             "why": why,
             "next": issue.get("recommendation", ""),
-            "serious": rank < len(_ROUTES),
+            "serious": is_serious(issue),
             "basis": evaluated.get("effective_interpretation", issue["evidence_interpretation"]),
             "structure": evaluated.get("structure"),
             "passages": list(dict.fromkeys(cited)),
         }
 
-    def _objected(self, ticker: str, said: Sequence[Stance]) -> dict[str, Any]:
-        """A holding a member objects to that the reviewer named no risk on."""
+    def _objected(self, one: Watched) -> dict[str, Any]:
+        """A company a member objects to that has no serious risk."""
+        said = [v for ticker in one.tickers for v in self.reading.stances.get(ticker, ())]
         return {
-            **self._subject(f"COMMITTEE-{ticker}", [ticker]),
+            **self._subject(f"COMMITTEE-{one.ticker}", one.tickers),
             "entities": [],
             "title": next((v.line for v in said if v.position in AGAINST and v.line), ""),
             "why": "",
@@ -318,6 +339,7 @@ class _Page:
             "stances": [
                 {"ticker": t, "member": v.member, "position": v.position}
                 | ({"line": v.line} if v.line else {})
+                | ({"ruling": v.ruling} if v.ruling else {})
                 for t, held in judged
                 for v in held
             ],

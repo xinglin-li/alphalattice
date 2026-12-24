@@ -2149,13 +2149,21 @@ def standing_messages(floor: Floor) -> dict[str, dict[str, str]]:
     return {m["id"]: held[m["id"]] for m in floor.messages if m["id"] in held}
 
 
-def other_objections(floor: Floor) -> list[dict[str, Any]]:
-    """The objections `_suggestions` words none of, in its items' shape, with what became of each.
+def _suggested_objections(floor: Floor) -> dict[str, dict[str, str]]:
+    """What the floor still holds or adopted, by the message that says it: `_suggestions` words
+    each."""
+    # An adopted challenge is the floor's objection to its targets: kept, never erased.
+    adopted = {m["reply_to"] for m in floor.messages if m.get("outcome") == "ADOPT"}
+    return standing_messages(floor) | {
+        m["id"]: dict.fromkeys(m["targets"], "OBJECT") for m in floor.messages if m["id"] in adopted
+    }
 
-    They are each challenge not adopted, and each objection on a point another member's challenge
-    settled. Such an objection names that challenge (`settled_by`): its point was adopted or handed
-    to the person, and its own member was not answered.
-    """
+
+def _unsuggested_objections(
+    floor: Floor,
+) -> list[tuple[str, str, list[str], dict[str, str]]]:
+    """The objections `_suggestions` words none of: the message, whether it is a challenge or a
+    position, its holdings and the challenge that settled its point (`other_objections`)."""
     said, ruled = {m["id"]: m for m in floor.messages}, ruled_messages(floor)
     settled: dict[tuple[str, str], dict[str, str]] = {}
     for message, point, position, by in _positions_taken(floor):
@@ -2171,11 +2179,20 @@ def other_objections(floor: Floor) -> list[dict[str, Any]]:
         for m in floor.messages
         if m["kind"] == "CHALLENGE" and ruled.get(m["id"]) != "ADOPT"
     ]
-    found += [
+    return found + [
         (message, "OBJECT", _suggested(floor, message, on, "OBJECT"), {"settled_by": by})
         for (message, by), on in settled.items()
     ]
-    held = floor.opened["holdings"]
+
+
+def other_objections(floor: Floor) -> list[dict[str, Any]]:
+    """The objections `_suggestions` words none of, in its items' shape, with what became of each.
+
+    They are each challenge not adopted, and each objection on a point another member's challenge
+    settled. Such an objection names that challenge (`settled_by`): its point was adopted or handed
+    to the person, and its own member was not answered.
+    """
+    said, held = {m["id"]: m for m in floor.messages}, floor.opened["holdings"]
     return [
         {
             "position": position,
@@ -2188,7 +2205,7 @@ def other_objections(floor: Floor) -> list[dict[str, Any]]:
             **_lines_on(floor, said[message], aliases),
             **settlement,
         }
-        for message, position, aliases, settlement in found
+        for message, position, aliases, settlement in _unsuggested_objections(floor)
         if aliases
     ]
 
@@ -2199,20 +2216,26 @@ _WEIGHT: Final = ("SUPPORT", "RESERVE", "OBJECT", "CHALLENGE")
 
 def _held_positions(floor: Floor) -> dict[str, dict[str, tuple[str, str]]]:
     """What each member holds of each holding, by alias and role, and the message that says so: its
-    last position on a point that asks about the holding and that its words did not set apart, or
-    its challenge, which stands on every holding it names. Where it holds two, the stricter. What
-    the Review shows and which objection must give its reason are both read here."""
+    objection as the filed record has it, else its last position on a point that asks about the
+    holding, neither on a holding those words set apart. Where it holds two, the stricter. What the
+    Review shows and which objection must give its reason are both read here."""
     said = {m["id"]: m for m in floor.messages}
+    adopted = {m["reply_to"] for m in floor.messages if m.get("outcome") == "ADOPT"}
     taken = [
         (alias, position, message)
         for message, point, position, _settled in _positions_taken(floor)
+        if position != "OBJECT"
         for alias in _suggested(floor, message, {point: position}, position)
     ]
     taken += [
-        (alias, "CHALLENGE", m["id"])
-        for m in floor.messages
-        if m["kind"] == "CHALLENGE"
-        for alias in _holdings(floor, m["targets"])
+        (alias, "CHALLENGE" if message in adopted else "OBJECT", message)
+        for message, on in _suggested_objections(floor).items()
+        for alias in _suggested(floor, message, on, "OBJECT")
+    ]
+    taken += [
+        (alias, position, message)
+        for message, position, aliases, _settlement in _unsuggested_objections(floor)
+        for alias in aliases
     ]
     held: dict[str, dict[str, tuple[str, str]]] = {}
     for alias, position, message in taken:
@@ -2225,15 +2248,22 @@ def _held_positions(floor: Floor) -> dict[str, dict[str, tuple[str, str]]]:
 
 def stances_on_holdings(floor: Floor) -> dict[str, list[Stance]]:
     """What each member holds of each holding, by its ticker and in the members' order, with the
-    short line of the message that says so."""
+    short line of the message that says so and how that message was ruled on."""
     said, held = {m["id"]: m for m in floor.messages}, _held_positions(floor)
+    ruled = ruled_messages(floor)
     order = (*ROLES[1:], ROLES[0])  # the specialists, then the manager who weighs them
     names = {h["alias"]: h["name"] for h in floor.opened["holdings"]}
     return {
         names[alias]: [
-            Stance(role, by[role][0], " ".join(_line_on(floor, said[by[role][1]], alias).split()))
+            Stance(
+                role,
+                position,
+                " ".join(_line_on(floor, said[message], alias).split()),
+                ruled.get(message, ""),
+            )
             for role in order
             if role in by
+            for position, message in (by[role],)
         ]
         for alias, by in held.items()
         if alias in names
@@ -2467,12 +2497,7 @@ def _suggestions(floor: Floor) -> list[tuple[Any, ...]]:
     """Each member's standing OBJECT, then SUPPORT, on holdings, as a suggestion: the holdings
     its point is about, or it names, that the member did not set apart (`_suggested`), who holds
     it and the message that says why."""
-    said, held = {m["id"]: m for m in floor.messages}, standing_messages(floor)
-    # An adopted challenge is the floor's objection to its targets: kept, never erased.
-    adopted = {m["reply_to"] for m in floor.messages if m.get("outcome") == "ADOPT"}
-    held |= {
-        m["id"]: dict.fromkeys(m["targets"], "OBJECT") for m in said.values() if m["id"] in adopted
-    }
+    said, held = {m["id"]: m for m in floor.messages}, _suggested_objections(floor)
     items: list[tuple[Any, ...]] = []
     for position in SUGGESTIONS:
         for message, positions in held.items():

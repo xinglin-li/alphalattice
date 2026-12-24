@@ -47,12 +47,13 @@ INVALID = "strategy_file.invalid"
 NOT_CHECKED = "strategy_file.not_checked"
 ABSENT = "strategy_check.file_absent"
 REMEMBERS = "strategy_check.remembers"
+NO_SCORES = "strategy_judge.no_past_scores"
 LARGEST_FILE = 1 << 18
 """The most bytes a strategy's file may have."""
 _LIST = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*")
 _NEEDED = {
     "name": '"Hold the list"',
-    "universe": '"sp-100"',
+    "universe": '"us-current-index-research"',
     "parts": "1",
     "largest_name": "0.05",
 }
@@ -69,6 +70,7 @@ _CHANGE = {
     ABSENT: "write it with `strategy new`, or give the name of a file in strategies/",
     REMEMBERS: "work each answer out from its own day: keep nothing in a global or a cache, seed "
     "every random draw, and take no order from a set",
+    NO_SCORES: "work from `day.factors`, `day.ranks` and `day.returns`, which every past day has",
     READ: "a strategy may open nothing but its own scratch folder: take the value from `day`",
     IMPORT: f"import only Python's own modules, {', '.join(RUNTIME)}: a strategy has no library "
     "that opens files or databases by itself",
@@ -133,7 +135,8 @@ class PartShares:
     shares: Mapping[str, float]
     """What the part holds, each name above zero."""
     cut: Mapping[str, float]
-    """Each name the limit cut, with the share that was asked for it."""
+    """Each name the limit held down, with the share that was asked for it: one asked for less may
+    have been brought up to it by what others gave up."""
 
     @property
     def cash(self) -> float:
@@ -191,6 +194,21 @@ def read_strategy(source: bytes) -> StrategyFile:
         source,
         blake3_digest(source),
     )
+
+
+def require_past_days(strategy: StrategyFile) -> None:
+    """Refuse a file that asks a day for a model's scores, which no past day holds.
+
+    Raises:
+        StrategyRefused: `strategy_judge.no_past_scores`, with the first line that asks.
+    """
+    lines = [
+        node.lineno
+        for node in ast.walk(ast.parse(strategy.source))
+        if isinstance(node, ast.Attribute) and node.attr == "scores"
+    ]
+    if lines:
+        raise StrategyRefused(NO_SCORES, "it asks for `scores`, which no past day has", min(lines))
 
 
 def keep(folder: Path, strategy: StrategyFile) -> Path:
@@ -280,8 +298,8 @@ def within_limit(
         to the part's other names in proportion to what each was given, until each is full; the
         rest stays cash.
     """
-    room = {n: max(0.0, largest_name - elsewhere.get(n, 0.0)) / part for n in shares}
-    room |= {n: min(room[n], shares[n]) for n in departed if n in shares}
+    limit = {n: max(0.0, largest_name - elsewhere.get(n, 0.0)) / part for n in shares}
+    room = limit | {n: min(limit[n], shares[n]) for n in departed if n in shares}
     full, held = set[str](), dict(shares)
     if total is None:
         total = math.fsum(shares.values())
@@ -297,7 +315,9 @@ def within_limit(
             for name, share in shares.items()
         }
     kept_shares = {name: share for name, share in held.items() if share > 0}
-    return PartShares(kept_shares, {n: share for n, share in shares.items() if share > room[n]})
+    return PartShares(
+        kept_shares, {n: shares[n] for n in shares if n in full and room[n] == limit[n]}
+    )
 
 
 def _kept_path(folder: Path, strategy_hash: str) -> Path:
@@ -336,5 +356,6 @@ __all__ = [
     "kept",
     "read_strategy",
     "refusal_words",
+    "require_past_days",
     "within_limit",
 ]

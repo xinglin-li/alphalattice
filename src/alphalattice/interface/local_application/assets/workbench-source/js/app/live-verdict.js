@@ -84,35 +84,35 @@ const LiveVerdict = (() => {
     return null;
   }
 
-  /* ---- Review: one line, then a row for each company to watch, a filing's risk first, then a reviewer's own reason, each group the largest first; pressed, a row is its own card ---- */
+  /* ---- Review: one line, then a row for each company to watch, in the review's own order; pressed, a row is its own card ---- */
   const MOST = 4; // the companies shown before the rest is asked for
   const worries = (v, h) => v.risks.filter((r) => r.serious && r.tickers.includes(h.ticker));
-  const reasonOf = (v, h) => worries(v, h).find((r) => r.title)?.title || ''; // none where a reviewer only objects
-  const rankOf = (v, h) => worries(v, h).some((r) => r.why) ? 0 : reasonOf(v, h) ? 1 : 2; // a filing's risk says why, a reviewer's own reason does not
   const objects = (s) => s.position === 'OBJECT' || s.position === 'CHALLENGE';
   /* What the reviewers hold of this company: each who objects on one line; the unsure together on one that opens theirs.
    * One who holds is not on the card, and with no objection nobody is. */
-  function voices(said, ticker) {
-    const against = said.filter(objects), unsure = said.filter((s) => s.position === 'RESERVE'), open = S.unsure === ticker;
-    const line = (s, word) => html`<li><b>${say(SEATS[s.member])}</b><span>${word}</span><span class="page-line">${s.line || ''}</span></li>`;
+  function voices(said, h) {
+    const against = said.filter(objects), unsure = said.filter((s) => s.position === 'RESERVE'), {ticker} = h, open = S.unsure === ticker;
+    const line = (s, word) => html`<li><b>${say(SEATS[s.member])}</b><span>${word}</span><span class="page-line">${h.tickers.length > 1 ? html`<small>${s.on.join(', ')}</small> ` : ''}${s.line || ''}</span></li>`;
     if (!against.length) return '';
     return html`<ul class="page-seats">${against.map((s) => line(s, say('said_' + s.position.toLowerCase())))}</ul>${unsure.length ? html`<p class="page-way">${btnAttrs(say('unsure', {n: count(unsure.length)}), 'verdict-unsure', ticker, 'text-btn', html`aria-expanded="${open}"`)}</p>${open ? html`<ul class="page-seats">${unsure.map((s) => line(s, ''))}</ul>` : ''}` : ''}`;
   }
   /* What stands behind a risk: its title, unless an objection's own line is all of it; the filing's words, a passage of prose
    * before a table's; and what the reviewers hold of this company. */
-  function behind(v, r, ticker) {
-    const said = r.stances.filter((s) => s.ticker === ticker), quoted = r.passages.map((id) => { const f = sourceOf(v, id); return f && {text: f.passages.find((p) => p.id === id).text, form: f.form, filed: f.filed, address: f.address}; }).filter(Boolean);
+  function behind(v, r, h) {
+    const held = r.stances.filter((s) => h.tickers.includes(s.ticker)), voice = (s) => JSON.stringify([s.member, s.position, s.ruling, s.line]);
+    // one line says what is on several of its holdings only where who said it, how it was ruled and every word are the same
+    const said = held.filter((s, i) => held.findIndex((x) => voice(x) === voice(s)) === i).map((s) => ({...s, on: held.filter((x) => voice(x) === voice(s)).map((x) => x.ticker)})), quoted = r.passages.map((id) => { const f = sourceOf(v, id); return f && {text: f.passages.find((p) => p.id === id).text, form: f.form, filed: f.filed, address: f.address}; }).filter(Boolean);
     const passage = quoted.find((x) => !x.text.startsWith('Columns: ')) || quoted[0];
-    return html`${r.title && !said.some((s) => objects(s) && s.line === r.title) ? html`<p class="page-why">${r.title}</p>` : ''}${passage ? Cards.quote(passage) : ''}${voices(said, ticker)}`;
+    return html`${r.title && !said.some((s) => objects(s) && s.line === r.title) ? html`<p class="page-why">${r.title}</p>` : ''}${passage ? Cards.quote(passage) : ''}${voices(said, h)}`;
   }
   function watched(v, h) {
     const risks = worries(v, h), open = Cards.opened() === h.ticker, key = html`data-card="${h.ticker}"`;
-    const face = html`${Cards.name(h)}<span class="page-line">${open ? '' : reasonOf(v, h) || t('workbench.page.today_disputed')}</span><span class="page-figure num">${h.share}</span>`;
+    const face = html`${Cards.name(h)}<span class="page-line">${open ? '' : h.line || t('workbench.page.today_disputed')}</span><span class="page-figure num">${h.share}</span>`;
     const row = btnAttrs(face, 'card', h.ticker, 'page-row is-company is-line', html`${open ? '' : key} aria-expanded="${open}"`);
-    return open ? html`<li class="page-card" ${key}>${row}${risks.map((r) => behind(v, r, h.ticker))}</li>` : html`<li>${row}</li>`;
+    return open ? html`<li class="page-card" ${key}>${row}${risks.map((r) => behind(v, r, h))}</li>` : html`<li>${row}</li>`;
   }
   function answer(v) {
-    const all = v.holdings.filter((h) => h.kind === 'watch').sort((a, b) => rankOf(v, a) - rankOf(v, b)), whole = S.all || all.findIndex((h) => h.ticker === Cards.opened()) >= MOST, shown = whole ? all : all.slice(0, MOST);
+    const all = v.watch, whole = S.all || all.findIndex((h) => h.ticker === Cards.opened()) >= MOST, shown = whole ? all : all.slice(0, MOST);
     const rest = all.length - shown.length;
     return html`${Cards.first(v.says)}${shown.length ? html`<ul class="page-rows">${shown.map((h) => watched(v, h))}</ul>` : ''}${rest ? html`<p class="page-way">${btn(say('rest', {n: count(rest)}), 'verdict-all', '', 'text-btn')}</p>` : ''}`;
   }
