@@ -2502,13 +2502,14 @@ function standingPanel(st) {
 const codedSubject = (code) => { const s = String(code || ''), at = s.indexOf(':'); return at < 0 ? coded(s) : html`${coded(s.slice(0, at))} <span class="mono">${s.slice(at + 1)}</span>`; };
 /* One tooltip (Radix's contract in Apple's dress). `data-tip` on the element, `data-tip-key` a
  * chord. Shown after 400 ms under the pointer, at once from one tipped element to the next within
- * 300 ms, at once on keyboard focus; gone on leave, blur, Esc, any press or a scroll. The tip is the
+ * 300 ms, at once on keyboard focus; gone on leave, blur, Esc, any press or a scroll that moves what
+ * it names (another part of the page that scrolls leaves it open). The tip is the
  * footnote on the overlay surface in the top layer (a popover, so it stands over a dialog), at most
  * 320 px, below and centred, above near the foot -- in the dock, beside it over the lane, level with
  * its row -- inside the viewport; `aria-describedby` names it
  * while it shows. The browser's `title` is not used: it is late, unstyled and absent in the pane. */
 const Tip = (() => {
-  let el = null, host = null, timer = 0, lastClose = 0, px = 0, py = 0;
+  let el = null, host = null, due = null, timer = 0, lastClose = 0, px = 0, py = 0;
   const node = () => { if (!el) { el = document.createElement('div'); el.id = 'tip'; el.setAttribute('role', 'tooltip'); el.setAttribute('popover', 'manual'); document.body.appendChild(el); } return el; };
   function show(target) {
     if (!target.isConnected) target = document.elementFromPoint(px, py)?.closest('[data-tip]'); // a repaint replaced the element under the pointer (a page that re-templates each second)
@@ -2540,19 +2541,19 @@ const Tip = (() => {
     tip.style.top = top + 'px'; tip.style.left = left + 'px';
   }
   function hide() {
-    clearTimeout(timer); timer = 0;
+    clearTimeout(timer); timer = 0; due = null;
     if (host) { host.removeAttribute('aria-describedby'); host = null; lastClose = Date.now(); }
     if (el && el.matches(':popover-open')) el.hidePopover();
   }
   const tipped = (e) => (e.target instanceof Element ? e.target.closest('[data-tip]') : null);
   if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') { // the harnesses read this file without a document (or with a stub)
-    document.addEventListener('pointerover', (e) => { const target = tipped(e); px = e.clientX; py = e.clientY; if (!target || target === host) return; hide(); clearTimeout(timer); timer = setTimeout(() => show(target), Date.now() - lastClose < 300 ? 0 : 400); });
+    document.addEventListener('pointerover', (e) => { const target = tipped(e); px = e.clientX; py = e.clientY; if (!target || target === host) return; hide(); due = target; timer = setTimeout(() => show(target), Date.now() - lastClose < 300 ? 0 : 400); });
     document.addEventListener('pointerout', (e) => { const target = tipped(e); if (target && !(e.relatedTarget instanceof Node && target.contains(e.relatedTarget))) hide(); });
     document.addEventListener('focusin', (e) => { const target = tipped(e); if (target && document.body.dataset.input !== 'pointer') { hide(); show(target); } });
     document.addEventListener('focusout', (e) => { if (tipped(e)) hide(); });
     document.addEventListener('keydown', () => hide(), true);
     document.addEventListener('pointerdown', () => hide(), true);
-    addEventListener('scroll', () => hide(), true);
+    addEventListener('scroll', (e) => { const on = host || due; if (on && (!on.isConnected || e.target.contains(on))) hide(); }, true);
   }
   return {hide, show};
 })();
