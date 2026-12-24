@@ -53,10 +53,9 @@ class DataDecisionRule:
     once may be a source problem, a judgment it leaves to the agent. A changed rule is a new
     `rule_hash`, which every receipt it signs carries.
 
-    Two kinds of decision keep their own bounds. Data cases (a move retained or quarantined)
-    count against `max_cases` and the share of names they touch; full-history audits (a
-    re-fetch a provider's back-adjustment asks for, which the action set then explains) count
-    against the same share of names, apart. Mixed, an ordinary ex-dividend day would escalate.
+    Data cases (a move retained or quarantined) count against `max_cases` and the share of names
+    they touch. A listing whose source changed its stored history counts toward no bound: the
+    update reads its whole history itself, and the rule only records it.
     A re-raised case whose anomaly signature already carries this rule's decision holds it and
     counts toward no bound: the same evidence gets the same decision, not a new one.
 
@@ -122,10 +121,6 @@ class DataDecisionRule:
     def capped(self, cases: int, population: int, *, affected_listings: int) -> bool:
         """Count cases and distinct affected listings against the declared bounds."""
         return cases > self.max_cases or affected_listings > self.max_population_share * population
-
-    def audits_capped(self, audited: int, population: int) -> bool:
-        """Count audited listings against the share of names, the audits' own bound."""
-        return audited > self.max_population_share * population
 
     @staticmethod
     def taken(
@@ -310,7 +305,7 @@ companies no book holds; a choice on a held company is the person's."""
 _DECLARED = TypeAdapter(DataDecisionRule)
 
 AUDIT = "full_history_audit"
-"""A full-history audit the rule approved, as its disclosed row names it."""
+"""A full-history audit an update ran under the rule, as its disclosed row names it."""
 KEPT = "adjusted_precision_kept"
 """Stored adjusted closes the rule's precision kept, as their disclosed row names them."""
 FULL_HISTORY = "FULL_HISTORY_AUDIT"
@@ -623,68 +618,42 @@ def audit(
     record: Callable[[dict[str, Any]], None],
     task: str,
     listings: Mapping[str, str],
-    population: int,
-    admit: Callable[[str], Any],
-) -> Any:
-    """Approve a full-history audit within the audits' own bound, written ahead of admission.
-
-    A provider's back-adjustment after a dividend asks for one on ordinary days. The bound
-    counts the listings the rule already audited for this Task against the share of names,
-    apart from its data cases. Past it the refusal is recorded, so the Task's audits stay
-    escalated; without its authority the stop stays the person's or the agent's confirm.
-    The decision is recorded before the cycle admits it, and an admission that fails records
-    that it did not.
+) -> bool:
+    """Record the listings whose whole history this Task's update read under the rule.
 
     Args:
         rule: The workspace's declared rule, or the shipped default.
-        authority: The Task's authority, held while the approval is recorded.
+        authority: The Task's authority, held while the record is written.
         entries: The entries the Task's ledger holds.
         record: Writes one decision into that ledger.
-        task: The Task whose cycle stopped.
-        listings: The listings whose whole history the cycle must audit, with their symbols.
-        population: The listings in the research population.
-        admit: Admits the audit onto the cycle under this rule's hash.
+        task: The Task whose cycle read them.
+        listings: The listings whose source changed what was stored, with their symbols.
 
     Returns:
-        What `admit` returned, or None when the stop stands.
+        Whether any was new to the ledger and recorded; without its authority none is.
     """
     own = [
-        e
-        for e in entries()
-        if e.get("task_id") == task
-        and e.get("rule_hash") == rule.rule_hash
-        and e.get("decided_by") == "RULE"
+        e for e in entries() if e.get("task_id") == task and e.get("rule_hash") == rule.rule_hash
     ]
-    audited = {item for e in approved_audits(own) for item in e["listing_ids"]}
-    new = sorted(set(listings) - audited)
-    counts = {"audit_count": len(audited) + len(new), "population_count": population}
-    escalated = any(
-        e.get("operation") == FULL_HISTORY and e.get("status") == "ESCALATED" for e in own
-    )
-    if not new or escalated:
-        return None
+    new = sorted(set(listings) - {item for e in approved_audits(own) for item in e["listing_ids"]})
+    if not new:
+        return False
     with authority() as held:
         if held is None:
-            return None
-        row = {
-            "operation": FULL_HISTORY,
-            "decided_by": "RULE",
-            "listing_ids": new,
-            "symbols": [listings[item] for item in new],
-            "rule_hash": rule.rule_hash,
-            **held,
-            "audit_id": canonical_hash([task, new, rule.rule_hash]),
-            **counts,
-        }
-        if rule.audits_capped(counts["audit_count"], population):
-            record({**row, "status": "ESCALATED", "escalation_reason": "RULE_BOUND_EXCEEDED"})
-            return None
-        record({**row, "status": "DECIDED_BY_RULE"})
-    try:
-        return admit(rule.rule_hash)
-    except Exception:
-        record({**row, "status": "NOT_ADMITTED"})
-        raise
+            return False
+        record(
+            {
+                "operation": FULL_HISTORY,
+                "decided_by": "RULE",
+                "status": "DECIDED_BY_RULE",
+                "listing_ids": new,
+                "symbols": [listings[item] for item in new],
+                "rule_hash": rule.rule_hash,
+                **held,
+                "audit_id": canonical_hash([task, new, rule.rule_hash]),
+            }
+        )
+    return True
 
 
 def same_day(

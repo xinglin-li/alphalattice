@@ -168,6 +168,8 @@ _SOURCE_DATE_REFUSALS = (
 
 TaskFacts = Callable[[UUID], tuple[Any, ...] | None]
 """A Task's kind, lifecycle, update time and succeeded successor, or nothing when absent."""
+_RUN_BY = {**RULED_RUNS, "workspace_preparation": "WORKSPACE_PREPARE_CONFIRM"}
+"""The operation that sends each run a data case can stop, by the run's Task kind."""
 
 # Only exact read selections can be evidence. Plans, lists, newest-result defaults,
 # actor requests and current activation are deliberately not evidence references.
@@ -932,7 +934,8 @@ class GoalApplication:
 
         An open goal within its hours delegates its steps (`delegated_steps`) to its agent;
         every other step, and every step after, stays the person's. A data case the rule left is
-        the agent's under any other open goal; the case's own owner refuses it one on a holding.
+        the agent's under any other open goal its session holds, unless another goal's run stopped
+        on it; the case's own owner refuses it one on a holding.
 
         Args:
             goal: The goal the request works for.
@@ -945,7 +948,10 @@ class GoalApplication:
         if caller == "HUMAN":
             return None
         if operation == "DATA_ISSUE_CONFIRM" and goal.declaration.kind not in GOAL_DELEGATIONS:
-            return f"{AGENT_CHOICE}:{goal.goal_id}" if goal.state == "OPEN" else None
+            own = goal.state == "OPEN" and self._held_by_caller(goal)
+            if not own or self._stopped_run_goal() not in {None, goal.goal_id}:
+                return None
+            return f"{AGENT_CHOICE}:{goal.goal_id}"
         if operation not in self.delegated_steps(goal):
             return None
         if operation == "DATA_ISSUE_CONFIRM" and not self._own_preparation_stopped(goal):
@@ -1375,6 +1381,57 @@ class GoalApplication:
             entry.get("delegation") == rationale and self._recorded_data_actor(entry, actor, rule)
             for entry in kept.get((proposal.case_token, proposal.option_id, rule), ())
         )
+
+    def _held_by_caller(self, goal: Goal) -> bool:
+        """Whether the calling session holds this goal: it opened or took it. Naming a goal is no
+        such hold."""
+        session = self._session(REQUEST_PROVENANCE.get())
+        held = None if session is None else self.store.bound(session)
+        return held is not None and held.goal_id == goal.goal_id
+
+    def _stopped_run_goal(self) -> UUID | None:
+        """The goal whose run stopped last on the workspace's data; None where no goal's did.
+
+        A run is its goal's while the goal is open. The first use's preparation stays the first
+        use's after it ends: nobody else decides it (OP19).
+        """
+        first = self.first_use()
+        stopped = []
+        for goal_id in self.store.goal_ids():
+            if first is not None and goal_id == first.goal_id:
+                entries = self.store.first_use_attributed(goal_id)
+            elif (head := self.store.head(goal_id)) is not None and head.state == "OPEN":
+                entries = self.store.attributed(goal_id)
+            else:
+                continue
+            for entry in entries:
+                task, sent_by = entry.get("task_id"), entry.get("operation")
+                if not task or sent_by not in _RUN_BY.values():
+                    continue
+                facts = self.task_facts(UUID(str(task)))
+                if (
+                    facts is not None
+                    and sent_by == _RUN_BY.get(facts[0])
+                    and facts[1] in {"BLOCKED", "DEFERRED", "REVIEW_PENDING"}
+                    and facts[3] is None
+                    and str(facts[6] or "").startswith(("data.", "feature_input."))
+                ):
+                    stopped.append((facts[2], str(entry.get("recorded_at")), goal_id))
+        if not stopped:
+            return None
+        last = max(at for at, _, _ in stopped)
+        # Another goal may send a stopped run again: it is the goal's that sent it first.
+        return min((sent, goal_id) for at, sent, goal_id in stopped if at == last)[1]
+
+    def data_run(self) -> tuple[str, bool] | None:
+        """The goal whose run stopped last on the workspace's data, and whether an agent may still
+        settle its cases: a first use's or a trial's, only while its delegation stands."""
+        if (goal_id := self._stopped_run_goal()) is None:
+            return None
+        goal = self.store.head(goal_id)
+        if goal is None or goal.declaration.kind not in GOAL_DELEGATIONS:
+            return str(goal_id), True
+        return str(goal_id), "DATA_ISSUE_CONFIRM" in self.delegated_steps(goal)
 
     def _own_preparation_stopped(self, goal: Goal) -> bool:
         """Whether a preparation this first use admitted is stopped, its data decisions owed.

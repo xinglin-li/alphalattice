@@ -55,7 +55,7 @@ from alphalattice.investment.risk_research.experiments.window import REQUIRED_LO
 from alphalattice.investment.risk_research.surfaces.artifacts import RiskArtifactStore
 from alphalattice.investment.risk_research.surfaces.returns import causal_forecast_returns
 
-from ..research_authoring.risk_handoff import PROFILE
+from ..research_authoring.factor_inputs import PROFILE
 
 
 class DailyPortfolioSizing:

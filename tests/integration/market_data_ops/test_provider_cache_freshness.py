@@ -109,11 +109,9 @@ def test_a_daily_catchup_sees_a_dividend_restatement_behind_a_cached_chunk(
             )
             state = market.current_universe_maintenance_listings(runner.maintenance_id)[0]
             record_property("provider_failures", json.dumps(provider_failures))
-            assert (second.updated, second.failed, state.failure_code) == (
-                0,
-                1,
-                "data.full_history_audit_approval_required",
-            ), f"provider failures: {provider_failures}"
+            assert (second.updated, second.failed, state.failure_code) == (1, 0, None), (
+                f"provider failures: {provider_failures}"
+            )
             assert market.raw_bar_sessions("listing-aapl")[-1] == NEXT
             for method in ("daily", "hydration", "adjusted_close_history", "action_history"):
                 fields = {"symbols": ("AAPL",)} if method == "daily" else identity

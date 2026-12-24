@@ -116,6 +116,29 @@ SCENARIOS: dict[str, dict[str, Any]] = {
             "unsettled-in-the-session": [
                 {"kind": "unsettled", "symbol": "AAPL", "on": "2026-07-30", "phase": "in-session"}
             ],
+            "unsettled-on-a-half-day": [
+                {"kind": "unsettled", "symbol": "AAPL", "on": "2025-11-28", "phase": "in-session"}
+            ],
+            "unsettled-with-a-late-older-close": [
+                {"kind": "unsettled", "symbol": "AAPL", "on": "2026-07-30", "phase": "in-session"},
+                {
+                    "kind": "late-close",
+                    "symbol": "AAPL",
+                    "ex": "2026-07-28",
+                    "known": "2026-07-31",
+                    "scale": 0.001,
+                },
+            ],
+            "unsettled-on-its-own-ex-day": [
+                {"kind": "unsettled", "symbol": "AAPL", "on": "2026-07-30", "phase": "in-session"},
+                {
+                    "kind": "dividend",
+                    "symbol": "AAPL",
+                    "ex": "2026-07-29",
+                    "amount": 0.26,
+                    "known": "2026-07-30",
+                },
+            ],
             "unsettled-with-an-ex-day": [
                 {"kind": "unsettled", "symbol": "AAPL", "on": "2026-07-30", "phase": "in-session"},
                 {

@@ -8989,13 +8989,13 @@
     "name": "change",
     "kind": "object|null",
     "required": true,
-    "meaning": "The proposed membership or full-history change a person must approve; none for ordinary maintenance."
+    "meaning": "The proposed membership change a person must approve; none for ordinary maintenance."
    },
    {
     "name": "audit_labels",
     "kind": "array",
     "required": true,
-    "meaning": "The symbols of the listings a proposed change would audit in full history; empty without a change."
+    "meaning": "Empty: an update reads a listing's whole history itself and proposes no audit."
    },
    {
     "name": "next_requests",

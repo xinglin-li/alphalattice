@@ -766,7 +766,12 @@ class PortfolioOperationsPlans(_PortfolioOperationsCore):
             # Keep readable curation, but do not infer either kind of absence.
             awaiting["promotion"] = []
         first = self.goals.first_use()
+        data_run = self.goals.data_run()
         answer = pending_decisions(
+            data_run=data_run,
+            another_agents=data_run is not None
+            and caller != "HUMAN"
+            and self._data_decisions(caller) is None,
             first_use=None
             if first is None or not self.goals.first_use_delegation(first)["active"]
             else {

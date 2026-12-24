@@ -159,9 +159,8 @@ Each owner refuses every other caller, an Agent's included, unless the request r
 yes (`person_confirmation`, `PERSON_DECISIONS`) (LS1, OW12). The CLI marks each, so an agent asks
 the person in one line first; a test holds this set to the owners' refusals.
 
-Data change confirmation reads its plan kind: membership requires the person's approval,
-while an exactly scoped full-history audit also admits the installed agent. It is not
-unconditionally person-only (person-stops row 49).
+Data change confirmation reads its plan kind: a membership change requires the person's approval.
+A stored price is nobody's decision, so no update proposes one.
 """
 
 FIRST_USE_STEPS: Final[frozenset[str]] = frozenset(

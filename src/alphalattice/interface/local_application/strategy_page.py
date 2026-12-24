@@ -138,11 +138,15 @@ def _tags(one: Strategy, language: Language) -> list[str]:
 
 
 def _basis(one: Strategy, language: Language) -> list[str]:
-    """What the figures are of: the backtest's years, its costs, and the bias of its members."""
-    if not one.line:
+    """What the figures are of: the backtest, with its years where its line has them, its costs,
+    and the bias of its members."""
+    if all(value is None for value in one.figures.values()):
         return []
-    first, last = (one.line[at]["date"][:4] for at in (0, -1))
-    said = [_word("backtest", language, first=first, last=last), _word("costs", language)]
+    backtest = _word("backtest_undated", language)
+    if one.line:
+        first, last = (one.line[at]["date"][:4] for at in (0, -1))
+        backtest = _word("backtest", language, first=first, last=last)
+    said = [backtest, _word("costs", language)]
     return [*said, _word("survivorship", language)] if one.todays_members else said
 
 

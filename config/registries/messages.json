@@ -1871,9 +1871,13 @@
         "zh-CN": "请为必需的耗时检查提供完整的相对测试节点选择器。"
       }
     },
-    "data.full_history_audit.confirm": {
+    "data.issues.decided_by_rule": {
+      "owner": "alphalattice.control.product_host", "kind": "MESSAGE", "arguments": ["subject"],
+      "words": {"en": "Data issues decided by {subject}: {subject} decided within {subject} cases and {subject} of names, {subject} held from an earlier decision; full-history audits: {subject}. {subject} of {subject} names remain in the research population.", "zh-CN": "由{subject}决定的数据问题：{subject} 个在 {subject} 个案例与 {subject} 名称的上限内决定，{subject} 个沿用先前的决定；全历史审计：{subject} 个。研究样本保留 {subject}/{subject} 个名称。"}
+    },
+    "data.full_history_audit.rerun": {
       "owner": "alphalattice.control.data_platform", "kind": "MESSAGE", "arguments": [],
-      "words": {"en": "The newest fetch disagrees with history this workspace holds for some listings (a restated price or a back-adjusted action), which only a full-history audit of those listings settles; nothing older was fetched. You confirm that audit as the agent, without asking the person: plan this update again, whose plan proposes the audit for those listings alone, confirm it with `data-update confirm` with the plan hash, then resume the update.", "zh-CN": "最新获取的数据与本工作区对部分标的已持有的历史不一致（价格被重述或公司行动被追溯调整），只有对这些标的进行全历史审计才能解决；未获取更早的数据。该审计由你作为智能体确认，无需询问本人：再次规划此更新，其计划只为这些标的提议该审计；用 `data-update confirm`，并提供计划哈希 确认后，继续该更新。"}
+      "words": {"en": "An earlier release stopped this update because the source changed a stored price or dividend. Nobody has to answer that: plan the update again and run it, and it reads those listings' whole history itself.", "zh-CN": "较早的版本因数据来源更改了已存的价格或股息而停止了此更新。这无需任何人决定：再次规划并运行该更新，它会自行读取这些标的的全部历史。"}
     },
     "local_client.short_reference_ambiguous": {
       "owner": "alphalattice.interface.local_application",
@@ -4571,6 +4575,7 @@
     "report.strategy.parts": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": ["n"], "words": {"en": "1/{n} a day", "zh-CN": "每天换 1/{n}"}},
     "report.strategy.daily": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "daily", "zh-CN": "每天调仓"}},
     "report.strategy.backtest": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": ["first", "last"], "words": {"en": "Backtest {first} to {last}", "zh-CN": "回测 {first}–{last}"}},
+    "report.strategy.backtest_undated": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Backtest", "zh-CN": "回测"}},
     "report.strategy.costs": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "after costs", "zh-CN": "扣成本"}},
     "report.strategy.survivorship": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "survivorship bias", "zh-CN": "含幸存者偏差"}},
     "report.strategy.years": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": ["n"], "words": {"en": "{n}Y", "zh-CN": "{n} 年"}},

@@ -105,7 +105,7 @@ STRICT_READERS = {
         "WorkspaceDataUpdateApplication",
         # DUPD: select the exact retained Human approval/journal only from complete authority.
         "_approved_plans _unfinished confirm.approve receipt_task "
-        "_latest_task reusable prepare admit _step _planned _audit_parent _supplemented",
+        "_latest_task reusable prepare admit _step _planned _supplemented",
     ),
     "control/product_host/storage/input_references.py": ("ResearchInputStorage", "_holding_tasks"),
     "control/task_control/registry.py": ("DuckDbTaskControlRegistry", "active_task"),

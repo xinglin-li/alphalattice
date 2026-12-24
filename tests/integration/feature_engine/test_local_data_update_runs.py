@@ -1044,15 +1044,6 @@ def test_a_sessions_data_update_has_its_isolated_move_decided_by_the_rule_once(
                 assert not kept["effect"]["failure_reasons"] and "prior_decisions" not in kept
                 return
             status = _json(live, "/api/status?task_id=" + admitted["task_id"])
-            if at > NOW and payers > 1:
-                # Two audits of sixty names exceed the audits' 2%: the refusal is recorded, and
-                # the stop is the person's confirm.
-                assert status["latest_failure_code"] == "data.full_history_audit_approval_required"
-                refused = ruled_entries(live, "FULL_HISTORY_AUDIT")
-                assert [(e["status"], len(e["listing_ids"])) for e in refused] == [
-                    ("ESCALATED", 2)
-                ], refused
-                return
             assert status["lifecycle"] == "SUCCEEDED", status["latest_failure_code"]
             assert (
                 len(live.session.task_control_registry.tasks()) == (at.date() - NOW.date()).days + 1
@@ -1065,27 +1056,28 @@ def test_a_sessions_data_update_has_its_isolated_move_decided_by_the_rule_once(
             assert disclosed["rules"] == [
                 {"rule_hash": DataDecisionRule().rule_hash, "source": "SHIPPED_DEFAULT"}
             ], disclosed
-            # The move folds into one row, held on day 2; the approved audit is beside it.
+            # The move folds into one row, held on day 2; the day's audits are beside it.
             assert sorted(
                 (row["symbol"], row["option_id"], row.get("held", False))
                 for row in disclosed["decided"]
             ) == [
                 (QUARANTINE_SYMBOLS[0], "retain_isolated_raw_move_with_caveat", at > NOW),
-                *[(paying[0], "full_history_audit", False)] * (at > NOW),
+                *[(symbol, "full_history_audit", False) for symbol in paying if at > NOW],
             ], disclosed
-            assert disclosed["bounds"]["audits"]["count"] == (at > NOW), disclosed
+            audits = payers * (at > NOW)
+            assert disclosed["bounds"]["audits"] == {"count": audits}, disclosed
             assert disclosed["bounds"]["cases"]["held"] == (at > NOW), disclosed
             # A held case counts toward no bound: day 1's decision counts, day 2's re-raise holds.
             held, left = int(at > NOW), disclosed["effective_population"]
             names = f"{left} of {disclosed['source_population']}"
             en = (
                 "Data issues decided by the shipped default rule: 1 decided within 10 cases and 2% "
-                f"of names, {held} held from an earlier decision; full-history audits: {held} "
-                f"within 2% of names. {names} names remain in the research population."
+                f"of names, {held} held from an earlier decision; full-history audits: {audits}. "
+                f"{names} names remain in the research population."
             )
             zh = (
                 "由内置默认规则决定的数据问题：1 个在 10 个案例与 2% 名称的上限内决定，"  # noqa: RUF001
-                f"{held} 个沿用先前的决定；全历史审计：{held} 个，在 2% 名称的上限内。"  # noqa: RUF001
+                f"{held} 个沿用先前的决定；全历史审计：{audits} 个。"  # noqa: RUF001
                 f"研究样本保留 {left}/{disclosed['source_population']} 个名称。"
             )
             page = read_in_chinese([disclosed["words"]], missing="Node is required", required=True)
@@ -1099,7 +1091,7 @@ def test_a_sessions_data_update_has_its_isolated_move_decided_by_the_rule_once(
     # decision on its anomaly and counted toward no bound.
     assert [e["status"] for e in ruled_cases] == ["DECIDED_BY_RULE", "HELD_BY_RULE"], ruled_cases
     assert ruled_cases[1]["case_count"] == 0, ruled_cases
-    # The rule approved the payer's full-history audit in line: its whole history was fetched.
+    # The payer's whole history was read in line.
     payer_calls = [
         (a, b)
         for kind, symbol, a, b in boot.provider.calls

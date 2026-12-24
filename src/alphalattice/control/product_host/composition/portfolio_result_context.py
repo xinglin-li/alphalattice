@@ -30,9 +30,6 @@ from alphalattice.control.product_host.composition.research_workspace import (
     ResearchWorkspaceManifest,
     read_research_workspace_manifest,
 )
-from alphalattice.control.product_host.research_authoring.execution import (
-    _sector_by_listing_id,
-)
 from alphalattice.control.product_host.research_authoring.factor_inputs import (
     confined,
     factor_input_paths,
@@ -919,6 +916,8 @@ def book_sectors(workspace: Path, body: Mapping[str, Any]) -> dict[str, Any]:
         panel_manifest = resolver.load_feature_panel_manifest(
             resolver.feature_panel_manifest_uri(str(snapshot))
         )
+        from ..research_authoring.execution import _sector_by_listing_id  # lazy: execution
+
         labels, coverage_hash = _sector_by_listing_id(
             workspace=source_workspace,
             market_profile_id=manifest.profile.market_profile_id,

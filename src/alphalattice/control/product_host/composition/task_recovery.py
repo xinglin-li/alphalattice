@@ -1395,7 +1395,7 @@ def task_facts(registry: Any, task_id: UUID) -> tuple[Any, ...] | None:
         The facts a goal reads: the fourth the successor that succeeded (read as
         `task_attention` reads it) or none, the fifth the version Task Control advances with
         each write of the Task's record, the sixth its input's hash, the work it was admitted
-        to do; nothing when the Task is absent.
+        to do, the seventh what stopped it; nothing when the Task is absent.
     """
     try:
         task = registry.task(task_id)
@@ -1403,7 +1403,7 @@ def task_facts(registry: Any, task_id: UUID) -> tuple[Any, ...] | None:
         return None
     facts = task.task_kind, task.lifecycle.value, task.updated_at
     if task.lifecycle is not TaskLifecycle.BLOCKED:
-        return (*facts, None, task.version, task.input.input_hash)
+        return (*facts, None, task.version, task.input.input_hash, task.failure_code)
     links = registry.recovery_links(task.task_id)
     successors = {}
     for link in links:
@@ -1416,4 +1416,5 @@ def task_facts(registry: Any, task_id: UUID) -> tuple[Any, ...] | None:
         UUID(fact.successor_task_id) if ended else None,
         task.version,
         task.input.input_hash,
+        task.failure_code,
     )

@@ -298,6 +298,12 @@ REGISTER: dict[tuple[str, str, str], str] = {
         "BLOCKED,CANCELLED,SUCCEEDED",
     ): ENDED,
     (
+        "control/product_host/composition/goals.py",
+        "GoalApplication._stopped_run_goal",
+        "BLOCKED,DEFERRED,REVIEW_PENDING",
+    ): "a goal's run stopped on the workspace's data, whose cases that goal's own session "
+    "decides; one that needs recovery owes no data decision",
+    (
         "control/product_host/data_preparation/remediation.py",
         "stopped_days",
         "BLOCKED,DEFERRED",

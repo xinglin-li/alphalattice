@@ -2349,6 +2349,22 @@
         "decided": "2026-12-18: registered large and nightly_only with its two siblings, which restore the same seed."
       }
     },
+    "data_platform.a_research_update_audits_a_restated_price_itself": {
+      "description": "If a research update stopped when a stored price was restated, a person's Daily would ask about data that is the platform's own work.",
+      "lower_layer": "It crosses the research update, its data stage and the maintenance runner on real stores; the runner's own reading is proved below it.",
+      "owner": "alphalattice.control.data_platform",
+      "layer": "integration",
+      "seconds": 900,
+      "exception": {
+        "kinds": [
+          "growth",
+          "large",
+          "over_budget"
+        ],
+        "why": "The stop showed only on a research update whose own data stage bound its universe, on the installed book's road, as its own-move siblings do.",
+        "decided": "2026-12-24: it replaces the journey through the audit's stop, confirm and resume, which an update no longer makes, on the same road and nightly-only."
+      }
+    },
     "data_platform.a_research_updates_audit_stop_resumes_by_its_own_run": {
       "description": "If a research update stopped for a full-history audit after binding its own universe were not found, confirmed and resumed as the same Task, its Daily would never complete.",
       "lower_layer": "It crosses three owners on real stores: the data update's plan and confirm, the Host's operations dispatch, and the research update's resume on its own move.",
@@ -2363,7 +2379,8 @@
         ],
         "why": "The fault showed only at the run boundary, on a research update whose own data stage bound its universe before stopping for its audit; a unit holder of the offer stayed green while the offered run refused. That needs the installed book's road, as its own-move siblings do.",
         "decided": "2026-12-03: one journey on the real road, nightly-only beside its siblings, at 900 s; the offer-only unit holder it replaces is removed."
-      }
+      },
+      "retired": "2026-12-24: no update stops for a price audit; data_platform.a_research_update_audits_a_restated_price_itself proves that it reads the history itself"
     },
     "data_platform.a_second_plan_is_the_days_own_but_for_its_rules_stock": {
       "description": "A stopped day's new plan is its own again only where it names the same day, book and policies and its members lack exactly the listings the rule set aside.",
@@ -4712,7 +4729,7 @@
       }
     },
     "market_data_ops.a_late_split_through_the_wire_refuses_the_continuation": {
-      "description": "A split the provider reports late, stored through the real HTTP client after approval, leaves the issued observations unable to continue: the continuation refuses it.",
+      "description": "A split the provider reports late, stored through the real HTTP client, leaves the issued observations unable to continue: the continuation refuses it.",
       "owner": "alphalattice.foundation.market_data_ops",
       "layer": "integration",
       "seconds": 20,
@@ -4738,7 +4755,7 @@
       "seconds": 1
     },
     "market_data_ops.a_newest_row_settles_as_an_ordinary_revision": {
-      "description": "A newest row read before its source settled it is replaced by the next update with no approval, and says why.",
+      "description": "A newest row read before its source settled it is replaced by the next update with no question, however late it was read, and says why.",
       "owner": "alphalattice.foundation.market_data_ops",
       "layer": "integration",
       "lower_layer": "The replacement is decided across the provider's answers, the stored read time and the audit's own transaction.",
@@ -4948,7 +4965,7 @@
       "seconds": 1
     },
     "market_data_ops.only_a_restatement_waits_for_its_full_audit": {
-      "description": "A rolling daily stores a late volume print and a new dividend at its implied factor without a fetch or approval, while a mismatched rescale still waits for its audit.",
+      "description": "A rolling daily stores a late volume print and a new dividend at its implied factor without a further fetch, and reads the source again itself for a mismatched rescale or a dividend a library's repair changed.",
       "owner": "alphalattice.foundation.market_data_ops",
       "layer": "integration",
       "seconds": 10,
@@ -6033,6 +6050,13 @@
       "layer": "integration",
       "seconds": 4
     },
+    "product_host.a_data_case_is_its_runs_own_goals_to_settle": {
+      "description": "If any open goal could settle a data case, a session outside the goal whose run stopped on it would decide that goal's data, since the Host opens a goal for a session's first request.",
+      "owner": "alphalattice.control.product_host",
+      "layer": "integration",
+      "seconds": 10,
+      "lower_layer": "The refusal is the Host's admission of a real request from a second session, with its own opened goal, over a stored case."
+    },
     "product_host.a_data_fault_is_said_only_where_it_changed_the_result": {
       "description": "A person hears of a data fault only when a company was sold, kept without a new judgement or left out of the choice because of it, in one sentence with its name and no code.",
       "owner": "alphalattice.control.product_host",
@@ -6915,6 +6939,13 @@
       "layer": "integration",
       "lower_layer": "The day is chosen by the Host's own operations, and the unit layer may not import product_host.composition.",
       "seconds": 1
+    },
+    "product_host.todays_first_read_loads_only_what_it_shows": {
+      "description": "The first read of Today after a start takes the index's own prices and loads neither the feature catalogue nor the study runner.",
+      "owner": "alphalattice.control.product_host",
+      "layer": "integration",
+      "seconds": 10,
+      "lower_layer": "What a read loads and hashes shows only over a workspace's real price store and in an interpreter of its own."
     },
     "product_host.tryout_reviews_one_unit_and_one_floor_pass": {
       "description": "The Host carries a trial's sealed ranking through one recorded Evidence unit and one Analyst bundle to the committee's single pass.",

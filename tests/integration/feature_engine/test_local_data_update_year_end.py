@@ -3,7 +3,6 @@ across the year boundary, offline."""
 
 from __future__ import annotations
 
-import json
 from datetime import UTC, date, datetime
 from pathlib import Path
 
@@ -23,14 +22,10 @@ from alphalattice.foundation.data_layer.panel_storage import (
     open_panel_manifest_part,
 )
 from alphalattice.foundation.market_data_ops.storage.duckdb import MarketDataRepository
-from alphalattice.interface.local_application.portfolio_research import (
-    PortfolioResearchRequestDocument as PortfolioResearchAgentRequest,
-)
 from tests._support import development_universe
 from tests.feature_engine.panel_workspace import capture_panel_closure, clipping_evidence
 from tests.portfolio_strategy_lab.host_requests import _json
 from tests.portfolio_strategy_lab.local_web_support import (
-    InstalledAgent,
     _manifest,
     _resolved,
     _Resolver,
@@ -273,7 +268,7 @@ def test_three_day_journey_reuses_partitions_and_corrects_across_the_year_bounda
 
     # Day two: the Provider restates one close in the previous year, inside
     # the refresh overlap, for one listing. Small enough to be no raw-move
-    # case: what it triggers is the full-history audit approval.
+    # case: the update reads that listing's whole history and asks nobody.
     provider_two = _year_end_provider(DAY_TWO)
     bars = provider_two.bars_for
     original_close = next(bar.close for bar in bars(SYMBOLS[0]) if bar.session == CORRECTED_SESSION)
@@ -297,45 +292,6 @@ def test_three_day_journey_reuses_partitions_and_corrects_across_the_year_bounda
         assert plan_two["status"] == "PLANNED", plan_two
         _, status = run_update_to_status(
             live, {"update_plan_hash": plan_two["plan_hash"]}, timeout=600
-        )
-        assert status["lifecycle"] == "BLOCKED", status
-        assert status["latest_failure_code"] == "data.full_history_audit_approval_required", status
-        # Refused whole: the restated row is not applied, nothing is published.
-        held = {
-            row["session_date"]: row["close"]
-            for row in market.raw_bar_tables({corrected_listing: None})[corrected_listing]
-            .select(["session_date", "close"])
-            .to_pylist()
-        }
-        assert held[CORRECTED_SESSION] == original_close
-        assert market.revision_count(corrected_listing) == revisions_before
-        assert _json(live, "/api/data-update")["inputs"]["panel_through"] == (
-            DAY_ONE.date().isoformat()
-        )
-        assert snapshot_count() == snapshots_after_day_one
-        # The approval is a plan naming the audit. The audit is a default the agent
-        # takes and discloses (person-stops row 49), so its confirmation admits the Task.
-        proposal = _json(live, "/api/data-update/plan", method="POST", payload={})
-        assert proposal["status"] == "CONFIRMATION_REQUIRED", proposal
-        assert proposal["change"]["action"] == "FULL_HISTORY_AUDIT"
-        assert proposal["change"]["full_history_listing_ids"] == [corrected_listing]
-        assert proposal["audit_labels"] == [SYMBOLS[0]]
-        agent = InstalledAgent(live.operations)
-        approved = json.loads(
-            agent.invoke(
-                PortfolioResearchAgentRequest(
-                    operation="DATA_CHANGE_CONFIRM", update_plan_hash=proposal["plan_hash"]
-                )
-            )
-        )
-        assert (approved["status"], approved["lifecycle"]) == ("APPROVED", "QUEUED"), approved
-        # The confirmation admits the Task; the page's run dispatches that
-        # same Task, never a second one.
-        _, status = run_update_to_status(
-            live,
-            {"update_plan_hash": proposal["plan_hash"]},
-            timeout=900,
-            task_id=approved["task_id"],
         )
         assert status["lifecycle"] == "SUCCEEDED", status
         published = _json(live, "/api/data-update")

@@ -315,8 +315,12 @@ class WireReplay:
             for name, values in quote.items():
                 values.append(10 if name == "volume" else bars[self.today][name] * 0.99)
             adjusted.append(bars[self.today]["adjclose"] * 0.99)
+        unsettled = self._unsettled(symbol)
+        if len(sessions) < 2 or sessions[-1] == self.today:
+            unsettled = None
         events: dict[str, dict[str, Any]] = {}
-        for event, served in self._served_actions(history_symbol, self.today):
+        shown = self.today if unsettled is None else sessions[-1]
+        for event, served in self._served_actions(history_symbol, shown):
             if event.ex not in sessions:
                 continue
             stamp = _open_stamp(event.ex)
@@ -332,8 +336,7 @@ class WireReplay:
                 }
         last = stamps[-1] if stamps else _open_stamp(self.today)
         price = quote["close"][-1] if sessions else None
-        unsettled = self._unsettled(symbol)
-        if unsettled is not None and len(sessions) > 1 and sessions[-1] < self.today:
+        if unsettled is not None:
             # The finished session's row before the source settles it: no close, and once the
             # next session trades, that session's live values under its date.
             earlier = self.history(history_symbol, sessions[-1])
@@ -781,13 +784,12 @@ class ReplayedWorkspace:
         return cls(replay, market, manifest, provider)
 
     def daily(
-        self, day: date, *, approved: bool = False, observed_at: datetime | None = None
+        self, day: date, *, observed_at: datetime | None = None
     ) -> CurrentUniverseMaintenanceListing:
         """The day's maintenance with the provider as it stands on `day`, and the listing's state
-        after it; `approved`: the person approved the listing's full-history audit."""
+        after it."""
         observed_at = observed_at or evening(day)
         self.replay.today = observed_at.date()
-        approval = frozenset({LISTING} if approved else ())
         runner = CurrentUniverseMaintenance(
             store=self.market,
             manifest=self.manifest,
@@ -797,9 +799,6 @@ class ReplayedWorkspace:
                 start=self.replay.start, end=day, as_of_timestamp=observed_at
             ),
             max_workers=1,
-            full_audit_listing_ids=approval,
-            full_history_escalation_listing_ids=approval,
-            authorization_identity_listing_ids=approval,
             adjusted_tolerance=SHIPPED_PRECISION,
             rebase_agreement=(SHIPPED_REBASE_PRECISION, SHIPPED_REBASE_FLOOR),
         )

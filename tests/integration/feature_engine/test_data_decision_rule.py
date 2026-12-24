@@ -20,8 +20,7 @@ from alphalattice.foundation.market_data_ops.runtime.remediation import canonica
 
 def test_a_rule_declared_before_the_precision_keeps_its_identity_decisions_and_stops() -> None:
     """requirement: upgrading keeps a rule's identity, so its manifest loads, its held
-    decisions stay held and an escalated audit stop still stands; only a precision other than
-    the shipped one is a new rule."""
+    decisions stay held; only a precision other than the shipped one is a new rule."""
     # The rule as the release before the precision recorded it: its fields, hashed.
     declared = {"max_cases": 3, "max_population_share": 0.02, "version": "data-decision-rule/1"}
     rule = DataDecisionRule(max_cases=3)
@@ -41,7 +40,7 @@ def test_a_rule_declared_before_the_precision_keeps_its_identity_decisions_and_s
     stored = manifest.model_dump(mode="json")
     assert stored["data_decision_rule"] == declared
     assert ResearchWorkspaceManifest.model_validate(stored) == manifest
-    # Its escalated audit stop, recorded under that hash, still stands: nothing is approved.
+    # An audit an earlier release left past its bound is recorded once the update has run it.
     stop = {
         "task_id": "t",
         "operation": FULL_HISTORY,
@@ -50,21 +49,14 @@ def test_a_rule_declared_before_the_precision_keeps_its_identity_decisions_and_s
         "rule_hash": canonical_hash(declared),
         "listing_ids": ["A1", "A2", "A3"],
     }
-    written: list[dict] = []
-    assert (
-        audit(
-            rule,
-            lambda: nullcontext(object()),
-            lambda: [stop],
-            written.append,
-            "t",
-            {"A4": "D"},
-            100,
-            str,
-        )
-        is None
-    )
-    assert written == []
+    written: list[dict] = [stop]
+    ran = {"A1": "A", "A2": "B", "A3": "C"}
+    for _again in range(2):
+        audit(rule, lambda: nullcontext({}), lambda: written, written.append, "t", ran)
+        assert [(e["status"], e["listing_ids"]) for e in written[1:]] == [
+            ("DECIDED_BY_RULE", ["A1", "A2", "A3"])
+        ]
+        written[-1]["task_id"] = "t"  # as its ledger writes it
 
 
 def test_the_rule_keeps_stored_closes_only_while_its_goal_holds_and_records_each_keep() -> None:

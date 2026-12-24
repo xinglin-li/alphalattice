@@ -533,9 +533,9 @@
   "next_action": "READ_WORKSPACE_SHOW_OR_RESTORE_A_BACKUP"
  },
  "data.full_history_audit_approval_required": {
-  "message_id": "data.full_history_audit.confirm",
-  "detail": "data.full_history_audit.confirm",
-  "next_action": "PLAN_AGAIN_THEN_CONFIRM_THE_AUDIT",
+  "message_id": "data.full_history_audit.rerun",
+  "detail": "data.full_history_audit.rerun",
+  "next_action": "PLAN_THE_UPDATE_AGAIN",
   "next_requests": {"plan": {"operation": "DATA_UPDATE_PLAN"}}
  },
  "data.truth_review_required": {

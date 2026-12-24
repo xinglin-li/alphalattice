@@ -2015,7 +2015,6 @@ window.ALPHA_ZH = {
   "Open update scene": "打开更新场景",
   "The data owner needs a decision: the agent uses its grant, or asks you. The last decision resumes this Task.": "数据所有者需要一个决定：智能体按其授权行事，或询问你。最后一个决定让此任务继续。",
   "Source access is not admitted in this service: the configured provider cannot be reached from here. Nothing was fetched.": "本服务未准许来源访问：无法从这里连接已配置的数据提供方。没有抓取任何内容。",
-  "A full-history audit of some listings needs explicit approval: preview the update again; the owner names the listings and asks for confirmation.": "部分标的的全历史审计需要显式批准：再次预览更新；所有者会列出标的并请求确认。",
   "The owner's retry time has not come yet; continuing is refused until it is due.": "所有者的重试时间尚未到；到期前拒绝继续。",
   "The workspace moved beneath this plan; preview the update again.": "工作区在此计划之下已变动；请再次预览更新。",
   "The membership the Panel admits changed during this update: plan again against the new membership.": "面板接纳的成员在此更新期间发生变化：请针对新成员重新计划。",
@@ -5806,7 +5805,6 @@ window.ALPHA_ZH = {
   "Open Alpha study": "打开 Alpha 研究",
   // U97: Task Control's rebuilt ledger and the whole stop-reason class
   "{n} Tasks: {reason}": "{n} 个任务：{reason}",
-  "The newest fetch disagrees with history this workspace holds for some listings (a restated price or a back-adjusted action), which only a full-history audit of those listings settles; nothing older was fetched. The data update's plan now proposes that audit for them alone: confirm it, then resume this update.": "最新获取的数据与本工作区为部分标的保存的历史不一致（价格被重述或按公司行为回溯调整），只有对这些标的做全历史审计才能解决；更早的数据没有被获取。数据更新的计划现在只为这些标的提出该审计：请确认它，然后恢复本次更新。",
   "One or more listing refresh units exhausted their bounded attempts.": "一个或多个证券刷新单元已用完允许的有限次尝试。",
   "Sector evidence for the current membership is missing, so an exclusion cannot be projected. The next Feature build establishes it.": "当前成员范围缺少行业证据，因此无法生成排除投影。下一次特征构建会建立这份证据。",
   "The bounded retry of failed candidates did not complete. Run the update again to continue it.": "失败候选的有限次重试尚未完成。请再次运行更新以继续。",
@@ -6729,7 +6727,6 @@ window.ALPHA_ZH = {
   "Preparing features": "正在准备特征",
   "No work needed": "无须执行工作",
   "Decided by rule": "按规则决定",
-  "Data issues decided by {subject}: {subject} decided within {subject} cases and {subject} of names, {subject} held from an earlier decision; full-history audits: {subject} within {subject} of names. {subject} of {subject} names remain in the research population.": "由{subject}决定的数据问题：{subject} 个在 {subject} 个案例与 {subject} 名称的上限内决定，{subject} 个沿用先前的决定；全历史审计：{subject} 个，在 {subject} 名称的上限内。研究样本保留 {subject}/{subject} 个名称。",
   "the shipped default rule": "内置默认规则",
   "A source change since the published Panel does not reconcile with the Feature rows already built from it, so the update stopped before using it. Its cause names the listing; run the update again once that listing's source is settled.": "自已发布面板以来的一项数据源变更，与据其构建的特征行无法对齐，因此更新在使用它之前停止。停止原因会注明该证券；待其数据源稳定后再次运行更新。",
   "The PM's key and route belong to the session that opened this floor; its wait goes on there. Read the floor here, or continue in that session.": "PM 的密钥和流程属于开启本次会议的会话，其等待在那里继续。请在此读取会议记录，或回到那个会话继续。",

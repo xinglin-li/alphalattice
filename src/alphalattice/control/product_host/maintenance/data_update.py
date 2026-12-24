@@ -26,7 +26,6 @@ from alphalattice.control.data_platform.maintenance.contracts import (
     WorkspaceDataUpdateReceipt,
     WorkspaceInputStatus,
     WorkspaceMaintenanceRequest,
-    full_history_audit_requirement,
     workspace_maintenance_data_policy_hash,
 )
 from alphalattice.control.data_platform.maintenance.data_changes import (
@@ -871,9 +870,6 @@ class WorkspaceDataUpdateApplication:
     recorded_data_confirmation: Callable[[DataRemediationExecutionReceipt], bool] | None = None
     data_rule: Callable[[UUID], Any] | None = None
     cycle_owner: Callable[[str], str | None] | None = None
-    stage_plan: Callable[[TaskRecord], WorkspaceDataUpdatePlan | None] | None = None
-    """A research update's sealed data plan once its data stage stopped for a full-history audit,
-    read by its own owner (the Host's operations wire it), else None."""
 
     @property
     def manifest(self) -> ResearchWorkspaceManifest:
@@ -1123,16 +1119,11 @@ class WorkspaceDataUpdateApplication:
             if fresh
             else reversed(self.session.task_control_registry.tasks())
         )
-        audit_parent = None
-        for task, planned in self._stopped_changes(state, stopped):
-            if task.failure_code == "data.full_history_audit_approval_required":
-                # The audit it owes is planned and admitted onto its own cycle.
-                audit_parent = planned
-                break
+        for _task, planned in self._stopped_changes(state, stopped):
             self._require_plan(planned)
             self.last_plan = planned
             return self._plan_answer(planned, now, admitted=True)
-        if state.panel_manifest_revision is not None and audit_parent is None:
+        if state.panel_manifest_revision is not None:
             from ...data_platform.maintenance.orphaned_bind import (  # lazy: not at start
                 stopped_holder,
             )
@@ -1141,11 +1132,7 @@ class WorkspaceDataUpdateApplication:
             if holder is None:
                 raise ValueError("workspace_data_update.transition_not_verified")
             return self._owner_action(state, holder)
-        target = (
-            latest_settled_us_session(now)
-            if audit_parent is None
-            else audit_parent.request.target_market_session
-        )
+        target = latest_settled_us_session(now)
         if state.readiness_status == "ONBOARDING_IN_PROGRESS":
             return self._owner_action(state, self.transition_owner())
         obligations = self._obligations()
@@ -1155,11 +1142,7 @@ class WorkspaceDataUpdateApplication:
             readiness=self._readiness(MarketDataRepository(self.session.workspace)),
             observed_at=now,
             obligations=obligations,
-            valuation_grants=grants,
-            target_session=target,
         )
-        if audit_parent is not None and (change is None or change.action != "FULL_HISTORY_AUDIT"):
-            raise ValueError("workspace_data_update.audit_requirement_unverified")
         if state.readiness_status == "MANIFEST_UPDATE_PENDING" and change is None:
             return self._owner_action(state, None)
         readiness = self._readiness(MarketDataRepository(self.session.workspace))
@@ -1403,8 +1386,7 @@ class WorkspaceDataUpdateApplication:
     def confirm(self, plan_hash: str, *, caller: str) -> CommandAdmission:
         """Revalidate the exact change under the mutation gate and refuse invalid scope or caller.
 
-        Membership changes need human consent; the agent's declared full-history audit default
-        may confirm and resume a stopped change (person-stops row 49).
+        Membership changes need human consent; an audit an earlier release planned is stale.
         """
 
         plan = self.changes.load_plan(plan_hash)
@@ -1438,39 +1420,13 @@ class WorkspaceDataUpdateApplication:
                 readiness=self._readiness(MarketDataRepository(self.session.workspace)),
                 observed_at=now,
                 obligations=self._obligations(),
-                valuation_grants=self.changes.active_grants(
-                    self._approved_plans(), self._obligations()
-                ),
-                target_session=plan.request.target_market_session,
             )
-            parent = self._audit_parent(state) if change.action == "FULL_HISTORY_AUDIT" else None
             if (
                 state != plan.before
                 or current != plan.change
-                or (
-                    parent is None
-                    and plan.request.target_market_session != latest_settled_us_session(now)
-                )
+                or plan.request.target_market_session != latest_settled_us_session(now)
             ):
                 raise ValueError("workspace_data_update.proposal_stale")
-            if parent is not None:
-                # The stopped change keeps its approval, Task and sealed request; its cycle
-                # reads this supplement beside the request's audits when it runs again.
-                parent_task, parent_plan = parent
-                cycle_id = self._cycle_id(parent_plan)
-                ids = change.full_history_listing_ids
-                self._registry().record_audit_supplement(
-                    cycle_id,
-                    listing_ids=ids,
-                    requirement_receipt=full_history_audit_requirement(
-                        self._registry().cycle(cycle_id).request, ids
-                    ),
-                    audit_plan_hash=plan.content_hash,
-                    observed_at=now,
-                )
-                return CommandAdmission(
-                    task_id=parent_task.task_id, lifecycle=parent_task.lifecycle.value
-                )
             task = registry.admit(
                 input_envelope=envelope, goal=goal, plan=workflow, observed_at=now
             ).record
@@ -2350,37 +2306,17 @@ class WorkspaceDataUpdateApplication:
             self._registry().cancel(cycle.cycle_id, observed_at=self.clock())
         return StageExecutionResult(StageDisposition.CANCELLED)
 
-    def _audit_parent(
-        self, state: WorkspaceInputStatus
-    ) -> tuple[TaskRecord, WorkspaceDataUpdatePlan] | None:
-        """The stopped membership change whose cycle stopped for an audit it may not run."""
-        tasks = reversed(self.session.task_control_registry.tasks())
-        return next(
-            (
-                (task, plan)
-                for task, plan in self._stopped_changes(state, tasks)
-                if task.failure_code == "data.full_history_audit_approval_required"
-            ),
-            None,
-        )
-
     def _stopped_changes(
         self, state: WorkspaceInputStatus, tasks: Iterable[TaskRecord]
     ) -> Iterator[tuple[TaskRecord, WorkspaceDataUpdatePlan]]:
         """Each stopped membership change among these Tasks that still owes its Panel."""
         for task in tasks:
             if task.lifecycle is TaskLifecycle.BLOCKED:
-                plan = self._stage_plan(task)
-                if plan is not None and self._partial_transition(task, plan, state):
+                if task.task_kind != self.task_kind:
+                    continue  # a research update resumes by its own run
+                plan = self._plan_of(task, require_current=False)
+                if self._partial_transition(task, plan, state):
                     yield task, plan
-
-    def _stage_plan(self, task: TaskRecord) -> WorkspaceDataUpdatePlan | None:
-        """The data plan a Task ran: this update's own, or the one a research update sealed for
-        its data stage once that stage stopped for a full-history audit, so the audit confirmed
-        here is recorded onto that stage's cycle and the stopped research update resumes."""
-        if task.task_kind == self.task_kind:
-            return self._plan_of(task, require_current=False)
-        return None if self.stage_plan is None else self.stage_plan(task)
 
     def _supplemented(
         self, audit: WorkspaceDataUpdatePlan

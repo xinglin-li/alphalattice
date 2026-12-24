@@ -1,11 +1,16 @@
 """The result since the first day held, ours against the S&P 500's over the same days."""
 
+import os
+import sys
 from datetime import date, timedelta
+from pathlib import Path
 from types import SimpleNamespace
 from uuid import UUID
 
 import pytest
 
+from alphalattice.capabilities.domain_contracts import spawn
+from alphalattice.capabilities.portfolio_inputs.benchmark import build_portfolio_benchmark_surface
 from alphalattice.control.product_host.composition import day_facts
 from alphalattice.control.product_host.composition.day_facts import (
     index_returns,
@@ -13,6 +18,7 @@ from alphalattice.control.product_host.composition.day_facts import (
     result_beside_index,
 )
 from alphalattice.foundation.feature_engine.storage.repositories import FeatureStateRepository
+from alphalattice.foundation.market_data_ops.storage import duckdb as market_store
 from alphalattice.foundation.market_data_ops.storage.duckdb import MarketDataRepository
 
 TEST_SOURCE = "src/alphalattice/control/product_host/composition/day_facts.py"
@@ -57,6 +63,51 @@ def test_our_result_stands_against_the_index_over_the_same_settled_days(qualifie
     assert [point["date"] for point in said["line"]] == [day.isoformat() for day in days[:-1]]
     assert [point["index"] for point in said["line"]] == pytest.approx(index, abs=1e-6)
     assert [point["ours"] for point in said["line"]] == pytest.approx(ours, abs=1e-6)
+
+
+@pytest.mark.proves("product_host.todays_first_read_loads_only_what_it_shows")
+def test_the_index_is_read_from_its_own_prices_alone(qualified, monkeypatch):
+    """A page asks one fund's prices and no more: no feature input, whose read loads the
+    catalogue, no manifest of every company, and no evidence hashed. Its figures are the sealed
+    benchmark's own, to the bit."""
+    sessions = day_facts.index_sessions(qualified)[-12:]
+    settled = _settled(sessions, [0.0] * 10)
+    sealed = build_portfolio_benchmark_surface(
+        workspace=qualified, formation_sessions=sessions[:10]
+    )
+    asked = []
+    for owner, name in (
+        (FeatureStateRepository, "feature_source_inputs"),
+        (MarketDataRepository, "current_quality_filtered_research_manifest"),
+        (market_store, "identity_blake3"),
+    ):
+        real = getattr(owner, name)
+        monkeypatch.setattr(
+            owner, name, lambda *a, _r=real, _n=name, **k: asked.append(_n) or _r(*a, **k)
+        )
+    index = index_returns(qualified, settled)
+    assert list(index.values()) == list(sealed.simple_returns)
+    assert list(index) == [day.isoformat() for day in sessions[:10]]
+    assert asked == []
+
+
+@pytest.mark.proves("product_host.todays_first_read_loads_only_what_it_shows")
+def test_a_days_rows_load_no_study_runner():
+    """The rows of a day come from a module that saved books share; the runner of new studies,
+    half a second of imports, loads with the one read that asks it."""
+    owner = "alphalattice.control.product_host"
+    probe = (
+        f"import sys, {owner}.composition.portfolio_result_context, {owner}.composition.day_facts; "
+        f"print('{owner}.research_authoring.execution' in sys.modules)"
+    )
+    said = spawn.run(
+        [sys.executable, "-c", probe],
+        capture_output=True,
+        text=True,
+        env={**os.environ, "PYTHONPATH": str(Path(__file__).resolve().parents[4] / "src")},
+        check=True,
+    )
+    assert said.stdout.strip() == "False"
 
 
 @pytest.mark.proves("product_host.a_day_says_its_result_against_the_index")

@@ -49,13 +49,19 @@ WAITS_ON: Final[dict[str, str]] = {
     "CRO_RECOMMENDATION": AGENT,
 }
 """Whom each kind waits on. A workspace's preparation waits on the agent while a first-use goal
-delegates it, else on the person. A data issue the rule left waits on the agent, and on the person
-once its choice changes what they hold (`_data_issues`)."""
+delegates it, else on the person. A data issue the rule left waits on the agent of the goal whose
+run it stopped, and on the person once its choice changes what they hold or that goal's delegation
+has ended (`_data_issues`)."""
 _HOLDING_FAULT: Final = (
     "The recorded prices of a company you hold could not be confirmed: {subject}. Choose what to "
     "do; previewing an option shows what it changes."
 )
 """What a person is asked about a data issue, its company named."""
+_ANOTHER_AGENTS: Final = (
+    "The agent of goal {goal}, whose run stopped on this data issue, settles it. This session may "
+    "not: leave it to that agent, or ask the person for their choice."
+)
+"""What an agent reads of a data issue that is another goal's to settle."""
 
 
 def _tasks(
@@ -94,8 +100,18 @@ def _held_days(held: Mapping[str, Mapping[str, Any]]) -> list[dict[str, Any]]:
     ]
 
 
-def _data_issues(readback: Mapping[str, Any], *, delegated: bool) -> list[dict[str, Any]]:
+def _data_issues(
+    readback: Mapping[str, Any],
+    *,
+    delegated: bool,
+    data_run: tuple[str, bool] | None,
+    another_agents: bool,
+) -> list[dict[str, Any]]:
     offered = readback.get("next_requests") or {}
+    goal, agent_settles = data_run or (None, True)
+    said = "A data issue offers options; preview one to see its consequences first."
+    if another_agents and agent_settles:
+        said = _ANOTHER_AGENTS.replace("{goal}", str(goal))
     held = {} if delegated else readback.get("on_holdings") or {}
     cases: dict[str, dict[str, Any]] = {}
     for name, request in offered.items():
@@ -105,10 +121,9 @@ def _data_issues(readback: Mapping[str, Any], *, delegated: bool) -> list[dict[s
         {
             "kind": "DATA_ISSUE",
             "case_token": case,
-            "waits_on": PERSON if case in held else AGENT,
-            "detail": _HOLDING_FAULT.replace("{subject}", held[case])
-            if case in held
-            else "A data issue offers options; preview one to see its consequences first.",
+            "waits_on": PERSON if case in held or not agent_settles else AGENT,
+            "detail": _HOLDING_FAULT.replace("{subject}", held[case]) if case in held else said,
+            "asked_for": [goal] if goal else [],
             "next_requests": requests,
         }
         for case, requests in sorted(cases.items())
@@ -331,6 +346,8 @@ def pending_decisions(
     plugin_activations: Iterable[Decision] = (),
     asked: Iterable[Mapping[str, Any]] = (),
     held_days: Mapping[str, Mapping[str, Any]] | None = None,
+    data_run: tuple[str, bool] | None = None,
+    another_agents: bool = False,
 ) -> dict[str, object]:
     """Compose owner-supplied workspace/task/data/review decisions into one bounded read view.
 
@@ -349,6 +366,9 @@ def pending_decisions(
         plugin_activations: The decision store's pending activation questions.
         asked: The registered questions agents asked that still wait for the person.
         held_days: The daily schedule's refused attempts that wait for an earlier open day.
+        data_run: The goal whose run stopped last on the workspace's data, and whether an agent may
+            still settle its cases (`GoalApplication.data_run`).
+        another_agents: Whether the reader is an agent whose goal is not that one.
 
     Returns:
         Ordered pending decisions, counts by kind and a plain summary, with what stands apart;
@@ -361,7 +381,9 @@ def pending_decisions(
         *_workspace(preparation or {}, inputs or {}),
         *_tasks(tasks, attention or {}),
         *_held_days(held_days or {}),
-        *_data_issues(data_issues, delegated=delegated),
+        *_data_issues(
+            data_issues, delegated=delegated, data_run=data_run, another_agents=another_agents
+        ),
         *(plugin_activation_question(decision) for decision in plugin_activations),
         *_upgrade(overview),
         *_previews(previews),

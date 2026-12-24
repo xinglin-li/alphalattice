@@ -5674,9 +5674,15 @@ class MarketDataRepository(WorkspaceRepository):
                 ],
             )
 
-    def provisional_bars(self, listing_ids: Sequence[str]) -> dict[str, date]:
+    def provisional_bars(
+        self,
+        listing_ids: Sequence[str],
+        *,
+        _connection: duckdb.DuckDBPyConnection | None = None,
+    ) -> dict[str, date]:
         """The listings whose stored bar of a session is still the provisional one, by session."""
-        with self._connect(read_only=True) as connection:
+        opened = nullcontext(_connection) if _connection else self._connect(read_only=True)
+        with opened as connection:
             rows = connection.execute(
                 "SELECT p.listing_id, p.range_start FROM provider_attempt AS p"
                 " JOIN raw_daily_bar_current AS b ON b.listing_id = p.listing_id"
@@ -6566,13 +6572,12 @@ class MarketDataRepository(WorkspaceRepository):
                 raise ValueError("full provider adjusted series changed its historical session set")
             # A row its source settled since is no evidence of the series' scale: the rest is
             # compared, and the settled close is written as a new session's.
-            held_closes, implied = prior, refresh.implied
+            held_closes = prior
             if refresh.settled is not None:
                 held_closes = prior.take(prior.sessions != np.datetime64(refresh.settled, "D"))
-                implied = {day: value for day, value in implied.items() if day != refresh.settled}
             factor = (
-                tail_rescale(held_closes, observed, refresh.tolerance, implied)
-                if held_closes and not full_history and implied
+                tail_rescale(held_closes, observed, refresh.tolerance, refresh.implied)
+                if held_closes and not full_history and refresh.implied
                 else None
             )
             append_scale = (

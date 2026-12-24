@@ -74,7 +74,7 @@ const LiveWorkspace = (() => {
     'workspace_data_update.not_configured':'This workspace has no maintained data yet: a daily update maintains a prepared workspace. One explicit preparation makes it usable; nothing starts by opening this page.',
     'data.truth_review_required':'A data decision is needed before this Task can continue: the data owner found an unexplained move and asks for a permitted response, which the agent takes under the first use\'s delegation or asks the person for in one line.',
     'workspace_data_update.source_access_not_admitted':'Source access is not admitted in this service: the configured provider cannot be reached from here. Nothing was fetched.',
-    'data.full_history_audit_approval_required':'A full-history audit of some listings needs explicit approval: preview the update again; the owner names the listings and asks for confirmation.',
+    'data.full_history_audit_approval_required':'data.full_history_audit.rerun',
     'workspace_data_update.retry_not_due':'The owner\'s retry time has not come yet; continuing is refused until it is due.',
     'workspace_preparation.retry_not_due':'The owner\'s retry time has not come yet; resuming is refused until it is due.', // Owner refusal.
     'data.rate_limited':'The market data provider limited the requests; the work waits and resumes from every listing already fetched.',

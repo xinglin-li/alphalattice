@@ -75,8 +75,11 @@ def test_what_the_record_does_not_hold_is_left_out():
     assert _said(card["figures"]) == "Annual 22.2% Max drawdown \u221225%"
     assert "Sharpe" not in _said(card["opened"])
     assert (card["tags"], card["basis"][1:]) == (["121 stocks"], ["after costs"])
-    bare = _card(line=[])
-    assert (bare["spans"], bare["basis"]) == ([], [])
+    bare = _card(line=[])  # no index to draw beside: its figures are a backtest's all the same
+    assert (bare["spans"], _said(bare["figures"])) == ([], _said(_card()["figures"]))
+    assert bare["basis"] == ["Backtest", "after costs", "survivorship bias"]
+    assert _card("zh", line=[])["basis"][0] == "回测"
+    assert _card(line=[], figures={})["basis"] == []
 
 
 @pytest.mark.proves("local_application.a_strategys_card_says_its_figures_by_their_own_names")

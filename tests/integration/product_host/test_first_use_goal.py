@@ -2986,8 +2986,8 @@ def test_a_first_use_decides_its_own_preparations_data_issue_and_its_preparation
 @pytest.mark.proves("product_host.the_rule_settles_every_update_and_its_owner_keeps_the_choice")
 def test_a_workspace_rule_decides_every_update_and_keeps_its_choices_with_the_owner(tmp_path):
     """An update's choices stand under the one open Goal that admitted it, else under its own
-    Task, never a closed or unrelated Goal; its audits count against one bound with every approval
-    for the Task and are recorded once admitted."""
+    Task, never a closed or unrelated Goal; each audit its Task ran is recorded once,
+    whatever their number."""
     from alphalattice.control.data_platform.data_decision_rule import (
         FULL_HISTORY,
         DataDecisionRule,
@@ -2996,7 +2996,7 @@ def test_a_workspace_rule_decides_every_update_and_keeps_its_choices_with_the_ow
     def whose(decide):
         """The authority a rule's record would name, read from one audit it approves."""
         before = {record: len(app.store.attributed(record)) for record in (task, goal_id)}
-        assert decide.audit({f"W{sum(before.values())}": "W"}, 10**6, lambda _: True)
+        assert decide.audit({f"W{sum(before.values())}": "W"})
         (record,) = [r for r, n in before.items() if len(app.store.attributed(r)) > n]
         return record, app.store.attributed(record)[-1]["authority"]
 
@@ -3030,34 +3030,15 @@ def test_a_workspace_rule_decides_every_update_and_keeps_its_choices_with_the_ow
     decide = app.data_rule(task)
     assert decide is not None
     assert app.data_rule(UUID(int=9)) is None
-    admitted: list[str] = []
-
-    def admit(rule_hash: str) -> str:
-        admitted.append(rule_hash)
-        return rule_hash
-
-    def refuse(_rule_hash: str) -> str:
-        raise ValueError("data.audit_requirement_unverified")
 
     def audits(goal: UUID = goal_id) -> list[tuple[str, list[str]]]:
         rows = app.store.attributed(goal)
         return [(e["status"], e["listing_ids"]) for e in rows if e.get("operation") == FULL_HISTORY]
 
-    assert decide.audit({"L1": "AAA", "L2": "BBB"}, 100, admit)  # two of a hundred, within 2%
-    with pytest.raises(ValueError, match="audit_requirement_unverified"):
-        decide.audit({"L4": "DDD"}, 1000, refuse)  # written ahead, then marked not admitted
-    assert decide.audit({"L4": "DDD"}, 1000, admit)  # retried, it is approved and counts
-    assert decide.audit({"L1": "AAA"}, 100, admit) is None  # approved already: no second record
-    assert decide.audit({"L3": "CCC"}, 100, admit) is None  # past the bound: refused
-    assert decide.audit({"L9": "ZZZ"}, 10**6, admit) is None  # and the Task stays escalated
-    assert audits() == [
-        ("DECIDED_BY_RULE", ["L1", "L2"]),
-        ("DECIDED_BY_RULE", ["L4"]),
-        ("NOT_ADMITTED", ["L4"]),
-        ("DECIDED_BY_RULE", ["L4"]),
-        ("ESCALATED", ["L3"]),
-    ]
-    assert len(admitted) == 2
+    assert decide.audit({"L1": "AAA", "L2": "BBB"})
+    assert decide.audit({"L1": "AAA", "L4": "DDD"})  # only what the ledger lacks is recorded
+    assert not decide.audit({"L1": "AAA"})
+    assert audits() == [("DECIDED_BY_RULE", ["L1", "L2"]), ("DECIDED_BY_RULE", ["L4"])]
     assert [
         pair[0] for pair in app.store.rule_audits(str(task), app.store.attributed(goal_id))
     ] == [
@@ -3066,7 +3047,7 @@ def test_a_workspace_rule_decides_every_update_and_keeps_its_choices_with_the_ow
         "L4",
     ]
     # Inside an open first use its delegation comes first, even for a data update's run, and its
-    # step names the audit's listings; a record that fails admits nothing.
+    # step names the audit's listings; a record that fails is not taken for one kept.
     opened = app.operate(
         Request(operation="GOAL_OPEN", goal_declaration=FIRST_USE), "EXTERNAL_AUTOMATION"
     )
@@ -3076,19 +3057,14 @@ def test_a_workspace_rule_decides_every_update_and_keeps_its_choices_with_the_ow
     attribute = app.store.attribute
     app.store.attribute = lambda *_: (_ for _ in ()).throw(OSError("locked"))  # type: ignore[method-assign]
     with pytest.raises(OSError, match="locked"):
-        first.audit({"L6": "FFF"}, 100, admit)
+        first.audit({"L6": "FFF"})
     app.store.attribute = attribute  # type: ignore[method-assign]
-    assert len(admitted) == 2 and first.audit({"L5": "EEE"}, 470, admit)
-    # An ordinary ex-dividend day on 470 names: six more payers stay within the audits' own
-    # 2% bound; three after them make ten, past it, and are left to the person.
-    assert first.audit({f"PAYER{n}": f"PAYER{n}" for n in range(6)}, 470, admit)
-    assert first.audit({f"Q{n}": f"Q{n}" for n in range(3)}, 470, admit) is None
+    payers = {f"PAYER{n}": f"PAYER{n}" for n in range(30)}  # a busy ex-dividend day
+    assert first.audit(payers)
     head = app.store.head(first_use)
     steps = app.record(head)["delegated_steps"]
     assert [(s["status"], s["symbols"]) for s in steps if s["operation"] == FULL_HISTORY] == [
-        ("DECIDED_BY_RULE", ["EEE"]),
-        ("DECIDED_BY_RULE", [f"PAYER{n}" for n in range(6)]),
-        ("ESCALATED", ["Q0", "Q1", "Q2"]),
+        ("DECIDED_BY_RULE", sorted(payers)),
     ]
     owned = [e for e in app.store.attributed(first_use) if e.get("operation") == FULL_HISTORY]
     assert {e["authority"] for e in owned} == {"first-use-goal"}
@@ -3109,9 +3085,8 @@ def test_a_workspace_rule_decides_every_update_and_keeps_its_choices_with_the_ow
         Request(operation="GOAL_ABANDON", goal_id=goal_id, change_reason="Finished elsewhere"),
         "EXTERNAL_AUTOMATION",
     )
-    # Its Goal's authority has ended, and a Task past its bound stays past it in its own record.
-    for rule in (decide, app.data_rule(task)):
-        assert rule.audit({"L6": "FFF"}, 1000, admit) is None
+    assert not decide.audit({"L6": "FFF"})  # its Goal's authority has ended
+    assert whose(app.data_rule(task)) == (task, "workspace-rule-task")
 
 
 SENTENCES = {"first": ("The first sentence.", "2026-10-01"), "second": ("Another.", "2026-10-02")}

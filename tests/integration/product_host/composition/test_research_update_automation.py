@@ -515,9 +515,9 @@ def _opened_goal(goals: GoalApplication) -> UUID:
     return UUID(str(opened["goal_id"]))
 
 
-def _approves(decide: Any, listing: str, population: int = 1000) -> bool:
-    """Whether the rule approves a listing's full-history audit now."""
-    return decide.audit({listing: listing}, population, lambda rule: rule) is not None
+def _approves(decide: Any, listing: str) -> bool:
+    """Whether the rule records a listing's full-history audit now."""
+    return bool(decide.audit({listing: listing}))
 
 
 @DECIDES
@@ -654,20 +654,21 @@ def test_no_schedule_a_person_did_not_turn_on_decides(tmp_path: Path) -> None:
 
 
 @DECIDES
-def test_an_open_goal_comes_first_and_a_day_past_its_bound_stays_past_it(tmp_path: Path) -> None:
+def test_an_open_goal_comes_first_and_the_schedule_repeats_none_of_its_record(
+    tmp_path: Path,
+) -> None:
     _hosts, _automation, goals = _scheduled_day(tmp_path)
     goal = _opened_goal(goals)
     goals.store.attribute(goal, {"task_id": str(DAY), "operation": RUN})
     assert _approves(goals.data_rule(DAY), "L1")
-    assert not _approves(goals.data_rule(DAY), "L2", population=1)  # past the bound
-    assert [e["authority"] for e in goals.store.attributed(goal) if "authority" in e] == [
-        "workspace-rule-goal"
-    ] * 2
+    kept = [e["authority"] for e in goals.store.attributed(goal) if "authority" in e]
+    assert kept == ["workspace-rule-goal"]
     goals.operate(
         Request(operation="GOAL_ABANDON", goal_id=goal, change_reason="Left to the schedule"),
         "EXTERNAL_AUTOMATION",
     )
-    assert not _approves(goals.data_rule(DAY), "L3", population=10**6)
+    assert not _approves(goals.data_rule(DAY), "L1")
+    assert _approves(goals.data_rule(DAY), "L3")
 
 
 @DECIDES

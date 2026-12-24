@@ -7180,7 +7180,7 @@
 "data.full_history_audit_approval_required": {
 "owner": "data",
 "category": "PERMISSION_DENIED",
-"classification_note": "The full-history audit stop stays BLOCKED until its exactly scoped audit is confirmed: the installed agent confirms it, as the person or a workspace rule may (person-stops row 49); nothing wider is admitted."
+"classification_note": "A stop an earlier release recorded; no update makes it now, and the update run again reads the named listings' whole history itself."
 },
 "data.invalid_action_payload": {
 "owner": "data",
@@ -19463,6 +19463,11 @@
 "workspace_data_update.foundation_changed": {
 "owner": "workspace_data_update",
 "category": "FAILED_PRECONDITION"
+},
+"workspace_data_update.held_valuation_unavailable": {
+"owner": "workspace_data_update",
+"category": "FAILED_PRECONDITION",
+"classification_note": "A held listing outside the research population has no price of the day; its source must answer before the update can value the book."
 },
 "workspace_data_update.human_confirmation_required": {
 "owner": "workspace_data_update",

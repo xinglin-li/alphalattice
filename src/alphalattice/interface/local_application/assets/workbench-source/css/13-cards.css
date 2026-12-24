@@ -80,6 +80,8 @@ html body[data-page] #main .page-lists h2 { margin: var(--space-2) 0 0; color: v
 .page-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: var(--space-4); min-height: var(--row-regular); color: var(--text); font-size: var(--style-body-size); line-height: var(--style-body-leading); }
 .page-row[hidden] { display: none; }
 .page-row.is-company { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) var(--page-figure); width: calc(100% + 2 * var(--space-2)); height: auto; min-height: var(--row-regular); margin-inline: calc(-1 * var(--space-2)); padding: var(--space-2); border-radius: var(--radius-block); text-align: left; white-space: normal; }
+.page-row.is-company.is-line { grid-template-columns: minmax(0, 2fr) minmax(0, 3fr) var(--page-figure); }
+.page-row.is-company.is-line > .page-line { overflow: visible; white-space: normal; text-wrap: pretty; }
 .page-row.is-company:hover { background: var(--fill-highlight); }
 .page-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .page-name > b { font-weight: var(--weight-label); }
@@ -97,6 +99,8 @@ body[data-page] #main .page-name > small { color: var(--ink-quiet); font-size: v
 .page-card { padding-inline: var(--space-4); }
 .is-open .page-figures { display: grid; grid-template-columns: repeat(3, 1fr); }
 .page-row { gap: var(--space-3); }
+.page-row.is-company.is-line { grid-template-columns: minmax(0, 1fr) var(--page-figure); row-gap: 0; }
+.page-row.is-company.is-line > .page-line { grid-row: 2; grid-column: 1 / -1; }
 .page-lists { grid-template-columns: minmax(0, 1fr); }
 }
 

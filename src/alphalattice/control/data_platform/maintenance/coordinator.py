@@ -34,7 +34,6 @@ from alphalattice.control.data_platform.maintenance.contracts import (
     WorkspaceMaintenanceCycle,
     WorkspaceMaintenanceOutcome,
     WorkspaceMaintenanceRequest,
-    full_history_audit_requirement,
     remediation_failure_reason,
 )
 from alphalattice.control.data_platform.maintenance.invalidation import FeatureInvalidationTopology
@@ -863,19 +862,6 @@ class WorkspaceMaintenanceCoordinator:
                     observed_at=now,
                 ),
             )
-            approval_required = tuple(
-                sorted(
-                    item.listing_id
-                    for item in self.market_data.current_universe_maintenance_listings(
-                        maintenance.maintenance_id
-                    )
-                    if item.failure_code == "data.full_history_audit_approval_required"
-                )
-            )
-            if approval_required:
-                return self._audit_stop(
-                    cycle.cycle_id, request, approval_required, now, maintenance_change_set
-                )
             if leave_out_waiting_candidates(self, request, maintenance.maintenance_id, now):
                 return self._finish(
                     cycle.cycle_id,
@@ -1913,44 +1899,6 @@ class WorkspaceMaintenanceCoordinator:
         )
         return None
 
-    def _audit_stop(
-        self,
-        cycle_id: str,
-        request: WorkspaceMaintenanceRequest,
-        listing_ids: tuple[str, ...],
-        now: datetime,
-        change_set: MarketDataChangeSet | None,
-    ) -> WorkspaceMaintenanceOutcome:
-        """A full-history audit's stop, or within the workspace rule's bounds the same Task
-        rerun over those listings' history; the rule records its approval once admitted."""
-        needed = full_history_audit_requirement(request, listing_ids)
-
-        def stop(ruled: str | None) -> WorkspaceMaintenanceOutcome:
-            finished = self._finish(
-                cycle_id,
-                phase=MaintenancePhase.MARKET_DATA,
-                status=MaintenanceStatus.RUNNING if ruled else MaintenanceStatus.BLOCKED,
-                observed_at=now,
-                failure_code=None if ruled else "data.full_history_audit_approval_required",
-                change_set=change_set,
-                effect_receipts=(needed,),
-            )
-            if ruled:
-                self.registry.record_audit_supplement(
-                    cycle_id,
-                    listing_ids=listing_ids,
-                    requirement_receipt=needed,
-                    audit_plan_hash=ruled,
-                    observed_at=now,
-                )
-            return finished
-
-        audit = getattr(self.diagnose, "audit", None)
-        named = {item.listing_id: item.symbol for item in self.manifest.listings}
-        listings = {listing: named.get(listing, listing) for listing in listing_ids}
-        admitted = audit(listings, len(self.manifest.listings), stop) if audit else None
-        return stop(None) if admitted is None else admitted
-
     def _granted_full_audits(self, request: WorkspaceMaintenanceRequest) -> tuple[str, ...]:
         """The request's full-history audits and those admitted onto this cycle after a stop."""
         supplement = self.registry.audit_supplement(self._cycle_id) if self._cycle_id else ()
@@ -2001,7 +1949,7 @@ class WorkspaceMaintenanceCoordinator:
         as_of_session: date,
         progress_operation_id: str,
     ) -> tuple[str, ...]:
-        """Return evidence-triggered requirements without granting authority."""
+        """The listings whose stored evidence asks for their whole history, which this run reads."""
 
         listing_ids = tuple(item.listing_id for item in self.manifest.listings)
         total_units = 4
@@ -2197,7 +2145,6 @@ class WorkspaceMaintenanceCoordinator:
                 as_of_timestamp=now,
             ),
             full_audit_listing_ids=frozenset(authorized_full_listing_ids),
-            full_history_escalation_listing_ids=frozenset(authorized_full_listing_ids),
             full_history_required_listing_ids=frozenset(required_full_listing_ids),
             authorization_identity_listing_ids=frozenset(requested_full_listing_ids),
             retry_grants=dict(retry_grants or {}),
@@ -2221,6 +2168,10 @@ class WorkspaceMaintenanceCoordinator:
     ) -> MarketDataChangeSet:
         if kept := getattr(self.diagnose, "kept", None):
             kept(documents, self.manifest.listings)
+        if audit := getattr(self.diagnose, "audit", None):
+            whole = {str(item["listing_id"]) for item in documents if item["audit_scope"] == "FULL"}
+            whole -= set(self._granted_full_audits(request))
+            audit({i.listing_id: i.symbol for i in self.manifest.listings if i.listing_id in whole})
         changes: list[ListingMarketDataChange] = []
         receipts: list[str] = []
         # Every listing's newest audit in one read, and the new links in one write after.

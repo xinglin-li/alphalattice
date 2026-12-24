@@ -69,7 +69,6 @@ PROFILE = (
     / "market-profiles"
     / "us-current-index-research.yaml"
 )
-APPROVAL = "data.full_history_audit_approval_required"
 """The failure a daily records when a change reaches back into stored history."""
 
 
@@ -134,7 +133,7 @@ def test_a_dividend_the_provider_already_shows_is_kept_through_each_daily(tmp_pa
 
 @pytest.mark.proves("market_data_ops.provider_actions_reach_the_store_through_the_wire")
 @pytest.mark.parametrize(
-    ("case", "ex", "amount", "waits"),
+    ("case", "ex", "amount", "audited"),
     [
         ("dividend-new", date(2026, 7, 30), 0.26, False),
         ("special-dividend", date(2026, 7, 30), 28.0, False),
@@ -145,32 +144,27 @@ def test_a_dividend_the_provider_already_shows_is_kept_through_each_daily(tmp_pa
     ],
     ids=("new", "special", "late-volume", "late", "corrected", "late-older-close"),
 )
-def test_only_a_restatement_of_stored_history_waits_for_approval(
-    tmp_path, request, case, ex, amount, waits
+def test_only_a_restatement_of_stored_history_reads_the_whole_of_it(
+    tmp_path, request, case, ex, amount, audited
 ):
-    """A new dividend or a late volume print is stored by the next daily with no fetch or
-    approval; a late or corrected dividend, or a restated close, waits for its full audit."""
+    """A new dividend or a late volume print is stored by the next daily with no further fetch;
+    for a late or corrected dividend, or a restated close, it reads the whole history too."""
     replay, workspace = _replayed(case, tmp_path, request)
     if case == "special-dividend":
         assert amount > _closes(workspace)[replay.days[0]] / 10
-    first, approved = replay.days[1:]
+    first = replay.days[1]
     asked = len(replay.requests)
-    if waits:
-        assert workspace.daily(first).failure_code == APPROVAL
-        state = workspace.daily(approved, approved=True)
-    else:
-        state = workspace.daily(first)
-        approved = first
-        # The rolling refresh alone: no chart request reached back to the first stored session.
-        reached = [
-            datetime.fromtimestamp(int(query["period1"]), UTC).date()
-            for _host, path, query in replay.requests[asked:]
-            if "/chart/" in path and "period1" in query
-        ]
-        assert reached and min(reached) > replay.sessions[0]
+    state = workspace.daily(first)
+    reached = [
+        datetime.fromtimestamp(int(query["period1"]), UTC).date()
+        for _host, path, query in replay.requests[asked:]
+        if "/chart/" in path and "period1" in query
+    ]
+    assert reached and (min(reached) <= replay.sessions[0]) is audited
     assert (state.state, state.failure_code) == ("UPDATED", None)
-    sent = replay.history("AAPL", approved)
-    stored = _adjusted(workspace, approved)
+    assert state.change_document["audit_scope"] == ("FULL" if audited else "ROLLING")
+    sent = replay.history("AAPL", first)
+    stored = _adjusted(workspace, first)
     if amount is None:  # a late print: the stored bar is the provider's revised one
         bars = workspace.market.raw_bar_tables({LISTING: None})[LISTING].to_pylist()
         moved = date(2026, 7, 28) if case == "late-older-close" else replay.days[0]
@@ -182,9 +176,8 @@ def test_only_a_restatement_of_stored_history_waits_for_approval(
     assert (ex, "CASH_DIVIDEND", amount, None) in _actions(workspace)
     before = max(item for item in sent if item < ex)
     assert stored[before] == pytest.approx(sent[before]["adjclose"], rel=1e-12)
-    if not waits:  # the whole stored series is rescaled, its first session too
-        earliest = min(stored)
-        assert stored[earliest] == pytest.approx(sent[earliest]["adjclose"], rel=1e-9)
+    earliest = min(stored)  # the whole stored series is rescaled, its first session too
+    assert stored[earliest] == pytest.approx(sent[earliest]["adjclose"], rel=1e-9)
 
 
 PRICES = ("open", "high", "low", "close")
@@ -196,10 +189,21 @@ PRICES = ("open", "high", "low", "close")
     [
         ("unsettled-before-the-open", datetime(2026, 7, 30, 12, 40, tzinfo=UTC), False),
         ("unsettled-in-the-session", datetime(2026, 7, 30, 16, 0, tzinfo=UTC), True),
+        ("unsettled-in-the-session", datetime(2026, 7, 30, 21, 8, tzinfo=UTC), True),
+        ("unsettled-on-a-half-day", datetime(2025, 11, 28, 19, 0, tzinfo=UTC), True),
+        ("unsettled-on-its-own-ex-day", datetime(2026, 7, 30, 21, 8, tzinfo=UTC), True),
         ("unsettled-with-an-ex-day", datetime(2026, 7, 30, 16, 0, tzinfo=UTC), True),
         ("unsettled-with-its-quote-refused", datetime(2026, 7, 30, 16, 0, tzinfo=UTC), True),
     ],
-    ids=("before-the-open", "in-session", "ex-day", "quote-refused"),
+    ids=(
+        "before-the-open",
+        "in-session",
+        "after-the-next-close",
+        "an-hour-after-a-half-day",
+        "its-own-ex-day",
+        "ex-day",
+        "quote-refused",
+    ),
 )
 def test_a_row_read_before_it_settled_is_stored_true_and_settled_by_the_next_update(
     tmp_path, request, case, asked_at, provisional
@@ -207,7 +211,8 @@ def test_a_row_read_before_it_settled_is_stored_true_and_settled_by_the_next_upd
     """Yesterday's row is stored with its own close and none of today's values, and the next
     update settles it with no approval and no history download."""
     replay = WireReplay.load(case)
-    replay.days = (date(2026, 7, 28), *replay.days)
+    read_on = replay.sessions.index(asked_at.date())
+    replay.days = replay.sessions[read_on - 2 : read_on + 2]
     install(request, replay, tmp_path)
     workspace = ReplayedWorkspace.first_use(replay, tmp_path)
     _first, asked, following = replay.days[:3]
@@ -254,25 +259,35 @@ def test_a_row_read_before_it_settled_is_stored_true_and_settled_by_the_next_upd
         [whole[day]["adjclose"] for day in sorted(adjusted)], rel=1e-6
     )
     cash = [item[:3] for item in _actions(workspace)]
-    assert cash == ([(following, "CASH_DIVIDEND", 0.26)] if "ex-day" in case else [])
+    paid = asked if "own" in case else following
+    assert cash == ([(paid, "CASH_DIVIDEND", 0.26)] if "ex-day" in case else [])
 
 
 @pytest.mark.proves("market_data_ops.a_newest_row_settles_as_an_ordinary_revision")
-def test_a_split_on_the_morning_after_an_unsettled_row_keeps_the_audit_it_owes(tmp_path, request):
-    """Every stored row moves with the split, so the row that only settled hides none of them."""
-    replay = WireReplay.load("unsettled-before-a-split")
+@pytest.mark.parametrize(
+    ("case", "asked_at", "changed_on", "ratio"),
+    [
+        ("unsettled-before-a-split", datetime(2026, 7, 30, 12, 40, tzinfo=UTC), 2, 4),
+        ("unsettled-with-a-late-older-close", datetime(2026, 7, 30, 21, 8, tzinfo=UTC), 3, 1),
+    ],
+    ids=("split", "late-older-close"),
+)
+def test_an_unsettled_row_hides_no_other_change_of_the_stored_history(
+    tmp_path, request, case, asked_at, changed_on, ratio
+):
+    """A split moves every stored row and a late print an older one: the whole history is read."""
+    replay = WireReplay.load(case)
     replay.days = (date(2026, 7, 28), *replay.days)
     install(request, replay, tmp_path)
     workspace = ReplayedWorkspace.first_use(replay, tmp_path)
-    _first, asked, split_on, approved = replay.days
-    before_the_open = datetime(2026, 7, 30, 12, 40, tzinfo=UTC)
+    asked = replay.days[1]
     whole = replay.history("AAPL", asked)[asked]
-    assert workspace.daily(asked, observed_at=before_the_open).state == "UPDATED"
+    assert workspace.daily(asked, observed_at=asked_at).state == "UPDATED"
     assert _closes(workspace)[asked] == pytest.approx(whole["close"], rel=1e-6)
-    assert workspace.daily(split_on).failure_code == APPROVAL
-    state = workspace.daily(approved, approved=True)
+    state = workspace.daily(replay.days[changed_on])
     assert (state.state, state.failure_code) == ("UPDATED", None)
-    assert _closes(workspace)[asked] == pytest.approx(whole["close"] / 4, rel=1e-6)
+    assert state.change_document["audit_scope"] == "FULL"
+    assert _closes(workspace)[asked] == pytest.approx(whole["close"] / ratio, rel=1e-6)
 
 
 @pytest.mark.proves("market_data_ops.provider_actions_reach_the_store_through_the_wire")
@@ -287,15 +302,13 @@ def test_a_split_on_the_morning_after_an_unsettled_row_keeps_the_audit_it_owes(t
     ],
     ids=("forward", "reverse", "late", "reverse-fifth", "spin-off-price-only"),
 )
-def test_a_split_waits_for_approval_then_rebases_the_stored_bars(
+def test_a_split_rebases_the_stored_bars_in_the_update_that_sees_it(
     tmp_path, request, case, ex, ratio
 ):
-    """An approved split rebases prior bars. Yahoo's fractional spin-off adjusts price only."""
+    """A split rebases prior bars, asking nobody. Yahoo's fractional spin-off adjusts price only."""
     replay, workspace = _replayed(case, tmp_path, request)
     held = _closes(workspace)
-    first, approved = replay.days[1:]
-    assert workspace.daily(first).failure_code == APPROVAL
-    state = workspace.daily(approved, approved=True)
+    state = workspace.daily(replay.days[1])
     assert (state.state, state.failure_code) == ("UPDATED", None)
     assert (ex, "SPLIT", None, ratio) in _actions(workspace)
     if case == "spin-off-price-adjustment":
@@ -322,7 +335,7 @@ def test_a_split_reported_late_on_an_issued_session_continues_the_book_disclosed
     """A split reported after the session it moved was issued continues the book, its next
     publication disclosing it and settling at the rebased prices."""
     replay, workspace = _replayed("split-late", tmp_path, request)
-    issued_through, first, approved = replay.days
+    issued_through, first, following = replay.days
     # A one-name book over the replay's one listing.
     component = FrozenHistoricalComponentRecipe(TEST_PACKAGE.component_ids[0], 10_000, "mu.iv0")
     n = build_numerical(
@@ -358,8 +371,8 @@ def test_a_split_reported_late_on_an_issued_session_continues_the_book_disclosed
     issued_bytes = [path.read_bytes() for path in stored_bytes]
     issued = ledger.load_decision_observation(chain[-1].source_snapshot_hash)
     workspace.daily(first)
-    workspace.daily(approved, approved=True)
-    raw = _observations(n, workspace, approved)
+    workspace.daily(following)
+    raw = _observations(n, workspace, following)
     continued = continue_issued_observations(issued, raw)
     ledger.publish_decision_observations(raw, continued)
 
@@ -373,7 +386,7 @@ def test_a_split_reported_late_on_an_issued_session_continues_the_book_disclosed
         raw=raw,
         basis=issued,
         plan_hash=HASH,
-        published_at=evening(approved),
+        published_at=evening(following),
     )
 
     # The issued prefix continues: the bars before the split rebased as the store rebased them,

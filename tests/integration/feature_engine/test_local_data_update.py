@@ -1022,13 +1022,13 @@ def test_a_stale_member_on_the_entrant_recheck_day_is_governed_before_any_featur
         (False, False, False),
         (True, False, False),
         (True, True, False),
-        pytest.param(False, True, True, id="admitted-entrant-owes-audit"),
+        pytest.param(False, True, True, id="a-members-price-was-restated"),
     ],
 )
 def test_due_raw_and_feature_rechecks_are_both_planned_and_executed(
     qualified, tmp_path, monkeypatch, raw_admits, interrupted, audit
 ):
-    """The Host retains recheck progress through interruption or a confirmed audit."""
+    """The Host retains recheck progress through an interruption or a member's audit."""
 
     from alphalattice.control.data_platform.maintenance.coordinator import (
         WorkspaceMaintenanceCoordinator,
@@ -1154,35 +1154,13 @@ def test_due_raw_and_feature_rechecks_are_both_planned_and_executed(
         )
         live.dispatcher.drain_for_tests(timeout=300)
         result = _json(live, "/api/status?task_id=" + rerun["task_id"])
-        if audit:
-            assert result["lifecycle"] == "BLOCKED", result
-            assert result["latest_failure_code"] == "data.full_history_audit_approval_required"
-            moved = market.readiness.load("us-current-index-research")
-            assert moved.status == "FEATURE_BUILDING"
-            assert moved.active_manifest_revision != current.revision_sha256
-            assert (
-                market.load_universe_manifest_revision(
-                    moved.active_manifest_revision
-                ).listing_for_symbol("NEWH")
-                is not None
-            )
-            proposal = _json(live, "/api/data-update/plan", method="POST", payload={})
-            assert proposal["status"] == "CONFIRMATION_REQUIRED", proposal
-            assert proposal["change"]["action"] == "FULL_HISTORY_AUDIT"
-            assert proposal["change"]["full_history_listing_ids"] == [
-                current.listing_for_symbol(audited).listing_id
+        if audit:  # the member's whole history was read in the same run, and nobody asked
+            (whole,) = [
+                item
+                for item in provider.calls[prices_before:]
+                if item[0] == (audited,) and (item[2] - item[1]).days > FULL_HISTORY
             ]
-            request = {"update_plan_hash": proposal["plan_hash"]}
-            refused = _json(live, "/api/data-update/run", method="POST", payload=request)
-            assert refused["failure_code"] == "workspace_data_update.human_confirmation_required"
-            assert refused["detail"]
-            assert refused["next_requests"]["plan"] == {"operation": "DATA_UPDATE_PLAN"}
-            confirmed = _json(live, "/api/data-update/confirm", method="POST", payload=request)
-            assert confirmed["task_id"] == rerun["task_id"], confirmed
-            resumed = _json(live, "/api/data-update/run", method="POST", payload=request)
-            assert resumed["task_id"] == rerun["task_id"], resumed
-            live.dispatcher.drain_for_tests(timeout=300)
-            result = _json(live, "/api/status?task_id=" + rerun["task_id"])
+            assert whole[2] == tomorrow.date()
         if interrupted:
             assert result["lifecycle"] == "RECOVERY_REQUIRED", result
             assert result["latest_failure_code"] == "TASK_EXECUTION_INTERRUPTED"

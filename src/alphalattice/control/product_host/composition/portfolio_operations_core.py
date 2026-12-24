@@ -23,7 +23,6 @@ from uuid import UUID
 
 from alphalattice.capabilities.domain_contracts.bounded_memo import BoundedMemo
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
-from alphalattice.control.data_platform.maintenance.contracts import WorkspaceDataUpdatePlan
 from alphalattice.control.product_host.composition.application_session import (
     WorkspaceApplicationSession,
 )
@@ -662,7 +661,6 @@ class _PortfolioOperationsCore:
                     update.cycle_owner = lambda cycle_id: self._decision_advancement()._cycle_owner(
                         cycle_id
                     )
-                    update.stage_plan = self._audit_stopped_stage_plan
                 self._data_update = update
             return self._data_update
 
@@ -835,16 +833,6 @@ class _PortfolioOperationsCore:
                         clock=self.dispatcher.clock,
                     )
         return self._updates
-
-    def _audit_stopped_stage_plan(self, task: TaskRecord) -> WorkspaceDataUpdatePlan | None:
-        """A research update's sealed data plan, read by its owner, once its data stage stopped
-        for a full-history audit: the stopped change the data update records the audit onto."""
-        if (
-            task.input.input_schema_id != DECISION_ADVANCEMENT_SCHEMA
-            or task.failure_code != "data.full_history_audit_approval_required"
-        ):
-            return None
-        return self._decision_advancement()._plan_of(task, current=False).data_plan
 
     def _portfolio_obligations(self) -> dict[str, tuple[str, tuple[str, ...]]]:
         updates = self.updates
@@ -1173,6 +1161,8 @@ class _PortfolioOperationsCore:
         def _worker_idle(self) -> None: ...
 
         def _source_consent(self) -> EvidenceSourceConsent: ...
+
+        def _data_decisions(self, caller: str) -> str | None: ...
 
         @staticmethod
         def _evidence_consent(consent: EvidenceSourceConsent) -> dict[str, object]: ...

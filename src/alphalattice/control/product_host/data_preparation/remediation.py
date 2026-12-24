@@ -189,15 +189,15 @@ def _choice_request(
 
 RULE_WORDS: Final = (
     "Data issues decided by {subject}: {subject} decided within {subject} cases and {subject} of "
-    "names, {subject} held from an earlier decision; full-history audits: {subject} within "
-    "{subject} of names. {subject} of {subject} names remain in the research population."
+    "names, {subject} held from an earlier decision; full-history audits: {subject}. "
+    "{subject} of {subject} names remain in the research population."
 )
 """The rule's disclosure in one sentence, each slot filled in turn, so a reader's Chinese table
 words it as the page does; held cases count toward no bound and are named apart."""
 _RULE_CAVEATS: Final = {
     RETAIN: "An unexplained one-day move is kept as reported; it may be a data error.",
     QUARANTINE: "Set aside until its next recheck; the original inputs are kept.",
-    AUDIT: "Its provider back-adjusted its history; its whole history was audited before use.",
+    AUDIT: "Its source changed a stored price or dividend; its whole history was read again.",
     KEPT: "Its provider re-sent stored adjusted closes within the rule's precision; they stand.",
 }
 """What each choice of the Host's rule means for the research, said beside the listing."""
@@ -681,8 +681,8 @@ class WorkspaceDataIssueApplication:
         configured: ResearchWorkspaceManifest | None,
         held_cases: Collection[str],
     ) -> dict[str, Any]:
-        """Each kind's count against its own bound: data cases (a row reads held when a case
-        folded into it held the rule's decision, as its Goal recorded), and full-history audits."""
+        """The data cases against their bound (a row reads held when a case folded into it held
+        the rule's decision, as its Goal recorded), and the count of full-history audits."""
         rule = (configured.data_decision_rule if configured else None) or DataDecisionRule()
         folded: set[str] = set()
         listings = 0  # a listing counts while one of its cases is decided, not held
@@ -697,7 +697,7 @@ class WorkspaceDataIssueApplication:
         cases, share = len(folded) - held, f"{rule.max_population_share:.0%}"
         return {
             # A held case is the same decision again and counts toward no bound (OP19).
-            "parts": (cases, rule.max_cases, share, held, audits, share),
+            "parts": (cases, rule.max_cases, share, held, audits),
             "kinds": {
                 "cases": {
                     "count": cases,
@@ -706,7 +706,7 @@ class WorkspaceDataIssueApplication:
                     "max_cases": rule.max_cases,
                     "max_population_share": rule.max_population_share,
                 },
-                "audits": {"count": audits, "max_population_share": rule.max_population_share},
+                "audits": {"count": audits},
             },
         }
 

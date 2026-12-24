@@ -4,17 +4,20 @@ the day of its first one."""
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
-from datetime import date
+from contextlib import closing
+from datetime import date, timedelta
 from decimal import Decimal
 from itertools import pairwise
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final
 from uuid import UUID
 
-from alphalattice.capabilities.portfolio_inputs.benchmark import build_portfolio_benchmark_surface
+from alphalattice.control.workspace_runtime.database import open_workspace_database
 from alphalattice.foundation.feature_engine.producers.reference_data import SPY_REFERENCE_ID
 from alphalattice.foundation.feature_engine.storage.repositories import FeatureStateRepository
+from alphalattice.foundation.market_data_ops.publication.projection import project_research_columns
 from alphalattice.foundation.market_data_ops.storage.duckdb import MarketDataRepository
+from alphalattice.kernel import storage
 
 if TYPE_CHECKING:
     from alphalattice.control.product_host.composition.portfolio_operations_core import (
@@ -25,6 +28,7 @@ if TYPE_CHECKING:
     )
 
 _DIGITS: Final = 6
+_SETTLES_WITHIN: Final = 10  # calendar days, as the sealed benchmark reads past its last formation
 
 
 def day_facts(operations: _PortfolioOperationsCore, readback: Mapping[str, Any]) -> dict[str, Any]:
@@ -129,41 +133,69 @@ def _book_of(
     return operations.application.pipeline.find_for_task(UUID(task))
 
 
-def index_sessions(workspace: Path) -> tuple[date, ...]:
-    """The sessions the index fund holds a price for; none in a workspace without it."""
+def _index(workspace: Path) -> tuple[MarketDataRepository, str] | None:
+    """The prices and the index fund's listing in them; None in a workspace without it."""
     market = MarketDataRepository(workspace)
     if not market.path.is_file():
-        return ()
+        return None
     reference = FeatureStateRepository(workspace, market_data=market).market_reference(
         SPY_REFERENCE_ID
     )
-    return () if reference is None else market.raw_bar_sessions(str(reference["listing_id"]))
+    return None if reference is None else (market, str(reference["listing_id"]))
+
+
+def index_sessions(workspace: Path) -> tuple[date, ...]:
+    """The sessions the index fund holds a price for; none in a workspace without it."""
+    index = _index(workspace)
+    return () if index is None else index[0].raw_bar_sessions(index[1])
 
 
 def index_returns(workspace: Path, days: Sequence[Mapping[str, Any]]) -> dict[str, float]:
     """The index's return over each day given, by its formation session, in one read.
 
     The index is the fund SPY with its dividends, from the workspace's own prices, read here and
-    never stored. A day whose sessions the index does not hold is not named.
+    never stored: the sealed benchmark's figures (`build_portfolio_benchmark_surface`) without the
+    lineage a sealed input names, so nothing else is loaded and nothing is hashed. A day whose
+    sessions the index does not hold is not named.
     """
-    if not days:
+    index = _index(workspace) if days else None
+    if index is None:
         return {}
-    sessions = [day.isoformat() for day in index_sessions(workspace)]
-    priced = set(zip(sessions, sessions[1:], sessions[2:], strict=False))
-    held = sorted(
-        {
-            day["formation_session"]
-            for day in days
-            if (day["formation_session"], day["entry_session"], day["holding_end_session"])
-            in priced
-        }
-    )
-    if not held:
+    market, listing = index
+    with closing(open_workspace_database(market.path, read_only=True)) as store:
+        (basis,) = storage.first(  # as every manifest of the profile reads it
+            store.execute(
+                "SELECT daily_price_basis FROM market_profile"
+                " WHERE market_profile_id = 'us-current-index-research'"
+            )
+        ) or (None,)
+    if basis is None:
         return {}
-    surface = build_portfolio_benchmark_surface(
-        workspace=workspace, formation_sessions=tuple(date.fromisoformat(day) for day in held)
+    formed = [date.fromisoformat(day["formation_session"]) for day in days]
+    held = market.raw_market(
+        (listing,), first=min(formed), through=max(formed) + timedelta(days=_SETTLES_WITHIN)
     )
-    return dict(zip(held, map(float, surface.simple_returns), strict=True))
+    bars = held.bars[listing]
+    if not bars.num_rows:
+        return {}
+    dates = bars.column("session_date")
+    first, last = dates[0].as_py(), dates[-1].as_py()
+    prices = project_research_columns(
+        bars,
+        [action for action in held.actions[listing] if first <= action.effective_date <= last],
+        daily_price_basis=basis,
+    )
+    assert prices is not None  # it has bars
+    opens, dividends = prices.open_split_adjusted.tolist(), prices.dividends.tolist()
+    sessions = [str(day) for day in prices.sessions]
+    ended = {
+        one: (opens[at + 2] + dividends[at + 2]) / opens[at + 1] - 1.0
+        for at, one in enumerate(zip(sessions, sessions[1:], sessions[2:], strict=False))
+    }
+    asked = {
+        (day["formation_session"], day["entry_session"], day["holding_end_session"]) for day in days
+    }
+    return {one[0]: ended[one] for one in sorted(asked & ended.keys())}
 
 
 def result_beside_index(

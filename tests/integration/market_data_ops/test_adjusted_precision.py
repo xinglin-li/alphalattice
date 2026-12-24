@@ -302,7 +302,7 @@ def test_a_new_dividend_restates_stored_history_alone_only_at_its_implied_factor
         observed_at=NOW,
     )
 
-    def run(escalate: frozenset[str]):  # type: ignore[no-untyped-def]
+    def run():  # type: ignore[no-untyped-def]
         if daily or case == "implied-factor":
             from alphalattice.control.data_platform.maintenance.coordinator import (
                 WorkspaceMaintenanceCoordinator,
@@ -320,15 +320,14 @@ def test_a_new_dividend_restates_stored_history_alone_only_at_its_implied_factor
                     catalog=FeatureCatalog.load(), progress_sink=None
                 ),
             )
-            granted = tuple(escalate)
             runner = WorkspaceMaintenanceCoordinator._maintenance_for(
                 owner,
                 SimpleNamespace(target_market_session=ex_date),
                 NOW + timedelta(days=1),
                 history_start=sessions[0],
-                authorized_full_listing_ids=granted,
+                authorized_full_listing_ids=(),
                 required_full_listing_ids=(),
-                requested_full_listing_ids=granted,
+                requested_full_listing_ids=(),
                 transport_workers=1,
             )
             return runner.run(observed_at=NOW + timedelta(days=1))
@@ -340,7 +339,6 @@ def test_a_new_dividend_restates_stored_history_alone_only_at_its_implied_factor
             max_workers=1,
             mutation_gate=WorkspaceMutationGate(),
             adjusted_tolerance=1e-6,
-            full_history_escalation_listing_ids=escalate,
         ).run(observed_at=NOW + timedelta(days=1))
 
     def state() -> tuple[dict[date, float], dict[str, Any]]:
@@ -352,7 +350,7 @@ def test_a_new_dividend_restates_stored_history_alone_only_at_its_implied_factor
 
     prior, _ = state()
     if daily:
-        outcome = run(frozenset())
+        outcome = run()
         assert outcome.status is CurrentUniverseMaintenanceStatus.COMPLETED
         stored, receipts = state()
         if case == "daily-scaled":
@@ -362,12 +360,8 @@ def test_a_new_dividend_restates_stored_history_alone_only_at_its_implied_factor
             revision = store.provider_adjusted_revision(receipts["listing-aapl"].receipt_hash)
             assert revision is not None and revision.changed_return_sessions == (ex_date,)
         else:
-            assert outcome.failed == 1
-            assert stored == prior and not receipts
-            (row,) = store.current_universe_maintenance_listings(outcome.maintenance_id)
-            assert row.failure_code == "data.full_history_audit_approval_required"
-            assert run(frozenset({"listing-aapl"})).failed == 0
-            assert state()[0][sessions[-10]] == pytest.approx(resent(sessions[-10]))
+            assert outcome.failed == 0
+            assert stored[sessions[-10]] == pytest.approx(resent(sessions[-10]))
         return
     if case == "interior":  # the refresh's last shared session is not the stored tail
         write(list(rows(gap[0], gap[-1])), "gap")
@@ -398,12 +392,7 @@ def test_a_new_dividend_restates_stored_history_alone_only_at_its_implied_factor
         assert state()[0] == prior  # the stored sessions after the gap are not rescaled
         return
     if case == "mixed":
-        assert run(frozenset()).failed == 1  # its full audit waits for approval
-        # Nothing of the attempt stands: the historical close and the volume stay put.
-        assert state() == (prior, {})
-        bars = store.raw_bar_tables({"listing-aapl": sessions[-2]})["listing-aapl"]
-        assert bars.column("volume").to_pylist()[:1] == [1_000_000]
-        assert run(frozenset({"listing-aapl"})).failed == 0
+        assert run().failed == 0
         assert state()[0][sessions[-10]] == pytest.approx(_close(sessions[-10]) * 1.01)
         return
     if case == "short":  # its audit's scope fails, so a write would retry on separate commits
@@ -412,14 +401,12 @@ def test_a_new_dividend_restates_stored_history_alone_only_at_its_implied_factor
             table = store.raw_bar_tables({"listing-aapl": sessions[-10]})["listing-aapl"]
             return table["open"][0].as_py()
 
-        assert run(frozenset()).failed == 1  # its full audit waits for approval
-        # The late volume print may stand; the restated price commits nothing before approval.
-        assert opened() == _close(sessions[-10]) and state()[0] == prior
-        assert run(frozenset({"listing-aapl"})).failed == 0
+        assert opened() == _close(sessions[-10])
+        assert run().failed == 0
         assert opened() == _close(sessions[-10]) + 1.0
         return
     if not mismatched:  # the store rescales every stored close, the years before the scope too
-        outcome = run(frozenset())
+        outcome = run()
         assert outcome.status is CurrentUniverseMaintenanceStatus.COMPLETED and outcome.failed == 0
         kept, receipts = state()
         assert receipts["listing-aapl"].adjusted_close_mismatch_count == 0
@@ -430,10 +417,7 @@ def test_a_new_dividend_restates_stored_history_alone_only_at_its_implied_factor
         revision = store.provider_adjusted_revision(receipts["listing-aapl"].receipt_hash)
         assert revision is not None and revision.disclosed["adjustment_segments"]
         return
-    assert run(frozenset()).failed == 1  # its full audit waits for approval
-    # Nothing of the rolling attempt stands: no receipt over unscaled closes to quarantine it.
-    assert state() == (prior, {})
-    outcome = run(frozenset({"listing-aapl"}))
+    outcome = run()
     assert outcome.status is CurrentUniverseMaintenanceStatus.COMPLETED and outcome.failed == 0
     kept, receipts = state()
     # The audited rescale disagrees with its own dividend: kept in the factor form, disclosed.
@@ -441,6 +425,79 @@ def test_a_new_dividend_restates_stored_history_alone_only_at_its_implied_factor
     assert kept == {d: prior[d] * (resent(sessions[-2]) / prior[sessions[-2]]) for d in prior} | {
         ex_date: _close(ex_date)
     }
+
+
+@pytest.mark.proves("market_data_ops.only_a_restatement_waits_for_its_full_audit")
+@pytest.mark.parametrize("stored", [True, False], ids=("already-stored", "new"))
+def test_a_dividend_the_librarys_repair_changed_is_read_again_before_it_counts(
+    tmp_path: Path, stored: bool
+) -> None:
+    """A library's repair turns a 0.175 dividend into 17.5 on a short window. One the store holds
+    as the source sends it is no change; a new one is taken from the whole history."""
+    manifest = build_quality_filtered_research_manifest(
+        acquisition_manifest(), eligible_listing_ids=("listing-aapl",)
+    )
+    store = MarketDataRepository(tmp_path / "workspace")
+    store.bootstrap(manifest)
+    sessions = [date(2026, 5, 1) + timedelta(n) for n in range(92)]
+    paid, reads = date(2026, 7, 10), []
+
+    def answer(start: date, end: date, amount: float) -> HydrationEvidence:
+        days = [d for d in sessions if start <= d <= end]
+        flat = {"open": 100.0, "high": 101.0, "low": 99.0, "close": 100.0, "volume": 1_000_000}
+        event = CorporateActionEvent(
+            "listing-aapl", "fixture", paid, "CASH_DIVIDEND", cash_amount=amount
+        )
+        return HydrationEvidence(
+            daily_rows=tuple(flat | {"session_date": d.isoformat()} for d in days),
+            actions=(event,) if amount else (),
+            adjusted_closes=tuple(
+                ProviderAdjustedClosePoint(
+                    "listing-aapl", "fixture", d, 100.0 - amount * (d < paid)
+                )
+                for d in days
+            ),
+            repaired_sessions=(paid,) if amount > 1 else (),
+        )
+
+    class Repairing:
+        name = "fixture"
+
+        def fetch_hydration(
+            self, *, start: date, end: date, repair: bool = True, **_asked: str
+        ) -> HydrationEvidence:
+            reads.append((start, repair))
+            return answer(start, end, 17.5 if repair and start > sessions[0] else 0.175)
+
+    held = answer(sessions[0], sessions[-2], 0.175 if stored else 0.0)
+    batch = sanitize_payload(manifest, "fixture", {"AAPL": held.daily_rows}, ("AAPL",))
+    store.apply_validated_batch(manifest, batch, ingestion_id="held", observed_at=NOW)
+    audit_one(
+        store,
+        manifest,
+        listing_id="listing-aapl",
+        provider="fixture",
+        actions=held.actions,
+        adjusted_closes=held.adjusted_closes,
+        history_start=sessions[0],
+        history_end=sessions[-2],
+        requested_as_of=sessions[-2],
+        observed_at=NOW,
+    )
+    outcome = CurrentUniverseMaintenance(
+        store=store,
+        manifest=manifest,
+        provider=Repairing(),
+        as_of_session=sessions[-1],
+        max_workers=1,
+        mutation_gate=WorkspaceMutationGate(),
+    ).run(observed_at=NOW + timedelta(days=1))
+    assert (outcome.updated, outcome.failed) == (1, 0)
+    kept = store.actions_by_listing(("listing-aapl",))["listing-aapl"]
+    assert [(a.effective_date, a.cash_amount) for a in kept] == [(paid, 0.175)]
+    window = reads[0][0]
+    whole = [] if stored else [(sessions[0], True)]
+    assert reads == [(window, True), (window, False), *whole]
 
 
 @pytest.mark.parametrize(

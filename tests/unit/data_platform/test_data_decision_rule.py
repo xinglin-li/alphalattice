@@ -96,7 +96,7 @@ def test_the_rule_retains_an_isolated_move_quarantines_the_rest_and_escalates_pa
     assert [ESCALATE if capped else rule.choose(case, evidence) for case in cases] == [
         chosen
     ] * len(failed)
-    # Audits keep their own bound: two approved earlier never push these cases past theirs.
+    # An audit counts toward no bound: two run earlier never push these cases past theirs.
     audited = {
         "operation": FULL_HISTORY,
         "decided_by": "RULE",
@@ -105,7 +105,6 @@ def test_the_rule_retains_an_isolated_move_quarantines_the_rest_and_escalates_pa
         "listing_ids": ["A1", "A2"],
     }
     assert rule.scope(cases, len(manifest.listings), [audited])["capped"] == capped
-    assert not rule.audits_capped(2, 100) and rule.audits_capped(3, 100)
     # Re-raised, each case this rule already decided on the same anomaly holds that decision
     # and counts toward no bound, however many there are.
     decided = {

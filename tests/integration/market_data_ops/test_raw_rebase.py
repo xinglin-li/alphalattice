@@ -55,7 +55,7 @@ def test_a_split_rebases_the_stored_bars_once_and_discloses_it(
 ) -> None:
     """requirement: a split on the new session, or reported late on a stored one, keeps the stored
     bars times its factor, writes no correction per session and discloses one rebase, also when
-    the process dies after the bars' commit and the cycle runs again."""
+    the process dies after the bars' write and the cycle runs again."""
     from alphalattice.foundation.market_data_ops.storage.rebase import recorded
 
     manifest = build_quality_filtered_research_manifest(
@@ -118,30 +118,28 @@ def test_a_split_rebases_the_stored_bars_once_and_discloses_it(
                 ),
             )
 
-    def run(escalate: frozenset[str], day: date = SESSIONS[-1], at: int = 1):  # type: ignore[no-untyped-def]
+    def run(day: date = SESSIONS[-1], at: int = 1):  # type: ignore[no-untyped-def]
         return CurrentUniverseMaintenance(
             store=store, manifest=manifest, provider=Provider(), as_of_session=day,
             max_workers=1, mutation_gate=WorkspaceMutationGate(), adjusted_tolerance=1e-6,
-            rebase_agreement=(1e-6, 1e-12), full_history_escalation_listing_ids=escalate,
+            rebase_agreement=(1e-6, 1e-12),
         ).run(observed_at=NOW + timedelta(days=at))  # fmt: skip
 
     prior = store.raw_bar_tables({"listing-aapl": None}, through=SESSIONS[-1])["listing-aapl"]
-    # The rebase reaches the full history, by approval; a retry, its new session stored, waits too.
-    assert [run(frozenset()).failed for _ in range(2)] == [1, 1]
     if crash:
-        apply = store.apply_validated_batch
+        apply = store._apply_validated_batches
 
-        def die(*args, **kwargs):  # type: ignore[no-untyped-def]
-            counts = apply(*args, **kwargs)
-            if kwargs.get("rebases"):
-                raise SystemExit("died after the bars' commit")
+        def die(owner, writes, **kwargs):  # type: ignore[no-untyped-def]
+            counts = apply(owner, writes, **kwargs)
+            if any(rebases for _batch, _ingestion, rebases in writes):
+                raise SystemExit("died after the bars' write")
             return counts
 
-        store.apply_validated_batch = die  # type: ignore[method-assign]
+        store._apply_validated_batches = die  # type: ignore[method-assign]
         with pytest.raises(SystemExit):
-            run(frozenset({"listing-aapl"}))
-        store.apply_validated_batch = apply  # type: ignore[method-assign]
-    outcome = run(frozenset({"listing-aapl"}))
+            run()
+        store._apply_validated_batches = apply  # type: ignore[method-assign]
+    outcome = run()
     assert outcome.status is CurrentUniverseMaintenanceStatus.COMPLETED and outcome.failed == 0
     stored = store.raw_bar_tables({"listing-aapl": None}, through=SESSIONS[-1])["listing-aapl"]
     aligned = stored.take(pc.index_in(prior["session_date"], value_set=stored["session_date"]))
@@ -170,13 +168,13 @@ def test_a_split_rebases_the_stored_bars_once_and_discloses_it(
         ratio,
     )
     assert change["raw_rebases"][0]["receipt_hash"] == rebase.receipt_hash  # the kept head's too
-    # A restart finds the ex-date's bar stored by the run that died, as a late split's is.
-    assert change["raw_correction_sessions"] == ([ex_date.isoformat()] if late or crash else [])
+    # The run that died left nothing: only a late split finds the ex-date's bar stored.
+    assert change["raw_correction_sessions"] == ([ex_date.isoformat()] if late else [])
     # The adjusted closes keep the factor form: a late split's segments end at its ex-date.
     factors = [part[2] for part in change["adjustment_segments"]]
     assert factors[-1] == 1.0 if late else factors == [pytest.approx(1 / ratio, rel=1e-6)]
     Provider.noise = 1e-7  # the next daily's resend re-rounds the rescale it reported
-    later = run(frozenset(), days[-1], 2)
+    later = run(days[-1], 2)
     assert (later.status, later.failed) == (CurrentUniverseMaintenanceStatus.COMPLETED, 0)
     assert store.revision_count("listing-aapl") == 0  # the stored bars stand
 
