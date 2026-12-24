@@ -464,7 +464,7 @@ resending work. Agent verbs spend their `--max-wait` allowance on each request,
 including the Activity read for `--notify codex-queue`.
 
 Run `alphalattice tryout run` from the project to open or resume its five-minute trial.
-Its list is the 30 largest Nasdaq-100 holdings in the QQQ fund's filing for 2026-09-30. It
+Its list is the whole Nasdaq-100, as the QQQ fund's filing for 2026-09-30 holds it. It
 ships with the release and changes only with one. The trial downloads about 13 months of
 prices for them. Once they are in, the command applies the shipped illustrative
 12-minus-1 momentum rule to each stock's own prices and ranks the trial from highest to

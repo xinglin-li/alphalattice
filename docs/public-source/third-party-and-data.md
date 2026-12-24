@@ -42,7 +42,7 @@ Preparation and due maintenance capture the union of three current tables with `
 | NASDAQ-100 | [List of NASDAQ-100 companies](https://en.wikipedia.org/wiki/List_of_NASDAQ-100_companies) |
 | DJIA | [List of Dow Jones Industrial Average companies](https://en.wikipedia.org/wiki/List_of_Dow_Jones_Industrial_Average_companies) |
 
-The five-minute trial fetches no membership. Its list ships with the release: the 30 largest common-equity holdings by net asset weight in the [Invesco QQQ Trust's Form NPORT-P for 2026-09-30](https://www.sec.gov/Archives/edgar/data/1067839/000106783926000035/0001067839-26-000035.txt), accepted by the SEC on 2026-11-30 and read on 2026-12-22. The filing names securities without tickers, so each ticker was matched by security name and class.
+The five-minute trial fetches no membership. Its list ships with the release: the whole Nasdaq-100, every common-equity holding in the [Invesco QQQ Trust's Form NPORT-P for 2026-09-30](https://www.sec.gov/Archives/edgar/data/1067839/000106783926000035/0001067839-26-000035.txt), accepted by the SEC on 2026-11-30 and read on 2026-12-22. The filing names securities without tickers, so each ticker was matched by security name and class.
 
 Records keep the URL, retrieval time, response hash and membership evidence. Wikipedia text is under CC BY-SA 4.0 and GFDL. Reuse credits authors with a source link. Captured membership and its URLs remain local without redistribution.
 

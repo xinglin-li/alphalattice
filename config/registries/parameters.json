@@ -11750,10 +11750,10 @@
 "count": 1,
 "description": "The shipped research standard's Factor listing floor, read by the Factor experiment's evidence and redundancy policies."
 },
-"src/alphalattice/foundation/market_data_ops/sources/tryout.py::minimum_factor_listings::25": {
+"src/alphalattice/foundation/market_data_ops/sources/tryout.py::minimum_factor_listings::80": {
 "class": "METHOD",
 "count": 1,
-"description": "The trial ranks at least 25 of its 30 listed stocks, since only those too new to rank may be left out."
+"description": "The trial ranks at least 80 of the Nasdaq-100 stocks on its list, since only those too new to rank may be left out."
 },
 "src/alphalattice/evidence/alternative_evidence/retrieval/session.py::_cutoff_us::1000000": {
 "class": "METHOD",

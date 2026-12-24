@@ -97,21 +97,11 @@ def recording_provider(
 
 
 def trial_provider(*, now: datetime, start: date) -> RecordingProvider:
-    """The five-minute trial's shipped stocks, each in its real sector: most of these hold fewer
-    than the five stocks a research panel needs in each, which the walk's even groups would hide."""
+    """The five-minute trial's shipped stocks. A trial compares no sectors."""
     from alphalattice.foundation.market_data_ops.sources.tryout import TRYOUT_LISTINGS
 
     names = tuple(row.symbol for row in TRYOUT_LISTINGS)
-    provider = recording_provider(now=now, symbols=(*names, "SPY"), start=start)
-    provider.sectors |= dict.fromkeys(names, "Technology") | {
-        **dict.fromkeys(("GOOG", "GOOGL", "META", "NFLX"), "Communication Services"),
-        **dict.fromkeys(("AMZN", "TSLA"), "Consumer Cyclical"),
-        **dict.fromkeys(("COST", "WMT"), "Consumer Defensive"),
-        "AMGN": "Healthcare",
-        "LIN": "Basic Materials",
-        "SPCX": "Industrials",
-    }
-    return provider
+    return recording_provider(now=now, symbols=(*names, "SPY"), start=start)
 
 
 class HeldDataProvider:

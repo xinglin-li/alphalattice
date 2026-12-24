@@ -2248,8 +2248,8 @@
       "kind": "MESSAGE",
       "arguments": [],
       "words": {
-        "en": "It downloads about 150 MB the first time: prices of thirty stocks, SEC filings for the eight it reviews and two small models that search them. All of it stays on this computer, and the trial's network access closes when it ends.",
-        "zh-CN": "首次约下载 150 MB：三十只股票的行情、所评审八只股票的美国证监会申报文件，以及用来检索文件的两个小模型。全部保存在这台电脑上；试用结束时，它的联网权限随之关闭。"
+        "en": "It downloads about 150 MB the first time: prices of the Nasdaq-100 stocks, SEC filings for the eight it reviews and two small models that search them. All of it stays on this computer, and the trial's network access closes when it ends.",
+        "zh-CN": "首次约下载 150 MB：纳斯达克 100 成分股的行情、所评审八只股票的美国证监会申报文件，以及用来检索文件的两个小模型。全部保存在这台电脑上；试用结束时，它的联网权限随之关闭。"
       }
     },
     "tryout.read": {

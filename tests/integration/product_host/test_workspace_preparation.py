@@ -1473,7 +1473,8 @@ def test_listing_delivery_stays_cheap_under_persistent_refusal(
 
 
 @pytest.mark.parametrize(
-    "scope", ["first-use", "tryout-short", "tryout-resume", "tryout-then-first-use"]
+    "scope",
+    ["first-use", "tryout-short", "tryout-hole", "tryout-resume", "tryout-then-first-use"],
 )
 def test_admitted_recorded_sources_offer_only_the_confirm_under_the_offline_switch(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], scope: str
@@ -1568,8 +1569,9 @@ def _prepare_recorded_tryout(
     capsys: pytest.CaptureFixture[str],
     scope: str,
 ) -> tuple[Any, list[Any]]:
-    """Drive the preparation's data owner with the shipped list and recorded prices: with a hole in
-    one stock's, stopped once and resumed, or whole. Its provider and the index lists asked for."""
+    """Drive the preparation's data owner with the shipped list and recorded prices: with too many
+    stocks too new, with a hole in one's, stopped once and resumed, or whole. Its provider and the
+    index lists asked for."""
     from dataclasses import replace
     from datetime import date
     from math import log
@@ -1596,23 +1598,28 @@ def _prepare_recorded_tryout(
     names = tuple(row.symbol for row in TRYOUT_LISTINGS)
     recent = "SPCX"  # its shares have traded for weeks, too few to rank
     captures = _index_lists_of(names, monkeypatch)
-    start = history_floor(OBSERVED_AT.date()) - timedelta(days=7)
+    start = OBSERVED_AT.date() - TRYOUT_WINDOW - timedelta(days=30)
+    if scope == "tryout-then-first-use":  # which reads the years before the trial's too
+        start = history_floor(OBSERVED_AT.date()) - timedelta(days=7)
     provider = trial_provider(now=OBSERVED_AT, start=start)
     original = provider.fetch_daily
-    short, interrupted = scope == "tryout-short", scope == "tryout-resume"
+    short, hole, interrupted = (
+        scope == name for name in ("tryout-short", "tryout-hole", "tryout-resume")
+    )
     affected = "MSFT"
+    late = {recent, *names[:21]} if short else {recent}  # one stock under the floor of 80
 
     def fetch_prices(symbols, *, start, end):
-        """Fail one unfinished request, or leave a hole in it; the recent listing begins late."""
+        """Fail one unfinished request, or leave a hole in it; the late listings begin late."""
         if symbols == (affected,):
             if interrupted:
                 raise ProviderFetchError(
                     "data.provider_fetch_failed", "Recorded interruption", retryable=False
                 )
-            if short:
+            if hole:
                 rows = original(symbols, start=start, end=end)[affected]
                 return {affected: (*rows[:100], *rows[140:])}
-        if symbols == (recent,):
+        if late.issuperset(symbols):
             start = max(start, end - timedelta(days=60))
         return original(symbols, start=start, end=end)
 
@@ -1671,9 +1678,9 @@ def _prepare_recorded_tryout(
 
         run_data(admitted.task_id)
         stopped = app.readback(admitted.task_id)
-        if short:
+        if short or hole:
             assert stopped["failure_code"] == "tryout.insufficient_listings", stopped
-            assert stopped["progress"]["quality_eligible"] == 28
+            assert stopped["progress"]["quality_eligible"] == (79 if short else len(names) - 2)
             refused = command(outcome="REFUSED")
             assert refused["goal_id"] == opened["goal_id"]
             assert refused["failure_code"] == stopped["failure_code"]
@@ -1686,7 +1693,7 @@ def _prepare_recorded_tryout(
             assert stopped["status"] == "SUCCEEDED", stopped
             return provider, captures
         assert stopped["failure_code"] == "tryout.fetch_incomplete", stopped
-        assert 0 < stopped["progress"]["quality_eligible"] < 30
+        assert 0 < stopped["progress"]["quality_eligible"] < len(names)
         reads_before = len(provider.calls)
         already_fetched = {call[0] for call in provider.calls}
         interrupted = False
@@ -1732,7 +1739,6 @@ def _prepare_recorded_tryout(
             row["listing_id"]: {key: row[key] for key in ("raw_input_hash", "action_set_hash")}
             for row in ranking["ranking"]
         }
-        assert read_trial_momentum(workspace, rule, prepared, formation=end)[1] == inputs
         with monkeypatch.context() as restated:  # one stock's rows, restated by the provider
             sources = read(workspace).feature_source_inputs_by_listing(
                 {item.listing_id: (prepared, end - TRYOUT_WINDOW) for item in prepared.listings},
@@ -1743,7 +1749,8 @@ def _prepare_recorded_tryout(
             _, changed = read_trial_momentum(workspace, rule, prepared, formation=end)
         assert [key for key in inputs if changed[key] != inputs[key]] == [min(sources)]
         print(
-            f"Recorded 30-name prepare_data: {interrupted_data[1]:.3f}s before interruption, "
+            f"Recorded {len(names)}-name prepare_data: {interrupted_data[1]:.3f}s before "
+            "interruption, "
             f"{resumed_seconds:.3f}s on resume"
         )
     return provider, captures
@@ -1825,7 +1832,10 @@ def _first_use_takes_the_trials_prices(
         )
         assert union.bootstrap.standard == universe.ORIGINAL_RESEARCH_WHITELIST_STANDARD
         assert captures == list(FROZEN_UNIVERSE_SOURCES)
-        assert union.runner.provider is not provider  # it reads this computer's prices first
+        shared = union.runner.provider.shared  # it reads this computer's prices first
+        listings = union.runner.acquisition_manifest.listings
+        reused = {row.symbol for row in listings if row.listing_id in shared}
+        assert {"AAPL", "WMT"} <= reused and "XEL" not in reused  # never the trial's whole list
         provider.calls.clear()
         progress = union.runner.run(observed_at=OBSERVED_AT, work_budget=1)
         assert progress.feature_ready == 1

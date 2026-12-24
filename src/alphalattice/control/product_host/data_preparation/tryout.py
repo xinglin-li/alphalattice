@@ -56,7 +56,7 @@ class TrialPreparation(preparation.WorkspacePreparationApplication):
         answer = super().plan(**request)
         if answer.get("initial_history_years") is not None:
             answer["initial_history_years"] = TRYOUT_STANDARD.minimum_history_calendar_years
-            answer["universe"] = f"{len(TRYOUT_LISTINGS)} largest Nasdaq-100 stocks"
+            answer["universe"] = "the Nasdaq-100, as a fund filing lists it"
             answer |= {
                 "candidate_count": len(TRYOUT_LISTINGS),
                 "candidate_count_basis": "SHIPPED_LIST",

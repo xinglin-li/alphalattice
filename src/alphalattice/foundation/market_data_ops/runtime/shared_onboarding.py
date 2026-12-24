@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from datetime import date, datetime, timedelta
 from pathlib import Path
-from typing import Any
+from typing import Any, Final
 
 import numpy as np
 import pyarrow as pa
@@ -18,7 +18,6 @@ from alphalattice.foundation.market_data_ops.sources.providers import (
     HydrationEvidence,
     MarketDataProvider,
 )
-from alphalattice.foundation.market_data_ops.sources.tryout import TRYOUT_LISTINGS
 from alphalattice.foundation.market_data_ops.sources.universe import CurrentUniverseBootstrap
 from alphalattice.foundation.market_data_ops.storage import world_reads
 from alphalattice.foundation.market_data_ops.storage.duckdb import (
@@ -31,6 +30,42 @@ from alphalattice.foundation.market_data_ops.storage.duckdb import (
 from .universe_onboarding import _listing_calendar, history_floor, materialize_calendar_schedule
 
 _FIELDS = _RAW_BAR_COLUMNS[2:]
+_SHARED_SYMBOLS: Final = frozenset(
+    {
+        "AAPL",
+        "AMAT",
+        "AMD",
+        "AMGN",
+        "AMZN",
+        "AVGO",
+        "COST",
+        "CRWD",
+        "CSCO",
+        "GOOG",
+        "GOOGL",
+        "INTC",
+        "KLAC",
+        "LIN",
+        "LRCX",
+        "META",
+        "MRVL",
+        "MSFT",
+        "MU",
+        "NFLX",
+        "NVDA",
+        "PANW",
+        "PLTR",
+        "QCOM",
+        "SNDK",
+        "SPCX",
+        "STX",
+        "TSLA",
+        "TXN",
+        "WMT",
+    }
+)
+"""The stocks whose committed prices a first use takes before it downloads. It decides what a first
+use fetches, so the trial's own list never widens it."""
 
 
 def _raw_ranges(
@@ -75,10 +110,10 @@ def with_shared_prices(
     target: date,
     observed_at: datetime,
 ) -> MarketDataProvider:
-    """Hold only the usable raw intervals of a trial's list before ordinary union hydration."""
+    """Hold only the usable raw intervals of the shared stocks before ordinary union hydration."""
     if not isinstance(provider, HistoricalHydrationProvider):
         return provider
-    shared_symbols = {row.symbol for row in TRYOUT_LISTINGS} & set(bootstrap.candidate_symbols)
+    shared_symbols = _SHARED_SYMBOLS.intersection(bootstrap.candidate_symbols)
     if not shared_symbols:
         return provider
     acquisition = build_current_index_acquisition_manifest(profile_path, bootstrap)

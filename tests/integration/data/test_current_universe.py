@@ -71,8 +71,9 @@ def test_current_universe_helper_reuses_all_frozen_sources(monkeypatch, tryout: 
     result = discover(observed_at=datetime(2026, 8, 2, tzinfo=UTC))
     if tryout:
         assert requested == []  # the list ships with the release, and no trial fetches one
-        assert len(result.candidate_symbols) == 30
-        assert {"NVDA", "GOOG", "GOOGL", "PLTR", "SPCX"} <= set(result.candidate_symbols)
+        assert len(result.candidate_symbols) == 101  # a hundred companies, Alphabet in two classes
+        assert {"NVDA", "GOOG", "GOOGL", "PLTR", "SPCX", "XEL"} <= set(result.candidate_symbols)
+        assert result.standard.minimum_factor_listings == 80
         document = current_universe.candidate_manifest_document(result.source_manifest)
         (source,) = document["sources"]
         assert source["index"] == "NASDAQ100" and "0001067839-26-000035" in source["source_uri"]

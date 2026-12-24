@@ -518,7 +518,7 @@ def test_a_trial_goes_from_an_empty_folder_to_its_report(
         closed, _counts = _review_and_close(service, workspace, goal_id, task, status, 3)
         phase("report")
         assert closed["coverage"].startswith("Review scope: 8 holdings.")
-        done = "the prices of 30 stocks and the SEC filings found for the 8 it reviewed"
+        done = "the prices of 101 stocks and the SEC filings found for the 8 it reviewed"
         assert done in closed["tryout_review"]["read"]
         assert not network_access(workspace, now=_NOW).allowed
         assert evidence_source_consent(workspace).actor == "DEFAULT"
