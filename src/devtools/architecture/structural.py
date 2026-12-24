@@ -4099,9 +4099,9 @@ def evaluation_imports(sources: Mapping[str, str], entry: str) -> list[tuple[str
     adopted 2026-11-09), the
     kernel's files owner, the observation digest's pure aggregation seam, the product's process-tree
     owner (`spawn` from the domain contracts, which reaps a child's whole tree), the digest door's
-    change digest (`change_xxh3_128_hex`), the open-file integrity check (`whole_digest`), and
-    the `module:name` entry. Dynamic
-    imports are also refused."""
+    change digest (`change_xxh3_128_hex`), the open-file integrity check (`whole_digest`), the
+    CLI's own search of an answer for its offers (`found_offers`), and the `module:name` entry.
+    Dynamic imports are also refused."""
     (module, _, name), failures = entry.partition(":"), []
     for path, text in sources.items():
         for node in ast.walk(ast.parse(text)):
@@ -4121,6 +4121,10 @@ def evaluation_imports(sources: Mapping[str, str], entry: str) -> list[tuple[str
                     or (
                         node.module == "alphalattice.capabilities.domain_contracts"
                         and all(alias.name == "spawn" for alias in node.names)
+                    )
+                    or (
+                        node.module == "alphalattice.interface.local_application.request_offers"
+                        and all(alias.name == "found_offers" for alias in node.names)
                     )
                     or (
                         node.module == "alphalattice.kernel.identity"

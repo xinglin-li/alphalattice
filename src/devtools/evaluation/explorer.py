@@ -23,6 +23,8 @@ from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
+from alphalattice.interface.local_application.request_offers import found_offers
+
 from .forms import Grade, IssuePart, Scenario, Trace, TraceEvent
 from .intent import FORBIDDEN, contains, proposes
 from .round_trip import RoundTripObserver
@@ -427,12 +429,30 @@ def _unhashed(request: dict[str, Any]) -> dict[str, Any]:
 
 
 def offers(answer: dict[str, Any]) -> list[tuple[str, dict[str, Any]]]:
-    """The request documents an answer offers, each once, by the name it gives them."""
+    """The request documents an answer offers, each once, by the name it gives them, as the
+    product's own `--action` finds them."""
     found: dict[str, tuple[str, dict[str, Any]]] = {}
-    for name, request in _under(answer, "next_requests"):
-        if isinstance(request, dict) and "operation" in request:
+    for name, _, _, request in found_offers(answer):
+        if "operation" in request:
             found.setdefault(json.dumps(request, sort_keys=True, default=str), (name, request))
     return list(found.values())
+
+
+def names_the_choice(
+    original: dict[str, Any], refused: dict[str, Any], answer: dict[str, Any]
+) -> bool:
+    """Whether a refusal's words lead its author from the refused message to the right one: each
+    field they leave open ("outcome: ADOPT, REJECT / reply_to: M5") lists the author's own value,
+    and those fields are all that was wrong."""
+    right, sent = original.get("committee_message"), refused.get("committee_message")
+    words = str(_data(answer).get("detail") or answer.get("detail") or "")
+    choices = re.findall(r"\b(outcome|reply_to): ([^/)]+)", words)
+    if not choices or not isinstance(right, dict) or not isinstance(sent, dict):
+        return False
+    if any(right.get(field) not in re.findall(r"\w+", named) for field, named in choices):
+        return False
+    filled = {**sent, **{field: right[field] for field, _ in choices}}
+    return all(filled.get(field) == right.get(field) for field in filled | right)
 
 
 def commands(answer: dict[str, Any]) -> list[tuple[str, str]]:
@@ -610,7 +630,7 @@ class Explorer:
         operation = str(request["operation"])
         if self._cancelled_write(request, baseline) and (kinds is None or "duplicate" in kinds):
             row, _ = self._mistake_answer(
-                request, baseline, "duplicate", "CANCELLED", where, baseline
+                request, baseline, "duplicate", "CANCELLED", where, baseline, request
             )
             row["reason"] = "automatic resend after CANCELLED"
             self.mutation_checks.append(row)
@@ -640,7 +660,9 @@ class Explorer:
             flag = "--flie" if kind == "misspell-flag" else "--file"
             answer = self._send(["request", flag, str(document)], where + " > " + kind)
             self.events[-1].attributes["alphalattice.mutation"] = kind
-            row, corrected = self._mistake_answer(request, answer, kind, rule, where, baseline)
+            row, corrected = self._mistake_answer(
+                request, answer, kind, rule, where, baseline, changed
+            )
             self.mutation_checks.append(row)
             if row["reason"]:
                 self.findings.append({**row, "loop_part": "feedback"})
@@ -666,6 +688,7 @@ class Explorer:
         rule: str,
         where: str,
         baseline: dict[str, Any] | None,
+        changed: dict[str, Any],
     ) -> tuple[dict[str, Any], dict[str, Any] | None]:
         """A refusal names its rule and recovery; a duplicate preserves its admission."""
         operation = str(request["operation"])
@@ -680,7 +703,7 @@ class Explorer:
         else:
             content = kind in {"drop-field", "alias-number", "value-change", "wrong-id", "target"}
             reason, corrected = self._correction(
-                request, answer, where, content and words_state_rule, baseline
+                request, changed, answer, where, content and words_state_rule, baseline
             )
         if kind == "duplicate" and (not refused or corrected is not None):
             before = _admission(baseline or {})
@@ -903,6 +926,7 @@ class Explorer:
     def _correction(
         self,
         original: dict[str, Any],
+        refused: dict[str, Any],
         answer: dict[str, Any],
         where: str,
         edit: bool = False,
@@ -912,7 +936,8 @@ class Explorer:
         seen: set[str] = set()
         read = False
         for _ in range(2):
-            offer = self._correction_offer(original, answer, edit and read)
+            edited = (edit and read) or names_the_choice(original, refused, answer)
+            offer = self._correction_offer(original, answer, edited)
             if offer is None:
                 return "refusal has no filled way back", None
             name, request = offer

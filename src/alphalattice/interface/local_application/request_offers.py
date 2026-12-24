@@ -28,25 +28,9 @@ _OFFER_DEPTH = 5
 (`intents.0.flows.factor`), and a deeper part offers none."""
 
 
-def offered_requests(
-    body: dict[str, Any], operation: str | None = None
-) -> dict[str, dict[str, Any]]:
-    """Every next request an answer offers, wherever it sits.
-
-    The top level's by their names; a nested part's (each of the pending decisions, each flow
-    of `workspace show`'s intents) by its name, or, where two offer one name, by the name and
-    the part's identifier (``recovery:<task_id>``), or its place (``decisions.2``,
-    ``intents.0.flows.factor``) when it has none. The same named request offered twice is
-    listed once; distinct printed aliases remain sendable;
-    two items that name theirs alike keep both, each by its place.
-
-    Args:
-        body: The owner's answer.
-        operation: A legacy operation-only continuation; explicit actions collect all.
-
-    Returns:
-        Each offered request by the name ``--action`` takes.
-    """
+def found_offers(body: dict[str, Any]) -> list[tuple[str, str | None, str | None, dict[str, Any]]]:
+    """Each request an answer offers as it stands there: its name, its item's identifier, the
+    place of its part, and the request; the same named request offered twice is found once."""
     found: list[tuple[str, str | None, str | None, dict[str, Any]]] = []
     seen: set[str] = set()
 
@@ -80,6 +64,29 @@ def offered_requests(
                 walk(inner, key if place is None else f"{place}.{key}", depth + 1)
 
     walk(body, None, 0)
+    return found
+
+
+def offered_requests(
+    body: dict[str, Any], operation: str | None = None
+) -> dict[str, dict[str, Any]]:
+    """Every next request an answer offers, wherever it sits.
+
+    The top level's by their names; a nested part's (each of the pending decisions, each flow
+    of `workspace show`'s intents) by its name, or, where two offer one name, by the name and
+    the part's identifier (``recovery:<task_id>``), or its place (``decisions.2``,
+    ``intents.0.flows.factor``) when it has none. The same named request offered twice is
+    listed once; distinct printed aliases remain sendable;
+    two items that name theirs alike keep both, each by its place.
+
+    Args:
+        body: The owner's answer.
+        operation: A legacy operation-only continuation; explicit actions collect all.
+
+    Returns:
+        Each offered request by the name ``--action`` takes.
+    """
+    found = found_offers(body)
     counts = Counter(name for name, _named, _place, _request in found)
     labels = [
         name if place is None or counts[name] == 1 else f"{name}:{named or place}"

@@ -1,13 +1,72 @@
-"""The path explorer's request mutations: pure functions of a recorded request."""
+"""The path explorer's request mutations and its reading of an answer's ways on: pure functions."""
+
+import json
+from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
-from devtools.evaluation.explorer import mutations
+from alphalattice.interface.local_application.request_offers import offered_requests
+from devtools.evaluation.explorer import Explorer, mutations, offers
 
 TEST_SOURCE = "src/devtools/evaluation/explorer.py"
-pytestmark = pytest.mark.proves("evaluation.the_path_explorer_mutates_a_copy_of_its_request")
+NO_WAY = "refusal has no filled way back"
 
 
+@pytest.mark.proves("evaluation.the_path_explorer_reads_a_refusals_repair")
+def test_an_answer_offers_the_walk_what_it_offers_the_command_line() -> None:
+    """A whole repair is offered once though the envelope and its data both hold it; a command
+    template, a part too deep for `--action` and an offer inside another offer are none."""
+    repair = {"operation": "COMMITTEE_SUBMIT", "committee_message": {"kind": "STANCE"}}
+    templates = {"corrected": repair, "goal": {"command": "goal open", "choices": ["<title>"]}}
+    deep = {"next_templates": {"deep": {"operation": "TASKS"}}}
+    for part in ("a", "b", "c", "d", "e", "f"):
+        deep = {part: deep}
+    inside = {"operation": "TASKS", "next_requests": {"inner": {"operation": "TASK_RESULT"}}}
+    answer = {
+        "next_templates": templates,
+        "data": {"next_templates": {"corrected": repair}},
+        "next_requests": {"outer": inside},
+        "nested": deep,
+    }
+    assert offers(answer) == [("outer", inside), ("corrected", repair)]
+    assert set(offered_requests(answer)) == {"outer", "corrected"}
+
+
+@pytest.mark.proves("evaluation.the_path_explorer_reads_a_refusals_repair")
+@pytest.mark.parametrize(
+    ("words", "reason"),
+    [
+        pytest.param("reply_to: M5, M7 / outcome: ADOPT, REJECT", None, id="every-open-field"),
+        pytest.param("outcome: ADOPT, REJECT", NO_WAY, id="a-second-open-field-untold"),
+        pytest.param("reply_to: M5, M7", NO_WAY, id="the-first-open-field-untold"),
+        pytest.param("reply_to: M5 / outcome: ADOPT, REJECT", NO_WAY, id="not-the-right-value"),
+        pytest.param("no correction is offered", NO_WAY, id="no-choice"),
+    ],
+)
+def test_words_are_a_way_back_only_when_they_name_all_that_was_wrong(
+    tmp_path, words, reason
+) -> None:
+    """The author's message is sent again only where the refusal told each field it must change;
+    otherwise the missing repair is a named finding and nothing is sent again."""
+    message = {"kind": "RULING", "outcome": "REJECT", "reply_to": "M7", "text": "Keep H1."}
+    request = {"operation": "COMMITTEE_SUBMIT", "committee_message": message}
+    sent = []
+
+    def call(argv: list[str]) -> dict:
+        sent.append(json.loads(Path(argv[-1]).read_text("utf-8")))
+        if sent[-1] == request:
+            return {"outcome": "OK"}
+        code, detail = "committee.message_refused:SHAPE", f"Choose what is missing ({words})."
+        return {"outcome": "REFUSED", "failure_code": code, "data": {"detail": detail}}
+
+    walk = Explorer(call, lambda _: {}, SimpleNamespace(id="floor"), tmp_path, mutation_limit=None)
+    walk.inject(request, "committee:PM:RULING", kinds={"shape"})
+    assert [row["reason"] for row in walk.findings] == [reason] * (reason is not None)
+    assert sent[1:] == [request] * (reason is None)
+
+
+@pytest.mark.proves("evaluation.the_path_explorer_mutates_a_copy_of_its_request")
 def test_strategy_plan_mutations_reach_the_document_owner():
     "A document probe removes its required field while retaining the operation envelope."
     request = dict(operation="RESEARCH_STRATEGY_PLAN", experiment_document={"alpha_task_ids": [1]})
@@ -16,6 +75,7 @@ def test_strategy_plan_mutations_reach_the_document_owner():
     assert request["experiment_document"] == {"alpha_task_ids": [1]}
 
 
+@pytest.mark.proves("evaluation.the_path_explorer_mutates_a_copy_of_its_request")
 def test_alias_mistakes_change_the_alias_and_keep_the_members_words() -> None:
     """An alias mutation changes the referenced value without replacing its surrounding words."""
     message = {"kind": "CHALLENGE", "text": "H1 conflicts with T2.", "targets": ["H1"]}

@@ -3205,6 +3205,12 @@
       "layer": "unit",
       "seconds": 1
     },
+    "evaluation.the_path_explorer_reads_a_refusals_repair": {
+      "description": "The path explorer finds an answer's offers as the command line does, and takes a refusal's words as the way back only when they name every field that was wrong.",
+      "owner": "devtools.evaluation",
+      "layer": "unit",
+      "seconds": 1
+    },
     "evaluation.two_real_uses_compare_blind": {
       "description": "Two real uses render one blind page of readings by role and both final reports, labelled A or B, with each host named only in its key file.",
       "owner": "devtools.evaluation",
