@@ -225,7 +225,13 @@ def test_a_host_answers_past_each_failure_of_its_own_upkeep(live, monkeypatch) -
     monkeypatch.setattr(dispatcher, "monotonic", lambda: ticks[0])
 
     def writes() -> bool:
-        return bool(_json(live, "/api/qa-write", method="POST", payload={})["written"])
+        written = bool(_json(live, "/api/qa-write", method="POST", payload={})["written"])
+        wait_until(  # its scope ends after its answer is read: the clock moves only then
+            lambda _: live.dispatcher.seconds_to_trim(120, 1800) is not None,
+            timeout=WAIT,
+            what="the write's scope to end",
+        )
+        return written
 
     late = Turn(1)
     monkeypatch.setattr(child, "retire_idle_workers", lambda *_: late())

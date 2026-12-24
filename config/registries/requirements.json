@@ -4857,6 +4857,13 @@
       "seconds": 15,
       "lower_layer": "Only a real worker and controller can prove that a blocked pytest session ends and its prior failed report reaches the retained JUnit."
     },
+    "pipeline.readme_pictures_are_public": {
+      "description": "Every picture a README shows is settled as a public file by a named rule, so the public copy of that page holds it.",
+      "owner": "devtools.pipeline",
+      "layer": "integration",
+      "seconds": 5,
+      "lower_layer": "The check reads both tracked README files against the public file rules."
+    },
     "pipeline.readmes_name_project_release": {
       "description": "Both public READMEs name the project version as their current release in the heading, current-release sentence, notes link and last-checked line.",
       "owner": "devtools.pipeline",

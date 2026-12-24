@@ -515,6 +515,16 @@ RULES = [
             "docs/assets/readme/research-1280.png",
             "docs/assets/readme/activity-1280.png",
             "docs/assets/readme/sentence-to-result.gif",
+            "docs/assets/readme/cover-en-dark.png",
+            "docs/assets/readme/cover-en-light.png",
+            "docs/assets/readme/cover-zh-dark.png",
+            "docs/assets/readme/cover-zh-light.png",
+            "docs/assets/readme/lockup-dark.svg",
+            "docs/assets/readme/lockup-light.svg",
+            "docs/assets/readme/report-en-dark.png",
+            "docs/assets/readme/report-en-light.png",
+            "docs/assets/readme/report-zh-dark.png",
+            "docs/assets/readme/report-zh-light.png",
         ],
         "reason": (
             "Non-Python product resources, Local Web source/build assets and "

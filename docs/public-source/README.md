@@ -1,8 +1,9 @@
 # AlphaLattice research workstation
-Last checked: 2026-12-22 against 0.2.16 at develop `b2352d391b705537c1c15daf84174abd37bd76aa`
+Last checked: 2026-12-23 against 0.2.16 at develop `b427c08e0028fd70cdb85d9916fbdef4e600fdfc`
 
 Give your Claude Code or Codex agent one research intent and the repository link.
-It installs AlphaLattice and continues in the same session. You can follow Tasks,
+It sets AlphaLattice up in your folder. With the Claude Code plugin it continues in the
+same session; otherwise it asks you to open a new one there. You can follow Tasks,
 results and reviews in Local Web. [Getting started](getting-started.md) covers
 first use. The [agent guide](../../AGENTS.md) owns procedures and person decisions.
 
